@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -158,9 +158,17 @@ pub fn parse_prefix(value: &str) -> Result<String, String> {
     Ok(format!("{ctrl}{alt}{key}"))
 }
 
-/// Actions with no default bind, besides those in `DEFAULT_BINDS`. Together
-/// they are every action `runAction` (`useKeybindings.ts`) handles.
+/// Actions `[keys]` binds with no default bind, besides those in
+/// `DEFAULT_BINDS`. With `AGENTS_BINDS`, they are every action `runAction`
+/// (`useKeybindings.ts`) handles. Which view each belongs to is
+/// `SHARED_ACTIONS` (both), `AGENTS_BINDS` (Agents), else Panes.
 const UNBOUND_ACTIONS: &[&str] = &[
+    "agents-needs-you",
+    "agents-epics",
+    "agents-tasks",
+    "agents-workspaces",
+    "agents-live",
+    "agents-usage",
     "kill-session",
     "last-window",
     "panes",
@@ -177,6 +185,7 @@ const UNBOUND_ACTIONS: &[&str] = &[
     "shut-down-vscode",
     "toggle-chat",
     "dismiss-notifications",
+    "sign-out",
     "new-workspace",
     "new-epic",
     // The native editor's commands (`EDITOR_COMMANDS` in `registry.ts`).
@@ -225,6 +234,59 @@ const UNBOUND_ACTIONS: &[&str] = &[
     "editor-toggle-line-blame",
 ];
 
+/// Actions that mean the same in both views. They are bound in `[keys]`, and
+/// the Agents view looks them up there after `[agents-keys]`.
+const SHARED_ACTIONS: &[&str] = &[
+    "agents",
+    "panes",
+    "agents-needs-you",
+    "agents-epics",
+    "agents-tasks",
+    "agents-workspaces",
+    "agents-live",
+    "agents-usage",
+    "command-palette",
+    "list-keys",
+    "toggle-key-overlay",
+    "dismiss-notifications",
+    "sign-out",
+    "choose-session",
+    "choose-tree",
+    "choose-colors",
+    "choose-appearance",
+    "choose-font",
+    "choose-font-weight",
+    "new-session",
+    "next-session",
+    "prev-session",
+    "last-session",
+    "shut-down-neovim",
+    "shut-down-vscode",
+];
+
+/// Actions of the Agents view: the ones `[agents-keys]` binds. They are
+/// Panes actions too, bound separately in `[keys]`.
+const AGENTS_ACTIONS: &[&str] = &["new-epic", "new-task", "new-workspace", "new-chat"];
+
+/// The Agents view's default keys: key -> action. Besides `AGENTS_ACTIONS`,
+/// they bind the shared page actions, which `[keys]` moves in both views.
+const AGENTS_BINDS: &[(&str, &str)] = &[
+    ("n", "agents-needs-you"),
+    ("e", "agents-epics"),
+    ("t", "agents-tasks"),
+    ("w", "agents-workspaces"),
+    ("l", "agents-live"),
+    ("u", "agents-usage"),
+    ("E", "new-epic"),
+    ("T", "new-task"),
+    ("W", "new-workspace"),
+    ("A", "new-chat"),
+];
+
+fn agents_action(action: &str) -> bool {
+    AGENTS_ACTIONS.contains(&action)
+}
+
 /// Whether `action` is a keybinding action, including any
 /// `resize-pane-<direction>-<cells>`.
 fn known_action(action: &str) -> bool {
@@ -271,6 +333,22 @@ fn keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, S
     let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
     match keys.keys().find(|action| !known_action(action)) {
         Some(action) => Err(D::Error::custom(format!("keys: unknown action {action:?}"))),
+        None => Ok(keys),
+    }
+}
+
+/// Validate `[agents-keys]`: Agents actions only; shared ones are bound in `[keys]`.
+fn agents_keys<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
+    match keys.keys().find(|action| !agents_action(action)) {
+        Some(action) if SHARED_ACTIONS.contains(&action.as_str()) => Err(D::Error::custom(
+            format!("agents-keys: {action} is shared by both views; bind it in [keys]"),
+        )),
+        Some(action) => Err(D::Error::custom(format!(
+            "agents-keys: unknown action {action:?}"
+        ))),
         None => Ok(keys),
     }
 }
@@ -702,6 +780,13 @@ pub enum SubCommand {
     /// List oodi connect passkeys, remove one, or sign out every relayed browser.
     #[command(hide = true)]
     ConnectPasskeys(crate::connect::passkeys::PasskeysArgs),
+    /// Print a one-time link that sets up team mode's first admin at the
+    /// team URL, where the access token can't be used (oodi connect).
+    TeamSetup,
+    /// Add team members whose passkeys an authenticator already holds, read
+    /// as JSON from stdin, before the server starts (browser tests).
+    #[command(hide = true)]
+    TeamSeed(crate::team::SeedArgs),
 }
 
 /// The oodi version, taken from `Cargo.toml` at compile time. Shown by the
@@ -1552,6 +1637,9 @@ pub struct FileConfig {
     /// Per-action key overrides: action name (kebab-case) -> key string.
     #[serde(deserialize_with = "keys")]
     pub keys: BTreeMap<String, String>,
+    /// The Agents view's key overrides: action name -> key string.
+    #[serde(rename = "agents-keys", deserialize_with = "agents_keys")]
+    pub agents_keys: BTreeMap<String, String>,
     /// Keys without the prefix (tmux `bind -n`): action name -> canonical key.
     #[serde(rename = "root-keys", deserialize_with = "root_keys")]
     pub root_keys: BTreeMap<String, String>,
@@ -1585,6 +1673,8 @@ pub struct FileConfig {
     pub log: LogConfig,
     /// OS notification preferences.
     pub notifications: NotificationConfig,
+    /// Team mode: members sign in with passkeys at `url`.
+    pub team: TeamConfig,
 }
 
 impl Default for FileConfig {
@@ -1638,6 +1728,7 @@ impl Default for FileConfig {
             languages: Vec::new(),
             window_grid_count: Some(DEFAULT_WINDOW_GRID_COUNT),
             keys: BTreeMap::new(),
+            agents_keys: BTreeMap::new(),
             root_keys: BTreeMap::new(),
             popup: Vec::new(),
             terminal: TerminalOptions::default(),
@@ -1650,8 +1741,113 @@ impl Default for FileConfig {
             resolved_colors_light: None,
             log: LogConfig::default(),
             notifications: NotificationConfig::default(),
+            team: TeamConfig::default(),
         }
     }
+}
+
+/// `[team]`: team mode, where each member signs in as themselves with a
+/// passkey. On when `url` is set; read when oodi starts.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct TeamConfig {
+    /// The team's address, which passkeys are bound to: an `https://`
+    /// origin, or `http://localhost` (tests).
+    #[serde(deserialize_with = "team_url")]
+    pub url: Option<String>,
+}
+
+fn team_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    let url = String::deserialize(deserializer)?;
+    parse_team_url(&url)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+/// Reads config.toml once at startup: the config, and `[team] url`, which
+/// decides how browsers sign in, so it fails closed. A file that won't load
+/// still yields its team URL when it parses as TOML; an invalid team URL is
+/// an error. When it exists but can't be read or parsed and `team_was_on` (a
+/// users store exists), it's an error too, so a mistake elsewhere can't turn team mode off
+/// and let the token sign browsers in again; oodi must not start.
+pub async fn load_at_startup(
+    path: &std::path::Path,
+    team_was_on: bool,
+) -> (Result<FileConfig, String>, Result<Option<String>, String>) {
+    let fail_closed = |error: String| {
+        if team_was_on {
+            Err(error)
+        } else {
+            Ok(None)
+        }
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        // No file sets no team URL. This writes the commented defaults.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let config = match load(path) {
+                Ok(config) => resolve_remote_colors(config).await,
+                Err(error) => Err(error),
+            };
+            return (config, Ok(None));
+        }
+        Err(e) => {
+            let error = format!("{}: {e}", path.display());
+            return (Err(e.to_string()), fail_closed(error));
+        }
+    };
+    match toml::from_str::<FileConfig>(&text) {
+        Ok(config) => {
+            let team = Ok(config.team.url.clone());
+            (resolve_remote_colors(config).await, team)
+        }
+        Err(error) => (
+            Err(error.to_string()),
+            team_url_of(&text, path, team_was_on),
+        ),
+    }
+}
+
+/// `[team] url` from config text that didn't load as a config.
+fn team_url_of(
+    text: &str,
+    path: &std::path::Path,
+    team_was_on: bool,
+) -> Result<Option<String>, String> {
+    let table = match toml::from_str::<toml::Table>(text) {
+        Ok(table) => table,
+        Err(error) if team_was_on => return Err(format!("{}: {error}", path.display())),
+        Err(_) => return Ok(None),
+    };
+    match table.get("team") {
+        None => Ok(None),
+        Some(toml::Value::Table(team)) => match team.get("url") {
+            None => Ok(None),
+            Some(toml::Value::String(url)) => parse_team_url(url).map(Some),
+            Some(_) => Err("[team] url must be a string".into()),
+        },
+        Some(_) => Err("team must be a table, like [team]".into()),
+    }
+}
+
+/// The team URL as an origin: `https://`, or `http://localhost` for tests.
+pub fn parse_team_url(url: &str) -> Result<String, String> {
+    let origin = crate::auth::parse_origin(url.trim_end_matches('/')).map_err(|_| {
+        format!("[team] url {url:?} must be an origin, like https://oodi.example.com")
+    })?;
+    let parsed = reqwest::Url::parse(&origin).map_err(|e| e.to_string())?;
+    let local = parsed.scheme() == "http" && parsed.host_str() == Some("localhost");
+    if parsed.scheme() != "https" && !local {
+        return Err(format!(
+            "[team] url {url:?} must use https:// (or be http://localhost)"
+        ));
+    }
+    if parsed.domain().is_none() {
+        return Err(format!(
+            "[team] url {url:?} must name a host, not an IP address"
+        ));
+    }
+    Ok(origin)
 }
 
 /// Terminal emulator options; the frontend owns the grid size. All optional: an
@@ -2052,6 +2248,14 @@ pub struct FontEntry {
 pub struct ClientConfig {
     pub prefix: String,
     pub binds: Vec<Bind>,
+    /// The Agents view's whole second-key table: `[agents-keys]` and the
+    /// shared actions of `[keys]` over the defaults. `binds` is the Panes view's.
+    pub agents_binds: Vec<Bind>,
+    /// Actions that mean the same in both views, bound in `[keys]`.
+    pub shared_actions: Vec<String>,
+    /// Actions of the Agents view (`[agents-keys]`). Others, but shared ones,
+    /// are the Panes view's: running one from Agents shows Panes first.
+    pub agents_actions: Vec<String>,
     /// `[root-keys]`: keys that run their action without the prefix.
     pub root_binds: Vec<Bind>,
     /// The configured shell for new panes, or `null` for `default_shell`.
@@ -2195,6 +2399,8 @@ pub struct ClientConfig {
     /// Whether this tab reaches the server through an oodi connect relay;
     /// set per control socket (`connect::relay_event`).
     pub relayed: bool,
+    /// The team's URL in team mode (`[team] url`, as read at startup).
+    pub team_url: Option<String>,
     /// Where the browser's address bar searches; `%s` is the text.
     pub browser_search_url: Option<String>,
     /// Whether the server found Multipass for sandboxed sessions.
@@ -2604,6 +2810,19 @@ pub fn generate_config_toml() -> String {
             format!("# {action} = \"{escaped}\"\n")
         })
         .collect();
+    let mut agents_binds: Vec<(&str, &str)> = AGENTS_BINDS.to_vec();
+    agents_binds.sort_by_key(|(_, action)| *action);
+    let line = |(key, action): &(&str, &str)| format!("# {action} = \"{key}\"\n");
+    let agents_keys_lines: String = agents_binds
+        .iter()
+        .filter(|(_, action)| agents_action(action))
+        .map(line)
+        .collect();
+    let agents_pages_lines: String = agents_binds
+        .iter()
+        .filter(|(_, action)| !agents_action(action))
+        .map(line)
+        .collect();
 
     format!(
         r##"# oodi configuration
@@ -2739,9 +2958,21 @@ pub fn generate_config_toml() -> String {
 # colors-dark = "catppuccin-mocha"
 # colors-light = "https://example.com/theme.yml"
 
-# Per-action key overrides. Uncomment a line to rebind that action.
+# Per-action key overrides. Uncomment a line to rebind that action. These are
+# the Panes view's keys, and the keys of actions shared by both views (views,
+# sessions, the command palette, key help, colors, and fonts), which the
+# Agents view looks up after its own.
 # [keys]
 {keys_lines}
+# The Agents view's pages are shared actions, unbound in the Panes view. In
+# the Agents view they default to these keys; setting one in [keys] moves it
+# in both views.
+{agents_pages_lines}
+# The Agents view's own actions, after the prefix. In the Agents view, keys
+# set here come first, then keys of shared actions set in [keys], then the
+# defaults. A key bound to nothing does nothing in the Agents view.
+# [agents-keys]
+{agents_keys_lines}
 # Keys that run an action without the prefix, like tmux's `bind -n`, in the
 # same notation as the prefix. None by default: these keys never reach programs
 # in panes, and C-h/j/k/l are Backspace, newline, kill-line, and clear-screen
@@ -2916,6 +3147,13 @@ pub fn generate_config_toml() -> String {
 # os = true
 # os-level = "attention"   # lowest level shown: "info", "success", "attention", or "error"
 
+# Team mode: each member signs in as themselves with a passkey at the team's
+# address, which passkeys are bound to; changing it means every member enrolls
+# again. Read when oodi starts. Members share one Unix account, so they can
+# read each other's files and processes.
+# [team]
+# url = "https://oodi.example.com"   # https://, or http://localhost for testing
+
 # Wallpaper shader layers, bottom first (at most {MAX_WALLPAPER_SHADER_LAYERS}). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >
 # Wallpaper to explore shaders and parameters and copy the full TOML.
@@ -3006,27 +3244,107 @@ fn variant_palette(file: &FileConfig, mode: ColorMode) -> (BaseTheme, String) {
     })
 }
 
+/// A bind's key as the browser looks it up: `Space` (any case, after
+/// modifiers) is `KeyboardEvent.key`'s " ".
+fn bind_key(key: &str) -> String {
+    let mut mods = 0;
+    while key[mods..].starts_with("C-") || key[mods..].starts_with("M-") {
+        mods += 2;
+    }
+    if key[mods..].eq_ignore_ascii_case("space") {
+        format!("{} ", &key[..mods])
+    } else {
+        key.to_string()
+    }
+}
+
+/// One way to bind an action: from an override (`explicit`) or a default.
+struct Candidate<'a> {
+    action: &'a str,
+    key: &'a str,
+    explicit: bool,
+}
+
+/// A bind table from candidates in priority order. An overridden action
+/// drops its defaults, and a key goes to the first candidate claiming it, so
+/// overrides (listed first) drop defaults on their keys, and clashing
+/// overrides keep the first: the earlier table's, then the alphabetically
+/// first action's.
+fn resolve_table(candidates: Vec<Candidate>) -> Vec<Bind> {
+    let overridden: BTreeSet<&str> = candidates
+        .iter()
+        .filter(|c| c.explicit)
+        .map(|c| c.action)
+        .collect();
+    let mut binds: Vec<Bind> = Vec::new();
+    for c in candidates {
+        let key = bind_key(c.key);
+        if (!c.explicit && overridden.contains(c.action)) || binds.iter().any(|b| b.key == key) {
+            continue;
+        }
+        binds.push(Bind {
+            key,
+            action: c.action.to_string(),
+        });
+    }
+    binds.sort_by(|a, b| a.action.cmp(&b.action));
+    binds
+}
+
+/// Overrides of `table` that pass `known` (session overrides aren't parsed).
+fn overrides<'a>(
+    table: &'a BTreeMap<String, String>,
+    known: impl Fn(&str) -> bool + 'a,
+) -> impl Iterator<Item = Candidate<'a>> + 'a {
+    table
+        .iter()
+        .filter(move |(action, _)| known(action))
+        .map(|(action, key)| Candidate {
+            action,
+            key,
+            explicit: true,
+        })
+}
+
+fn defaults<'a>(
+    table: &'a [(&'a str, &'a str)],
+    known: impl Fn(&str) -> bool + 'a,
+) -> impl Iterator<Item = Candidate<'a>> + 'a {
+    table
+        .iter()
+        .filter(move |(_, action)| known(action))
+        .map(|(key, action)| Candidate {
+            action,
+            key,
+            explicit: false,
+        })
+}
+
+/// The Agents view's table: `[agents-keys]`, then `[keys]`' shared actions,
+/// over the Agents defaults, then the shared actions' `[keys]` defaults.
+fn resolve_agents_binds(file: &FileConfig) -> Vec<Bind> {
+    let shared = |action: &str| SHARED_ACTIONS.contains(&action);
+    resolve_table(
+        overrides(&file.agents_keys, agents_action)
+            .chain(overrides(&file.keys, shared))
+            .chain(defaults(AGENTS_BINDS, |_| true))
+            .chain(defaults(DEFAULT_BINDS, shared))
+            .collect(),
+    )
+}
+
 /// Merge a FileConfig's `[keys]` overrides over the default bind table to produce
 /// the ClientConfig the browser consumes. An override moves the action onto a new
 /// key (the action's old default key is dropped); identical-key collisions take
 /// the override. `system` is the reported system color mode for `appearance = "auto"`.
 pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
-    // Primary table: one canonical key per action (used for the ? overlay and
-    // for user overrides).
-    let mut by_action: BTreeMap<String, String> = DEFAULT_BINDS
-        .iter()
-        .map(|(k, a)| (a.to_string(), k.to_string()))
-        .collect();
-
-    // Session overrides aren't parsed, so check them here too.
-    for (action, key) in file.keys.iter().filter(|(action, _)| known_action(action)) {
-        by_action.insert(action.clone(), key.clone());
-    }
-
-    let mut binds: Vec<Bind> = by_action
-        .into_iter()
-        .map(|(action, key)| Bind { key, action })
-        .collect();
+    // Primary table: one key per action (used for the ? overlay and for user
+    // overrides).
+    let mut binds = resolve_table(
+        overrides(&file.keys, known_action)
+            .chain(defaults(DEFAULT_BINDS, |_| true))
+            .collect(),
+    );
 
     // Extra hjkl binds, unless a user override took the key.
     for (key, action) in VI_BINDS {
@@ -3040,9 +3358,10 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
 
     // Popup keys win over any other bind of the same key.
     for (index, popup) in file.popup.iter().enumerate() {
-        binds.retain(|bind| bind.key != popup.key);
+        let key = bind_key(&popup.key);
+        binds.retain(|bind| bind.key != key);
         binds.push(Bind {
-            key: popup.key.clone(),
+            key,
             action: format!("popup-{index}"),
         });
     }
@@ -3176,6 +3495,9 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
             .clone()
             .unwrap_or_else(|| DEFAULT_PREFIX.to_string()),
         binds,
+        agents_binds: resolve_agents_binds(file),
+        shared_actions: SHARED_ACTIONS.iter().map(|a| a.to_string()).collect(),
+        agents_actions: AGENTS_ACTIONS.iter().map(|a| a.to_string()).collect(),
         root_binds: file
             .root_keys
             .iter()
@@ -3261,6 +3583,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         .collect(),
         browser: crate::browser::available(),
         relayed: false,
+        team_url: crate::team::url().map(str::to_owned),
         browser_search_url: file.browser.search_url.clone(),
         multipass: crate::multipass::available(),
         multipass_shell: file
@@ -4066,6 +4389,95 @@ palette:
         );
     }
 
+    #[tokio::test]
+    async fn startup_fails_closed_when_it_cannot_tell_team_mode() {
+        let dir = std::env::temp_dir().join(format!("oodi-team-config-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let team = |text: &str, was_on: bool| {
+            std::fs::write(&path, text).unwrap();
+            let path = path.clone();
+            async move { load_at_startup(&path, was_on).await }
+        };
+        let url = Some("https://oodi.example.com".to_owned());
+        // Any TOML spelling of the table, even when the config doesn't load.
+        for text in [
+            "[team]\nurl = \"https://oodi.example.com\"\nbogus = 1\n",
+            "[\"team\"]\nurl = \"https://oodi.example.com\"\nbogus = 1\n",
+            "team.url = \"https://oodi.example.com\"\nbogus = 1\n",
+            "team = { url = \"https://oodi.example.com\" }\nbogus = 1\n",
+            "[ team ]\n'url' = \"https://oodi.example.com\"\n",
+        ] {
+            for was_on in [false, true] {
+                let (_, found) = team(text, was_on).await;
+                assert_eq!(found, Ok(url.clone()), "{text}");
+            }
+        }
+        let (config, found) = team("[team]\nurl = \"https://oodi.example.com\"\n", false).await;
+        assert!(config.is_ok());
+        assert_eq!(found, Ok(url.clone()));
+        // An invalid team URL never starts.
+        assert!(team("[team]\nurl = \"http://oodi.example.com\"\n", false)
+            .await
+            .1
+            .is_err());
+        assert!(team("team = { url = 5 }\n", false).await.1.is_err());
+        assert!(team("team = \"https://oodi.example.com\"\n", true)
+            .await
+            .1
+            .is_err());
+        // Unparsable: fatal once team mode was on, else the defaults as before.
+        let broken = "[\"team\"]\nurl = \"https://oodi.example.com\"\n[unclosed\n";
+        assert!(team(broken, true).await.1.is_err());
+        assert_eq!(team(broken, false).await.1, Ok(None));
+        // Unreadable likewise (a directory in its place).
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(load_at_startup(&path, true).await.1.is_err());
+        assert_eq!(load_at_startup(&path, false).await.1, Ok(None));
+        std::fs::remove_dir(&path).unwrap();
+        // No file at all: no team URL; the defaults are written.
+        assert_eq!(load_at_startup(&path, true).await.1, Ok(None));
+        assert!(path.is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn team_urls_are_https_or_localhost_origins() {
+        let parse = |url: &str| {
+            toml::from_str::<FileConfig>(&format!("[team]\nurl = \"{url}\"\n"))
+                .map(|file| file.team.url)
+                .map_err(|e| e.to_string())
+        };
+        assert_eq!(
+            parse("https://oodi.example.com/").unwrap().as_deref(),
+            Some("https://oodi.example.com")
+        );
+        assert_eq!(
+            parse("http://localhost:5173").unwrap().as_deref(),
+            Some("http://localhost:5173")
+        );
+        for bad in [
+            "http://oodi.example.com",
+            "https://oodi.example.com/team",
+            "https://10.0.0.1",
+            "oodi.example.com",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(FileConfig::default().team.url, None);
+        let example = generate_config_toml();
+        let table = example
+            .lines()
+            .skip_while(|line| *line != "# [team]")
+            .take_while(|line| line.starts_with('#'))
+            .map(|line| line.trim_start_matches('#').trim_start())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let file: FileConfig = toml::from_str(&table).unwrap();
+        assert!(file.team.url.is_some());
+    }
+
     #[test]
     fn browser_search_url_must_be_http_with_a_placeholder() {
         let parse = |url: &str| {
@@ -4339,6 +4751,81 @@ palette:
     }
 
     #[test]
+    fn agents_keys_are_validated_and_resolved() {
+        let defaults = resolve_binds(&FileConfig::default(), ColorMode::Dark);
+        let has = |binds: &[Bind], key: &str, action: &str| {
+            binds.iter().any(|b| b.key == key && b.action == action)
+        };
+        assert!(has(&defaults.agents_binds, "t", "agents-tasks"));
+        assert!(has(&defaults.agents_binds, "T", "new-task"));
+        // The table is whole: shared actions' [keys] defaults are in it.
+        assert!(has(&defaults.agents_binds, "a", "agents"));
+        assert!(has(&defaults.agents_binds, ":", "command-palette"));
+        assert!(!defaults.agents_binds.iter().any(|b| b.action == "editor"));
+        assert!(!defaults.binds.iter().any(|b| b.action == "agents-tasks"));
+        assert!(defaults.shared_actions.iter().any(|a| a == "agents-tasks"));
+        assert!(!defaults.shared_actions.iter().any(|a| a == "editor"));
+        assert!(defaults.agents_actions.iter().any(|a| a == "new-task"));
+        // Every default [agents-keys] line parses once uncommented.
+        let generated: String = generate_config_toml()
+            .lines()
+            .skip_while(|line| *line != "# [agents-keys]")
+            .take_while(|line| !line.is_empty())
+            .map(|line| format!("{}\n", line.trim_start_matches("# ")))
+            .collect();
+        let file: FileConfig = toml::from_str(&generated).unwrap();
+        assert_eq!(file.agents_keys.len(), AGENTS_ACTIONS.len());
+
+        // A create action's override moves it, taking its key from a default;
+        // membership doesn't follow the keys.
+        let file: FileConfig = toml::from_str(
+            "[keys]\nagents-epics = \"e\"\nagents-tasks = \"F2\"\n\n[agents-keys]\nnew-epic = \"T\"\nnew-task = \"Space\"\n",
+        )
+        .unwrap();
+        let resolved = resolve_binds(&file, ColorMode::Dark);
+        assert!(has(&resolved.agents_binds, "T", "new-epic"));
+        assert!(has(&resolved.agents_binds, " ", "new-task"));
+        assert!(!resolved.agents_binds.iter().any(|b| b.key == "E"));
+        assert_eq!(resolved.agents_actions, defaults.agents_actions);
+        // A shared action set in [keys] moves in both views, dropping
+        // defaults on its key, and only one action keeps a key.
+        for binds in [&resolved.binds, &resolved.agents_binds] {
+            assert!(has(binds, "e", "agents-epics"));
+            assert!(has(binds, "F2", "agents-tasks"));
+            assert!(!has(binds, "t", "agents-tasks"));
+            assert_eq!(binds.iter().filter(|b| b.key == "e").count(), 1);
+        }
+        assert!(!resolved.binds.iter().any(|b| b.action == "editor"));
+        assert!(has(&resolved.binds, "t", "process-view"));
+
+        // Clashing overrides: [agents-keys] wins over [keys], then the
+        // alphabetically first action.
+        let file: FileConfig = toml::from_str(
+            "[keys]\nagents-live = \"x\"\nchoose-tree = \"y\"\nagents-usage = \"y\"\n\n[agents-keys]\nnew-chat = \"x\"\n",
+        )
+        .unwrap();
+        let resolved = resolve_binds(&file, ColorMode::Dark);
+        assert!(has(&resolved.agents_binds, "x", "new-chat"));
+        assert!(has(&resolved.binds, "x", "agents-live"));
+        for binds in [&resolved.binds, &resolved.agents_binds] {
+            assert!(has(binds, "y", "agents-usage"));
+            assert!(!binds.iter().any(|b| b.action == "choose-tree"));
+        }
+        assert_eq!(bind_key("C-M-space"), "C-M- ");
+
+        for (bad, message) in [
+            ("editor = \"e\"", "unknown action \"editor\""),
+            ("command-palette = \":\"", "bind it in [keys]"),
+            ("agents-tasks = \"t\"", "bind it in [keys]"),
+        ] {
+            let Err(err) = toml::from_str::<FileConfig>(&format!("[agents-keys]\n{bad}\n")) else {
+                panic!("{bad} parsed");
+            };
+            assert!(err.to_string().contains(message), "{err}");
+        }
+    }
+
+    #[test]
     fn keys_reject_unknown_actions() {
         let Err(err) = toml::from_str::<FileConfig>("[keys]\noverview = \"g\"\n") else {
             panic!("an unknown action parsed");
@@ -4457,9 +4944,13 @@ palette:
         }
         for action in DEFAULT_BINDS
             .iter()
+            .chain(AGENTS_BINDS)
             .map(|(_, a)| *a)
             .chain(UNBOUND_ACTIONS.iter().copied())
+            .chain(SHARED_ACTIONS.iter().copied())
         {
+            // `[keys]` binds every action, so palettes and Panes reach them.
+            assert!(known_action(action), "[keys] can't bind {action}");
             assert!(
                 frontend.iter().any(|a| a == action) || action.starts_with("resize-pane-"),
                 "runAction doesn't handle {action}"
