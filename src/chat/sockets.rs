@@ -36,12 +36,16 @@ pub async fn host(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> Response {
+    let principal = principal.map(|axum::Extension(p)| p);
     if state.read().await.find_pane(pane_id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
     ws.max_message_size(MAX_HOST_MESSAGE)
-        .on_upgrade(move |socket| host_socket(state, pane_id, socket))
+        .on_upgrade(move |socket| async move {
+            crate::team::while_valid(principal, host_socket(state, pane_id, socket)).await;
+        })
 }
 
 async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
@@ -420,14 +424,19 @@ pub async fn browser(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
     Query(query): Query<FollowQuery>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> Response {
+    let principal = principal.map(|axum::Extension(p)| p);
     if state.read().await.find_pane(pane_id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
     let since = query.chat.zip(query.since);
     ws.max_message_size(MAX_CLIENT_MESSAGE)
         .max_frame_size(MAX_CLIENT_MESSAGE)
-        .on_upgrade(move |socket| browser_socket(state, pane_id, since, socket))
+        .on_upgrade(move |socket| async move {
+            let socket = browser_socket(state, pane_id, since, socket);
+            crate::team::while_valid(principal, socket).await;
+        })
 }
 
 /// The pane's chat, loaded from its file if need be, and what follows it.

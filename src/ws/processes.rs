@@ -486,8 +486,15 @@ async fn send_snapshot(
     ws_tx.send(Message::Text(text.into())).await.map_err(|_| ())
 }
 
-pub async fn handle(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+pub async fn handle(
+    State(state): State<AppState>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    let principal = principal.map(|axum::Extension(p)| p);
+    ws.on_upgrade(move |socket| async move {
+        crate::team::while_valid(principal, handle_socket(socket, state)).await;
+    })
 }
 
 async fn handle_socket(socket: WebSocket, state: AppState) {

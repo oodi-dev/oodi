@@ -46,6 +46,11 @@ actions, saved state, and API types can change in any release.
   agents, `[` and `]` shorten or lengthen the time range, `t` changes the
   token type, and Tab reaches every control
   ([#386](https://github.com/oodi-dev/oodi/pull/386)).
+- Team mode: each pane belongs to the member who created it, and its shell
+  gets a pane token that acts as that member instead of the access token,
+  so `oodi` in a member's pane can't do what only admins can, and stops
+  working once the member is disabled
+  ([#392](https://github.com/oodi-dev/oodi/pull/392)).
 
 ### Changed
 

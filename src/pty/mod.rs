@@ -371,6 +371,9 @@ pub struct PtyHandle {
     command: Option<crate::popup::Spawn>,
     /// `OODI_PANE_ID`: a popup's names the pane it opened over.
     env_pane: Uuid,
+    /// `OODI_AUTH_TOKEN` in place of the access token: a team member's
+    /// pane token.
+    auth_token: Option<String>,
     /// The shell's exit status once reaped; 128 + the signal if killed.
     exit_status: Arc<Mutex<Option<i32>>>,
     /// The pane stays, with its output, once its program exits.
@@ -463,6 +466,7 @@ impl PtyHandle {
             guest: None,
             command: None,
             env_pane: pane_id,
+            auth_token: None,
             exit_status: Arc::default(),
             keep_open: false,
             runs_command: false,
@@ -478,6 +482,10 @@ impl PtyHandle {
         self.env_pane = pane;
         self.command = Some(spawn);
         self
+    }
+
+    pub fn set_auth_token(&mut self, token: Option<String>) {
+        self.auth_token = token;
     }
 
     fn is_popup(&self) -> bool {
@@ -858,7 +866,11 @@ impl PtyHandle {
         if let Some(exe) = &self.bin {
             cmd.env("OODI_BIN", exe);
         }
-        if let Some(token) = crate::auth::shell_token() {
+        if let Some(token) = self
+            .auth_token
+            .clone()
+            .or_else(|| crate::auth::shell_token().map(str::to_owned))
+        {
             cmd.env("OODI_AUTH_TOKEN", token);
         }
         cmd.env(

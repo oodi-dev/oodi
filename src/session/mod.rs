@@ -125,6 +125,8 @@ pub struct Pane {
     pub chat: Option<crate::chat::store::PaneChat>,
     /// What oodi made the pane for, in a system session.
     pub tag: Option<SystemTag>,
+    /// The team member who created it, whom its shell's pane token acts as.
+    pub owner: Option<Uuid>,
 }
 
 /// The native editor over a pane, the same in every tab.
@@ -289,10 +291,14 @@ pub struct PromptLock {
 }
 
 impl Pane {
-    pub fn new(id: Uuid, pty: PtyHandle) -> Self {
+    /// `owner` is the member who creates it (`team::actor`); in team mode
+    /// its shell gets a pane token acting as them.
+    pub fn new(id: Uuid, mut pty: PtyHandle, owner: Option<Uuid>) -> Self {
+        pty.set_auth_token(crate::team::shell_token_for(id, owner));
         Self {
             id,
             pty,
+            owner,
             unread: None,
             prompt: Arc::default(),
             editor: PaneEditor::default(),
@@ -421,6 +427,10 @@ pub struct PaneSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub tag: Option<SystemTag>,
+    /// The team member who created it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub owner: Option<Uuid>,
 }
 
 /// A pane running an agent, as listed to automation.

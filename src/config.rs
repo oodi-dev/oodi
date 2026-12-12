@@ -766,8 +766,9 @@ pub enum SubCommand {
     Uninstall,
     /// Restart the background service (e.g. after updating the oodi binary).
     Restart,
-    /// Move the running `--profile` server to this binary in place, keeping
-    /// its shells and scrollback.
+    /// Move the running server to this binary in place, keeping its shells
+    /// and scrollback. Inside an oodi pane this targets that pane's server;
+    /// otherwise the `--profile` server.
     Upgrade,
     /// Print the in-place upgrade format this binary accepts, and its version.
     #[command(hide = true)]
