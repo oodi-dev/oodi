@@ -2282,6 +2282,9 @@ pub struct ClientConfig {
     /// resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
     pub default_binds: Vec<Bind>,
     pub agents_default_binds: Vec<Bind>,
+    /// Extra Panes keys for actions already bound (hjkl), each added only
+    /// while no other bind has its key.
+    pub alias_binds: Vec<Bind>,
     /// `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
     pub popups: Vec<PopupBinding>,
     /// Logging levels configured for the server.
@@ -3539,6 +3542,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         agents_keys: file.agents_keys.clone(),
         default_binds: default_table(DEFAULT_BINDS),
         agents_default_binds: default_table(AGENTS_BINDS),
+        alias_binds: default_table(VI_BINDS),
         popups: file.popup.clone(),
         log: file.log.clone(),
         notifications: file.notifications.clone(),

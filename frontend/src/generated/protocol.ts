@@ -686,6 +686,11 @@ agents_keys: { [key in string]: string },
  */
 default_binds: Array<Bind>, agents_default_binds: Array<Bind>,
 /**
+ * Extra Panes keys for actions already bound (hjkl), each added only
+ * while no other bind has its key.
+ */
+alias_binds: Array<Bind>,
+/**
  * `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
  */
 popups: Array<PopupBinding>,

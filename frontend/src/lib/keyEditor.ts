@@ -59,10 +59,14 @@ function candidates(config: ClientConfig, draft: KeyDraft, view: KeyView): Candi
   ];
 }
 
-/** A view's table for the draft. In Panes, `[[popup]]` keys win over any other. */
+/**
+ * A view's table for the draft, as `resolve_binds` builds it. In Panes,
+ * aliases (hjkl) take keys nothing else has, then `[[popup]]` keys win over any other.
+ */
 function table(config: ClientConfig, draft: KeyDraft, view: KeyView): Bind[] {
   const binds = resolveTable(candidates(config, draft, view));
   if (view === 'agents') return binds;
+  for (const alias of config.alias_binds) if (!binds.some((b) => b.key === alias.key)) binds.push(alias);
   const popups = config.binds.filter((bind) => popupIndex(bind.action) !== null);
   return [...binds.filter((bind) => !popups.some((popup) => popup.key === bind.key)), ...popups];
 }
@@ -72,11 +76,11 @@ export type KeyGroup = 'panes' | 'agents' | 'shared';
 export type KeyRow = {
   group: KeyGroup;
   action: string;
-  /** The key shown: the one it runs on, else the one it asks for. */
+  /** The key shown: the first it asks for and runs on, else any it runs on (an alias), else the one it asks for. */
   key: string;
   /** Whether the key runs the action in no view (its key is taken everywhere it applies). */
   unbound: boolean;
-  /** Where its key runs another action instead. */
+  /** Keys it asks for that run another action instead, per view. */
   taken: { view: KeyView; key: string; by: string }[];
 };
 
@@ -113,14 +117,16 @@ export function keyRows(config: ClientConfig, draft: KeyDraft): KeyRow[] {
       })
       .filter((v) => v.keys.length > 0);
     if (asked.length === 0) return null;
+    const holds = (view: KeyView, key: string) => tables[view].some((b) => b.action === action && b.key === key);
     const bound = asked.flatMap(({ view }) => tables[view].filter((b) => b.action === action).map((b) => b.key));
-    const key = bound[0] ?? asked[0].keys[0];
-    // A view where the action lost every key names who holds the first.
-    const taken = asked.flatMap(({ view, keys }) => {
-      if (tables[view].some((b) => b.action === action)) return [];
-      const holder = tables[view].find((b) => b.key === keys[0]);
-      return holder ? [{ view, key: keys[0], by: holder.action }] : [];
-    });
+    const key =
+      asked.flatMap(({ view, keys }) => keys.filter((k) => holds(view, k)))[0] ?? bound[0] ?? asked[0].keys[0];
+    const taken = asked.flatMap(({ view, keys }) =>
+      keys.flatMap((k) => {
+        const holder = holds(view, k) ? undefined : tables[view].find((b) => b.key === k);
+        return holder ? [{ view, key: k, by: holder.action }] : [];
+      }),
+    );
     return { group, action, key, unbound: bound.length === 0, taken };
   };
 
