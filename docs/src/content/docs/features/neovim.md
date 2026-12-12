@@ -25,7 +25,7 @@ configured as your editor, open it from the status bar. You can also use
 
 In [team mode](../configuration/access.md#team-mode) the Neovim GUI is off,
 as all members would share one Neovim, and `editor` falls back to oodi's own
-editor. `oodi open-editor --kind neovim` runs `$EDITOR` in the pane instead.
+editor, which `oodi open-editor` without `--kind` opens. `oodi open-editor --kind neovim` runs `$EDITOR` in the pane instead.
 
 `winblend` and `pumblend` make floating windows and the completion menu
 translucent, as in the screenshots, blurring what's behind them by

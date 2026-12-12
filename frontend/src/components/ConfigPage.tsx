@@ -46,6 +46,7 @@ import {
   getWallpaperSpeed,
 } from '../state/configDefaults';
 import { useStore } from '../state/store';
+import { actionAvailable } from '../lib/actionAvailable';
 import { ConnectSettings, ConnectSetup } from './ConnectSettings';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -695,7 +696,9 @@ export function ConfigPage({ config, send, request }: Props) {
   // `[[popup]]` tables set popup keys, not `[keys]`.
   const bindingRows = [
     ...new Map(
-      config.binds.filter((bind) => popupIndex(bind.action) === null).map((bind) => [bind.action, bind]),
+      config.binds
+        .filter((bind) => popupIndex(bind.action) === null && actionAvailable(bind.action, config))
+        .map((bind) => [bind.action, bind]),
     ).values(),
   ].sort((left, right) => left.action.localeCompare(right.action));
 

@@ -57,7 +57,8 @@ actions, saved state, and API types can change in any release.
 - Team mode turns off the built-in browser, Neovim GUI, and VS Code, which
   would run as one account shared by every member: their keys and buttons
   say so or are hidden, `editor` falls back to oodi's own editor, and
-  `oodi open-editor --kind neovim|vscode` runs `$EDITOR`.
+  `oodi open-editor --kind neovim|vscode` runs `$EDITOR`
+  ([#391](https://github.com/oodi-dev/oodi/pull/391)).
 
 ### Fixed
 

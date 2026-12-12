@@ -50,7 +50,9 @@ printed per file as it ends. Stacks put a fake
 to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
 a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
 and a fake `grok`;
-its `test-editor` is the server's `$EDITOR`. They set `OODI_NO_UPDATE_CHECK`,
+its `test-editor` is the server's `$EDITOR`. A `// browser-test-stack: surface-stubs` line
+puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
+any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK`,
 so no stack asks GitHub for releases (tests set update status themselves). Stack shells read `shrc` in the
 stack's config dir (`ENV`) if a file writes one. Async page predicates must
 use `waitForAsync` (`browser-test-utils.ts`): `page.waitForFunction` treats a
