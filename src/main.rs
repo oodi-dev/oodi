@@ -558,6 +558,9 @@ async fn main() {
             eprintln!("oodi: team mode: {error}");
             std::process::exit(2);
         });
+        if let Some(team) = team::get() {
+            team.set_state(state.clone());
+        }
         tracing::info!("team mode at {url}");
         if team::get().is_some_and(|team| team.needs_bootstrap()) {
             eprintln!(

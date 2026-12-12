@@ -39,6 +39,8 @@ pub struct Session {
 
 pub struct Keys {
     session: hmac::Key,
+    /// Signs team mode's pane tokens (`pane_token`).
+    pane: hmac::Key,
     ceremony: aead::LessSafeKey,
     /// Bound into every MAC and seal, so nothing carries over to another
     /// hostname's registration.
@@ -52,12 +54,14 @@ impl Keys {
         let root = hmac::Key::new(hmac::HMAC_SHA256, secret);
         let derive = |label: &[u8]| hmac::sign(&root, label);
         let session = hmac::Key::new(hmac::HMAC_SHA256, derive(b"oodi session v1").as_ref());
+        let pane = hmac::Key::new(hmac::HMAC_SHA256, derive(b"oodi pane token v1").as_ref());
         let ceremony = derive(&[b"oodi ceremony v1".as_slice(), &salt].concat());
         let ceremony = aead::LessSafeKey::new(
             aead::UnboundKey::new(&aead::AES_256_GCM, ceremony.as_ref()).unwrap(),
         );
         Self {
             session,
+            pane,
             ceremony,
             rp_id: rp_id.to_owned(),
         }
@@ -117,6 +121,29 @@ impl Keys {
         let issued = u64::from_be_bytes(payload[17..25].try_into().ok()?);
         let expires = u64::from_be_bytes(payload[25..33].try_into().ok()?);
         (issued <= now + 60 && now < expires).then_some(Session { credential, issued })
+    }
+
+    fn pane_mac(&self, pane: uuid::Uuid) -> hmac::Tag {
+        let mut input = b"oodi-pane\0".to_vec();
+        input.extend_from_slice(self.rp_id.as_bytes());
+        input.push(0);
+        input.extend_from_slice(pane.as_bytes());
+        hmac::sign(&self.pane, &input)
+    }
+
+    /// `p1.<pane id>.<MAC>`: a token naming `pane`, derived rather than
+    /// stored, so it survives restarts and upgrades.
+    pub fn pane_token(&self, pane: uuid::Uuid) -> String {
+        format!("p1.{pane}.{}", b64().encode(self.pane_mac(pane)))
+    }
+
+    /// The pane a token from `pane_token` names, if this key signed it.
+    pub fn verify_pane_token(&self, token: &str) -> Option<uuid::Uuid> {
+        let (pane, mac) = token.strip_prefix("p1.")?.split_once('.')?;
+        let pane = uuid::Uuid::parse_str(pane).ok()?;
+        let mac = b64().decode(mac).ok()?;
+        let expected = self.pane_mac(pane);
+        crate::auth::constant_time_eq(expected.as_ref(), &mac).then_some(pane)
     }
 
     fn aad(&self) -> aead::Aad<Vec<u8>> {
@@ -245,6 +272,34 @@ mod tests {
         assert!(keys.verify(&cookie, last + 1).is_none());
         // Issued well in the future: not from this clock.
         assert!(keys.verify(&keys.sign(credential, 5_000), 1_000).is_none());
+    }
+
+    #[test]
+    fn pane_tokens_name_their_pane_under_this_key_only() {
+        let keys = keys("team:oodi.test");
+        let pane = uuid::Uuid::new_v4();
+        let token = keys.pane_token(pane);
+        assert!(token.starts_with(&format!("p1.{pane}.")));
+        assert_eq!(keys.verify_pane_token(&token), Some(pane));
+        // Stable, so tokens survive restarts.
+        assert_eq!(keys.pane_token(pane), token);
+        // Another pane's MAC, another label, another secret, or no MAC.
+        let other = uuid::Uuid::new_v4();
+        let (_, mac) = token.rsplit_once('.').unwrap();
+        assert_eq!(keys.verify_pane_token(&format!("p1.{other}.{mac}")), None);
+        assert_eq!(
+            keys.verify_pane_token(&super::tests::keys("team:x").pane_token(pane)),
+            None
+        );
+        let elsewhere = Keys::derive(&[8u8; 32], "team:oodi.test", [1; 16]);
+        assert_eq!(keys.verify_pane_token(&elsewhere.pane_token(pane)), None);
+        assert_eq!(keys.verify_pane_token(&format!("p1.{pane}.")), None);
+        assert_eq!(keys.verify_pane_token(&format!("p2.{pane}.{mac}")), None);
+        assert_eq!(keys.verify_pane_token(&token[..token.len() - 1]), None);
+        // Sessions and pane tokens don't stand in for each other.
+        let cookie = keys.sign(pane.into_bytes(), 1_000);
+        assert_eq!(keys.verify_pane_token(&cookie), None);
+        assert!(keys.verify(&token, 1_000).is_none());
     }
 
     #[test]

@@ -11201,6 +11201,14 @@
                 "type": "null"
               }
             ]
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it."
           }
         }
       },

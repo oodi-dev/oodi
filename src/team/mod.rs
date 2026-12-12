@@ -60,6 +60,29 @@ pub fn get() -> Option<&'static Arc<Team>> {
     TEAM.get()
 }
 
+tokio::task_local! {
+    /// The member a request or command acts as, who owns the panes it makes.
+    static ACTOR: Option<Uuid>;
+}
+
+/// Runs `work` as `owner`: panes it creates are theirs (`actor`).
+pub async fn acting<F: std::future::Future>(owner: Option<Uuid>, work: F) -> F::Output {
+    ACTOR.scope(owner, work).await
+}
+
+/// The member the current request or command acts as, if any; none for the
+/// access token, guests, and oodi's own work (startup, the task runner).
+pub fn actor() -> Option<Uuid> {
+    ACTOR.try_with(|owner| *owner).ok().flatten()
+}
+
+/// The token a shell of `pane` gets in place of the access token: in team
+/// mode, a pane token for an owned pane. Unowned panes keep the access token.
+pub fn shell_token_for(pane: Uuid, owner: Option<Uuid>) -> Option<String> {
+    owner?;
+    get().map(|team| team.keys.pane_token(pane))
+}
+
 /// Loads the users store and sign-in keys; team mode needs a state file.
 pub fn init(state_file: Option<&Path>, token: &str) -> Result<Option<Arc<Team>>, String> {
     let Some(url) = url() else {
@@ -87,6 +110,8 @@ pub struct Team {
     /// Single-use setup codes (`oodi team-setup`), which stand in for the
     /// token where it can't be used: at a relayed team URL.
     setup_codes: Mutex<Vec<(String, Instant)>>,
+    /// Sessions, to find a pane token's pane and owner.
+    state: OnceLock<crate::AppState>,
 }
 
 fn b64() -> base64::engine::GeneralPurpose {
@@ -153,6 +178,7 @@ impl Team {
             used: Mutex::default(),
             starts: Mutex::new((Instant::now(), 0)),
             setup_codes: Mutex::default(),
+            state: OnceLock::new(),
         })
     }
 
@@ -213,17 +239,36 @@ impl Team {
         Ok(self.keys.sign(id, now))
     }
 
+    /// Lets pane tokens find their panes.
+    pub fn set_state(&self, state: crate::AppState) {
+        let _ = self.state.set(state);
+    }
+
+    /// What a pane token acts as: its pane's owner, while the pane exists
+    /// and its owner is an enabled member.
+    pub async fn pane_principal(&self, token: &str) -> Option<Principal> {
+        let pane = self.keys.verify_pane_token(token)?;
+        let owner = self.state.get()?.read().await.find_pane(pane)?.owner?;
+        let enabled = self
+            .store
+            .lock()
+            .unwrap()
+            .member(owner)
+            .is_some_and(|m| !m.disabled);
+        enabled.then_some(Principal::Pane { pane, owner })
+    }
+
     /// Whether `principal` may administer the server.
     pub fn is_admin(&self, principal: &Principal) -> bool {
         match principal {
             Principal::Admin => true,
-            Principal::Member(id) => self
+            Principal::Member(id) | Principal::Pane { owner: id, .. } => self
                 .store
                 .lock()
                 .unwrap()
                 .member(*id)
                 .is_some_and(|m| m.role == Role::Admin && !m.disabled),
-            Principal::Pane { .. } | Principal::Guest(_) => false,
+            Principal::Guest(_) => false,
         }
     }
 
@@ -235,7 +280,7 @@ impl Team {
                 email: None,
                 role: Role::Admin,
             }),
-            Principal::Member(id) => {
+            Principal::Member(id) | Principal::Pane { owner: id, .. } => {
                 let store = self.store.lock().unwrap();
                 let member = store.member(*id)?;
                 Some(TeamMe {
@@ -245,7 +290,7 @@ impl Team {
                     role: member.role,
                 })
             }
-            Principal::Pane { .. } | Principal::Guest(_) => None,
+            Principal::Guest(_) => None,
         }
     }
 
@@ -579,6 +624,20 @@ impl Team {
 
 #[cfg(test)]
 impl Team {
+    pub(crate) fn set_test_disabled(&self, id: Uuid, disabled: bool) {
+        let mut store = self.store.lock().unwrap();
+        store
+            .members
+            .iter_mut()
+            .find(|m| m.id == id)
+            .unwrap()
+            .disabled = disabled;
+    }
+
+    pub(crate) fn test_pane_token(&self, pane: Uuid) -> String {
+        self.keys.pane_token(pane)
+    }
+
     /// Adds a member with a passkey and returns its session cookie's value.
     pub(crate) fn add_test_member(&self, role: Role) -> (Uuid, String) {
         let id = Uuid::new_v4();

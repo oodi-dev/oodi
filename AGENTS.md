@@ -1785,7 +1785,8 @@ frontend has an access-token form. Automation sends `Authorization: Bearer …`.
 The token must be at least 4 URL-safe ASCII characters. Host and browser Origin
 are checked against the local authority and explicit `--public-url` values;
 forwarded headers do not grant trust.
-PTY shells receive `OODI_AUTH_TOKEN` so generated notification hooks work.
+PTY shells receive `OODI_AUTH_TOKEN` so generated notification hooks work
+(in team mode, a member's pane gets a pane token instead).
 `--public-url` adds explicit origins/authorities for Vite or a reverse proxy.
 `--tailscale` (`tailscale.rs`) runs `tailscale serve` for the listening port and
 allows that tailnet HTTPS origin once Tailscale reports it (`Auth::allow`). The
@@ -1928,6 +1929,20 @@ members whose keys tests hold; `// browser-test-stack: team` seeds Ada
 sends passkey 401s to `/connect/login?then=<path>` (`lib/signIn.ts`), which
 Vite proxies with `/team/`; `signin.js` follows `then` only to its own
 origin, judged from the parsed URL.
+Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed
+off): the member a request or command acts as (`Principal::member`) is
+scoped onto its future with `team::acting` (a task-local: `protect_team`
+for HTTP, the control and files sockets for their commands, MCP's
+`call_tool`, since rmcp runs tools on the session's task), and `Pane::new`
+takes `team::actor()`; spawned tasks (the task runner) and startup act as
+nobody. In team mode an owned pane's shell, and its popups, get the pane token
+`p1.<pane>.<HMAC>` (`Keys::pane_token`, under `state.session-key`, derived,
+never stored) as `OODI_AUTH_TOKEN`; `protect_team` takes it only as Bearer,
+never relayed, as `Principal::Pane { pane, owner }` while the pane exists and
+its owner is enabled (`Team::pane_principal` reads the `SessionManager`).
+It acts as the owner, role included. Unowned panes keep the access token,
+guests' shells the guest token, and `load_token` ignores a pane token in the
+server's environment.
 
 Only one running server may own a persistence profile (held OS file lock).
 

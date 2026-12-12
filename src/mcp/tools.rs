@@ -1225,6 +1225,22 @@ impl OodiMcpServer {
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for OodiMcpServer {
+    /// Runs each tool as the request's member, who owns the panes it creates:
+    /// the session's worker runs it outside the request's task.
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+        let member = context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<crate::auth::Principal>())
+            .and_then(crate::auth::Principal::member);
+        let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        crate::team::acting(member, self.tool_router.call(call)).await
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_instructions("Control oodi (browser-based tmux) sessions, windows, and panes.")

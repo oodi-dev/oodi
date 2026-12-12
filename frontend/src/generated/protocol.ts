@@ -432,7 +432,11 @@ chat: PaneChat | null,
 /**
  * Set on a pane oodi made for a system session's owner.
  */
-tag?: SystemTag, };
+tag?: SystemTag,
+/**
+ * The team member who created it.
+ */
+owner?: string, };
 
 // prettier-ignore
 export type WindowSnapshot = { id: string, name: string,

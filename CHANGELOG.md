@@ -33,6 +33,10 @@ actions, saved state, and API types can change in any release.
   automation, pairing links are off, and only admins can upgrade or shut
   down the server. See the trust model in Access tokens → Team mode first
   ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+- Team mode: each pane belongs to the member who created it, and its shell
+  gets a pane token that acts as that member instead of the access token,
+  so `oodi` in a member's pane can't do what only admins can, and stops
+  working once the member is disabled.
 
 ### Changed
 
