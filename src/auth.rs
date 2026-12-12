@@ -442,7 +442,12 @@ async fn protect_team(
         let Some(response) = team.while_valid(Some(principal), run).await else {
             return StatusCode::UNAUTHORIZED.into_response();
         };
-        if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+        // Upgrades end in their handlers; a body of known size isn't a stream.
+        if response.status() == StatusCode::SWITCHING_PROTOCOLS
+            || axum::body::HttpBody::size_hint(response.body())
+                .exact()
+                .is_some()
+        {
             return response;
         }
         let (parts, body) = response.into_parts();
@@ -1204,6 +1209,42 @@ mod middleware_tests {
                 .body(axum::body::Body::empty())
                 .unwrap()
         };
+        // A request that closes its own pane still gets its reply.
+        let other =
+            crate::team::acting(Some(member), state.write().await.create_session(None)).await;
+        let other = state.read().await.snapshot_by_id(other).unwrap().windows[0].panes[0].id;
+        let closing = {
+            let state = state.clone();
+            Router::new()
+                .route(
+                    "/api/close",
+                    axum::routing::post(move || async move {
+                        let mut mgr = state.write().await;
+                        mgr.close_pane(other).await;
+                        crate::ws::control::broadcast_state(&mgr);
+                        drop(mgr);
+                        tokio::task::yield_now().await;
+                        "closed"
+                    }),
+                )
+                .layer(axum::middleware::from_fn_with_state(auth.clone(), protect))
+        };
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/close")
+            .header("host", "localhost:5173")
+            .header(
+                "authorization",
+                format!("Bearer {}", team.test_pane_token(other)),
+            )
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = closing.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"closed");
         let response = stream.clone().oneshot(get("/api/stream")).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let wait = tokio::spawn(stream.oneshot(get("/api/wait")));
@@ -1214,12 +1255,13 @@ mod middleware_tests {
             mgr.close_pane(owned).await;
             crate::ws::control::broadcast_state(&mgr);
         }
-        // The broadcast ends them, well before the periodic recheck.
-        let drained = tokio::time::timeout(Duration::from_secs(2), async {
+        // The broadcast ends them (after a second's grace), well before the
+        // periodic recheck.
+        let drained = tokio::time::timeout(Duration::from_secs(3), async {
             while futures_util::StreamExt::next(&mut body).await.is_some() {}
         });
         assert!(drained.await.is_ok(), "the stream outlived its pane");
-        let waited = tokio::time::timeout(Duration::from_secs(2), wait).await;
+        let waited = tokio::time::timeout(Duration::from_secs(3), wait).await;
         assert_eq!(
             waited
                 .expect("the long-poll outlived its pane")

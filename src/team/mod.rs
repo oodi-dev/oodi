@@ -44,6 +44,8 @@ const MAX_SETUP_CODES: usize = 16;
 const MAX_EMAIL: usize = 254;
 /// How often live pane-token connections recheck their owner.
 const PANE_RECHECK: Duration = Duration::from_secs(5);
+/// How long a pane token's work may finish once its pane is gone.
+const REVOKE_GRACE: Duration = Duration::from_secs(1);
 
 static URL: OnceLock<String> = OnceLock::new();
 static TEAM: OnceLock<Arc<Team>> = OnceLock::new();
@@ -282,11 +284,15 @@ impl Team {
                 _ => std::future::pending().await,
             }
         };
-        let work = Box::pin(work);
+        let mut work = Box::pin(work);
         tokio::select! {
-            output = work => Some(output),
-            () = watch => None,
+            // Work that's done wins, as when it closed its own pane.
+            biased;
+            output = &mut work => return Some(output),
+            () = watch => {}
         }
+        // A moment to finish what it was doing when its pane closed.
+        tokio::time::timeout(REVOKE_GRACE, work).await.ok()
     }
 
     /// Whether `pane` exists and is still `owner`'s, an enabled member.
