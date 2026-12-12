@@ -212,6 +212,11 @@ pub struct Workspace {
     /// Its worktree's directory is gone, so cleanup only forgets it.
     #[serde(default)]
     pub missing: bool,
+    /// The team member who created it, standalone: its setup and agent act
+    /// as them, so the panes they make are theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "string", optional))]
+    pub created_by: Option<Uuid>,
 }
 
 fn own_branch() -> bool {
@@ -247,6 +252,7 @@ impl Workspace {
             agent: None,
             git: None,
             missing: false,
+            created_by: None,
         }
     }
 

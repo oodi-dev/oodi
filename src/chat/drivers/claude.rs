@@ -80,6 +80,11 @@ pub struct Claude {
     monitors: HashSet<String>,
     /// Background work ended between turns: Claude starts one by itself.
     resuming: bool,
+    /// A `rate_limit_event` refused this turn, and when its limit resets
+    /// (Unix seconds), if it said.
+    rate_limited: Option<Option<u64>>,
+    /// The clock a limit's text resolves against; fixed in tests.
+    now: fn() -> jiff::Timestamp,
 }
 
 impl Claude {
@@ -120,6 +125,8 @@ impl Claude {
             models: Vec::new(),
             applied_model: None,
             context: None,
+            rate_limited: None,
+            now: jiff::Timestamp::now,
             context_model: None,
             windows: HashMap::new(),
             tasks: Vec::new(),
@@ -514,17 +521,43 @@ impl Claude {
             && result["terminal_reason"]
                 .as_str()
                 .is_some_and(|reason| reason.starts_with("aborted"));
+        let rate_limited = self.rate_limited.take();
+        let failed = subtype != "success" || result["is_error"] == true;
+        let usage_limit = failed
+            && (rate_limited.is_some()
+                || message
+                    .as_deref()
+                    .is_some_and(crate::chat::limit::is_usage_limit));
         let reason = if self.interrupting {
             TurnEnd::Interrupted
         } else if superseded {
             TurnEnd::Superseded
         } else if subtype.starts_with("error_max") {
             TurnEnd::Limit
-        } else if subtype != "success" || result["is_error"] == true {
+        } else if usage_limit {
+            TurnEnd::UsageLimit
+        } else if failed {
             TurnEnd::Error
         } else {
             TurnEnd::Done
         };
+        // The message names the reset in the account's zone; the event's
+        // time is exact.
+        let resets_at = (reason == TurnEnd::UsageLimit)
+            .then(|| {
+                rate_limited.flatten().or_else(|| {
+                    let message = message.as_deref()?;
+                    let now = (self.now)();
+                    let at = crate::chat::limit::reset_of(message, now)?;
+                    // A 5-hour window resets within 5 hours; later, the
+                    // named time already passed (the limit lifting late).
+                    let lower = message.to_lowercase();
+                    let five_hour = lower.contains("5-hour") || lower.contains("session limit");
+                    let latest = now.as_second() as u64 + 5 * 60 * 60;
+                    (!five_hour || at <= latest).then_some(at)
+                })
+            })
+            .flatten();
         let usage = &result["usage"];
         let usage = TurnUsage {
             input_tokens: usage["input_tokens"].as_u64(),
@@ -557,6 +590,7 @@ impl Claude {
             message: (!matches!(reason, TurnEnd::Done | TurnEnd::Superseded))
                 .then_some(message)
                 .flatten(),
+            resets_at,
         });
         // Prompts that came too late for this turn run in turns of their own,
         // which Claude starts by itself: shown running from now, never done.
@@ -963,6 +997,12 @@ impl Driver for Claude {
             Some("assistant") => self.on_assistant(&message["message"], out),
             Some("user") => self.on_user(&message, out),
             Some("result") => self.on_result(&message, out),
+            Some("rate_limit_event") => {
+                let info = &message["rate_limit_info"];
+                if info["status"] == "rejected" {
+                    self.rate_limited = Some(info["resetsAt"].as_u64());
+                }
+            }
             Some("control_request") => {
                 if let Some(id) = message["request_id"].as_str() {
                     self.on_control_request(id, &message["request"], out);
@@ -1237,6 +1277,7 @@ impl Driver for Claude {
                 },
                 usage: None,
                 message: None,
+                resets_at: None,
             });
         }
     }
@@ -2186,6 +2227,54 @@ mod tests {
         assert_eq!(
             claude.session_id().as_deref(),
             Some("00000000-0000-4000-8000-000000000002")
+        );
+    }
+
+    #[test]
+    fn a_usage_limit_pauses_until_its_reset() {
+        let mut claude = driver();
+        let events = fixtures::replay(&mut claude, "claude-usage-limit.jsonl");
+        let Some(ChatEvent::TurnEnded {
+            reason: TurnEnd::UsageLimit,
+            message: Some(message),
+            resets_at: Some(1796659800),
+            ..
+        }) = events.last()
+        else {
+            panic!("{events:?}");
+        };
+        assert!(message.starts_with("You've hit your 5-hour limit"));
+        // Without the event, the message's time counts, in its zone: at
+        // 14:00 in Zurich, 17:10 today.
+        let without_event = |now: fn() -> jiff::Timestamp| {
+            let mut claude = driver();
+            claude.now = now;
+            let mut events = Vec::new();
+            for (incoming, line) in fixtures::load("claude-usage-limit.jsonl") {
+                if incoming && line["type"] != "rate_limit_event" {
+                    let mut out = Out::default();
+                    claude.receive(line, &mut out);
+                    events.extend(out.events);
+                }
+            }
+            match events.last() {
+                Some(ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    resets_at,
+                    ..
+                }) => *resets_at,
+                _ => panic!("{events:?}"),
+            }
+        };
+        let at = |text: &str| text.parse::<jiff::Timestamp>().unwrap().as_second() as u64;
+        assert_eq!(
+            without_event(|| "2026-12-12T13:00:00Z".parse().unwrap()),
+            Some(at("2026-12-12T16:10:00Z"))
+        );
+        // Just past it, tomorrow's would be beyond a 5-hour window: unknown.
+        assert_eq!(
+            without_event(|| "2026-12-12T16:15:00Z".parse().unwrap()),
+            None
         );
     }
 

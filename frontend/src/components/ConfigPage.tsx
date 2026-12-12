@@ -70,7 +70,9 @@ import { Layout, LayoutContent, LayoutFooter, LayoutHeader, HStack, VStack } fro
 import { KeyCap } from './KeyHint';
 import { dialogSize } from '../lib/dialogSize';
 import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '../lib/touch';
-import { actionLabel, popupIndex } from '../lib/actionLabel';
+import { actionLabel } from '../lib/actionLabel';
+import { keyRows, recordedKey, takenNote } from '../lib/keyEditor';
+import { keyText } from '../lib/viewKeys';
 import { prefixError } from '../lib/prefixKey';
 import { IS_MAC } from '../lib/nvimKeys';
 
@@ -104,8 +106,8 @@ type Draft = {
   virtualText: boolean;
   softWrap: boolean;
   windowGridCount: number;
-  binds: Record<string, string>;
   keyOverrides: Record<string, string>;
+  agentsKeyOverrides: Record<string, string>;
   cursorBlink: boolean;
   scrollback: number;
   allowTransparency: boolean;
@@ -174,8 +176,8 @@ function initialDraft(config: ClientConfig): Draft {
     virtualText: config.virtual_text,
     softWrap: config.soft_wrap,
     windowGridCount: config.window_grid_count,
-    binds: Object.fromEntries(config.binds.map((bind) => [bind.action, bind.key])),
     keyOverrides: config.keys,
+    agentsKeyOverrides: config.agents_keys,
     cursorBlink: config.terminal.cursorBlink ?? true,
     scrollback: config.terminal.scrollback ?? 100_000,
     allowTransparency:
@@ -235,7 +237,8 @@ function toConfigUpdate(draft: Draft, dirty: Set<DraftKey>): ConfigUpdate {
   if (dirty.has('virtualText')) update.virtual_text = draft.virtualText;
   if (dirty.has('softWrap')) update.soft_wrap = draft.softWrap;
   if (dirty.has('windowGridCount')) update.window_grid_count = draft.windowGridCount;
-  if (dirty.has('binds')) update.keys = draft.keyOverrides;
+  if (dirty.has('keyOverrides')) update.keys = draft.keyOverrides;
+  if (dirty.has('agentsKeyOverrides')) update.agents_keys = draft.agentsKeyOverrides;
   if (dirty.has('appearance')) update.appearance = draft.appearance;
   if (dirty.has('colorsDark')) update.colors_dark = draft.colorsDark;
   if (dirty.has('colorsLight')) update.colors_light = draft.colorsLight;
@@ -328,7 +331,7 @@ const VIEW_LABELS: Record<SettingsView, string> = { ...TAB_LABELS, file: 'Config
  * name), and its control. Runs of `form` entries share a FormLayout, `list`
  * ones a list.
  */
-type Entry = { id: string; terms: string; node: ReactNode; kind: 'form' | 'list' | 'plain' };
+type Entry = { id: string; terms: string; node: ReactNode; kind: 'form' | 'list' | 'plain'; group?: string };
 const formEntry = (id: string, terms: string, node: ReactNode): Entry => ({ id, terms, node, kind: 'form' });
 const listEntry = (id: string, terms: string, node: ReactNode): Entry => ({ id, terms, node, kind: 'list' });
 const plainEntry = (id: string, terms: string, node: ReactNode): Entry => ({ id, terms, node, kind: 'plain' });
@@ -363,8 +366,8 @@ const OPTION_NAMES: Record<DraftKey, string> = {
   virtualText: 'virtual-text native-editor diagnostics',
   softWrap: 'soft-wrap native-editor wrap lines',
   windowGridCount: 'window-grid-count',
-  binds: 'keys',
   keyOverrides: 'keys',
+  agentsKeyOverrides: 'agents-keys',
   cursorBlink: 'cursor-blink',
   scrollback: 'scrollback',
   allowTransparency: 'allow-transparency',
@@ -410,13 +413,24 @@ function renderEntries(entries: Entry[]): ReactNode[] {
   const runs: Entry[][] = [];
   for (const entry of entries) {
     const last = runs[runs.length - 1];
-    if (last && last[0].kind === entry.kind && entry.kind !== 'plain') last.push(entry);
+    if (last && last[0].kind === entry.kind && entry.kind !== 'plain' && last[0].group === entry.group)
+      last.push(entry);
     else runs.push([entry]);
   }
   return runs.map((run, index) => {
     const key = `${run[0].kind}-${index}`;
     const nodes = run.map((entry) => <Fragment key={entry.id}>{entry.node}</Fragment>);
     if (run[0].kind === 'form') return <FormLayout key={key}>{nodes}</FormLayout>;
+    const group = run[0].group;
+    if (run[0].kind === 'list' && group)
+      return (
+        <VStack key={key} gap={1} role="group" aria-labelledby={`${key}-heading`} data-key-group={group}>
+          <Heading level={5} id={`${key}-heading`}>
+            {group}
+          </Heading>
+          {nodes}
+        </VStack>
+      );
     if (run[0].kind === 'list')
       return (
         <VStack key={key} gap={1}>
@@ -457,11 +471,29 @@ function typeToSearch(e: ReactKeyboardEvent<HTMLElement>, search: HTMLInputEleme
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
+/** The key editor's groups, as the key binding docs split them. */
+const KEY_GROUPS = {
+  panes: { label: 'Panes', terms: 'panes view keys' },
+  agents: { label: 'Agents', terms: 'agents view agents-keys' },
+  shared: { label: 'Shared', terms: 'shared both views keys' },
+} as const;
+
 /**
  * A binding shown as its key cap; click it, then press the new key. Escape
  * cancels. Touch screens type the key into an input, which opens the keyboard.
  */
-function KeyBindField({ label, value, onChange }: { label: string; value: string; onChange: (key: string) => void }) {
+function KeyBindField({
+  label,
+  value,
+  note,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  /** Why the key doesn't run it somewhere: another action took it. */
+  note?: string;
+  onChange: (key: string) => void;
+}) {
   const [recording, setRecording] = useState(false);
   const touch = useMediaQuery(TOUCH_QUERY);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -472,9 +504,12 @@ function KeyBindField({ label, value, onChange }: { label: string; value: string
     const onKeyDown = (e: KeyboardEvent) => {
       // Android keyboards send Unidentified; the touch input reads their text.
       if (MODIFIER_KEYS.has(e.key) || e.key === 'Unidentified' || e.isComposing) return;
+      // Cmd chords stay the browser's, and recording goes on.
+      const key = recordedKey(e);
+      if (key === null) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.key !== 'Escape') onChange(e.key);
+      if (e.key !== 'Escape') onChange(key);
       setRecording(false);
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -519,7 +554,14 @@ function KeyBindField({ label, value, onChange }: { label: string; value: string
       className="[&>span>span]:flex-1"
     >
       <HStack as="span" gap={3} vAlign="center" hAlign="between" className="w-full">
-        <Text>{label}</Text>
+        <VStack as="span" gap={0} className="items-start text-left">
+          <Text>{label}</Text>
+          {note && !recording && (
+            <Text size="sm" color="secondary" data-key-taken>
+              {note}
+            </Text>
+          )}
+        </VStack>
         {recording ? (
           <Text color="accent">Press a key…</Text>
         ) : value ? (
@@ -693,11 +735,7 @@ export function ConfigPage({ config, send, request }: Props) {
   const { min: weightMin, max: weightMax } = getFontWeightRange(config.fonts, draft.fontFamily);
 
   // `[[popup]]` tables set popup keys, not `[keys]`.
-  const bindingRows = [
-    ...new Map(
-      config.binds.filter((bind) => popupIndex(bind.action) === null).map((bind) => [bind.action, bind]),
-    ).values(),
-  ].sort((left, right) => left.action.localeCompare(right.action));
+  const bindingRows = keyRows(config, { keys: draft.keyOverrides, agentsKeys: draft.agentsKeyOverrides });
 
   const goBack = () => setSettingsOpen(false);
   const [osPermission, setOsPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -1143,25 +1181,27 @@ export function ConfigPage({ config, send, request }: Props) {
       ),
       range('paneSwitchBorderSpeed', 'Border duration (s)', 0.05, 1, 0.01, undefined, paneBorderOff),
     ],
-    keybinds: bindingRows.map((bind) => {
-      const value = draft.binds[bind.action] ?? bind.key;
-      return listEntry(
-        `bind:${bind.action}`,
-        `${actionLabel(bind.action)} ${bind.action} ${value}`,
-        <KeyBindField
-          key={bind.action}
-          label={actionLabel(bind.action)}
-          value={value}
-          onChange={(key) => {
-            setDraft((current) => ({
-              ...current,
-              binds: { ...current.binds, [bind.action]: key },
-              keyOverrides: { ...current.keyOverrides, [bind.action]: key },
-            }));
-            setDirty((current) => new Set(current).add('binds'));
-          }}
-        />,
-      );
+    keybinds: bindingRows.map((row) => {
+      const field = row.group === 'agents' ? 'agentsKeyOverrides' : 'keyOverrides';
+      const note = takenNote(row, config, draft.prefix.trim() || config.prefix);
+      const group = KEY_GROUPS[row.group];
+      return {
+        ...listEntry(
+          `bind:${row.group}:${row.action}`,
+          `${group.terms} ${actionLabel(row.action)} ${row.action} ${keyText(row.key)} ${note}`,
+          <KeyBindField
+            key={`${row.group}:${row.action}`}
+            label={actionLabel(row.action)}
+            value={row.unbound ? '' : row.key}
+            note={note}
+            onChange={(key) => {
+              setDraft((current) => ({ ...current, [field]: { ...current[field], [row.action]: key } }));
+              setDirty((current) => new Set(current).add(field));
+            }}
+          />,
+        ),
+        group: group.label,
+      };
     }),
     notifications: [
       toggle('osNotifications', 'OS notifications', 'Alert while oodi is hidden or unfocused.'),

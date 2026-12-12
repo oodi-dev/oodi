@@ -211,6 +211,41 @@ try {
     composer(page, claude).evaluate((input) => input === document.activeElement),
   );
 
+  // A usage limit pauses the chat: a banner and a waiting agent, not a
+  // failure, until a second after the reset (the stack's resume delay),
+  // when oodi prompts the agent to go on.
+  const limitResumed = surface(page, claude).getByText('You said: Your usage limit has reset; continue where you left off.');
+  const pauseBanner = surface(page, claude).locator('[data-chat-pause]');
+  await say(page, claude, 'hit the limit');
+  await pauseBanner.waitFor();
+  assert.match(await pauseBanner.innerText(), /Usage limit reached · resumes at \d/);
+  await waitState(page, claude, 'waiting');
+  const pausedStatus = (
+    (await (await page.request.get(`${url}/api/agents`)).json()) as {
+      pane_id: string;
+      status: { message: string | null };
+    }[]
+  ).find((a) => a.pane_id === claude)?.status;
+  assert.match(pausedStatus?.message ?? '', /^Usage limit reached · resumes at /, JSON.stringify(pausedStatus));
+  await limitResumed.waitFor({ timeout: 20_000 });
+  await pauseBanner.waitFor({ state: 'detached' });
+  await waitState(page, claude, 'done');
+  // Don't resume cancels the pause; the agent stays waiting on the user.
+  await say(page, claude, 'hit the limit');
+  await pauseBanner.waitFor();
+  await pauseBanner.getByRole('button', { name: "Don't resume", exact: true }).click();
+  await pauseBanner.waitFor({ state: 'detached' });
+  // absence: past the reset and the resume delay, no resume comes.
+  await page.waitForTimeout(5_000);
+  assert.equal(await limitResumed.count(), 1, 'a canceled pause resumed');
+  assert.equal(await agentState(page, claude), 'waiting');
+  // Resume now sends the prompt at once.
+  await say(page, claude, 'hit the limit');
+  await pauseBanner.getByRole('button', { name: 'Resume now', exact: true }).click();
+  await until('the second resume', async () => (await limitResumed.count()) === 2, 2_000);
+  await pauseBanner.waitFor({ state: 'detached' });
+  await waitState(page, claude, 'done');
+
   // Prompt suggestions: asked for, kept by the server, shown as ghost text
   // in the empty composer while idle; Tab takes one without sending it.
   assert.equal(args[args.indexOf('--prompt-suggestions') + 1], 'true', args.join(' '));
@@ -340,6 +375,54 @@ try {
   // A plan is pinned.
   await say(page, claude, 'make a plan');
   await surface(page, claude).locator('[data-chat-plan]').getByText('Plan · 1/3').waitFor();
+
+  // In a narrow chat, rows with long unbroken words (a path, a URL) wrap them
+  // rather than run past the transcript's edge.
+  const wideViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: wideViewport.height });
+  const overflowing = () =>
+    surface(page, claude).evaluate((root) => {
+      const scroller = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
+      const edge = scroller.getBoundingClientRect().right;
+      return [...root.querySelectorAll<HTMLElement>('[data-chat-row], [data-chat-row] *, [data-chat-plan] *')]
+        .filter((el) => {
+          // Code blocks scroll on purpose.
+          if (el.closest('pre')) return false;
+          const rect = el.getBoundingClientRect();
+          const scrolls = ['auto', 'scroll'].includes(getComputedStyle(el).overflowX);
+          return (rect.width > 0 && rect.right > edge + 0.5) || (scrolls && el.scrollWidth > el.clientWidth + 1);
+        })
+        .map((el) => `${el.closest('[data-chat-row]')?.getAttribute('data-chat-row') ?? 'plan'}: ${el.tagName} ${(el.textContent ?? '').slice(0, 30)}`);
+    });
+  const fits = (what: string) =>
+    until(`${what} fits a narrow chat`, async () => (await overflowing()).length === 0).catch(async (error) => {
+      throw new Error(`${error}: ${JSON.stringify(await overflowing())}`);
+    });
+  await say(page, claude, 'a long path please');
+  await surface(page, claude).locator('[data-chat-row="permission"]').waitFor();
+  const planEntry = surface(page, claude).locator('[data-chat-plan]').getByText('Read /var/folders');
+  await planEntry.waitFor({ state: 'attached' });
+  if (!(await planEntry.isVisible()))
+    await surface(page, claude).locator('[data-chat-plan]').getByText('Plan · 0/1').click();
+  await planEntry.waitFor();
+  await surface(page, claude).getByText('Thought', { exact: true }).last().click();
+  await surface(page, claude).locator('[data-chat-row="thinking"]').getByText('Looking at /var/folders').waitFor();
+  await fits('a permission card');
+  await surface(page, claude).getByRole('button', { name: 'Allow once', exact: true }).click();
+  const question = surface(page, claude).locator('[data-chat-row="question"]');
+  await question.waitFor();
+  await fits('a question card');
+  const cardEdge = await question.locator('[data-chat-request]').evaluate((card) => ({
+    right: card.getBoundingClientRect().right,
+    edge: card.closest('[data-chat-scroller]')!.getBoundingClientRect().right,
+  }));
+  assert(cardEdge.right <= cardEdge.edge, JSON.stringify(cardEdge));
+  await question.getByRole('button', { name: 'Yes', exact: true }).click();
+  await shows(page, claude, 'You picked Yes.');
+  await shows(page, claude, 'Removed');
+  await waitState(page, claude, 'done');
+  await fits('a finished question, tool rows, and markdown');
+  await page.setViewportSize(wideViewport);
 
   // Markdown renders without raw HTML or remote images; links open apart.
   await say(page, claude, 'markdown please');

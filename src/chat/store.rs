@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,98 @@ pub struct PaneChat {
     /// The agent's own session, which `--resume` continues.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// What oodi learned about the turn a usage limit ended, so restarts
+    /// keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub limit: Option<LimitRecord>,
+}
+
+/// A usage-limited turn's reset from the plan limits, and whether the user
+/// canceled its pause.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct LimitRecord {
+    /// The turn's seq.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub seq: u64,
+    /// Unix seconds, from `agent_limits`, for a turn whose agent gave none.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub resets_at: Option<u64>,
+    /// Don't resume.
+    #[serde(default)]
+    pub dont_resume: bool,
+}
+
+/// A chat paused on a usage limit, until oodi prompts it to go on.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct ChatPause {
+    /// The turn that hit the limit, which actions on the pause name.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub seq: u64,
+    /// When oodi prompts the agent to continue, in Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub resumes_at: u64,
+    /// When the limit resets, in Unix seconds; unknown, oodi tries again
+    /// every 30 minutes.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub resets_at: Option<u64>,
+}
+
+/// The prompt a paused chat gets once its limit resets.
+pub const RESUME_PROMPT: &str = "Your usage limit has reset; continue where you left off.";
+/// How long after a reset oodi resumes, as limits may lift a little late.
+const RESUME_DELAY: u64 = 60;
+/// How often oodi tries again when the reset is unknown.
+const RETRY_AFTER: u64 = 30 * 60;
+/// What a paused chat's agent status says.
+pub const LIMIT_REACHED: &str = "Usage limit reached";
+/// How long a due pause without a known reset waits for its first plan
+/// limits lookup.
+const LOOKUP_WAIT: Duration = Duration::from_secs(60);
+/// How long (seconds) a due resume waits for a host that went away to come
+/// back, as one does after an upgrade.
+const REHOST_WAIT: u64 = 5;
+
+/// How long after the `count`th attempt to deliver a resume (or start its
+/// host) oodi tries again, unless the host changes.
+fn backoff(count: u32) -> u64 {
+    (60_u64 << count.min(4)).min(15 * 60)
+}
+
+/// A resume oodi tried: the prompt sent to host `conn`, or a host started
+/// (`conn` none).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Attempt {
+    seq: u64,
+    count: u32,
+    at: u64,
+    next_at: u64,
+    conn: Option<u64>,
+}
+
+/// A pause due to resume, as `Chats::review` found it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Due {
+    pub pane: Uuid,
+    pub chat: Uuid,
+    pub seq: u64,
+    /// A host runs the chat; else one must start first.
+    pub live: bool,
+}
+
+/// `RESUME_DELAY`, or the hidden `OODI_LIMIT_RESUME_DELAY` (seconds) for
+/// tests.
+fn resume_delay() -> u64 {
+    static DELAY: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
+        std::env::var("OODI_LIMIT_RESUME_DELAY")
+            .ok()
+            .and_then(|delay| delay.parse().ok())
+            .unwrap_or(RESUME_DELAY)
+    });
+    *DELAY
 }
 
 /// How full a pane's chat's context window is, for tabs not following the
@@ -54,6 +146,8 @@ pub struct ChatSnapshot {
     pub chat: PaneChat,
     /// A host runs the agent; otherwise the chat is read-only until resumed.
     pub live: bool,
+    /// Paused on a usage limit.
+    pub pause: Option<ChatPause>,
     #[cfg_attr(test, ts(type = "number"))]
     pub last_seq: u64,
     pub state: ChatState,
@@ -117,6 +211,13 @@ impl Shown {
             };
         }
         match &state.last_turn {
+            // Paused, or dismissed: the chat says when it resumes.
+            Some(turn) if turn.reason == TurnEnd::UsageLimit => Self {
+                state: AgentState::Waiting,
+                message: Some(LIMIT_REACHED.into()),
+                failure: None,
+                background: None,
+            },
             Some(turn) if matches!(turn.reason, TurnEnd::Error | TurnEnd::Limit) => Self {
                 state: AgentState::Done,
                 message: None,
@@ -171,6 +272,22 @@ struct Chat {
     typed: u64,
     /// The context last sent to control sockets.
     sent_context: Option<ContextUsage>,
+    /// The limited turn whose pause a prompt ended: one accepted from a
+    /// user, or any echoed after the turn.
+    prompted: Option<u64>,
+    /// The plan limits lookup for a turn: its seq, when it started, and
+    /// whether it ended.
+    lookup: Option<(u64, Instant, bool)>,
+    /// The last resume attempt.
+    attempt: Option<Attempt>,
+    /// The turn whose pause ends now (Resume now), host or not.
+    resume_now: Option<u64>,
+    /// The pane's status was given while no host ran, for the pause.
+    hostless_status: bool,
+    /// When (Unix seconds) the last host went away without saying bye.
+    detached_at: Option<u64>,
+    /// The pause last sent to browsers.
+    sent_pause: Option<ChatPause>,
     saved_seq: u64,
     saved_bytes: u64,
     /// The next save rewrites the file.
@@ -188,13 +305,152 @@ impl Chat {
             shown: None,
             typed: 0,
             sent_context: None,
+            prompted: None,
+            lookup: None,
+            attempt: None,
+            resume_now: None,
+            hostless_status: false,
+            detached_at: None,
+            sent_pause: None,
             saved_seq: 0,
             saved_bytes: 0,
             rewrite: true,
         }
     }
 
-    fn snapshot(&self, since: Option<u64>) -> ChatSnapshot {
+    /// The turn that ended on a usage limit, if no other runs since.
+    fn limited_turn(&self) -> Option<&super::transcript::LastTurn> {
+        let state = self.transcript.state();
+        state
+            .last_turn
+            .as_ref()
+            .filter(|turn| !state.running && turn.reason == TurnEnd::UsageLimit)
+    }
+
+    /// The usage-limit pause, unless off, canceled, or ended by a prompt.
+    fn pause(&self, enabled: bool) -> Option<ChatPause> {
+        let turn = self.limited_turn().filter(|_| enabled)?;
+        let record = self.info.limit.filter(|record| record.seq == turn.seq);
+        if record.is_some_and(|record| record.dont_resume) || self.prompted == Some(turn.seq) {
+            return None;
+        }
+        // A reset that had passed when the turn ended is stale: resuming
+        // at once would hit the limit again and again.
+        let ended = turn.at / 1000;
+        let fresh = |at: &u64| *at > ended;
+        let resets_at = turn
+            .resets_at
+            .filter(fresh)
+            .or(record.and_then(|record| record.resets_at).filter(fresh));
+        let resumes_at = match resets_at {
+            Some(at) => at + resume_delay(),
+            None => ended + RETRY_AFTER,
+        };
+        Some(ChatPause {
+            seq: turn.seq,
+            resumes_at,
+            resets_at,
+        })
+    }
+
+    /// The state the pane's agent shows: a pause says when it resumes, even
+    /// with background work, and with resuming off, a usage limit is the
+    /// failure it was.
+    fn shown(&self, enabled: bool) -> Shown {
+        let mut shown = Shown::of(self.transcript.state());
+        let Some(turn) = self.limited_turn() else {
+            return shown;
+        };
+        if shown.state == AgentState::Blocked {
+            return shown;
+        }
+        if let Some(pause) = self.pause(enabled) {
+            let at = super::limit::local_time(pause.resumes_at);
+            shown.state = AgentState::Waiting;
+            shown.message = Some(format!("{LIMIT_REACHED} · resumes at {at}"));
+            shown.failure = None;
+        } else if !enabled && shown.message.as_deref() == Some(LIMIT_REACHED) {
+            shown.state = AgentState::Done;
+            shown.message = None;
+            shown.failure = Some(turn.message.clone().unwrap_or_else(|| LIMIT_REACHED.into()));
+        }
+        shown
+    }
+
+    /// Sends a resume, if `due` still is: the same chat, turn, and pause,
+    /// due by now, and not tried on this host lately. Checked under the
+    /// lock the prompt is queued in, so a dismissal or a prompt can't race it.
+    fn deliver(&mut self, due: &Due, enabled: bool, now: u64) -> Result<bool, String> {
+        if !self.still_due(due, enabled, now) {
+            return Ok(false);
+        }
+        let Some(host) = &self.host else {
+            return Ok(false);
+        };
+        let conn = host.conn;
+        host.tx
+            .send(ServerToHost::Command {
+                command: HostCommand::prompt(RESUME_PROMPT),
+                automated: true,
+            })
+            .map_err(|_| "the chat's agent isn't running")?;
+        self.attempted(due.seq, Some(conn), now);
+        Ok(true)
+    }
+
+    fn still_due(&self, due: &Due, enabled: bool, now: u64) -> bool {
+        let Some(pause) = self.pause(enabled) else {
+            return false;
+        };
+        self.info.id == due.chat
+            && pause.seq == due.seq
+            && (self.resume_now == Some(pause.seq) || pause.resumes_at <= now)
+            && self.hold(pause.seq, now).is_none()
+    }
+
+    /// Until when (Unix seconds) a due resume of turn `seq` waits: after
+    /// an attempt on the same host, its backoff; after a prompt sent to a
+    /// host since gone, or the host going, `REHOST_WAIT`, for it to come
+    /// back (an upgrade) and replay what it took.
+    fn hold(&self, seq: u64, now: u64) -> Option<u64> {
+        let conn = self.host.as_ref().map(|host| host.conn);
+        let rehost = |at: u64| at + REHOST_WAIT;
+        let until = match self.attempt.filter(|a| a.seq == seq) {
+            Some(a) if a.conn == conn => a.next_at,
+            Some(a) if a.conn.is_some() => rehost(a.at),
+            _ => 0,
+        };
+        let until = match self.detached_at {
+            Some(at) if conn.is_none() => until.max(rehost(at)),
+            _ => until,
+        };
+        (now < until).then_some(until)
+    }
+
+    fn attempted(&mut self, seq: u64, conn: Option<u64>, now: u64) {
+        let count = self
+            .attempt
+            .filter(|a| a.seq == seq)
+            .map_or(0, |a| a.count + 1);
+        self.attempt = Some(Attempt {
+            seq,
+            count,
+            at: now,
+            next_at: now + backoff(count),
+            conn,
+        });
+    }
+
+    /// Tells browsers the pause if it changed.
+    fn sync_pause(&mut self, enabled: bool) {
+        let pause = self.pause(enabled);
+        if pause != self.sent_pause {
+            self.sent_pause = pause;
+            self.send_viewers(&ChatServerMessage::Pause { pause });
+        }
+    }
+
+    fn snapshot(&self, since: Option<u64>, enabled: bool) -> ChatSnapshot {
         let first = self.transcript.since(0).next().map(|e| e.seq);
         let partial = since.filter(|since| {
             *since <= self.transcript.last_seq() && first.is_none_or(|first| first <= since + 1)
@@ -202,6 +458,7 @@ impl Chat {
         ChatSnapshot {
             chat: self.info.clone(),
             live: self.host.is_some(),
+            pause: self.pause(enabled),
             last_seq: self.transcript.last_seq(),
             state: self.transcript.state().clone(),
             events: self
@@ -251,6 +508,10 @@ pub enum ChatServerMessage {
     /// The host connected or went away.
     Live {
         live: bool,
+    },
+    /// The chat paused on a usage limit, or no longer is.
+    Pause {
+        pause: Option<ChatPause>,
     },
     /// The request was already answered, by another tab or the pane.
     RequestDone {
@@ -303,6 +564,24 @@ pub struct Chats {
     launches: Mutex<HashMap<Uuid, (Instant, Launch)>>,
     dir: Mutex<Option<PathBuf>>,
     next_conn: AtomicU64,
+    /// `[chat] resume-after-limit` is off.
+    no_resume: AtomicBool,
+    /// Wakes the resumer (`resume::spawn`).
+    wake: Arc<tokio::sync::Notify>,
+}
+
+/// What the resumer finds to do (`Chats::review`).
+#[derive(Default)]
+pub struct Review {
+    /// Panes whose agent status changed; none ends a hostless one.
+    pub shown: Vec<(Uuid, AgentCli, Option<Shown>)>,
+    /// Paused chats due to resume.
+    pub due: Vec<Due>,
+    /// Usage limits without a reset, to ask `agent_limits` for: pane,
+    /// chat, turn, agent.
+    pub look_up: Vec<(Uuid, Uuid, u64, AgentCli)>,
+    /// Seconds until the review should run again.
+    pub next: Option<u64>,
 }
 
 /// A chat file's first line.
@@ -367,6 +646,199 @@ impl Chat {
 }
 
 impl Chats {
+    fn enabled(&self) -> bool {
+        !self.no_resume.load(Ordering::Relaxed)
+    }
+
+    /// `[chat] resume-after-limit`.
+    pub fn set_resume_after_limit(&self, on: bool) {
+        if self.no_resume.swap(!on, Ordering::Relaxed) == on {
+            self.wake.notify_one();
+        }
+    }
+
+    pub fn waker(&self) -> Arc<tokio::sync::Notify> {
+        self.wake.clone()
+    }
+
+    /// Brings browsers' pauses and panes' statuses up to date, and finds
+    /// pauses due at `now` (Unix seconds) and resets to look up.
+    pub fn review(&self, now: u64) -> Review {
+        let enabled = self.enabled();
+        let mut review = Review::default();
+        let mut soon = |wait: u64| {
+            review.next = Some(review.next.map_or(wait, |next: u64| next.min(wait)));
+        };
+        let mut shown = Vec::new();
+        let mut due = Vec::new();
+        let mut look_up = Vec::new();
+        for (pane, chat) in self.chats.lock().unwrap().iter_mut() {
+            chat.sync_pause(enabled);
+            let pause = chat.pause(enabled);
+            let hosted = chat.host.is_some();
+            // A paused chat's pane waits, host or not (after a restart,
+            // until its resume starts one).
+            if hosted || pause.is_some() {
+                let now_shown = chat.shown(enabled);
+                if chat.shown.as_ref() != Some(&now_shown) || (!hosted && !chat.hostless_status) {
+                    chat.shown = Some(now_shown.clone());
+                    shown.push((*pane, chat.info.agent, Some(now_shown)));
+                }
+                chat.hostless_status = !hosted;
+            } else if chat.hostless_status {
+                chat.hostless_status = false;
+                chat.shown = None;
+                shown.push((*pane, chat.info.agent, None));
+            }
+            let Some(pause) = pause else {
+                continue;
+            };
+            let seq = pause.seq;
+            if pause.resets_at.is_none() && chat.lookup.is_none_or(|(at, _, _)| at != seq) {
+                chat.lookup = Some((seq, Instant::now(), false));
+                look_up.push((*pane, chat.info.id, seq, chat.info.agent));
+            }
+            let forced = chat.resume_now == Some(seq);
+            if !forced && pause.resumes_at > now {
+                soon(pause.resumes_at - now);
+                continue;
+            }
+            // A retry time falls back to now unless the plan limits say
+            // otherwise: give their first lookup a moment.
+            let looking = chat.lookup.is_some_and(|(at, started, done)| {
+                at == seq && !done && started.elapsed() < LOOKUP_WAIT
+            });
+            if !forced && pause.resets_at.is_none() && looking {
+                soon(1);
+                continue;
+            }
+            match chat.hold(seq, now) {
+                Some(until) => soon(until - now),
+                None => due.push(Due {
+                    pane: *pane,
+                    chat: chat.info.id,
+                    seq,
+                    live: hosted,
+                }),
+            }
+        }
+        review.shown = shown;
+        review.due = due;
+        review.look_up = look_up;
+        review
+    }
+
+    /// Whether the pane's chat is paused on a usage limit.
+    pub fn paused(&self, pane: Uuid) -> bool {
+        let enabled = self.enabled();
+        self.chats
+            .lock()
+            .unwrap()
+            .get(&pane)
+            .is_some_and(|chat| chat.pause(enabled).is_some())
+    }
+
+    /// The plan limits lookup for turn `seq` ended, with a reset or not.
+    /// Returns the chat to save with its pane when it learned one.
+    pub fn lookup_done(
+        &self,
+        pane: Uuid,
+        chat: Uuid,
+        seq: u64,
+        at: Option<u64>,
+    ) -> Option<PaneChat> {
+        let mut chats = self.chats.lock().unwrap();
+        let current = chats
+            .get_mut(&pane)
+            .filter(|current| current.info.id == chat)?;
+        if let Some((looked, _, done)) = &mut current.lookup {
+            if *looked == seq {
+                *done = true;
+            }
+        }
+        self.wake.notify_one();
+        let at = at?;
+        // A late answer for an earlier turn mustn't replace this one's.
+        current.limited_turn().filter(|turn| turn.seq == seq)?;
+        let record = current.info.limit.filter(|record| record.seq == seq);
+        current.info.limit = Some(LimitRecord {
+            seq,
+            resets_at: Some(at),
+            dont_resume: record.is_some_and(|record| record.dont_resume),
+        });
+        Some(current.info.clone())
+    }
+
+    /// Sends the resume `due` names, if still due (see `Chat::deliver`).
+    pub fn deliver(&self, due: &Due, now: u64) -> Result<bool, String> {
+        let enabled = self.enabled();
+        let mut chats = self.chats.lock().unwrap();
+        match chats.get_mut(&due.pane) {
+            Some(chat) => chat.deliver(due, enabled, now),
+            None => Ok(false),
+        }
+    }
+
+    /// Records starting a host for `due`, if it is still due and has none.
+    /// False if it needn't.
+    pub fn begin_launch(&self, due: &Due, now: u64) -> bool {
+        let enabled = self.enabled();
+        let mut chats = self.chats.lock().unwrap();
+        let Some(chat) = chats.get_mut(&due.pane) else {
+            return false;
+        };
+        if chat.host.is_some() || !chat.still_due(due, enabled, now) {
+            return false;
+        }
+        chat.attempted(due.seq, None, now);
+        true
+    }
+
+    /// Resume now, for the pause on turn `seq`: due at once. Returns it if
+    /// the chat has no host, which the caller starts.
+    pub fn resume_now(&self, pane: Uuid, seq: u64, now: u64) -> Result<Option<Due>, String> {
+        let enabled = self.enabled();
+        let mut chats = self.chats.lock().unwrap();
+        let chat = chats.get_mut(&pane).ok_or("this pane has no chat")?;
+        let pause = chat
+            .pause(enabled)
+            .filter(|pause| pause.seq == seq)
+            .ok_or("the chat isn't paused on that usage limit anymore")?;
+        chat.resume_now = Some(pause.seq);
+        chat.attempt = None;
+        self.wake.notify_one();
+        if chat.host.is_some() {
+            return Ok(None);
+        }
+        let due = Due {
+            pane,
+            chat: chat.info.id,
+            seq,
+            live: false,
+        };
+        chat.attempted(seq, None, now);
+        Ok(Some(due))
+    }
+
+    /// Don't resume, for the pause on turn `seq`. Returns the chat to save
+    /// with its pane, so it stays canceled across restarts.
+    pub fn dont_resume(&self, pane: Uuid, seq: u64) -> Result<PaneChat, String> {
+        let enabled = self.enabled();
+        let mut chats = self.chats.lock().unwrap();
+        let chat = chats.get_mut(&pane).ok_or("this pane has no chat")?;
+        chat.pause(enabled)
+            .filter(|pause| pause.seq == seq)
+            .ok_or("the chat isn't paused on that usage limit anymore")?;
+        let record = chat.info.limit.filter(|record| record.seq == seq);
+        chat.info.limit = Some(LimitRecord {
+            seq,
+            resets_at: record.and_then(|record| record.resets_at),
+            dont_resume: true,
+        });
+        self.wake.notify_one();
+        Ok(chat.info.clone())
+    }
+
     /// Chats are saved in `dir`; files nothing changed for 30 days go,
     /// unless a pane or task still has the chat (`keep`).
     pub fn set_dir(&self, dir: PathBuf, keep: HashSet<Uuid>) {
@@ -410,7 +882,7 @@ impl Chats {
         // The file may be missing or be an event-only file from an upgrade.
         // Write the header before any append.
         chat.rewrite = true;
-        chat.shown = Some(Shown::of(chat.transcript.state()));
+        chat.shown = Some(chat.shown(self.enabled()));
         if let Some(old) = chats.insert(pane, chat) {
             old.send_viewers(&ChatServerMessage::Snapshot { chat: None });
         }
@@ -446,7 +918,10 @@ impl Chats {
         }
         // Given again in full, whatever it was.
         chat.shown = None;
+        chat.hostless_status = false;
         chat.send_viewers(&ChatServerMessage::Live { live: true });
+        // A paused chat's resume may wait for its host.
+        self.wake.notify_one();
         (chat.transcript.last_seq(), conn, replaced)
     }
 
@@ -460,6 +935,7 @@ impl Chats {
             return false;
         }
         chat.host = None;
+        chat.detached_at = Some(super::limit::now_seconds());
         chat.answered.clear();
         chat.transcript.drop_suggestion();
         chat.send_viewers(&ChatServerMessage::Live { live: false });
@@ -486,6 +962,7 @@ impl Chats {
         }
         let mut kept = Vec::with_capacity(events.len());
         let mut changes = Changes::default();
+        let enabled = self.enabled();
         for mut event in events {
             if event.seq <= chat.transcript.last_seq() || event.seq > (1_u64 << 53) - 1 {
                 continue;
@@ -501,7 +978,10 @@ impl Chats {
                 ChatEvent::RequestDone { request_id, .. } => {
                     chat.answered.remove(request_id);
                 }
-                ChatEvent::TurnEnded { .. } => chat.answered.clear(),
+                ChatEvent::TurnEnded { .. } => {
+                    chat.answered.clear();
+                    self.wake.notify_one();
+                }
                 ChatEvent::UserMessage {
                     automated: true, ..
                 } => {}
@@ -516,16 +996,25 @@ impl Chats {
                 }
                 _ => {}
             }
+            let prompt = matches!(event.event, ChatEvent::UserMessage { .. });
+            let seq = event.seq;
             if chat.transcript.push(event.clone()) {
                 kept.push(event);
+            }
+            // A prompt the agent took after the limit, oodi's or not, ends
+            // its pause.
+            if let Some(turn) = chat.limited_turn().filter(|turn| prompt && turn.seq < seq) {
+                chat.prompted = Some(turn.seq);
+                self.wake.notify_one();
             }
         }
         if kept.is_empty() {
             return Some(changes);
         }
         chat.send_viewers(&ChatServerMessage::Events { events: kept });
+        chat.sync_pause(enabled);
         changes.context = chat.context_change(pane);
-        let shown = Shown::of(chat.transcript.state());
+        let shown = chat.shown(enabled);
         if chat.shown.as_ref() != Some(&shown) {
             chat.shown = Some(shown.clone());
             changes.shown = Some(shown);
@@ -538,7 +1027,7 @@ impl Chats {
     pub fn shown(&self, pane: Uuid) -> Option<(AgentCli, Shown)> {
         let mut chats = self.chats.lock().unwrap();
         let chat = chats.get_mut(&pane)?;
-        let shown = Shown::of(chat.transcript.state());
+        let shown = chat.shown(self.enabled());
         chat.shown = Some(shown.clone());
         Some((chat.info.agent, shown))
     }
@@ -557,6 +1046,11 @@ impl Chats {
             .map_err(|_| "the chat's agent isn't running")?;
         if prompt && !automated {
             chat.typed += 1;
+        }
+        // The user, or oodi's own follow-up, took over: no resume follows.
+        if prompt {
+            chat.prompted = chat.limited_turn().map(|turn| turn.seq).or(chat.prompted);
+            self.wake.notify_one();
         }
         Ok(())
     }
@@ -610,13 +1104,16 @@ impl Chats {
         let since = since
             .filter(|(id, _)| *id == chat.info.id)
             .map(|(_, seq)| seq);
-        Some((chat.snapshot(since), chat.viewers.subscribe()))
+        Some((
+            chat.snapshot(since, self.enabled()),
+            chat.viewers.subscribe(),
+        ))
     }
 
     pub fn snapshot(&self, pane: Uuid, since: Option<u64>) -> Option<ChatSnapshot> {
         let chats = self.chats.lock().unwrap();
         let chat = chats.get(&pane)?;
-        let mut snapshot = chat.snapshot(None);
+        let mut snapshot = chat.snapshot(None, self.enabled());
         if let Some(since) = since {
             snapshot.events.retain(|event| event.seq > since);
         }
@@ -859,6 +1356,30 @@ pub fn load(dir: &Path, expected: &PaneChat) -> Option<(PaneChat, Vec<SeqEvent>)
     Some((chat, events))
 }
 
+/// Whether a saved chat's last turn ended on a usage limit, without
+/// reading all its events.
+pub fn ended_on_limit(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    text.lines()
+        .rev()
+        .find(|line| {
+            line.contains(r#""type":"turn_ended""#) || line.contains(r#""type":"turn_started""#)
+        })
+        .and_then(|line| serde_json::from_str::<SeqEvent>(line).ok())
+        .is_some_and(|event| {
+            matches!(
+                event.event,
+                ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    ..
+                }
+            )
+        })
+}
+
 fn prune(dir: &Path, age: Duration, keep: &HashSet<Uuid>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -913,6 +1434,7 @@ mod tests {
             id: Uuid::new_v4(),
             agent: AgentCli::Claude,
             session_id: None,
+            limit: None,
         }
     }
 
@@ -971,6 +1493,7 @@ mod tests {
                 reason: TurnEnd::Error,
                 usage: None,
                 message: Some("overloaded".into()),
+                resets_at: None,
             },
         )])
         .unwrap();
@@ -1007,6 +1530,7 @@ mod tests {
             reason: TurnEnd::Done,
             usage: None,
             message: None,
+            resets_at: None,
         };
         let events = vec![
             at(1, ChatEvent::TurnStarted),
@@ -1263,5 +1787,390 @@ mod tests {
         assert_eq!(load(&dir.0, &chat).unwrap().1, std::slice::from_ref(&reset));
         let (snapshot, _) = chats.follow(pane, None).unwrap();
         assert_eq!(snapshot.events, [reset]);
+    }
+
+    fn limited(seq: u64, resets_at: Option<u64>) -> SeqEvent {
+        at(
+            seq,
+            ChatEvent::TurnEnded {
+                reason: TurnEnd::UsageLimit,
+                usage: None,
+                message: Some("You've hit your 5-hour limit".into()),
+                resets_at,
+            },
+        )
+    }
+
+    fn user(seq: u64) -> SeqEvent {
+        at(
+            seq,
+            ChatEvent::UserMessage {
+                text: "go on".into(),
+                images: 0,
+                queued: false,
+                now: false,
+                automated: false,
+            },
+        )
+    }
+
+    fn resume_sent(rx: &mut mpsc::UnboundedReceiver<ServerToHost>) -> bool {
+        let mut sent = false;
+        while let Ok(message) = rx.try_recv() {
+            if let ServerToHost::Command {
+                command: HostCommand::Prompt { text, .. },
+                automated: true,
+            } = message
+            {
+                assert_eq!(text, RESUME_PROMPT);
+                sent = true;
+            }
+        }
+        sent
+    }
+
+    /// A chat paused on turn 2, resetting at 1000.
+    fn paused() -> (
+        Chats,
+        Uuid,
+        Uuid,
+        u64,
+        mpsc::UnboundedReceiver<ServerToHost>,
+    ) {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, chat.clone(), true, tx);
+        chats.host_events(
+            pane,
+            conn,
+            vec![at(1, ChatEvent::TurnStarted), limited(2, Some(1000))],
+        );
+        (chats, pane, chat.id, conn, rx)
+    }
+
+    #[test]
+    fn a_usage_limit_pauses_until_a_minute_after_its_reset() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, chat.clone(), true, tx);
+        let changes = chats
+            .host_events(
+                pane,
+                conn,
+                vec![at(1, ChatEvent::TurnStarted), limited(2, Some(1000))],
+            )
+            .unwrap();
+        let shown = changes.shown.unwrap();
+        assert_eq!(shown.state, AgentState::Waiting);
+        assert!(shown.failure.is_none());
+        assert!(shown
+            .message
+            .unwrap()
+            .starts_with("Usage limit reached · resumes at "));
+        let pause = chats.snapshot(pane, None).unwrap().pause.unwrap();
+        assert_eq!((pause.seq, pause.resumes_at), (2, 1000 + RESUME_DELAY));
+        // Not yet.
+        let review = chats.review(1000);
+        assert!(review.due.is_empty());
+        assert_eq!(review.next, Some(RESUME_DELAY));
+        assert!(review.look_up.is_empty());
+        // Due: an automated prompt, which isn't typing.
+        let now = 1000 + RESUME_DELAY;
+        let due = Due {
+            pane,
+            chat: chat.id,
+            seq: 2,
+            live: true,
+        };
+        assert_eq!(chats.review(now).due, [due]);
+        assert_eq!(chats.deliver(&due, now), Ok(true));
+        assert!(resume_sent(&mut rx));
+        assert_eq!(chats.typed(pane), 0);
+        // Sent once, then again after a backoff until the agent takes it.
+        assert_eq!(chats.deliver(&due, now), Ok(false));
+        let review = chats.review(now);
+        assert!(review.due.is_empty());
+        assert_eq!(review.next, Some(backoff(0)));
+        assert_eq!(chats.review(now + backoff(0)).due, [due]);
+        // The turn it starts ends the pause; hitting the limit again, with
+        // no reset known, pauses again, retrying after 30 minutes unless
+        // the plan limits say when.
+        chats.host_events(pane, conn, vec![at(3, ChatEvent::TurnStarted)]);
+        assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
+        chats.host_events(pane, conn, vec![limited(4, None)]);
+        let review = chats.review(0);
+        assert_eq!(review.look_up, [(pane, chat.id, 4, AgentCli::Claude)]);
+        assert_eq!(review.next, Some(RETRY_AFTER));
+        // Asked once.
+        assert!(chats.review(0).look_up.is_empty());
+        let saved = chats.lookup_done(pane, chat.id, 4, Some(500)).unwrap();
+        assert_eq!(
+            saved.limit,
+            Some(LimitRecord {
+                seq: 4,
+                resets_at: Some(500),
+                dont_resume: false,
+            })
+        );
+        assert_eq!(
+            chats.snapshot(pane, None).unwrap().pause,
+            Some(ChatPause {
+                seq: 4,
+                resumes_at: 500 + RESUME_DELAY,
+                resets_at: Some(500),
+            })
+        );
+        // Resume now is for the pause the tab shows, and makes it due at
+        // once.
+        assert!(chats.resume_now(pane, 2, 0).is_err());
+        assert_eq!(chats.resume_now(pane, 4, 0), Ok(None));
+        let due = Due { seq: 4, ..due };
+        assert_eq!(chats.review(0).due, [due]);
+        // Don't resume cancels it, and the status stays waiting.
+        assert!(chats.dont_resume(pane, 2).is_err());
+        let saved = chats.dont_resume(pane, 4).unwrap();
+        assert!(saved.limit.unwrap().dont_resume);
+        assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
+        assert!(chats.review(10_000).due.is_empty());
+        let (_, shown) = chats.shown(pane).unwrap();
+        assert_eq!(
+            (shown.state, shown.message.as_deref()),
+            (AgentState::Waiting, Some(LIMIT_REACHED))
+        );
+        // Off, a usage limit is the failure it was.
+        chats.host_events(
+            pane,
+            conn,
+            vec![at(5, ChatEvent::TurnStarted), limited(6, None)],
+        );
+        chats.set_resume_after_limit(false);
+        assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
+        let review = chats.review(10_000);
+        assert!(review.due.is_empty());
+        let (_, _, shown) = &review.shown[0];
+        let shown = shown.as_ref().unwrap();
+        assert_eq!(shown.state, AgentState::Done);
+        assert_eq!(
+            shown.failure.as_deref(),
+            Some("You've hit your 5-hour limit")
+        );
+    }
+
+    #[test]
+    fn a_prompt_ends_the_pause_before_its_turn_starts() {
+        let (chats, pane, _, _, mut rx) = paused();
+        // Accepted from a user: no resume follows, even before the agent
+        // starts the turn.
+        chats
+            .send(pane, HostCommand::prompt("go on"), false)
+            .unwrap();
+        assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
+        assert!(chats.review(10_000).due.is_empty());
+        while rx.try_recv().is_ok() {}
+        // Or oodi's own follow-up (a task's).
+        let (chats, pane, _, _, _rx) = paused();
+        chats
+            .send(pane, HostCommand::prompt("go on"), true)
+            .unwrap();
+        assert!(chats.review(10_000).due.is_empty());
+        assert_eq!(chats.typed(pane), 0);
+        // Or replayed from the agent (typed in the pane).
+        let (chats, pane, _, conn, _) = paused();
+        chats.host_events(pane, conn, vec![user(3)]);
+        assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
+        assert!(chats.review(10_000).due.is_empty());
+    }
+
+    #[test]
+    fn a_pause_dismissed_after_it_was_due_sends_nothing() {
+        let (chats, pane, chat, _, mut rx) = paused();
+        let now = 2000;
+        let due = chats.review(now).due[0];
+        chats.dont_resume(pane, 2).unwrap();
+        assert_eq!(chats.deliver(&due, now), Ok(false));
+        assert!(!resume_sent(&mut rx));
+        // Nor does one due for another chat or turn.
+        let (chats, pane, _, _, mut rx) = paused();
+        let due = chats.review(now).due[0];
+        for due in [Due { chat, ..due }, Due { seq: 1, ..due }] {
+            assert_eq!(chats.deliver(&due, now), Ok(false));
+        }
+        assert!(!resume_sent(&mut rx));
+        // Nor one a user prompt beat.
+        chats
+            .send(pane, HostCommand::prompt("go on"), false)
+            .unwrap();
+        assert_eq!(chats.deliver(&due, now), Ok(false));
+        assert!(!resume_sent(&mut rx));
+    }
+
+    #[test]
+    fn a_looked_up_reset_survives_a_restart() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        chats.insert_loaded(pane, chat.clone(), vec![limited(2, None)]);
+        let review = chats.review(0);
+        assert_eq!(review.look_up, [(pane, chat.id, 2, AgentCli::Claude)]);
+        let saved = chats.lookup_done(pane, chat.id, 2, Some(500)).unwrap();
+        // Another chat's or an earlier turn's lookup changes nothing.
+        assert!(chats
+            .lookup_done(pane, Uuid::new_v4(), 2, Some(9))
+            .is_none());
+        assert!(chats.lookup_done(pane, chat.id, 1, Some(9)).is_none());
+        let chats = Chats::default();
+        chats.insert_loaded(pane, saved, vec![limited(2, None)]);
+        assert_eq!(chats.review(0).next, Some(500 + RESUME_DELAY));
+        // A record of another turn doesn't count.
+        let chats = Chats::default();
+        let other = PaneChat {
+            limit: Some(LimitRecord {
+                seq: 1,
+                resets_at: Some(500),
+                dont_resume: true,
+            }),
+            ..chat
+        };
+        chats.insert_loaded(pane, other, vec![limited(2, None)]);
+        assert_eq!(chats.review(0).next, Some(RETRY_AFTER));
+    }
+
+    #[test]
+    fn a_stale_reset_falls_back_to_the_looked_up_one() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        let ended = SeqEvent {
+            at: 100_000,
+            ..limited(2, Some(50))
+        };
+        chats.insert_loaded(pane, chat.clone(), vec![ended]);
+        chats.review(0);
+        chats.lookup_done(pane, chat.id, 2, Some(200));
+        let pause = chats.snapshot(pane, None).unwrap().pause.unwrap();
+        assert_eq!(pause.resets_at, Some(200));
+    }
+
+    #[test]
+    fn a_fallback_waits_for_its_first_lookup() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, chat.clone(), true, tx);
+        chats.host_events(pane, conn, vec![limited(2, None)]);
+        let now = RETRY_AFTER;
+        let review = chats.review(now);
+        assert_eq!(review.look_up.len(), 1);
+        assert!(review.due.is_empty());
+        assert_eq!(review.next, Some(1));
+        // Due once the lookup found nothing.
+        assert!(chats.lookup_done(pane, chat.id, 2, None).is_none());
+        assert_eq!(chats.review(now).due.len(), 1);
+    }
+
+    #[test]
+    fn a_refused_launch_is_retried() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        chats.insert_loaded(pane, chat.clone(), vec![limited(2, Some(1000))]);
+        let now = 2000;
+        let due = chats.review(now).due[0];
+        assert!(!due.live);
+        assert!(chats.begin_launch(&due, now));
+        // The launch failed: no second one until the backoff.
+        assert!(!chats.begin_launch(&due, now));
+        assert!(chats.review(now + 1).due.is_empty());
+        let due = chats.review(now + backoff(0)).due[0];
+        assert!(chats.begin_launch(&due, now + backoff(0)));
+        // This one's host attaches: the resume goes to it at once.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        chats.attach(pane, chat.clone(), true, tx);
+        let now = now + backoff(0) + 1;
+        let due = chats.review(now).due[0];
+        assert!(due.live);
+        assert_eq!(chats.deliver(&due, now), Ok(true));
+        assert!(resume_sent(&mut rx));
+    }
+
+    #[test]
+    fn a_resume_lost_with_its_host_is_sent_again() {
+        let (chats, pane, chat, conn, mut rx) = paused();
+        let now = 2000;
+        let due = chats.review(now).due[0];
+        assert_eq!(chats.deliver(&due, now), Ok(true));
+        assert!(resume_sent(&mut rx));
+        // The host went before the agent took it; a new one gets it once
+        // the old had a moment to come back and replay what it took.
+        assert!(chats.detach(pane, conn));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let info = chats.info(pane).unwrap();
+        assert_eq!(info.id, chat);
+        chats.attach(pane, info, true, tx);
+        assert!(chats.review(now + 1).due.is_empty());
+        let due = chats.review(now + REHOST_WAIT).due[0];
+        assert_eq!(chats.deliver(&due, now + REHOST_WAIT), Ok(true));
+        assert!(resume_sent(&mut rx));
+    }
+
+    #[test]
+    fn a_paused_pane_waits_without_a_host() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let chat = info();
+        let background = at(
+            1,
+            ChatEvent::Background {
+                tasks: vec![super::super::event::BackgroundTask {
+                    id: "a".into(),
+                    kind: super::super::event::BackgroundKind::Shell,
+                    description: "a".into(),
+                }],
+            },
+        );
+        chats.insert_loaded(pane, chat, vec![background, limited(2, Some(1000))]);
+        // After a restart, before the reset: waiting, saying when it
+        // resumes, despite the background work.
+        let review = chats.review(500);
+        let [(shown_pane, _, Some(shown))] = &review.shown[..] else {
+            panic!("{:?}", review.shown.len())
+        };
+        assert_eq!(*shown_pane, pane);
+        assert_eq!(shown.state, AgentState::Waiting);
+        assert!(shown.message.as_ref().unwrap().contains("resumes at"));
+        // Given once.
+        assert!(chats.review(500).shown.is_empty());
+        // Ended with the pause.
+        chats.dont_resume(pane, 2).unwrap();
+        let review = chats.review(500);
+        assert!(matches!(&review.shown[..], [(_, _, None)]));
+    }
+
+    #[test]
+    fn a_saved_chat_says_whether_it_ended_on_a_limit() {
+        let dir = TempDir::new();
+        let path = dir.0.join("chat.jsonl");
+        let line = |event: ChatEvent| serde_json::to_string(&at(1, event)).unwrap();
+        let limited = line(ChatEvent::TurnEnded {
+            reason: TurnEnd::UsageLimit,
+            usage: None,
+            message: None,
+            resets_at: Some(5),
+        });
+        let text = format!(
+            "{limited}\n{}\n",
+            line(ChatEvent::Error {
+                message: "x".into()
+            })
+        );
+        std::fs::write(&path, &text).unwrap();
+        assert!(ended_on_limit(&path));
+        std::fs::write(&path, format!("{text}{}\n", line(ChatEvent::TurnStarted))).unwrap();
+        assert!(!ended_on_limit(&path));
     }
 }

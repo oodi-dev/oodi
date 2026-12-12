@@ -39,7 +39,7 @@ import { usePressHint } from '../hooks/usePressHint';
 import { chromePalette } from '../lib/chrome-colors';
 import { AgentUsageView } from './AgentUsageView';
 import { TasksFilter, TasksLayoutSwitch, TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
-import { WorkspacesView, type WorkspacesKeys } from './tasks/WorkspacesView';
+import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import type { PageHint, PageKeyTable } from '../lib/agentKeys';
@@ -489,7 +489,6 @@ export function AgentsView({ route, send, request }: Props) {
       document.removeEventListener('focusout', update);
     };
   }, []);
-  const workspacesKeys = useRef<WorkspacesKeys>(null);
   // The New dialog, while it's open; leaving the view closes it.
   const [creating, setCreating] = useState<NewRequest | null>(null);
   if (creating && !open) setCreating(null);
@@ -832,7 +831,6 @@ export function AgentsView({ route, send, request }: Props) {
     if (view !== 'live' && pageKeys && inPage && !inTabs && pageKeys.keyDown(e)) return;
     if (cycleTabs(e, AGENTS_TABS, view, changeView)) return;
     if (view !== 'live') {
-      if (view === 'workspaces' && !inTabs && workspacesKeys.current?.keyDown(e)) return;
       enterTabPanel(e);
       return;
     }
@@ -1194,8 +1192,7 @@ export function AgentsView({ route, send, request }: Props) {
   );
 
   const hasSidebar = view === 'live' && allEntries.length > 0;
-  const pageHints =
-    view === 'live' ? liveKeys.hints : view === 'workspaces' ? WORKSPACE_HINTS : (pageKeys?.hints ?? []);
+  const pageHints = view === 'live' ? liveKeys.hints : (pageKeys?.hints ?? []);
   // Tab goes to the next page unless the page's sections take it.
   pageTakesTab.current = pageHints.some((h) => h.keys.includes('tab'));
   const hints = pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
@@ -1348,7 +1345,6 @@ export function AgentsView({ route, send, request }: Props) {
                     send={send}
                     request={request}
                     onGoToPane={goToPane}
-                    keys={workspacesKeys}
                     selectedId={workspaceId}
                     onSelect={selectWorkspace}
                     onNew={create}
@@ -1438,5 +1434,3 @@ interface LiveCtx {
 const hint = (action: string, keys: string[], label: string): PageHint => ({ action, keys, label });
 
 const TAB_HINT = hint('next-page', ['tab'], 'next page');
-
-const WORKSPACE_HINTS = [hint('workspace-select', ['up', 'down'], 'select workspace')];

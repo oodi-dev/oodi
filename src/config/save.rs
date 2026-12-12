@@ -329,10 +329,12 @@ fn apply(doc: &mut DocumentMut, u: &ConfigUpdate) {
             edit(section(doc, name), edits);
         }
     }
-    if let Some(keys) = u.keys.as_ref().filter(|keys| !keys.is_empty()) {
-        let table = section(doc, "keys");
-        for (action, key) in keys {
-            set(table, action, Some(key.as_str().into()));
+    for (name, keys) in [("keys", &u.keys), ("agents-keys", &u.agents_keys)] {
+        if let Some(keys) = keys.as_ref().filter(|keys| !keys.is_empty()) {
+            let table = section(doc, name);
+            for (action, key) in keys {
+                set(table, action, Some(key.as_str().into()));
+            }
         }
     }
     if let Some(layers) = &u.wallpaper_shaders {
@@ -485,6 +487,37 @@ mod tests {
         assert!(text.contains("[github]\nenabled = false\n"), "{text}");
         assert!(text.contains("[terminal]\nfont-size = 14.5\n"), "{text}");
         assert!(text.contains("[keys]\nsplit-vertical = \"v\"\n"), "{text}");
+    }
+
+    #[test]
+    fn writes_agents_keys_keeping_comments() {
+        let text = saved(
+            "# mine\n[agents-keys]\n# epics first\nnew-epic = \"E\" # keep\n",
+            ConfigUpdate {
+                agents_keys: Some([("new-task".into(), "x".into())].into()),
+                keys: Some([("agents-tasks".into(), "y".into())].into()),
+                ..ConfigUpdate::default()
+            },
+        );
+        assert!(
+            text.contains(
+                "[agents-keys]\n# epics first\nnew-epic = \"E\" # keep\nnew-task = \"x\"\n"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("[keys]\nagents-tasks = \"y\"\n"), "{text}");
+        let file: FileConfig = toml::from_str(&text).unwrap();
+        assert_eq!(file.agents_keys["new-task"], "x");
+
+        // A new table is added when the file has none.
+        let text = saved(
+            "",
+            ConfigUpdate {
+                agents_keys: Some([("new-chat".into(), "C".into())].into()),
+                ..ConfigUpdate::default()
+            },
+        );
+        assert!(text.contains("[agents-keys]\nnew-chat = \"C\"\n"), "{text}");
     }
 
     #[test]

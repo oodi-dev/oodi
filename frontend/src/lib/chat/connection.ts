@@ -8,7 +8,12 @@ const RECONNECT_MS = 1000;
 
 /** Browser to server: the host's commands, and starting a host. */
 export type ChatClientMessage =
-  HostCommand | { type: 'resume' } | { type: 'close'; request_id?: string } | { type: 'ping' };
+  | HostCommand
+  | { type: 'resume' }
+  | { type: 'resume_now'; seq: number }
+  | { type: 'dont_resume'; seq: number }
+  | { type: 'close'; request_id?: string }
+  | { type: 'ping' };
 
 export interface ChatConnectionState {
   view: ChatView | null;
@@ -140,6 +145,13 @@ export class ChatConnection {
           }
           // A new host's agent runs none; one reconnecting restates its own.
           view.background = [];
+          view.version++;
+          this.emit({ view });
+        }
+        return;
+      case 'pause':
+        if (view) {
+          view.pause = message.pause;
           view.version++;
           this.emit({ view });
         }

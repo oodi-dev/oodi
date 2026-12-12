@@ -208,7 +208,7 @@ export type Question = {
 id: string, header: string | null, question: string, options: Array<QuestionOption>, multi_select: boolean, };
 
 // prettier-ignore
-export type TurnEnd = "done" | "interrupted" | "error" | "limit" | "superseded";
+export type TurnEnd = "done" | "interrupted" | "error" | "limit" | "usage_limit" | "superseded";
 
 // prettier-ignore
 export type TurnUsage = { input_tokens: number | null, output_tokens: number | null, cached_tokens: number | null, cost_usd: number | null, };
@@ -267,7 +267,11 @@ now: boolean,
 /**
  * Not typed: the prompt the chat was started with.
  */
-automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
+automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null,
+/**
+ * When a usage limit resets, in Unix seconds, if the agent said.
+ */
+resets_at?: number, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
 /**
  * What started it, as the agent says (Claude: `clear`, `manual`, `auto`).
  */
@@ -294,7 +298,11 @@ now: boolean,
 /**
  * Not typed: the prompt the chat was started with.
  */
-automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
+automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null,
+/**
+ * When a usage limit resets, in Unix seconds, if the agent said.
+ */
+resets_at?: number, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
 /**
  * What started it, as the agent says (Claude: `clear`, `manual`, `auto`).
  */
@@ -348,7 +356,15 @@ answers: { [key in string]: string }, } | { "type": "set_model", model: string, 
 export type Permissions = "ask" | "accept-edits" | "auto" | "bypass";
 
 // prettier-ignore
-export type LastTurn = { reason: TurnEnd, message: string | null, seq: number, };
+export type LastTurn = { reason: TurnEnd, message: string | null, seq: number,
+/**
+ * When it ended, in Unix milliseconds.
+ */
+at: number,
+/**
+ * When the usage limit that ended it resets, in Unix seconds, if known.
+ */
+resets_at: number | null, };
 
 // prettier-ignore
 export type ChatState = { running: boolean, info: SessionInfo,
@@ -375,18 +391,58 @@ suggestion: string | null,
 background: Array<BackgroundTask>, };
 
 // prettier-ignore
+export type LimitRecord = {
+/**
+ * The turn's seq.
+ */
+seq: number,
+/**
+ * Unix seconds, from `agent_limits`, for a turn whose agent gave none.
+ */
+resets_at: number | null,
+/**
+ * Don't resume.
+ */
+dont_resume: boolean, };
+
+// prettier-ignore
 export type PaneChat = { id: string, agent: AgentCli,
 /**
  * The agent's own session, which `--resume` continues.
  */
-session_id: string | null, };
+session_id: string | null,
+/**
+ * What oodi learned about the turn a usage limit ended, so restarts
+ * keep it.
+ */
+limit?: LimitRecord, };
+
+// prettier-ignore
+export type ChatPause = {
+/**
+ * The turn that hit the limit, which actions on the pause name.
+ */
+seq: number,
+/**
+ * When oodi prompts the agent to continue, in Unix seconds.
+ */
+resumes_at: number,
+/**
+ * When the limit resets, in Unix seconds; unknown, oodi tries again
+ * every 30 minutes.
+ */
+resets_at: number | null, };
 
 // prettier-ignore
 export type ChatSnapshot = {
 /**
  * A host runs the agent; otherwise the chat is read-only until resumed.
  */
-live: boolean, last_seq: number, state: ChatState,
+live: boolean,
+/**
+ * Paused on a usage limit.
+ */
+pause: ChatPause | null, last_seq: number, state: ChatState,
 /**
  * Events after `since`, when the request named the chat and its events
  * still reach back that far; otherwise all.
@@ -399,13 +455,18 @@ partial: boolean, id: string, agent: AgentCli,
 /**
  * The agent's own session, which `--resume` continues.
  */
-session_id: string | null, };
+session_id: string | null,
+/**
+ * What oodi learned about the turn a usage limit ended, so restarts
+ * keep it.
+ */
+limit?: LimitRecord, };
 
 // prettier-ignore
 export type PaneContext = { pane_id: string, chat_id: string, context: ContextUsage, };
 
 // prettier-ignore
-export type ChatServerMessage = { "type": "snapshot", chat: ChatSnapshot | null, } | { "type": "events", events: Array<SeqEvent>, } | { "type": "live", live: boolean, } | { "type": "request_done", request_id: string, } | { "type": "error", message: string,
+export type ChatServerMessage = { "type": "snapshot", chat: ChatSnapshot | null, } | { "type": "events", events: Array<SeqEvent>, } | { "type": "live", live: boolean, } | { "type": "pause", pause: ChatPause | null, } | { "type": "request_done", request_id: string, } | { "type": "error", message: string,
 /**
  * The request's, when it named one.
  */
@@ -432,7 +493,11 @@ chat: PaneChat | null,
 /**
  * Set on a pane oodi made for a system session's owner.
  */
-tag?: SystemTag, };
+tag?: SystemTag,
+/**
+ * The team member who created it.
+ */
+owner?: string, };
 
 // prettier-ignore
 export type WindowSnapshot = { id: string, name: string,
@@ -639,6 +704,20 @@ export type ShaderLayers = Array<ShaderLayer>;
 // prettier-ignore
 export type ClientConfig = { prefix: string, binds: Array<Bind>,
 /**
+ * The Agents view's whole second-key table: `[agents-keys]` and the
+ * shared actions of `[keys]` over the defaults. `binds` is the Panes view's.
+ */
+agents_binds: Array<Bind>,
+/**
+ * Actions that mean the same in both views, bound in `[keys]`.
+ */
+shared_actions: Array<string>,
+/**
+ * Actions of the Agents view (`[agents-keys]`). Others, but shared ones,
+ * are the Panes view's: running one from Agents shows Panes first.
+ */
+agents_actions: Array<string>,
+/**
  * `[root-keys]`: keys that run their action without the prefix.
  */
 root_binds: Array<Bind>,
@@ -662,6 +741,20 @@ cli_shell: string | null,
  * Exact `[keys]` overrides from config.toml. `binds` is the effective table.
  */
 keys: { [key in string]: string },
+/**
+ * Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
+ */
+agents_keys: { [key in string]: string },
+/**
+ * The built-in second-key defaults before overrides, for Settings to
+ * resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+ */
+default_binds: Array<Bind>, agents_default_binds: Array<Bind>,
+/**
+ * Extra Panes keys for actions already bound (hjkl), each added only
+ * while no other bind has its key.
+ */
+alias_binds: Array<Bind>,
 /**
  * `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
  */
@@ -906,6 +999,10 @@ browser: boolean,
  * set per control socket (`connect::relay_event`).
  */
 relayed: boolean,
+/**
+ * The team's URL in team mode (`[team] url`, as read at startup).
+ */
+team_url: string | null,
 /**
  * Where the browser's address bar searches; `%s` is the text.
  */
@@ -1206,6 +1303,16 @@ export type PasskeySummary = { id: string, label: string,
  * Unix seconds.
  */
 created: number, last_used: number | null, };
+
+// prettier-ignore
+export type TeamMe = {
+/**
+ * `null` for the access token.
+ */
+id: string | null, name: string, email: string | null, role: Role, };
+
+// prettier-ignore
+export type Role = "admin" | "member";
 
 // prettier-ignore
 export type PickItem = { label: string, description: string | null, };
@@ -1735,7 +1842,12 @@ git: WorkspaceGit | null,
 /**
  * Its worktree's directory is gone, so cleanup only forgets it.
  */
-missing: boolean, };
+missing: boolean,
+/**
+ * The team member who created it, standalone: its setup and agent act
+ * as them, so the panes they make are theirs.
+ */
+created_by?: string, };
 
 // prettier-ignore
 export type NewWorkspace = {
@@ -2310,7 +2422,11 @@ expected_stages: Array<ReviewStage> | null, } | { "type": "clean_up", keep_branc
 epic?: number | null, } | { "type": "set_dependencies", dependencies: Array<Dependency>, } | { "type": "back_to_draft" } | { "type": "duplicate" } | { "type": "set_epic", epic: number | null, };
 
 // prettier-ignore
-export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
+export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string },
+/**
+ * `[agents-keys]`.
+ */
+agents_keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
 /**
  * `[native-editor] vim`.
  */

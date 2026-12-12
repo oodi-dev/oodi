@@ -5980,7 +5980,14 @@
             }
           },
           "403": {
-            "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+            "description": "In team mode, only admins may upgrade; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
             "description": "This server can't hand off to that binary; only a restart can",
@@ -6057,7 +6064,14 @@
             }
           },
           "403": {
-            "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+            "description": "In team mode, only admins may shut the server down; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -6940,6 +6954,15 @@
                   "null"
                 ]
               },
+              "resets_at": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "When a usage limit resets, in Unix seconds, if the agent said.",
+                "minimum": 0
+              },
               "type": {
                 "type": "string",
                 "enum": [
@@ -7083,6 +7106,37 @@
         ],
         "description": "One thing that happened in a chat."
       },
+      "ChatPause": {
+        "type": "object",
+        "description": "A chat paused on a usage limit, until oodi prompts it to go on.",
+        "required": [
+          "seq",
+          "resumes_at"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The turn that hit the limit, which actions on the pause name.",
+            "minimum": 0
+          },
+          "resumes_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When oodi prompts the agent to continue, in Unix seconds.",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the limit resets, in Unix seconds; unknown, oodi tries again\nevery 30 minutes.",
+            "minimum": 0
+          }
+        }
+      },
       "ChatSnapshot": {
         "allOf": [
           {
@@ -7101,6 +7155,17 @@
               "live": {
                 "type": "boolean",
                 "description": "A host runs the agent; otherwise the chat is read-only until resumed."
+              },
+              "pause": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatPause",
+                    "description": "Paused on a usage limit."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "last_seq": {
                 "type": "integer",
@@ -9728,7 +9793,8 @@
         "description": "How the last turn ended.",
         "required": [
           "reason",
-          "seq"
+          "seq",
+          "at"
         ],
         "properties": {
           "reason": {
@@ -9743,6 +9809,21 @@
           "seq": {
             "type": "integer",
             "format": "int64",
+            "minimum": 0
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it ended, in Unix milliseconds.",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the usage limit that ended it resets, in Unix seconds, if known.",
             "minimum": 0
           }
         }
@@ -9833,6 +9914,34 @@
             }
           }
         ]
+      },
+      "LimitRecord": {
+        "type": "object",
+        "description": "A usage-limited turn's reset from the plan limits, and whether the user\ncanceled its pause.",
+        "required": [
+          "seq"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The turn's seq.",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds, from `agent_limits`, for a turn whose agent gave none.",
+            "minimum": 0
+          },
+          "dont_resume": {
+            "type": "boolean",
+            "description": "Don't resume."
+          }
+        }
       },
       "LimitSeverity": {
         "type": "string",
@@ -10635,6 +10744,17 @@
               "null"
             ],
             "description": "The agent's own session, which `--resume` continues."
+          },
+          "limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitRecord",
+                "description": "What oodi learned about the turn a usage limit ended, so restarts\nkeep it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11187,6 +11307,14 @@
                 "type": "null"
               }
             ]
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it."
           }
         }
       },
@@ -13987,6 +14115,7 @@
           "interrupted",
           "error",
           "limit",
+          "usage_limit",
           "superseded"
         ]
       },
@@ -14361,6 +14490,14 @@
           "missing": {
             "type": "boolean",
             "description": "Its worktree's directory is gone, so cleanup only forgets it."
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it, standalone: its setup and agent act\nas them, so the panes they make are theirs."
           }
         }
       },

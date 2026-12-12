@@ -5,7 +5,18 @@ sidebar:
 ---
 
 Press and release the prefix, then press the bound key. Use
-`<prefix> + ?` to see your current bindings.
+`<prefix> + ?` to see your current bindings: key help opens on the view
+you're in, with the other view's keys in the next tab. The command palette
+and the [key overlay](../features/key-overlay.md) also name the current
+view's keys.
+
+Keys depend on the view. The Panes view and the Agents view each have their
+own table, and some actions are shared: they mean the same in both views.
+
+| Table            | Holds                                                  |
+| ---------------- | ------------------------------------------------------ |
+| `[keys]`         | The Panes view's actions, and the shared actions       |
+| `[agents-keys]`  | The Agents view's actions: `new-task`, `new-epic`, `new-workspace`, `new-chat` |
 
 ```toml
 prefix = "C-a"   # the default: Ctrl+A
@@ -14,13 +25,35 @@ prefix = "C-a"   # the default: Ctrl+A
 split-vertical = "|"
 split-horizontal = "-"
 resize-pane-left = "M-ArrowLeft"
+agents-tasks = "F2"   # shared: opens Tasks from either view
+
+[agents-keys]
+new-task = "n"
 ```
 
 A key is one character or a name such as `Space`, `Enter`, `Tab`, `Escape`,
 `ArrowLeft`, or `F1`-`F12`, with optional `C-` (Ctrl) and `M-` (Alt)
 modifiers. Setting a key replaces the action's default binding.
 
-## Defaults
+In the Agents view, a key set in `[agents-keys]` comes first, then a shared
+action's key set in `[keys]`, then the defaults. A key bound to nothing there
+shows a short hint and does nothing; it never switches to the Panes view, not
+even for a VS Code key pressed after the prefix. A Panes action picked from
+the command palette shows the Panes view first, then runs.
+
+A key you set takes the key from any default bound to it. If two actions you
+set share a key, `[agents-keys]` wins in the Agents view, and otherwise the
+action first in alphabetical order.
+
+Settings' **Key binds** tab edits both tables. It lists keys in three
+groups: Panes and Shared edit `[keys]`, Agents edits `[agents-keys]`. The
+page actions are under Shared, showing their Agents view key until you set
+one. Click a key, then press the new one, with Ctrl or Alt if you like;
+Esc cancels. When a key you set takes another action's key, that action
+stays listed and says which action now runs on its key. A key that is the
+prefix itself can't follow the prefix, and its row says so.
+
+## Panes
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
@@ -38,21 +71,60 @@ modifiers. Setting a key replaces the action's default binding.
 | `0`-`9`                 | Select a window (not rebindable)       |
 | `,` `&`                 | `rename-window`, `kill-window`         |
 | `w`                     | `recent-windows`                       |
-| `C` `s` `$`             | `new-session`, `choose-session`, `rename-session` |
-| `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
+| `$`                     | `rename-session`                       |
 | `W` `X`                 | `new-worktree`, `remove-worktree`      |
 | `f` `g` `t`             | `file-browser`, `git-view`, `process-view` |
-| `e` `b` `a`             | `editor`, `browser`, `agents`          |
+| `e` `b`                 | `editor`, `browser`                    |
 | `T`                     | `new-task`                             |
 | `A`                     | `new-chat`                             |
 | `m`                     | `toggle-latex`                         |
+
+`new-workspace`, `new-epic`, `kill-session`, `last-window`, `editor-native`,
+`editor-neovim`, `editor-vscode`, `toggle-chat`, and the
+[native editor](../features/native-editor.md#actions)'s `editor-*` actions
+are unbound.
+
+## Agents
+
+Lowercase keys go to a page, uppercase ones create something. The pages are
+shared actions: they have these keys only in the Agents view, and setting one
+in `[keys]` moves it in both views.
+
+| Key                     | Action                                 |
+| ----------------------- | -------------------------------------- |
+| `n`                     | `agents-needs-you`                     |
+| `e` `E`                 | `agents-epics`, `new-epic`             |
+| `t` `T`                 | `agents-tasks`, `new-task`             |
+| `w` `W`                 | `agents-workspaces`, `new-workspace`   |
+| `l`                     | `agents-live`                          |
+| `u`                     | `agents-usage`                         |
+| `A`                     | `new-chat`                             |
+
+A page's key on that page goes back to its list. While the epic page's
+editor has focus, keys `[keys]` gives `editor-*` actions work there too.
+
+## Shared
+
+These are set in `[keys]` and work in both views.
+
+| Key                     | Action                                 |
+| ----------------------- | -------------------------------------- |
+| `a`                     | `agents` (toggles between the views)   |
+| `C` `s`                 | `new-session`, `choose-session`        |
+| `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 
-`panes` (back to the Panes view from the Agents view), `new-workspace`, `new-epic`, `editor-native`, `editor-neovim`, `editor-vscode`, `toggle-chat`, `dismiss-notifications`, and `toggle-key-overlay`
-(the [key overlay](../features/key-overlay.md)) are unbound, as are the
-[native editor](../features/native-editor.md#actions)'s `editor-*` actions.
-Every action is also in the command palette. An action oodi doesn't know
-in `[keys]` or `[root-keys]` is a config error.
+The pages (`agents-needs-you`, `agents-epics`, `agents-tasks`,
+`agents-workspaces`, `agents-live`, `agents-usage`) are unbound in the Panes
+view. `panes` (back to the Panes view), `choose-tree`, `choose-colors`, `choose-appearance`,
+`choose-font`, `choose-font-weight`, `dismiss-notifications`,
+`toggle-key-overlay` (the [key overlay](../features/key-overlay.md)),
+`shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode) are
+unbound.
+
+Every action is also in the command palette. An action oodi doesn't know in
+`[keys]` or `[root-keys]`, or one `[agents-keys]` doesn't take, is a config
+error.
 
 ## Keys without the prefix
 
@@ -114,7 +186,8 @@ Each key follows the prefix and replaces any existing binding.
 ## Prefix twice
 
 `<prefix> <prefix>` sends the prefix key itself to the pane, so `C-a C-a`
-reaches a nested tmux or readline's beginning-of-line.
+reaches a nested tmux or readline's beginning-of-line. In the Agents view, it
+goes to the task terminal, chat, or epic editor that has focus, else nowhere.
 
 ## Agents view
 
@@ -129,6 +202,7 @@ sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
 
 The Tasks and Needs you pages' keys are under [Tasks](../agents/tasks.md#keys).
+The Usage page's keys are on [Usage and plan limits](../agents/usage.md#keys).
 
 ### Live
 

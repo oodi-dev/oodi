@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- A chat stopped by a subscription usage limit (Claude Code's 5-hour or
+  weekly limit, Codex's) pauses instead of failing, and continues by itself
+  a minute after the limit resets. A banner says when, with **Resume now**
+  and **Don't resume**; `[chat] resume-after-limit = false` turns it off.
 - The agent VM image, sandboxed sessions, and `just vm` have the GitHub,
   GitLab, and Gitea CLIs (`gh`, `glab`, `gt`), so agents there can open pull
   requests ([#377](https://github.com/oodi-dev/oodi/pull/377)).
@@ -27,6 +31,30 @@ actions, saved state, and API types can change in any release.
   the footer lists the keys that apply to the selected epic. Deleting and
   canceling ask first, answered with `y` or `n`
   ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- The Agents view's Workspaces page works from the keyboard: `n` creates a
+  workspace, `/` filters, `v` hides or shows stale ones, and on the selected
+  workspace `g`, `t`, `a`, `r`, `x`, `X`, `K`, `B`, `S`, and `d` go to its
+  window, make it a task, go to its agent, retry, clean up (anyway), keep it
+  after a refusal, keep the branch, clean up stale ones, and delete. Clean up
+  anyway, cleaning up stale ones, and deleting ask first; a refused cleanup
+  now shows in the workspace's details instead of a dialog
+  ([#383](https://github.com/oodi-dev/oodi/pull/383)).
+- Team mode: with `[team] url` set, each member signs in at that address
+  with a passkey, the access token (or an `oodi team-setup` link) sets up
+  the first admin and then works only as `Bearer` for the CLI and
+  automation, pairing links are off, and only admins can upgrade or shut
+  down the server. See the trust model in Access tokens → Team mode first
+  ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+- The Agents view's Usage page can show one model, picked in its By model
+  table, and works from the keyboard: `m` and `a` step through models and
+  agents, `[` and `]` shorten or lengthen the time range, `t` changes the
+  token type, and Tab reaches every control
+  ([#386](https://github.com/oodi-dev/oodi/pull/386)).
+- Team mode: each pane belongs to the member who created it, and its shell
+  gets a pane token that acts as that member instead of the access token,
+  so `oodi` in a member's pane can't do what only admins can, and stops
+  working once the member is disabled
+  ([#392](https://github.com/oodi-dev/oodi/pull/392)).
 - The Tasks and Needs you pages work from the keyboard: `n` creates a task,
   `/` filters, `t` switches to the timeline, `Space`, `F`, and `U` fold the
   list's groups, and `s`, `e`, `y`, `b`, `c`, `d`, `r`, `m`, `x`, and `z`
@@ -34,24 +62,50 @@ actions, saved state, and API types can change in any release.
   clean up, and dismiss the selected task. In the timeline, `.` goes to the
   latest day and `+` and `-` set the time scale. The footer lists the keys
   that apply to the selected task, and a task that leaves the list hands the
-  selection to the next one. Group headers fold their group when clicked.
+  selection to the next one. Group headers fold their group when clicked
+  ([#395](https://github.com/oodi-dev/oodi/pull/395)).
 
 ### Changed
 
+- Prefix keys are per view. The Agents view has its own keys
+  (`<prefix> + t` Tasks, `T` new task, `e`/`E` epics, `w`/`W` workspaces,
+  `n` Needs you, `l` Live, `u` Usage, `A` new chat), and other keys no
+  longer switch to the Panes view. `[agents-keys]` sets its create actions;
+  shared actions such as `agents`, sessions, the command palette, and the
+  new page actions (`agents-needs-you`, `agents-epics`, `agents-tasks`,
+  `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
+  for both views. A key set in `[keys]` now takes the key from the default
+  bound to it.
+- Key help (`<prefix> + ?`), the key overlay, and the command palette show
+  the keys of the view you're in. Key help has an Agents and a Panes tab,
+  the current view's first, each listing its own keys and then the shared
+  ones.
+- Settings' **Key binds** tab lists keys by view, Panes, Agents, and
+  Shared, and saves the Agents view's keys to `[agents-keys]`. An action
+  whose key another took says which, rather than disappearing.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task
   too; and focus starts in the first field and stays on the form or picker
   after adding or removing a dependency or a review stage.
+- The agent VM image installs Rust and Codex at first boot, so it stays under
+  GitHub's 2 GiB limit for release files
+  ([#387](https://github.com/oodi-dev/oodi/pull/387)).
 - The agent VM image serves oodi over HTTPS on your tailnet once you log
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
   docs explain why HTTPS matters and lead the Multipass steps with it.
+- On the collapsed side nav, the Agents view's Needs you item shows its
+  count in a badge on its icon, as the Agents item does, not only in its
+  tooltip.
 
 ### Fixed
 
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere.
+- A chat's question and permission cards, finished requests, error
+  messages, and plan fit narrow chats: long paths and URLs in them wrap
+  instead of cutting off the card's text, options, and Other field.
 
 ## [0.0.249] - 2026-12-12
 

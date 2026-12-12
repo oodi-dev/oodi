@@ -225,6 +225,7 @@ impl Host {
                 reason: super::event::TurnEnd::Interrupted,
                 usage: None,
                 message: None,
+                resets_at: None,
             });
         }
         host.driver.start(&mut out);
@@ -256,6 +257,7 @@ impl Host {
                         reason: super::event::TurnEnd::Error,
                         usage: None,
                         message: Some(message.clone()),
+                        resets_at: None,
                     });
                 } else {
                     out.event(ChatEvent::Error { message });

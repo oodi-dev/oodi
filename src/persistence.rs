@@ -212,6 +212,7 @@ mod agent_status_tests {
                     },
                     chat: None,
                     tag: None,
+                    owner: None,
                 }],
                 active_pane: 0,
                 layout: Layout::Leaf { pane_id },
@@ -230,6 +231,7 @@ mod agent_status_tests {
     #[test]
     fn excludes_live_agent_status_and_notifications_from_saved_state() {
         let pane_id = Uuid::new_v4();
+        let owner = Uuid::new_v4();
         let snapshots = vec![SessionSnapshot {
             id: Uuid::new_v4(),
             name: "test".to_string(),
@@ -268,6 +270,7 @@ mod agent_status_tests {
                     editor: Default::default(),
                     chat: None,
                     tag: None,
+                    owner: Some(owner),
                 }],
                 active_pane: 0,
                 layout: Layout::Leaf { pane_id },
@@ -286,6 +289,8 @@ mod agent_status_tests {
             restored[0].windows[0].panes[0].agent_status.state,
             AgentState::Unknown
         );
+        // Its owner stays, so its shell's pane token acts as them again.
+        assert_eq!(restored[0].windows[0].panes[0].owner, Some(owner));
     }
 }
 

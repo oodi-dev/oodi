@@ -140,6 +140,8 @@ export function ChatSurface({
   usePaneMotion(rootRef, rect);
   const { view, connected, loaded } = useChat(paneId);
   const canSend = connected && !!view?.live;
+  // The pause the banner shows: its buttons act on that one only.
+  const pauseSeq = view?.pause?.seq ?? 0;
   const taskAgent = useStore((s) => taskAgentPane(s.tasks, paneId));
   const connection = chatConnection(paneId);
   const theme = config?.theme ?? STARTUP_THEME;
@@ -312,6 +314,34 @@ export function ChatSurface({
         </HStack>
       </HStack>
       {view?.plan && <PlanCard entries={view.plan} />}
+      {loaded && view?.pause && (
+        <Banner
+          status="warning"
+          container="section"
+          title={`Usage limit reached · resumes at ${resumeTime(view.pause.resumes_at)}`}
+          description={
+            view.pause.resets_at === null ? 'The reset time is unknown, so oodi tries every 30 minutes.' : undefined
+          }
+          data-chat-pause
+          endContent={
+            <HStack gap={2}>
+              <Button
+                label="Resume now"
+                size="sm"
+                isDisabled={!connected}
+                onClick={() => connection.send({ type: 'resume_now', seq: pauseSeq })}
+              />
+              <Button
+                label="Don't resume"
+                size="sm"
+                variant="ghost"
+                isDisabled={!connected}
+                onClick={() => connection.send({ type: 'dont_resume', seq: pauseSeq })}
+              />
+            </HStack>
+          }
+        />
+      )}
       {loaded && view && !view.live && (
         <Banner
           status="info"
@@ -422,6 +452,14 @@ function effortItems(effort: string | null, efforts: string[], onPick: (effort: 
   }));
 }
 
+/** A resume time in this browser's zone, with the day when it isn't today. */
+function resumeTime(seconds: number): string {
+  const at = new Date(seconds * 1000);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (at.toDateString() === new Date().toDateString()) return time;
+  return `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {
   if (!connected) return <Token size="sm" color="gray" label="Reconnecting…" />;
   if (!view) return null;
@@ -435,9 +473,14 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
     return tasks.length ? <Tooltip content={tasks.join(' · ')}>{token}</Tooltip> : token;
   }
   const last = view.lastTurn?.reason;
+  if (view.pause) return <Token size="sm" color="yellow" label="Paused" />;
+  if (last === 'usage_limit') return <Token size="sm" color="yellow" label="Usage limit" />;
   if (last === 'error' || last === 'limit') return <Token size="sm" color="red" label="Failed" />;
   return <Token size="sm" color="gray" label="Ready" />;
 }
+
+/** Long words (paths, URLs) break rather than widen the row past the chat. */
+const WRAP = '[overflow-wrap:anywhere]';
 
 function PlanCard({ entries }: { entries: { content: string; status: string }[] }) {
   const done = entries.filter((e) => e.status === 'completed').length;
@@ -459,7 +502,11 @@ function PlanCard({ entries }: { entries: { content: string; status: string }[] 
               size="xsm"
               color={entry.status === 'completed' ? 'success' : entry.status === 'in_progress' ? 'accent' : 'secondary'}
             />
-            <Text size="sm" color={entry.status === 'completed' ? 'secondary' : 'primary'}>
+            <Text
+              size="sm"
+              color={entry.status === 'completed' ? 'secondary' : 'primary'}
+              className={`min-w-0 ${WRAP}`}
+            >
               {entry.content}
             </Text>
           </HStack>
@@ -585,7 +632,7 @@ const RowView = memo(function RowView({
               ) : undefined
             }
           >
-            <Text className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.text}</Text>
+            <Text className={`whitespace-pre-wrap ${WRAP}`}>{row.text}</Text>
           </ChatMessageBubble>
         </ChatMessage>
       );
@@ -622,18 +669,24 @@ const RowView = memo(function RowView({
     case 'turn':
       if (row.reason === 'done') return null;
       return (
-        <ChatSystemMessage data-chat-row="turn">
+        <ChatSystemMessage data-chat-row="turn" className={WRAP}>
           {row.reason === 'interrupted'
             ? 'Interrupted'
             : row.reason === 'superseded'
               ? 'Stopped for the next message'
               : row.reason === 'limit'
                 ? `Stopped at a limit${row.message ? `: ${row.message}` : ''}`
-                : `The turn failed${row.message ? `: ${row.message}` : ''}`}
+                : row.reason === 'usage_limit'
+                  ? `Stopped at a usage limit${row.message ? `: ${row.message}` : ''}`
+                  : `The turn failed${row.message ? `: ${row.message}` : ''}`}
         </ChatSystemMessage>
       );
     case 'error':
-      return <ChatSystemMessage data-chat-row="error">{row.message}</ChatSystemMessage>;
+      return (
+        <ChatSystemMessage data-chat-row="error" className={WRAP}>
+          {row.message}
+        </ChatSystemMessage>
+      );
     case 'reset':
       return (
         <ChatSystemMessage variant="divider" data-chat-row="reset">
@@ -828,6 +881,12 @@ function ToolDetail({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
   );
 }
 
+/**
+ * A request card fits the chat: in the message's column it would otherwise
+ * be as wide as its longest word (a path, a URL), which it then cuts off.
+ */
+const REQUEST_CARD = `max-w-full ${WRAP}`;
+
 function PermissionCard({
   row,
   live,
@@ -842,14 +901,14 @@ function PermissionCard({
   const [reason, setReason] = useState('');
   if (row.done)
     return (
-      <ChatSystemMessage data-chat-row="permission-done">
+      <ChatSystemMessage data-chat-row="permission-done" className={WRAP}>
         {row.title}
         {row.outcome ? ` · ${row.outcome}` : ''}
       </ChatSystemMessage>
     );
   return (
-    <ChatMessage sender="assistant" data-chat-row="permission">
-      <Card padding={3} variant="yellow" data-chat-request={row.requestId}>
+    <ChatMessage sender="assistant" data-chat-row="permission" className="min-w-0">
+      <Card padding={3} variant="yellow" className={REQUEST_CARD} data-chat-request={row.requestId}>
         <VStack gap={2}>
           <Text weight="semibold">{row.title}</Text>
           {row.detail && (
@@ -903,7 +962,7 @@ function QuestionCard({
   const [custom, setCustom] = useState<Record<string, string>>({});
   if (row.done)
     return (
-      <ChatSystemMessage data-chat-row="question-done">
+      <ChatSystemMessage data-chat-row="question-done" className={WRAP}>
         {row.questions.map((q) => q.question).join(' ')}
         {row.outcome ? ` · ${row.outcome}` : ''}
       </ChatSystemMessage>
@@ -916,8 +975,8 @@ function QuestionCard({
   };
   const submit = (answers: Record<string, string>) => answer(row.requestId, { option_id: null, text: null, answers });
   return (
-    <ChatMessage sender="assistant" data-chat-row="question">
-      <Card padding={3} variant="blue" data-chat-request={row.requestId}>
+    <ChatMessage sender="assistant" data-chat-row="question" className="min-w-0">
+      <Card padding={3} variant="blue" className={REQUEST_CARD} data-chat-request={row.requestId}>
         <VStack gap={3}>
           {row.questions.map((question) => (
             <VStack key={question.id} gap={1}>

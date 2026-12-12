@@ -447,18 +447,16 @@ try {
   await page.keyboard.press('a');
   await page.waitForURL((url) => url.pathname === panesUrl);
   await paneFocused();
-  // A pane action from the Agents view goes back to the panes first, then runs.
+  // A pane key isn't the Agents view's: it stays, and the panes don't change.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
   await page.waitForURL(/\/agents\//);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('"');
-  await page.waitForURL((url) => url.pathname === panesUrl);
-  await page.waitForFunction(() => document.querySelectorAll('[data-pane-id]').length === 3);
+  await page.getByText('C-a " isn’t bound in the Agents view').first().waitFor();
+  assert.match(new URL(page.url()).pathname, /^\/agents\//);
+  assert.equal(await page.evaluate(() => document.querySelectorAll('[data-pane-id]').length), 2);
   // The command palette opens over either view.
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('a');
-  await page.waitForURL(/\/agents\//);
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
   await page.waitForFunction(() => document.querySelector('dialog[open]'));
@@ -473,14 +471,17 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   await page.waitForFunction(() => document.activeElement?.closest('[data-agents-view]'));
-  // The recent windows view is a mode of the panes, which it goes back to.
+  // The recent windows view is a mode of the panes, which the palette goes back to.
   await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
+  await page.keyboard.press(':');
+  await page.waitForFunction(() => document.querySelector('dialog[open]'));
+  await page.keyboard.type('Recent windows');
+  await page.getByRole('option', { name: /^Recent windows/ }).first().waitFor();
+  await page.keyboard.press('Enter');
   await page.waitForURL((url) => url.pathname === panesUrl);
   await page.waitForFunction(() => document.activeElement?.closest('[data-recent-windows]'));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('[data-recent-windows]'));
-  // The split made another pane active.
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
@@ -493,7 +494,7 @@ try {
   await page.getByRole('option', { name: /^Split vertical/ }).first().waitFor();
   await page.keyboard.press('Enter');
   await page.waitForURL((url) => url.pathname === panesUrl);
-  await page.waitForFunction(() => document.querySelectorAll('[data-pane-id]').length === 4);
+  await page.waitForFunction(() => document.querySelectorAll('[data-pane-id]').length === 3);
   console.log('PASS prefix + a toggles the Agents view, and pane actions return to the panes');
 } finally {
   await browser.close();

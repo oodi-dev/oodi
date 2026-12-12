@@ -36,12 +36,16 @@ pub async fn host(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> Response {
+    let principal = principal.map(|axum::Extension(p)| p);
     if state.read().await.find_pane(pane_id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
     ws.max_message_size(MAX_HOST_MESSAGE)
-        .on_upgrade(move |socket| host_socket(state, pane_id, socket))
+        .on_upgrade(move |socket| async move {
+            crate::team::while_valid(principal, host_socket(state, pane_id, socket)).await;
+        })
 }
 
 async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
@@ -64,16 +68,23 @@ async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
     else {
         return;
     };
-    let info = PaneChat {
+    let mut info = PaneChat {
         id: chat_id,
         agent,
         session_id: session_id.filter(|id| valid_session(id)),
+        limit: None,
     };
     let restore = {
         let mgr = state.read().await;
         let Some(restore) = can_attach(&mgr, pane_id, &info) else {
             return;
         };
+        // A canceled pause stays canceled.
+        info.limit = mgr
+            .find_pane(pane_id)
+            .and_then(|pane| pane.chat.as_ref())
+            .filter(|chat| chat.id == info.id)
+            .and_then(|chat| chat.limit);
         restore
     };
     let loaded = if restore {
@@ -321,6 +332,11 @@ async fn detached(state: &AppState, pane_id: Uuid, conn: u64) {
     tokio::spawn(async move {
         tokio::time::sleep(HOST_GRACE).await;
         let mut mgr = state.write().await;
+        // A paused chat keeps waiting for its reset, which starts a host.
+        if mgr.chats.paused(pane_id) {
+            mgr.chats.waker().notify_one();
+            return;
+        }
         if !mgr.chats.hosted_by(pane_id, None) && mgr.end_host(pane_id) {
             broadcast_state(&mgr);
         }
@@ -405,6 +421,14 @@ pub struct FollowQuery {
 enum ClientMessage {
     /// Starts a host for a chat whose agent isn't running.
     Resume,
+    /// Ends the usage-limit pause on turn `seq` now.
+    ResumeNow {
+        seq: u64,
+    },
+    /// Cancels the usage-limit pause on turn `seq`.
+    DontResume {
+        seq: u64,
+    },
     /// Ends the chat and closes its pane; a failure's error names `request_id`.
     Close {
         #[serde(default)]
@@ -420,14 +444,19 @@ pub async fn browser(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
     Query(query): Query<FollowQuery>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> Response {
+    let principal = principal.map(|axum::Extension(p)| p);
     if state.read().await.find_pane(pane_id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
     let since = query.chat.zip(query.since);
     ws.max_message_size(MAX_CLIENT_MESSAGE)
         .max_frame_size(MAX_CLIENT_MESSAGE)
-        .on_upgrade(move |socket| browser_socket(state, pane_id, since, socket))
+        .on_upgrade(move |socket| async move {
+            let socket = browser_socket(state, pane_id, since, socket);
+            crate::team::while_valid(principal, socket).await;
+        })
 }
 
 /// The pane's chat, loaded from its file if need be, and what follows it.
@@ -544,6 +573,32 @@ async fn client_message(
         ClientMessage::Ping => return Some(ChatServerMessage::Pong),
         ClientMessage::Resume => {
             return resume(state, pane_id).await.err().and_then(error);
+        }
+        ClientMessage::ResumeNow { seq } => {
+            let due =
+                state
+                    .read()
+                    .await
+                    .chats
+                    .resume_now(pane_id, seq, super::limit::now_seconds());
+            return match due {
+                Err(message) => error(message),
+                Ok(None) => None,
+                // Its host is gone: start one, and say if that fails.
+                Ok(Some(_)) => resume(state, pane_id).await.err().and_then(error),
+            };
+        }
+        ClientMessage::DontResume { seq } => {
+            let mut mgr = state.write().await;
+            let chat = match mgr.chats.dont_resume(pane_id, seq) {
+                Ok(chat) => chat,
+                Err(message) => return error(message),
+            };
+            if let Some(pane) = mgr.find_pane_mut(pane_id) {
+                pane.chat = Some(chat);
+            }
+            broadcast_state(&mgr);
+            return None;
         }
         ClientMessage::Close { request_id } => {
             return close(state, pane_id)
@@ -741,6 +796,7 @@ mod tests {
             id: Uuid::new_v4(),
             agent: crate::tasks::AgentCli::Claude,
             session_id: None,
+            limit: None,
         };
         mgr.find_pane_mut(original).unwrap().chat = Some(info.clone());
         assert_eq!(can_attach(&mgr, original, &info), Some(true));
@@ -893,7 +949,8 @@ mod link_tests {
                 chat_prompt_suggestions: Some(false),
                 chat_permissions: Some(crate::chat::drivers::Permissions::AcceptEdits),
                 ..Default::default()
-            });
+            })
+            .unwrap();
         {
             let mgr = state.read().await;
             let chat = mgr.find_pane(pane).unwrap().chat.clone().unwrap();
@@ -954,6 +1011,7 @@ mod link_tests {
                 id: chat_id,
                 agent: crate::tasks::AgentCli::Codex,
                 session_id: None,
+                limit: None,
             },
             true,
             other,
@@ -976,6 +1034,7 @@ mod link_tests {
             reason: crate::chat::event::TurnEnd::Done,
             usage: None,
             message: None,
+            resets_at: None,
         };
         to_link.send(LinkOut::Events(vec![at(5, done)])).unwrap();
         replay

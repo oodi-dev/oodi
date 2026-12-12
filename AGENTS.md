@@ -24,7 +24,7 @@ The `justfile` is the source of truth (`just` lists all recipes). Common ones:
 - `just run` — release binary serving the built frontend.
 - `just install` — production build + `cargo install --path .`
 - `just vm <cmd>` — Ubuntu VM via Multipass (`scripts/vm.sh`, whose cloud-init runs `extras/image`'s scripts) for Linux testing and clean demos. `up` creates it; `deploy` builds this working tree in the VM, `release [TAG]` installs a release binary, and both (re)start oodi as a systemd user service on `0.0.0.0:8004` (in-place `oodi upgrade` when running); `info` prints the host-reachable URL and token; `shell`, `stop`, `delete`.
-- `just image ARCH [OODI]` — the agent VM image (`extras/image/build.sh`): Packer's QEMU builder boots the Ubuntu cloud image, runs `provision.sh`, `provision-image.sh` (Chromium deb, openvscode-server, Tailscale, oodi from a binary or release tag, `oodi-firstboot.service`), and `clean-image.sh`, and writes a compressed qcow2 to `target/image`. `release.yml`'s `image` job builds both after `release` and uploads them to the release (a manual run keeps artifacts). KVM or HVF when ARCH is the host's, else emulated. `firstboot.sh` installs the agents and oodi's user service on `0.0.0.0:8004` and prints the URL and token; `/etc/oodi/firstboot.disabled`, which the sandbox's and `vm.sh`'s cloud-inits write, turns it off.
+- `just image ARCH [OODI]` — the agent VM image (`extras/image/build.sh`): Packer's QEMU builder boots the Ubuntu cloud image, runs `provision.sh` (without Rust, its last step), `provision-image.sh` (Chromium deb, openvscode-server, Tailscale, oodi from a binary or release tag, `oodi-firstboot.service`, no kernel headers), and `clean-image.sh`, and writes a compressed qcow2 to `target/image`. `release.yml`'s `image` job builds both after `release` and uploads them to the release (a manual run keeps artifacts). KVM or HVF when ARCH is the host's, else emulated. `firstboot.sh` installs oodi's user service, then Rust (rerunning `provision.sh`) and the agents (Codex too, which `install-agents.sh` installs everywhere), keeping the image under GitHub's 2 GiB release limit, on `0.0.0.0:8004` and prints the URL and token; `/etc/oodi/firstboot.disabled`, which the sandbox's and `vm.sh`'s cloud-inits write, turns it off.
 - `just fmt` (alias `just format`) — format the whole codebase (`cargo fmt` + prettier). **Always run this before committing.**
 - `just nix-frontend-deps` — regenerate `nix/frontend-deps.nix` (bun2nix) after `frontend/bun.lock` changes; CI fails when it is stale. The flake's `source` package (`nix/source-package.nix`) builds oodi from the checkout with it: the frontend in its own derivation, then Cargo with `OODI_PREBUILT_FRONTEND` set, which makes `build.rs` use that `frontend/dist` instead of running Bun.
 
@@ -1009,10 +1009,18 @@ to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
 tasks; a selected task that leaves it hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
 need you, moves its route to Tasks. On short windows the shared status
-scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session, and
-actions outside `EITHER_VIEW` first leave Agents with `showPanes`, which
-navigates in `flushSync` (the router runs without transitions) so they find
-their panes shown. `start-view` picks what `/` opens.
+scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys
+after the prefix are per view: in Agents, `ClientConfig.agents_binds`, the
+whole table the server resolves (`resolve_agents_binds`: `[agents-keys]`,
+then `[keys]`' shared actions, over `AGENTS_BINDS` and shared defaults);
+an armed prefix there takes any key, a miss toasts and never leaves Agents,
+and the digit window-select is Panes'. Key help (`KeysDialog`, a tab per view, the
+current one first), the key overlay's labels, and the palette's keys use the
+current view's table (`viewBinds` in `lib/viewKeys.ts`). Membership is separate from keys
+(`shared_actions`, `agents_actions`, `lib/viewKeys.ts`): `runAction` runs
+other actions (as from the palette) after leaving Agents with `showPanes`,
+which navigates in `flushSync` (the router runs without transitions) so
+they find their panes shown. `start-view` picks what `/` opens.
 
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. It can mutate files, so changes to its WebSocket protocol or path
@@ -1656,6 +1664,10 @@ the bind table, as are VS Code's keys (`lib/workbenchKeys.ts`, `vscode-keys`),
 which run actions without the prefix on the focused pane or popup (terminal
 ones only from its terminal), after the prefix and its bindings, and are left
 to VS Code while it has focus.
+Settings' key editor resolves its unsaved draft in the browser
+(`lib/keyEditor.ts`, mirroring `resolve_table` and the hjkl aliases from
+`ClientConfig.default_binds`, `agents_default_binds`, and `alias_binds`), so
+change both when the resolver's rules change.
 
 `useKeybindings.ts` parses the configured prefix (the frontend matches `C-`/`M-`
 modifiers + key),
@@ -1781,7 +1793,8 @@ frontend has an access-token form. Automation sends `Authorization: Bearer …`.
 The token must be at least 4 URL-safe ASCII characters. Host and browser Origin
 are checked against the local authority and explicit `--public-url` values;
 forwarded headers do not grant trust.
-PTY shells receive `OODI_AUTH_TOKEN` so generated notification hooks work.
+PTY shells receive `OODI_AUTH_TOKEN` so generated notification hooks work
+(in team mode, a member's pane gets a pane token instead).
 `--public-url` adds explicit origins/authorities for Vite or a reverse proxy.
 `--tailscale` (`tailscale.rs`) runs `tailscale serve` for the listening port and
 allows that tailnet HTTPS origin once Tailscale reports it (`Auth::allow`). The
@@ -1894,6 +1907,56 @@ the tunnel, the ACME maintainer, and `Passkeys`, and pushed as
 `ServerMessage::Connect` on connect and on change. The tab manages passkeys
 through the `/api/connect/*` routes the CLI uses; over the relay, a 403 asking
 for a fresh sign-in shows a link to `/connect/login?reauth`.
+Team mode (`src/team/`, on when `[team] url` is set, read once at startup
+by `config::load_at_startup`: config that fails to load still yields it, and
+once `state.users` exists, a config it can't read or tell `[team]` from
+stops startup, so a typo can't turn it off) signs members in with discoverable passkeys at that
+URL (RP ID its host): `/connect/login` serves its page, `signin.js` reads the
+endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (sealed
+state, the start rate limit), and the session is `__Host-oodi_member` under
+`state.session-key` with the label `team:<host>`, naming a random session ID
+that `state.users` (`users.rs`: members, roles, a list of sign-in methods,
+their sessions, invites) maps to an enabled member whose passkey is still
+enrolled; signing out (`/team/logout`) removes that session first. Team mode
+turns off oodi connect's owner passkeys (409), since signing out everywhere
+rotates `state.session-key`, which must never rotate in team mode. `protect_team` resolves each request to
+an `auth::Principal` in its extensions: `Member` by that cookie, `Admin` by
+the token only as Bearer (never relayed), `Guest` as before; Basic and the
+token cookie fail, `/pair` and `/api/pair` are refused, and others get 401
+with `X-Oodi-Login: passkey` (page loads, the sign-in page). Outside team
+mode every signed-in request is `Admin`. `auth::refuse_non_admin` guards
+admin-only routes (upgrade, shutdown). While no enabled admin has a passkey,
+the sign-in page is the bootstrap form: the token (never relayed) or a setup
+code from `oodi team-setup` (`POST /api/team/setup`, Bearer only; single
+use, 15 min, in the link's fragment), a name, and a passkey make the first
+admin. Relayed requests reach team sign-in only when the connect
+registration's URL is the team URL. `oodi team-seed` (hidden) enrolls
+members whose keys tests hold; `// browser-test-stack: team` seeds Ada
+(admin) and Bob, `team bootstrap` both as members, and `signInAs` in
+`browser-test-utils.ts` signs one in with a virtual authenticator. The app
+sends passkey 401s to `/connect/login?then=<path>` (`lib/signIn.ts`), which
+Vite proxies with `/team/`; `signin.js` follows `then` only to its own
+origin, judged from the parsed URL.
+Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed
+off): the member a request or command acts as (`Principal::member`) is
+scoped onto its future with `team::acting` (a task-local: `protect_team`
+for HTTP, the control and files sockets for their commands, MCP's
+`call_tool`, since rmcp runs tools on the session's task), and `Pane::new`
+takes `team::actor()` (`launch_pty` too, before a command spawns); spawned
+tasks act as nobody (the task runner, startup) unless they carry it over
+(epic actions; standalone workspaces through `Workspace::created_by`, also
+after a restart). In team mode an owned pane's shell, and its popups, get the pane token
+`p1.<pane>.<HMAC>` (`Keys::pane_token`, under `state.session-key`, derived,
+never stored) as `OODI_AUTH_TOKEN`; `protect_team` takes it only as Bearer,
+never relayed, as `Principal::Pane { pane, owner }` while the pane exists and
+its owner is enabled (`Team::pane_principal` reads the `SessionManager`).
+It acts as the owner, role included. Unowned panes keep the access token,
+guests' shells the guest token, and `load_token` ignores a pane token in the
+server's environment (`auth::env_token`). `team::while_valid` ends what a
+pane token keeps open (its handler and streamed body in `protect_team`, and
+each WebSocket handler) once the pane closes or its owner is disabled.
+`oodi upgrade` in a pane uses the pane's URL and token, as other commands do.
+
 Only one running server may own a persistence profile (held OS file lock).
 
 Control commands may carry `request_id`; each gets a `command_result` with the

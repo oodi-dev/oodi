@@ -136,6 +136,8 @@ enum Phase {
 
 pub struct Acp {
     flavor: Flavor,
+    /// When the usage limit ending this turn resets, for `end_turn`.
+    resets_at: Option<u64>,
     options: Options,
     info: SessionInfo,
     phase: Phase,
@@ -224,6 +226,7 @@ impl Acp {
             requests: HashMap::new(),
             prompt: None,
             cancelling: false,
+            resets_at: None,
             queue: VecDeque::new(),
             now_queued: 0,
             superseding: false,
@@ -501,8 +504,21 @@ impl Acp {
             },
             "session/prompt" => {
                 self.prompt = None;
-                let reason = self.turn_end(result["stopReason"].as_str(), error.is_some());
-                self.end_turn(reason, usage(&result["usage"]), error, out);
+                let usage_limit = !self.cancelling
+                    && error
+                        .as_deref()
+                        .is_some_and(crate::chat::limit::is_usage_limit);
+                if usage_limit {
+                    // Neither ACP nor agy and Grok mark it; only the text says.
+                    let resets_at = error.as_deref().and_then(|error| {
+                        crate::chat::limit::reset_of(error, jiff::Timestamp::now())
+                    });
+                    self.resets_at = resets_at;
+                    self.end_turn(TurnEnd::UsageLimit, usage(&result["usage"]), error, out);
+                } else {
+                    let reason = self.turn_end(result["stopReason"].as_str(), error.is_some());
+                    self.end_turn(reason, usage(&result["usage"]), error, out);
+                }
                 // Grok may have started a turn of its own before answering.
                 let ours = result["_meta"]["promptId"]
                     .as_str()
@@ -590,6 +606,7 @@ impl Acp {
             usage,
             message: error
                 .or_else(|| (reason == TurnEnd::Error).then(|| "The agent refused.".to_string())),
+            resets_at: std::mem::take(&mut self.resets_at),
         });
     }
 
@@ -1577,6 +1594,38 @@ mod tests {
         let (_, events, _) = replay("acp-error.jsonl", Options::default());
         assert!(events.iter().any(|e| matches!(e,
             ChatEvent::Error { message } if message.contains("Unknown model ID"))));
+    }
+
+    #[test]
+    fn a_usage_limit_error_pauses_rather_than_fails() {
+        let (mut acp, _) = opened_with(Permissions::Ask, &["default"]);
+        let mut ended = |error: &str| {
+            let mut out = Out::default();
+            acp.command(HostCommand::prompt("go on"), &mut out).unwrap();
+            let id = out.writes.last().unwrap()["id"].clone();
+            let mut out = Out::default();
+            acp.receive(
+                json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": error}}),
+                &mut out,
+            );
+            out.events
+                .into_iter()
+                .find_map(|e| match e {
+                    ChatEvent::TurnEnded {
+                        reason, resets_at, ..
+                    } => Some((reason, resets_at)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let (reason, resets_at) = ended("You've hit your usage limit · resets in 2h");
+        assert_eq!(reason, TurnEnd::UsageLimit);
+        let now = jiff::Timestamp::now().as_second() as u64;
+        assert!(resets_at.is_some_and(|at| at.abs_diff(now + 7200) < 60));
+        assert_eq!(
+            ended("Quota exceeded for this model"),
+            (TurnEnd::Error, None)
+        );
     }
 
     /// The modes `permissions` sets, given the agent's.

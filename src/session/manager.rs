@@ -180,7 +180,7 @@ impl SessionManager {
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(events.clone()));
         let tasks = crate::tasks::Tasks::new(events.clone(), workspaces.clone());
         let epics = std::sync::Arc::new(crate::epics::Epics::new(events.clone()));
-        Self {
+        let manager = Self {
             sessions: Vec::new(),
             telemetry: crate::telemetry::TelemetryStore::default(),
             shell,
@@ -213,7 +213,11 @@ impl SessionManager {
             chats: Default::default(),
             git: GitTracker::new(pty_env.meta_tx.clone()),
             pty_env,
-        }
+        };
+        manager
+            .chats
+            .set_resume_after_limit(manager.file_config.chat.resume_after_limit);
+        manager
     }
 
     pub fn events(&self) -> &broadcast::Sender<String> {
@@ -807,6 +811,8 @@ impl SessionManager {
     /// was tried out from the command palette goes away.
     pub fn set_file_config(&mut self, file_config: FileConfig) -> &ClientConfig {
         self.file_config = file_config;
+        self.chats
+            .set_resume_after_limit(self.file_config.chat.resume_after_limit);
         self.overrides = ConfigUpdate::default();
         self.has_overrides = false;
         self.config_error = None;
@@ -822,7 +828,11 @@ impl SessionManager {
     /// Apply a config change from the settings UI or command palette. It is layered
     /// over the on-disk config in memory only and lasts until the next restart
     /// or config reload, unless the settings dialog saves it.
-    pub fn apply_config_override(&mut self, update: &ConfigUpdate) -> &ClientConfig {
+    pub fn apply_config_override(
+        &mut self,
+        update: &ConfigUpdate,
+    ) -> Result<&ClientConfig, String> {
+        update.validate()?;
         self.overrides.merge(update);
         self.has_overrides = true;
         self.config = self.resolve();
@@ -830,7 +840,7 @@ impl SessionManager {
             self.shell = crate::config::resolve_shell(self.config.shell.as_deref());
         }
         self.sync_palette();
-        &self.config
+        Ok(&self.config)
     }
 
     /// Drop all session-only config overrides and restore the config resolved
@@ -983,7 +993,10 @@ impl SessionManager {
         cwd: Option<std::path::PathBuf>,
         spawn: Option<crate::popup::Spawn>,
     ) -> PtyHandle {
-        let pty = self.new_pty(id, cwd, &self.pane_runtime(pane_id));
+        let mut pty = self.new_pty(id, cwd, &self.pane_runtime(pane_id));
+        // Acts as its pane's owner: its token names the pane.
+        let owner = self.find_pane(pane_id).and_then(|pane| pane.owner);
+        pty.set_auth_token(crate::team::shell_token_for(pane_id, owner));
         match spawn {
             Some(spawn) => pty.with_popup(pane_id, spawn),
             None => pty,
@@ -1122,7 +1135,7 @@ impl SessionManager {
         });
         let pty = self.new_pty(pane_id, cwd, &runtime);
 
-        let pane = Pane::new(pane_id, pty);
+        let pane = Pane::new(pane_id, pty, crate::team::actor());
         let wname = window_name
             .unwrap_or_else(|| self.unique_window_name_in(&[], &self.runtime_shell_name(&runtime)));
         let window = Window {
@@ -1354,7 +1367,7 @@ impl SessionManager {
                 .filter(|path| path.is_dir())
         });
         let pty = self.launch_pty(new_pane_id, cwd, &runtime, launch)?;
-        let new_pane = Pane::new(new_pane_id, pty);
+        let new_pane = Pane::new(new_pane_id, pty, crate::team::actor());
 
         let window = self
             .sessions
@@ -1406,6 +1419,8 @@ impl SessionManager {
         launch: Launch,
     ) -> Result<PtyHandle, crate::automation::Error> {
         let mut pty = self.new_pty(pane_id, cwd, runtime);
+        // Its command starts now, before `Pane::new` would set this.
+        pty.set_auth_token(crate::team::shell_token_for(pane_id, crate::team::actor()));
         pty.set_keep_open(launch.keep_open);
         if let Some(mut spawn) = launch.spawn {
             // A guest's environment comes from the guest.
@@ -1696,7 +1711,7 @@ impl SessionManager {
         let runtime = session.runtime.clone();
         self.check_launch_cwd(&launch, cwd.as_deref(), &runtime)?;
         let pty = self.launch_pty(pane_id, cwd, &runtime, launch)?;
-        let pane = Pane::new(pane_id, pty);
+        let pane = Pane::new(pane_id, pty, crate::team::actor());
         let base = name.unwrap_or_else(|| self.runtime_shell_name(&runtime));
 
         let Some(session) = self.session_mut(session_id) else {
@@ -2369,7 +2384,7 @@ impl SessionManager {
                     self.scrollback_lines(),
                 )
                 .with_guest(self.guest(runtime));
-                let mut pane = Pane::new(p.id, pty);
+                let mut pane = Pane::new(p.id, pty, p.owner);
                 pane.editor = p.editor;
                 pane.chat = p.chat;
                 pane.tag = p.tag;
@@ -2682,6 +2697,7 @@ impl SessionManager {
                             editor: p.editor.clone(),
                             chat: p.chat.clone(),
                             tag: p.tag,
+                            owner: p.owner,
                         })
                         .collect(),
                     active_pane: w.active_pane,
@@ -2914,10 +2930,59 @@ mod palette_tests {
         mgr.apply_config_override(&ConfigUpdate {
             colors_dark: Some("oodi-default-light".into()),
             ..Default::default()
-        });
+        })
+        .unwrap();
         assert!(!mgr.pty_env.palette.get().unwrap().is_dark());
         mgr.reset_config_overrides();
         assert!(mgr.pty_env.palette.get().unwrap().is_dark());
+    }
+
+    #[test]
+    fn rejected_key_overrides_leave_saving_working() {
+        let (exit_tx, _) = mpsc::unbounded_channel();
+        let (meta_tx, _) = mpsc::unbounded_channel();
+        let mut mgr = SessionManager::new(
+            "/bin/sh".to_string(),
+            FileConfig::default(),
+            exit_tx,
+            meta_tx,
+            8044,
+            None,
+        );
+        for (keys, agents_keys, error) in [
+            (None, Some("agents-tasks"), "bind it in [keys]"),
+            (None, Some("no-such-action"), "unknown action"),
+            (Some("no-such-action"), None, "unknown action"),
+        ] {
+            let table =
+                |action: Option<&str>| action.map(|a| [(a.to_string(), "y".to_string())].into());
+            let refused = mgr
+                .apply_config_override(&ConfigUpdate {
+                    keys: table(keys),
+                    agents_keys: table(agents_keys),
+                    ..Default::default()
+                })
+                .unwrap_err();
+            assert!(refused.contains(error), "{refused}");
+        }
+        assert!(!mgr.has_overrides);
+        // A later valid save still renders a file the reload accepts.
+        let update = ConfigUpdate {
+            agents_keys: Some([("new-task".into(), "x".into())].into()),
+            ..Default::default()
+        };
+        mgr.apply_config_override(&update).unwrap();
+        let dir = std::env::temp_dir().join(format!("oodi-overrides-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = crate::config::render_config(
+            &dir.join("config.toml"),
+            &mgr.overrides_with(&ConfigUpdate {
+                animations: Some(false),
+                ..Default::default()
+            }),
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved.unwrap().config.agents_keys["new-task"], "x");
     }
 
     #[test]
@@ -2937,7 +3002,8 @@ mod palette_tests {
         mgr.apply_config_override(&ConfigUpdate {
             animations: Some(false),
             ..Default::default()
-        });
+        })
+        .unwrap();
         mgr.reset_config_overrides();
         assert_eq!(mgr.config().config_error.as_deref(), Some("bad key"));
         mgr.set_file_config(FileConfig::default());
@@ -2963,7 +3029,8 @@ mod palette_tests {
         mgr.apply_config_override(&ConfigUpdate {
             appearance: Some(crate::config::Appearance::Dark),
             ..Default::default()
-        });
+        })
+        .unwrap();
         assert!(mgr.pty_env.palette.get().unwrap().is_dark());
         // A pinned appearance ignores the system.
         assert!(mgr.set_system_color_mode(ColorMode::Dark).is_none());
