@@ -27,6 +27,10 @@ actions, saved state, and API types can change in any release.
   the footer lists the keys that apply to the selected epic. Deleting and
   canceling ask first, answered with `y` or `n`
   ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- The Agents view's Usage page can show one model, picked in its By model
+  table, and works from the keyboard: `m` and `a` step through models and
+  agents, `[` and `]` shorten or lengthen the time range, `t` changes the
+  token type, and Tab reaches every control.
 
 ### Changed
 

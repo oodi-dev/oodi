@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Code } from '@astryxdesign/core/Code';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
@@ -22,6 +22,8 @@ import {
   usageTotal,
 } from '../lib/agentUsage';
 import { useAgentLimits } from '../hooks/useAgentLimits';
+import { usePageKeys, usePageKeysHost } from '../hooks/usePageKeys';
+import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../lib/agentKeys';
 import { useStore } from '../state/store';
 import { AgentLimitsPanel } from './AgentLimitsPanel';
 
@@ -95,7 +97,7 @@ function UsageChart({
         role="img"
         aria-label={`${title}, running total`}
         tabIndex={0}
-        className="w-full text-secondary"
+        className="btm-usage-chart w-full rounded text-secondary"
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
@@ -168,17 +170,54 @@ function UsageChart({
   );
 }
 
+/** A model filter's name: the model, else what reported it without one. */
+const modelName = (group: { agent: string; model: string | null }) => group.model ?? `Unattributed (${group.agent})`;
+
+/** The next of `values` after `current`, where null (all) comes first and follows the last. */
+function cycle(values: string[], current: string | null): string | null {
+  const index = current === null ? -1 : values.indexOf(current);
+  return values[index + 1] ?? null;
+}
+
+interface UsageCtx {
+  hasUsage: boolean;
+  /** Whether a control on the page has focus, rather than the view. */
+  inPage: boolean;
+  agent: string | null;
+  model: string | null;
+  range: number;
+}
+
 export function AgentUsageView() {
   const telemetry = useStore((s) => s.agentTelemetry);
   const sessions = useStore((s) => s.allSessions);
   const limits = useAgentLimits();
+  const host = usePageKeysHost();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [minutes, setMinutes] = useState('480');
   const [selected, setSelected] = useState<string | null>(null);
+  const [model, setModel] = useState<string | null>(null);
   const [tokenType, setTokenType] = useState('total');
+  const [inPage, setInPage] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() / 1000), 5000);
     return () => clearInterval(timer);
+  }, []);
+  // From the document, as a focused control that unmounts (All agents) sends no blur.
+  useEffect(() => {
+    const update = () => {
+      const root = rootRef.current;
+      const active = document.activeElement;
+      setInPage(!!root && !!active && active !== root && root.contains(active));
+    };
+    update();
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
   }, []);
   const labels = useMemo(
     () =>
@@ -204,16 +243,21 @@ export function AgentUsageView() {
   );
   const open = panes.filter((pane) => labels.has(pane.pane_id));
   const closed = panes.filter((pane) => !labels.has(pane.pane_id));
-  const range = RANGES.find((item) => item.value === minutes) ?? RANGES[0];
+  const rangeIndex = Math.max(
+    0,
+    RANGES.findIndex((item) => item.value === minutes),
+  );
+  const range = RANGES[rangeIndex];
   const selectedPane = open.find((pane) => pane.pane_id === selected);
   const timeline = (series: { buckets: UsageBucket[] }[]) =>
     usageTimeline(series, now, Number(range.value), range.step);
   const panesUsage = (items: AgentTelemetry[]) => usageTotal(timeline(items.flatMap((pane) => pane.models)));
   const shown = selectedPane ? [selectedPane] : panes;
-  const total = panesUsage(shown);
+  const agentTotal = panesUsage(shown);
   const closedUsage = panesUsage(closed);
   // From all usage, so filtering or changing the range doesn't repaint a model.
   const slots = modelSlots(Object.values(telemetry));
+  // The agent filter's models in the range, which the model filter picks from.
   const models = groupByModel(shown)
     .map((group) => {
       const running = cumulativeUsage(timeline(group.series));
@@ -221,6 +265,10 @@ export function AgentUsageView() {
     })
     .filter(({ usage }) => tokensOf(usage) + usage.requests + usage.tool_calls + (usage.cost_usd ?? 0) > 0)
     .sort((a, b) => tokensOf(b.usage) - tokensOf(a.usage));
+  // A model the agent filter or range no longer has filters nothing.
+  const selectedModel = models.find((group) => group.key === model);
+  const shownModels = selectedModel ? [selectedModel] : models;
+  const total = selectedModel ? selectedModel.usage : agentTotal;
   const timestamps = timeline([]).map((bucket) => bucket.timestamp);
   const linesFor = (metric: (usage: AgentUsage) => number): Line[] => {
     const lines: Line[] = [];
@@ -228,7 +276,7 @@ export function AgentUsageView() {
       into ? into.map((value, i) => value + values[i]) : values;
     let other: number[] | null = null;
     let unattributed: number[] | null = null;
-    for (const model of models) {
+    for (const model of shownModels) {
       const values = model.running.map((bucket) => metric(bucket.usage));
       if (values[values.length - 1] === 0) continue;
       const slot = slots.get(model.key);
@@ -245,187 +293,354 @@ export function AgentUsageView() {
     return [{ label: 'Total', color: TOTAL, values: all ?? [] }, ...lines];
   };
   const tokenMetric = TOKEN_TYPES.find((type) => type.value === tokenType) ?? TOKEN_TYPES[0];
-  if (panes.length === 0)
-    return (
-      <VStack gap={6} className="h-full">
-        <AgentLimitsPanel agents={limits} now={now} />
-        <VStack hAlign="center" vAlign="center" className="flex-1">
-          <EmptyState
-            title="No usage received yet"
-            actions={
-              <Text color="secondary">
-                Run <Code>oodi claude</Code> or <Code>oodi codex</Code> in a pane to see tokens, costs, and tool
-                activity here.
-              </Text>
-            }
-          />
-          <Text color="secondary">Usage history covers the last 24 hours and clears when the server restarts.</Text>
-        </VStack>
+
+  // The page's panel, which holds its one section.
+  const panel = () => rootRef.current?.parentElement ?? null;
+  const tab = (back: boolean) => (_ctx: UsageCtx, e: KeyboardEvent<HTMLElement> | null) => {
+    const root = panel();
+    const from = (e?.target as Element | undefined) ?? document.activeElement;
+    if (!root || !from) return false;
+    const to = sectionStep(root, from, back);
+    if (to === null) {
+      if (e?.nativeEvent.isTrusted !== false) return false;
+      // A tapped hint's Tab moves no focus by itself.
+      const control = controlStep(root, from, back);
+      if (!control) return false;
+      control.focus();
+      return;
+    }
+    if (to === 'page') host?.cyclePage(back ? -1 : 1);
+    else focusSection(to);
+  };
+  const ctx: UsageCtx = {
+    hasUsage: panes.length > 0,
+    inPage,
+    agent: selectedPane?.pane_id ?? null,
+    model: selectedModel?.key ?? null,
+    range: rangeIndex,
+  };
+  const table: PageKeyTable<UsageCtx> = [
+    {
+      action: 'next-section',
+      keys: ['tab'],
+      label: 'next control',
+      when: (ctx) => ctx.inPage,
+      run: tab(false),
+    },
+    {
+      action: 'previous-section',
+      keys: ['shift+tab'],
+      label: 'previous control',
+      hidden: true,
+      when: (ctx) => ctx.inPage,
+      run: tab(true),
+    },
+    {
+      action: 'usage-controls',
+      keys: ['down'],
+      label: 'controls',
+      when: (ctx) => !ctx.inPage,
+      run: () => {
+        const root = panel();
+        if (!root || !rootRef.current) return false;
+        controlStep(root, rootRef.current, false)?.focus();
+      },
+    },
+    {
+      action: 'usage-model',
+      keys: ['m'],
+      label: (ctx) => (ctx.model === null ? 'filter by model' : 'next model'),
+      when: (ctx) => ctx.hasUsage && models.length > 0,
+      run: (ctx) =>
+        setModel(
+          cycle(
+            models.map((group) => group.key),
+            ctx.model,
+          ),
+        ),
+    },
+    {
+      action: 'usage-agent',
+      keys: ['a'],
+      label: (ctx) => (ctx.agent === null ? 'filter by agent' : 'next agent'),
+      when: (ctx) => ctx.hasUsage && open.length > 0,
+      run: (ctx) =>
+        setSelected(
+          cycle(
+            open.map((pane) => pane.pane_id),
+            ctx.agent,
+          ),
+        ),
+    },
+    {
+      action: 'usage-range-shorter',
+      keys: ['['],
+      label: 'shorter',
+      when: (ctx) => ctx.hasUsage && ctx.range > 0,
+      run: (ctx) => setMinutes(RANGES[ctx.range - 1].value),
+    },
+    {
+      action: 'usage-range-longer',
+      keys: [']'],
+      label: 'longer',
+      when: (ctx) => ctx.hasUsage && ctx.range < RANGES.length - 1,
+      run: (ctx) => setMinutes(RANGES[ctx.range + 1].value),
+    },
+    {
+      action: 'usage-token-type',
+      keys: ['t'],
+      label: 'token type',
+      when: (ctx) => ctx.hasUsage,
+      run: () => {
+        const index = TOKEN_TYPES.findIndex((type) => type.value === tokenType);
+        setTokenType(TOKEN_TYPES[(index + 1) % TOKEN_TYPES.length].value);
+      },
+    },
+    {
+      action: 'usage-show-all',
+      keys: ['esc'],
+      label: 'show all',
+      when: (ctx) => ctx.agent !== null || ctx.model !== null,
+      run: () => {
+        setSelected(null);
+        setModel(null);
+      },
+    },
+    {
+      action: 'usage-leave',
+      keys: ['esc'],
+      label: 'leave controls',
+      when: (ctx) => ctx.inPage,
+      run: () => host?.focusView(),
+    },
+  ];
+  usePageKeys(table, ctx, { register: true });
+
+  const body =
+    panes.length === 0 ? (
+      <VStack hAlign="center" vAlign="center" className="flex-1">
+        <EmptyState
+          title="No usage received yet"
+          actions={
+            <Text color="secondary">
+              Run <Code>oodi claude</Code> or <Code>oodi codex</Code> in a pane to see tokens, costs, and tool activity
+              here.
+            </Text>
+          }
+        />
+        <Text color="secondary">Usage history covers the last 24 hours and clears when the server restarts.</Text>
       </VStack>
-    );
-  return (
-    <VStack gap={6} data-agent-usage>
-      <AgentLimitsPanel agents={limits} now={now} />
-      <HStack gap={3} wrap="wrap" vAlign="center">
-        <VStack gap={1} className="min-w-0 flex-1">
-          <Heading level={2}>{selectedPane ? labels.get(selectedPane.pane_id) : 'All agents'}</Heading>
-          <Text color="secondary">
-            Running total over {range.label} · {panes.length} {panes.length === 1 ? 'pane' : 'panes'}
+    ) : (
+      <>
+        <HStack gap={3} wrap="wrap" vAlign="center">
+          <VStack gap={1} className="min-w-0 flex-1">
+            <Heading level={2}>
+              {selectedPane ? labels.get(selectedPane.pane_id) : 'All agents'}
+              {selectedModel && ` · ${modelName(selectedModel)}`}
+            </Heading>
+            <Text color="secondary">
+              Running total over {range.label} · {panes.length} {panes.length === 1 ? 'pane' : 'panes'}
+            </Text>
+          </VStack>
+          {selectedPane && (
+            <Button
+              label="All agents"
+              variant="ghost"
+              data-agent-action="usage-agent"
+              onClick={() => setSelected(null)}
+            />
+          )}
+          {selectedModel && (
+            <Button label="All models" variant="ghost" data-agent-action="usage-model" onClick={() => setModel(null)} />
+          )}
+          <SegmentedControl
+            label="Token type"
+            value={tokenType}
+            onChange={setTokenType}
+            size="sm"
+            data-agent-action="usage-token-type"
+          >
+            {TOKEN_TYPES.map((item) => (
+              <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
+            ))}
+          </SegmentedControl>
+          <SegmentedControl
+            label="Usage time range"
+            value={minutes}
+            onChange={setMinutes}
+            size="sm"
+            data-agent-action="usage-range-longer"
+          >
+            {RANGES.map((item) => (
+              <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
+            ))}
+          </SegmentedControl>
+        </HStack>
+        <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
+          {[
+            ['Tokens', formatTokens(total.input_tokens + total.output_tokens)],
+            ['Cached input', formatTokens(total.cached_tokens)],
+            ['Completed requests', formatTokens(total.requests)],
+            ['Reported cost', formatCost(total.cost_usd)],
+          ].map(([label, value]) => (
+            <VStack key={label} gap={1}>
+              <Text color="secondary">{label}</Text>
+              <Heading level={3} className="btm-mono" data-usage-total={label}>
+                {value}
+              </Heading>
+            </VStack>
+          ))}
+        </Grid>
+        <Grid columns={{ minWidth: 320, max: 2 }} gap={6}>
+          <UsageChart title="Tokens" timestamps={timestamps} lines={linesFor(tokenMetric.metric)} />
+          <UsageChart title="Completed requests" timestamps={timestamps} lines={linesFor((usage) => usage.requests)} />
+          <UsageChart title="Tool calls" timestamps={timestamps} lines={linesFor((usage) => usage.tool_calls)} />
+          {total.cost_usd !== null && (
+            <UsageChart
+              title="Reported cost"
+              timestamps={timestamps}
+              money
+              lines={linesFor((usage) => usage.cost_usd ?? 0)}
+            />
+          )}
+        </Grid>
+        <Text type="supporting" color="secondary">
+          Input includes cached tokens. Reasoning is included in output. Costs appear only when an agent reports them;
+          mixed totals may be partial.
+        </Text>
+        <VStack gap={3}>
+          <Heading level={3}>By model</Heading>
+          <Table density="compact" aria-label="Agent usage by model">
+            <TableHeader>
+              <TableRow>
+                {['Model', 'Tokens', 'Share', 'Cached input', 'Requests', 'Tool calls', 'Reported cost'].map(
+                  (label) => (
+                    <TableHeaderCell key={label}>{label}</TableHeaderCell>
+                  ),
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {models.map((model) => {
+                const slot = slots.get(model.key);
+                const tokens = tokensOf(model.usage);
+                const allTokens = tokensOf(agentTotal);
+                return (
+                  <TableRow key={model.key} data-usage-model={model.model ?? 'unattributed'}>
+                    <TableCell>
+                      <HStack gap={2} vAlign="center">
+                        <LineKey
+                          color={slot === undefined ? NEUTRAL : modelColor(slot)}
+                          dash={model.model === null ? UNATTRIBUTED_DASH : slot === undefined ? OTHER_DASH : undefined}
+                        />
+                        <VStack gap={1} className="min-w-0" hAlign="start">
+                          <Button
+                            label={model.model ?? 'Unattributed'}
+                            variant="ghost"
+                            size="sm"
+                            className={model.model === null ? undefined : 'btm-mono'}
+                            aria-pressed={model.key === selectedModel?.key}
+                            data-agent-action="usage-model"
+                            onClick={() => setModel(model.key === selectedModel?.key ? null : model.key)}
+                          />
+                          <Text type="supporting" color="secondary">
+                            {model.agent}
+                          </Text>
+                        </VStack>
+                      </HStack>
+                    </TableCell>
+                    <TableCell>{formatTokens(tokens)}</TableCell>
+                    <TableCell>{tokens > 0 ? share.format(tokens / allTokens) : '–'}</TableCell>
+                    <TableCell>{formatTokens(model.usage.cached_tokens)}</TableCell>
+                    <TableCell>{formatTokens(model.usage.requests)}</TableCell>
+                    <TableCell>{formatTokens(model.usage.tool_calls)}</TableCell>
+                    <TableCell>{formatCost(model.usage.cost_usd)}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <Text type="supporting" color="secondary">
+            Unattributed is usage reported without a model, such as Claude Code's tool calls.
           </Text>
         </VStack>
-        {selectedPane && <Button label="All agents" variant="ghost" onClick={() => setSelected(null)} />}
-        <SegmentedControl label="Token type" value={tokenType} onChange={setTokenType} size="sm">
-          {TOKEN_TYPES.map((item) => (
-            <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
-          ))}
-        </SegmentedControl>
-        <SegmentedControl label="Usage time range" value={minutes} onChange={setMinutes} size="sm">
-          {RANGES.map((item) => (
-            <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
-          ))}
-        </SegmentedControl>
-      </HStack>
-      <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
-        {[
-          ['Tokens', formatTokens(total.input_tokens + total.output_tokens)],
-          ['Cached input', formatTokens(total.cached_tokens)],
-          ['Completed requests', formatTokens(total.requests)],
-          ['Reported cost', formatCost(total.cost_usd)],
-        ].map(([label, value]) => (
-          <VStack key={label} gap={1}>
-            <Text color="secondary">{label}</Text>
-            <Heading level={3} className="btm-mono" data-usage-total={label}>
-              {value}
-            </Heading>
-          </VStack>
-        ))}
-      </Grid>
-      <Grid columns={{ minWidth: 320, max: 2 }} gap={6}>
-        <UsageChart title="Tokens" timestamps={timestamps} lines={linesFor(tokenMetric.metric)} />
-        <UsageChart title="Completed requests" timestamps={timestamps} lines={linesFor((usage) => usage.requests)} />
-        <UsageChart title="Tool calls" timestamps={timestamps} lines={linesFor((usage) => usage.tool_calls)} />
-        {total.cost_usd !== null && (
-          <UsageChart
-            title="Reported cost"
-            timestamps={timestamps}
-            money
-            lines={linesFor((usage) => usage.cost_usd ?? 0)}
-          />
-        )}
-      </Grid>
-      <Text type="supporting" color="secondary">
-        Input includes cached tokens. Reasoning is included in output. Costs appear only when an agent reports them;
-        mixed totals may be partial.
-      </Text>
-      <VStack gap={3}>
-        <Heading level={3}>By model</Heading>
-        <Table density="compact" aria-label="Agent usage by model">
-          <TableHeader>
-            <TableRow>
-              {['Model', 'Tokens', 'Share', 'Cached input', 'Requests', 'Tool calls', 'Reported cost'].map((label) => (
-                <TableHeaderCell key={label}>{label}</TableHeaderCell>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {models.map((model) => {
-              const slot = slots.get(model.key);
-              const tokens = tokensOf(model.usage);
-              const allTokens = tokensOf(total);
-              return (
-                <TableRow key={model.key} data-usage-model={model.model ?? 'unattributed'}>
-                  <TableCell>
-                    <HStack gap={2} vAlign="center">
-                      <LineKey
-                        color={slot === undefined ? NEUTRAL : modelColor(slot)}
-                        dash={model.model === null ? UNATTRIBUTED_DASH : slot === undefined ? OTHER_DASH : undefined}
-                      />
-                      <VStack gap={1} className="min-w-0">
-                        <Text className={model.model === null ? undefined : 'btm-mono'}>
-                          {model.model ?? 'Unattributed'}
-                        </Text>
-                        <Text type="supporting" color="secondary">
-                          {model.agent}
-                        </Text>
+        <VStack gap={3}>
+          <Heading level={3}>By pane</Heading>
+          <Table density="compact" aria-label="Agent usage by pane">
+            <TableHeader>
+              <TableRow>
+                {['Agent / pane', 'Tokens', 'Requests', 'Tool calls', 'Reported cost', 'Last received'].map((label) => (
+                  <TableHeaderCell key={label}>{label}</TableHeaderCell>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {open.map((pane) => {
+                const usage = panesUsage([pane]);
+                return (
+                  <TableRow key={pane.pane_id}>
+                    <TableCell>
+                      <VStack gap={1}>
+                        <Button
+                          label={labels.get(pane.pane_id) ?? pane.pane_id}
+                          variant="ghost"
+                          aria-pressed={pane.pane_id === selectedPane?.pane_id}
+                          data-agent-action="usage-agent"
+                          onClick={() => setSelected(pane.pane_id)}
+                        />
+                        {paneModelNames(pane).map(({ agent, models: names }) => (
+                          <Text key={agent} type="supporting" color="secondary" className="btm-mono">
+                            {agent}
+                            {names.length > 0 ? ` · ${names.join(', ')}` : ''}
+                          </Text>
+                        ))}
                       </VStack>
-                    </HStack>
-                  </TableCell>
-                  <TableCell>{formatTokens(tokens)}</TableCell>
-                  <TableCell>{tokens > 0 ? share.format(tokens / allTokens) : '–'}</TableCell>
-                  <TableCell>{formatTokens(model.usage.cached_tokens)}</TableCell>
-                  <TableCell>{formatTokens(model.usage.requests)}</TableCell>
-                  <TableCell>{formatTokens(model.usage.tool_calls)}</TableCell>
-                  <TableCell>{formatCost(model.usage.cost_usd)}</TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-        <Text type="supporting" color="secondary">
-          Unattributed is usage reported without a model, such as Claude Code's tool calls.
-        </Text>
-      </VStack>
-      <VStack gap={3}>
-        <Heading level={3}>By pane</Heading>
-        <Table density="compact" aria-label="Agent usage by pane">
-          <TableHeader>
-            <TableRow>
-              {['Agent / pane', 'Tokens', 'Requests', 'Tool calls', 'Reported cost', 'Last received'].map((label) => (
-                <TableHeaderCell key={label}>{label}</TableHeaderCell>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {open.map((pane) => {
-              const usage = panesUsage([pane]);
-              return (
-                <TableRow key={pane.pane_id}>
+                    </TableCell>
+                    <TableCell>{formatTokens(usage.input_tokens + usage.output_tokens)}</TableCell>
+                    <TableCell>{formatTokens(usage.requests)}</TableCell>
+                    <TableCell>{formatTokens(usage.tool_calls)}</TableCell>
+                    <TableCell>{formatCost(usage.cost_usd)}</TableCell>
+                    <TableCell>{timeLabel(pane.updated_at)}</TableCell>
+                  </TableRow>
+                );
+              })}
+              {closed.length > 0 && (
+                <TableRow data-usage-closed>
                   <TableCell>
                     <VStack gap={1}>
-                      <Button
-                        label={labels.get(pane.pane_id) ?? pane.pane_id}
-                        variant="ghost"
-                        onClick={() => setSelected(pane.pane_id)}
-                      />
-                      {paneModelNames(pane).map(({ agent, models: names }) => (
-                        <Text key={agent} type="supporting" color="secondary" className="btm-mono">
-                          {agent}
-                          {names.length > 0 ? ` · ${names.join(', ')}` : ''}
-                        </Text>
-                      ))}
+                      <Text>Closed panes</Text>
+                      <Text type="supporting" color="secondary">
+                        {closed.length} {closed.length === 1 ? 'pane' : 'panes'}
+                      </Text>
                     </VStack>
                   </TableCell>
-                  <TableCell>{formatTokens(usage.input_tokens + usage.output_tokens)}</TableCell>
-                  <TableCell>{formatTokens(usage.requests)}</TableCell>
-                  <TableCell>{formatTokens(usage.tool_calls)}</TableCell>
-                  <TableCell>{formatCost(usage.cost_usd)}</TableCell>
-                  <TableCell>{timeLabel(pane.updated_at)}</TableCell>
+                  <TableCell>{formatTokens(closedUsage.input_tokens + closedUsage.output_tokens)}</TableCell>
+                  <TableCell>{formatTokens(closedUsage.requests)}</TableCell>
+                  <TableCell>{formatTokens(closedUsage.tool_calls)}</TableCell>
+                  <TableCell>{formatCost(closedUsage.cost_usd)}</TableCell>
+                  <TableCell>{timeLabel(Math.max(...closed.map((pane) => pane.updated_at)))}</TableCell>
                 </TableRow>
-              );
-            })}
-            {closed.length > 0 && (
-              <TableRow data-usage-closed>
-                <TableCell>
-                  <VStack gap={1}>
-                    <Text>Closed panes</Text>
-                    <Text type="supporting" color="secondary">
-                      {closed.length} {closed.length === 1 ? 'pane' : 'panes'}
-                    </Text>
-                  </VStack>
-                </TableCell>
-                <TableCell>{formatTokens(closedUsage.input_tokens + closedUsage.output_tokens)}</TableCell>
-                <TableCell>{formatTokens(closedUsage.requests)}</TableCell>
-                <TableCell>{formatTokens(closedUsage.tool_calls)}</TableCell>
-                <TableCell>{formatCost(closedUsage.cost_usd)}</TableCell>
-                <TableCell>{timeLabel(Math.max(...closed.map((pane) => pane.updated_at)))}</TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </VStack>
-      <Text type="supporting" color="secondary">
-        History covers 24 hours, including closed panes. Upgrades keep it; restarting the server clears it.
-      </Text>
+              )}
+            </TableBody>
+          </Table>
+        </VStack>
+        <Text type="supporting" color="secondary">
+          History covers 24 hours, including closed panes. Upgrades keep it; restarting the server clears it.
+        </Text>
+      </>
+    );
+  return (
+    <VStack
+      ref={rootRef}
+      gap={6}
+      className={panes.length === 0 ? 'h-full' : undefined}
+      data-agent-usage={panes.length > 0 || undefined}
+      tabIndex={-1}
+      data-agent-section="usage"
+      data-agent-section-tabs
+    >
+      <AgentLimitsPanel agents={limits} now={now} />
+      {body}
     </VStack>
   );
 }
