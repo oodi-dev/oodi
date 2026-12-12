@@ -114,6 +114,7 @@ export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
       'list-keys',
       'toggle-key-overlay',
       'dismiss-notifications',
+      'sign-out',
       'choose-appearance',
       'choose-colors',
       'choose-font',

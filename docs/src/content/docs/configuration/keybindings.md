@@ -108,7 +108,8 @@ The pages (`agents-needs-you`, `agents-epics`, `agents-tasks`,
 view. `panes` (back to the Panes view), `choose-tree`, `choose-colors`, `choose-appearance`,
 `choose-font`, `choose-font-weight`, `dismiss-notifications`,
 `toggle-key-overlay` (the [key overlay](../features/key-overlay.md)),
-`shut-down-neovim`, and `shut-down-vscode` are unbound.
+`shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode) are
+unbound.
 
 Every action is also in the command palette. An action oodi doesn't know in
 `[keys]` or `[root-keys]`, or one `[agents-keys]` doesn't take, is a config

@@ -12,6 +12,7 @@ import {
 import { dispatchKey } from '../lib/paneTerminal';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { dismissAllNotifications } from '../lib/notifications';
+import { signOut } from '../lib/signIn';
 import {
   EDITOR_COMMANDS,
   LSP_COMMANDS,
@@ -752,6 +753,9 @@ export function runAction(
       break;
     case 'dismiss-notifications':
       dismissAllNotifications();
+      break;
+    case 'sign-out':
+      void signOut();
       break;
     case 'new-window':
       send({ type: 'create_window', session_id: sessionId });
