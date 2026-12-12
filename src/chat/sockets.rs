@@ -893,7 +893,8 @@ mod link_tests {
                 chat_prompt_suggestions: Some(false),
                 chat_permissions: Some(crate::chat::drivers::Permissions::AcceptEdits),
                 ..Default::default()
-            });
+            })
+            .unwrap();
         {
             let mgr = state.read().await;
             let chat = mgr.find_pane(pane).unwrap().chat.clone().unwrap();

@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { expectActionKeys, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -107,6 +107,10 @@ const holdLimits = () => {
   limitsHeld = new Promise((resolve) => (release = resolve));
   return release;
 };
+const hintsOf = (page: Page) =>
+  page
+    .locator('[data-agents-view] [data-agents-hints] button')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
 // Only the first page logs in; later pages share its cookie.
 let loggedIn = false;
 const prepare = async (page: Page) => {
@@ -134,6 +138,10 @@ try {
   // The first read shows it is pending.
   await page.locator('[data-agent-limits-loading]').waitFor();
   assert.equal(await page.locator('[data-agent-limits]').count(), 0);
+  // Nothing to reach yet: no Down into the controls.
+  await settled(page);
+  assert(!(await hintsOf(page)).includes('down: controls'), `${await hintsOf(page)}`);
+  await expectActionKeys(page);
   releaseLimits();
   // Chromium limits spread arguments; a full day across the pane limit must fit.
   const slots = await page.evaluate(async () => {
@@ -181,6 +189,9 @@ try {
   assert.equal(await page.locator('[data-agent-limit-agent="Codex"] [data-agent-limit-stale]').count(), 0);
   assert.equal(await page.locator('[data-agent-limits-loading]').count(), 0);
   assert.equal(limitReads, 1);
+  // The limits' info tip is a control to go to.
+  assert((await hintsOf(page)).includes('down: controls'));
+  await expectActionKeys(page);
   // On a short screen the empty state scrolls below the limits instead of covering them.
   for (const viewport of [
     { width: 375, height: 667 },
@@ -303,7 +314,9 @@ try {
   await page.getByRole('radio', { checked: true }).first().click();
   await page.keyboard.press('Tab');
   assert.equal(await selectedView(), 'usage');
-  await page.getByRole('radio', { checked: true }).first().click();
+  // Esc gives the keyboard back to the view, whose Tab hint changes the page.
+  await page.keyboard.press('Escape');
+  await settled(page);
   for (const next of ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage']) {
     await page.locator('[data-agents-hints]').getByText('next page', { exact: true }).click();
     assert.equal(await selectedView(), next);
@@ -369,6 +382,241 @@ try {
   assert.deepEqual(await linesOf('Tokens'), ['codex-test']);
   assert.equal(await stroke('codex-test'), codexColor);
   await page.getByRole('button', { name: 'All agents', exact: true }).click();
+  await step('keys', async () => {
+    const view = page.locator('[data-agents-view]');
+    const press = async (key: string) => {
+      await page.keyboard.press(key);
+      await settled(page);
+    };
+    const hinted = () => hintsOf(page);
+    const focusName = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return 'body';
+        return `${el.getAttribute('role') ?? el.tagName.toLowerCase()} ${el.getAttribute('aria-label') || el.textContent?.trim()}`;
+      });
+    const inView = () => view.evaluate((el) => el === document.activeElement);
+    // The cleared filter's button went away: the control now in its place has focus.
+    assert.equal(await focusName(), 'radio Total');
+    // The Usage binding keeps the page; Esc in the controls gives the keyboard back to the view.
+    await press('Control+a');
+    await press('u');
+    assert.equal(await selectedView(), 'usage');
+    await press('Escape');
+    assert(await inView(), `focus on ${await focusName()}`);
+    const heading = async () => (await page.getByRole('heading', { level: 2 }).textContent())?.trim();
+    const checked = (group: string) =>
+      page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent();
+    const tokens = () => page.locator('[data-usage-total="Tokens"]').textContent();
+
+    // From the view: the filters, the range, and the way into the controls.
+    assert.equal(await checked('Usage time range'), '24 hours');
+    assert.deepEqual(await hinted(), [
+      'tab: next page',
+      'down: controls',
+      'm: filter by model',
+      'a: filter by agent',
+      '[: shorter',
+      't: token type',
+    ]);
+    await expectActionKeys(page);
+    for (const range of ['8 hours', '1 hour', '15 min']) {
+      await press('[');
+      assert.equal(await checked('Usage time range'), range);
+    }
+    assert(!(await hinted()).includes('[: shorter'), 'no shorter range than 15 min');
+    await press('[');
+    assert.equal(await checked('Usage time range'), '15 min');
+    for (const range of ['1 hour', '8 hours', '24 hours']) {
+      await press(']');
+      assert.equal(await checked('Usage time range'), range);
+    }
+    assert(!(await hinted()).includes(']: longer'), 'no longer range than 24 hours');
+    assert.equal(await tokens(), '73.9K');
+
+    // m cycles the models, most tokens first, then all again.
+    await press('m');
+    assert.equal(await heading(), 'All agents · codex-test');
+    assert.deepEqual(await linesOf('Tokens'), ['codex-test']);
+    assert.notEqual(await tokens(), '73.9K');
+    assert.equal(await page.locator('[data-usage-model="codex-test"] button[aria-pressed="true"]').count(), 1);
+    let keys = await hinted();
+    for (const key of ['m: next model', 'esc: show all']) assert(keys.includes(key), `${key} in ${keys}`);
+    assert((await expectActionKeys(page)).includes('usage-model'));
+    await press('m');
+    assert.equal(await heading(), 'All agents · claude-test');
+    assert.deepEqual(await linesOf('Tokens'), ['claude-test']);
+    await press('m');
+    assert.equal(await heading(), 'All agents');
+    assert.equal(await tokens(), '73.9K');
+
+    // a cycles the open panes, then all again.
+    const agents: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      await press('a');
+      const name = (await heading()) ?? '';
+      assert.match(name, /^usage-(codex|claude) \//);
+      agents.push(name.split(' ')[0]);
+      assert(await page.getByRole('button', { name: 'All agents', exact: true }).isVisible());
+      assert((await expectActionKeys(page)).includes('usage-agent'));
+    }
+    assert.deepEqual(agents.sort(), ['usage-claude', 'usage-codex']);
+    assert((await hinted()).includes('a: next agent'));
+    await press('a');
+    assert.equal(await heading(), 'All agents');
+
+    // Both filters at once; esc clears them.
+    while (!(await heading())?.startsWith('usage-codex')) await press('a');
+    await press('m');
+    assert.match((await heading()) ?? '', /^usage-codex .* · codex-test$/);
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
+      'usage-agent',
+      'usage-model',
+      'usage-range',
+      'usage-token-type',
+    ]);
+    await press('Escape');
+    assert.equal(await heading(), 'All agents');
+    assert(!(await hinted()).includes('esc: show all'));
+
+    // t cycles the token type.
+    for (const type of ['Input', 'Output', 'Cached', 'Total']) {
+      await press('t');
+      assert.equal(await checked('Token type'), type);
+    }
+
+    // Down enters the controls; Tab reaches each with visible focus, then the next page.
+    await press('ArrowDown');
+    keys = await hinted();
+    assert(keys.includes('tab: next control'), `${keys}`);
+    assert(!keys.includes('tab: next page'), `${keys}`);
+    const stops: string[] = [];
+    const tabHints: (string | null | undefined)[] = [];
+    for (let i = 0; i < 30 && (await selectedView()) === 'usage'; i++) {
+      tabHints.push((await hinted()).find((key) => key?.startsWith('tab:')));
+      const stop = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el.matches('[data-agents-view]')) return null;
+        const style = getComputedStyle(el);
+        const visible =
+          el.matches(':focus-visible') &&
+          ((style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none');
+        const name = el.getAttribute('aria-label') || el.textContent?.trim() || el.tagName;
+        return `${el.getAttribute('role') ?? el.tagName.toLowerCase()} ${name}${visible ? '' : ' (no focus ring)'}`;
+      });
+      assert(stop, 'focus stays on a control');
+      stops.push(stop);
+      await press('Tab');
+    }
+    assert(!stops.some((stop) => stop.endsWith('(no focus ring)')), `focus must show: ${stops.join('\n')}`);
+    const expected = [
+      /^button About plan limits$/,
+      /^radio Total$/,
+      /^radio 24 hours$/,
+      /^img Tokens, running total$/,
+      /^img Completed requests, running total$/,
+      /^img Tool calls, running total$/,
+      /^img Reported cost, running total$/,
+      /^button codex-test$/,
+      /^button claude-test$/,
+      /^button usage-\w+ \//,
+      /^button usage-\w+ \//,
+    ];
+    assert.equal(stops.length, expected.length, stops.join('\n'));
+    stops.forEach((stop, i) => assert.match(stop, expected[i]));
+    // Tab's hint names where it goes.
+    assert.deepEqual(tabHints, [...expected.slice(1).map(() => 'tab: next control'), 'tab: next page']);
+    assert.equal(await selectedView(), 'needs-you');
+    // Shift+Tab comes back, and from the first control goes to the previous page.
+    await press('Shift+Tab');
+    assert.equal(await selectedView(), 'usage');
+    await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
+    await press('ArrowDown');
+    await press('Shift+Tab');
+    assert.equal(await selectedView(), 'live');
+    await press('Tab');
+    assert.equal(await selectedView(), 'usage');
+    await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
+    // Enter on a row's model picks it; esc in the controls shows all, then leaves them.
+    await press('ArrowDown');
+    for (let i = 0; i < 7; i++) await press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'codex-test');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents · codex-test');
+    await press('Escape');
+    assert.equal(await heading(), 'All agents');
+    assert((await hinted()).includes('esc: leave controls'));
+    await press('Escape');
+    assert(await inView());
+    assert((await hinted()).includes('tab: next page'));
+
+    // Clearing a filter from its focused button keeps focus on the page, and keys keep working.
+    await press('ArrowDown');
+    assert.equal(await focusName(), 'button About plan limits');
+    await press('m');
+    keys = await hinted();
+    assert(keys.includes('esc: show all') && !keys.includes('esc: leave controls'), `${keys}`);
+    await press('Tab');
+    assert.equal(await focusName(), 'button All models');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents');
+    assert.equal(await focusName(), 'radio Total');
+    keys = await hinted();
+    assert(keys.includes('esc: leave controls') && !keys.includes('esc: show all'), `${keys}`);
+    while (!(await heading())?.startsWith('usage-codex')) await press('a');
+    await press('m');
+    assert.match((await heading()) ?? '', /^usage-codex .* · codex-test$/);
+    assert.equal(await focusName(), 'radio Total');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'button All models');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'button All agents');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents · codex-test');
+    assert.equal(await focusName(), 'button All models');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents');
+    assert.equal(await focusName(), 'radio Total');
+    await press('m');
+    assert.equal(await heading(), 'All agents · codex-test');
+    await press('Escape');
+
+    // The page remounted, back at 8 hours. A key changing a focused segmented control moves focus to its new segment, so Tab goes on from there.
+    await press('t');
+    assert.equal(await focusName(), 'radio Input');
+    await press('Tab');
+    assert.equal(await focusName(), 'radio 8 hours');
+    await press('[');
+    assert.equal(await focusName(), 'radio 1 hour');
+    await press('Tab');
+    assert.equal(await focusName(), 'img Tokens, running total');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'radio 1 hour');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'radio Input');
+    for (let i = 0; i < 3; i++) await press('t');
+    assert.equal(await focusName(), 'radio Total');
+    await press(']');
+    assert.equal(await checked('Usage time range'), '8 hours');
+
+    // A key removing the focused row leaves focus on the page.
+    for (let i = 0; i < 15 && (await focusName()) !== 'button claude-test'; i++) await press('Tab');
+    assert.equal(await focusName(), 'button claude-test');
+    while (!(await heading())?.startsWith('usage-codex')) await press('a');
+    assert.equal(await page.locator('[data-usage-model="claude-test"]').count(), 0);
+    assert(
+      await page.evaluate(() => {
+        const root = document.querySelector('[data-agent-usage]');
+        return !!root && root !== document.activeElement && root.contains(document.activeElement);
+      }),
+      `focus on ${await focusName()}`,
+    );
+    assert((await hinted()).some((key) => key?.startsWith('tab: next')));
+    await press('Escape');
+    assert.equal(await heading(), 'All agents');
+    await press('Escape');
+    assert(await inView());
+  });
   if (process.env.OODI_TEST_SCREENSHOT)
     await page.screenshot({ path: process.env.OODI_TEST_SCREENSHOT, fullPage: true });
   const other = await context.newPage();
@@ -413,11 +661,16 @@ try {
   assert.equal(afterUpdate, '75.2K');
   // A closed pane's usage stays in the totals, in its own row.
   assert.equal(await other.locator('[data-usage-closed]').count(), 0);
+  // A control given up to nothing doesn't take focus back when its row goes away.
+  await other.getByRole('button', { name: /usage-claude \/ / }).focus();
+  await other.evaluate(() => (document.activeElement as HTMLElement).blur());
   const killed = await fetch(`${url}/api/panes/${claude}`, { method: 'DELETE', headers });
   assert(killed.ok, `kill pane: ${killed.status}`);
   await other.locator('[data-usage-closed]').waitFor();
   assert.equal(await other.locator('[data-usage-total="Tokens"]').textContent(), afterUpdate);
   assert.equal(await other.getByRole('button', { name: /usage-claude \/ / }).count(), 0);
+  await settled(other);
+  assert(await other.evaluate(() => document.activeElement === document.body));
   await other.setViewportSize({ width: 390, height: 844 });
   await other.getByRole('img', { name: 'Tokens, running total' }).waitFor();
   assert(await other.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));

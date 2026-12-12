@@ -5,7 +5,10 @@ sidebar:
 ---
 
 Press and release the prefix, then press the bound key. Use
-`<prefix> + ?` to see your current bindings.
+`<prefix> + ?` to see your current bindings: key help opens on the view
+you're in, with the other view's keys in the next tab. The command palette
+and the [key overlay](../features/key-overlay.md) also name the current
+view's keys.
 
 Keys depend on the view. The Panes view and the Agents view each have their
 own table, and some actions are shared: they mean the same in both views.
@@ -41,6 +44,14 @@ the command palette shows the Panes view first, then runs.
 A key you set takes the key from any default bound to it. If two actions you
 set share a key, `[agents-keys]` wins in the Agents view, and otherwise the
 action first in alphabetical order.
+
+Settings' **Key binds** tab edits both tables. It lists keys in three
+groups: Panes and Shared edit `[keys]`, Agents edits `[agents-keys]`. The
+page actions are under Shared, showing their Agents view key until you set
+one. Click a key, then press the new one, with Ctrl or Alt if you like;
+Esc cancels. When a key you set takes another action's key, that action
+stays listed and says which action now runs on its key. A key that is the
+prefix itself can't follow the prefix, and its row says so.
 
 ## Panes
 
@@ -189,6 +200,8 @@ first: `y` confirms, and `n` or `Esc` goes back, as does `Enter`.
 Tab moves to the next page from the view itself, and between a page's
 sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
+
+The Usage page's keys are on [Usage and plan limits](../agents/usage.md#keys).
 
 ### Live
 

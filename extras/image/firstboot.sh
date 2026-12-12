@@ -156,11 +156,72 @@ done
 # install` doesn't restart a running service. The arguments are recorded
 # once the new server answers.
 unit="$home/.config/systemd/user/oodi.service"
+
+# oodi removes its `tailscale serve` route when it stops, but the CLI refuses
+# while Tailscale is stopped, and tailscaled keeps listening on the port's
+# tailnet address, so oodi couldn't bind the port on the LAN. When oodi last
+# served on the tailnet and its marker (state.tailscale) says it made the
+# route, remove that route, and nothing else, through tailscaled's LocalAPI,
+# which still answers. Any other route on the port is reported.
+serve_api() {
+    curl -fsS -m 5 --unix-socket /var/run/tailscale/tailscaled.sock \
+        -H 'Sec-Tailscale: localapi' "$@"
+}
+drop_serve_route() {
+    local previous="$1"
+    local api=http://local-tailscaled.sock/localapi/v0
+    local proxy="http://127.0.0.1:$port" marker="$oodi_state/state.tailscale"
+    local headers config etag host updated
+    headers="$(mktemp)"
+    if ! config="$(serve_api -D "$headers" "$api/serve-config" 2>/dev/null)"; then
+        rm -f "$headers"
+        return 0
+    fi
+    etag="$(awk 'tolower($1) == "etag:" {print $2}' "$headers" | tr -d '\r')"
+    rm -f "$headers"
+    if [[ " $previous " == *" --tailscale "* && "$(cat "$marker" 2>/dev/null)" == "$port $proxy" ]]; then
+        # The machine's name, else the only route on the port that is oodi's.
+        host="$(serve_api "$api/status" 2>/dev/null | jq -r '.Self.DNSName // empty | rtrimstr(".")' 2>/dev/null)"
+        if [[ -z "$host" ]]; then
+            host="$(jq -r --arg port "$port" --arg proxy "$proxy" '
+                [.Web // {} | to_entries[]
+                    | select((.key | endswith(":" + $port))
+                        and .value == {Handlers: {"/": {Proxy: $proxy}}})
+                    | .key | rtrimstr(":" + $port)]
+                | if length == 1 then .[0] else empty end' <<<"$config" 2>/dev/null)"
+        fi
+        # Its web handler, and the port's listener unless another host uses it.
+        updated="$(jq -c --arg key "$host:$port" --arg port "$port" --arg proxy "$proxy" '
+            if $key == (":" + $port) or .Web[$key] != {Handlers: {"/": {Proxy: $proxy}}}
+            then empty else
+                del(.Web[$key], .AllowFunnel[$key]?)
+                | if .TCP[$port] == {HTTPS: true}
+                    and ([.Web // {} | keys[] | select(endswith(":" + $port))] == [])
+                  then del(.TCP[$port]) else . end
+                | with_entries(select(.value != {}))
+            end' <<<"$config" 2>/dev/null)"
+        if [[ -n "$updated" ]]; then
+            if serve_api -X POST -H "If-Match: $etag" --data-binary "$updated" "$api/serve-config" >/dev/null; then
+                say "removed oodi's tailscale serve route on port $port"
+                rm -f "$marker"
+                config="$updated"
+            else
+                say "couldn't remove oodi's tailscale serve route on port $port"
+            fi
+        fi
+    fi
+    if jq -e --arg port "$port" '.TCP[$port] != null' <<<"$config" >/dev/null 2>&1; then
+        say "tailscale serve still uses port $port, so oodi can't listen there on the LAN;" \
+            "remove that route (sudo tailscale serve reset removes all) or bring Tailscale up"
+    fi
+}
+
 exec_start() { grep -m1 '^ExecStart=' "$unit" 2>/dev/null; }
 changed=''
 if [[ ! -e "$state/service" || "$(exec_start)" == "$(cat "$state/service")" ]]; then
     if [[ "$(cat "$state/args" 2>/dev/null)" != "${args[*]}" || ! -e "$unit" ]]; then
         say "starting oodi's service: oodi ${args[*]}"
+        previous="$(cat "$state/installed" 2>/dev/null || cat "$state/args" 2>/dev/null)"
         if as_user "oodi ${args[*]@Q} install >/dev/null"; then
             # This script's unit now, even if it fails to start.
             exec_start >"$state/service"
@@ -168,6 +229,7 @@ if [[ ! -e "$state/service" || "$(exec_start)" == "$(cat "$state/service")" ]]; 
             # failed start is retried even with the last working arguments.
             printf '%s' "${args[*]}" >"$state/installed"
             rm -f "$state/args"
+            [[ -n "$tailnet" ]] || drop_serve_route "$previous"
             if ! as_user "systemctl --user restart oodi.service"; then
                 say "couldn't restart oodi's service; see journalctl --user -u oodi as $user"
                 exit 1
@@ -262,11 +324,13 @@ printf '%s\n\n' "${banner//\\/\\\\}" >/etc/issue.d/oodi.issue
 agetty --reload 2>/dev/null || true
 echo "$banner"
 
-# The agents and their oodi hooks, after oodi is up since their downloads
-# can take long; retried at each boot until all succeed.
+# Rust (left out of the image, see provision.sh), the agents, and their oodi
+# hooks, after oodi is up since their downloads can take long; retried at
+# each boot until all succeed.
 if [[ ! -e "$state/agents.done" ]]; then
-    say "installing the agents (Claude Code, Antigravity, Grok Build)"
+    say "installing Rust and the agents (Claude Code, Codex, Antigravity, Grok Build)"
     ok=1
+    bash "$lib/provision.sh" || { ok=''; say "installing Rust failed"; }
     bash "$lib/install-agents.sh" || { ok=''; say "some agents failed to install"; }
     as_user 'oodi skill setup >/dev/null' || { ok=''; say "oodi skill setup failed"; }
     as_user 'oodi install-fish-integration >/dev/null' || { ok=''; say "fish integration failed"; }
