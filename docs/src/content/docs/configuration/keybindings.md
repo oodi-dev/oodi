@@ -206,22 +206,8 @@ Past the last section, it goes on to the next page.
 
 ### Epics
 
-| Key | Action |
-| --- | --- |
-| `Up`/`Down`, `j`/`k` | Select an epic |
-| `Enter` | Open the selected epic |
-| `n` | New epic |
-| `/` | Filter the list |
-| `Down`, `Enter`, `Tab` in the filter | Go to the matching epics, keeping the filter |
-| `Esc` | Clear the filter (in the empty filter, go to the list); on narrow screens, go back to the list |
-| `v` | Show or hide closed epics |
-| `s` | Start all of the epic's drafts |
-| `c` | Cancel all of its unfinished tasks (asks first) |
-| `x` | Close the epic (asks first), or reopen it |
-| `d` | Delete the epic (asks first) |
-| `p` | Start its planner, after typing its repository if it needs one |
-| `g` | Go to the planner's pane |
-| `Tab`/`Shift+Tab` | Move between the list and the epic |
+The Epics page's keys, and the epic page's, are in
+[Epics](../agents/epics.md#keys).
 
 ## Resizing
 

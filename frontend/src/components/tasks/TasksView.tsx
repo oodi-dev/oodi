@@ -644,12 +644,15 @@ export function TaskListRow({
   now,
   isSelected,
   onSelect,
+  ...data
 }: {
   task: Task;
   tasks: Task[];
   now: number;
   isSelected: boolean;
   onSelect: () => void;
+  /** Attributes for the row, such as its key table action. */
+  [key: `data-${string}`]: string | boolean | undefined;
 }) {
   const animate = useAnimate(task);
   const workspace = useTaskWorkspace(task);
@@ -658,6 +661,7 @@ export function TaskListRow({
   const blocks = dependents(task, tasks);
   return (
     <ListItem
+      {...data}
       data-task-row={task.id}
       isSelected={isSelected}
       align="start"

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HStack, VStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -51,7 +51,17 @@ import { TaskAgent } from './TaskAgent';
 import { TaskGroups } from './TaskGroups';
 import { groupTasks } from '../../lib/tasks';
 
-type Section = 'tasks' | 'docs' | 'history';
+/** The page's sections, in key and Tab order; `compaction` shows while one is under way. */
+export type EpicTab = 'tasks' | 'docs' | 'history' | 'compaction';
+
+const EPIC_TABS: readonly EpicTab[] = ['tasks', 'docs', 'history', 'compaction'];
+
+const TAB_LABELS: Record<EpicTab, string> = {
+  tasks: 'Tasks',
+  docs: 'Docs',
+  history: 'History',
+  compaction: 'Compaction',
+};
 
 const STATUS_BADGE: Record<EpicStatus, 'info' | 'neutral' | 'success'> = {
   open: 'info',
@@ -91,6 +101,8 @@ interface Props {
   now: number;
   request: (msg: ClientMessage) => Promise<string | null>;
   send: (msg: ClientMessage) => void;
+  /** Its sections' state, which the Epics page's keys share. */
+  page: EpicPageState;
   /** A task's row, as the Tasks tab lists it. */
   taskRow: (task: Task) => ReactNode;
   /** Opens the New task form, preset to this epic. */
@@ -104,6 +116,11 @@ interface Props {
   /** Shows a pane in the Panes view. */
   onGoToPane: (paneId: string) => void;
 }
+
+/** Keeps a control's Enter and Space from reaching the row around it; other keys go on to the page. */
+const stopActivation = (e: React.KeyboardEvent) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+};
 
 /** The estimated included tokens, in the warning or critical color past `[epics] context-warn-tokens`. */
 export function EpicTokens({ tokens, label }: { tokens: number; label?: string }) {
@@ -124,6 +141,7 @@ export function EpicPage({
   now,
   request,
   send,
+  page,
   taskRow,
   onNewTask,
   actions: epicActions,
@@ -132,15 +150,13 @@ export function EpicPage({
   onGoToPane,
 }: Props) {
   const { mine, status, closed, planner, act, isBusy, error } = epicActions;
-  // In plan order within each group: a planner creates tasks in the order they run.
-  const groups = useMemo(() => groupTasks(mine, { order: 'oldest' }), [mine]);
+  const { groups, tab } = page;
   const progress = epicProgress(mine);
-  const [section, setSection] = useState<Section>('tasks');
   const panel = useId();
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const compaction = epic.compaction;
   const compact = async (doc?: string) => {
-    if (await act({ type: 'compact', doc }, "Can't start compacting")) setSection('history');
+    if (await act({ type: 'compact', doc }, "Can't start compacting")) page.setTab('compaction');
   };
   const compactAll = () => {
     const included = epic.docs.filter((d) => d.included).map((d) => d.path);
@@ -153,7 +169,7 @@ export function EpicPage({
     });
   };
 
-  const editor = useDocsEditor(epic.id);
+  const { editor } = page;
   const openDoc = async (doc: string) => {
     if (await act({ type: 'open_doc', doc }, `Can't open ${doc}`)) editor.open();
   };
@@ -309,7 +325,8 @@ export function EpicPage({
               size="sm"
               variant="ghost"
               data-epic-compaction-link
-              onClick={() => setSection('history')}
+              data-agent-action="epic-section-compaction"
+              onClick={() => run('epic-section-compaction')}
             />
           )}
         </HStack>
@@ -334,20 +351,49 @@ export function EpicPage({
       <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <TabList
           role="tablist"
-          value={section}
-          onChange={(value) => setSection(value as Section)}
+          value={tab}
+          onChange={(value) => page.setTab(value as EpicTab)}
           aria-label="Epic sections"
         >
-          <Tab value="tasks" label={`Tasks (${mine.length})`} panelId={panel} />
-          <Tab value="docs" label={`Docs (${epic.docs.length})`} panelId={panel} />
-          <Tab value="history" label="History" panelId={panel} />
+          {page.tabs.map((name) => (
+            <Tab
+              key={name}
+              value={name}
+              label={
+                name === 'tasks'
+                  ? `Tasks (${mine.length})`
+                  : name === 'docs'
+                    ? `Docs (${epic.docs.length})`
+                    : TAB_LABELS[name]
+              }
+              panelId={panel}
+              data-agent-action={`epic-section-${name}`}
+            />
+          ))}
         </TabList>
-        <div id={panel} role="tabpanel" aria-label={section} className="min-w-0">
-          {section === 'tasks' && (
+        {/* A section of the Epics page's keys: 1–4 and Tab reach it. */}
+        <div
+          id={panel}
+          role="tabpanel"
+          aria-label={tab}
+          className="min-w-0"
+          tabIndex={-1}
+          data-agent-section={tab}
+          // Its keys come with a later task: until then Tab reaches each of its controls.
+          data-agent-section-tabs={tab === 'tasks' ? undefined : ''}
+        >
+          {tab === 'tasks' && (
             <VStack gap={2} data-epic-tasks>
               <HStack hAlign="end">
                 {!closed && (
-                  <Button label="New task" icon={<Plus />} size="sm" variant="secondary" onClick={onNewTask} />
+                  <Button
+                    label="New task"
+                    icon={<Plus />}
+                    size="sm"
+                    variant="secondary"
+                    data-agent-action="epic-new-task"
+                    onClick={onNewTask}
+                  />
                 )}
               </HStack>
               {mine.length ? (
@@ -368,7 +414,7 @@ export function EpicPage({
               )}
             </VStack>
           )}
-          {section === 'docs' && (
+          {tab === 'docs' && (
             <EpicDocs
               epic={epic}
               request={request}
@@ -378,34 +424,29 @@ export function EpicPage({
               onCompactAll={compactAll}
             />
           )}
-          {section === 'history' && (
-            <VStack gap={4}>
-              {compaction && (
-                <CompactionCard
-                  epic={epic}
-                  compaction={compaction}
-                  busy={isBusy('accept') || isBusy('discard')}
-                  onGoToPane={onGoToPane}
-                  onAccept={(accept) =>
-                    void act({ type: 'accept', ...accept }, "Can't accept the compaction").then(
-                      (done) =>
-                        done && useStore.getState().showToast(`Accepted compact-${compaction.number}`, 'success'),
-                    )
-                  }
-                  onDiscard={() =>
-                    setConfirm({
-                      title: `Discard compact-${compaction.number}?`,
-                      description:
-                        'Stops its agent, closes its window, and deletes its worktree and branch. The docs stay as they are.',
-                      actionLabel: 'Discard',
-                      action: () => ({ type: 'discard', number: compaction.number }),
-                    })
-                  }
-                />
-              )}
-              <EpicHistory epic={epic} now={now} request={request} />
-            </VStack>
+          {tab === 'compaction' && compaction && (
+            <CompactionCard
+              epic={epic}
+              compaction={compaction}
+              busy={isBusy('accept') || isBusy('discard')}
+              onGoToPane={onGoToPane}
+              onAccept={(accept) =>
+                void act({ type: 'accept', ...accept }, "Can't accept the compaction").then(
+                  (done) => done && useStore.getState().showToast(`Accepted compact-${compaction.number}`, 'success'),
+                )
+              }
+              onDiscard={() =>
+                setConfirm({
+                  title: `Discard compact-${compaction.number}?`,
+                  description:
+                    'Stops its agent, closes its window, and deletes its worktree and branch. The docs stay as they are.',
+                  actionLabel: 'Discard',
+                  action: () => ({ type: 'discard', number: compaction.number }),
+                })
+              }
+            />
           )}
+          {tab === 'history' && <EpicHistory epic={epic} now={now} request={request} />}
         </div>
       </div>
     </AgentSplit>
@@ -446,7 +487,7 @@ function PlannerSection({
           <HStack key="agent" gap={2} vAlign="center" wrap="wrap">
             <Text type="supporting">{workspaceAgentLabel(ws) ?? 'None'}</Text>
             {state === 'running' && <AgentStatusBadge status={pane?.agent_status} />}
-            {pane && (
+            {pane ? (
               <Button
                 label="Go to pane"
                 size="sm"
@@ -455,6 +496,18 @@ function PlannerSection({
                 data-agent-action="epic-planner-pane"
                 onClick={() => run('epic-planner-pane')}
               />
+            ) : (
+              actions.planner.shell && (
+                <Button
+                  label="Go to window"
+                  size="sm"
+                  variant="ghost"
+                  tooltip="Shows the planner's workspace window in the Panes view"
+                  data-epic-planner-window={actions.planner.shell.id}
+                  data-agent-action="epic-planner-pane"
+                  onClick={() => run('epic-planner-pane')}
+                />
+              )
             )}
           </HStack>,
         ],
@@ -545,21 +598,65 @@ function EpicConfirm({
 }
 
 /**
- * The native editor of the epic's docs window, shown on its page once a doc
- * opens there, until the editor is hidden (in any tab) or the Epics tab is
- * left. `pane` is set while shown; `held` once the Panes view left the pane's
- * editor to the page, so the tab has one editor per pane.
+ * The epic page's state, held by the Epics page so its keys share it: the
+ * shown section (`tab`), the selected task in the tasks section, and the
+ * docs editor. All start over when another epic is selected.
  */
-function useDocsEditor(id: number) {
-  const [editing, setEditing] = useState(false);
-  const pane = useStore((s) => docsPane(s.allSessions, id));
+export function useEpicPage(epic: EpicView | undefined, mine: Task[]) {
+  const id = epic?.id;
+  const [state, setState] = useState<{ epic: number | undefined; tab: EpicTab; task: number | null; at: number }>({
+    epic: id,
+    tab: 'tasks',
+    task: null,
+    at: 0,
+  });
+  const fresh = state.epic === id ? state : { epic: id, tab: 'tasks' as const, task: null, at: 0 };
+  if (fresh !== state) setState(fresh);
+  const tabs = EPIC_TABS.filter((name) => name !== 'compaction' || !!epic?.compaction);
+  // A compaction that ended leaves its section for History.
+  if (fresh.tab === 'compaction' && epic && !epic.compaction) setState({ ...fresh, tab: 'history' });
+  const tab = tabs.includes(fresh.tab) ? fresh.tab : 'history';
+  // In plan order within each group: a planner creates tasks in the order they run.
+  const groups = useMemo(() => groupTasks(mine, { order: 'oldest' }), [mine]);
+  const order = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
+  // The selected task, else the one now where it was.
+  const task = order.find((t) => t.id === fresh.task) ?? order[Math.min(fresh.at, order.length - 1)];
+  const editor = useDocsEditor(id, state.epic === id);
+  return {
+    tab,
+    tabs,
+    /** Shows a section of this epic: one that another is selected since gets none. */
+    setTab: (tab: EpicTab) => setState((s) => (s.epic === id ? { ...s, tab } : s)),
+    groups,
+    order,
+    task,
+    selectTask: (task: Task) => setState((s) => (s.epic === id ? { ...s, task: task.id, at: order.indexOf(task) } : s)),
+    editor,
+  };
+}
+
+export type EpicPageState = ReturnType<typeof useEpicPage>;
+
+/**
+ * The native editor of the epic's docs window, shown on its page once a doc
+ * opens there, until the editor is hidden (in any tab), another epic is
+ * selected, or the Epics tab is left. `pane` is set while shown; `held` once
+ * the Panes view left the pane's editor to the page, so the tab has one
+ * editor per pane.
+ */
+function useDocsEditor(id: number | undefined, current: boolean) {
+  const [editing, setEditing] = useState<number | null>(null);
+  // The selected epic now, for openers that finish after another is selected.
+  const selected = useRef(id);
+  selected.current = current ? id : undefined;
+  const pane = useStore((s) => (id === undefined ? undefined : docsPane(s.allSessions, id)));
   const config = useStore((s) => s.config);
   const { pathname } = useLocation();
-  const shown = editing && parseAgentsPath(pathname)?.tab === 'epics' && !!pane?.editor.shown;
+  const shown = current && editing === id && parseAgentsPath(pathname)?.tab === 'epics' && !!pane?.editor.shown;
   const paneId = shown ? pane?.id : undefined;
   const held = useStore((s) => !!paneId && s.pageEditorPaneId === paneId);
   useEffect(() => {
-    if (editing && !shown) setEditing(false);
+    if (editing !== null && !shown) setEditing(null);
   }, [editing, shown]);
   useEffect(() => {
     if (!paneId) return;
@@ -568,7 +665,15 @@ function useDocsEditor(id: number) {
       if (useStore.getState().pageEditorPaneId === paneId) useStore.getState().setPageEditorPaneId(null);
     };
   }, [paneId]);
-  return { pane: shown ? pane : undefined, held, config, open: () => setEditing(true) };
+  return {
+    pane: shown ? pane : undefined,
+    held,
+    config,
+    /** Shows this epic's editor, unless another epic is selected since. */
+    open: () => {
+      if (id !== undefined && selected.current === id) setEditing(id);
+    },
+  };
 }
 
 /** The docs in prompt order, included ones apart from those by reference, each with its switch. */
@@ -590,7 +695,7 @@ function EpicDocs({
   onCompactAll: () => void;
 }) {
   const compacting = epic.compaction
-    ? `compact-${epic.compaction.number} is under way: accept or discard it in History first`
+    ? `compact-${epic.compaction.number} is under way: accept or discard it in Compaction first`
     : null;
   const [creating, setCreating] = useState(false);
   // Docs whose switch awaits its result.
@@ -625,7 +730,7 @@ function EpicDocs({
             {formatTokens(doc.tokens)}
           </Text>
           {/* A click on these isn't one on the row. */}
-          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
             <Button
               label="Compact"
               size="sm"
@@ -635,7 +740,7 @@ function EpicDocs({
               onClick={() => onCompact(doc.path)}
             />
           </span>
-          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
             <Switch
               label="Included"
               size="sm"
@@ -893,7 +998,7 @@ function EpicHistory({
               endContent={
                 // The first commit created the folder, so there's nothing to revert to.
                 commit.parents.length > 0 ? (
-                  <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                  <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
                     <Button label="Revert" size="sm" variant="ghost" onClick={() => setReverting(commit)} />
                   </span>
                 ) : undefined
