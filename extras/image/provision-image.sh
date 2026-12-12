@@ -38,6 +38,10 @@ retry curl -fsSL -o /etc/apt/sources.list.d/tailscale.list \
 retry "${apt[@]}" update
 retry "${apt[@]}" install -y chromium tailscale
 
+# A deb, never the snap's wrapper.
+[[ "$(readlink -f "$(command -v chromium)")" != /snap/* ]]
+chromium --version
+
 # The cloud image's kernel headers (linux-virtual) only build out-of-tree
 # modules, and take 75 MB of the compressed image; linux-image-virtual
 # keeps kernel updates.
@@ -47,9 +51,6 @@ if dpkg -s linux-virtual >/dev/null 2>&1; then
         awk '$1 == "ii" {print $2}')
     "${apt[@]}" purge -y linux-virtual "${headers[@]}"
 fi
-# A deb, never the snap's wrapper.
-[[ "$(readlink -f "$(command -v chromium)")" != /snap/* ]]
-chromium --version
 
 # openvscode-server, on PATH ([vscode] server = "openvscode-server").
 if ! /usr/local/bin/openvscode-server --version >/dev/null 2>&1; then
