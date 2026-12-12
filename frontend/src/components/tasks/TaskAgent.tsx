@@ -39,6 +39,12 @@ interface Props {
   onGoToPane: (paneId: string) => void;
   /** The page key table's action for Open in Panes (`data-agent-action`). */
   openAction?: string;
+  /** The page key table's actions for Show the chat and Fit to this screen, which its buttons `run`. */
+  chatAction?: string;
+  fitAction?: string;
+  run?: (action: string) => void;
+  /** Tells the page whether Fit to this screen is offered, and how to fit. */
+  onClaim?: (claim: { fit: () => void } | null) => void;
 }
 
 /**
@@ -46,7 +52,18 @@ interface Props {
  * ordinary viewer of the pane, or its chat. Keys go to it while it has focus;
  * the Agents view leaves keys from `[data-task-agent]` alone.
  */
-export function TaskAgent({ role, agent, paneId, send, onGoToPane, openAction }: Props) {
+export function TaskAgent({
+  role,
+  agent,
+  paneId,
+  send,
+  onGoToPane,
+  openAction,
+  chatAction,
+  fitAction,
+  run,
+  onClaim,
+}: Props) {
   const sessions = useStore((s) => s.allSessions);
   const place = panePlace(sessions, paneId);
   const chatHidden = useStore((s) => s.chatHidden.has(paneId));
@@ -54,6 +71,12 @@ export function TaskAgent({ role, agent, paneId, send, onGoToPane, openAction }:
   const showChat = !!chat && !chatHidden;
   const background = useStore((s) => s.config?.theme?.background) ?? STARTUP_THEME.background;
   const [claim, setClaim] = useState<{ fit: () => void } | null>(null);
+  const onClaimRef = useRef(onClaim);
+  onClaimRef.current = onClaim;
+  useEffect(() => {
+    onClaimRef.current?.(claim);
+    return () => onClaimRef.current?.(null);
+  }, [claim]);
   const boxRef = useRef<HTMLDivElement>(null);
   useFocusInView(boxRef);
   // Gone with focus (another step's pane, a finished task), it hands the keys to the view, not <body>.
@@ -101,7 +124,8 @@ export function TaskAgent({ role, agent, paneId, send, onGoToPane, openAction }:
               label="Show the chat"
               size="sm"
               variant="ghost"
-              onClick={() => useStore.getState().toggleChat(paneId, true)}
+              data-agent-action={chatAction}
+              onClick={() => (run && chatAction ? run(chatAction) : useStore.getState().toggleChat(paneId, true))}
             />
           )}
           {claim && !showChat && (
@@ -110,7 +134,8 @@ export function TaskAgent({ role, agent, paneId, send, onGoToPane, openAction }:
               size="sm"
               variant="secondary"
               tooltip="Another viewer set this pane's size"
-              onClick={claim.fit}
+              data-agent-action={fitAction}
+              onClick={() => (run && fitAction ? run(fitAction) : claim.fit())}
             />
           )}
           <Button

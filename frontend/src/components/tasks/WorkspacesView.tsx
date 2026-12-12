@@ -58,7 +58,6 @@ interface Props {
 /** A cleanup refused, for the user to force or keep: what it would lose. */
 interface Refusal {
   reasons: CleanupReason[];
-  keepBranch: boolean;
 }
 
 // Whether the Stale group is collapsed, per browser tab.
@@ -131,6 +130,12 @@ function allowed(ws: Workspace | undefined, epicState: string | undefined): Allo
 interface WorkspacesCtx {
   selected: Workspace | undefined;
   can: Allowed;
+  /** Its prompt: whether it has a Show more toggle, and whether it shows whole. */
+  prompt: { toggle: boolean; open: boolean };
+  /** Its agent's chat is hidden, for its terminal. */
+  chatHidden: boolean;
+  /** Fit to this screen, when its agent's terminal offers it. */
+  fit: { fit: () => void } | null;
   busy: (type: WorkspaceAction['type']) => boolean;
   refusal: Refusal | undefined;
   agentPane: string | null;
@@ -211,6 +216,12 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   // Whether cleanup keeps the selected workspace's branch.
   const [keepBranch, setKeepBranch] = useState<{ id: number; keep: boolean } | null>(null);
   const keepsBranch = !!selected && keepBranch?.id === selected.id && keepBranch.keep;
+  // Whether the selected workspace's prompt shows whole, and whether it has a toggle.
+  const [promptOpen, setPromptOpen] = useState<{ id: number; open: boolean } | null>(null);
+  const [promptToggle, setPromptToggle] = useState<{ id: number; shown: boolean } | null>(null);
+  // Fit to this screen, while the agent's terminal offers it.
+  const [agentClaim, setAgentClaim] = useState<{ fit: () => void } | null>(null);
+  const chatHidden = useStore((s) => s.chatHidden);
   // A workspace whose window is being reopened, to go to once its shell shows.
   const [opening, setOpening] = useState<number | null>(null);
   // The workspace being made a task.
@@ -230,29 +241,40 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   };
 
   /** Cleans up each in turn; refusals are kept on each workspace, to force or keep. */
-  const cleanUp = async (ids: number[], force: boolean, keepBranch: boolean) => {
+  const cleanUp = async (ids: number[], force: boolean, keepBranch: boolean, batch = false) => {
+    let cleaned = 0;
+    let failed = 0;
     const refused: number[] = [];
     for (const id of ids) {
       const result = await act(id, { type: 'clean_up', force, keep_branch: keepBranch });
+      // Already under way.
       if (!result) continue;
       if (result.ok) {
+        cleaned++;
         setRefusal(id, null);
         continue;
       }
       // Only reasons can be overridden; other errors are reported.
-      if (result.reasons.length === 0) useStore.getState().showToast(result.error, 'error');
-      else {
+      if (result.reasons.length === 0) {
+        failed++;
+        useStore.getState().showToast(result.error, 'error');
+      } else {
         refused.push(id);
-        setRefusal(id, { reasons: result.reasons, keepBranch });
+        setRefusal(id, { reasons: result.reasons });
       }
     }
-    if (ids.length > 1 && refused.length > 0) {
-      useStore
-        .getState()
-        .showToast(`${refused.length} of ${ids.length} workspaces weren’t cleaned up: see each one`, 'attention');
+    if (!batch) return;
+    const toast = useStore.getState().showToast;
+    const total = ids.length;
+    if (refused.length > 0) {
+      toast(
+        `${refused.length} of ${total} ${total === 1 ? 'workspace wasn’t' : 'workspaces weren’t'} cleaned up: see what ${refused.length === 1 ? 'it' : 'each'} would lose`,
+        'attention',
+      );
       // The first, to see what it would lose.
       onSelect(refused[0], true);
-    } else if (ids.length > 1) useStore.getState().showToast(`Cleaned up ${ids.length} workspaces`, 'success');
+    } else if (cleaned === total) toast(`Cleaned up ${total} ${total === 1 ? 'workspace' : 'workspaces'}`, 'success');
+    else if (cleaned > 0) toast(`Cleaned up ${cleaned} of ${total} workspaces; ${failed} failed`, 'error');
   };
 
   const open = async (ws: Workspace) => {
@@ -332,8 +354,15 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 
   const agentPane =
     selected && selected.phase === 'active' && paneExists(selected.agent?.pane_id) ? selected.agent!.pane_id : null;
+  const agentChat = !!findPane(agentPane)?.chat;
   const ctx: WorkspacesCtx = {
     selected,
+    prompt: {
+      toggle: !!selected?.agent?.prompt && promptToggle?.id === selected.id && promptToggle.shown,
+      open: !!selected && promptOpen?.id === selected.id && promptOpen.open,
+    },
+    chatHidden: !!agentPane && agentChat && chatHidden.has(agentPane),
+    fit: agentPane && !(agentChat && !chatHidden.has(agentPane)) ? agentClaim : null,
     can: allowed(selected, epicState(selected)),
     busy: (type) => !!selected && busy.has(`${selected.id}:${type}`),
     refusal: selected && refusals.get(selected.id),
@@ -466,6 +495,27 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       run: (ctx) => onGoToPane(ctx.agentPane!),
     },
     {
+      action: 'workspace-agent-chat',
+      keys: ['h'],
+      label: 'show the chat',
+      when: (ctx) => ctx.chatHidden,
+      run: (ctx) => useStore.getState().toggleChat(ctx.agentPane!, true),
+    },
+    {
+      action: 'workspace-agent-fit',
+      keys: ['='],
+      label: 'fit to this screen',
+      when: (ctx) => !!ctx.fit,
+      run: (ctx) => ctx.fit!.fit(),
+    },
+    {
+      action: 'workspace-prompt',
+      keys: ['p'],
+      label: (ctx) => (ctx.prompt.open ? 'shorter prompt' : 'whole prompt'),
+      when: (ctx) => ctx.prompt.toggle,
+      run: (ctx) => setPromptOpen({ id: ctx.selected!.id, open: !ctx.prompt.open }),
+    },
+    {
       action: 'workspace-retry',
       keys: ['r'],
       label: 'retry',
@@ -496,7 +546,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           subject: `W${ws.id}`,
         };
       },
-      run: (ctx) => void cleanUp([ctx.selected!.id], true, ctx.refusal?.keepBranch ?? keepsBranch),
+      // The branch as the switch shows it now.
+      run: (ctx) => void cleanUp([ctx.selected!.id], true, keepsBranch),
     },
     {
       action: 'workspace-keep',
@@ -510,7 +561,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       keys: ['B'],
       label: () => (keepsBranch ? 'delete the branch' : 'keep the branch'),
       when: (ctx) => ctx.can.keepBranch,
-      run: (ctx) => setKeepBranch({ id: ctx.selected!.id, keep: !keepsBranch }),
+      run: (ctx) => {
+        setKeepBranch({ id: ctx.selected!.id, keep: !keepsBranch });
+        // What a refusal listed depended on the branch going.
+        setRefusal(ctx.selected!.id, null);
+      },
     },
     {
       action: 'workspaces-clean-up-stale',
@@ -522,13 +577,15 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         description:
           'Removes their worktrees and windows, and the branches oodi created for them. Branches they checked out stay.',
         actionLabel: 'Clean up',
-        subject: 'stale',
+        // Its workspaces: another joining or leaving closes it.
+        subject: `stale:${ctx.stale.map((ws) => ws.id).join(',')}`,
       }),
       run: (ctx) =>
         void cleanUp(
           ctx.stale.map((ws) => ws.id),
           false,
           false,
+          true,
         ),
     },
     {
@@ -582,7 +639,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     );
   }, [selected, ordered, workspaces, onSelect]);
 
-  // A row moving between groups (cleaned up, turned stale) remounts, dropping focus: it follows the row.
+  // A row moving between groups (cleaned up, turned stale) remounts, and a dismissed refusal goes, dropping
+  // focus: it goes back to the section that had it.
   useEffect(() => {
     if (section === null) return;
     const id = requestAnimationFrame(() => {
@@ -593,7 +651,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     });
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ordered, section]);
+  }, [ordered, section, refusals, selected?.agent?.pane_id]);
 
   const empty = (
     <VStack hAlign="center" vAlign="center" className="h-full">
@@ -750,6 +808,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               refusal={ctx.refusal}
               keepBranch={keepsBranch}
               agentPane={agentPane}
+              promptOpen={ctx.prompt.open}
+              onPromptToggle={setPromptToggle}
+              onClaim={setAgentClaim}
               run={keys.run}
               onGoToPane={onGoToPane}
               send={send}
@@ -885,6 +946,9 @@ interface DetailProps {
   refusal: Refusal | undefined;
   keepBranch: boolean;
   agentPane: string | null;
+  promptOpen: boolean;
+  onPromptToggle: (toggle: { id: number; shown: boolean }) => void;
+  onClaim: (claim: { fit: () => void } | null) => void;
   /** Runs a page key table action, as its key does. */
   run: (action: string) => void;
   onGoToPane: (paneId: string) => void;
@@ -901,6 +965,9 @@ function WorkspaceDetail({
   refusal,
   keepBranch,
   agentPane,
+  promptOpen,
+  onPromptToggle,
+  onClaim,
   run,
   onGoToPane,
   send,
@@ -963,6 +1030,10 @@ function WorkspaceDetail({
             send={send}
             onGoToPane={onGoToPane}
             openAction="workspace-agent"
+            chatAction="workspace-agent-chat"
+            fitAction="workspace-agent-fit"
+            run={run}
+            onClaim={onClaim}
           />
         )
       }
@@ -981,7 +1052,16 @@ function WorkspaceDetail({
           {ws.cleaned_up_at != null && ` · cleaned up ${formatSince(ws.cleaned_up_at, now)} ago`}
         </Text>
       </VStack>
-      {ws.agent?.prompt && <CollapsibleText text={ws.agent.prompt} data-workspace-prompt />}
+      {ws.agent?.prompt && (
+        <CollapsibleText
+          text={ws.agent.prompt}
+          open={promptOpen}
+          onOpenChange={() => run('workspace-prompt')}
+          onToggleShown={(shown) => onPromptToggle({ id: ws.id, shown })}
+          action="workspace-prompt"
+          data-workspace-prompt
+        />
+      )}
       {failed && (
         <Banner
           status="error"

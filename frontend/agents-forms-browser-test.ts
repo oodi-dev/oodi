@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, launchBrowser, pickIn, poll, settled, step, tabToIn } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -62,14 +62,8 @@ const focusName = () =>
 const expectFocus = async (locator: Locator, what: string) =>
   assert(await isFocused(locator), `${what} has focus, not ${await focusName()}`);
 
-/** Tabs to `locator`, forward or back, failing after `max` presses. */
-const tabTo = async (locator: Locator, what: string, { back = false, max = 80 } = {}) => {
-  for (let i = 0; i < max; i++) {
-    if (await isFocused(locator)) return;
-    await press(back ? 'Shift+Tab' : 'Tab');
-  }
-  assert.fail(`Tab never reached ${what}`);
-};
+const tabTo = (locator: Locator, what: string, options?: { back?: boolean; max?: number }) =>
+  tabToIn(page, locator, what, options);
 
 /**
  * Checks Tab visits every control in `scope` after the focused one, in
@@ -116,32 +110,8 @@ const tabOrder = async (scope: Locator, what: string) => {
   return count;
 };
 
-/** On a focused picker: opens it, moves to the option named `option` with arrows, and picks it with `key`. */
-const pick = async (picker: Locator, option: string | RegExp, key: 'Enter' | ' ' = 'Enter') => {
-  await expectFocus(picker, `picker ${await picker.getAttribute('aria-label')}`);
-  await press('ArrowDown');
-  const listbox = page.getByRole('listbox');
-  await listbox.waitFor();
-  const target = listbox.getByRole('option', { name: option, exact: typeof option === 'string' });
-  const id = await target.getAttribute('id');
-  const ids = await listbox.getByRole('option').evaluateAll((options) => options.map((option) => option.id));
-  // The highlight: the focused field's active descendant (a search), else the list's.
-  const highlighted = () =>
-    page.evaluate(
-      () =>
-        document.activeElement?.getAttribute('aria-activedescendant') ??
-        document.querySelector('[role="listbox"][aria-activedescendant]')?.getAttribute('aria-activedescendant') ??
-        null,
-    );
-  for (let i = 0; i < ids.length; i++) {
-    const at = ids.indexOf((await highlighted()) ?? '');
-    if (at === ids.indexOf(id!)) break;
-    await press(at < ids.indexOf(id!) ? 'ArrowDown' : 'ArrowUp');
-  }
-  assert.equal(await highlighted(), id, `the highlight reached ${option}`);
-  await press(key === ' ' ? 'Space' : key);
-  await listbox.waitFor({ state: 'hidden' });
-};
+const pick = (picker: Locator, option: string | RegExp, key: 'Enter' | ' ' = 'Enter') =>
+  pickIn(page, picker, option, key);
 
 try {
   const errors: string[] = [];

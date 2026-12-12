@@ -13,6 +13,7 @@ import {
   poll,
   settled,
   step,
+  tabToIn,
   waitForAsync,
   writeConfig,
 } from './browser-test-utils';
@@ -130,7 +131,8 @@ try {
     await form.waitFor();
     assert.match(page.url(), /\/agents\/workspaces$/);
     assert.equal(await form.getByRole('textbox', { name: 'Repository' }).inputValue(), repo);
-    await form.getByRole('textbox', { name: 'Prompt' }).fill('hello there');
+    // Two lines: the detail shows the first, and Show more the rest.
+    await form.getByRole('textbox', { name: 'Prompt' }).fill('hello there\nand more');
     await form.getByRole('button', { name: 'Create workspace' }).click();
     await form.waitFor({ state: 'hidden' });
     await page.waitForURL(/\/agents\/workspaces\/1$/);
@@ -178,7 +180,44 @@ try {
       'workspace-go',
       'workspace-open',
       'workspace-promote',
+      'workspace-prompt',
     ]);
+    // p shows the whole prompt, and the first line again.
+    const prompt = page.locator('[data-workspace-detail="1"] [data-workspace-prompt]');
+    await expectHints(page, ['p: whole prompt']);
+    await press(page, 'p');
+    await prompt.getByText('and more').waitFor();
+    await expectHints(page, ['p: shorter prompt']);
+    await press(page, 'p');
+    await prompt.getByText('and more').waitFor({ state: 'detached' });
+    // Hidden, the chat gives way to the agent's terminal: h shows it again.
+    const hideChat = (on: Page) =>
+      on.evaluate(async (pane) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().toggleChat(pane, false);
+      }, ws.agent!.pane_id!);
+    await hideChat(page);
+    await settled(page);
+    await page.locator(`[data-task-agent-panel="${ws.agent!.pane_id}"]`).getByRole('button', { name: 'Show the chat' }).waitFor();
+    await expectHints(page, ['h: show the chat']);
+    assert((await expectActionKeys(page)).includes('workspace-agent-chat'));
+    // A second viewer of its terminal follows this one's size: = fits it there.
+    const other = await context.newPage();
+    await other.goto(`${url}/agents/workspaces/1`);
+    await other.locator('[data-workspace-detail="1"]').waitFor();
+    await hideChat(other);
+    const fit = other.locator('[data-task-agent-panel]').getByRole('button', { name: 'Fit to this screen' });
+    await fit.waitFor();
+    await other.locator('[data-agents-view]').focus();
+    await settled(other);
+    await expectHints(other, ['=: fit to this screen']);
+    assert((await expectActionKeys(other)).includes('workspace-agent-fit'));
+    await press(other, '=');
+    await fit.waitFor({ state: 'hidden' });
+    await other.close();
+    await press(page, 'h');
+    await page.locator(`[data-task-agent-panel="${ws.agent!.pane_id}"]`).getByRole('button', { name: 'Show the chat' }).waitFor({ state: 'detached' });
+    await expectHints(page, [], ['h:']);
     // Enter on the view opens the selected one: focus goes to its detail.
     await press(page, 'Enter');
     assert(await focused(page, '[data-agent-section="detail"]'), 'enter focuses the detail');
@@ -220,6 +259,11 @@ try {
 
   await step('cleanup is refused while it would lose changes, and forced', async () => {
     const ws = (await workspace(page, 1))!;
+    // A commit only its branch has, and a change.
+    writeFileSync(path.join(ws.worktree!, 'kept.txt'), 'kept\n');
+    execFileSync('git', ['-C', ws.worktree!, '-c', 'user.name=T', '-c', 'user.email=t@t', 'add', 'kept.txt']);
+    execFileSync('git', ['-C', ws.worktree!, '-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-qm', 'Kept']);
+    const kept = execFileSync('git', ['-C', ws.worktree!, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     writeFileSync(path.join(ws.worktree!, 'notes.txt'), 'draft\n');
     await page.goto(`${url}/agents/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();
@@ -234,16 +278,31 @@ try {
     await press(page, 'x');
     const refusal = page.locator('[data-workspace-refusal]');
     await refusal.locator('[data-workspace-reason="changes"]').waitFor();
+    await refusal.locator('[data-workspace-reason="commits"]').waitFor();
     assert.match(await refusal.innerText(), /notes\.txt/);
     assert(existsSync(ws.worktree!), 'removed despite the refusal');
     await settled(page);
     await expectHints(page, ['K: keep it', 'X: clean up anyway']);
     assert((await expectActionKeys(page)).includes('workspace-keep'));
-    // Keep it forgets the refusal.
+    // Keep it forgets the refusal, from its own button too: focus stays on the page.
+    await press(page, 'Enter');
+    await tabToIn(page, refusal.getByRole('button', { name: 'Keep it' }), 'Keep it');
     await press(page, 'K');
     await refusal.waitFor({ state: 'detached' });
+    await poll(() => focused(page, '[data-agent-section="detail"]'), { message: 'focus left the detail' });
+    await press(page, '/');
+    assert(await focused(page, '[data-agent-filter] input'), '/ still reaches the filter');
+    await press(page, 'Escape');
+    assert(await focused(page, '[data-workspace-row="1"] button'), 'esc goes on to the list');
+    // Keeping the branch drops the refusal that counted its commits; the cleanup is refused for the change alone.
     await press(page, 'x');
     await refusal.waitFor();
+    await press(page, 'B');
+    assert(await keepBranch.isChecked(), 'B keeps the branch');
+    await refusal.waitFor({ state: 'detached' });
+    await press(page, 'x');
+    await refusal.locator('[data-workspace-reason="changes"]').waitFor();
+    assert.equal(await refusal.locator('[data-workspace-reason="commits"]').count(), 0);
     // Clean up anyway asks; n refuses.
     const confirm = page.getByRole('alertdialog');
     await press(page, 'X');
@@ -257,11 +316,13 @@ try {
     await press(page, 'y');
     await untilWorkspace(page, 1, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
     assert(!existsSync(ws.worktree!), 'the worktree stayed');
-    assert(!branches().includes('ws-1'), 'its own branch stayed');
+    // Kept, as the switch said.
+    assert(branches().includes('ws-1'), 'the kept branch was deleted');
+    assert.equal(git('rev-parse', 'ws-1'), kept);
     await refusal.waitFor({ state: 'detached' });
     await settled(page);
     await expectHints(page, ['d: delete'], ['x:', 'X:', 'g:', 'K:']);
-    assert.deepEqual((await expectActionKeys(page)).sort(), ['workspace-delete', 'workspace-open']);
+    assert.deepEqual((await expectActionKeys(page)).sort(), ['workspace-delete', 'workspace-open', 'workspace-prompt']);
     await press(page, 'd');
     await confirm.waitFor();
     await press(page, 'y');
@@ -295,6 +356,7 @@ try {
     assert(await focused(page, `[data-workspace-row="${alpha}"] button`), 'down goes to the match');
     assert.equal(await page.locator(`[data-workspace-row="${beta}"]`).count(), 0);
     await expectHints(page, ['esc: clear filter']);
+    await expectActionKeys(page);
     await press(page, 'Escape');
     await page.locator(`[data-workspace-row="${beta}"]`).waitFor();
     // v hides and shows the stale group.
@@ -302,6 +364,7 @@ try {
     await expectHints(page, ['v: show stale']);
     assert.equal(await staleGroup.locator('[data-workspace-row]').count(), 0);
     assert(await focused(page, '[data-agent-section="list"]'), 'the hidden row’s focus goes to the list');
+    assert((await expectActionKeys(page)).includes('workspaces-toggle-stale'));
     await press(page, 'v');
     await staleGroup.locator(`[data-workspace-row="${alpha}"]`).waitFor();
     // n opens the New dialog on the workspace form.
@@ -345,6 +408,8 @@ try {
     await press(page, 'y');
     await untilWorkspace(page, alpha, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
     await staleGroup.waitFor({ state: 'detached' });
+    await settled(page);
+    assert((await expectActionKeys(page)).includes('workspace-delete'));
   });
 
   await step('a commit or a staged change rechecks it unselected', async () => {

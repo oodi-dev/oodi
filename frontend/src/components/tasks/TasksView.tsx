@@ -1398,6 +1398,10 @@ export function CollapsibleText({
   type,
   name,
   details,
+  open: given,
+  onOpenChange,
+  onToggleShown,
+  action,
   ...dataProps
 }: {
   text: string;
@@ -1405,12 +1409,27 @@ export function CollapsibleText({
   /** What the toggle's label names, e.g. "Show more for Review 1". */
   name?: string;
   details?: React.ReactNode;
+  /** Controlled: whether it shows all, and the toggle's handler. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Tells whether the toggle shows, so a page's key applies only then. */
+  onToggleShown?: (shown: boolean) => void;
+  /** The toggle's page key table action (`data-agent-action`). */
+  action?: string;
   [data: `data-${string}`]: unknown;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = given ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const { ref, isTruncated } = useTruncation({ maxLines: 1, isExpanded: open });
   const id = useId();
   const label = open ? 'Show less' : 'Show more';
+  const toggleShown = open || isTruncated || !!details || text.includes('\n');
+  const onToggleShownRef = useRef(onToggleShown);
+  onToggleShownRef.current = onToggleShown;
+  useEffect(() => {
+    onToggleShownRef.current?.(toggleShown);
+  }, [toggleShown]);
   return (
     <VStack gap={1} hAlign="start">
       <VStack gap={1} id={id} className="w-full">
@@ -1424,8 +1443,9 @@ export function CollapsibleText({
         </Text>
         {open && details}
       </VStack>
-      {(open || isTruncated || !!details || text.includes('\n')) && (
+      {toggleShown && (
         <Button
+          data-agent-action={action}
           label={label}
           variant="ghost"
           size="sm"
