@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
@@ -8,16 +8,11 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Link } from '@astryxdesign/core/Link';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowLeft, FolderGit2, Plus } from 'lucide-react';
 import { NARROW_QUERY } from '../../lib/touch';
-import { useAlertWidth, dialogSize } from '../../lib/dialogSize';
-import { layerTakesEscape } from '../../lib/layerEscape';
 import type { AgentStatus, CleanupReason, PaneSnapshot, Workspace, WorkspaceAction } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -45,35 +40,44 @@ import { AgentSplit } from './AgentSplit';
 import { CollapsibleText } from './TasksView';
 import { RouterLink } from '../RouterLink';
 import { AgentStatusBadge } from '../PaneTitleBar';
+import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
+import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/agentKeys';
 
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
   /** Shows the pane in the Panes view. */
   onGoToPane: (paneId: string) => void;
-  keys?: Ref<WorkspacesKeys>;
   /** The workspace the URL selects. */
   selectedId: number | null;
   onSelect: (id: number | null, replace?: boolean) => void;
-  /** The New workspace dialog's repository while it's open, else null. */
   /** Opens the New dialog. */
   onNew: (request: NewRequest) => void;
 }
 
-export interface WorkspacesKeys {
-  /** Handles the key if it's the list's: j/k and the up and down arrows. */
-  keyDown: (e: KeyboardEvent<HTMLElement>) => boolean;
+/** A cleanup refused, for the user to force or keep: what it would lose. */
+interface Refusal {
+  reasons: CleanupReason[];
 }
 
-const OWN_KEYS =
-  'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"]';
+// Whether the Stale group is collapsed, per browser tab.
+const STALE_COLLAPSED_KEY = 'oodi-workspaces-stale-collapsed';
 
-/** A cleanup refused, for the user to force or leave. */
-interface Refusal {
-  title: string;
-  /** Each refused workspace with what it would lose. */
-  refused: { id: number; reasons: CleanupReason[] }[];
-  keepBranch: boolean;
+function loadStaleCollapsed(): boolean {
+  try {
+    return sessionStorage.getItem(STALE_COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveStaleCollapsed(collapsed: boolean) {
+  try {
+    if (collapsed) sessionStorage.setItem(STALE_COLLAPSED_KEY, '1');
+    else sessionStorage.removeItem(STALE_COLLAPSED_KEY);
+  } catch {
+    // Storage may be unavailable; collapsing still works for this page.
+  }
 }
 
 /** The time in Unix seconds, updated each minute and at `wake`, when a workspace turns stale. */
@@ -93,22 +97,100 @@ function useNow(wake: (now: number) => number | null) {
   return now;
 }
 
+/** What the selected workspace allows, as its buttons show it. */
+interface Allowed {
+  open: boolean;
+  promote: boolean;
+  retry: boolean;
+  cleanUp: boolean;
+  keepBranch: boolean;
+  delete: boolean;
+}
+
+function allowed(ws: Workspace | undefined, epicState: string | undefined): Allowed {
+  if (!ws) return { open: false, promote: false, retry: false, cleanUp: false, keepBranch: false, delete: false };
+  const cleanedUp = ws.phase === 'cleaned_up';
+  const standalone = ws.owner == null;
+  // A planner's goes with its epic: retried while it's open, cleaned up once it closed.
+  const planner = ownerEpic(ws) != null;
+  const released = planner && epicState !== 'open';
+  const usable = ws.phase === 'active' && !ws.missing;
+  const cleanUp = (standalone || released) && !cleanedUp && ws.phase !== 'setup';
+  return {
+    open: usable,
+    promote: standalone && usable,
+    retry:
+      (standalone || (planner && !released)) && (ws.phase === 'error' || (ws.phase === 'active' && !!ws.agent?.error)),
+    cleanUp,
+    keepBranch: cleanUp && ws.own_branch && !!ws.branch && !ws.missing,
+    delete: (standalone || planner) && cleanedUp,
+  };
+}
+
+interface WorkspacesCtx {
+  selected: Workspace | undefined;
+  can: Allowed;
+  /** Its prompt: whether it has a Show more toggle, and whether it shows whole. */
+  prompt: { toggle: boolean; open: boolean };
+  /** Its agent's chat is hidden, for its terminal. */
+  chatHidden: boolean;
+  /** Fit to this screen, when its agent's terminal offers it. */
+  fit: { fit: () => void } | null;
+  busy: (type: WorkspaceAction['type']) => boolean;
+  refusal: Refusal | undefined;
+  agentPane: string | null;
+  /** The stale workspaces listed, which Clean up stale takes. */
+  stale: Workspace[];
+  /** The section with focus. */
+  section: string | null;
+  /** The filter field has focus. */
+  inFilter: boolean;
+  filtering: boolean;
+  narrow: boolean;
+  showList: boolean;
+  showDetail: boolean;
+}
+
 /** Workspaces in the Agents view: worktrees and windows oodi tracks, standalone ones and tasks'. */
-export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, onSelect, onNew }: Props) {
+export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect, onNew }: Props) {
   const navigate = useNavigate();
   const workspaces = useStore((s) => s.workspaces);
   const allSessions = useStore((s) => s.allSessions);
+  const epics = useStore((s) => s.epics);
   const staleDays = useStore((s) => s.config?.workspace_stale_after_days ?? 3);
   const now = useNow((now) => nextStale(workspaces, staleDays, now));
   const [filter, setFilter] = useState('');
+  const filtering = filter.trim() !== '';
   const shown = useMemo(() => workspaces.filter((ws) => matchesWorkspaceFilter(ws, filter)), [workspaces, filter]);
   const groups = useMemo(() => groupWorkspaces(shown, staleDays, now), [shown, staleDays, now]);
-  const ordered = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
+  const [staleCollapsed, setStaleCollapsed] = useState(loadStaleCollapsed);
+  const staleMembers = groups.find(([group]) => group === 'stale')?.[1] ?? [];
+  // A filter holds the Stale group open; a selected stale workspace stays selected while it's hidden.
+  const staleForced = filtering;
+  const staleShown = !staleCollapsed || staleForced;
+  const toggleStale = () => {
+    setStaleCollapsed(staleShown);
+    saveStaleCollapsed(staleShown);
+    // A hidden row's focus goes to the list.
+    const row = document.activeElement?.closest('[data-workspace-group="stale"] [data-workspace-row]');
+    if (row && staleShown)
+      requestAnimationFrame(() => {
+        const list = sectionNamed('list');
+        if (list) focusSection(list);
+      });
+  };
+  const ordered = useMemo(
+    () => groups.flatMap(([group, members]) => (group === 'stale' && !staleShown ? [] : members)),
+    [groups, staleShown],
+  );
   const narrow = useMediaQuery(NARROW_QUERY);
-  const alertWidth = useAlertWidth();
   const selected = workspaces.find((ws) => ws.id === selectedId) ?? (narrow ? undefined : ordered[0]);
   const showList = !narrow || (!selected && workspaces.length > 0);
   const showDetail = !narrow || !!selected || workspaces.length === 0;
+  const epicState = (ws: Workspace | undefined) => {
+    const epic = ws && ownerEpic(ws);
+    return epic == null ? undefined : epics.find((e) => e.id === epic)?.state;
+  };
 
   const findPane = (paneId: string | null | undefined) =>
     paneId
@@ -122,8 +204,24 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
   // Actions awaiting their result, so a second click doesn't send another.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const sent = useRef(new Set<string>());
-  const [confirm, setConfirm] = useState<{ ids: number[]; title: string; description: string } | null>(null);
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // Refused cleanups by workspace, to clean up anyway or keep.
+  const [refusals, setRefusals] = useState<ReadonlyMap<number, Refusal>>(new Map());
+  const setRefusal = (id: number, refusal: Refusal | null) =>
+    setRefusals((all) => {
+      const next = new Map(all);
+      if (refusal) next.set(id, refusal);
+      else next.delete(id);
+      return next;
+    });
+  // Whether cleanup keeps the selected workspace's branch.
+  const [keepBranch, setKeepBranch] = useState<{ id: number; keep: boolean } | null>(null);
+  const keepsBranch = !!selected && keepBranch?.id === selected.id && keepBranch.keep;
+  // Whether the selected workspace's prompt shows whole, and whether it has a toggle.
+  const [promptOpen, setPromptOpen] = useState<{ id: number; open: boolean } | null>(null);
+  const [promptToggle, setPromptToggle] = useState<{ id: number; shown: boolean } | null>(null);
+  // Fit to this screen, while the agent's terminal offers it.
+  const [agentClaim, setAgentClaim] = useState<{ fit: () => void } | null>(null);
+  const chatHidden = useStore((s) => s.chatHidden);
   // A workspace whose window is being reopened, to go to once its shell shows.
   const [opening, setOpening] = useState<number | null>(null);
   // The workspace being made a task.
@@ -142,29 +240,41 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
     }
   };
 
-  /** Cleans up each in turn; refusals are gathered to force. */
-  const cleanUp = async (ids: number[], force: boolean, keepBranch: boolean) => {
-    const refused: { id: number; error: string; reasons: CleanupReason[] }[] = [];
+  /** Cleans up each in turn; refusals are kept on each workspace, to force or keep. */
+  const cleanUp = async (ids: number[], force: boolean, keepBranch: boolean, batch = false) => {
+    let cleaned = 0;
+    let failed = 0;
+    const refused: number[] = [];
     for (const id of ids) {
       const result = await act(id, { type: 'clean_up', force, keep_branch: keepBranch });
-      if (result && !result.ok) refused.push({ id, error: result.error, reasons: result.reasons });
+      // Already under way.
+      if (!result) continue;
+      if (result.ok) {
+        cleaned++;
+        setRefusal(id, null);
+        continue;
+      }
+      // Only reasons can be overridden; other errors are reported.
+      if (result.reasons.length === 0) {
+        failed++;
+        useStore.getState().showToast(result.error, 'error');
+      } else {
+        refused.push(id);
+        setRefusal(id, { reasons: result.reasons });
+      }
     }
-    if (refused.length === 0) {
-      if (ids.length > 1) useStore.getState().showToast(`Cleaned up ${ids.length} workspaces`, 'success');
-      return;
-    }
-    // Only reasons can be overridden; other errors are reported.
-    const forceable = refused.filter((r) => r.reasons.length > 0);
-    for (const r of refused.filter((r) => r.reasons.length === 0)) useStore.getState().showToast(r.error, 'error');
-    if (forceable.length === 0) return;
-    setRefusal({
-      refused: forceable.map(({ id, reasons }) => ({ id, reasons })),
-      title:
-        forceable.length === 1
-          ? `W${forceable[0].id} wasn’t cleaned up`
-          : `${forceable.length} workspaces weren’t cleaned up`,
-      keepBranch,
-    });
+    if (!batch) return;
+    const toast = useStore.getState().showToast;
+    const total = ids.length;
+    if (refused.length > 0) {
+      toast(
+        `${refused.length} of ${total} ${total === 1 ? 'workspace wasn’t' : 'workspaces weren’t'} cleaned up: see what ${refused.length === 1 ? 'it' : 'each'} would lose`,
+        'attention',
+      );
+      // The first, to see what it would lose.
+      onSelect(refused[0], true);
+    } else if (cleaned === total) toast(`Cleaned up ${total} ${total === 1 ? 'workspace' : 'workspaces'}`, 'success');
+    else if (cleaned > 0) toast(`Cleaned up ${cleaned} of ${total} workspaces; ${failed} failed`, 'error');
   };
 
   const open = async (ws: Workspace) => {
@@ -198,35 +308,352 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
     if (selected && selected.phase === 'active' && checked) void workspaceAction(selected.id, { type: 'refresh' });
   }, [selected?.id, selected?.phase, checked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useImperativeHandle(
-    keys,
-    () => ({
-      keyDown(e) {
-        if (e.metaKey || e.ctrlKey || e.altKey) return false;
-        const down = e.key === 'ArrowDown' || e.key === 'j';
-        const up = e.key === 'ArrowUp' || e.key === 'k';
-        if (!down && !up) return false;
-        const target = e.target as Element;
-        if (target !== e.currentTarget && !target.closest('[data-workspace-view]')) return false;
-        if (target.closest(OWN_KEYS)) return false;
-        e.preventDefault();
-        const index = selected ? ordered.indexOf(selected) : -1;
-        const next = index < 0 ? ordered[down ? 0 : ordered.length - 1] : ordered[index + (down ? 1 : -1)];
-        if (!next) return true;
-        onSelect(next.id, true);
-        const view = e.currentTarget;
+  const host = usePageKeysHost();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [section, setSection] = useState<string | null>(null);
+  const [inFilter, setInFilter] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const sectionNamed = (name: string) =>
+    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
+
+  /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
+  const moveTo = (next: Workspace | undefined) => {
+    if (!next) return;
+    onSelect(next.id, true);
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-workspace-row="${next.id}"]`);
+      row?.scrollIntoView({ block: 'nearest' });
+      const button = row?.querySelector<HTMLElement>('button');
+      if (button) button.focus();
+      else if (!rootRef.current?.contains(document.activeElement)) host?.focusView();
+    });
+  };
+  const step = (by: 1 | -1) => () => {
+    const index = selected ? ordered.indexOf(selected) : -1;
+    moveTo(index < 0 ? ordered[by > 0 ? 0 : ordered.length - 1] : ordered[index + by]);
+  };
+  /** From the filter into what it matches, keeping the query: the selected workspace if listed, else the first. */
+  const enterResults = () => moveTo(selected && ordered.includes(selected) ? selected : ordered[0]);
+  const tab = (back: boolean) => (_ctx: WorkspacesCtx, e: KeyboardEvent<HTMLElement> | null) => {
+    const root = rootRef.current;
+    const from = (e?.target as Element | undefined) ?? document.activeElement;
+    if (!root || !from) return false;
+    if (!back && from.closest('[data-agent-filter]') && ordered.length) return enterResults();
+    const to = sectionStep(root, from, back);
+    if (to === null) {
+      if (e?.nativeEvent.isTrusted !== false) return false;
+      // A tapped hint's Tab moves no focus by itself.
+      const control = controlStep(root, from, back);
+      if (!control) return false;
+      control.focus();
+      return;
+    }
+    if (to === 'page') host?.cyclePage(back ? -1 : 1);
+    else focusSection(to);
+  };
+
+  const agentPane =
+    selected && selected.phase === 'active' && paneExists(selected.agent?.pane_id) ? selected.agent!.pane_id : null;
+  const agentChat = !!findPane(agentPane)?.chat;
+  const ctx: WorkspacesCtx = {
+    selected,
+    prompt: {
+      toggle: !!selected?.agent?.prompt && promptToggle?.id === selected.id && promptToggle.shown,
+      open: !!selected && promptOpen?.id === selected.id && promptOpen.open,
+    },
+    chatHidden: !!agentPane && agentChat && chatHidden.has(agentPane),
+    fit: agentPane && !(agentChat && !chatHidden.has(agentPane)) ? agentClaim : null,
+    can: allowed(selected, epicState(selected)),
+    busy: (type) => !!selected && busy.has(`${selected.id}:${type}`),
+    // Only while it can still be cleaned up: one cleaned up elsewhere (the CLI) drops it.
+    refusal: selected && allowed(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
+    agentPane,
+    stale: staleMembers,
+    section,
+    inFilter,
+    filtering,
+    narrow,
+    showList,
+    showDetail,
+  };
+  const table: PageKeyTable<WorkspacesCtx> = [
+    {
+      action: 'next-section',
+      keys: ['tab'],
+      label: (ctx) =>
+        ctx.inFilter && ordered.length
+          ? 'results'
+          : ctx.section === 'detail'
+            ? 'next control'
+            : ctx.showDetail
+              ? 'next section'
+              : 'next page',
+      when: (ctx) => ctx.section !== null,
+      inFilter: true,
+      run: tab(false),
+    },
+    {
+      action: 'previous-section',
+      keys: ['shift+tab'],
+      label: 'previous section',
+      hidden: true,
+      when: (ctx) => ctx.section !== null,
+      inFilter: true,
+      run: tab(true),
+    },
+    {
+      action: 'workspace-filter-results',
+      keys: ['down', 'enter'],
+      hintKeys: ['down'],
+      label: 'results',
+      inFilter: true,
+      when: (ctx) => ctx.inFilter && ordered.length > 0,
+      // The filter's clear button keeps Enter.
+      run: (_ctx, e) => ((e?.target as Element | undefined)?.closest('button') ? false : enterResults()),
+    },
+    {
+      action: 'workspace-previous',
+      keys: ['up', 'k'],
+      label: 'select workspace',
+      hidden: true,
+      when: () => ordered.length > 0,
+      run: step(-1),
+    },
+    {
+      action: 'workspace-next',
+      keys: ['down', 'j'],
+      hintKeys: ['up', 'down'],
+      label: 'select workspace',
+      when: () => ordered.length > 0,
+      run: step(1),
+    },
+    {
+      action: 'workspace-open',
+      keys: ['enter'],
+      label: 'open',
+      // In the detail, a focused control activates itself.
+      when: (ctx) => !!ctx.selected && ctx.section !== 'detail',
+      run: (ctx, e) => {
+        const target = e?.target as Element | undefined;
+        if (target?.closest('button, a[href]') && !target.closest('[data-workspace-row]')) return false;
+        onSelect(ctx.selected!.id);
         requestAnimationFrame(() => {
-          const row = document.querySelector<HTMLElement>(`[data-workspace-row="${next.id}"]`);
-          row?.scrollIntoView({ block: 'nearest' });
-          const button = row?.querySelector<HTMLElement>('button, a[href]');
-          if (button) button.focus();
-          else if (!view.contains(document.activeElement)) view.focus();
+          const detail = sectionNamed('detail');
+          if (detail) focusSection(detail);
         });
-        return true;
       },
-    }),
-    [ordered, selected, onSelect],
-  );
+    },
+    { action: 'workspace-new', keys: ['n'], label: 'new workspace', run: () => onNew({ kind: 'workspace' }) },
+    {
+      action: 'workspace-filter',
+      keys: ['/'],
+      label: 'filter',
+      when: (ctx) => ctx.showList && workspaces.length > 0,
+      run: () => filterRef.current?.querySelector('input')?.focus(),
+    },
+    {
+      action: 'workspace-filter-clear',
+      keys: ['esc'],
+      label: 'clear filter',
+      when: (ctx) => ctx.filtering,
+      run: () => setFilter(''),
+    },
+    {
+      action: 'workspaces-back',
+      keys: ['esc'],
+      label: 'all workspaces',
+      when: (ctx) => ctx.narrow && !!ctx.selected,
+      run: () => {
+        onSelect(null);
+        host?.focusView();
+      },
+    },
+    {
+      action: 'workspaces-toggle-stale',
+      keys: ['v'],
+      label: () => (staleShown ? 'hide stale' : 'show stale'),
+      when: (ctx) => ctx.showList && ctx.stale.length > 0 && !staleForced,
+      run: toggleStale,
+    },
+    {
+      action: 'workspace-go',
+      keys: ['g'],
+      label: 'go to window',
+      when: (ctx) => ctx.can.open && !ctx.busy('open'),
+      run: (ctx) => void open(ctx.selected!),
+    },
+    {
+      action: 'workspace-promote',
+      keys: ['t'],
+      label: 'make a task',
+      when: (ctx) => ctx.can.promote && !ctx.busy('promote'),
+      run: (ctx) => setPromoting(ctx.selected!.id),
+    },
+    {
+      action: 'workspace-agent',
+      keys: ['a'],
+      label: 'open agent',
+      when: (ctx) => !!ctx.agentPane,
+      run: (ctx) => onGoToPane(ctx.agentPane!),
+    },
+    {
+      action: 'workspace-agent-chat',
+      keys: ['h'],
+      label: 'show the chat',
+      when: (ctx) => ctx.chatHidden,
+      run: (ctx) => useStore.getState().toggleChat(ctx.agentPane!, true),
+    },
+    {
+      action: 'workspace-agent-fit',
+      keys: ['='],
+      label: 'fit to this screen',
+      when: (ctx) => !!ctx.fit,
+      run: (ctx) => ctx.fit!.fit(),
+    },
+    {
+      action: 'workspace-prompt',
+      keys: ['p'],
+      label: (ctx) => (ctx.prompt.open ? 'shorter prompt' : 'whole prompt'),
+      when: (ctx) => ctx.prompt.toggle,
+      run: (ctx) => setPromptOpen({ id: ctx.selected!.id, open: !ctx.prompt.open }),
+    },
+    {
+      action: 'workspace-retry',
+      keys: ['r'],
+      label: 'retry',
+      when: (ctx) => ctx.can.retry && !ctx.busy('retry'),
+      run: (ctx) => void simple(ctx.selected!.id, { type: 'retry' }),
+    },
+    {
+      action: 'workspace-clean-up',
+      keys: ['x'],
+      label: 'clean up',
+      when: (ctx) => ctx.can.cleanUp && !ctx.busy('clean_up'),
+      run: (ctx) => void cleanUp([ctx.selected!.id], false, keepsBranch),
+    },
+    {
+      action: 'workspace-clean-up-anyway',
+      keys: ['X'],
+      label: 'clean up anyway',
+      when: (ctx) => ctx.can.cleanUp && !ctx.busy('clean_up'),
+      confirm: (ctx) => {
+        const ws = ctx.selected!;
+        const lost = ctx.refusal?.reasons.map(describeReason);
+        return {
+          title: `Clean up W${ws.id} anyway?`,
+          description: lost
+            ? `Removes it with what it holds: ${lost.join('; ')}.`
+            : 'Removes its worktree and window even with uncommitted changes, commits no other branch has, or programs running.',
+          actionLabel: 'Clean up anyway',
+          subject: `W${ws.id}`,
+        };
+      },
+      // The branch as the switch shows it now.
+      run: (ctx) => void cleanUp([ctx.selected!.id], true, keepsBranch),
+    },
+    {
+      action: 'workspace-keep',
+      keys: ['K'],
+      label: 'keep it',
+      when: (ctx) => !!ctx.refusal,
+      run: (ctx) => setRefusal(ctx.selected!.id, null),
+    },
+    {
+      action: 'workspace-keep-branch',
+      keys: ['B'],
+      label: () => (keepsBranch ? 'delete the branch' : 'keep the branch'),
+      when: (ctx) => ctx.can.keepBranch,
+      run: (ctx) => {
+        setKeepBranch({ id: ctx.selected!.id, keep: !keepsBranch });
+        // What a refusal listed depended on the branch going.
+        setRefusal(ctx.selected!.id, null);
+      },
+    },
+    {
+      action: 'workspaces-clean-up-stale',
+      keys: ['S'],
+      label: 'clean up stale',
+      when: (ctx) => ctx.showList && ctx.stale.length > 0,
+      confirm: (ctx) => ({
+        title: `Clean up ${ctx.stale.length} stale ${ctx.stale.length === 1 ? 'workspace' : 'workspaces'}?`,
+        description:
+          'Removes their worktrees and windows, and the branches oodi created for them. Branches they checked out stay.',
+        actionLabel: 'Clean up',
+        // Its workspaces: another joining or leaving closes it.
+        subject: `stale:${ctx.stale.map((ws) => ws.id).join(',')}`,
+      }),
+      run: (ctx) =>
+        void cleanUp(
+          ctx.stale.map((ws) => ws.id),
+          false,
+          false,
+          true,
+        ),
+    },
+    {
+      action: 'workspace-delete',
+      keys: ['d'],
+      label: 'delete',
+      when: (ctx) => ctx.can.delete && !ctx.busy('delete'),
+      confirm: (ctx) => ({
+        title: `Delete W${ctx.selected!.id}?`,
+        description: 'Removes the cleaned-up workspace from the list.',
+        actionLabel: 'Delete',
+        subject: `W${ctx.selected!.id}`,
+      }),
+      run: (ctx) => void simple(ctx.selected!.id, { type: 'delete' }),
+    },
+  ];
+  const keys = usePageKeys(table, ctx, {
+    register: true,
+    // What had focus went away: the list, else the detail.
+    fallback: () => {
+      const to = sectionNamed('list') ?? sectionNamed('detail');
+      if (to) focusSection(to);
+      else host?.focusView();
+    },
+  });
+
+  // When the selected workspace goes away, selection and focus go to its neighbor, else the list.
+  const seen = useRef<{ id: number; ids: number[] } | null>(null);
+  useEffect(() => {
+    const last = seen.current;
+    seen.current = selected ? { id: selected.id, ids: ordered.map((ws) => ws.id) } : null;
+    if (!last || workspaces.some((ws) => ws.id === last.id)) return;
+    const at = last.ids.indexOf(last.id);
+    const listed = (id: number) => ordered.find((ws) => ws.id === id);
+    const neighbor =
+      last.ids
+        .slice(at + 1)
+        .map(listed)
+        .find(Boolean) ?? last.ids.slice(0, at).reverse().map(listed).find(Boolean);
+    onSelect(neighbor?.id ?? null, true);
+    // Once it shows; focus left on the view or dropped out of it comes here.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const root = rootRef.current;
+        const active = document.activeElement;
+        if (!root || (active && root.contains(active) && active !== root)) return;
+        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+        const to = sectionNamed('list') ?? sectionNamed('detail');
+        if (to) focusSection(to);
+      }),
+    );
+  }, [selected, ordered, workspaces, onSelect]);
+
+  // A row moving between groups (cleaned up, turned stale) remounts, and a dismissed refusal goes, dropping
+  // focus: it goes back to the section that had it.
+  useEffect(() => {
+    if (section === null) return;
+    const id = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      const to = sectionNamed(section) ?? sectionNamed('list');
+      if (to) focusSection(to);
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordered, section, refusals, selected?.agent?.pane_id]);
 
   const empty = (
     <VStack hAlign="center" vAlign="center" className="h-full">
@@ -234,30 +661,44 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
         icon={<Icon icon={FolderGit2} size="lg" color="secondary" />}
         title="No workspaces yet"
         description="A workspace is an isolated worktree and window that oodi tracks, for work outside a task: try a change, review a branch, or let an agent explore."
-        actions={<Button label="New workspace" icon={<Plus />} onClick={() => onNew({ kind: 'workspace' })} />}
+        actions={
+          <Button
+            label="New workspace"
+            icon={<Plus />}
+            data-agent-action="workspace-new"
+            onClick={() => onNew({ kind: 'workspace' })}
+          />
+        }
       />
     </VStack>
   );
 
   const list = (
     <VStack gap={3}>
-      <TextInput
-        type="search"
-        label="Filter workspaces"
-        isLabelHidden
-        placeholder="Filter by title, W number, repository, or branch"
-        size="sm"
-        startIcon="search"
-        hasClear
-        value={filter}
-        onChange={setFilter}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && filter) {
+      <div ref={filterRef} data-agent-filter>
+        <TextInput
+          type="search"
+          label="Filter workspaces"
+          isLabelHidden
+          placeholder="Filter by title, W number, repository, or branch"
+          size="sm"
+          startIcon="search"
+          hasClear
+          value={filter}
+          onChange={setFilter}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
             e.stopPropagation();
-            setFilter('');
-          }
-        }}
-      />
+            e.preventDefault();
+            // Cleared, Escape goes on to the list.
+            if (filter) setFilter('');
+            else {
+              const list = sectionNamed('list');
+              if (list) focusSection(list);
+            }
+          }}
+        />
+      </div>
       {shown.length === 0 && workspaces.length > 0 && (
         <Text type="supporting" color="secondary">
           No workspaces match the filter.
@@ -274,36 +715,42 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
                   {members.length}
                 </Text>
                 {group === 'stale' && (
-                  <Button
-                    label="Clean up stale"
-                    size="sm"
-                    variant="ghost"
-                    className="ms-auto"
-                    tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are listed for you to decide.`}
-                    onClick={() =>
-                      setConfirm({
-                        ids: members.map((ws) => ws.id),
-                        title: `Clean up ${members.length} stale ${members.length === 1 ? 'workspace' : 'workspaces'}?`,
-                        description:
-                          'Removes their worktrees and windows, and the branches oodi created for them. Branches they checked out stay.',
-                      })
-                    }
-                  />
+                  <HStack gap={1} vAlign="center" className="ms-auto">
+                    {!staleForced && (
+                      <Button
+                        label={staleShown ? 'Hide' : 'Show'}
+                        size="sm"
+                        variant="ghost"
+                        aria-label={staleShown ? 'Hide stale workspaces' : 'Show stale workspaces'}
+                        data-agent-action="workspaces-toggle-stale"
+                        onClick={toggleStale}
+                      />
+                    )}
+                    <Button
+                      label="Clean up stale"
+                      size="sm"
+                      variant="ghost"
+                      tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are left for you to decide.`}
+                      data-agent-action="workspaces-clean-up-stale"
+                      onClick={() => keys.run('workspaces-clean-up-stale')}
+                    />
+                  </HStack>
                 )}
               </HStack>
             }
           >
-            {members.map((ws) => (
-              <WorkspaceRow
-                key={ws.id}
-                ws={ws}
-                now={now}
-                stale={group === 'stale'}
-                agent={agentOf(ws, findPane)}
-                isSelected={ws === selected}
-                onSelect={() => onSelect(ws.id)}
-              />
-            ))}
+            {(group !== 'stale' || staleShown) &&
+              members.map((ws) => (
+                <WorkspaceRow
+                  key={ws.id}
+                  ws={ws}
+                  now={now}
+                  stale={group === 'stale'}
+                  agent={agentOf(ws, findPane)}
+                  isSelected={ws === selected}
+                  onSelect={() => onSelect(ws.id)}
+                />
+              ))}
           </List>
         </div>
       ))}
@@ -311,35 +758,23 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
   );
 
   return (
-    <HStack gap={4} className="h-full min-h-0" vAlign="stretch" data-workspace-view>
-      <AlertDialog
-        isOpen={confirm !== null}
-        onOpenChange={(value) => {
-          if (!value) setConfirm(null);
-        }}
-        width={alertWidth}
-        title={confirm?.title ?? ''}
-        description={confirm?.description ?? ''}
-        actionLabel="Clean up"
-        onAction={() => {
-          if (confirm) void cleanUp(confirm.ids, false, false);
-          setConfirm(null);
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-      />
-      <RefusalDialog
-        refusal={refusal}
-        onClose={() => setRefusal(null)}
-        onForce={() => {
-          if (refusal)
-            void cleanUp(
-              refusal.refused.map((r) => r.id),
-              true,
-              refusal.keepBranch,
-            );
-          setRefusal(null);
-        }}
-      />
+    <HStack
+      ref={rootRef}
+      gap={4}
+      className="h-full min-h-0"
+      vAlign="stretch"
+      data-workspace-view
+      onFocus={(e) => {
+        setSection(e.target.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null);
+        setInFilter(!!e.target.closest('[data-agent-filter]'));
+      }}
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        setSection(null);
+        setInFilter(false);
+      }}
+    >
+      {keys.confirm}
       <NewTaskDialog
         isOpen={promoting !== null}
         promote={workspaces.find((ws) => ws.id === promoting) ?? null}
@@ -348,27 +783,37 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
         request={request}
       />
       {showList && (
-        <VStack className={narrow ? 'min-w-0 flex-1 overflow-auto' : 'w-80 shrink-0 overflow-auto'} gap={3}>
+        <VStack
+          className={narrow ? 'min-w-0 flex-1 overflow-auto' : 'w-80 shrink-0 overflow-auto'}
+          gap={3}
+          tabIndex={-1}
+          data-agent-section="list"
+        >
           {list}
         </VStack>
       )}
       {showDetail && (
-        <div className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col"
+          tabIndex={-1}
+          data-agent-section="detail"
+          data-agent-section-tabs
+        >
           {selected ? (
             <WorkspaceDetail
               key={selected.id}
               ws={selected}
               now={now}
               stale={isStale(selected, staleDays, now)}
-              isBusy={(type) => busy.has(`${selected.id}:${type}`)}
-              agentPane={
-                selected.phase === 'active' && paneExists(selected.agent?.pane_id) ? selected.agent!.pane_id : null
-              }
-              onOpen={() => void open(selected)}
-              onPromote={() => setPromoting(selected.id)}
-              onRetry={() => void simple(selected.id, { type: 'retry' })}
-              onCleanUp={(keepBranch) => void cleanUp([selected.id], false, keepBranch)}
-              onDelete={() => void simple(selected.id, { type: 'delete' }).then(() => onSelect(null, true))}
+              can={ctx.can}
+              isBusy={ctx.busy}
+              refusal={ctx.refusal}
+              keepBranch={keepsBranch}
+              agentPane={agentPane}
+              promptOpen={ctx.prompt.open}
+              onPromptToggle={setPromptToggle}
+              onClaim={setAgentClaim}
+              run={keys.run}
               onGoToPane={onGoToPane}
               send={send}
               back={
@@ -379,6 +824,7 @@ export function WorkspacesView({ send, request, onGoToPane, keys, selectedId, on
                     variant="ghost"
                     size="sm"
                     className="justify-self-start"
+                    data-agent-action="workspaces-back"
                     onClick={() => onSelect(null)}
                   />
                 )
@@ -450,6 +896,8 @@ function WorkspaceRow({
   return (
     <ListItem
       data-workspace-row={ws.id}
+      data-agent-action="workspace-open"
+      data-agent-section-focus={isSelected || undefined}
       isSelected={isSelected}
       align="start"
       label={
@@ -495,13 +943,16 @@ interface DetailProps {
   ws: Workspace;
   now: number;
   stale: boolean;
+  can: Allowed;
   isBusy: (type: WorkspaceAction['type']) => boolean;
+  refusal: Refusal | undefined;
+  keepBranch: boolean;
   agentPane: string | null;
-  onOpen: () => void;
-  onPromote: () => void;
-  onRetry: () => void;
-  onCleanUp: (keepBranch: boolean) => void;
-  onDelete: () => void;
+  promptOpen: boolean;
+  onPromptToggle: (toggle: { id: number; shown: boolean }) => void;
+  onClaim: (claim: { fit: () => void } | null) => void;
+  /** Runs a page key table action, as its key does. */
+  run: (action: string) => void;
   onGoToPane: (paneId: string) => void;
   send: (msg: ClientMessage) => void;
   back: React.ReactNode;
@@ -511,29 +962,24 @@ function WorkspaceDetail({
   ws,
   now,
   stale,
+  can,
   isBusy,
+  refusal,
+  keepBranch,
   agentPane,
-  onOpen,
-  onPromote,
-  onRetry,
-  onCleanUp,
-  onDelete,
+  promptOpen,
+  onPromptToggle,
+  onClaim,
+  run,
   onGoToPane,
   send,
   back,
 }: DetailProps) {
-  const [cleaning, setCleaning] = useState(false);
-  const [keepBranch, setKeepBranch] = useState(false);
-  const alertWidth = useAlertWidth();
   const cleanedUp = ws.phase === 'cleaned_up';
   const standalone = ws.owner == null;
   const task = ownerTask(ws);
   const epicId = ownerEpic(ws);
   const epic = useStore((s) => (epicId == null ? undefined : s.epics.find((e) => e.id === epicId)));
-  // A planner's goes with its epic: retried while it's open, cleaned up once it closed.
-  const planner = epicId != null;
-  const released = planner && epic?.state !== 'open';
-  const cleanable = standalone || released;
   const failed = ws.phase === 'error' ? ws.error : ws.agent?.error;
   const ref = workspaceRef(ws);
   const branchNote = ws.detached
@@ -585,29 +1031,15 @@ function WorkspaceDetail({
             paneId={agentPane}
             send={send}
             onGoToPane={onGoToPane}
+            openAction="workspace-agent"
+            chatAction="workspace-agent-chat"
+            fitAction="workspace-agent-fit"
+            run={run}
+            onClaim={onClaim}
           />
         )
       }
     >
-      <AlertDialog
-        isOpen={cleaning}
-        onOpenChange={setCleaning}
-        width={alertWidth}
-        title={`Clean up W${ws.id}?`}
-        description={
-          ws.missing
-            ? 'Its worktree is gone; oodi forgets it and closes its window. Its branch stays.'
-            : `Removes ${ws.worktree ?? 'its worktree'} and its window${
-                ws.own_branch && ws.branch && !keepBranch ? `, and deletes the branch ${ws.branch}` : ''
-              }. It is refused while there are uncommitted changes, commits no other branch has, or programs running.`
-        }
-        actionLabel="Clean up"
-        onAction={() => {
-          setCleaning(false);
-          onCleanUp(keepBranch);
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-      />
       {back}
       <VStack gap={1}>
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -622,7 +1054,16 @@ function WorkspaceDetail({
           {ws.cleaned_up_at != null && ` · cleaned up ${formatSince(ws.cleaned_up_at, now)} ago`}
         </Text>
       </VStack>
-      {ws.agent?.prompt && <CollapsibleText text={ws.agent.prompt} data-workspace-prompt />}
+      {ws.agent?.prompt && (
+        <CollapsibleText
+          text={ws.agent.prompt}
+          open={promptOpen}
+          onOpenChange={() => run('workspace-prompt')}
+          onToggleShown={(shown) => onPromptToggle({ id: ws.id, shown })}
+          action="workspace-prompt"
+          data-workspace-prompt
+        />
+      )}
       {failed && (
         <Banner
           status="error"
@@ -637,16 +1078,64 @@ function WorkspaceDetail({
           description="Its directory was removed outside oodi. Clean up to forget it."
         />
       )}
+      {refusal && (
+        <VStack gap={2} data-workspace-refusal>
+          <Banner
+            status="warning"
+            title="Cleanup refused"
+            description={
+              <VStack gap={2}>
+                <Text>Cleaning up would lose or stop:</Text>
+                {refusal.reasons.map((reason, index) => (
+                  <VStack key={index} gap={0.5}>
+                    <Text data-workspace-reason={reason.kind}>{describeReason(reason)}</Text>
+                    {reason.kind === 'changes' && reason.files.length > 0 && (
+                      <Text type="supporting" color="secondary" className="btm-mono break-all">
+                        {reason.files.join(', ')}
+                        {reason.count > reason.files.length && ', …'}
+                      </Text>
+                    )}
+                  </VStack>
+                ))}
+              </VStack>
+            }
+          />
+          <HStack gap={2}>
+            <Button
+              label="Keep it"
+              size="sm"
+              variant="secondary"
+              data-agent-action="workspace-keep"
+              onClick={() => run('workspace-keep')}
+            />
+            <Button
+              label="Clean up anyway"
+              size="sm"
+              variant="destructive"
+              isDisabled={isBusy('clean_up')}
+              data-agent-action="workspace-clean-up-anyway"
+              onClick={() => run('workspace-clean-up-anyway')}
+            />
+          </HStack>
+        </VStack>
+      )}
       {stale && (
         <Text type="supporting" color="secondary">
           Its branch is merged and nothing changed since, so it can probably go.
         </Text>
       )}
       <HStack gap={2} wrap="wrap" vAlign="center">
-        {ws.phase === 'active' && !ws.missing && (
-          <Button label="Open" size="sm" variant="primary" isDisabled={isBusy('open')} onClick={onOpen} />
+        {can.open && (
+          <Button
+            label="Open"
+            size="sm"
+            variant="primary"
+            isDisabled={isBusy('open')}
+            data-agent-action="workspace-go"
+            onClick={() => run('workspace-go')}
+          />
         )}
-        {standalone && ws.phase === 'active' && !ws.missing && (
+        {can.promote && (
           <Button
             label="Make a task"
             size="sm"
@@ -657,29 +1146,51 @@ function WorkspaceDetail({
                 : 'Hands the workspace to a new task, which carries on from its branch and ends in a pull request. Its agent takes the first step if it can.'
             }
             isDisabled={isBusy('promote')}
-            onClick={onPromote}
+            data-agent-action="workspace-promote"
+            onClick={() => run('workspace-promote')}
           />
         )}
-        {(standalone || (planner && !released)) &&
-          (ws.phase === 'error' || (ws.phase === 'active' && !!ws.agent?.error)) && (
-            <Button label="Retry" size="sm" variant="secondary" isDisabled={isBusy('retry')} onClick={onRetry} />
-          )}
-        {cleanable && !cleanedUp && ws.phase !== 'setup' && (
+        {can.retry && (
+          <Button
+            label="Retry"
+            size="sm"
+            variant="secondary"
+            isDisabled={isBusy('retry')}
+            data-agent-action="workspace-retry"
+            onClick={() => run('workspace-retry')}
+          />
+        )}
+        {can.cleanUp && (
           <>
             <Button
               label="Clean up"
               size="sm"
               variant="secondary"
+              tooltip="Refused while it has uncommitted changes, commits no other branch has, or programs running."
               isDisabled={isBusy('clean_up')}
-              onClick={() => setCleaning(true)}
+              data-agent-action="workspace-clean-up"
+              onClick={() => run('workspace-clean-up')}
             />
-            {ws.own_branch && ws.branch && !ws.missing && (
-              <Switch label="Keep the branch" size="sm" value={keepBranch} onChange={setKeepBranch} />
+            {can.keepBranch && (
+              <Switch
+                label="Keep the branch"
+                size="sm"
+                value={keepBranch}
+                data-agent-action="workspace-keep-branch"
+                onChange={() => run('workspace-keep-branch')}
+              />
             )}
           </>
         )}
-        {(standalone || planner) && cleanedUp && (
-          <Button label="Delete" size="sm" variant="ghost" isDisabled={isBusy('delete')} onClick={onDelete} />
+        {can.delete && (
+          <Button
+            label="Delete"
+            size="sm"
+            variant="ghost"
+            isDisabled={isBusy('delete')}
+            data-agent-action="workspace-delete"
+            onClick={() => run('workspace-delete')}
+          />
         )}
       </HStack>
       <VStack gap={1} className="order-2">
@@ -696,69 +1207,5 @@ function WorkspaceDetail({
         )}
       </VStack>
     </AgentSplit>
-  );
-}
-
-/** What a refused cleanup would lose, to clean up anyway or leave. */
-function RefusalDialog({
-  refusal,
-  onClose,
-  onForce,
-}: {
-  refusal: Refusal | null;
-  onClose: () => void;
-  onForce: () => void;
-}) {
-  return (
-    <Dialog
-      isOpen={refusal !== null}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-      {...dialogSize('S')}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-      }}
-    >
-      <Layout
-        header={<DialogHeader title={refusal?.title ?? ''} onOpenChange={(value) => !value && onClose()} />}
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={3} data-workspace-refusal>
-              <Text>Cleaning up would lose or stop:</Text>
-              {refusal?.refused.map(({ id, reasons }) => (
-                <VStack key={id} gap={2} data-workspace-refused={id}>
-                  {refusal.refused.length > 1 && <Text type="label">W{id}</Text>}
-                  {reasons.map((reason, index) => (
-                    <VStack key={index} gap={0.5}>
-                      <Text data-workspace-reason={reason.kind}>{describeReason(reason)}</Text>
-                      {reason.kind === 'changes' && reason.files.length > 0 && (
-                        <Text type="supporting" color="secondary" className="btm-mono break-all">
-                          {reason.files.join(', ')}
-                          {reason.count > reason.files.length && ', …'}
-                        </Text>
-                      )}
-                    </VStack>
-                  ))}
-                </VStack>
-              ))}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end">
-              <Button label="Keep it" variant="secondary" onClick={onClose} />
-              <Button label="Clean up anyway" variant="destructive" onClick={onForce} />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
   );
 }
