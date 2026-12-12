@@ -1925,7 +1925,8 @@ admin. Relayed requests reach team sign-in only when the connect
 registration's URL is the team URL. Admins invite members (`team/api.rs`: `POST
 /api/team/invites`, `oodi invite`): a hashed, single-use code good for 72
 hours in a `/team/join#<code>` link, whose page (`/team/join/*`) takes a
-name and email and enrolls a passkey; Settings → Members (`TeamSettings.tsx`)
+name and email and enrolls a passkey (at most 100 pending; an admin's end
+when they stop being one, `drop_orphaned_invites`); Settings → Members (`TeamSettings.tsx`)
 changes roles, disables, and removes, and Settings → Account a member's own
 name, email, passkeys, and sessions. Store changes go through
 `Team::change`, all or nothing, refused if no enabled admin with a passkey
