@@ -8,6 +8,19 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- The agent VM image, sandboxed sessions, and `just vm` have the GitHub,
+  GitLab, and Gitea CLIs (`gh`, `glab`, `gt`), so agents there can open pull
+  requests ([#377](https://github.com/oodi-dev/oodi/pull/377)).
+- They also have Rust and Go, and the native editor's language servers for
+  Rust, Go, C and C++, shell, YAML, JSON, CSS, HTML, Lua, TOML, justfiles,
+  and Markdown ([#377](https://github.com/oodi-dev/oodi/pull/377)).
+- `OODI_PUBLIC_URLS` in the agent VM image's `/etc/oodi/firstboot.env`
+  allows extra browser addresses, such as `http://localhost:18004` for an
+  `ssh -L 18004:localhost:8004` forward when your own oodi uses port 8004
+  ([#378](https://github.com/oodi-dev/oodi/pull/378)).
+
 ### Changed
 
 - Prefix keys are per view. The Agents view has its own keys
@@ -19,11 +32,20 @@ actions, saved state, and API types can change in any release.
   `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
   for both views. A key set in `[keys]` now takes the key from the default
   bound to it.
-
+- The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
+  (`Ctrl+Enter`) submits from any field, menus included, and the footer
+  shows it; the **Wait for** menu searches as you type, on a blocked task
+  too; and focus starts in the first field and stays on the form or picker
+  after adding or removing a dependency or a review stage.
 - The agent VM image serves oodi over HTTPS on your tailnet once you log
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
   docs explain why HTTPS matters and lead the Multipass steps with it.
+
+### Fixed
+
+- `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
+  elsewhere.
 
 ## [0.0.249] - 2026-12-12
 

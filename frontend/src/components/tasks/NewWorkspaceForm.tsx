@@ -9,7 +9,7 @@ import type { AgentSpec, NewWorkspace, Workspace, WorkspaceInterface } from '../
 import { useStore } from '../../state/store';
 import { AGENT_CLIS, defaultAgent } from '../../lib/tasks';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
-import { submitKey, type NewFormProps } from './newForm';
+import { SubmitHint, submitKey, type NewFormProps } from './newForm';
 
 interface Props extends NewFormProps {
   /** The repository to start from, such as the active pane's. */
@@ -63,7 +63,7 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
   const [iface, setIface] = useState<WorkspaceInterface>('chat');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const promptRef = useRef<HTMLDivElement>(null);
+  const repoRef = useRef<HTMLDivElement>(null);
   const models = useAgentModels(isOpen && isActive && iface !== 'none', [agent.cli]);
 
   const wasOpen = useRef(false);
@@ -81,7 +81,8 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
       setAgent(saved.agent ?? defaultAgent(config?.chat_default_agent ?? 'claude'));
       setIface(saved.interface ?? config?.workspace_interface ?? 'chat');
       setError(null);
-      if (isActive) requestAnimationFrame(() => promptRef.current?.querySelector('textarea')?.focus());
+      // The first field, filled or not, so Tab goes through the rest in order.
+      if (isActive) requestAnimationFrame(() => repoRef.current?.querySelector('input')?.focus());
     }
     wasOpen.current = isOpen;
   }, [isOpen, isActive, initialRepo, config?.chat_default_agent, config?.workspace_interface]);
@@ -135,12 +136,14 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
   };
 
   return (
-    <VStack className="h-full min-h-0" onKeyDown={submitKey(submit)}>
+    <VStack className="h-full min-h-0" onKeyDownCapture={submitKey(submit)}>
       <Layout
         content={
           <LayoutContent padding={4}>
             <VStack gap={4}>
-              <RepoField value={repo} onChange={setRepo} />
+              <VStack ref={repoRef}>
+                <RepoField value={repo} onChange={setRepo} />
+              </VStack>
               <HStack gap={2} vAlign="end" wrap="wrap">
                 <Selector
                   label="Check out"
@@ -207,16 +210,14 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
                 )}
               </HStack>
               {iface !== 'none' && (
-                <VStack ref={promptRef}>
-                  <TextArea
-                    label="Prompt"
-                    isOptional
-                    labelTooltip="The agent's first prompt, sent as written. Without one, the agent waits for you."
-                    value={prompt}
-                    onChange={setPrompt}
-                    rows={6}
-                  />
-                </VStack>
+                <TextArea
+                  label="Prompt"
+                  isOptional
+                  labelTooltip="The agent's first prompt, sent as written. Without one, the agent waits for you."
+                  value={prompt}
+                  onChange={setPrompt}
+                  rows={6}
+                />
               )}
               <TextInput
                 label="Title"
@@ -232,15 +233,18 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end">
-              <Button label="Cancel" variant="secondary" isDisabled={submitting} onClick={close} />
-              <Button
-                label="Create workspace"
-                variant="primary"
-                isDisabled={!canSubmit}
-                isLoading={submitting}
-                onClick={() => void submit()}
-              />
+            <HStack gap={2} hAlign="end" vAlign="center">
+              <SubmitHint label="create workspace" />
+              <HStack gap={2} className="ml-auto">
+                <Button label="Cancel" variant="secondary" isDisabled={submitting} onClick={close} />
+                <Button
+                  label="Create workspace"
+                  variant="primary"
+                  isDisabled={!canSubmit}
+                  isLoading={submitting}
+                  onClick={() => void submit()}
+                />
+              </HStack>
             </HStack>
           </LayoutFooter>
         }
