@@ -466,9 +466,9 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 
 | Key | Action |
 | --- | --- |
-| `Up`/`Down`, `j`/`k` | Select a task; in the timeline, move between its rows |
-| `Enter` | Open the selected task, moving to its details |
-| `Esc` | Clear the filter; with a task open from the timeline or on a narrow screen, go back |
+| `Up`/`Down`, `j`/`k` | Select a task (on a narrow screen, move through the list without opening one); in the timeline, move between its rows. `Down` past the last finished task shown shows more |
+| `Enter` | Open the focused or selected task, moving to its details |
+| `Esc` | Clear the filter; else, with a task open from the timeline or on a narrow screen, go back |
 | `/` | Filter the list |
 | `Down`, `Enter`, `Tab` in the filter | Go to the matching tasks, keeping the filter |
 | `n` | New task |
@@ -501,7 +501,8 @@ In the timeline:
 | `+`/`-` | Wall clock or active time |
 
 When the selected task leaves the list, such as a task on Needs you that no
-longer needs you, the next task in the list is selected instead. If you were
+longer needs you, the next task in the list (else the previous one) is
+selected instead, in the list and the timeline. If you were
 typing in its agent's terminal or chat, the page opens it on Tasks rather
 than move on.
 

@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -477,6 +478,17 @@ export function AgentsView({ route, send, request }: Props) {
   const [taskFilter, setTaskFilter] = useState('');
   // The shown page's key table (`usePageKeys`), while it has one.
   const [pageKeys, setPageKeys] = useState<ShownPageKeys | null>(null);
+  // Whether a task's terminal or chat, or an epic's editor, has focus: page keys don't reach it, so no hints.
+  const [inSurface, setInSurface] = useState(false);
+  useEffect(() => {
+    const update = () => setInSurface(!!document.activeElement?.closest('[data-task-agent], [data-page-editor]'));
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
+  }, []);
   const workspacesKeys = useRef<WorkspacesKeys>(null);
   // The New dialog, while it's open; leaving the view closes it.
   const [creating, setCreating] = useState<NewRequest | null>(null);
@@ -1361,8 +1373,14 @@ export function AgentsView({ route, send, request }: Props) {
               <HStack
                 gap={4}
                 wrap={navDrawer ? 'nowrap' : 'wrap'}
-                className={navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'gap-y-1'}
+                className={clsx(
+                  navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'gap-y-1',
+                  // Kept in place, so the agent's terminal keeps its size.
+                  inSurface && 'invisible',
+                )}
+                aria-hidden={inSurface || undefined}
                 data-agents-hints
+                data-agents-hints-hidden={inSurface || undefined}
               >
                 {hints.map((h) => (
                   <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />

@@ -1598,7 +1598,6 @@ try {
         '[data-task-detail] [data-task-timeline] button',
         '[data-task-stage] button',
         '[data-task-description] button',
-        '[data-task-show-more] button',
       ],
     };
     const confirm = page.getByRole('alertdialog');
@@ -1611,18 +1610,34 @@ try {
     };
     const first = draft('Keys first');
     const second = draft('Keys second');
+    const newest = draft('Keys newest');
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().navigateFn('/agents/tasks');
     });
-    await page.locator(`[data-task-row="${second}"]`).waitFor();
+    await page.locator(`[data-task-row="${newest}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
 
-    // / filters, and Down goes into what matches, selecting the newest draft.
+    // / filters; while it has focus, the footer shows only its own keys.
     await press('/');
     assert(await focused('[data-agent-filter] input'), '/ focuses the filter');
     await page.keyboard.type('Keys');
     await settled(page);
+    await expectHints(['tab: results', 'down: results', 'esc: clear filter'], ['s:', 'd:', 'n:', 'up']);
+    assert.equal((await hinted()).filter((key) => key.startsWith('down')).length, 1, 'one Down hint');
+    // Shown first without an address, the newest draft is deleted from the view: its neighbor takes over.
+    await page.locator('[data-agents-view]').focus();
+    await press('d');
+    await confirm.getByText(`Delete draft #${newest}?`).waitFor();
+    await press('y');
+    await page.locator(`[data-task-row="${newest}"]`).waitFor({ state: 'detached' });
+    await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
+    await settled(page);
+    assert(await focused(`[data-task-row="${second}"] button`), 'focus goes to the shown neighbor');
+    await expectActionKeys(page, stepActions);
+
+    // Down goes into what matches, keeping the selection.
+    await press('/');
     await press('ArrowDown');
     await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
     assert(await focused(`[data-task-row="${second}"] button`), 'Down moves into the results');
@@ -1711,6 +1726,14 @@ try {
     await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${first}"] button`), 'focus goes to the neighbor');
+    await expectActionKeys(page, stepActions);
+    // Enter opens the focused row's task, not the selected one.
+    const copy = (await tasks(page)).find((t) => t.title === 'Keys second' && t.phase === 'draft')!.id;
+    await page.locator(`[data-task-row="${copy}"] button`).focus();
+    await settled(page);
+    await press('Enter');
+    await page.waitForURL(new RegExp(`/agents/tasks/${copy}$`));
+    assert(await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'), 'Enter opens its detail');
     // esc clears the filter.
     await press('Escape');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
@@ -1746,6 +1769,7 @@ try {
     await page.waitForURL(new RegExp(`/needs-you/${needing[0]}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${needing[0]}"] button`), 'focus goes to the neighbor in Needs you');
+    await expectActionKeys(page, stepActions);
     assert.equal(cli(['cancel', String(needing[0])]).status, 0);
 
     // The timeline: t switches to it, left and right page by day, . goes to the latest, + and - set the scale.
@@ -1803,17 +1827,129 @@ try {
     assert.equal(await scale.getByRole('radio', { name: 'Wall clock' }).getAttribute('aria-checked'), 'true');
     await press('-');
     assert.equal(await scale.getByRole('radio', { name: 'Active time' }).getAttribute('aria-checked'), 'true');
-    // Down focuses a row, Enter opens it, and Escape goes back to the timeline.
+    // From the focused scale, + moves focus with the check, and Tab goes on to the timeline's next control.
+    await scale.getByRole('radio', { name: 'Active time' }).focus();
+    await settled(page);
+    await press('+');
+    assert(await focused('[role="radio"][aria-checked="true"]'), 'focus follows the checked scale');
+    assert.equal(await scale.getByRole('radio', { name: 'Wall clock' }).getAttribute('aria-checked'), 'true');
+    await press('Tab');
+    assert.match(page.url(), /\/agents\/tasks$/, 'Tab stays on the page');
+    assert(await focused('[data-agent-section="timeline"] *'), 'Tab stays in the timeline');
+    await press('-');
+    // Down focuses a row, Enter opens it (its hint says so), and Escape goes back to the timeline.
+    await page.locator('[data-agent-section="timeline"]').focus();
     await press('ArrowDown');
     assert(await focused('[data-timeline-row-button]'), 'Down focuses a row');
+    await expectHints(['enter: open'], []);
     await press('Enter');
     await page.waitForURL(/\/agents\/tasks\/\d+$/);
     await expectHints(['esc: timeline'], []);
+    await expectActionKeys(page, stepActions);
+    await press('Escape');
+    await timelineAll.waitFor();
+    // Filtered, esc clears the filter before going back; a deleted task's neighbor takes the detail.
+    await press('/');
+    await page.keyboard.type('Keys needs');
+    await settled(page);
+    await press('ArrowDown');
+    await press('Enter');
+    await page.waitForURL(new RegExp(`/agents/tasks/${needing[1]}$`));
+    await expectHints(['esc: clear filter'], ['esc: timeline']);
+    await press('d');
+    await confirm.getByText(`Delete task #${needing[1]}?`).waitFor();
+    await press('y');
+    await page.waitForURL(new RegExp(`/agents/tasks/${needing[0]}$`));
+    await settled(page);
+    assert(
+      await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'),
+      'focus stays in the detail',
+    );
+    await expectActionKeys(page, stepActions);
+    await press('Escape');
+    assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
+    assert.match(page.url(), new RegExp(`/agents/tasks/${needing[0]}$`), 'esc cleared the filter first');
+    await expectHints(['esc: timeline'], ['esc: clear filter']);
     await press('Escape');
     await timelineAll.waitFor();
     await press('t');
     await page.locator('[data-task-list]').waitFor();
     assert(await focused('[data-agent-section="list"] *, [data-agent-section="list"]'), 't focuses the list');
+
+    // Narrow screens keep a cursor in the list: Up and Down move it, space folds its group, Enter opens it.
+    await page.setViewportSize({ width: 500, height: 800 });
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/agents/tasks');
+    });
+    await page.locator('[data-task-list]').waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    const rowIds = await page
+      .locator('[data-task-row]')
+      .evaluateAll((rows) => rows.map((row) => Number(row.getAttribute('data-task-row'))));
+    await press('ArrowDown');
+    await press('ArrowDown');
+    await press('ArrowUp');
+    assert.match(page.url(), /\/agents\/tasks$/, 'moving opens nothing');
+    assert(await focused(`[data-task-row="${rowIds[0]}"] button`), 'the cursor has focus');
+    const cursorGroup = await page
+      .locator(`[data-task-row="${rowIds[0]}"]`)
+      .evaluate((row) => row.closest('[data-task-group]')!.getAttribute('data-task-group'));
+    await press(' ');
+    await page.locator(`[data-task-group="${cursorGroup}"][data-task-group-folded]`).waitFor({ state: 'attached' });
+    assert(await focused(`[data-task-group-toggle="${cursorGroup}"]`), 'its header takes focus');
+    // A tapped hint unfolds it too.
+    await hints.getByRole('button', { name: 'space: unfold group' }).click();
+    await settled(page);
+    await page.locator(`[data-task-row="${rowIds[0]}"]`).waitFor();
+    await page.locator(`[data-task-row="${rowIds[0]}"] button`).focus();
+    await settled(page);
+    await press('Enter');
+    await page.waitForURL(new RegExp(`/agents/tasks/${rowIds[0]}$`));
+    await press('Escape');
+    await page.locator('[data-task-list]').waitFor();
+    await settled(page);
+    assert(await focused(`[data-task-row="${rowIds[0]}"] button`), 'back on its row');
+    await page.setViewportSize({ width: 1200, height: 600 });
+
+    // Finished tasks show a batch at a time: Show more, or Down from the last one shown, renders the next.
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { tasks } = useStore.getState();
+      const ran = tasks.find((t: { steps: unknown[] }) => t.steps.length);
+      const many = Array.from({ length: 45 }, (_, i) => ({
+        ...ran,
+        id: 10_000 + i,
+        title: `Batch task ${i}`,
+        phase: 'done',
+        attention: null,
+        created_at: ran.created_at - 1000 - i,
+      }));
+      useStore.setState({ tasks: [...tasks, ...many] });
+    });
+    const showMore = page.locator('[data-task-show-more] button');
+    await showMore.waitFor();
+    assert((await expectActionKeys(page, stepActions)).includes('tasks-show-more'));
+    const finishedRows = page.locator('[data-task-group="finished"] [data-task-row]');
+    const lastShown = await finishedRows.last().getAttribute('data-task-row');
+    const shownBefore = await finishedRows.count();
+    await page.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(`/agents/tasks/${id}`);
+    }, lastShown);
+    await page.locator(`[data-task-row="${lastShown}"] button`).focus();
+    await settled(page);
+    await press('ArrowDown');
+    await poll(async () => (await finishedRows.count()) > shownBefore, { message: 'Down showed more' });
+    await page.waitForURL((url) => !url.pathname.endsWith(`/${lastShown}`));
+    const shownNow = await finishedRows.count();
+    if (await showMore.isVisible()) {
+      await showMore.focus();
+      await press('Enter');
+      await poll(async () => (await finishedRows.count()) > shownNow, { message: 'Show more showed more' });
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
   }
 
   assert.deepEqual(errors, []);

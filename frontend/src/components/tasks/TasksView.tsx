@@ -299,6 +299,12 @@ interface TasksCtx {
   showList: boolean;
   showTimeline: boolean;
   showDetail: boolean;
+  /** The task whose list or timeline row has focus. */
+  rowAt: number | null;
+  /** The group whose header has focus. */
+  headerAt: TaskGroup | null;
+  /** Set by the Show more button. */
+  showMore?: boolean;
 }
 
 /** The selected task's abilities, or none. */
@@ -409,8 +415,13 @@ export function TasksView({
   const showTimeline = timeline && !selected;
   const showDetail = timeline ? !!selected : !narrow || !!selected || nothing;
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
+  // Narrow screens show the list without a selection: a cursor marks the row keys act on.
+  const [cursorId, setCursorId] = useState<number | null>(null);
+  const cursor = narrow && showList && !selected ? visible.find((task) => task.id === cursorId) : undefined;
+  // What the page's keys act on.
+  const current = selected ?? cursor;
   // The selected task's group, while folded: its header stands for it.
-  const selectedGroup = selected ? groupOf.get(selected.id) : undefined;
+  const selectedGroup = current ? groupOf.get(current.id) : undefined;
   const foldedSelection = selectedGroup && folded.has(selectedGroup) ? selectedGroup : null;
 
   const host = usePageKeysHost();
@@ -418,6 +429,9 @@ export function TasksView({
   // The section with focus, and whether the filter (in the panel or the view's header) has it.
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
+  // The task whose list or timeline row has focus, and the group whose header has it.
+  const [rowAt, setRowAt] = useState<number | null>(null);
+  const [headerAt, setHeaderAt] = useState<TaskGroup | null>(null);
   // The task whose row has focus: a row moving to another group (a draft that starts) remounts, dropping it.
   const rowFocus = useRef<number | null>(null);
   // Whether the task's agent (terminal or chat) last had focus, even if it went with the agent's pane.
@@ -430,6 +444,10 @@ export function TasksView({
       setInFilter(!!el?.closest('[data-agents-view] [data-agent-filter]'));
       const row = inside ? el.closest('[data-task-row]') : null;
       rowFocus.current = row ? Number(row.getAttribute('data-task-row')) : null;
+      const timelineRow = inside ? el.closest('[data-timeline-row]') : null;
+      setRowAt(rowFocus.current ?? (timelineRow ? Number(timelineRow.getAttribute('data-timeline-row')) : null));
+      const header = inside ? el.closest('[data-task-group-toggle]') : null;
+      setHeaderAt((header?.getAttribute('data-task-group-toggle') as TaskGroup | undefined) ?? null);
       if (el && el !== document.body) agentFocus.current = !!el.closest('[data-task-agent]');
     };
     const focusIn = (e: FocusEvent) => update(e.target as Element);
@@ -437,6 +455,8 @@ export function TasksView({
       if (e.relatedTarget) return;
       setSection(null);
       setInFilter(false);
+      setRowAt(null);
+      setHeaderAt(null);
       // Left for nothing, rather than removed.
       const from = e.target as Element;
       requestAnimationFrame(() => {
@@ -468,24 +488,52 @@ export function TasksView({
     if (to) focusSection(to);
     else host?.focusView();
   };
-  /** Selects a task and keeps focus on its row (or its folded group's header). */
+  /** Focuses a task's row, else the detail showing it, else the list. */
+  const focusTask = (id: number) => {
+    const root = rootRef.current;
+    const row = root?.querySelector<HTMLElement>(`[data-task-row="${id}"] button`);
+    const detail = sectionNamed('detail');
+    if (row) {
+      row.focus();
+      row.scrollIntoView({ block: 'nearest' });
+    } else if (detail) focusSection(detail);
+    else focusMain();
+  };
+  /** Selects a task (on narrow screens, moves the list's cursor) and keeps focus on its row or folded group's header. */
   const moveTo = (next: Task | undefined) => {
     if (!next) return;
-    setSelectedId(next.id, true);
+    if (narrow && !timeline && showList) setCursorId(next.id);
+    else setSelectedId(next.id, true);
     requestAnimationFrame(() => {
       const root = rootRef.current;
       const row = root?.querySelector<HTMLElement>(`[data-task-row="${next.id}"]`);
       const header = root?.querySelector<HTMLElement>(`[data-task-group-toggle="${groupOf.get(next.id)}"]`);
       row?.scrollIntoView({ block: 'nearest' });
-      // Focus follows into the list, and Tab goes on from there. The detail's controls are replaced, and
-      // narrow screens hide the list: keep keys on the view.
+      // Focus follows into the list, and Tab goes on from there. The detail's controls are replaced: keep keys
+      // on the view.
       const target = row?.querySelector<HTMLElement>('button') ?? (folded.has(groupOf.get(next.id)!) ? header : null);
       if (target) target.focus();
       else if (!root?.contains(document.activeElement)) host?.focusView();
     });
   };
+  /** Opens a task's detail; `focus` moves keys on to it. */
+  const openTask = (id: number, focus: boolean) => {
+    setSelectedId(id);
+    if (!focus) return;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const detail = sectionNamed('detail');
+        if (detail) focusSection(detail);
+      }),
+    );
+  };
   /** The timeline's row buttons. */
   const timelineRows = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-timeline-row-button]') ?? [])];
+  // The finished group's last row shown, while more are hidden.
+  const finishedShown = groups.find(([group]) => group === 'finished')?.[1] ?? [];
+  const canShowMore = !timeline && showList && hiddenFinished > 0 && !folded.has('finished');
+  const atShowMore = (task: Task | undefined) =>
+    canShowMore && !!task && task === finishedShown[finishedShown.length - 1];
   const step = (by: 1 | -1) => () => {
     if (showTimeline) {
       // The timeline's rows are buttons: focus moves between them.
@@ -496,26 +544,19 @@ export function TasksView({
       next?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    const index = selected ? ordered.indexOf(selected) : -1;
+    const index = current ? ordered.indexOf(current) : -1;
     let next: Task | undefined;
     if (index < 0) next = visible[by > 0 ? 0 : visible.length - 1];
     else
       for (let i = index + by; i >= 0 && i < ordered.length && !next; i += by)
         if (timeline || !folded.has(groupOf.get(ordered[i].id)!)) next = ordered[i];
-    // Down from the last finished task shown renders the next batch.
-    if (!next && by > 0 && !timeline && selected && hiddenFinished > 0 && !folded.has('finished')) {
-      const finished = allGroups.find(([group]) => group === 'finished')?.[1] ?? [];
-      const at = finished.indexOf(selected);
-      next = at < 0 ? undefined : finished[at + 1];
-      if (next) showMoreFinished();
-    }
     moveTo(next);
   };
   const hasResults = () => (showTimeline ? shown.length > 0 : showList && visible.length > 0);
   /** From the filter into what it matches, keeping the query: the selected task if shown, else the first. */
   const enterResults = () => {
     if (showTimeline) timelineRows()[0]?.focus();
-    else moveTo(selected && visible.includes(selected) ? selected : visible[0]);
+    else moveTo(current && visible.includes(current) ? current : visible[0]);
   };
   const tab = (back: boolean) => (_ctx: TasksCtx, e: KeyboardEvent<HTMLElement> | null) => {
     const root = rootRef.current;
@@ -578,7 +619,7 @@ export function TasksView({
   const actOn = (action: TaskAction) => (ctx: TasksCtx) => void act(ctx.selected!.id, action);
 
   const ctx: TasksCtx = {
-    selected,
+    selected: current,
     tasks,
     workspaces,
     closedEpics,
@@ -591,8 +632,10 @@ export function TasksView({
     showList,
     showTimeline,
     showDetail,
+    rowAt,
+    headerAt,
   };
-  const table: PageKeyTable<TasksCtx> = [
+  const entries: PageKeyTable<TasksCtx> = [
     {
       action: 'next-section',
       keys: ['tab'],
@@ -642,6 +685,21 @@ export function TasksView({
       },
     },
     {
+      action: 'tasks-show-more',
+      keys: ['down', 'j'],
+      label: 'show more',
+      hidden: true,
+      // Down from the last finished task shown renders the next batch, as the button does.
+      when: (ctx) => canShowMore && (!!ctx.showMore || atShowMore(ctx.selected)),
+      run: (ctx) => {
+        const from = ctx.showMore ? undefined : ctx.selected;
+        showMoreFinished();
+        if (!from) return;
+        const finished = allGroups.find(([group]) => group === 'finished')?.[1] ?? [];
+        moveTo(finished[finished.indexOf(from) + 1]);
+      },
+    },
+    {
       action: 'task-previous',
       keys: ['up', 'k'],
       label: 'select task',
@@ -661,35 +719,56 @@ export function TasksView({
       action: 'task-open',
       keys: ['enter'],
       label: 'open',
-      // In the detail, a focused control activates itself; in the timeline, a focused row.
-      when: (ctx) => ctx.showList && !!ctx.selected && ctx.section !== 'detail',
+      // A focused row opens its own task; in the detail, a focused control activates itself.
+      when: (ctx) =>
+        ctx.rowAt !== null ||
+        (ctx.showList && !!ctx.selected && (ctx.section === 'list' || ctx.section === null) && ctx.headerAt === null),
       run: (ctx, e) => {
-        const target = e?.target as Element | undefined;
-        if (target?.closest('button, a[href]') && !target.closest('[data-task-row]')) return false;
-        if (!visible.includes(ctx.selected!)) return false;
-        setSelectedId(ctx.selected!.id);
-        requestAnimationFrame(() => {
-          const detail = sectionNamed('detail');
-          if (detail) focusSection(detail);
-        });
+        const target = (e?.target as Element | undefined) ?? document.activeElement;
+        const row = target?.closest('[data-task-row], [data-timeline-row]');
+        if (row) {
+          const id = Number(row.getAttribute('data-task-row') ?? row.getAttribute('data-timeline-row'));
+          return openTask(id, true);
+        }
+        if (target?.closest('button, a[href]') || !ctx.selected || !visible.includes(ctx.selected)) return false;
+        openTask(ctx.selected.id, true);
+      },
+    },
+    {
+      action: 'task-filter-clear',
+      keys: ['esc'],
+      label: (ctx) => (ctx.inFilter && !ctx.filtering ? 'leave filter' : 'clear filter'),
+      // The filter's own field takes esc itself (TasksFilter), as a tapped hint sends it there.
+      inFilter: true,
+      when: (ctx) => ctx.filtering || ctx.inFilter,
+      run: (ctx) => {
+        if (!ctx.filtering) return false;
+        setFilter('');
       },
     },
     {
       action: 'tasks-back',
       keys: ['esc'],
       label: (ctx) => (ctx.timeline ? 'timeline' : 'all tasks'),
-      when: (ctx) => (ctx.narrow || ctx.timeline) && !!ctx.selected,
+      // The filter clears first.
+      when: (ctx) => (ctx.narrow || ctx.timeline) && !!selected && !ctx.filtering,
       run: () => {
+        const id = selected!.id;
         setSelectedId(null);
-        requestAnimationFrame(() => requestAnimationFrame(focusMain));
+        if (narrow && !timeline) setCursorId(id);
+        // Back on its row.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const row = rootRef.current?.querySelector<HTMLElement>(
+              `[data-task-row="${id}"] button, [data-timeline-row="${id}"] [data-timeline-row-button]`,
+            );
+            if (row) {
+              row.focus();
+              row.scrollIntoView({ block: 'nearest' });
+            } else focusMain();
+          }),
+        );
       },
-    },
-    {
-      action: 'task-filter-clear',
-      keys: ['esc'],
-      label: 'clear filter',
-      when: (ctx) => ctx.filtering,
-      run: () => setFilter(''),
     },
     { action: 'task-new', keys: ['n'], label: 'new task', run: () => onNew({ kind: 'task' }) },
     {
@@ -720,12 +799,20 @@ export function TasksView({
     {
       action: 'tasks-fold',
       keys: ['space'],
-      label: () => (foldedSelection ? 'unfold group' : 'fold group'),
-      when: (ctx) => ctx.showList && ctx.section !== 'detail' && !!(ctx.selected && groupOf.has(ctx.selected.id)),
+      // A focused header's group, else the selected task's.
+      label: (ctx) =>
+        folded.has(ctx.headerAt ?? groupOf.get(ctx.selected?.id ?? -1)!) ? 'unfold group' : 'fold group',
+      when: (ctx) =>
+        ctx.showList &&
+        ctx.section !== 'detail' &&
+        (ctx.headerAt !== null || !!(ctx.selected && groupOf.has(ctx.selected.id))),
       run: (ctx, e) => {
-        // A focused header folds its own group, as clicking it does.
-        if ((e?.target as Element | undefined)?.closest('[data-task-group-toggle]')) return false;
-        toggleFold(groupOf.get(ctx.selected!.id)!);
+        const header = (e?.target as Element | undefined)?.closest('[data-task-group-toggle]');
+        // A focused header folds its own group as the key clicks it; a tapped hint's key clicks nothing.
+        if (header && e?.nativeEvent.isTrusted !== false) return false;
+        toggleFold(
+          (header?.getAttribute('data-task-group-toggle') as TaskGroup | null) ?? groupOf.get(ctx.selected!.id)!,
+        );
       },
     },
     {
@@ -779,7 +866,15 @@ export function TasksView({
       label: 'time scale',
       when: (ctx) => ctx.showTimeline && shown.length > 0,
       // + spreads time out to the wall clock; - collapses idle spans.
-      run: (_ctx, e) => setTimeMode(e?.key === '-' ? 'active' : 'wall'),
+      run: (_ctx, e) => {
+        setTimeMode(e?.key === '-' ? 'active' : 'wall');
+        // A focused scale moves its focus to the checked option, which alone takes Tab.
+        requestAnimationFrame(() => {
+          const scale = rootRef.current?.querySelector('[data-agent-action="timeline-scale"]');
+          if (!scale?.contains(document.activeElement)) return;
+          scale.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+        });
+      },
     },
     { action: 'task-start', keys: ['s'], label: 'start', when: can('start', 'start'), run: actOn({ type: 'start' }) },
     {
@@ -847,9 +942,13 @@ export function TasksView({
       run: actOn({ type: 'dismiss' }),
     },
   ];
+  // Keys other than the filter's own don't run from it, so they show no hints there.
+  const table: PageKeyTable<TasksCtx> = entries.map((entry) =>
+    entry.inFilter ? entry : { ...entry, when: (ctx) => !ctx.inFilter && (!entry.when || entry.when(ctx)) },
+  );
   const keys = usePageKeys(table, ctx, { register: true, fallback: focusMain });
 
-  // When the selected task leaves the list (it went away, or no longer needs you), selection and focus go to
+  // When the task keys act on leaves the list (it went away, or no longer needs you), selection and focus go to
   // its neighbor, else the list. A task left Needs you while its agent had the keyboard moves to its Tasks
   // address instead, keeping its detail and agent; so does a link to one that doesn't need you.
   const seen = useRef<{ id: number; ids: number[] } | null>(null);
@@ -857,40 +956,48 @@ export function TasksView({
   const gone = useRef<number | null>(null);
   useLayoutEffect(() => {
     const last = seen.current;
-    const chosen = selectedId === null ? undefined : listed.find((task) => task.id === selectedId);
-    if (chosen || selectedId === null) {
-      seen.current = chosen ? { id: chosen.id, ids: ordered.map((task) => task.id) } : null;
-      gone.current = null;
+    const isListed = (id: number) => listed.some((task) => task.id === id);
+    if (last && !isListed(last.id) && (selectedId === null || selectedId === last.id) && tasksLoaded) {
+      seen.current = null;
+      gone.current = last.id;
+      const exists = tasks.some((task) => task.id === last.id);
+      const inAgent = agentFocus.current || !!document.activeElement?.closest('[data-task-agent]');
+      if (needsYou && exists && inAgent && selectedId === last.id) {
+        navigate(taskPath(last.id), { replace: true });
+        return;
+      }
+      const at = last.ids.indexOf(last.id);
+      const first = (ids: number[]) =>
+        ids.map((id) => visible.find((task) => task.id === id)).find((task) => task !== undefined);
+      const neighbor = first(last.ids.slice(at + 1)) ?? first(last.ids.slice(0, at).reverse());
+      if (selectedId === null && narrow) setCursorId(neighbor?.id ?? null);
+      else setSelectedId(neighbor?.id ?? null, true);
+      // Once it shows; focus that dropped out of the page, or was left on the view, comes to its row or detail.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const root = rootRef.current;
+          const active = document.activeElement;
+          if (!root || (active && root.contains(active))) return;
+          if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+          if (neighbor) focusTask(neighbor.id);
+          else focusMain();
+        }),
+      );
       return;
     }
-    if (!tasksLoaded || gone.current === selectedId) return;
-    gone.current = selectedId;
-    seen.current = null;
-    const exists = tasks.some((task) => task.id === selectedId);
-    const inAgent = agentFocus.current || !!document.activeElement?.closest('[data-task-agent]');
-    if (last?.id !== selectedId || (needsYou && exists && inAgent)) {
-      if (needsYou) navigate(exists ? taskPath(selectedId) : agentsTabPath('needs-you'), { replace: true });
+    if (selectedId !== null && !isListed(selectedId)) {
+      // A link to a task the list doesn't have.
+      seen.current = null;
+      if (!tasksLoaded || gone.current === selectedId) return;
+      gone.current = selectedId;
+      if (needsYou)
+        navigate(tasks.some((task) => task.id === selectedId) ? taskPath(selectedId) : agentsTabPath('needs-you'), {
+          replace: true,
+        });
       return;
     }
-    const at = last.ids.indexOf(last.id);
-    const listedTask = (id: number) => ordered.find((task) => task.id === id);
-    const neighbor = timeline
-      ? undefined
-      : (last.ids
-          .slice(at + 1)
-          .map(listedTask)
-          .find(Boolean) ?? last.ids.slice(0, at).reverse().map(listedTask).find(Boolean));
-    setSelectedId(neighbor?.id ?? null, true);
-    // Once it shows; focus that dropped out of the page, or was left on the view, comes here.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const root = rootRef.current;
-        const active = document.activeElement;
-        if (!root || (active && root.contains(active))) return;
-        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
-        focusMain();
-      }),
-    );
+    gone.current = null;
+    seen.current = current ? { id: current.id, ids: ordered.map((task) => task.id) } : null;
   });
 
   const paneExists = (paneId: string | null) =>
@@ -948,7 +1055,7 @@ export function TasksView({
       task={task}
       tasks={tasks}
       now={now}
-      isSelected={task === selected}
+      isSelected={task === current}
       action="task-open"
       onSelect={() => setSelectedId(task.id)}
     />
@@ -966,7 +1073,11 @@ export function TasksView({
         focusGroup={foldedSelection}
       />
       {hiddenFinished > 0 && !folded.has('finished') && (
-        <ShowMoreFinished hidden={hiddenFinished} onShow={showMoreFinished} />
+        <ShowMoreFinished
+          hidden={hiddenFinished}
+          onShow={showMoreFinished}
+          onClick={() => keys.run('tasks-show-more', { showMore: true })}
+        />
       )}
     </VStack>
   );
@@ -1087,7 +1198,7 @@ export function TasksView({
 }
 
 /** Renders more finished tasks when clicked, or once it nears the bottom of the list's scroll container. */
-function ShowMoreFinished({ hidden, onShow }: { hidden: number; onShow: () => void }) {
+function ShowMoreFinished({ hidden, onShow, onClick }: { hidden: number; onShow: () => void; onClick: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   // A new observer after each batch reports at once, so batches follow while it stays near.
   useEffect(() => {
@@ -1104,7 +1215,13 @@ function ShowMoreFinished({ hidden, onShow }: { hidden: number; onShow: () => vo
   }, [hidden, onShow]);
   return (
     <div ref={ref} data-task-show-more>
-      <Button label={`Show more (${hidden} hidden)`} variant="ghost" size="sm" onClick={onShow} />
+      <Button
+        label={`Show more (${hidden} hidden)`}
+        variant="ghost"
+        size="sm"
+        data-agent-action="tasks-show-more"
+        onClick={onClick}
+      />
     </div>
   );
 }
