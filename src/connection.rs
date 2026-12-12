@@ -19,6 +19,9 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 /// lives as long as the connection, including WebSockets upgraded from it.
 pub struct Live {
     cut: CancellationToken,
+    /// Set when the request on it revoked its own session: its reply says
+    /// `Connection: close`, so it isn't kept alive for another.
+    closing: std::sync::atomic::AtomicBool,
     /// Cancelled once the connection is gone.
     ended: CancellationToken,
 }
@@ -26,6 +29,11 @@ pub struct Live {
 impl Live {
     pub fn cut(&self) {
         self.cut.cancel();
+    }
+
+    pub fn close_after_reply(&self) {
+        self.closing
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -43,8 +51,20 @@ impl Connection {
     pub fn new() -> Self {
         Self(Arc::new(Live {
             cut: CancellationToken::new(),
+            closing: Default::default(),
             ended: CancellationToken::new(),
         }))
+    }
+
+    /// Marks `response` to close the connection once sent, if a request on
+    /// it asked for that (`Live::close_after_reply`).
+    pub fn finish(&self, response: &mut Response) {
+        if self.0.closing.load(std::sync::atomic::Ordering::Relaxed) {
+            response.headers_mut().insert(
+                axum::http::header::CONNECTION,
+                axum::http::HeaderValue::from_static("close"),
+            );
+        }
     }
 
     /// A key for maps of tracked connections.
@@ -58,14 +78,27 @@ impl Connection {
     }
 }
 
-/// I/O that fails once its connection is cut.
+/// I/O that fails once its connection is cut, and is dropped (closed) at
+/// once: a socket nothing reads or writes, such as an idle WebSocket, closes
+/// too, rather than when it next sends (and behind some proxies, never).
 pub struct Cuttable<T> {
-    io: T,
+    /// Shared with the task that drops it on a cut; `None` once dropped.
+    io: Arc<std::sync::Mutex<Option<T>>>,
     connection: Connection,
     cut: Pin<Box<WaitForCancellationFutureOwned>>,
 }
 
-pub fn cuttable<T>(io: T, connection: &Connection) -> Cuttable<T> {
+pub fn cuttable<T: Send + 'static>(io: T, connection: &Connection) -> Cuttable<T> {
+    let io = Arc::new(std::sync::Mutex::new(Some(io)));
+    let shared = io.clone();
+    let cut = connection.0.cut.clone();
+    let ended = connection.0.ended.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            () = cut.cancelled() => drop(shared.lock().unwrap().take()),
+            () = ended.cancelled() => {}
+        }
+    });
     Cuttable {
         io,
         cut: Box::pin(connection.0.cut.clone().cancelled_owned()),
@@ -73,15 +106,32 @@ pub fn cuttable<T>(io: T, connection: &Connection) -> Cuttable<T> {
     }
 }
 
-impl<T> Cuttable<T> {
-    fn check(&mut self, cx: &mut Context<'_>) -> std::io::Result<()> {
-        match self.cut.as_mut().poll(cx) {
-            Poll::Ready(()) => Err(std::io::Error::new(
-                std::io::ErrorKind::ConnectionAborted,
-                "signed out",
-            )),
-            Poll::Pending => Ok(()),
+fn aborted() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "signed out")
+}
+
+impl<T: Unpin> Cuttable<T> {
+    /// Polls the I/O unless it was cut. Polling the cut also registers the
+    /// task to wake when it happens, since the dropped I/O won't wake it.
+    fn with<R>(
+        &mut self,
+        cx: &mut Context<'_>,
+        poll: impl FnOnce(Pin<&mut T>, &mut Context<'_>) -> Poll<std::io::Result<R>>,
+    ) -> Poll<std::io::Result<R>> {
+        if self.cut.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(aborted()));
         }
+        match self.io.lock().unwrap().as_mut() {
+            Some(io) => poll(Pin::new(io), cx),
+            None => Poll::Ready(Err(aborted())),
+        }
+    }
+}
+
+impl<T> Drop for Cuttable<T> {
+    fn drop(&mut self) {
+        // Closed now, not when the cut task lets go of it.
+        drop(self.io.lock().unwrap_or_else(|e| e.into_inner()).take());
     }
 }
 
@@ -91,11 +141,7 @@ impl<T: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Cuttable<T> {
         cx: &mut Context<'_>,
         buf: &mut tokio::io::ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
-        let this = self.get_mut();
-        if let Err(error) = this.check(cx) {
-            return Poll::Ready(Err(error));
-        }
-        Pin::new(&mut this.io).poll_read(cx, buf)
+        self.get_mut().with(cx, |io, cx| io.poll_read(cx, buf))
     }
 }
 
@@ -105,53 +151,19 @@ impl<T: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Cuttable<T> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
-        let this = self.get_mut();
-        if let Err(error) = this.check(cx) {
-            return Poll::Ready(Err(error));
-        }
-        Pin::new(&mut this.io).poll_write(cx, buf)
+        self.get_mut().with(cx, |io, cx| io.poll_write(cx, buf))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        let this = self.get_mut();
-        if let Err(error) = this.check(cx) {
-            return Poll::Ready(Err(error));
-        }
-        Pin::new(&mut this.io).poll_flush(cx)
+        self.get_mut().with(cx, |io, cx| io.poll_flush(cx))
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.get_mut().io).poll_shutdown(cx)
+        match self.get_mut().io.lock().unwrap().as_mut() {
+            Some(io) => Pin::new(io).poll_shutdown(cx),
+            None => Poll::Ready(Ok(())),
+        }
     }
-}
-
-/// Shuts a direct connection's socket down as soon as it's cut. Its I/O
-/// fails once polled, but a socket nothing reads (one that only sends, as
-/// `/ws/sysstat` does) would otherwise stay open until it next writes, and
-/// some proxies then pass on neither its end nor its reset.
-fn shut_down_when_cut(stream: &tokio::net::TcpStream, connection: &Connection) {
-    #[cfg(unix)]
-    {
-        use std::os::fd::{AsFd, AsRawFd};
-        // A duplicate, so the number can't name another socket by then; held
-        // only until the connection ends, so it doesn't keep it open.
-        let Ok(fd) = stream.as_fd().try_clone_to_owned() else {
-            return;
-        };
-        let cut = connection.0.cut.clone();
-        let ended = connection.0.ended.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                () = cut.cancelled() => {
-                    // SAFETY: `fd` is an open socket this task owns.
-                    unsafe { libc::shutdown(fd.as_raw_fd(), libc::SHUT_RDWR) };
-                }
-                () = ended.cancelled() => {}
-            }
-        });
-    }
-    #[cfg(not(unix))]
-    let _ = (stream, connection);
 }
 
 /// The server's TCP listener, whose connections can be cut.
@@ -163,9 +175,7 @@ impl axum::serve::Listener for Listener {
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         let (stream, addr) = axum::serve::Listener::accept(&mut self.0).await;
-        let connection = Connection::new();
-        shut_down_when_cut(&stream, &connection);
-        (cuttable(stream, &connection), addr)
+        (cuttable(stream, &Connection::new()), addr)
     }
 
     fn local_addr(&self) -> std::io::Result<Self::Addr> {

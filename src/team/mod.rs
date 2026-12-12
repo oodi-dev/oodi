@@ -95,6 +95,9 @@ pub struct Team {
     /// Connections members opened, to cut once what signed them in ends.
     /// Weak, so finished connections drop out.
     connections: Mutex<HashMap<usize, (Holder, std::sync::Weak<Live>)>>,
+    /// Runs between a request's sign-in check and its registration.
+    #[cfg(test)]
+    between: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// Who a tracked connection acts for.
@@ -194,6 +197,8 @@ impl Team {
             starts: Mutex::new((Instant::now(), 0)),
             setup_codes: Mutex::default(),
             connections: Mutex::default(),
+            #[cfg(test)]
+            between: Mutex::default(),
         })
     }
 
@@ -227,7 +232,15 @@ impl Team {
         headers: &HeaderMap,
         connection: Option<&Connection>,
     ) -> Option<Uuid> {
-        let (member, session) = self.signed_in(headers)?;
+        let session = self.session_id(headers)?;
+        // Checked and registered under the store lock, which revocations
+        // hold while they cut: none can fall between the two.
+        let store = self.store.lock().unwrap();
+        let member = store.signed_in(&session, session::now())?.id;
+        #[cfg(test)]
+        if let Some(between) = self.between.lock().unwrap().as_ref() {
+            between();
+        }
         if let Some(connection) = connection {
             self.track(member, Some(session), connection);
         }
@@ -236,7 +249,8 @@ impl Team {
 
     /// Registers a connection acting for `member`: cut once the member is
     /// disabled or removed, or `session` (if any) ends. The latest request
-    /// on a connection decides, as proxies reuse them.
+    /// on a connection decides, as proxies reuse them. Callers that checked
+    /// the store hold its lock (lock order: store, then connections).
     pub fn track(&self, member: Uuid, session: Option<[u8; 16]>, connection: &Connection) {
         let mut connections = self.connections.lock().unwrap();
         connections.retain(|_, (_, live)| live.strong_count() > 0);
@@ -248,7 +262,8 @@ impl Team {
 
     /// Cuts tracked connections whose member or session `store` no longer
     /// signs in, but `keep`: the connection asking, which carries only its
-    /// own reply (HTTP/1.1 runs one request at a time), so it gets that.
+    /// own reply (HTTP/1.1 runs one request at a time). It closes once that
+    /// reply is sent (`Connection::close_after_reply`).
     fn cut_ended(&self, store: &Store, keep: Option<&Connection>) -> usize {
         let now = session::now();
         let keep = keep.map(Connection::key);
@@ -267,7 +282,9 @@ impl Team {
             if valid {
                 return true;
             }
-            if Some(*key) != keep {
+            if Some(*key) == keep {
+                live.close_after_reply();
+            } else {
                 live.cut();
                 cut += 1;
             }

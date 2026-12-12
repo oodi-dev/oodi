@@ -935,6 +935,54 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A disable that starts after a request's sign-in check, but before
+    /// its connection is registered, still cuts that connection: the two
+    /// steps hold the store lock the disable needs.
+    #[test]
+    fn revocation_cuts_a_connection_signing_in_meanwhile() {
+        use std::sync::mpsc::channel;
+        let dir = temp();
+        let team = std::sync::Arc::new(team(&dir));
+        let (_ada, _) = team.add_test_member(Role::Admin);
+        let (bob, bob_cookie) = team.add_test_member(Role::Member);
+        let (reached, at_hook) = channel();
+        let (go, released) = channel::<()>();
+        let released = std::sync::Mutex::new(released);
+        *team.between.lock().unwrap() = Some(Box::new(move || {
+            reached.send(()).unwrap();
+            released.lock().unwrap().recv().unwrap();
+        }));
+        let connection = Connection::new();
+        let signing_in = {
+            let (team, connection) = (team.clone(), connection.clone());
+            std::thread::spawn(move || {
+                team.sign_in_request(&cookie(&bob_cookie), Some(&connection))
+            })
+        };
+        at_hook.recv().unwrap();
+        let disabling = {
+            let team = team.clone();
+            std::thread::spawn(move || {
+                let disable = MemberChange {
+                    role: None,
+                    disabled: Some(true),
+                };
+                team.change_member(bob, &disable, None).unwrap();
+            })
+        };
+        // delay: give the disable time to finish, as it could if the check
+        // and the registration didn't share the lock.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        go.send(()).unwrap();
+        assert_eq!(signing_in.join().unwrap(), Some(bob));
+        disabling.join().unwrap();
+        assert!(
+            connection.is_cut(),
+            "the connection signed in meanwhile stayed open"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn members_manage_their_own_passkeys_and_sessions() {
         let dir = temp();
