@@ -269,7 +269,16 @@ async function withPorts(
   if (surfaceStubs) {
     const stubs = path.join(dir, 'surface-bin');
     mkdirSync(stubs);
-    for (const name of ['nvim', 'code', 'openvscode-server', 'google-chrome', 'chromium']) {
+    // Every name `browser::PATH_PROGRAMS` tries; a macOS app bundle can't be stubbed.
+    for (const name of [
+      'nvim',
+      'code',
+      'openvscode-server',
+      'google-chrome',
+      'google-chrome-stable',
+      'chromium',
+      'chromium-browser',
+    ]) {
       const stub = path.join(stubs, name);
       writeFileSync(stub, `#!/bin/sh\necho "${name} $*" >> '${path.join(dir, 'surfaces')}'\nexit 1\n`);
       chmodSync(stub, 0o755);
