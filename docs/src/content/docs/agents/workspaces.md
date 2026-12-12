@@ -63,8 +63,7 @@ The list shows each workspace's title, number, repository, branch, and Git
 state: uncommitted changes, commits not pushed anywhere, and whether its
 branch is merged, and its first agent's status, as the pane shows it, or
 that the agent's pane was closed. A commit or a change to the index rechecks its Git state;
-selecting one checks it again too. `Up` and `Down`,
-or `j` and `k`, select the next or previous one.
+selecting one checks it again too.
 
 | Group      | Workspaces                                                     |
 | ---------- | -------------------------------------------------------------- |
@@ -77,6 +76,34 @@ The detail shows the first prompt, the agent's chat or terminal, where the
 worktree is, and the branch it started from. **Open** goes to its window,
 opening a new one on the worktree if you closed it: closing the window
 doesn't end the workspace. A task's detail links to its workspace.
+
+### Keys
+
+The page takes these keys while it has focus, not a text field or the
+agent's chat or terminal. The footer lists the ones that apply to the
+selected workspace in its state; tapping one presses it. Those marked ask
+first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Select a workspace |
+| `Enter` | Open the selected workspace's details |
+| `n` | New workspace |
+| `/` | Filter the list |
+| `Down`, `Enter`, `Tab` in the filter | Go to the matching workspaces, keeping the filter |
+| `Esc` | Clear the filter (in the empty filter, go to the list); on narrow screens, go back to the list |
+| `v` | Show or hide the Stale group |
+| `g` | Go to its window, opening it again if it was closed |
+| `t` | Make it a task |
+| `a` | Go to its agent's pane |
+| `r` | Retry its setup or agent |
+| `x` | Clean it up |
+| `X` | Clean it up anyway (asks first) |
+| `K` | Keep it, after a refused cleanup |
+| `B` | Keep the branch, or delete it again, on cleanup |
+| `S` | Clean up all stale workspaces (asks first) |
+| `d` | Delete a cleaned-up workspace (asks first) |
+| `Tab`/`Shift+Tab` | Move between the list and the workspace |
 
 ## Making it a task
 
@@ -141,8 +168,9 @@ Cleanup is refused while it would lose something:
   from one of its panes;
 - Git failing to check any of these.
 
-Nothing is stopped or closed until these checks pass. The refusal lists
-them, and **Clean up anyway** (`--force`) cleans up regardless, except for a
+Nothing is stopped or closed until these checks pass. The refusal, shown
+in the workspace's details, lists them; **Keep it** dismisses it, and
+**Clean up anyway** (`--force`) cleans up regardless, except for a
 locked worktree, which Git refuses to remove. A workspace whose worktree was removed outside oodi is only
 forgotten, and its branch kept.
 
@@ -158,7 +186,8 @@ means its pull request was merged, or its commits are on its base branch; for
 a detached checkout, that it has no new commits or they are on a remote
 branch. Stale ones sort after the
 others, and **Clean up stale** cleans them all up; any that would lose
-something are listed for you to decide.
+something keep their refusal for you to decide, and the first is selected.
+**Hide** folds the group away until you show it again; a filter shows it.
 
 ```toml
 [workspaces]

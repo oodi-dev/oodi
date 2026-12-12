@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { expectActionKeys, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 import type { TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -135,8 +135,12 @@ try {
 
   await step('Make a task hands it to a task, whose first step goes to its agent', async () => {
     await page.goto(`${url}/agents/workspaces/1`);
-    const detail = page.locator('[data-workspace-detail="1"]');
-    await detail.getByRole('button', { name: 'Make a task' }).click();
+    await page.locator('[data-workspace-detail="1"]').waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    assert((await expectActionKeys(page)).includes('workspace-promote'));
+    await page.keyboard.press('t');
+    await settled(page);
     const form = page.getByRole('dialog', { name: 'Make W1 a task' });
     await form.waitFor();
     assert.equal(await form.getByRole('textbox', { name: 'Title' }).inputValue(), 'hello there');

@@ -6,7 +6,16 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import {
+  command,
+  expectActionKeys,
+  launchBrowser,
+  poll,
+  settled,
+  step,
+  waitForAsync,
+  writeConfig,
+} from './browser-test-utils';
 import type { Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -57,6 +66,29 @@ const rest = async (method: string, route: string, body?: unknown) => {
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null };
 };
+
+// Keys go to the Agents view, then settle.
+const press = async (page: Page, key: string) => {
+  await page.keyboard.press(key);
+  await settled(page);
+};
+const hinted = (page: Page) =>
+  page
+    .locator('[data-agents-view] [data-agents-hints] button')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+const expectHints = async (page: Page, want: string[], not: string[] = []) => {
+  const keys = await hinted(page);
+  for (const key of want) assert(keys.includes(key), `${key} in ${keys}`);
+  for (const key of not) assert(!keys.some((k) => k?.startsWith(key)), `no ${key} in ${keys}`);
+};
+const focused = (page: Page, selector: string) =>
+  page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
+const activePane = (page: Page) =>
+  page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const state = useStore.getState();
+    return state.allSessions.map((s: { id: string }) => state.getActivePaneId(s.id));
+  });
 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -120,6 +152,48 @@ try {
     await page.locator('[data-workspace-row="1"] [data-workspace-agent]:not([data-workspace-agent="closed"])').waitFor();
   });
 
+  await step('keys act on the selected workspace and its agent', async () => {
+    const ws = (await workspace(page, 1))!;
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    await expectHints(
+      page,
+      [
+        'up: select workspace',
+        'enter: open',
+        'n: new workspace',
+        '/: filter',
+        'g: go to window',
+        't: make a task',
+        'a: open agent',
+        'x: clean up',
+        'X: clean up anyway',
+        'B: keep the branch',
+      ],
+      ['d:', 'r:', 'K:', 'S:', 'v:'],
+    );
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
+      'workspace-agent',
+      'workspace-clean-up',
+      'workspace-go',
+      'workspace-open',
+      'workspace-promote',
+    ]);
+    // Enter on the view opens the selected one: focus goes to its detail.
+    await press(page, 'Enter');
+    assert(await focused(page, '[data-agent-section="detail"]'), 'enter focuses the detail');
+    await expectHints(page, ['tab: next control']);
+    await press(page, 'Shift+Tab');
+    assert(await focused(page, '[data-workspace-row="1"] button'), 'shift+tab goes to the list');
+    await press(page, 'a');
+    await page.waitForURL(/\/s\//);
+    await poll(async () => (await activePane(page)).includes(ws.agent!.pane_id!), {
+      message: 'a never showed the agent’s pane',
+    });
+    await page.goto(`${url}/agents/workspaces/1`);
+    await page.locator('[data-workspace-detail="1"]').waitFor();
+  });
+
   await step('its window opens again once closed', async () => {
     const ws = (await workspace(page, 1))!;
     await command(page, { type: 'kill_window', window_id: ws.window_id! });
@@ -127,7 +201,9 @@ try {
     // Still active: the worktree stays.
     assert.equal((await workspace(page, 1))!.phase, 'active');
     await page.locator('[data-workspace-row="1"] [data-workspace-agent="closed"]').waitFor();
-    await page.locator('[data-workspace-detail="1"]').getByRole('button', { name: 'Open', exact: true }).click();
+    await page.locator('[data-agents-view]').focus();
+    await expectHints(page, ['g: go to window'], ['a:']);
+    await press(page, 'g');
     await page.waitForURL(/\/s\//);
     await untilWorkspace(page, 1, (ws) => ws.window_id != null && ws.shell_pane != null, 'no window');
     const reopened = (await workspace(page, 1))!;
@@ -146,36 +222,128 @@ try {
     const ws = (await workspace(page, 1))!;
     writeFileSync(path.join(ws.worktree!, 'notes.txt'), 'draft\n');
     await page.goto(`${url}/agents/workspaces/1`);
-    const detail = page.locator('[data-workspace-detail="1"]');
-    await detail.getByRole('button', { name: 'Clean up', exact: true }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Clean up', exact: true }).click();
+    await page.locator('[data-workspace-detail="1"]').waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    const keepBranch = page.getByRole('switch', { name: 'Keep the branch' });
+    await press(page, 'B');
+    assert(await keepBranch.isChecked(), 'B keeps the branch');
+    await expectHints(page, ['B: delete the branch']);
+    await press(page, 'B');
+    assert(!(await keepBranch.isChecked()), 'B again deletes it');
+    await press(page, 'x');
     const refusal = page.locator('[data-workspace-refusal]');
     await refusal.locator('[data-workspace-reason="changes"]').waitFor();
     assert.match(await refusal.innerText(), /notes\.txt/);
     assert(existsSync(ws.worktree!), 'removed despite the refusal');
-    await page.getByRole('button', { name: 'Clean up anyway' }).click();
+    await settled(page);
+    await expectHints(page, ['K: keep it', 'X: clean up anyway']);
+    assert((await expectActionKeys(page)).includes('workspace-keep'));
+    // Keep it forgets the refusal.
+    await press(page, 'K');
+    await refusal.waitFor({ state: 'detached' });
+    await press(page, 'x');
+    await refusal.waitFor();
+    // Clean up anyway asks; n refuses.
+    const confirm = page.getByRole('alertdialog');
+    await press(page, 'X');
+    await confirm.waitFor();
+    assert.match(await confirm.innerText(), /uncommitted change/);
+    await press(page, 'n');
+    await confirm.waitFor({ state: 'hidden' });
+    assert.equal((await workspace(page, 1))!.phase, 'active');
+    await press(page, 'X');
+    await confirm.waitFor();
+    await press(page, 'y');
     await untilWorkspace(page, 1, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
     assert(!existsSync(ws.worktree!), 'the worktree stayed');
     assert(!branches().includes('ws-1'), 'its own branch stayed');
-    await detail.getByRole('button', { name: 'Delete', exact: true }).click();
+    await refusal.waitFor({ state: 'detached' });
+    await settled(page);
+    await expectHints(page, ['d: delete'], ['x:', 'X:', 'g:', 'K:']);
+    assert.deepEqual((await expectActionKeys(page)).sort(), ['workspace-delete', 'workspace-open']);
+    await press(page, 'd');
+    await confirm.waitFor();
+    await press(page, 'y');
     await poll(async () => !(await workspace(page, 1)), { message: 'never deleted' });
   });
 
-  await step('a merged, clean workspace is marked stale and cleaned up', async () => {
-    const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Quiet' });
-    assert.equal(created.status, 200, JSON.stringify(created.body));
-    const id = created.body.id as number;
-    await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.quiet_since != null, 'never quiet');
+  await step('the list by keyboard: filter, stale, cleanup, and delete', async () => {
+    const ids: number[] = [];
+    for (const title of ['Alpha', 'Beta']) {
+      const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      ids.push(created.body.id as number);
+    }
+    const [alpha, beta] = ids;
+    for (const id of ids)
+      await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.quiet_since != null, 'never quiet');
     await page.goto(`${url}/agents/workspaces`);
     const staleGroup = page.locator('[data-workspace-group="stale"]');
-    await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
+    for (const id of ids) await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    await expectHints(page, ['v: hide stale', 'S: clean up stale']);
+    assert((await expectActionKeys(page)).includes('workspaces-clean-up-stale'));
+    // The filter, then its results with the query kept.
+    await press(page, '/');
+    assert(await focused(page, '[data-agent-filter] input'), '/ focuses the filter');
+    await page.keyboard.type('Alpha');
+    await settled(page);
+    await press(page, 'ArrowDown');
+    await page.waitForURL(new RegExp(`/agents/workspaces/${alpha}$`));
+    assert(await focused(page, `[data-workspace-row="${alpha}"] button`), 'down goes to the match');
+    assert.equal(await page.locator(`[data-workspace-row="${beta}"]`).count(), 0);
+    await expectHints(page, ['esc: clear filter']);
+    await press(page, 'Escape');
+    await page.locator(`[data-workspace-row="${beta}"]`).waitFor();
+    // v hides and shows the stale group.
+    await press(page, 'v');
+    await expectHints(page, ['v: show stale']);
+    assert.equal(await staleGroup.locator('[data-workspace-row]').count(), 0);
+    assert(await focused(page, '[data-agent-section="list"]'), 'the hidden row’s focus goes to the list');
+    await press(page, 'v');
+    await staleGroup.locator(`[data-workspace-row="${alpha}"]`).waitFor();
+    // n opens the New dialog on the workspace form.
+    await press(page, 'n');
+    const form = page.getByRole('dialog', { name: 'New workspace' });
+    await form.waitFor();
+    await press(page, 'Escape');
+    await form.waitFor({ state: 'hidden' });
+    await page.locator('[data-agents-view]').focus();
+    // Up and down select, newest first: Beta, then Alpha.
+    await press(page, 'k');
+    await page.waitForURL(new RegExp(`/agents/workspaces/${beta}$`));
+    assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'focus follows the selection');
+    await press(page, 'Tab');
+    assert(await focused(page, '[data-agent-section="detail"]'), 'tab goes to the detail');
+    await press(page, 'Shift+Tab');
+    // A plain cleanup, then delete: the neighbor takes selection and focus.
+    await press(page, 'x');
+    await untilWorkspace(page, beta, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
+    await settled(page);
+    await press(page, 'd');
+    const confirm = page.getByRole('alertdialog');
+    await confirm.waitFor();
+    // Esc refuses, keeping focus where it was.
+    await press(page, 'Escape');
+    await confirm.waitFor({ state: 'hidden' });
+    assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'focus came back');
+    await press(page, 'd');
+    await press(page, 'y');
+    await page.waitForURL(new RegExp(`/agents/workspaces/${alpha}$`));
+    await poll(() => focused(page, `[data-workspace-row="${alpha}"] button`), {
+      message: 'focus never went to the neighbor',
+    });
     // The server counts whole seconds.
-    await poll(async () => (await rest('GET', `/api/workspaces/${id}`)).body.stale === true, {
+    await poll(async () => (await rest('GET', `/api/workspaces/${alpha}`)).body.stale === true, {
       message: 'the server never called it stale',
     });
-    await staleGroup.getByRole('button', { name: 'Clean up stale' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Clean up', exact: true }).click();
-    await untilWorkspace(page, id, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
+    await press(page, 'S');
+    await confirm.waitFor();
+    assert.match(await confirm.innerText(), /Clean up 1 stale workspace\?/);
+    await press(page, 'y');
+    await untilWorkspace(page, alpha, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
     await staleGroup.waitFor({ state: 'detached' });
   });
 
@@ -205,7 +373,9 @@ try {
     const id = created.body.id as number;
     await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.shell_pane != null, 'never set up');
     await page.goto(`${url}/agents/workspaces/${id}`);
-    await page.locator(`[data-workspace-detail="${id}"]`).getByRole('button', { name: 'Open', exact: true }).click();
+    await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await press(page, 'g');
     await page.waitForURL(/\/s\//);
     const pane = (await workspace(page, id))!.shell_pane!;
     const ran = await rest('POST', `/api/panes/${pane}/input`, {
@@ -276,8 +446,13 @@ try {
     writeFileSync(hook, `#!/bin/sh\ntouch '${started}'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`);
     chmodSync(hook, 0o755);
     const info = (await rest('GET', '/api/info')).body;
-    const retried = await rest('POST', `/api/workspaces/${id}/action`, { type: 'retry' });
-    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    await page.goto(`${url}/agents/workspaces/${id}`);
+    await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    await expectHints(page, ['r: retry', 'x: clean up'], ['g:', 't:']);
+    assert((await expectActionKeys(page)).includes('workspace-retry'));
+    await press(page, 'r');
     await poll(() => existsSync(started), { timeout: 30_000, message: 'the checkout never started' });
     assert.equal((await rest('GET', `/api/workspaces/${id}`)).body.phase, 'setup');
     const shutdown = await rest('POST', '/api/server/shutdown');
