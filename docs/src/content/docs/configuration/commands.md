@@ -103,6 +103,17 @@ Print a one-time link that sets up team mode's first admin at the team URL, wher
 Usage: oodi team-setup
 ```
 
+### `oodi invite`
+
+Print a one-time link that invites a new team member (team mode). Needs the access token or a pane of an admin's
+
+```text
+Usage: oodi invite [OPTIONS]
+
+Options:
+      --admin  Make the new member an admin
+```
+
 ### `oodi version`
 
 Print the oodi version and exit

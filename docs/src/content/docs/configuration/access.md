@@ -95,15 +95,61 @@ When the team URL is reached through oodi connect, the token isn't accepted
 there. Run `oodi team-setup` on the server instead: it prints a setup link,
 good once and for 15 minutes, that takes the token's place on the setup page.
 
+### Inviting members
+
+Admins invite people from **Settings → Members**: pick a role (member or
+admin) and select **Create invite link**. The CLI does the same:
+
+```sh
+oodi invite          # a member
+oodi invite --admin  # an admin
+```
+
+It prints `<team URL>/team/join#<code>`. `oodi invite` needs the access
+token, as on the server, or a pane of an admin's. Send the link to the new
+member. It works once, for 72 hours, and isn't shown again. Opening it asks
+for a name and an email, then creates a passkey and signs them in. Pending
+invites are listed under **Members**, where an admin can revoke one.
+
+### Managing members
+
+**Settings → Members** lists everyone with their role, last sign-in, and how
+many passkeys they have. Its menu on each member:
+
+| Action | What it does |
+| --- | --- |
+| Make admin, Make member | Changes the role |
+| Disable | Signs them out and closes every tab and connection they opened, within seconds. They can't sign in until enabled again |
+| Enable | Lets them sign in again; their old sessions stay ended |
+| Remove | Deletes them and their passkeys, and closes their connections. Invite them again to bring them back |
+
+At least one enabled admin with a passkey must remain, so the last one can't
+be demoted, disabled, or removed.
+
+### Your account
+
+**Settings → Account** shows your name, email, and passkeys:
+
+- Change your name and email.
+- **Add a passkey**, for another device or a security key, and rename or
+  remove passkeys. Your last passkey can't be removed. Removing one signs
+  out the browsers that signed in with it.
+- **Sign out** ends this browser's session. **Sign out everywhere** ends
+  every session of yours, this one too, and closes their tabs.
+
 ### Signing in and out
 
 Members sign in at the team URL with their passkey; the browser or password
-manager offers the right one. The session lasts 7 days. To sign out, run
-**Sign out** from the command palette (`<prefix> + :`). This ends the
-session on the server, so a copy of its cookie no longer works; your other
-browsers stay signed in. On a phone, use a
-synced passkey, or the QR code the browser offers to use one from another
+manager offers the right one. The session lasts 7 days. To sign out, use
+**Settings → Account**, or run **Sign out** from the command palette
+(`<prefix> + :`). This ends the session on the server, so a copy of its
+cookie no longer works; your other browsers stay signed in. On a phone, use
+a synced passkey, or the QR code the browser offers to use one from another
 device.
+
+When a session ends (signing out, a removed passkey, a disabled or removed
+member, or expiry), oodi closes the connections it opened, so its terminals
+stop at once rather than when the tab reloads.
 
 ### What changes
 
@@ -113,6 +159,7 @@ device.
 | CLI, REST, MCP | Access token as `Authorization: Bearer` | Unchanged, acting as an admin; shells get the token, so `oodi` in any pane does too |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
+| Invites and members | None | Admins, and the token (`oodi invite`, the REST API's Team routes) |
 | oodi connect | Your passkeys for the machine | Members sign in there only when its address is the team URL; otherwise relayed requests are refused. The machine's own passkeys can't be enrolled, listed, or removed |
 
 Members, their passkeys, and pending invites are kept in `state.users`

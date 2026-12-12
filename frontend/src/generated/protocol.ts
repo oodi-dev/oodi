@@ -1237,7 +1237,7 @@ export type MemberView = { id: string, name: string, email: string | null, role:
 /**
  * Unix seconds.
  */
-created: bigint,
+created: number,
 /**
  * The admin who invited them; `null` for the first admin.
  */
@@ -1245,7 +1245,7 @@ invited_by: string | null,
 /**
  * Unix seconds.
  */
-last_sign_in: bigint | null, disabled: boolean,
+last_sign_in: number | null, disabled: boolean,
 /**
  * How many passkeys they can sign in with.
  */
@@ -1260,11 +1260,11 @@ id: string, role: Role,
 /**
  * Unix seconds.
  */
-created: bigint,
+created: number,
 /**
  * Unix seconds.
  */
-expires: bigint,
+expires: number,
 /**
  * The admin who made it; `null` for the access token.
  */
@@ -1289,11 +1289,11 @@ id: string, label: string,
 /**
  * Unix seconds.
  */
-created: bigint,
+created: number,
 /**
  * Unix seconds.
  */
-last_used: bigint | null,
+last_used: number | null,
 /**
  * Whether this browser signed in with it: removing it signs it out.
  */

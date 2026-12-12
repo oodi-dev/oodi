@@ -29,10 +29,12 @@ pub struct MemberView {
     pub email: Option<String>,
     pub role: Role,
     /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
     pub created: u64,
     /// The admin who invited them; `null` for the first admin.
     pub invited_by: Option<String>,
     /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub last_sign_in: Option<u64>,
     pub disabled: bool,
     /// How many passkeys they can sign in with.
@@ -47,8 +49,10 @@ pub struct InviteView {
     pub id: String,
     pub role: Role,
     /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
     pub created: u64,
     /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
     pub expires: u64,
     /// The admin who made it; `null` for the access token.
     pub created_by: Option<String>,
@@ -81,8 +85,10 @@ pub struct AccountPasskey {
     pub id: String,
     pub label: String,
     /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
     pub created: u64,
     /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub last_used: Option<u64>,
     /// Whether this browser signed in with it: removing it signs it out.
     pub current: bool,

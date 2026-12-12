@@ -200,6 +200,54 @@ function bootstrap(form) {
   });
 }
 
+// An invite link (`/team/join#<code>`): a name, an email, and a passkey.
+function join(form) {
+  const api = endpoints();
+  const button = form.querySelector('button');
+  // Kept out of servers, logs, and the address bar, like setup codes.
+  const code = location.hash.slice(1);
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  if (!code) {
+    showStatus('This link has no invite code. Ask an admin for a new one.');
+    for (const control of form.elements) control.disabled = true;
+    return;
+  }
+  let started;
+  let sent;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    showStatus('');
+    const fields = {
+      code,
+      name: form.elements.namedItem('display-name').value.trim(),
+      email: form.elements.namedItem('email').value.trim(),
+    };
+    try {
+      const key = JSON.stringify(fields);
+      if (sent !== key) started = undefined;
+      started ??= await post(api.joinStart, fields);
+      sent = key;
+      let credential;
+      try {
+        credential = await navigator.credentials.create({ publicKey: creationOptions(started.options.publicKey) });
+      } catch (error) {
+        // Only a dismissed prompt keeps the enrollment for a retry.
+        if (error.name !== 'NotAllowedError') started = undefined;
+        throw error;
+      }
+      const { ceremony } = started;
+      started = undefined;
+      await post(api.joinFinish, { ceremony, credential: credentialJSON(credential) });
+      showStatus('Passkey added. Opening oodi…');
+      location.replace('/');
+    } catch (error) {
+      failed(error);
+      button.disabled = false;
+    }
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   // Passkeys are bound to one address; elsewhere they can't work.
   const origin = document.querySelector('main')?.dataset.origin;
@@ -220,7 +268,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const enrollButton = document.getElementById('enroll');
   const loginButton = document.getElementById('login');
   const bootstrapForm = document.getElementById('bootstrap');
+  const joinForm = document.getElementById('join');
   if (enrollButton) enroll(enrollButton);
   if (loginButton) login(loginButton).catch(failed);
   if (bootstrapForm) bootstrap(bootstrapForm);
+  if (joinForm) join(joinForm);
 });

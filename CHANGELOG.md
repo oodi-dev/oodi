@@ -33,6 +33,14 @@ actions, saved state, and API types can change in any release.
   automation, pairing links are off, and only admins can upgrade or shut
   down the server. See the trust model in Access tokens → Team mode first
   ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+- Team mode invites and member management: admins invite people from
+  Settings → Members or with `oodi invite [--admin]` (a single-use link,
+  valid for 72 hours, that asks for a name and email and creates a passkey),
+  change roles, and disable, enable, or remove members. Settings → Account
+  changes your name and email, adds, renames, and removes passkeys, and
+  signs you out everywhere. Disabling or removing a member, or removing a
+  passkey, closes the connections its sessions opened within seconds. The
+  REST API's new Team routes cover all of it.
 
 ### Changed
 

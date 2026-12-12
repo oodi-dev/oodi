@@ -19,11 +19,19 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 /// lives as long as the connection, including WebSockets upgraded from it.
 pub struct Live {
     cut: CancellationToken,
+    /// Cancelled once the connection is gone.
+    ended: CancellationToken,
 }
 
 impl Live {
     pub fn cut(&self) {
         self.cut.cancel();
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.ended.cancel();
     }
 }
 
@@ -35,6 +43,7 @@ impl Connection {
     pub fn new() -> Self {
         Self(Arc::new(Live {
             cut: CancellationToken::new(),
+            ended: CancellationToken::new(),
         }))
     }
 
@@ -116,6 +125,35 @@ impl<T: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Cuttable<T> {
     }
 }
 
+/// Shuts a direct connection's socket down as soon as it's cut. Its I/O
+/// fails once polled, but a socket nothing reads (one that only sends, as
+/// `/ws/sysstat` does) would otherwise stay open until it next writes, and
+/// some proxies then pass on neither its end nor its reset.
+fn shut_down_when_cut(stream: &tokio::net::TcpStream, connection: &Connection) {
+    #[cfg(unix)]
+    {
+        use std::os::fd::{AsFd, AsRawFd};
+        // A duplicate, so the number can't name another socket by then; held
+        // only until the connection ends, so it doesn't keep it open.
+        let Ok(fd) = stream.as_fd().try_clone_to_owned() else {
+            return;
+        };
+        let cut = connection.0.cut.clone();
+        let ended = connection.0.ended.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                () = cut.cancelled() => {
+                    // SAFETY: `fd` is an open socket this task owns.
+                    unsafe { libc::shutdown(fd.as_raw_fd(), libc::SHUT_RDWR) };
+                }
+                () = ended.cancelled() => {}
+            }
+        });
+    }
+    #[cfg(not(unix))]
+    let _ = (stream, connection);
+}
+
 /// The server's TCP listener, whose connections can be cut.
 pub struct Listener(pub tokio::net::TcpListener);
 
@@ -125,7 +163,9 @@ impl axum::serve::Listener for Listener {
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         let (stream, addr) = axum::serve::Listener::accept(&mut self.0).await;
-        (cuttable(stream, &Connection::new()), addr)
+        let connection = Connection::new();
+        shut_down_when_cut(&stream, &connection);
+        (cuttable(stream, &connection), addr)
     }
 
     fn local_addr(&self) -> std::io::Result<Self::Addr> {
@@ -245,5 +285,83 @@ mod tests {
             .expect("the cut connection stayed open")
             .unwrap();
         assert!(result.is_err());
+    }
+
+    /// A cut connection's socket is shut down at once, even while nothing
+    /// reads or writes it.
+    #[tokio::test]
+    async fn cutting_shuts_an_idle_socket_down() {
+        use axum::extract::ws::WebSocketUpgrade;
+        use axum::routing::get;
+        use axum::Extension;
+        use futures_util::StreamExt;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Connection>();
+        let app = Router::new().route(
+            "/ws",
+            get(
+                move |ws: WebSocketUpgrade, Extension(connection): Extension<Connection>| {
+                    tx.send(connection).unwrap();
+                    async move {
+                        ws.on_upgrade(|socket| async move {
+                            let _socket = socket;
+                            std::future::pending::<()>().await;
+                        })
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(Listener(listener), Service(app)).await });
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws"))
+            .await
+            .unwrap();
+        rx.recv().await.unwrap().0.cut();
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while let Some(Ok(_)) = socket.next().await {}
+        })
+        .await;
+        assert!(ended.is_ok(), "the socket stayed open");
+    }
+
+    /// A WebSocket that only sends, as `/ws/sysstat` does, ends too.
+    #[tokio::test]
+    async fn cutting_ends_a_sending_websocket() {
+        use axum::extract::ws::{Message, WebSocketUpgrade};
+        use axum::routing::get;
+        use axum::Extension;
+        use futures_util::StreamExt;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Connection>();
+        let app = Router::new().route(
+            "/ws",
+            get(
+                move |ws: WebSocketUpgrade, Extension(connection): Extension<Connection>| {
+                    tx.send(connection).unwrap();
+                    async move {
+                        ws.on_upgrade(|mut socket| async move {
+                            loop {
+                                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                if socket.send(Message::Text("tick".into())).await.is_err() {
+                                    break;
+                                }
+                            }
+                        })
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(Listener(listener), Service(app)).await });
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws"))
+            .await
+            .unwrap();
+        socket.next().await.unwrap().unwrap();
+        rx.recv().await.unwrap().0.cut();
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while let Some(Ok(_)) = socket.next().await {}
+        })
+        .await;
+        assert!(ended.is_ok(), "the socket stayed open");
     }
 }

@@ -1921,7 +1921,21 @@ the sign-in page is the bootstrap form: the token (never relayed) or a setup
 code from `oodi team-setup` (`POST /api/team/setup`, Bearer only; single
 use, 15 min, in the link's fragment), a name, and a passkey make the first
 admin. Relayed requests reach team sign-in only when the connect
-registration's URL is the team URL. `oodi team-seed` (hidden) enrolls
+registration's URL is the team URL. Admins invite members (`team/api.rs`: `POST
+/api/team/invites`, `oodi invite`): a hashed, single-use code good for 72
+hours in a `/team/join#<code>` link, whose page (`/team/join/*`) takes a
+name and email and enrolls a passkey; Settings → Members (`TeamSettings.tsx`)
+changes roles, disables, and removes, and Settings → Account a member's own
+name, email, passkeys, and sessions. Store changes go through
+`Team::change`, all or nothing, refused if no enabled admin with a passkey
+would remain, then `cut_ended` cuts tracked connections whose member or
+session no longer signs in (but the one asking, which carries its reply).
+`protect_team` tracks the connection each member request came on
+(`Team::sign_in_request`): direct connections are cuttable like relayed ones
+(`connection.rs`: `Listener` wraps accepted sockets in `Cuttable`, whose I/O
+fails once cut, and shuts the socket down at once, so a socket nothing reads
+closes too), and `Service` puts the `Connection` and `ConnectInfo` in each
+request. `oodi team-seed` (hidden) enrolls
 members whose keys tests hold; `// browser-test-stack: team` seeds Ada
 (admin) and Bob, `team bootstrap` both as members, and `signInAs` in
 `browser-test-utils.ts` signs one in with a virtual authenticator. The app

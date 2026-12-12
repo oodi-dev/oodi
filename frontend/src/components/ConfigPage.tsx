@@ -47,6 +47,7 @@ import {
 } from '../state/configDefaults';
 import { useStore } from '../state/store';
 import { ConnectSettings, ConnectSetup } from './ConnectSettings';
+import { AccountSettings, MembersSettings, useTeamMe } from './TeamSettings';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
@@ -314,6 +315,8 @@ const TAB_LABELS = {
   terminal: 'Terminal',
   effects: 'Effects',
   connect: 'Connect',
+  account: 'Account',
+  members: 'Members',
 };
 type SettingsTab = keyof typeof TAB_LABELS;
 const SETTINGS_TABS = Object.keys(TAB_LABELS) as SettingsTab[];
@@ -536,6 +539,8 @@ export function ConfigPage({ config, send, request }: Props) {
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const [tab, setTab] = useState<SettingsView>('general');
   const connect = useStore((state) => state.connect);
+  // Team mode: Account for members, Members for admins.
+  const me = useTeamMe();
   const setConfigPreview = useStore((state) => state.setConfigPreview);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
   const [draft, setDraft] = useState(() => initialDraft(config));
@@ -1198,12 +1203,27 @@ export function ConfigPage({ config, send, request }: Props) {
         connect ? <ConnectSettings key="connect" status={connect} /> : <ConnectSetup key="connect" />,
       ),
     ],
+    account: me?.id
+      ? [plainEntry('account', 'Account name email passkeys sign out everywhere', <AccountSettings key="account" />)]
+      : [],
+    members:
+      me?.role === 'admin'
+        ? [
+            plainEntry(
+              'members',
+              'Members team invite role admin disable remove',
+              <MembersSettings key="members" me={me} />,
+            ),
+          ]
+        : [],
     logging: [
       text('consoleLevel', 'Console level', `What oodi writes to standard error. ${LOG_LEVEL_TIP}`),
       text('fileLevel', 'File level', `What oodi writes to its log file. ${LOG_LEVEL_TIP}`),
     ],
   };
 
+  // Tabs with nothing to show (Account and Members outside team mode) are left out.
+  const shownViews = VIEWS.filter((value) => value === 'file' || entries[value].length > 0);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const results = SETTINGS_TABS.map((value) => ({
@@ -1284,7 +1304,7 @@ export function ConfigPage({ config, send, request }: Props) {
           return;
         }
         if (typeToSearch(e, searchRef.current)) return;
-        if (!searching && !cycleTabs(e, VIEWS, tab, setTab)) enterTabPanel(e);
+        if (!searching && !cycleTabs(e, shownViews, tab, setTab)) enterTabPanel(e);
       }}
     >
       <Layout
@@ -1330,7 +1350,7 @@ export function ConfigPage({ config, send, request }: Props) {
                       hasDivider
                       isFullBleed
                     >
-                      {VIEWS.map((value) => (
+                      {shownViews.map((value) => (
                         <Tab key={value} value={value} label={VIEW_LABELS[value]} panelId={`settings-${value}`} />
                       ))}
                     </TabList>
