@@ -609,11 +609,10 @@ export function useEpicPage(
   const compacting = epic?.compaction
     ? `compact-${epic.compaction.number} is under way: accept or discard it in Compaction first`
     : null;
-  /** Starts compacting a doc, else every included one; true once it started, showing its section. */
+  /** Starts compacting a doc (selecting it), else every included one; true once it started. The caller shows it. */
   const compact = async (doc?: string) => {
-    const started = await act({ type: 'compact', doc }, "Can't start compacting");
-    if (started) setTab('compaction');
-    return started;
+    if (doc !== undefined) selectDoc(doc);
+    return act({ type: 'compact', doc }, "Can't start compacting");
   };
   const openDoc = async (path: string) => {
     update(() => ({ tab: 'docs', doc: path, docAt: docs.findIndex((d) => d.path === path) }));
@@ -621,7 +620,12 @@ export function useEpicPage(
   };
   const toggle = async (doc: Doc) => {
     if (id === undefined) return;
-    update((s) => ({ pending: [...s.pending, doc.path] }));
+    // The doc toggled is the one selected, so focus follows it to the other list.
+    update((s) => ({
+      pending: [...s.pending, doc.path],
+      doc: doc.path,
+      docAt: docs.findIndex((d) => d.path === doc.path),
+    }));
     const failure = await request({
       type: 'epic_action',
       id,

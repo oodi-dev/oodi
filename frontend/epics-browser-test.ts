@@ -205,8 +205,9 @@ try {
     assert.equal(await page1.locator('[data-page-editor]').getAttribute('data-page-editor'), docs.panes[0].id);
     // The tab's one editor of the pane is the page's.
     assert.equal(await page.locator('[data-native-editor][data-pane-id]').count(), 1);
-    await editor.click();
-    await page.keyboard.press('ControlOrMeta+End');
+    // The editor has the keyboard once it opens.
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-editor]'));
+    await pressOn(page, 'ControlOrMeta+End');
     await page.keyboard.type(`\n${DECISION}\n`);
     // The editor takes the keys, so the footer offers none of the page's: they hide, keeping its height.
     await settled(page);
@@ -214,8 +215,8 @@ try {
     assert.equal(await page.locator('[data-agents-view] [data-agents-hints-hidden]').count(), 1);
     await page.keyboard.type('s');
     await settled(page);
-    await page.keyboard.press('Backspace');
-    await page.keyboard.press('ControlOrMeta+s');
+    await pressOn(page, 'Backspace');
+    await pressOn(page, 'ControlOrMeta+s');
     const file = path.join(await dir(), 'design.md');
     await poll(() => readFileSync(file, 'utf8').includes(DECISION), { message: 'design.md was never saved' });
     assert.deepEqual(
@@ -369,6 +370,7 @@ try {
     await pressOn(page, 'j');
     assert(await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'), 'j selects the next doc');
     assert((await hintsOn(page)).includes('i: by reference'));
+    await expectActionKeys(page);
     await pressOn(page, 'i');
     await page1.locator('[data-epic-docs-referenced] [data-epic-doc="design.md"]').waitFor();
     await page1
@@ -382,6 +384,7 @@ try {
       () => !!document.activeElement?.matches('[data-epic-docs-referenced] [data-epic-doc="design.md"] button'),
     );
     assert((await hintsOn(page)).includes('i: include'));
+    await expectActionKeys(page);
     await pressOn(page, 'i');
     await page1.locator('[data-epic-docs-included] [data-epic-doc="design.md"]').waitFor();
     await page1.locator(`[data-epic-tokens="${total}"]`).first().waitFor();
@@ -688,6 +691,20 @@ try {
     await page1.waitFor();
   });
 
+  /** Right after a compaction ends, without refocusing: History has the keyboard, and Enter shows a diff. */
+  const historyKeysWork = async () => {
+    await page1.locator('[data-epic-commit]').first().waitFor();
+    await settled(page);
+    assert(await focusIn(page, 'history'), 'focus is in History');
+    const keys = await hintsOn(page);
+    assert(keys.includes('up: select commit') && keys.includes('enter: show diff'), `${keys}`);
+    await expectActionKeys(page);
+    await pressOn(page, 'Enter');
+    await page1.locator('[data-epic-commit-expanded]').waitFor();
+    await pressOn(page, 'Enter');
+    await page1.locator('[data-epic-commit-expanded]').waitFor({ state: 'detached' });
+  };
+
   await step('discarding a compaction leaves the docs as they were', async () => {
     const card = page1.locator('[data-epic-compaction="2"][data-compaction-phase="review"]');
     const compaction = (await epic(page))!.compaction!;
@@ -720,51 +737,88 @@ try {
     assert.equal(readFileSync(path.join(await dir(), 'design.md'), 'utf8'), LONG);
     assert(!existsSync(compaction.worktree), 'the worktree stayed');
     await poll(async () => (await compactionWindows()).length === 0, { message: 'its window stayed' });
-    // Its section goes, leaving History.
+    // Its section goes, leaving History, whose keys work at once.
     await page1.getByRole('tab', { name: 'History', selected: true }).waitFor();
     assert.equal(await page1.getByRole('tab', { name: 'Compaction' }).count(), 0);
+    await historyKeysWork();
   });
 
-  await step('a compaction with a conflict is accepted by keys, with the side chosen by keys', async () => {
+  await step('a compaction with conflicts is accepted by keys, with sides chosen by keys', async () => {
     const design = path.join(await dir(), 'design.md');
+    const index = path.join(await dir(), 'index.md');
     assert.equal(readFileSync(design, 'utf8'), LONG);
     await page.locator('[data-agents-view]').focus();
     await pressOn(page, '2');
-    for (let i = 0; i < 4; i++) await pressOn(page, 'k');
-    await pressOn(page, 'j');
-    assert(await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'), 'design.md is selected');
-    // z compacts it, and focus follows to its section.
-    await pressOn(page, 'z');
+    await page1.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
+    // Z compacts every included doc, after asking, and focus follows to its section.
+    await pressOn(page, 'Z');
+    await page.getByRole('alertdialog', { name: "Compact E1's docs?" }).waitFor();
+    await pressOn(page, 'y');
     const card = page1.locator('[data-epic-compaction="3"]');
     await card.waitFor();
     await page1.getByRole('tab', { name: 'Compaction', selected: true }).waitFor();
     await waitForAsync(page, () => !!document.activeElement?.matches('[data-agent-section="compaction"]'));
-    // Edited meanwhile, on the lines it rewrites.
+    // Edited meanwhile, on lines it rewrites: two conflicts.
     writeFileSync(design, LONG.replace('A long story', 'A longer story'));
+    const lines = readFileSync(index, 'utf8').split('\n');
+    const at = lines.findIndex((line, i) => i > 0 && line.trim() !== '');
+    lines[at] += ' Edited meanwhile.';
+    const edited = lines.join('\n');
+    writeFileSync(index, edited);
     await page1.locator('[data-epic-compaction="3"][data-compaction-phase="review"]').waitFor({ timeout: 60_000 });
-    await waitForAsync(page, () => !!document.querySelector('[data-epic-diff="compact-3"]'));
+    await card.locator('[data-epic-diff="compact-3"]').waitFor();
     await settled(page);
-    // a tries to accept, which finds the conflict.
+    await expectActionKeys(page);
+    // a tries to accept, which finds the conflicts.
     await pressOn(page, 'a');
     await card.locator('[data-compaction-conflict="design.md"]').waitFor();
+    await card.locator('[data-compaction-conflict="index.md"]').waitFor();
     await card.locator('[data-epic-diff="meanwhile"]').waitFor();
     await settled(page);
     let keys = await hintsOn(page);
     assert(keys.includes('up: select conflict') && keys.includes('left: keep current / use compacted'), `${keys}`);
     assert(!keys.includes('a: accept'), `no side chosen yet: ${keys}`);
     await expectActionKeys(page);
-    await pressOn(page, 'j');
+    const order = await card
+      .locator('[data-compaction-conflict]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-compaction-conflict')!));
+    const side = (doc: string) => card.locator(`[data-compaction-conflict="${doc}"]`).getAttribute('data-compaction-side');
+    // The first is selected: Left keeps the current doc, Right takes the compacted one.
     await pressOn(page, 'ArrowLeft');
-    await card.locator('[data-compaction-conflict="design.md"][data-compaction-side="current"]').waitFor();
+    assert.equal(await side(order[0]), 'current');
     await pressOn(page, 'ArrowRight');
-    await card.locator('[data-compaction-conflict="design.md"][data-compaction-side="compacted"]').waitFor();
+    assert.equal(await side(order[0]), 'compacted');
+    // With focus on the first's side (a click), j hands the keyboard back to the section for the second.
+    await card.locator(`[data-compaction-conflict="${order[0]}"] [role="radio"]`).first().focus();
+    await pressOn(page, 'j');
+    assert(
+      await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="compaction"]')),
+      'j leaves the first conflict’s side',
+    );
+    await pressOn(page, 'ArrowLeft');
+    assert.equal(await side(order[1]), 'current');
+    assert.equal(await side(order[0]), 'compacted');
+    // k goes back to the first.
+    await pressOn(page, 'k');
+    await pressOn(page, 'ArrowRight');
+    assert.equal(await side(order[0]), 'compacted');
+    assert.equal(await side(order[1]), 'current');
+    // design.md compacted, index.md as edited.
+    if (order[0] !== 'design.md') {
+      await pressOn(page, 'ArrowLeft');
+      await pressOn(page, 'j');
+      await pressOn(page, 'ArrowRight');
+    }
     keys = await hintsOn(page);
     assert(keys.includes('a: accept'), `${keys}`);
+    await expectActionKeys(page);
     await pressOn(page, 'a');
     await poll(async () => (await epic(page))!.compaction === null, { message: 'never accepted' });
     assert.equal(readFileSync(design, 'utf8'), COMPACTED);
-    assert.equal((await history())[0].summary, 'Compact design.md (compact-3)');
+    assert.equal(readFileSync(index, 'utf8'), edited);
+    assert.match((await history())[0].summary, /\(compact-3\)$/);
     await page1.getByRole('tab', { name: 'History', selected: true }).waitFor();
+    await historyKeysWork();
   });
 
   /** The ids of the epic page's tasks in `group`, in the order shown, and its count. */

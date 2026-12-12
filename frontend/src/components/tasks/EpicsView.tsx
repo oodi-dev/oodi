@@ -123,6 +123,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const plannerPane = actions.planner.state === 'running' && !epicPage.editor.pane ? actions.planner.pane : undefined;
   const plannerChat = !!plannerPane?.chat;
   const host = usePageKeysHost();
+  // The epic and section shown now, for replies that arrive later.
+  const shownPage = useRef({ epic: selected?.id, tab: epicPage.tab });
+  shownPage.current = { epic: selected?.id, tab: epicPage.tab };
   const rootRef = useRef<HTMLDivElement>(null);
   // The section with focus, for the keys and hints that depend on it.
   const [section, setSection] = useState<string | null>(null);
@@ -146,6 +149,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const index = selected ? ordered.indexOf(selected) : -1;
     moveTo(index < 0 ? ordered[by > 0 ? 0 : ordered.length - 1] : ordered[index + by]);
   };
+  /** The epic page's shown section. */
+  const shownSection = () =>
+    rootRef.current?.querySelector<HTMLElement>('[role="tabpanel"][data-agent-section]') ?? null;
   const sectionNamed = (name: string) =>
     rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
   /** From the filter into what it matches, keeping the query: the selected epic if listed, else the first. */
@@ -193,9 +199,10 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const next = conflict ? (conflicts[conflicts.indexOf(conflict) + by] ?? conflict) : conflicts[0];
     if (next === undefined) return;
     flushSync(() => epicPage.compaction.selectConflict(next));
-    sectionNamed('compaction')
-      ?.querySelector(`[data-compaction-conflict="${CSS.escape(next)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    const section = sectionNamed('compaction');
+    // Focus left in another conflict's side would take arrows for that one: the section keeps it.
+    if (document.activeElement?.closest('[data-compaction-conflict]')) section?.focus();
+    section?.querySelector(`[data-compaction-conflict="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' });
   };
   /** Focuses a row's own button in a section. */
   const focusRow = (name: string, selector: string) => {
@@ -207,11 +214,17 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     ctx.docTo === undefined ? ctx.page.docs.doc : ctx.page.docs.list.find((d) => d.path === ctx.docTo);
   const commitOf = (ctx: EpicsCtx) =>
     ctx.commitTo === undefined ? ctx.page.history.commit : ctx.page.history.commits.find((c) => c.id === ctx.commitTo);
-  /** Once a compaction started from the docs, focus follows it to its section, unless it moved on meanwhile. */
-  const toCompaction = (started: boolean) => {
+  /**
+   * Once a compaction started from the docs of epic `id`, the page and focus
+   * follow it to its section, unless another epic or section shows by then,
+   * or focus moved out of the docs.
+   */
+  const toCompaction = (id: number | undefined) => (started: boolean) => {
+    const { epic, tab } = shownPage.current;
+    if (!started || epic !== id || tab !== 'docs') return;
     const active = document.activeElement;
     const from = active && active !== document.body ? sectionOf(active)?.getAttribute('data-agent-section') : 'docs';
-    if (started && (from === 'docs' || from === 'detail')) showSection('compaction');
+    if (from === 'docs' || from === 'detail') showSection('compaction');
   };
   /** The compaction section shows a compaction in review. */
   const reviewing = (ctx: EpicsCtx) => ctx.section === 'compaction' && ctx.page.compaction.review;
@@ -415,7 +428,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       keys: ['z'],
       label: 'compact doc',
       when: (ctx) => ctx.section === 'docs' && !!docOf(ctx) && ctx.page.docs.canCompact,
-      run: (ctx) => void ctx.page.docs.compact(docOf(ctx)!.path).then(toCompaction),
+      run: (ctx) => void ctx.page.docs.compact(docOf(ctx)!.path).then(toCompaction(ctx.selected?.id)),
     },
     {
       action: 'epic-docs-compact-all',
@@ -423,7 +436,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       label: 'compact all',
       when: (ctx) => ctx.section === 'docs' && ctx.page.docs.included.length > 0 && ctx.page.docs.canCompact,
       confirm: (ctx) => ctx.page.docs.confirmCompactAll(),
-      run: (ctx) => void ctx.page.docs.compact().then(toCompaction),
+      run: (ctx) => void ctx.page.docs.compact().then(toCompaction(ctx.selected?.id)),
     },
     // The history section's.
     {
@@ -491,7 +504,10 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       label: 'keep current',
       hidden: true,
       when: (ctx) => reviewing(ctx) && ctx.page.compaction.conflict !== undefined,
-      run: (ctx) => ctx.page.compaction.choose(ctx.page.compaction.conflict!, 'current'),
+      run: (ctx, e) => {
+        if (onSide(e)) return false;
+        ctx.page.compaction.choose(ctx.page.compaction.conflict!, 'current');
+      },
     },
     {
       action: 'epic-conflict-compacted',
@@ -499,7 +515,10 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       hintKeys: ['left', 'right'],
       label: 'keep current / use compacted',
       when: (ctx) => reviewing(ctx) && ctx.page.compaction.conflict !== undefined,
-      run: (ctx) => ctx.page.compaction.choose(ctx.page.compaction.conflict!, 'compacted'),
+      run: (ctx, e) => {
+        if (onSide(e)) return false;
+        ctx.page.compaction.choose(ctx.page.compaction.conflict!, 'compacted');
+      },
     },
     {
       // A side picked by its segment.
@@ -732,8 +751,19 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     lastFocus.current = null;
     const active = document.activeElement;
     if (was.section === 'list' || (active && active !== document.body)) return;
-    const to = sectionNamed(was.section) ?? (was.section === 'docs' ? sectionNamed('detail') : null);
+    // A section that went (a compaction ended, the docs editor hid) hands over to the one shown, else the epic.
+    const to =
+      sectionNamed(was.section) ?? (PAGE_SECTIONS.has(was.section) ? (shownSection() ?? sectionNamed('detail')) : null);
     if (to) focusSection(to);
+  });
+
+  // The focused section can change under focus: the epic page's panel takes another section's name (History once a
+  // compaction ends) and keeps focus, with no focus event to say so.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (!active || !rootRef.current?.contains(active) || active.closest(DIALOGS)) return;
+    const name = sectionOf(active)?.getAttribute('data-agent-section') ?? null;
+    if (name !== section) setSection(name);
   });
 
   const back = (
@@ -998,6 +1028,10 @@ const PAGE_SECTIONS: ReadonlySet<string | null> = new Set(['tasks', 'docs', 'his
 
 /** Dialogs, whose focus leaves the section that opened them as it was. */
 const DIALOGS = 'dialog, [role="dialog"], [role="alertdialog"]';
+
+/** Whether a key reached a conflict's side, whose radios take their own arrows (and choose, selecting its conflict). */
+const onSide = (e: KeyboardEvent<HTMLElement> | null) =>
+  !!(e?.target as Element | undefined)?.closest('[data-compaction-conflict] [role="radiogroup"]');
 
 /** Whether a key reached another control than a row of `row`'s: it presses itself. */
 const onOtherControl = (e: KeyboardEvent<HTMLElement> | null, row: string) => {
