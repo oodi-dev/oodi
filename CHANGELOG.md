@@ -46,6 +46,11 @@ actions, saved state, and API types can change in any release.
   agents, `[` and `]` shorten or lengthen the time range, `t` changes the
   token type, and Tab reaches every control
   ([#386](https://github.com/oodi-dev/oodi/pull/386)).
+- Team mode: each pane belongs to the member who created it, and its shell
+  gets a pane token that acts as that member instead of the access token,
+  so `oodi` in a member's pane can't do what only admins can, and stops
+  working once the member is disabled
+  ([#392](https://github.com/oodi-dev/oodi/pull/392)).
 - An epic's page works from the keyboard: `1`–`4` and Tab go to its tasks,
   docs, history, and compaction, `Esc` goes back to the list, and in its
   tasks `j`/`k` select, `Enter` opens, and `n` creates a task in the epic.
@@ -70,6 +75,9 @@ actions, saved state, and API types can change in any release.
   the keys of the view you're in. Key help has an Agents and a Panes tab,
   the current view's first, each listing its own keys and then the shared
   ones.
+- Settings' **Key binds** tab lists keys by view, Panes, Agents, and
+  Shared, and saves the Agents view's keys to `[agents-keys]`. An action
+  whose key another took says which, rather than disappearing.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task

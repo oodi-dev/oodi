@@ -37,11 +37,17 @@ struct ServerMessage {
 pub async fn handle(
     ws: WebSocketUpgrade,
     State(state): State<Arc<FilesState>>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+    // Worktree windows it opens are this member's.
+    let principal = principal.map(|axum::Extension(p)| p);
+    let member = principal.and_then(|p| p.member());
+    ws.on_upgrade(move |socket| async move {
+        crate::team::while_valid(principal, handle_socket(socket, state, member)).await;
+    })
 }
 
-async fn handle_socket(socket: WebSocket, state: Arc<FilesState>) {
+async fn handle_socket(socket: WebSocket, state: Arc<FilesState>, member: Option<uuid::Uuid>) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (tx, mut rx) = mpsc::channel::<String>(64);
 
@@ -75,10 +81,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<FilesState>) {
 
         let state = state.clone();
         let tx = tx.clone();
-        tokio::spawn(async move {
+        tokio::spawn(crate::team::acting(member, async move {
             let response = dispatch(&request, &state).await;
             let _ = tx.send(serde_json::to_string(&response).unwrap()).await;
-        });
+        }));
     }
 }
 

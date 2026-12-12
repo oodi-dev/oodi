@@ -432,7 +432,11 @@ chat: PaneChat | null,
 /**
  * Set on a pane oodi made for a system session's owner.
  */
-tag?: SystemTag, };
+tag?: SystemTag,
+/**
+ * The team member who created it.
+ */
+owner?: string, };
 
 // prettier-ignore
 export type WindowSnapshot = { id: string, name: string,
@@ -676,6 +680,20 @@ cli_shell: string | null,
  * Exact `[keys]` overrides from config.toml. `binds` is the effective table.
  */
 keys: { [key in string]: string },
+/**
+ * Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
+ */
+agents_keys: { [key in string]: string },
+/**
+ * The built-in second-key defaults before overrides, for Settings to
+ * resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+ */
+default_binds: Array<Bind>, agents_default_binds: Array<Bind>,
+/**
+ * Extra Panes keys for actions already bound (hjkl), each added only
+ * while no other bind has its key.
+ */
+alias_binds: Array<Bind>,
 /**
  * `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
  */
@@ -1763,7 +1781,12 @@ git: WorkspaceGit | null,
 /**
  * Its worktree's directory is gone, so cleanup only forgets it.
  */
-missing: boolean, };
+missing: boolean,
+/**
+ * The team member who created it, standalone: its setup and agent act
+ * as them, so the panes they make are theirs.
+ */
+created_by?: string, };
 
 // prettier-ignore
 export type NewWorkspace = {
@@ -2338,7 +2361,11 @@ expected_stages: Array<ReviewStage> | null, } | { "type": "clean_up", keep_branc
 epic?: number | null, } | { "type": "set_dependencies", dependencies: Array<Dependency>, } | { "type": "back_to_draft" } | { "type": "duplicate" } | { "type": "set_epic", epic: number | null, };
 
 // prettier-ignore
-export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
+export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string },
+/**
+ * `[agents-keys]`.
+ */
+agents_keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
 /**
  * `[native-editor] vim`.
  */

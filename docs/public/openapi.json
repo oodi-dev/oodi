@@ -11201,6 +11201,14 @@
                 "type": "null"
               }
             ]
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it."
           }
         }
       },
@@ -14375,6 +14383,14 @@
           "missing": {
             "type": "boolean",
             "description": "Its worktree's directory is gone, so cleanup only forgets it."
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it, standalone: its setup and agent act\nas them, so the panes they make are theirs."
           }
         }
       },

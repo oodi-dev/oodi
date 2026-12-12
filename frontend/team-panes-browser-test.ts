@@ -1,0 +1,175 @@
+// browser-test-stack: team
+/**
+ * Team mode's pane owners and pane tokens: a member's new pane is theirs,
+ * and its shell's `oodi` acts as them, not as an admin.
+ */
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Page } from 'playwright';
+import { command, launchBrowser, poll, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+const { Bob } = teamMembers();
+const scratch = mkdtempSync(path.join(tmpdir(), 'oodi-team-panes-'));
+
+type Pane = { id: string; owner?: string };
+/** Every pane the page's store holds, with its owner. */
+const panes = (page: Page) =>
+  page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return (
+      useStore.getState().allSessions as { windows: { panes: { id: string; owner?: string }[] }[] }[]
+    ).flatMap((s) => s.windows.flatMap((w) => w.panes.map(({ id, owner }) => ({ id, owner }))));
+  }) as Promise<Pane[]>;
+const me = (page: Page) =>
+  page.evaluate(() => fetch('/api/team/me', { cache: 'no-store' }).then((r) => r.json())) as Promise<{
+    id: string;
+  }>;
+
+/** Runs `script` in `pane`'s shell and returns what it wrote to its file. */
+async function inShell(page: Page, pane: string, name: string, script: string) {
+  const out = path.join(scratch, name);
+  const text = `{ ${script} ; } > '${out}.tmp' 2>&1; echo "rc=$?" >> '${out}.tmp'; mv '${out}.tmp' '${out}'`;
+  const response = await page.request.post(`${url}/api/panes/${pane}/input`, { data: { text, keys: ['Enter'] } });
+  assert(response.ok(), await response.text());
+  await poll(() => existsSync(out), { timeout: 20_000 });
+  return readFileSync(out, 'utf8');
+}
+
+const browser = await launchBrowser();
+try {
+  const bob = await signInAs(browser, url, Bob);
+  const { id: bobId } = await me(bob);
+
+  const before = await panes(bob);
+  assert(
+    before.every((p) => !p.owner),
+    'startup panes have no owner',
+  );
+
+  const pane = await step("a member's new window is theirs", async () => {
+    const sessionId = await bob.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return (useStore.getState().allSessions as { id: string }[])[0].id;
+    });
+    await command(bob, { type: 'create_window', session_id: sessionId });
+    const created = (await panes(bob)).filter((p) => !before.some((b) => b.id === p.id));
+    assert.equal(created.length, 1);
+    assert.equal(created[0].owner, bobId);
+    // Its shell starts once a tab shows it.
+    await waitForAsync(bob, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().terminals.size > 0;
+    });
+    return created[0].id;
+  });
+
+  await step("its shell's token is a pane token acting as the member", async () => {
+    const out = await inShell(
+      bob,
+      pane,
+      'me',
+      `case "$OODI_AUTH_TOKEN" in p1.${pane}.*) echo pane-token;; *) echo other;; esac; ` +
+        `curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" "$OODI_API_URL/api/team/me"`,
+    );
+    assert.match(out, /^pane-token$/m, out);
+    assert(out.includes(`"id":"${bobId}"`), out);
+    assert.match(out, /rc=0/);
+  });
+
+  await step('it can do what the member can, not what only admins can', async () => {
+    const agents = await inShell(bob, pane, 'agents', `"$OODI_BIN" agents`);
+    assert.match(agents, /rc=0$/m, agents);
+    const notify = await inShell(bob, pane, 'notify', `"$OODI_BIN" send-notification 'From Bob'`);
+    assert.match(notify, /rc=0$/m, notify);
+    await bob.getByText('From Bob').first().waitFor();
+    const task = await inShell(
+      bob,
+      pane,
+      'task',
+      `d=$(mktemp -d) && git -C "$d" init -q && "$OODI_BIN" task create --draft --repo "$d" 'From Bob' 'A draft.'`,
+    );
+    assert.match(task, /rc=0$/m, task);
+    const shutdown = await inShell(
+      bob,
+      pane,
+      'shutdown',
+      `curl -sS -o /dev/null -w '%{http_code}\\n' -X POST -H "Authorization: Bearer $OODI_AUTH_TOKEN" "$OODI_API_URL/api/server/shutdown"`,
+    );
+    assert.match(shutdown, /^403$/m, shutdown);
+  });
+
+  await step('a command started in a new window acts as the member at once', async () => {
+    const seen = path.join(scratch, 'command-me');
+    const script = `curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" "$OODI_API_URL/api/team/me" > '${seen}.tmp'; mv '${seen}.tmp' '${seen}'`;
+    const out = await inShell(bob, pane, 'command', `"$OODI_BIN" new-window -- sh -c '${script.replaceAll("'", "'\\''")}'`);
+    assert.match(out, /rc=0$/m, out);
+    await poll(() => existsSync(seen), { timeout: 15_000 });
+    const body = readFileSync(seen, 'utf8');
+    assert(body.includes(`"id":"${bobId}"`), body);
+  });
+
+  await step("`oodi upgrade` from the member's pane is refused as theirs", async () => {
+    const out = await inShell(bob, pane, 'upgrade', `"$OODI_BIN" upgrade`);
+    assert.match(out, /Only an admin can do this/, out);
+    assert.match(out, /rc=1$/m, out);
+  });
+
+  await step("a member's standalone workspace window is theirs", async () => {
+    const out = await inShell(
+      bob,
+      pane,
+      'workspace',
+      `d=$(mktemp -d) && git -C "$d" init -q && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init && "$OODI_BIN" workspace new --repo "$d" --interface none`,
+    );
+    assert.match(out, /rc=0$/m, out);
+    const id = out.match(/^\s*W?(\d+)\s*$/m)?.[1];
+    assert(id, out);
+    const shellPane = await poll(
+      async () => {
+        const response = await bob.request.get(`${url}/api/workspaces/${id}`);
+        if (!response.ok()) return undefined;
+        const ws = (await response.json()) as { shell_pane?: string; workspace?: { shell_pane?: string } };
+        return ws.shell_pane ?? ws.workspace?.shell_pane;
+      },
+      { timeout: 20_000 },
+    );
+    await poll(async () => (await panes(bob)).some((p) => p.id === shellPane && p.owner === bobId), {
+      timeout: 10_000,
+    });
+  });
+
+  await step('panes its CLI creates are the member\'s too', async () => {
+    const out = await inShell(bob, pane, 'split', `"$OODI_BIN" split-window -t ${pane}`);
+    const id = out.match(/[0-9a-f-]{36}/)?.[0];
+    assert(id, out);
+    await poll(async () => (await panes(bob)).some((p) => p.id === id && p.owner === bobId), { timeout: 10_000 });
+  });
+
+  await step("a popup over it acts as the pane's owner", async () => {
+    const seen = path.join(scratch, 'popup-token');
+    const out = await inShell(
+      bob,
+      pane,
+      'popup',
+      `"$OODI_BIN" popup -e OODI_AUTH_TOKEN=not-this 'echo "$OODI_AUTH_TOKEN" > ${seen}'`,
+    );
+    assert.match(out, /rc=0$/m, out);
+    assert.match(readFileSync(seen, 'utf8'), new RegExp(`^p1\\.${pane}\\.`));
+  });
+
+  await step('a widget from its shell shows to the member', async () => {
+    const answered = inShell(bob, pane, 'confirm', `"$OODI_BIN" confirm 'From Bob?'`);
+    const widget = bob.locator('[data-pane-widget]:not(.opacity-0)');
+    await widget.waitFor();
+    await widget.getByRole('button', { name: 'Yes' }).click();
+    assert.match(await answered, /rc=0$/m);
+  });
+} finally {
+  await browser.close();
+  rmSync(scratch, { recursive: true, force: true });
+}

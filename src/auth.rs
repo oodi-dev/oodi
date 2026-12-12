@@ -252,6 +252,18 @@ impl Auth {
     }
 }
 
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+/// A pane token (`p1.<pane>.<MAC>`), which only team mode issues.
+pub fn is_pane_token(token: &str) -> bool {
+    token.starts_with("p1.")
+}
+
 fn is_guest(headers: &HeaderMap) -> bool {
     let Some(token) = guest_token() else {
         return false;
@@ -275,18 +287,23 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 pub enum Principal {
     /// A team member, by their session cookie.
     Member(uuid::Uuid),
-    /// A pane token: acts as the pane's owner.
-    // Issued once panes have owners.
-    #[allow(dead_code)]
-    Pane {
-        pane: uuid::Uuid,
-        owner: Option<uuid::Uuid>,
-    },
+    /// A pane token (team mode): acts as the pane's owner.
+    Pane { pane: uuid::Uuid, owner: uuid::Uuid },
     /// The profile token (outside team mode, every browser; in team mode,
     /// Bearer only), or the owner's passkey over oodi connect.
     Admin,
     /// The guest token, and the pane its route names.
     Guest(Option<uuid::Uuid>),
+}
+
+impl Principal {
+    /// The member it acts as, who owns the panes it creates.
+    pub fn member(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Member(id) | Self::Pane { owner: id, .. } => Some(*id),
+            Self::Admin | Self::Guest(_) => None,
+        }
+    }
 }
 
 /// The refusal for a request that isn't an admin's; in team mode a member's
@@ -404,15 +421,43 @@ async fn protect_team(
         };
         return next.run(guest_request(request, pane)).await;
     }
-    let principal = if !relayed && auth.bearer(request.headers()) {
+    let principal = if relayed {
+        team.session(request.headers()).map(Principal::Member)
+    } else if auth.bearer(request.headers()) {
         Some(Principal::Admin)
+    } else if let Some(token) = bearer_token(request.headers()).filter(|t| is_pane_token(t)) {
+        // A pane token is only ever a pane's, never a browser's.
+        team.pane_principal(token).await
     } else {
         team.session(request.headers()).map(Principal::Member)
     };
     if let Some(principal) = principal {
         let mut request = request;
         request.extensions_mut().insert(principal);
-        return next.run(request).await;
+        let run = crate::team::acting(principal.member(), next.run(request));
+        if !matches!(principal, Principal::Pane { .. }) {
+            return run.await;
+        }
+        // A pane token's request, and what it streams, end with its pane.
+        let Some(response) = team.while_valid(Some(principal), run).await else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        // Upgrades end in their handlers; a body of known size isn't a stream.
+        if response.status() == StatusCode::SWITCHING_PROTOCOLS
+            || axum::body::HttpBody::size_hint(response.body())
+                .exact()
+                .is_some()
+        {
+            return response;
+        }
+        let (parts, body) = response.into_parts();
+        let team = auth.team.get().expect("team mode").clone();
+        let ended = async move {
+            team.while_valid(Some(principal), std::future::pending::<()>())
+                .await;
+        };
+        let body = futures_util::StreamExt::take_until(body.into_data_stream(), Box::pin(ended));
+        return Response::from_parts(parts, axum::body::Body::from_stream(body));
     }
     let mut response = if is_navigation(&request) {
         team.login_page()
@@ -684,10 +729,18 @@ pub fn routes(auth: Arc<Auth>) -> Router {
     )
 }
 
+/// `OODI_AUTH_TOKEN`, unless it's a pane token: that is a shell's in team
+/// mode, not a server's.
+pub fn env_token() -> Option<String> {
+    std::env::var("OODI_AUTH_TOKEN")
+        .ok()
+        .filter(|token| !is_pane_token(token))
+}
+
 /// Persist a per-profile random credential with owner-only permissions. Never
 /// print the credential or put it in URLs, browser history, or access logs.
 pub fn load_token(state_path: Option<&Path>) -> Result<String, String> {
-    let token = if let Ok(token) = std::env::var("OODI_AUTH_TOKEN") {
+    let token = if let Some(token) = env_token() {
         token
     } else {
         let path = state_path
@@ -1022,6 +1075,225 @@ mod middleware_tests {
                 && cookie.contains("Secure")
                 && cookie.contains("Max-Age=")
         );
+    }
+
+    /// Team mode: a pane token acts as its pane's owner while the pane exists
+    /// and its owner is enabled.
+    #[tokio::test]
+    async fn pane_tokens_act_as_their_panes_owner() {
+        use crate::session::manager::SessionManager;
+        let dir = std::env::temp_dir().join(format!("oodi-pane-token-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = "a".repeat(64);
+        let team = Arc::new(
+            crate::team::Team::new("http://localhost:5173", &dir.join("state.json"), &token)
+                .unwrap(),
+        );
+        let (member, _) = team.add_test_member(crate::team::users::Role::Member);
+        let (exit_tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let (meta_tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut mgr = SessionManager::new(
+            "/bin/sh".into(),
+            crate::config::FileConfig::default(),
+            exit_tx,
+            meta_tx,
+            8044,
+            None,
+        );
+        let unowned = mgr.create_session(None).await;
+        let owned = crate::team::acting(Some(member), mgr.create_session(None)).await;
+        let pane_of = |mgr: &SessionManager, session| {
+            mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id
+        };
+        let (unowned, owned) = (pane_of(&mgr, unowned), pane_of(&mgr, owned));
+        assert_eq!(mgr.find_pane(owned).unwrap().owner, Some(member));
+        assert_eq!(mgr.find_pane(unowned).unwrap().owner, None);
+        let state: crate::AppState = Arc::new(tokio::sync::RwLock::new(mgr));
+        team.set_state(state.clone());
+        let auth = Arc::new(Auth::new(token.clone(), "127.0.0.1", 8004, &[]).unwrap());
+        auth.set_team(team.clone()).unwrap();
+        let app = Router::new()
+            .route(
+                "/api/whoami",
+                axum::routing::get(|p: Option<axum::Extension<Principal>>| async move {
+                    // And the member who would own a pane it creates.
+                    format!("{:?} {:?}", p.map(|p| p.0), crate::team::actor())
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(auth.clone(), protect));
+        let whoami = |app: &Router, credential: String, relayed: bool| {
+            let app = if relayed {
+                crate::connect::app(app.clone())
+            } else {
+                app.clone()
+            };
+            async move {
+                let request = Request::builder()
+                    .uri("/api/whoami")
+                    .header("host", "localhost:5173")
+                    .header("authorization", format!("Bearer {credential}"))
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        let owned_token = team.test_pane_token(owned);
+        assert!(is_pane_token(&owned_token));
+        assert_eq!(
+            whoami(&app, owned_token.clone(), false).await,
+            (
+                StatusCode::OK,
+                format!("Some(Pane {{ pane: {owned}, owner: {member} }}) Some({member})")
+            )
+        );
+        assert!(!team.is_admin(&Principal::Pane {
+            pane: owned,
+            owner: member
+        }));
+        // The access token acts as no member.
+        assert_eq!(
+            whoami(&app, token.clone(), false).await,
+            (StatusCode::OK, "Some(Admin) None".into())
+        );
+        // An unowned pane's shell has the access token, never a pane token;
+        // forged, unknown, and relayed tokens fail.
+        let (_, mac) = owned_token.rsplit_once('.').unwrap();
+        for (credential, relayed) in [
+            (team.test_pane_token(unowned), false),
+            (format!("p1.{unowned}.{mac}"), false),
+            (team.test_pane_token(uuid::Uuid::new_v4()), false),
+            (owned_token.clone(), true),
+        ] {
+            let (status, _) = whoami(&app, credential.clone(), relayed).await;
+            assert_ne!(status, StatusCode::OK, "{credential} relayed: {relayed}");
+        }
+        // Not while its owner is disabled.
+        team.set_test_disabled(member, true);
+        assert_eq!(
+            whoami(&app, owned_token.clone(), false).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        team.set_test_disabled(member, false);
+        assert_eq!(
+            whoami(&app, owned_token.clone(), false).await.0,
+            StatusCode::OK
+        );
+        // A stream it opened ends once its pane is gone, as does a
+        // long-poll, and new requests fail.
+        let stream = Router::new()
+            .route(
+                "/api/stream",
+                axum::routing::get(|| async {
+                    let ticks = futures_util::stream::unfold((), |()| async {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        Some((Ok::<_, std::convert::Infallible>("tick\n"), ()))
+                    });
+                    axum::body::Body::from_stream(ticks)
+                }),
+            )
+            .route(
+                "/api/wait",
+                axum::routing::get(std::future::pending::<&'static str>),
+            )
+            .layer(axum::middleware::from_fn_with_state(auth.clone(), protect));
+        let get = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header("host", "localhost:5173")
+                .header("authorization", format!("Bearer {owned_token}"))
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        // A request that closes its own pane still gets its reply.
+        let other =
+            crate::team::acting(Some(member), state.write().await.create_session(None)).await;
+        let other = state.read().await.snapshot_by_id(other).unwrap().windows[0].panes[0].id;
+        let closing = {
+            let state = state.clone();
+            Router::new()
+                .route(
+                    "/api/close",
+                    axum::routing::post(move || async move {
+                        let mut mgr = state.write().await;
+                        mgr.close_pane(other).await;
+                        crate::ws::control::broadcast_state(&mgr);
+                        drop(mgr);
+                        tokio::task::yield_now().await;
+                        "closed"
+                    }),
+                )
+                .layer(axum::middleware::from_fn_with_state(auth.clone(), protect))
+        };
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/close")
+            .header("host", "localhost:5173")
+            .header(
+                "authorization",
+                format!("Bearer {}", team.test_pane_token(other)),
+            )
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = closing.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"closed");
+        let response = stream.clone().oneshot(get("/api/stream")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let wait = tokio::spawn(stream.oneshot(get("/api/wait")));
+        let mut body = response.into_body().into_data_stream();
+        assert!(futures_util::StreamExt::next(&mut body).await.is_some());
+        {
+            let mut mgr = state.write().await;
+            mgr.close_pane(owned).await;
+            crate::ws::control::broadcast_state(&mgr);
+        }
+        // The broadcast ends them (after a second's grace), well before the
+        // periodic recheck.
+        let drained = tokio::time::timeout(Duration::from_secs(3), async {
+            while futures_util::StreamExt::next(&mut body).await.is_some() {}
+        });
+        assert!(drained.await.is_ok(), "the stream outlived its pane");
+        let waited = tokio::time::timeout(Duration::from_secs(3), wait).await;
+        assert_eq!(
+            waited
+                .expect("the long-poll outlived its pane")
+                .unwrap()
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            whoami(&app, owned_token.clone(), false).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        // Outside team mode no pane token is issued or taken.
+        assert_eq!(crate::team::shell_token_for(owned, Some(member)), None);
+        let plain = Arc::new(Auth::new(token.clone(), "127.0.0.1", 8004, &[]).unwrap());
+        let app = Router::new()
+            .route("/api/whoami", axum::routing::get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(plain, protect));
+        let request = Request::builder()
+            .uri("/api/whoami")
+            .header("host", "127.0.0.1:8004")
+            .header(
+                "authorization",
+                format!("Bearer {}", team.test_pane_token(unowned)),
+            )
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(request).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Team mode: members by passkey session; the token only as Bearer.

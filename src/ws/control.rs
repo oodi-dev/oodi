@@ -31,12 +31,20 @@ pub async fn handle(
     Query(query): Query<ControlQuery>,
     tunneled: Option<Extension<crate::connect::Tunneled>>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    principal: Option<Extension<crate::auth::Principal>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
     let relayed = tunneled.is_some();
     let caller = TaskCaller::from_request(&headers, peer.map(|Extension(ConnectInfo(addr))| addr));
-    ws.on_upgrade(move |socket| handle_socket(socket, state, query.color_mode, relayed, caller))
+    // Panes its commands create are this member's.
+    let principal = principal.map(|Extension(p)| p);
+    let member = principal.and_then(|p| p.member());
+    ws.on_upgrade(move |socket| async move {
+        let socket = handle_socket(socket, state, query.color_mode, relayed, caller);
+        // A pane token's socket ends with its pane.
+        crate::team::while_valid(principal, crate::team::acting(member, socket)).await;
+    })
 }
 
 /// Record a browser's system color mode and broadcast the config if the shown
@@ -593,7 +601,7 @@ async fn handle_command(
             }
         }
         let mut mgr = state.write().await;
-        let config = mgr.apply_config_override(&update).clone();
+        let config = mgr.apply_config_override(&update)?.clone();
         let json = serde_json::to_string(&ServerMessage::Config {
             config: Box::new(config),
         })
@@ -604,6 +612,7 @@ async fn handle_command(
 
     // A read-only file (Nix, Home Manager) is reported and changes nothing.
     if let ClientMessage::SaveConfig { update } = &cmd {
+        update.validate()?;
         let mut update = update.clone();
         if let Some(prefix) = update.prefix.as_mut().filter(|p| !p.trim().is_empty()) {
             *prefix = crate::config::parse_prefix(prefix)?;

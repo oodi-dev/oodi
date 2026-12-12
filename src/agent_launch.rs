@@ -63,7 +63,8 @@ impl Telemetry {
             return Err("oodi telemetry endpoint must be an HTTP(S) URL without credentials, a query, or a fragment".into());
         }
         let token = get("OODI_AUTH_TOKEN")?.ok_or("this pane has no OODI_AUTH_TOKEN")?;
-        if !crate::discovery::valid_token(&token) {
+        // A pane token (`p1.<pane>.<MAC>`) adds dots.
+        if !crate::discovery::valid_token(&token.replace('.', "_")) {
             return Err("invalid OODI_AUTH_TOKEN".into());
         }
         Ok(Some(Self {

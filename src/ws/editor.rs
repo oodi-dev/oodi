@@ -7,10 +7,16 @@ use futures_util::{SinkExt, StreamExt};
 
 use crate::native_editor::{hub, EditorClientMessage};
 
-pub async fn handle(ws: WebSocketUpgrade) -> impl IntoResponse {
+pub async fn handle(
+    ws: WebSocketUpgrade,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
+) -> impl IntoResponse {
+    let principal = principal.map(|axum::Extension(p)| p);
     // Pushes carry whole pastes; files are capped at 16 MiB.
     ws.max_message_size(64 * 1024 * 1024)
-        .on_upgrade(handle_socket)
+        .on_upgrade(move |socket| async move {
+            crate::team::while_valid(principal, handle_socket(socket)).await;
+        })
 }
 
 async fn handle_socket(socket: WebSocket) {

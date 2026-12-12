@@ -45,6 +45,14 @@ A key you set takes the key from any default bound to it. If two actions you
 set share a key, `[agents-keys]` wins in the Agents view, and otherwise the
 action first in alphabetical order.
 
+Settings' **Key binds** tab edits both tables. It lists keys in three
+groups: Panes and Shared edit `[keys]`, Agents edits `[agents-keys]`. The
+page actions are under Shared, showing their Agents view key until you set
+one. Click a key, then press the new one, with Ctrl or Alt if you like;
+Esc cancels. When a key you set takes another action's key, that action
+stays listed and says which action now runs on its key. A key that is the
+prefix itself can't follow the prefix, and its row says so.
+
 ## Panes
 
 | Key                     | Action                                 |

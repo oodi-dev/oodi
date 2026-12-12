@@ -110,10 +110,25 @@ device.
 | | Outside team mode | Team mode |
 | --- | --- | --- |
 | Browsers | Access token (password prompt, token form, pairing links) | A member's passkey |
-| CLI, REST, MCP | Access token as `Authorization: Bearer` | Unchanged, acting as an admin; shells get the token, so `oodi` in any pane does too |
+| CLI, REST, MCP | Access token as `Authorization: Bearer` | The token works as before, acting as an admin. Shells in a member's pane get a pane token instead (see below) |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
 | oodi connect | Your passkeys for the machine | Members sign in there only when its address is the team URL; otherwise relayed requests are refused. The machine's own passkeys can't be enrolled, listed, or removed |
+
+### Panes and their owners
+
+A pane belongs to the member who creates it, from the browser, the CLI, REST,
+or MCP. Its shell, and popups over it, get a pane token in
+`OODI_AUTH_TOKEN` in place of the access token, so `oodi` and the agents in
+it act as that member: they can do what the member can, but not what only
+admins can. A pane token works only while its pane exists and its owner
+isn't disabled; connections it opened, such as `oodi events`, end then too. It is sent only as `Authorization: Bearer`, from the server's
+machine, never through oodi connect.
+
+Panes nobody created as a member, such as the session oodi starts with, those
+the task runner opens, and those created with the access token, have no
+owner. Their shells get the access token, as outside team mode. Shells in a
+sandboxed session's VM get the guest token, as always.
 
 Members, their passkeys, and pending invites are kept in `state.users`
 beside `state.json`, readable only by the server's account.

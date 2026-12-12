@@ -562,9 +562,13 @@ pub async fn act(
 ) -> Result<Option<EpicSummary>, String> {
     // A disconnected client mustn't interrupt it halfway.
     let state = state.clone();
-    tokio::spawn(async move { act_inner(&state, caller, id, action).await })
-        .await
-        .map_err(|error| format!("The epic action failed: {error}"))?
+    // As the member who asked, so a docs pane it opens is theirs.
+    let actor = crate::team::actor();
+    tokio::spawn(crate::team::acting(actor, async move {
+        act_inner(&state, caller, id, action).await
+    }))
+    .await
+    .map_err(|error| format!("The epic action failed: {error}"))?
 }
 
 async fn act_inner(

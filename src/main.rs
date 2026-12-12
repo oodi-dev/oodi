@@ -558,6 +558,9 @@ async fn main() {
             eprintln!("oodi: team mode: {error}");
             std::process::exit(2);
         });
+        if let Some(team) = team::get() {
+            team.set_state(state.clone());
+        }
         tracing::info!("team mode at {url}");
         if team::get().is_some_and(|team| team.needs_bootstrap()) {
             eprintln!(
@@ -653,7 +656,8 @@ async fn main() {
         token_file: state_file
             .as_ref()
             .and_then(|path| absolute_path(&path.with_extension("token"))),
-        token_source: if std::env::var("OODI_AUTH_TOKEN").is_ok() {
+        // As `load_token` chose.
+        token_source: if auth::env_token().is_some() {
             "OODI_AUTH_TOKEN"
         } else {
             "token file"

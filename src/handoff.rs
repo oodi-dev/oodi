@@ -33,7 +33,7 @@ use crate::ws::control::ServerMessage;
 use crate::AppState;
 
 /// Bump on any change to the handoff file.
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 29;
 const ENV: &str = "OODI_HANDOFF";
 
 struct Context {
@@ -640,12 +640,9 @@ pub async fn run_cli(profile: Option<&str>) -> i32 {
 
 async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> {
     let failed = |error: String| (1, error);
-    let state = crate::persistence::state_path(profile)
-        .map_err(failed)?
-        .ok_or_else(|| failed("cannot resolve the oodi state directory".into()))?;
-    let server = crate::discovery::read_registration(&state.with_extension("server"))
-        .ok_or_else(|| failed("no running oodi server found".into()))?;
-    let url = format!("http://{}", server.address);
+    // In a pane, its server and credential (a member's pane token acts as
+    // them); else the profile's registration.
+    let (url, token) = crate::send_notification::server(profile).map_err(failed)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
@@ -653,7 +650,7 @@ async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> 
     let info = || async {
         client
             .get(format!("{url}/api/info"))
-            .bearer_auth(&server.token)
+            .bearer_auth(&token)
             .send()
             .await
             .ok()?
@@ -668,7 +665,7 @@ async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> 
     let exe = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
     let response = client
         .post(format!("{url}/api/server/upgrade"))
-        .bearer_auth(&server.token)
+        .bearer_auth(&token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(serde_json::json!({ "executable": exe }).to_string())
         .send()
