@@ -499,6 +499,22 @@ try {
   const railCount = page.locator('a[data-agents-page="needs-you"] [data-page-count="needs-you"]');
   assert.equal(await railCount.innerText(), '1');
   assert((await railCount.locator('> *').boundingBox())!.width > 0, 'the rail badge shows its count');
+  // It isn't cut off by the nav, and stays within its item, clear of the item above.
+  const cut = await railCount.evaluate((badge) => {
+    const box = badge.getBoundingClientRect();
+    for (let el = badge.parentElement; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      const clip = el.getBoundingClientRect();
+      if (box.left < clip.left || box.right > clip.right || box.top < clip.top || box.bottom > clip.bottom)
+        return el.tagName;
+    }
+    return null;
+  });
+  assert.equal(cut, null, 'the rail badge is clipped');
+  const railBadge = (await railCount.boundingBox())!;
+  const railItem = (await page.locator('a[data-agents-page="needs-you"]').boundingBox())!;
+  assert(railBadge.y >= railItem.y - 0.5, `the rail badge pokes ${railItem.y - railBadge.y}px above its item`);
   // Needs you lists only the tasks waiting on the user, and keeps its nav item selected.
   const tasksUrl = page.url();
   await page.locator('a[data-agents-page="needs-you"]').click();
