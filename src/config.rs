@@ -2268,6 +2268,12 @@ pub struct ClientConfig {
     pub cli_shell: Option<String>,
     /// Exact `[keys]` overrides from config.toml. `binds` is the effective table.
     pub keys: BTreeMap<String, String>,
+    /// Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
+    pub agents_keys: BTreeMap<String, String>,
+    /// The built-in second-key defaults before overrides, for Settings to
+    /// resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+    pub default_binds: Vec<Bind>,
+    pub agents_default_binds: Vec<Bind>,
     /// `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
     pub popups: Vec<PopupBinding>,
     /// Logging levels configured for the server.
@@ -3320,6 +3326,17 @@ fn defaults<'a>(
         })
 }
 
+/// A defaults table as binds, keys as the browser looks them up.
+fn default_table(table: &[(&str, &str)]) -> Vec<Bind> {
+    table
+        .iter()
+        .map(|(key, action)| Bind {
+            key: bind_key(key),
+            action: action.to_string(),
+        })
+        .collect()
+}
+
 /// The Agents view's table: `[agents-keys]`, then `[keys]`' shared actions,
 /// over the Agents defaults, then the shared actions' `[keys]` defaults.
 fn resolve_agents_binds(file: &FileConfig) -> Vec<Bind> {
@@ -3511,6 +3528,9 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         shells: crate::shell::installed(),
         cli_shell: None,
         keys: file.keys.clone(),
+        agents_keys: file.agents_keys.clone(),
+        default_binds: default_table(DEFAULT_BINDS),
+        agents_default_binds: default_table(AGENTS_BINDS),
         popups: file.popup.clone(),
         log: file.log.clone(),
         notifications: file.notifications.clone(),
@@ -3628,6 +3648,8 @@ pub struct ConfigUpdate {
     pub shell: Option<String>,
     pub show_pane_titles: Option<bool>,
     pub keys: Option<BTreeMap<String, String>>,
+    /// `[agents-keys]`.
+    pub agents_keys: Option<BTreeMap<String, String>>,
     pub session_sort: Option<SessionSort>,
     pub window_sort: Option<WindowSort>,
     pub start_view: Option<StartView>,
@@ -3709,6 +3731,11 @@ impl ConfigUpdate {
         }
         if let Some(keys) = &other.keys {
             self.keys
+                .get_or_insert_with(BTreeMap::new)
+                .extend(keys.clone());
+        }
+        if let Some(keys) = &other.agents_keys {
+            self.agents_keys
                 .get_or_insert_with(BTreeMap::new)
                 .extend(keys.clone());
         }
@@ -3892,6 +3919,13 @@ pub fn resolve_with_overrides(
     }
     if let Some(keys) = &overrides.keys {
         file.keys.extend(keys.clone());
+    }
+    if let Some(keys) = &overrides.agents_keys {
+        file.agents_keys.extend(
+            keys.iter()
+                .filter(|(action, _)| agents_action(action))
+                .map(|(action, key)| (action.clone(), key.clone())),
+        );
     }
     if let Some(session_sort) = &overrides.session_sort {
         file.session_sort = session_sort.clone();
@@ -4748,6 +4782,48 @@ palette:
         let file: FileConfig = toml::from_str("prefix = \"c-space\"").unwrap();
         assert_eq!(file.prefix.as_deref(), Some("C-Space"));
         assert!(toml::from_str::<FileConfig>("prefix = \"C-spacex\"").is_err());
+    }
+
+    #[test]
+    fn agents_keys_overrides_resolve_and_merge() {
+        let mut overrides = ConfigUpdate {
+            agents_keys: Some([("new-task".into(), "x".into())].into()),
+            ..ConfigUpdate::default()
+        };
+        overrides.merge(&ConfigUpdate {
+            agents_keys: Some(
+                [
+                    ("new-epic".into(), "y".into()),
+                    // Session overrides aren't parsed: a shared action is ignored.
+                    ("agents-tasks".into(), "z".into()),
+                ]
+                .into(),
+            ),
+            ..ConfigUpdate::default()
+        });
+        let config = resolve_with_overrides(&FileConfig::default(), &overrides, ColorMode::Dark);
+        let has = |key: &str, action: &str| {
+            config
+                .agents_binds
+                .iter()
+                .any(|b| b.key == key && b.action == action)
+        };
+        assert!(has("x", "new-task") && has("y", "new-epic") && has("t", "agents-tasks"));
+        assert!(!has("T", "new-task"));
+        assert_eq!(config.agents_keys.len(), 2);
+        // Panes keeps its own new-task key.
+        assert!(config
+            .binds
+            .iter()
+            .any(|b| b.key == "T" && b.action == "new-task"));
+        assert!(config
+            .agents_default_binds
+            .iter()
+            .any(|b| b.key == "T" && b.action == "new-task"));
+        assert!(config
+            .default_binds
+            .iter()
+            .any(|b| b.key == ":" && b.action == "command-palette"));
     }
 
     #[test]

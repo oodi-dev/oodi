@@ -49,6 +49,9 @@ actions, saved state, and API types can change in any release.
   the keys of the view you're in. Key help has an Agents and a Panes tab,
   the current view's first, each listing its own keys and then the shared
   ones.
+- Settings' **Key binds** tab lists keys by view, Panes, Agents, and
+  Shared, and saves the Agents view's keys to `[agents-keys]`. An action
+  whose key another took says which, rather than disappearing.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task
