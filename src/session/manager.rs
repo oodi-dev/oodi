@@ -1409,6 +1409,8 @@ impl SessionManager {
         launch: Launch,
     ) -> Result<PtyHandle, crate::automation::Error> {
         let mut pty = self.new_pty(pane_id, cwd, runtime);
+        // Its command starts now, before `Pane::new` would set this.
+        pty.set_auth_token(crate::team::shell_token_for(pane_id, crate::team::actor()));
         pty.set_keep_open(launch.keep_open);
         if let Some(mut spawn) = launch.spawn {
             // A guest's environment comes from the guest.
