@@ -988,6 +988,28 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// An admin who stops being one takes their pending invites along; the
+    /// token's stay.
+    #[test]
+    fn invites_end_with_their_admin() {
+        let dir = temp();
+        let team = team(&dir);
+        let (_ada, _) = team.add_test_member(Role::Admin);
+        let (bob, _) = team.add_test_member(Role::Admin);
+        let by_token = team.create_invite(Role::Member, None).unwrap();
+        team.create_invite(Role::Admin, Some(bob)).unwrap();
+        team.create_invite(Role::Member, Some(bob)).unwrap();
+        assert_eq!(team.invites().len(), 3);
+        let demote = MemberChange {
+            role: Some(Role::Member),
+            disabled: None,
+        };
+        team.change_member(bob, &demote, None).unwrap();
+        let left: Vec<_> = team.invites().into_iter().map(|i| i.id).collect();
+        assert_eq!(left, [by_token.invite.id]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A disable that starts after a request's sign-in check, but before
     /// its connection is registered, still cuts that connection: the two
     /// steps hold the store lock the disable needs.

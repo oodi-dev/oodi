@@ -1224,6 +1224,11 @@ export function ConfigPage({ config, send, request }: Props) {
 
   // Tabs with nothing to show (Account and Members outside team mode) are left out.
   const shownViews = VIEWS.filter((value) => value === 'file' || entries[value].length > 0);
+  // A tab that went away (Members, for an admin just demoted) goes back to General.
+  const tabShown = shownViews.includes(tab);
+  useEffect(() => {
+    if (!tabShown) setTab('general');
+  }, [tabShown]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const results = SETTINGS_TABS.map((value) => ({

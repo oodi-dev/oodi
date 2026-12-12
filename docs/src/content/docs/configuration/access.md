@@ -126,6 +126,8 @@ many passkeys they have. Its menu on each member:
 
 At least one enabled admin with a passkey must remain, so the last one can't
 be demoted, disabled, or removed.
+Invites an admin sent are revoked when they are demoted, disabled, or
+removed; those `oodi invite` printed with the access token stay.
 
 ### Your account
 

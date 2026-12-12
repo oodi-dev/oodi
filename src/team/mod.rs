@@ -313,6 +313,7 @@ impl Team {
         let mut store = self.store.lock().unwrap();
         let mut next = store.clone();
         let value = change(&mut next)?;
+        next.drop_orphaned_invites();
         if store.has_admin() && !next.has_admin() {
             return Err(Refusal(
                 StatusCode::CONFLICT,

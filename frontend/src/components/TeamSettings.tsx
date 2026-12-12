@@ -182,6 +182,8 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     if (mine !== stamp.current) return;
     setMembers(members);
     setInvites(invites);
+    // A link that was used or revoked meanwhile is no use to show.
+    setCreated((shown) => (shown && invites.some((i) => i.id === shown.invite.id) ? shown : null));
   }, []);
   const load = useCallback(() => run('load', fetchAll), [run, fetchAll]);
   const act = <T,>(name: string, action: () => Promise<T>) =>
@@ -216,11 +218,15 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     act('change', async () => {
       const changed = await call<MemberView>(`/api/team/members/${member.id}`, 'POST', body);
       setMembers((current) => current.map((m) => (m.id === changed.id ? changed : m)));
+      // Their invites may have ended with their role.
+      void fetchAll().catch(() => {});
     });
   const remove = (member: MemberView) =>
     act('remove', async () => {
       await call(`/api/team/members/${member.id}`, 'DELETE');
       setMembers((current) => current.filter((m) => m.id !== member.id));
+      // Their invites may have ended with their role.
+      void fetchAll().catch(() => {});
     });
 
   return (

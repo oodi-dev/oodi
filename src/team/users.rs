@@ -269,6 +269,20 @@ impl Store {
         Some(self.invites.remove(index))
     }
 
+    /// Drops invites whose creator is no longer an enabled admin, so
+    /// disabling, removing, or demoting an admin revokes the links they
+    /// sent. The access token's (`created_by: None`) stay.
+    pub fn drop_orphaned_invites(&mut self) {
+        let admins: Vec<Uuid> = self
+            .members
+            .iter()
+            .filter(|m| m.role == Role::Admin && !m.disabled)
+            .map(|m| m.id)
+            .collect();
+        self.invites
+            .retain(|i| i.created_by.is_none_or(|by| admins.contains(&by)));
+    }
+
     /// Whether an enabled admin can sign in.
     pub fn has_admin(&self) -> bool {
         !self.needs_bootstrap()

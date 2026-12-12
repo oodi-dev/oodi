@@ -165,10 +165,25 @@ try {
     await dialog.getByRole('button', { name: 'Manage Bob' }).click();
     await ada.getByRole('menuitem', { name: 'Make admin' }).click();
     await dialog.locator('[data-member="Bob"]').getByText('Admin', { exact: true }).waitFor();
-    await mine.getByRole('tab', { name: 'Members', exact: true }).waitFor();
+    await mine.getByRole('tab', { name: 'Members', exact: true }).click();
+    // An invite Bob sends ends when he stops being an admin.
+    await mine.getByRole('button', { name: 'Create invite link' }).click();
+    const link = (await mine.locator('[data-invite-link]').innerText()).trim();
+    const pending = dialog.getByRole('list', { name: 'Pending invites' });
+    await pending.waitFor();
     await dialog.getByRole('button', { name: 'Manage Bob' }).click();
     await ada.getByRole('menuitem', { name: 'Make member' }).click();
+    await pending.waitFor({ state: 'detached' });
+    // His Members tab goes, and with it the page he was on.
     await mine.getByRole('tab', { name: 'Members', exact: true }).waitFor({ state: 'detached' });
+    await mine.getByRole('tab', { name: 'General', exact: true, selected: true }).waitFor();
+    const code = new URL(link).hash.slice(1);
+    const start = await fetch(`${url}/team/join/start`, {
+      method: 'POST',
+      headers: { ...json, Origin: url },
+      body: JSON.stringify({ code, name: 'Dee', email: 'dee@example.com' }),
+    });
+    assert.equal(start.status, 401);
     await ada.keyboard.press('Escape');
     await bob.keyboard.press('Escape');
   });
