@@ -15,9 +15,12 @@ install_as_ubuntu() {
         export PATH=\"\$HOME/.local/bin:\$PATH\" && curl -fsSL $1 | bash"
 }
 status=0
-if ! command -v codex >/dev/null; then
+# Its launcher runs without the native package npm may have left out, so
+# check that it answers, before and after.
+codex_runs() { /usr/local/bin/codex --version >/dev/null 2>&1; }
+if ! codex_runs; then
     retry timeout 600 npm install -g --prefix /usr/local --no-fund --no-audit \
-        @openai/codex >/dev/null || status=1
+        @openai/codex >/dev/null && codex_runs || status=1
 fi
 install_as_ubuntu https://claude.ai/install.sh || status=1
 install_as_ubuntu https://antigravity.google/cli/install.sh || status=1
