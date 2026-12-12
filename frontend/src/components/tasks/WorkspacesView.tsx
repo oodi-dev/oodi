@@ -365,7 +365,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     fit: agentPane && !(agentChat && !chatHidden.has(agentPane)) ? agentClaim : null,
     can: allowed(selected, epicState(selected)),
     busy: (type) => !!selected && busy.has(`${selected.id}:${type}`),
-    refusal: selected && refusals.get(selected.id),
+    // Only while it can still be cleaned up: one cleaned up elsewhere (the CLI) drops it.
+    refusal: selected && allowed(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
     agentPane,
     stale: staleMembers,
     section,
@@ -407,7 +408,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       label: 'results',
       inFilter: true,
       when: (ctx) => ctx.inFilter && ordered.length > 0,
-      run: enterResults,
+      // The filter's clear button keeps Enter.
+      run: (_ctx, e) => ((e?.target as Element | undefined)?.closest('button') ? false : enterResults()),
     },
     {
       action: 'workspace-previous',
@@ -1076,7 +1078,7 @@ function WorkspaceDetail({
           description="Its directory was removed outside oodi. Clean up to forget it."
         />
       )}
-      {refusal && !cleanedUp && (
+      {refusal && (
         <VStack gap={2} data-workspace-refusal>
           <Banner
             status="warning"
