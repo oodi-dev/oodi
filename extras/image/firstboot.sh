@@ -156,6 +156,39 @@ done
 # install` doesn't restart a running service. The arguments are recorded
 # once the new server answers.
 unit="$home/.config/systemd/user/oodi.service"
+
+# oodi removes its `tailscale serve` route when it stops, but the CLI refuses
+# while Tailscale is stopped, and tailscaled keeps listening on the port's
+# tailnet address, so oodi couldn't bind the port on the LAN. Remove that
+# route, and nothing else, through tailscaled's LocalAPI, which still answers.
+drop_serve_route() {
+    local api=http://local-tailscaled.sock/localapi/v0/serve-config
+    local curl=(curl -fsS -m 5 --unix-socket /var/run/tailscale/tailscaled.sock
+        -H 'Sec-Tailscale: localapi')
+    local headers config etag updated
+    headers="$(mktemp)"
+    if ! config="$("${curl[@]}" -D "$headers" "$api" 2>/dev/null)"; then
+        rm -f "$headers"
+        return 0
+    fi
+    etag="$(awk 'tolower($1) == "etag:" {print $2}' "$headers" | tr -d '\r')"
+    rm -f "$headers"
+    updated="$(jq -c --arg port "$port" --arg proxy "http://127.0.0.1:$port" '
+        [.Web // {} | to_entries[]
+            | select((.key | endswith(":" + $port))
+                and .value == {Handlers: {"/": {Proxy: $proxy}}}) | .key] as $hosts
+        | if $hosts == [] or .TCP[$port] != {HTTPS: true} then empty else
+            del(.Web[$hosts[]], .AllowFunnel[$hosts[]]?, .TCP[$port])
+            | with_entries(select(.value != {}))
+          end' <<<"$config" 2>/dev/null)"
+    [[ -n "$updated" ]] || return 0
+    if "${curl[@]}" -X POST -H "If-Match: $etag" --data-binary "$updated" "$api" >/dev/null; then
+        say "removed oodi's tailscale serve route on port $port"
+    else
+        say "couldn't remove oodi's tailscale serve route on port $port"
+    fi
+}
+
 exec_start() { grep -m1 '^ExecStart=' "$unit" 2>/dev/null; }
 changed=''
 if [[ ! -e "$state/service" || "$(exec_start)" == "$(cat "$state/service")" ]]; then
@@ -168,6 +201,7 @@ if [[ ! -e "$state/service" || "$(exec_start)" == "$(cat "$state/service")" ]]; 
             # failed start is retried even with the last working arguments.
             printf '%s' "${args[*]}" >"$state/installed"
             rm -f "$state/args"
+            [[ -n "$tailnet" ]] || drop_serve_route
             if ! as_user "systemctl --user restart oodi.service"; then
                 say "couldn't restart oodi's service; see journalctl --user -u oodi as $user"
                 exit 1
@@ -262,11 +296,13 @@ printf '%s\n\n' "${banner//\\/\\\\}" >/etc/issue.d/oodi.issue
 agetty --reload 2>/dev/null || true
 echo "$banner"
 
-# The agents and their oodi hooks, after oodi is up since their downloads
-# can take long; retried at each boot until all succeed.
+# Rust (left out of the image, see provision.sh), the agents, and their oodi
+# hooks, after oodi is up since their downloads can take long; retried at
+# each boot until all succeed.
 if [[ ! -e "$state/agents.done" ]]; then
-    say "installing the agents (Claude Code, Antigravity, Grok Build)"
+    say "installing Rust and the agents (Claude Code, Codex, Antigravity, Grok Build)"
     ok=1
+    bash "$lib/provision.sh" || { ok=''; say "installing Rust failed"; }
     bash "$lib/install-agents.sh" || { ok=''; say "some agents failed to install"; }
     as_user 'oodi skill setup >/dev/null' || { ok=''; say "oodi skill setup failed"; }
     as_user 'oodi install-fish-integration >/dev/null' || { ok=''; say "fish integration failed"; }

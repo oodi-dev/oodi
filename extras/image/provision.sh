@@ -118,9 +118,8 @@ if ! runs gt; then
     rm -r "$tmp"
 fi
 
-# Codex and the Node language servers, in /usr/local whatever npm's config says.
+# The Node language servers, in /usr/local whatever npm's config says.
 npm_packages=()
-runs codex || npm_packages+=(@openai/codex)
 runs typescript-language-server || npm_packages+=(typescript-language-server)
 # typescript-language-server runs tsserver.js, which TypeScript 7 dropped.
 [[ -f /usr/local/lib/node_modules/typescript/lib/tsserver.js ]] || npm_packages+=(typescript@6)
@@ -226,6 +225,10 @@ if ! have gopls; then
     chmod -R u+w "$tmp"
     rm -r "$tmp"
 fi
+
+# The agent image installs Rust at first boot (firstboot.sh runs this script
+# again), as it would push the image past GitHub's 2 GiB release limit.
+[[ -z "${OODI_SKIP_RUST:-}" ]] || exit 0
 
 # Rust through rustup, as the ubuntu user, so agents can add targets and
 # install crates; rustup puts ~/.cargo/bin on bash's, zsh's, and fish's PATH.

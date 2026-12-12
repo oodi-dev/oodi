@@ -23,6 +23,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- The agent VM image installs Rust and Codex at first boot, so it stays under
+  GitHub's 2 GiB limit for release files
+  ([#379](https://github.com/oodi-dev/oodi/pull/379)).
 - The agent VM image serves oodi over HTTPS on your tailnet once you log
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
