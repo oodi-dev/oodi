@@ -262,11 +262,22 @@ export function AgentUsageView() {
     );
   }, [host]);
   useEffect(() => {
+    const blurred = (e: FocusEvent) => {
+      syncFocus();
+      const target = e.target as HTMLElement;
+      // Focus given up to nothing (a click on the background), as the control is still there once the
+      // event is over; a removal fires this too, but by then the commit's layout effect moved focus on.
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (lastFocus.current?.el === target && target.isConnected && (!active || active === document.body))
+          lastFocus.current = null;
+      });
+    };
     document.addEventListener('focusin', syncFocus);
-    document.addEventListener('focusout', syncFocus);
+    document.addEventListener('focusout', blurred);
     return () => {
       document.removeEventListener('focusin', syncFocus);
-      document.removeEventListener('focusout', syncFocus);
+      document.removeEventListener('focusout', blurred);
     };
   }, [syncFocus]);
   // After every render, as one may remove or change the focused control.

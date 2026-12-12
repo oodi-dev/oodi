@@ -661,11 +661,16 @@ try {
   assert.equal(afterUpdate, '75.2K');
   // A closed pane's usage stays in the totals, in its own row.
   assert.equal(await other.locator('[data-usage-closed]').count(), 0);
+  // A control given up to nothing doesn't take focus back when its row goes away.
+  await other.getByRole('button', { name: /usage-claude \/ / }).focus();
+  await other.evaluate(() => (document.activeElement as HTMLElement).blur());
   const killed = await fetch(`${url}/api/panes/${claude}`, { method: 'DELETE', headers });
   assert(killed.ok, `kill pane: ${killed.status}`);
   await other.locator('[data-usage-closed]').waitFor();
   assert.equal(await other.locator('[data-usage-total="Tokens"]').textContent(), afterUpdate);
   assert.equal(await other.getByRole('button', { name: /usage-claude \/ / }).count(), 0);
+  await settled(other);
+  assert(await other.evaluate(() => document.activeElement === document.body));
   await other.setViewportSize({ width: 390, height: 844 });
   await other.getByRole('img', { name: 'Tokens, running total' }).waitFor();
   assert(await other.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
