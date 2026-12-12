@@ -270,6 +270,10 @@ try {
       .locator('kbd', { hasText: /^t$/ })
       .waitFor();
     await agentsKeys.locator('[data-key-group="shared"] li', { hasText: 'Command palette' }).waitFor();
+    // The view toggle is under Views, not Other.
+    const sharedViews = agentsKeys.locator('[data-key-group="shared"] [data-key-section="Views"]');
+    await sharedViews.locator('li', { hasText: 'Agents' }).locator('kbd', { hasText: /^a$/ }).waitFor();
+    assert.equal(await agentsKeys.getByRole('heading', { name: 'Other' }).count(), 0);
     for (const action of ['Zoom pane', 'Split vertical', 'Editor', 'File browser'])
       assert.equal(await agentsKeys.getByText(action, { exact: true }).count(), 0, action);
     await help.getByRole('tab', { name: 'Panes' }).click();

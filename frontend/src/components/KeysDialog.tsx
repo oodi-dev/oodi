@@ -147,7 +147,14 @@ function viewSections(
   const isOwn = (action: string) => !shared.has(action) || (view === 'agents' && AGENTS_PAGES.includes(action));
   const sections =
     view === 'agents'
-      ? [{ title: 'Pages', actions: AGENTS_PAGES }, ...KEY_SECTIONS.filter((section) => section.title !== 'Views')]
+      ? [
+          { title: 'Pages', actions: AGENTS_PAGES },
+          ...KEY_SECTIONS.map((section) =>
+            section.title === 'Views'
+              ? { ...section, actions: section.actions.filter((action) => !AGENTS_PAGES.includes(action)) }
+              : section,
+          ),
+        ]
       : KEY_SECTIONS;
   const other = (own: boolean) => ({
     title: 'Other',
@@ -189,7 +196,7 @@ function KeySectionList({
   config: ClientConfig | null;
 }) {
   return (
-    <Section variant="transparent">
+    <Section variant="transparent" data-key-section={section.title}>
       <Heading level={4}>{section.title}</Heading>
       <List density="compact" hasDividers>
         {sectionBinds(section.actions, binds).map(({ action, keys }) => (
