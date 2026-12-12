@@ -22,6 +22,7 @@ import { useRecentItems } from '../lib/recentAgents';
 import { AGENTS_PAGE_TITLES, agentsPagePath, epicPath, taskPath, type AgentsRoute, type AgentsTab } from '../lib/views';
 import { NEW_LABELS, newRequestFor } from '../lib/newItem';
 import { RouterLink } from './RouterLink';
+import { BadgedIcon } from './BadgedIcon';
 
 const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
   'needs-you': CircleAlert,
@@ -99,7 +100,14 @@ export function AgentsNav({ route, closeSurfaces }: { route: AgentsRoute | null;
               label={rail && count ? `${title} · ${count}` : title}
               aria-label={count !== undefined ? `${title}, ${count}` : undefined}
               data-agents-page={page}
-              icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
+              icon={
+                // The rail clips endContent, so Needs you's count rides on the icon.
+                <BadgedIcon
+                  icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
+                  count={rail && warning ? (count ?? 0) : 0}
+                  data-page-count={page}
+                />
+              }
               endContent={
                 rail || count === undefined ? undefined : warning ? (
                   count > 0 ? (
