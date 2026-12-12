@@ -29,6 +29,7 @@ import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
 import { getAnimations, getSessionSort, getWindowSort } from '../state/configDefaults';
 import { SessionNavItem } from './SessionNavItem';
 import { RouterLink } from './RouterLink';
+import { BadgedIcon } from './BadgedIcon';
 import { TaskDots, useTaskDots } from './TaskDots';
 import { useNeedsYou } from '../hooks/useNeedsYou';
 import { isAgentsPath, lastAgentsPath, panesPath, parseAgentsPath } from '../lib/views';
@@ -378,19 +379,11 @@ function AgentsNavItem({
       icon={
         <VStack hAlign="center" gap={0.5} className="shrink-0">
           {/* The rail clips endContent, so the count rides on the icon. */}
-          <span className="relative inline-flex">
-            <Icon icon={Bot} size="sm" color="secondary" />
-            {rail && needsYou > 0 && (
-              <Badge
-                variant="warning"
-                label={needsYou}
-                data-needs-you
-                className="pointer-events-none absolute -end-2.5 -top-2"
-                // Badge caps its width at its container's, here the icon, which clips the count.
-                style={{ maxWidth: 'none' }}
-              />
-            )}
-          </span>
+          <BadgedIcon
+            icon={<Icon icon={Bot} size="sm" color="secondary" />}
+            count={rail ? needsYou : 0}
+            data-needs-you
+          />
           {rail && <TaskDots dots={dots} />}
         </VStack>
       }
