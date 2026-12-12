@@ -335,8 +335,9 @@ it: the snapshot's `pause` and the `pause` message tell clients `seq` (the
 limited turn) and `resumes_at`, and **Resume now** and **Don't resume**
 name that `seq`. A plan limits lookup's reset and **Don't resume** are
 saved with the pane's chat (`limit`, for that turn). A fallback waits up
-to a minute for its first lookup. A prompt from you, sent or replayed by
-the agent after the limited turn, ends the pause, checked under the same
+to a minute for its first lookup. A prompt sent to the chat (yours, or a
+task's follow-up), or one the agent replays after the limited turn, ends
+the pause, checked under the same
 lock that queues the resume, which goes only to the chat and turn it was
 due for. The resume is an automated prompt, which doesn't count as typing;
 until the agent takes it, it is sent again after a backoff (1 to 15

@@ -758,6 +758,8 @@ impl Chats {
         }
         self.wake.notify_one();
         let at = at?;
+        // A late answer for an earlier turn mustn't replace this one's.
+        current.limited_turn().filter(|turn| turn.seq == seq)?;
         let record = current.info.limit.filter(|record| record.seq == seq);
         current.info.limit = Some(LimitRecord {
             seq,
@@ -1044,7 +1046,9 @@ impl Chats {
             .map_err(|_| "the chat's agent isn't running")?;
         if prompt && !automated {
             chat.typed += 1;
-            // The user took over: no resume follows.
+        }
+        // The user, or oodi's own follow-up, took over: no resume follows.
+        if prompt {
             chat.prompted = chat.limited_turn().map(|turn| turn.seq).or(chat.prompted);
             self.wake.notify_one();
         }
@@ -1967,6 +1971,13 @@ mod tests {
         assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
         assert!(chats.review(10_000).due.is_empty());
         while rx.try_recv().is_ok() {}
+        // Or oodi's own follow-up (a task's).
+        let (chats, pane, _, _, _rx) = paused();
+        chats
+            .send(pane, HostCommand::prompt("go on"), true)
+            .unwrap();
+        assert!(chats.review(10_000).due.is_empty());
+        assert_eq!(chats.typed(pane), 0);
         // Or replayed from the agent (typed in the pane).
         let (chats, pane, _, conn, _) = paused();
         chats.host_events(pane, conn, vec![user(3)]);
@@ -2006,10 +2017,11 @@ mod tests {
         let review = chats.review(0);
         assert_eq!(review.look_up, [(pane, chat.id, 2, AgentCli::Claude)]);
         let saved = chats.lookup_done(pane, chat.id, 2, Some(500)).unwrap();
-        // A later turn's or chat's lookup changes nothing.
+        // Another chat's or an earlier turn's lookup changes nothing.
         assert!(chats
             .lookup_done(pane, Uuid::new_v4(), 2, Some(9))
             .is_none());
+        assert!(chats.lookup_done(pane, chat.id, 1, Some(9)).is_none());
         let chats = Chats::default();
         chats.insert_loaded(pane, saved, vec![limited(2, None)]);
         assert_eq!(chats.review(0).next, Some(500 + RESUME_DELAY));
