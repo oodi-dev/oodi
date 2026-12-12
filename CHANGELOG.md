@@ -41,6 +41,11 @@ actions, saved state, and API types can change in any release.
   automation, pairing links are off, and only admins can upgrade or shut
   down the server. See the trust model in Access tokens → Team mode first
   ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+- The Agents view's Usage page can show one model, picked in its By model
+  table, and works from the keyboard: `m` and `a` step through models and
+  agents, `[` and `]` shorten or lengthen the time range, `t` changes the
+  token type, and Tab reaches every control
+  ([#386](https://github.com/oodi-dev/oodi/pull/386)).
 
 ### Changed
 
@@ -57,6 +62,9 @@ actions, saved state, and API types can change in any release.
   the keys of the view you're in. Key help has an Agents and a Panes tab,
   the current view's first, each listing its own keys and then the shared
   ones.
+- Settings' **Key binds** tab lists keys by view, Panes, Agents, and
+  Shared, and saves the Agents view's keys to `[agents-keys]`. An action
+  whose key another took says which, rather than disappearing.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task

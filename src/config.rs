@@ -331,9 +331,14 @@ fn parse_root_keys(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, Str
 /// error rather than a dead binding.
 fn keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error> {
     let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
+    check_keys(&keys).map_err(D::Error::custom)?;
+    Ok(keys)
+}
+
+fn check_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
     match keys.keys().find(|action| !known_action(action)) {
-        Some(action) => Err(D::Error::custom(format!("keys: unknown action {action:?}"))),
-        None => Ok(keys),
+        Some(action) => Err(format!("keys: unknown action {action:?}")),
+        None => Ok(()),
     }
 }
 
@@ -342,14 +347,17 @@ fn agents_keys<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
     let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
+    check_agents_keys(&keys).map_err(D::Error::custom)?;
+    Ok(keys)
+}
+
+fn check_agents_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
     match keys.keys().find(|action| !agents_action(action)) {
-        Some(action) if SHARED_ACTIONS.contains(&action.as_str()) => Err(D::Error::custom(
-            format!("agents-keys: {action} is shared by both views; bind it in [keys]"),
+        Some(action) if SHARED_ACTIONS.contains(&action.as_str()) => Err(format!(
+            "agents-keys: {action} is shared by both views; bind it in [keys]"
         )),
-        Some(action) => Err(D::Error::custom(format!(
-            "agents-keys: unknown action {action:?}"
-        ))),
-        None => Ok(keys),
+        Some(action) => Err(format!("agents-keys: unknown action {action:?}")),
+        None => Ok(()),
     }
 }
 
@@ -2268,6 +2276,15 @@ pub struct ClientConfig {
     pub cli_shell: Option<String>,
     /// Exact `[keys]` overrides from config.toml. `binds` is the effective table.
     pub keys: BTreeMap<String, String>,
+    /// Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
+    pub agents_keys: BTreeMap<String, String>,
+    /// The built-in second-key defaults before overrides, for Settings to
+    /// resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+    pub default_binds: Vec<Bind>,
+    pub agents_default_binds: Vec<Bind>,
+    /// Extra Panes keys for actions already bound (hjkl), each added only
+    /// while no other bind has its key.
+    pub alias_binds: Vec<Bind>,
     /// `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
     pub popups: Vec<PopupBinding>,
     /// Logging levels configured for the server.
@@ -3320,6 +3337,17 @@ fn defaults<'a>(
         })
 }
 
+/// A defaults table as binds, keys as the browser looks them up.
+fn default_table(table: &[(&str, &str)]) -> Vec<Bind> {
+    table
+        .iter()
+        .map(|(key, action)| Bind {
+            key: bind_key(key),
+            action: action.to_string(),
+        })
+        .collect()
+}
+
 /// The Agents view's table: `[agents-keys]`, then `[keys]`' shared actions,
 /// over the Agents defaults, then the shared actions' `[keys]` defaults.
 fn resolve_agents_binds(file: &FileConfig) -> Vec<Bind> {
@@ -3512,6 +3540,10 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         shells: crate::shell::installed(),
         cli_shell: None,
         keys: file.keys.clone(),
+        agents_keys: file.agents_keys.clone(),
+        default_binds: default_table(DEFAULT_BINDS),
+        agents_default_binds: default_table(AGENTS_BINDS),
+        alias_binds: default_table(VI_BINDS),
         popups: file.popup.clone(),
         log: file.log.clone(),
         notifications: file.notifications.clone(),
@@ -3633,6 +3665,8 @@ pub struct ConfigUpdate {
     pub shell: Option<String>,
     pub show_pane_titles: Option<bool>,
     pub keys: Option<BTreeMap<String, String>>,
+    /// `[agents-keys]`.
+    pub agents_keys: Option<BTreeMap<String, String>>,
     pub session_sort: Option<SessionSort>,
     pub window_sort: Option<WindowSort>,
     pub start_view: Option<StartView>,
@@ -3700,6 +3734,18 @@ pub struct ConfigUpdate {
 }
 
 impl ConfigUpdate {
+    /// Refuse key tables config.toml would reject, so a stored override can't
+    /// make every later save fail.
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(keys) = &self.keys {
+            check_keys(keys)?;
+        }
+        if let Some(keys) = &self.agents_keys {
+            check_agents_keys(keys)?;
+        }
+        Ok(())
+    }
+
     /// Fold a newer update into this one: every field the newer update sets wins,
     /// the rest are kept.
     pub fn merge(&mut self, other: &ConfigUpdate) {
@@ -3714,6 +3760,11 @@ impl ConfigUpdate {
         }
         if let Some(keys) = &other.keys {
             self.keys
+                .get_or_insert_with(BTreeMap::new)
+                .extend(keys.clone());
+        }
+        if let Some(keys) = &other.agents_keys {
+            self.agents_keys
                 .get_or_insert_with(BTreeMap::new)
                 .extend(keys.clone());
         }
@@ -3897,6 +3948,9 @@ pub fn resolve_with_overrides(
     }
     if let Some(keys) = &overrides.keys {
         file.keys.extend(keys.clone());
+    }
+    if let Some(keys) = &overrides.agents_keys {
+        file.agents_keys.extend(keys.clone());
     }
     if let Some(session_sort) = &overrides.session_sort {
         file.session_sort = session_sort.clone();
@@ -4753,6 +4807,49 @@ palette:
         let file: FileConfig = toml::from_str("prefix = \"c-space\"").unwrap();
         assert_eq!(file.prefix.as_deref(), Some("C-Space"));
         assert!(toml::from_str::<FileConfig>("prefix = \"C-spacex\"").is_err());
+    }
+
+    #[test]
+    fn agents_keys_overrides_resolve_and_merge() {
+        let mut overrides = ConfigUpdate {
+            agents_keys: Some([("new-task".into(), "x".into())].into()),
+            ..ConfigUpdate::default()
+        };
+        overrides.merge(&ConfigUpdate {
+            agents_keys: Some([("new-epic".into(), "y".into())].into()),
+            ..ConfigUpdate::default()
+        });
+        let config = resolve_with_overrides(&FileConfig::default(), &overrides, ColorMode::Dark);
+        let has = |key: &str, action: &str| {
+            config
+                .agents_binds
+                .iter()
+                .any(|b| b.key == key && b.action == action)
+        };
+        assert!(has("x", "new-task") && has("y", "new-epic") && has("t", "agents-tasks"));
+        assert!(!has("T", "new-task"));
+        assert_eq!(config.agents_keys.len(), 2);
+        // A shared action is refused, as config.toml refuses it.
+        assert!(ConfigUpdate {
+            agents_keys: Some([("agents-tasks".into(), "z".into())].into()),
+            ..ConfigUpdate::default()
+        }
+        .validate()
+        .unwrap_err()
+        .contains("bind it in [keys]"));
+        // Panes keeps its own new-task key.
+        assert!(config
+            .binds
+            .iter()
+            .any(|b| b.key == "T" && b.action == "new-task"));
+        assert!(config
+            .agents_default_binds
+            .iter()
+            .any(|b| b.key == "T" && b.action == "new-task"));
+        assert!(config
+            .default_binds
+            .iter()
+            .any(|b| b.key == ":" && b.action == "command-palette"));
     }
 
     #[test]

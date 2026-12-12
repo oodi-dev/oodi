@@ -112,7 +112,7 @@ export function infoOf<C>(table: PageKeyTable<C>, ctx: C): PageKeyInfo[] {
 const TABBABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** A section's focusable controls in Tab order, without an agent's terminal or chat. */
-function tabbables(section: HTMLElement): HTMLElement[] {
+export function tabbables(section: HTMLElement): HTMLElement[] {
   return [...section.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (el) => !el.matches(':disabled') && !el.closest(OTHERS) && el.tabIndex >= 0 && el.checkVisibility(),
   );

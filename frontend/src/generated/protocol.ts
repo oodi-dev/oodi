@@ -677,6 +677,20 @@ cli_shell: string | null,
  */
 keys: { [key in string]: string },
 /**
+ * Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
+ */
+agents_keys: { [key in string]: string },
+/**
+ * The built-in second-key defaults before overrides, for Settings to
+ * resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+ */
+default_binds: Array<Bind>, agents_default_binds: Array<Bind>,
+/**
+ * Extra Panes keys for actions already bound (hjkl), each added only
+ * while no other bind has its key.
+ */
+alias_binds: Array<Bind>,
+/**
  * `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
  */
 popups: Array<PopupBinding>,
@@ -2338,7 +2352,11 @@ expected_stages: Array<ReviewStage> | null, } | { "type": "clean_up", keep_branc
 epic?: number | null, } | { "type": "set_dependencies", dependencies: Array<Dependency>, } | { "type": "back_to_draft" } | { "type": "duplicate" } | { "type": "set_epic", epic: number | null, };
 
 // prettier-ignore
-export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
+export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string },
+/**
+ * `[agents-keys]`.
+ */
+agents_keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
 /**
  * `[native-editor] vim`.
  */
