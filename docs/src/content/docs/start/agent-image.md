@@ -21,7 +21,7 @@ in QEMU, UTM, Multipass, Proxmox, and other hypervisors that read qcow2.
   zsh, and fish shells;
 - Go;
 - the GitHub, GitLab, and Gitea CLIs (`gh`, `glab`, `gt`);
-- language servers for the native editor: rust-analyzer, gopls, clangd,
+- language servers for the native editor: gopls, clangd,
   typescript-language-server, ty, ruff, basedpyright, bash-language-server,
   yaml-language-server, the JSON, CSS, and HTML servers from
   vscode-langservers-extracted, lua-language-server, taplo, just-lsp,
@@ -31,8 +31,8 @@ in QEMU, UTM, Multipass, Proxmox, and other hypervisors that read qcow2.
 The first boot installs Claude Code, Antigravity CLI (`agy`), and Grok Build
 with their official installers, since their licenses may not allow
 redistributing them, and Codex and Rust (through rustup, for the `ubuntu`
-user), which would make the image too large for a release file. The image
-holds no logins, tokens, or SSH keys.
+user, with rust-analyzer), which would make the image too large for a
+release file. The image holds no logins, tokens, or SSH keys.
 
 ## Download it
 
@@ -300,8 +300,9 @@ addresses (including `OODI_PUBLIC_URLS`) changed, unless you replaced that servi
 status` reports the machine logged in (`BackendState` `Running`, waiting up
 to 30 s while tailscaled starts), and then makes `ubuntu` Tailscale's
 operator, so oodi can run `tailscale serve`. It goes back to the LAN only
-once Tailscale is logged out or stopped, first removing oodi's `tailscale
-serve` route, which a stopped Tailscale keeps listening on; when Tailscale
+once Tailscale is logged out or stopped, first removing the `tailscale
+serve` route oodi made, which a stopped Tailscale keeps listening on (it
+reports any other route on the port); when Tailscale
 doesn't answer or is still starting, oodi keeps serving where it last did. The addresses it shows are
 those of the server that answered, so a service you replaced shows its own. Once oodi answers, it
 writes the address and token to the console, `/etc/issue.d/oodi.issue`, and
