@@ -439,6 +439,9 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
   return <Token size="sm" color="gray" label="Ready" />;
 }
 
+/** Long words (paths, URLs) break rather than widen the row past the chat. */
+const WRAP = '[overflow-wrap:anywhere]';
+
 function PlanCard({ entries }: { entries: { content: string; status: string }[] }) {
   const done = entries.filter((e) => e.status === 'completed').length;
   return (
@@ -459,7 +462,11 @@ function PlanCard({ entries }: { entries: { content: string; status: string }[] 
               size="xsm"
               color={entry.status === 'completed' ? 'success' : entry.status === 'in_progress' ? 'accent' : 'secondary'}
             />
-            <Text size="sm" color={entry.status === 'completed' ? 'secondary' : 'primary'}>
+            <Text
+              size="sm"
+              color={entry.status === 'completed' ? 'secondary' : 'primary'}
+              className={`min-w-0 ${WRAP}`}
+            >
               {entry.content}
             </Text>
           </HStack>
@@ -585,7 +592,7 @@ const RowView = memo(function RowView({
               ) : undefined
             }
           >
-            <Text className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.text}</Text>
+            <Text className={`whitespace-pre-wrap ${WRAP}`}>{row.text}</Text>
           </ChatMessageBubble>
         </ChatMessage>
       );
@@ -622,7 +629,7 @@ const RowView = memo(function RowView({
     case 'turn':
       if (row.reason === 'done') return null;
       return (
-        <ChatSystemMessage data-chat-row="turn">
+        <ChatSystemMessage data-chat-row="turn" className={WRAP}>
           {row.reason === 'interrupted'
             ? 'Interrupted'
             : row.reason === 'superseded'
@@ -633,7 +640,11 @@ const RowView = memo(function RowView({
         </ChatSystemMessage>
       );
     case 'error':
-      return <ChatSystemMessage data-chat-row="error">{row.message}</ChatSystemMessage>;
+      return (
+        <ChatSystemMessage data-chat-row="error" className={WRAP}>
+          {row.message}
+        </ChatSystemMessage>
+      );
     case 'reset':
       return (
         <ChatSystemMessage variant="divider" data-chat-row="reset">
@@ -828,6 +839,12 @@ function ToolDetail({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
   );
 }
 
+/**
+ * A request card fits the chat: in the message's column it would otherwise
+ * be as wide as its longest word (a path, a URL), which it then cuts off.
+ */
+const REQUEST_CARD = `max-w-full ${WRAP}`;
+
 function PermissionCard({
   row,
   live,
@@ -842,14 +859,14 @@ function PermissionCard({
   const [reason, setReason] = useState('');
   if (row.done)
     return (
-      <ChatSystemMessage data-chat-row="permission-done">
+      <ChatSystemMessage data-chat-row="permission-done" className={WRAP}>
         {row.title}
         {row.outcome ? ` · ${row.outcome}` : ''}
       </ChatSystemMessage>
     );
   return (
-    <ChatMessage sender="assistant" data-chat-row="permission">
-      <Card padding={3} variant="yellow" data-chat-request={row.requestId}>
+    <ChatMessage sender="assistant" data-chat-row="permission" className="min-w-0">
+      <Card padding={3} variant="yellow" className={REQUEST_CARD} data-chat-request={row.requestId}>
         <VStack gap={2}>
           <Text weight="semibold">{row.title}</Text>
           {row.detail && (
@@ -903,7 +920,7 @@ function QuestionCard({
   const [custom, setCustom] = useState<Record<string, string>>({});
   if (row.done)
     return (
-      <ChatSystemMessage data-chat-row="question-done">
+      <ChatSystemMessage data-chat-row="question-done" className={WRAP}>
         {row.questions.map((q) => q.question).join(' ')}
         {row.outcome ? ` · ${row.outcome}` : ''}
       </ChatSystemMessage>
@@ -916,8 +933,8 @@ function QuestionCard({
   };
   const submit = (answers: Record<string, string>) => answer(row.requestId, { option_id: null, text: null, answers });
   return (
-    <ChatMessage sender="assistant" data-chat-row="question">
-      <Card padding={3} variant="blue" data-chat-request={row.requestId}>
+    <ChatMessage sender="assistant" data-chat-row="question" className="min-w-0">
+      <Card padding={3} variant="blue" className={REQUEST_CARD} data-chat-request={row.requestId}>
         <VStack gap={3}>
           {row.questions.map((question) => (
             <VStack key={question.id} gap={1}>

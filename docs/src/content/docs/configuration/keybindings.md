@@ -5,7 +5,10 @@ sidebar:
 ---
 
 Press and release the prefix, then press the bound key. Use
-`<prefix> + ?` to see your current bindings.
+`<prefix> + ?` to see your current bindings: key help opens on the view
+you're in, with the other view's keys in the next tab. The command palette
+and the [key overlay](../features/key-overlay.md) also name the current
+view's keys.
 
 Keys depend on the view. The Panes view and the Agents view each have their
 own table, and some actions are shared: they mean the same in both views.
@@ -189,6 +192,8 @@ first: `y` confirms, and `n` or `Esc` goes back, as does `Enter`.
 Tab moves to the next page from the view itself, and between a page's
 sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
+
+The Usage page's keys are on [Usage and plan limits](../agents/usage.md#keys).
 
 ### Live
 

@@ -6,6 +6,7 @@ import {
   type BrowserContext,
   type BrowserType,
   type LaunchOptions,
+  type Locator,
   type Page,
 } from 'playwright';
 
@@ -152,6 +153,64 @@ export async function expectActionKeys(page: Page, { exempt = [] }: { exempt?: s
   if ('error' in result) throw new Error(`expectActionKeys: ${result.error}`);
   if (result.problems.length) throw new Error(`expectActionKeys:\n${result.problems.join('\n')}`);
   return result.found;
+}
+
+/** Whether `locator`, or something in it, has focus. */
+export const hasFocus = (locator: Locator) =>
+  locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement));
+
+/** The focused element, named for messages. */
+export const focusName = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return el ? `${el.tagName} ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? ''}` : 'none';
+  });
+
+/** Tabs to `locator`, forward or back, settling after each key; fails after `max` presses. */
+export async function tabToIn(
+  page: Page,
+  locator: Locator,
+  what: string,
+  { back = false, max = 80 }: { back?: boolean; max?: number } = {},
+) {
+  for (let i = 0; i < max; i++) {
+    if (await hasFocus(locator)) return;
+    await page.keyboard.press(back ? 'Shift+Tab' : 'Tab');
+    await settled(page);
+  }
+  throw new Error(`Tab never reached ${what}`);
+}
+
+/** On a focused picker: opens it, moves to the option named `option` with arrows, and picks it with `key`. */
+export async function pickIn(page: Page, picker: Locator, option: string | RegExp, key: 'Enter' | ' ' = 'Enter') {
+  const press = async (key: string) => {
+    await page.keyboard.press(key);
+    await settled(page);
+  };
+  if (!(await hasFocus(picker)))
+    throw new Error(`picker ${await picker.getAttribute('aria-label')} has focus, not ${await focusName(page)}`);
+  await press('ArrowDown');
+  const listbox = page.getByRole('listbox');
+  await listbox.waitFor();
+  const target = listbox.getByRole('option', { name: option, exact: typeof option === 'string' });
+  const id = await target.getAttribute('id');
+  const ids = await listbox.getByRole('option').evaluateAll((options) => options.map((option) => option.id));
+  // The highlight: the focused field's active descendant (a search), else the list's.
+  const highlighted = () =>
+    page.evaluate(
+      () =>
+        document.activeElement?.getAttribute('aria-activedescendant') ??
+        document.querySelector('[role="listbox"][aria-activedescendant]')?.getAttribute('aria-activedescendant') ??
+        null,
+    );
+  for (let i = 0; i < ids.length; i++) {
+    const at = ids.indexOf((await highlighted()) ?? '');
+    if (at === ids.indexOf(id!)) break;
+    await press(at < ids.indexOf(id!) ? 'ArrowDown' : 'ArrowUp');
+  }
+  if ((await highlighted()) !== id) throw new Error(`the highlight never reached ${option}`);
+  await press(key === ' ' ? 'Space' : key);
+  await listbox.waitFor({ state: 'hidden' });
 }
 
 /**
