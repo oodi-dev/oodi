@@ -118,7 +118,6 @@ function sendPrefix(sessionId: string, p: ParsedKey, send: (msg: ClientMessage) 
   if (paneId && text) send({ type: 'write_pane_input', session_id: sessionId, pane_id: paneId, text });
 }
 
-/** Sends the prefix to the Agents view's terminal, chat, or editor holding `target`, if one does. */
 /** Whether `sendPrefixToTaskAgent` has somewhere to send the prefix. */
 function taskAgentTakesPrefix(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -126,6 +125,7 @@ function taskAgentTakesPrefix(target: EventTarget | null): boolean {
   return !!target.closest<HTMLElement>('[data-task-agent]')?.dataset.taskAgent;
 }
 
+/** Sends the prefix to the Agents view's terminal, chat, or editor holding `target`, if one does. */
 function sendPrefixToTaskAgent(target: EventTarget | null, p: ParsedKey, send: (msg: ClientMessage) => void) {
   // An epic's page's editor.
   const editor = target instanceof Element ? target.closest<HTMLElement>('[data-page-editor]') : null;
