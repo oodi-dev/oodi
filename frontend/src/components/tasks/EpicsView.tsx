@@ -13,7 +13,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowLeft, Layers, Plus } from 'lucide-react';
 import { NARROW_QUERY } from '../../lib/touch';
-import type { EpicView, TaskView as Task } from '../../generated/protocol';
+import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { draftView } from '../../lib/tasks';
@@ -115,7 +115,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const showDetail = !narrow || !!selected || nothing || missing;
 
   const actions = useEpicActions(selected, tasks, request);
-  const epicPage = useEpicPage(selected, actions.mine);
+  const epicPage = useEpicPage(selected, actions, request);
   // The planner's terminal's Fit to this screen, while it offers it, and whether its chat is hidden.
   const [plannerClaim, setPlannerClaim] = useState<{ fit: () => void } | null>(null);
   const chatHidden = useStore((s) => s.chatHidden);
@@ -171,6 +171,51 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const { order, task } = ctx.page;
     selectTask(task ? (order[order.indexOf(task) + by] ?? task) : order[0]);
   };
+  /** Selects a doc in the docs section, with focus on its row. */
+  const selectDoc = (path: string | undefined) => {
+    if (path === undefined) return;
+    flushSync(() => epicPage.docs.select(path));
+    focusRow('docs', `[data-epic-doc="${CSS.escape(path)}"]`);
+  };
+  const stepDoc = (by: 1 | -1) => (ctx: EpicsCtx) => {
+    const { list, doc } = ctx.page.docs;
+    selectDoc((doc ? (list[list.indexOf(doc) + by] ?? doc) : list[0])?.path);
+  };
+  const stepCommit = (by: 1 | -1) => (ctx: EpicsCtx) => {
+    const { commits, commit } = ctx.page.history;
+    const next = commit ? (commits[commits.indexOf(commit) + by] ?? commit) : commits[0];
+    if (!next) return;
+    flushSync(() => epicPage.history.select(next));
+    focusRow('history', `[data-epic-commit="${next.id}"]`);
+  };
+  const stepConflict = (by: 1 | -1) => (ctx: EpicsCtx) => {
+    const { conflicts, conflict } = ctx.page.compaction;
+    const next = conflict ? (conflicts[conflicts.indexOf(conflict) + by] ?? conflict) : conflicts[0];
+    if (next === undefined) return;
+    flushSync(() => epicPage.compaction.selectConflict(next));
+    sectionNamed('compaction')
+      ?.querySelector(`[data-compaction-conflict="${CSS.escape(next)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  };
+  /** Focuses a row's own button in a section. */
+  const focusRow = (name: string, selector: string) => {
+    const row = sectionNamed(name)?.querySelector<HTMLElement>(selector);
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.querySelector<HTMLElement>('button')?.focus();
+  };
+  const docOf = (ctx: EpicsCtx) =>
+    ctx.docTo === undefined ? ctx.page.docs.doc : ctx.page.docs.list.find((d) => d.path === ctx.docTo);
+  const commitOf = (ctx: EpicsCtx) =>
+    ctx.commitTo === undefined ? ctx.page.history.commit : ctx.page.history.commits.find((c) => c.id === ctx.commitTo);
+  /** Once a compaction started from the docs, focus follows it to its section, unless it moved on meanwhile. */
+  const toCompaction = (started: boolean) => {
+    const active = document.activeElement;
+    const from = active && active !== document.body ? sectionOf(active)?.getAttribute('data-agent-section') : 'docs';
+    if (started && (from === 'docs' || from === 'detail')) showSection('compaction');
+  };
+  /** The compaction section shows a compaction in review. */
+  const reviewing = (ctx: EpicsCtx) => ctx.section === 'compaction' && ctx.page.compaction.review;
+
   const tab = (back: boolean) => (ctx: EpicsCtx, e: KeyboardEvent<HTMLElement> | null) => {
     const root = rootRef.current;
     const from = (e?.target as Element | undefined) ?? document.activeElement;
@@ -232,7 +277,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       label: (ctx) =>
         ctx.inFilter && ordered.length
           ? 'results'
-          : ctx.section === 'detail' || (ctx.section !== null && CONTROL_SECTIONS.has(ctx.section))
+          : ctx.section === 'detail'
             ? 'next control'
             : ctx.showDetail && ctx.section !== ctx.page.tabs[ctx.page.tabs.length - 1]
               ? 'next section'
@@ -321,12 +366,175 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       when: (ctx) => ctx.section === 'tasks' && !!ctx.selected && !ctx.actions.closed,
       run: (ctx) => onNew({ kind: 'task', epic: ctx.selected!.id }),
     },
+    // The docs section's.
+    {
+      action: 'epic-doc-previous',
+      keys: ['up', 'k'],
+      label: 'select doc',
+      hidden: true,
+      when: (ctx) => ctx.section === 'docs' && ctx.page.docs.list.length > 0,
+      run: stepDoc(-1),
+    },
+    {
+      action: 'epic-doc-next',
+      keys: ['down', 'j'],
+      hintKeys: ['up', 'down'],
+      label: 'select doc',
+      when: (ctx) => ctx.section === 'docs' && ctx.page.docs.list.length > 0,
+      run: stepDoc(1),
+    },
+    {
+      action: 'epic-doc-open',
+      keys: ['enter'],
+      label: 'open in editor',
+      when: (ctx) => ctx.section === 'docs' && !!docOf(ctx),
+      run: (ctx, e) => {
+        if (onOtherControl(e, '[data-epic-doc]')) return false;
+        void ctx.page.docs.open(docOf(ctx)!.path);
+      },
+    },
+    {
+      action: 'epic-doc-new',
+      keys: ['n'],
+      label: 'new doc',
+      when: (ctx) => ctx.section === 'docs',
+      run: (ctx) => ctx.page.docs.setCreating(true),
+    },
+    {
+      action: 'epic-doc-include',
+      keys: ['i'],
+      label: (ctx) => (docOf(ctx)?.included ? 'by reference' : 'include'),
+      when: (ctx) => {
+        const doc = docOf(ctx);
+        return ctx.section === 'docs' && !!doc && !ctx.page.docs.pending.includes(doc.path);
+      },
+      run: (ctx) => void ctx.page.docs.toggle(docOf(ctx)!),
+    },
+    {
+      action: 'epic-doc-compact',
+      keys: ['z'],
+      label: 'compact doc',
+      when: (ctx) => ctx.section === 'docs' && !!docOf(ctx) && ctx.page.docs.canCompact,
+      run: (ctx) => void ctx.page.docs.compact(docOf(ctx)!.path).then(toCompaction),
+    },
+    {
+      action: 'epic-docs-compact-all',
+      keys: ['Z'],
+      label: 'compact all',
+      when: (ctx) => ctx.section === 'docs' && ctx.page.docs.included.length > 0 && ctx.page.docs.canCompact,
+      confirm: (ctx) => ctx.page.docs.confirmCompactAll(),
+      run: (ctx) => void ctx.page.docs.compact().then(toCompaction),
+    },
+    // The history section's.
+    {
+      action: 'epic-commit-previous',
+      keys: ['up', 'k'],
+      label: 'select commit',
+      hidden: true,
+      when: (ctx) => ctx.section === 'history' && ctx.page.history.commits.length > 0,
+      run: stepCommit(-1),
+    },
+    {
+      action: 'epic-commit-next',
+      keys: ['down', 'j'],
+      hintKeys: ['up', 'down'],
+      label: 'select commit',
+      when: (ctx) => ctx.section === 'history' && ctx.page.history.commits.length > 0,
+      run: stepCommit(1),
+    },
+    {
+      action: 'epic-commit-diff',
+      keys: ['enter'],
+      label: (ctx) => (commitOf(ctx)?.id === ctx.page.history.expanded ? 'hide diff' : 'show diff'),
+      when: (ctx) => ctx.section === 'history' && !!commitOf(ctx),
+      run: (ctx, e) => {
+        if (onOtherControl(e, '[data-epic-commit]')) return false;
+        ctx.page.history.toggleDiff(commitOf(ctx)!);
+      },
+    },
+    {
+      action: 'epic-commit-revert',
+      keys: ['R'],
+      label: 'revert',
+      // The first commit created the folder, so there's nothing to revert to.
+      when: (ctx) => ctx.section === 'history' && (commitOf(ctx)?.parents.length ?? 0) > 0,
+      confirm: (ctx) => ctx.page.history.confirmRevert(commitOf(ctx)!),
+      run: (ctx) => void ctx.page.history.revert(commitOf(ctx)!),
+    },
+    // The compaction section's, each while its button applies.
+    {
+      action: 'epic-compaction-accept',
+      keys: ['a'],
+      label: 'accept',
+      when: (ctx) => reviewing(ctx) && !ctx.page.compaction.busy && ctx.page.compaction.refusal === undefined,
+      run: (ctx) => void ctx.page.compaction.accept(),
+    },
+    {
+      action: 'epic-conflict-previous',
+      keys: ['up', 'k'],
+      label: 'select conflict',
+      hidden: true,
+      when: (ctx) => reviewing(ctx) && ctx.page.compaction.conflicts.length > 0,
+      run: stepConflict(-1),
+    },
+    {
+      action: 'epic-conflict-next',
+      keys: ['down', 'j'],
+      hintKeys: ['up', 'down'],
+      label: 'select conflict',
+      when: (ctx) => reviewing(ctx) && ctx.page.compaction.conflicts.length > 0,
+      run: stepConflict(1),
+    },
+    {
+      action: 'epic-conflict-current',
+      keys: ['left'],
+      label: 'keep current',
+      hidden: true,
+      when: (ctx) => reviewing(ctx) && ctx.page.compaction.conflict !== undefined,
+      run: (ctx) => ctx.page.compaction.choose(ctx.page.compaction.conflict!, 'current'),
+    },
+    {
+      action: 'epic-conflict-compacted',
+      keys: ['right'],
+      hintKeys: ['left', 'right'],
+      label: 'keep current / use compacted',
+      when: (ctx) => reviewing(ctx) && ctx.page.compaction.conflict !== undefined,
+      run: (ctx) => ctx.page.compaction.choose(ctx.page.compaction.conflict!, 'compacted'),
+    },
+    {
+      // A side picked by its segment.
+      action: 'epic-conflict-side',
+      keys: [],
+      label: 'choose side',
+      hidden: true,
+      when: (ctx) => reviewing(ctx) && !!ctx.sideTo,
+      run: (ctx) => ctx.page.compaction.choose(ctx.sideTo!.doc, ctx.sideTo!.side),
+    },
+    {
+      action: 'epic-compaction-discard',
+      keys: ['d'],
+      label: 'discard',
+      when: (ctx) =>
+        ctx.section === 'compaction' &&
+        !!ctx.selected?.compaction &&
+        !ctx.page.compaction.closing &&
+        !ctx.page.compaction.busy,
+      confirm: (ctx) => ctx.page.compaction.confirmDiscard(),
+      run: (ctx) => ctx.page.compaction.discard(),
+    },
+    {
+      action: 'epic-compaction-pane',
+      keys: ['o'],
+      label: 'open in Panes',
+      when: (ctx) => ctx.section === 'compaction' && !!ctx.selected?.compaction?.pane,
+      run: (ctx) => onGoToPane(ctx.selected!.compaction!.pane!),
+    },
     {
       action: 'epic-previous',
       keys: ['up', 'k'],
       label: 'select epic',
       hidden: true,
-      when: (ctx) => ordered.length > 0 && ctx.section !== 'tasks',
+      when: (ctx) => ordered.length > 0 && !PAGE_SECTIONS.has(ctx.section),
       run: step(-1),
     },
     {
@@ -334,8 +542,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       keys: ['down', 'j'],
       hintKeys: ['up', 'down'],
       label: 'select epic',
-      // The tasks section's keys move its tasks.
-      when: (ctx) => ordered.length > 0 && ctx.section !== 'tasks',
+      // The epic page's sections move their own items.
+      when: (ctx) => ordered.length > 0 && !PAGE_SECTIONS.has(ctx.section),
       run: step(1),
     },
     {
@@ -358,8 +566,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-new',
       keys: ['n'],
       label: 'new epic',
-      // In the tasks section, n makes a task in the epic.
-      when: (ctx) => !(ctx.section === 'tasks' && !!ctx.selected && !ctx.actions.closed),
+      // In the tasks section, n makes a task in the epic; in docs, a doc.
+      when: (ctx) => !(ctx.section === 'tasks' && !!ctx.selected && !ctx.actions.closed) && ctx.section !== 'docs',
       run: () => onNew({ kind: 'epic' }),
     },
     {
@@ -433,7 +641,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-delete',
       keys: ['d'],
       label: 'delete',
-      when: (ctx) => ctx.actions.canDelete,
+      // In the compaction section, d discards it.
+      when: (ctx) => ctx.actions.canDelete && ctx.section !== 'compaction',
       confirm: (ctx) => ctx.actions.confirmDelete(),
       run: (ctx) => void ctx.actions.act({ type: 'delete' }, "Can't delete the epic"),
     },
@@ -523,7 +732,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     lastFocus.current = null;
     const active = document.activeElement;
     if (was.section === 'list' || (active && active !== document.body)) return;
-    const to = sectionNamed(was.section);
+    const to = sectionNamed(was.section) ?? (was.section === 'docs' ? sectionNamed('detail') : null);
     if (to) focusSection(to);
   });
 
@@ -629,13 +838,17 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       vAlign="stretch"
       data-epic-view
       onFocus={(e) => {
+        // A dialog the section opened (New doc, a confirmation) leaves it the section.
+        if (e.target.closest(DIALOGS)) return;
         const name = sectionOf(e.target)?.getAttribute('data-agent-section') ?? null;
-        lastFocus.current = name ? { el: e.target, section: name } : null;
+        // The docs editor gives focus back to the docs section once hidden.
+        const back = e.target.closest('[data-epic-editor]') ? 'docs' : name;
+        lastFocus.current = back ? { el: e.target, section: back } : null;
         setSection(name);
         setInFilter(!!e.target.closest('[data-agent-filter]'));
       }}
       onBlur={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget)) return;
+        if (e.currentTarget.contains(e.relatedTarget) || e.relatedTarget?.closest(DIALOGS)) return;
         setSection(null);
         setInFilter(false);
       }}
@@ -663,7 +876,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               key={selected.id}
               epic={selected}
               now={now}
-              request={request}
               send={send}
               page={epicPage}
               taskRow={(task: Task) => (
@@ -681,6 +893,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               onNewTask={() => keys.run('epic-new-task', { section: 'tasks' })}
               actions={actions}
               run={keys.run}
+              section={section}
               onGoToPane={onGoToPane}
               onPlannerClaim={setPlannerClaim}
               back={narrow && back}
@@ -780,10 +993,19 @@ function EpicRow({
   );
 }
 
-/** The epic page's sections that keep Tab between their own controls. */
-const CONTROL_SECTIONS = new Set(['docs', 'history', 'compaction']);
+/** The epic page's sections, whose j/k move their own items. */
+const PAGE_SECTIONS: ReadonlySet<string | null> = new Set(['tasks', 'docs', 'history', 'compaction']);
 
-interface EpicsCtx {
+/** Dialogs, whose focus leaves the section that opened them as it was. */
+const DIALOGS = 'dialog, [role="dialog"], [role="alertdialog"]';
+
+/** Whether a key reached another control than a row of `row`'s: it presses itself. */
+const onOtherControl = (e: KeyboardEvent<HTMLElement> | null, row: string) => {
+  const target = e?.target as Element | undefined;
+  return !!target?.closest('button, a[href]') && !target.closest(row);
+};
+
+export interface EpicsCtx {
   selected: EpicView | undefined;
   actions: EpicActions;
   /** The epic page's sections. */
@@ -798,6 +1020,10 @@ interface EpicsCtx {
   section: string | null;
   /** Focus is in the detail or one of its sections. */
   inDetail: boolean;
+  /** The doc, commit, or conflict side a button acts on, else the selected one. */
+  docTo?: string;
+  commitTo?: string;
+  sideTo?: { doc: string; side: Resolution };
   /** The filter field has focus. */
   inFilter: boolean;
   filtering: boolean;

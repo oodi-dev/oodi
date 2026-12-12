@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- The epic page's Docs, History, and Compaction sections work from the
+  keyboard: select a doc and open, include, or compact it, show a commit's
+  diff and revert it, and accept or discard a compaction, choosing a side for
+  each conflicting doc with `Left`/`Right`.
 - A chat stopped by a subscription usage limit (Claude Code's 5-hour or
   weekly limit, Codex's) pauses instead of failing, and continues by itself
   a minute after the limit resets. A banner says when, with **Resume now**

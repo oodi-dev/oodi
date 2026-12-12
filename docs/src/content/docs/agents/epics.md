@@ -145,7 +145,7 @@ On the epic's page:
 | Key | Action |
 | --- | --- |
 | `1`–`4` | Go to its Tasks, Docs, History, or Compaction section (Compaction while one is under way) |
-| `Tab`/`Shift+Tab` | Go to the next or previous section, through the Docs, History, and Compaction sections' controls on the way; from the epic's controls, Tab enters the section shown. Tab after the last goes on to the next page |
+| `Tab`/`Shift+Tab` | Go to the next or previous section; from the epic's controls, Tab enters the section shown. Tab after the last goes on to the next page |
 | `Esc` | Go back to the list; on narrow screens, to the list of epics |
 
 In its Tasks section, whose keys win over the page's:
@@ -155,6 +155,35 @@ In its Tasks section, whose keys win over the page's:
 | `Up`/`Down`, `j`/`k` | Select a task |
 | `Enter` | Open the selected task on the Tasks page |
 | `n` | New task in this epic |
+
+In its Docs section:
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Select a doc |
+| `Enter` | Open the selected doc in the editor on the page; hiding the editor brings you back to it |
+| `n` | New doc |
+| `i` | Include the selected doc, or list it by reference |
+| `z` | Compact the selected doc |
+| `Z` | Compact every included doc (asks first) |
+
+In its History section:
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Select a commit |
+| `Enter` | Show or hide the selected commit's diff |
+| `R` | Revert the selected commit (asks first) |
+
+In its Compaction section, each while its button is offered:
+
+| Key | Action |
+| --- | --- |
+| `a` | Accept the compaction |
+| `d` | Discard it (asks first) |
+| `Up`/`Down`, `j`/`k` | Select a conflicting doc |
+| `Left`/`Right` | Keep the current doc, or use the compacted one, for the selected conflict |
+| `o` | Open the compaction's agent in Panes |
 
 ## The docs folder
 

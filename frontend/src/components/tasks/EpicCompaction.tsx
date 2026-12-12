@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { RunAction } from './EpicPage';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
@@ -78,74 +79,117 @@ export interface Acceptance {
   resolutions: Record<string, Resolution>;
 }
 
-interface Props {
-  epic: EpicView;
-  compaction: Compaction;
-  /** Whether an Accept or Discard awaits its result. */
-  busy: boolean;
-  onAccept: (accept: Acceptance) => void;
-  onDiscard: () => void;
-  onGoToPane: (paneId: string) => void;
-}
-
-/** The epic's compaction: its agent while it works, then its diff and counts, to accept or discard. */
-export function CompactionCard({ epic, compaction, busy, onAccept, onDiscard, onGoToPane }: Props) {
-  const review = compaction.phase === 'review';
-  const closing = compaction.phase === 'closing';
-  const [fetched, setFetched] = useState<CompactionReview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/**
+ * The review of the epic's compaction: its diff, fetched again with each head
+ * and refusal so it's what Accept merges, the sides chosen for conflicting
+ * docs, the selected conflict, and why Accept is refused, if it is.
+ */
+export function useCompactionReview(epic: EpicView | undefined) {
+  const id = epic?.id;
+  const compaction = epic?.compaction ?? null;
+  const number = compaction?.number;
+  const review = compaction?.phase === 'review';
+  const [fetched, setFetched] = useState<{ epic: number; result: CompactionReview } | null>(null);
+  const [error, setError] = useState<{ epic: number; message: string } | null>(null);
   // Sides chosen for the folder's commit the conflicts were found at.
-  const [chosen, setChosen] = useState<{ at: string | null; sides: Record<string, Resolution> }>({
-    at: null,
-    sides: {},
+  const [chosen, setChosen] = useState<{
+    epic: number | undefined;
+    number: number | undefined;
+    at: string | null;
+    sides: Record<string, Resolution>;
+  }>({ epic: undefined, number: undefined, at: null, sides: {} });
+  const [selected, setSelected] = useState<{ epic: number | undefined; doc: string | null }>({
+    epic: undefined,
+    doc: null,
   });
-  const conflicts = compaction.conflicts;
-  const conflictsAt = compaction.conflicts_at ?? null;
-  const sides = chosen.at === conflictsAt ? chosen.sides : {};
+  const conflicts = useMemo(() => (review ? (compaction?.conflicts ?? []) : []), [review, compaction?.conflicts]);
+  const conflictsAt = compaction?.conflicts_at ?? null;
+  const sides =
+    chosen.epic === id && chosen.number === number && chosen.at === conflictsAt ? chosen.sides : ({} as const);
   // The review fetched is of this compaction as it is now.
+  const result = fetched && fetched.epic === id ? fetched.result : null;
   const shown =
-    fetched &&
-    fetched.compaction.number === compaction.number &&
-    fetched.compaction.head === compaction.head &&
-    (fetched.compaction.conflicts_at ?? null) === conflictsAt
-      ? fetched
+    result &&
+    compaction &&
+    result.compaction.number === compaction.number &&
+    result.compaction.head === compaction.head &&
+    (result.compaction.conflicts_at ?? null) === conflictsAt
+      ? result
       : null;
-  // Again with each head and refusal, so the diff is what Accept merges.
+  const head = compaction?.head;
   useEffect(() => {
-    if (!review) return;
+    if (!review || id === undefined) return;
     let current = true;
-    fetchJson<CompactionReview>(`/api/epics/${epic.id}/compaction`)
+    fetchJson<CompactionReview>(`/api/epics/${id}/compaction`)
       .then((result) => {
         if (!current) return;
-        setFetched(result);
+        setFetched({ epic: id, result });
         setError(null);
       })
-      .catch((failure: Error) => current && setError(failure.message));
+      .catch((failure: Error) => current && setError({ epic: id, message: failure.message }));
     return () => {
       current = false;
     };
-  }, [epic.id, review, compaction.number, compaction.head, conflictsAt]);
-  const totals = compactionTotals(compaction.counts);
+  }, [id, review, number, head, conflictsAt]);
   const unresolved = conflicts.some((doc) => !sides[doc]);
-  const unexpected = compaction.unexpected;
   const refusal = !shown
     ? 'Loading the diff'
     : !shown.compaction.head
       ? 'It has no commit to accept'
-      : unexpected.length > 0
+      : (compaction?.unexpected.length ?? 0) > 0
         ? 'It changed files it wasn’t asked to'
         : unresolved
           ? 'Choose a side for each conflicting doc first'
           : undefined;
-  const accept = () => {
-    if (!shown?.compaction.head) return;
-    onAccept({
-      number: shown.compaction.number,
-      head: shown.compaction.head,
-      current: shown.compaction.conflicts_at ?? undefined,
-      resolutions: Object.fromEntries(conflicts.map((doc) => [doc, sides[doc]])),
-    });
+  const conflict = conflicts.find((doc) => selected.epic === id && doc === selected.doc) ?? conflicts[0];
+  return {
+    review,
+    closing: compaction?.phase === 'closing',
+    shown,
+    error: error && error.epic === id ? error.message : null,
+    conflicts,
+    /** The selected conflict. */
+    conflict,
+    selectConflict: (doc: string) => setSelected({ epic: id, doc }),
+    sides,
+    /** Takes a side for a conflicting doc, selecting it. */
+    choose: (doc: string, side: Resolution) => {
+      setChosen({ epic: id, number, at: conflictsAt, sides: { ...sides, [doc]: side } });
+      setSelected({ epic: id, doc });
+    },
+    /** Why Accept is refused, if it is. */
+    refusal,
+    /** What Accept sends, once there's a commit to accept. */
+    acceptance: (): Acceptance | null =>
+      shown?.compaction.head
+        ? {
+            number: shown.compaction.number,
+            head: shown.compaction.head,
+            current: shown.compaction.conflicts_at ?? undefined,
+            resolutions: Object.fromEntries(conflicts.map((doc) => [doc, sides[doc]])),
+          }
+        : null,
   };
+}
+
+export type CompactionReviewState = ReturnType<typeof useCompactionReview> & {
+  busy: boolean;
+};
+
+interface Props {
+  compaction: Compaction;
+  review: CompactionReviewState;
+  /** The section has focus: its selected conflict shows. */
+  focused: boolean;
+  /** Runs an action of the Epics page's key table, as its key does. */
+  run: RunAction;
+}
+
+/** The epic's compaction: its agent while it works, then its diff and counts, to accept or discard. */
+export function CompactionCard({ compaction, review: state, focused, run }: Props) {
+  const { review, closing, shown, error, conflicts, sides, refusal, busy } = state;
+  const unexpected = compaction.unexpected;
+  const totals = compactionTotals(compaction.counts);
   const branch = `compact-${compaction.number}`;
   const what = compaction.all ? 'every included doc' : compaction.docs[0];
 
@@ -173,7 +217,8 @@ export function CompactionCard({ epic, compaction, busy, onAccept, onDiscard, on
               size="sm"
               variant="secondary"
               tooltip="Watch the agent, or ask it for more"
-              onClick={() => onGoToPane(compaction.pane!)}
+              data-agent-action="epic-compaction-pane"
+              onClick={() => run('epic-compaction-pane', { section: 'compaction' })}
             />
           )}
           {review && (
@@ -183,10 +228,20 @@ export function CompactionCard({ epic, compaction, busy, onAccept, onDiscard, on
               variant="primary"
               isDisabled={busy || refusal !== undefined}
               tooltip={refusal}
-              onClick={accept}
+              data-agent-action="epic-compaction-accept"
+              onClick={() => run('epic-compaction-accept', { section: 'compaction' })}
             />
           )}
-          {!closing && <Button label="Discard" size="sm" variant="secondary" isDisabled={busy} onClick={onDiscard} />}
+          {!closing && (
+            <Button
+              label="Discard"
+              size="sm"
+              variant="secondary"
+              isDisabled={busy}
+              data-agent-action="epic-compaction-discard"
+              onClick={() => run('epic-compaction-discard', { section: 'compaction' })}
+            />
+          )}
         </HStack>
       </HStack>
       {!review && !closing && (
@@ -255,20 +310,34 @@ export function CompactionCard({ epic, compaction, busy, onAccept, onDiscard, on
             title="Edits made meanwhile conflict with it"
             description="Choose for each doc: keep the folder's, with those edits, or take the compacted one, dropping them. Or discard the compaction and compact again."
           />
-          {conflicts.map((doc) => (
-            <HStack key={doc} gap={3} vAlign="center" wrap="wrap" data-compaction-conflict={doc}>
-              <Text className="btm-mono min-w-0 flex-1 [overflow-wrap:anywhere]">{doc}</Text>
-              <SegmentedControl
-                label={`Side for ${doc}`}
-                size="sm"
-                value={sides[doc] ?? ''}
-                onChange={(value) => setChosen({ at: conflictsAt, sides: { ...sides, [doc]: value as Resolution } })}
-              >
-                <SegmentedControlItem value="current" label="Keep current" />
-                <SegmentedControlItem value="compacted" label="Use compacted" />
-              </SegmentedControl>
-            </HStack>
-          ))}
+          <List density="compact" aria-label="Conflicting docs">
+            {conflicts.map((doc) => (
+              <ListItem
+                key={doc}
+                data-compaction-conflict={doc}
+                data-compaction-side={sides[doc]}
+                isSelected={focused && doc === state.conflict}
+                label={<Text className="btm-mono [overflow-wrap:anywhere]">{doc}</Text>}
+                endContent={
+                  <SegmentedControl
+                    label={`Side for ${doc}`}
+                    size="sm"
+                    value={sides[doc] ?? ''}
+                    data-agent-action="epic-conflict-side"
+                    onChange={(value) =>
+                      run('epic-conflict-side', {
+                        section: 'compaction',
+                        sideTo: { doc, side: value as Resolution },
+                      })
+                    }
+                  >
+                    <SegmentedControlItem value="current" label="Keep current" />
+                    <SegmentedControlItem value="compacted" label="Use compacted" />
+                  </SegmentedControl>
+                }
+              />
+            ))}
+          </List>
           {shown?.meanwhile && shown.meanwhile.files.length > 0 && (
             <VStack gap={1}>
               <Text type="label">Edits made meanwhile</Text>

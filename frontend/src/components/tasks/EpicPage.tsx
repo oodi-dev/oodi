@@ -16,7 +16,7 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Link } from '@astryxdesign/core/Link';
 import { FileText, ListTodo, Plus } from 'lucide-react';
-import type { Doc, EpicAction, EpicView, TaskView as Task } from '../../generated/protocol';
+import type { Doc, EpicView, TaskView as Task } from '../../generated/protocol';
 import type { GitCommitDiffResult, GitLogCommit, GitLogResult } from '../../protocol/file-messages';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -43,10 +43,11 @@ import {
   type EpicStatus,
   type PlannerState,
 } from '../../lib/epics';
-import { CompactionCard, DiffFiles, fetchJson } from './EpicCompaction';
+import { CompactionCard, DiffFiles, fetchJson, useCompactionReview } from './EpicCompaction';
 import { AgentSplit } from './AgentSplit';
-import { ConfirmDialog } from '../ConfirmDialog';
 import type { EpicActions } from './epicActions';
+import type { ConfirmSpec } from '../../lib/agentKeys';
+import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
 import { TaskGroups } from './TaskGroups';
 import { groupTasks } from '../../lib/tasks';
@@ -85,21 +86,9 @@ export const PLANNER_TIP =
 export const PLANNER_STARTS_TIP =
   'Lets the planner start the tasks it creates. Otherwise they wait as drafts for you to start.';
 
-interface Confirm {
-  title: string;
-  description: string;
-  actionLabel: string;
-  /** Destructive unless it says otherwise. */
-  actionVariant?: 'primary' | 'destructive';
-  /** A switch that changes the action. */
-  option?: { label: string; tip: string };
-  action: (on: boolean) => EpicAction;
-}
-
 interface Props {
   epic: EpicView;
   now: number;
-  request: (msg: ClientMessage) => Promise<string | null>;
   send: (msg: ClientMessage) => void;
   /** Its sections' state, which the Epics page's keys share. */
   page: EpicPageState;
@@ -109,8 +98,10 @@ interface Props {
   onNewTask: () => void;
   /** Its group actions, shared with the Epics list's keys. */
   actions: EpicActions;
-  /** Runs a key table action, confirming first as its key does. */
-  run: (action: string) => void;
+  /** Runs a key table action, confirming first as its key does; `overrides` name the item and section. */
+  run: RunAction;
+  /** The section with focus, whose selection shows. */
+  section: string | null;
   /** Leads back to the list, where it doesn't show beside it. */
   back: ReactNode;
   /** Shows a pane in the Panes view. */
@@ -118,6 +109,9 @@ interface Props {
   /** Reports the planner terminal's Fit to this screen while it offers it. */
   onPlannerClaim: (claim: { fit: () => void } | null) => void;
 }
+
+/** Runs an action of the Epics page's key table, as a button does. */
+export type RunAction = (action: string, overrides?: Partial<EpicsCtx>) => void;
 
 /** Keeps a control's Enter and Space from reaching the row around it; other keys go on to the page. */
 const stopActivation = (e: React.KeyboardEvent) => {
@@ -141,41 +135,23 @@ export function EpicTokens({ tokens, label }: { tokens: number; label?: string }
 export function EpicPage({
   epic,
   now,
-  request,
   send,
   page,
   taskRow,
   onNewTask,
   actions: epicActions,
   run,
+  section,
   back,
   onGoToPane,
   onPlannerClaim,
 }: Props) {
-  const { mine, status, closed, planner, act, isBusy, error } = epicActions;
+  const { mine, status, closed, planner, error } = epicActions;
   const { groups, tab } = page;
   const progress = epicProgress(mine);
   const panel = useId();
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const compaction = epic.compaction;
-  const compact = async (doc?: string) => {
-    if (await act({ type: 'compact', doc }, "Can't start compacting")) page.setTab('compaction');
-  };
-  const compactAll = () => {
-    const included = epic.docs.filter((d) => d.included).map((d) => d.path);
-    setConfirm({
-      title: `Compact E${epic.id}'s docs?`,
-      description: `An agent rewrites ${included.length === 1 ? 'the included doc' : `the ${included.length} included docs`} (${included.join(', ')}) shorter in a worktree of the folder, docs people wrote too. You review the diff and its token counts before anything changes.`,
-      actionLabel: 'Compact',
-      actionVariant: 'primary',
-      action: () => ({ type: 'compact' }),
-    });
-  };
-
   const { editor } = page;
-  const openDoc = async (doc: string) => {
-    if (await act({ type: 'open_doc', doc }, `Can't open ${doc}`)) editor.open();
-  };
 
   const actions = (
     <HStack gap={2} wrap="wrap" data-epic-actions>
@@ -241,7 +217,7 @@ export function EpicPage({
   if (editor.pane) {
     const pane = editor.pane;
     return (
-      <VStack gap={2} className="min-h-0 min-w-0 flex-1" data-epic-page={epic.id}>
+      <VStack gap={2} className="min-h-0 min-w-0 flex-1" data-epic-page={epic.id} data-epic-editor>
         {back}
         <HStack gap={2} vAlign="center">
           <Text type="large" hasTabularNumbers maxLines={1} className="min-w-0 flex-1">
@@ -305,19 +281,6 @@ export function EpicPage({
         )
       }
     >
-      <EpicConfirm
-        confirm={confirm}
-        onClose={() => setConfirm(null)}
-        onAction={(action) => {
-          setConfirm(null);
-          if (action.type === 'compact') {
-            void compact(action.doc);
-            return;
-          }
-          const failure = action.type === 'discard' ? "Can't discard the compaction" : "Can't change the epic";
-          void act(action, failure);
-        }}
-      />
       {back}
       <VStack gap={1}>
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -379,16 +342,7 @@ export function EpicPage({
           ))}
         </TabList>
         {/* A section of the Epics page's keys: 1–4 and Tab reach it. */}
-        <div
-          id={panel}
-          role="tabpanel"
-          aria-label={tab}
-          className="min-w-0"
-          tabIndex={-1}
-          data-agent-section={tab}
-          // Its keys come with a later task: until then Tab reaches each of its controls.
-          data-agent-section-tabs={tab === 'tasks' ? undefined : ''}
-        >
+        <div id={panel} role="tabpanel" aria-label={tab} className="min-w-0" tabIndex={-1} data-agent-section={tab}>
           {tab === 'tasks' && (
             <VStack gap={2} data-epic-tasks>
               <HStack hAlign="end">
@@ -421,39 +375,18 @@ export function EpicPage({
               )}
             </VStack>
           )}
-          {tab === 'docs' && (
-            <EpicDocs
-              epic={epic}
-              request={request}
-              onOpen={(doc) => void openDoc(doc)}
-              busy={isBusy('compact')}
-              onCompact={(doc) => void compact(doc)}
-              onCompactAll={compactAll}
-            />
-          )}
+          {tab === 'docs' && <EpicDocs epic={epic} page={page} focused={section === 'docs'} run={run} />}
           {tab === 'compaction' && compaction && (
             <CompactionCard
-              epic={epic}
               compaction={compaction}
-              busy={isBusy('accept') || isBusy('discard')}
-              onGoToPane={onGoToPane}
-              onAccept={(accept) =>
-                void act({ type: 'accept', ...accept }, "Can't accept the compaction").then(
-                  (done) => done && useStore.getState().showToast(`Accepted compact-${compaction.number}`, 'success'),
-                )
-              }
-              onDiscard={() =>
-                setConfirm({
-                  title: `Discard compact-${compaction.number}?`,
-                  description:
-                    'Stops its agent, closes its window, and deletes its worktree and branch. The docs stay as they are.',
-                  actionLabel: 'Discard',
-                  action: () => ({ type: 'discard', number: compaction.number }),
-                })
-              }
+              review={page.compaction}
+              focused={section === 'compaction'}
+              run={run}
             />
           )}
-          {tab === 'history' && <EpicHistory epic={epic} now={now} request={request} />}
+          {tab === 'history' && (
+            <EpicHistory epic={epic} now={now} page={page} focused={section === 'history'} run={run} />
+          )}
         </div>
       </div>
     </AgentSplit>
@@ -591,54 +524,228 @@ function PlannerSection({
   );
 }
 
-/** A confirmation, with a switch when the action has an option. */
-function EpicConfirm({
-  confirm,
-  onClose,
-  onAction,
-}: {
-  confirm: Confirm | null;
-  onClose: () => void;
-  onAction: (action: EpicAction) => void;
-}) {
-  return <ConfirmDialog spec={confirm} onClose={onClose} onConfirm={(on) => confirm && onAction(confirm.action(on))} />;
+/** What the page keeps per epic: the shown section and what each selects. */
+interface PageSelection {
+  epic: number | undefined;
+  tab: EpicTab;
+  /** The selected task, doc, and commit, and where each was, for when it goes. */
+  task: number | null;
+  at: number;
+  doc: string | null;
+  docAt: number;
+  commit: string | null;
+  commitAt: number;
+  /** The commit whose diff shows. */
+  expanded: string | null;
+  /** The New doc dialog is open. */
+  creating: boolean;
+  /** Docs whose switch awaits its result. */
+  pending: readonly string[];
 }
+
+const blank = (epic: number | undefined): PageSelection => ({
+  epic,
+  tab: 'tasks',
+  task: null,
+  at: 0,
+  doc: null,
+  docAt: 0,
+  commit: null,
+  commitAt: 0,
+  expanded: null,
+  creating: false,
+  pending: [],
+});
+
+/** The item now `at` where the selected one was, if it went. */
+const nearest = <T,>(items: readonly T[], found: T | undefined, at: number) =>
+  found ?? items[Math.min(at, items.length - 1)];
 
 /**
  * The epic page's state, held by the Epics page so its keys share it: the
- * shown section (`tab`), the selected task in the tasks section, and the
- * docs editor. All start over when another epic is selected.
+ * shown section (`tab`), the selected task, doc, and commit, the history,
+ * the compaction's review, and the docs editor. All start over when another
+ * epic is selected; setters apply only while the epic that made them is.
  */
-export function useEpicPage(epic: EpicView | undefined, mine: Task[]) {
+export function useEpicPage(
+  epic: EpicView | undefined,
+  actions: EpicActions,
+  request: (msg: ClientMessage) => Promise<string | null>,
+) {
   const id = epic?.id;
-  const [state, setState] = useState<{ epic: number | undefined; tab: EpicTab; task: number | null; at: number }>({
-    epic: id,
-    tab: 'tasks',
-    task: null,
-    at: 0,
-  });
-  const fresh = state.epic === id ? state : { epic: id, tab: 'tasks' as const, task: null, at: 0 };
+  const { mine, act, isBusy } = actions;
+  const [state, setState] = useState<PageSelection>(() => blank(id));
+  const fresh = state.epic === id ? state : blank(id);
   if (fresh !== state) setState(fresh);
+  const update = (change: (s: PageSelection) => Partial<PageSelection>) =>
+    setState((s) => (s.epic === id ? { ...s, ...change(s) } : s));
   const tabs = EPIC_TABS.filter((name) => name !== 'compaction' || !!epic?.compaction);
   // A compaction that ended leaves its section for History.
   if (fresh.tab === 'compaction' && epic && !epic.compaction) setState({ ...fresh, tab: 'history' });
   const tab = tabs.includes(fresh.tab) ? fresh.tab : 'history';
+  const setTab = (tab: EpicTab) => update(() => ({ tab }));
   // In plan order within each group: a planner creates tasks in the order they run.
   const groups = useMemo(() => groupTasks(mine, { order: 'oldest' }), [mine]);
   const order = useMemo(() => groups.flatMap(([, members]) => members), [groups]);
-  // The selected task, else the one now where it was.
-  const task = order.find((t) => t.id === fresh.task) ?? order[Math.min(fresh.at, order.length - 1)];
+  const task = nearest(
+    order,
+    order.find((t) => t.id === fresh.task),
+    fresh.at,
+  );
   const editor = useDocsEditor(id, state.epic === id);
+
+  // Docs, in the order shown: included, then by reference.
+  const allDocs = epic?.docs;
+  const docs = useMemo(
+    () => [...(allDocs ?? []).filter((d) => d.included), ...(allDocs ?? []).filter((d) => !d.included)],
+    [allDocs],
+  );
+  const doc = nearest(
+    docs,
+    docs.find((d) => d.path === fresh.doc),
+    fresh.docAt,
+  );
+  const selectDoc = (path: string) => update(() => ({ doc: path, docAt: docs.findIndex((d) => d.path === path) }));
+  const compacting = epic?.compaction
+    ? `compact-${epic.compaction.number} is under way: accept or discard it in Compaction first`
+    : null;
+  /** Starts compacting a doc, else every included one; true once it started, showing its section. */
+  const compact = async (doc?: string) => {
+    const started = await act({ type: 'compact', doc }, "Can't start compacting");
+    if (started) setTab('compaction');
+    return started;
+  };
+  const openDoc = async (path: string) => {
+    update(() => ({ tab: 'docs', doc: path, docAt: docs.findIndex((d) => d.path === path) }));
+    if (await act({ type: 'open_doc', doc: path }, `Can't open ${path}`)) editor.open();
+  };
+  const toggle = async (doc: Doc) => {
+    if (id === undefined) return;
+    update((s) => ({ pending: [...s.pending, doc.path] }));
+    const failure = await request({
+      type: 'epic_action',
+      id,
+      action: doc.included ? { type: 'reference', doc: doc.path } : { type: 'include', doc: doc.path },
+    });
+    update((s) => ({ pending: s.pending.filter((path) => path !== doc.path) }));
+    if (failure) useStore.getState().showToast(`Can't change ${doc.path}: ${failure}`, 'error');
+  };
+  const included = docs.filter((d) => d.included);
+
+  // The folder's commits, read while History shows, again with each new head.
+  const [log, setLog] = useState<{ epic: number; result: GitLogResult | null; error: string | null } | null>(null);
+  const historyShown = tab === 'history';
+  const head = epic?.head;
+  useEffect(() => {
+    if (id === undefined || !historyShown) return;
+    let current = true;
+    fetchJson<GitLogResult>(`/api/epics/${id}/history`)
+      .then((result) => current && setLog({ epic: id, result, error: null }))
+      .catch((failure: Error) => current && setLog({ epic: id, result: null, error: failure.message }));
+    return () => {
+      current = false;
+    };
+  }, [id, head, historyShown]);
+  const shownLog = log?.epic === id ? log : null;
+  const commits = useMemo(() => shownLog?.result?.commits ?? [], [shownLog]);
+  const commit = nearest(
+    commits,
+    commits.find((c) => c.id === fresh.commit),
+    fresh.commitAt,
+  );
+  const revert = async (commit: GitLogCommit) => {
+    if (id === undefined) return;
+    const failure = await request({ type: 'epic_action', id, action: { type: 'revert', commit: commit.id } });
+    if (failure) useStore.getState().showToast(`Can't revert: ${failure}`, 'error');
+    else useStore.getState().showToast(`Reverted ${commit.short_id}: ${commit.summary}`, 'success');
+  };
+
+  const compaction = useCompactionReview(epic);
+  const number = epic?.compaction?.number;
+
   return {
     tab,
     tabs,
     /** Shows a section of this epic: one that another is selected since gets none. */
-    setTab: (tab: EpicTab) => setState((s) => (s.epic === id ? { ...s, tab } : s)),
+    setTab,
     groups,
     order,
     task,
-    selectTask: (task: Task) => setState((s) => (s.epic === id ? { ...s, task: task.id, at: order.indexOf(task) } : s)),
+    selectTask: (task: Task) => update(() => ({ task: task.id, at: order.indexOf(task) })),
     editor,
+    docs: {
+      list: docs,
+      included,
+      /** The selected doc. */
+      doc,
+      select: selectDoc,
+      pending: fresh.pending,
+      creating: fresh.creating,
+      setCreating: (creating: boolean) => update(() => ({ creating })),
+      /** Opens a doc in the editor on the page. */
+      open: openDoc,
+      create: async (path: string) => {
+        if (id === undefined) return null;
+        const failure = await request({ type: 'epic_action', id, action: { type: 'new_doc', doc: path } });
+        if (!failure) void openDoc(path);
+        return failure;
+      },
+      toggle,
+      /** Why no compaction can start, while one is under way. */
+      compacting,
+      canCompact: !compacting && !isBusy('compact'),
+      compact,
+      confirmCompactAll: (): ConfirmSpec => ({
+        title: `Compact E${id}'s docs?`,
+        description: `An agent rewrites ${included.length === 1 ? 'the included doc' : `the ${included.length} included docs`} (${included.map((d) => d.path).join(', ')}) shorter in a worktree of the folder, docs people wrote too. You review the diff and its token counts before anything changes.`,
+        actionLabel: 'Compact',
+        actionVariant: 'primary',
+        subject: `compact-all-${id}`,
+      }),
+    },
+    history: {
+      commits,
+      loaded: !!shownLog?.result,
+      error: shownLog?.error ?? null,
+      truncated: !!shownLog?.result?.truncated,
+      /** The selected commit. */
+      commit,
+      select: (commit: GitLogCommit) => update(() => ({ commit: commit.id, commitAt: commits.indexOf(commit) })),
+      expanded: fresh.expanded,
+      /** Shows or hides a commit's diff, selecting it. */
+      toggleDiff: (commit: GitLogCommit) =>
+        update((s) => ({
+          commit: commit.id,
+          commitAt: commits.indexOf(commit),
+          expanded: s.expanded === commit.id ? null : commit.id,
+        })),
+      revert,
+      confirmRevert: (commit: GitLogCommit): ConfirmSpec => ({
+        title: `Revert ${commit.short_id}?`,
+        description: `Undoes “${commit.summary}” with a new commit, keeping later edits. It's refused if later edits changed the same lines.`,
+        actionLabel: 'Revert',
+        subject: `revert-${commit.id}`,
+      }),
+    },
+    compaction: {
+      ...compaction,
+      /** An Accept or Discard awaits its result. */
+      busy: isBusy('accept') || isBusy('discard'),
+      accept: async () => {
+        const accept = compaction.acceptance();
+        if (!accept) return;
+        if (await act({ type: 'accept', ...accept }, "Can't accept the compaction"))
+          useStore.getState().showToast(`Accepted compact-${accept.number}`, 'success');
+      },
+      discard: () => number !== undefined && void act({ type: 'discard', number }, "Can't discard the compaction"),
+      confirmDiscard: (): ConfirmSpec => ({
+        title: `Discard compact-${number}?`,
+        description:
+          'Stops its agent, closes its window, and deletes its worktree and branch. The docs stay as they are.',
+        actionLabel: 'Discard',
+        subject: `discard-${id}-${number}`,
+      }),
+    },
   };
 }
 
@@ -686,51 +793,30 @@ function useDocsEditor(id: number | undefined, current: boolean) {
 /** The docs in prompt order, included ones apart from those by reference, each with its switch. */
 function EpicDocs({
   epic,
-  request,
-  onOpen,
-  busy,
-  onCompact,
-  onCompactAll,
+  page,
+  focused,
+  run,
 }: {
   epic: EpicView;
-  request: (msg: ClientMessage) => Promise<string | null>;
-  /** Opens a doc in the editor on the page. */
-  onOpen: (doc: string) => void;
-  /** A compaction is starting. */
-  busy: boolean;
-  onCompact: (doc: string) => void;
-  onCompactAll: () => void;
+  page: EpicPageState;
+  /** The section has focus: its selection shows. */
+  focused: boolean;
+  run: RunAction;
 }) {
-  const compacting = epic.compaction
-    ? `compact-${epic.compaction.number} is under way: accept or discard it in Compaction first`
-    : null;
-  const [creating, setCreating] = useState(false);
-  // Docs whose switch awaits its result.
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const included = epic.docs.filter((d) => d.included);
-  const referenced = epic.docs.filter((d) => !d.included);
-  const open = onOpen;
-  const toggle = async (doc: Doc, include: boolean) => {
-    setPending((prev) => new Set(prev).add(doc.path));
-    const failure = await request({
-      type: 'epic_action',
-      id: epic.id,
-      action: include ? { type: 'include', doc: doc.path } : { type: 'reference', doc: doc.path },
-    });
-    setPending((prev) => {
-      const next = new Set(prev);
-      next.delete(doc.path);
-      return next;
-    });
-    if (failure) useStore.getState().showToast(`Can't change ${doc.path}: ${failure}`, 'error');
-  };
+  const { docs } = page;
+  const { compacting, included } = docs;
+  const referenced = docs.list.filter((d) => !d.included);
+  const scoped = (docTo?: string): Partial<EpicsCtx> => ({ section: 'docs', docTo });
   const row = (doc: Doc) => (
     <ListItem
       key={doc.path}
       data-epic-doc={doc.path}
+      data-agent-action="epic-doc-open"
+      data-agent-section-focus={doc === docs.doc || undefined}
+      isSelected={focused && doc === docs.doc}
       label={<Text className="btm-mono [overflow-wrap:anywhere]">{doc.path}</Text>}
       description={doc.first_line || undefined}
-      onClick={() => open(doc.path)}
+      onClick={() => run('epic-doc-open', scoped(doc.path))}
       endContent={
         <HStack gap={3} vAlign="center" className="shrink-0">
           <Text type="supporting" color="secondary" hasTabularNumbers data-epic-doc-tokens={doc.tokens}>
@@ -742,9 +828,10 @@ function EpicDocs({
               label="Compact"
               size="sm"
               variant="ghost"
-              isDisabled={busy || !!compacting}
+              isDisabled={!docs.canCompact}
               tooltip={compacting ?? `An agent rewrites ${doc.path} shorter, for you to review`}
-              onClick={() => onCompact(doc.path)}
+              data-agent-action="epic-doc-compact"
+              onClick={() => run('epic-doc-compact', scoped(doc.path))}
             />
           </span>
           <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
@@ -752,8 +839,9 @@ function EpicDocs({
               label="Included"
               size="sm"
               value={doc.included}
-              isLoading={pending.has(doc.path)}
-              onChange={(on) => void toggle(doc, on)}
+              isLoading={docs.pending.includes(doc.path)}
+              data-agent-action="epic-doc-include"
+              onChange={() => run('epic-doc-include', scoped(doc.path))}
             />
           </span>
         </HStack>
@@ -762,21 +850,20 @@ function EpicDocs({
   );
   return (
     <VStack gap={4} data-epic-docs>
-      <NewDocDialog
-        isOpen={creating}
-        onClose={() => setCreating(false)}
-        create={async (doc) => {
-          const failure = await request({ type: 'epic_action', id: epic.id, action: { type: 'new_doc', doc } });
-          if (!failure) open(doc);
-          return failure;
-        }}
-      />
+      <NewDocDialog isOpen={docs.creating} onClose={() => docs.setCreating(false)} create={docs.create} />
       <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
         <Text type="supporting" color="secondary" className="min-w-0 flex-1">
           Click a doc to edit it here, in the native editor of the epic's docs window. oodi commits edits once the
           folder is quiet for 10 seconds.
         </Text>
-        <Button label="New doc" icon={<Plus />} size="sm" variant="secondary" onClick={() => setCreating(true)} />
+        <Button
+          label="New doc"
+          icon={<Plus />}
+          size="sm"
+          variant="secondary"
+          data-agent-action="epic-doc-new"
+          onClick={() => run('epic-doc-new', scoped())}
+        />
       </HStack>
       <List
         density="compact"
@@ -795,9 +882,10 @@ function EpicDocs({
                 size="sm"
                 variant="secondary"
                 className="ml-auto"
-                isDisabled={busy || !!compacting}
+                isDisabled={!docs.canCompact}
                 tooltip={compacting ?? 'An agent rewrites every included doc shorter, for you to review'}
-                onClick={onCompactAll}
+                data-agent-action="epic-docs-compact-all"
+                onClick={() => run('epic-docs-compact-all', scoped())}
               />
             )}
           </HStack>
@@ -936,64 +1024,31 @@ function NewDocDialog({
 function EpicHistory({
   epic,
   now,
-  request,
+  page,
+  focused,
+  run,
 }: {
   epic: EpicView;
   now: number;
-  request: (msg: ClientMessage) => Promise<string | null>;
+  page: EpicPageState;
+  /** The section has focus: its selection shows. */
+  focused: boolean;
+  run: RunAction;
 }) {
-  const [log, setLog] = useState<GitLogResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [reverting, setReverting] = useState<GitLogCommit | null>(null);
-  // Again with each new head, so commits show as they're made.
-  useEffect(() => {
-    let current = true;
-    fetchJson<GitLogResult>(`/api/epics/${epic.id}/history`)
-      .then((result) => {
-        if (!current) return;
-        setLog(result);
-        setError(null);
-      })
-      .catch((failure: Error) => current && setError(failure.message));
-    return () => {
-      current = false;
-    };
-  }, [epic.id, epic.head]);
-
-  const revert = async (commit: GitLogCommit) => {
-    setReverting(null);
-    const failure = await request({
-      type: 'epic_action',
-      id: epic.id,
-      action: { type: 'revert', commit: commit.id },
-    });
-    if (failure) useStore.getState().showToast(`Can't revert: ${failure}`, 'error');
-    else useStore.getState().showToast(`Reverted ${commit.short_id}: ${commit.summary}`, 'success');
-  };
-
-  if (error) return <Banner status="error" title="Can't read the epic's history" description={error} />;
-  if (!log) return null;
+  const { history } = page;
+  if (history.error) return <Banner status="error" title="Can't read the epic's history" description={history.error} />;
+  if (!history.loaded) return null;
   return (
     <VStack gap={2} data-epic-history>
-      <EpicConfirm
-        confirm={
-          reverting && {
-            title: `Revert ${reverting.short_id}?`,
-            description: `Undoes “${reverting.summary}” with a new commit, keeping later edits. It's refused if later edits changed the same lines.`,
-            actionLabel: 'Revert',
-            action: () => ({ type: 'revert', commit: reverting.id }),
-          }
-        }
-        onClose={() => setReverting(null)}
-        onAction={() => reverting && void revert(reverting)}
-      />
       <List density="compact">
-        {log.commits.map((commit) => (
+        {history.commits.map((commit) => (
           <VStack key={commit.id} gap={1}>
             <ListItem
               data-epic-commit={commit.id}
-              isSelected={expanded === commit.id}
+              data-agent-action="epic-commit-diff"
+              data-agent-section-focus={commit === history.commit || undefined}
+              data-epic-commit-expanded={history.expanded === commit.id || undefined}
+              isSelected={focused ? commit === history.commit : history.expanded === commit.id}
               label={commit.summary}
               description={
                 <Text type="supporting" color="secondary" hasTabularNumbers>
@@ -1001,21 +1056,27 @@ function EpicHistory({
                   {formatSince(commit.timestamp, now)} ago
                 </Text>
               }
-              onClick={() => setExpanded(expanded === commit.id ? null : commit.id)}
+              onClick={() => run('epic-commit-diff', { section: 'history', commitTo: commit.id })}
               endContent={
                 // The first commit created the folder, so there's nothing to revert to.
                 commit.parents.length > 0 ? (
                   <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
-                    <Button label="Revert" size="sm" variant="ghost" onClick={() => setReverting(commit)} />
+                    <Button
+                      label="Revert"
+                      size="sm"
+                      variant="ghost"
+                      data-agent-action="epic-commit-revert"
+                      onClick={() => run('epic-commit-revert', { section: 'history', commitTo: commit.id })}
+                    />
                   </span>
                 ) : undefined
               }
             />
-            {expanded === commit.id && <CommitDiff epic={epic.id} commit={commit.id} />}
+            {history.expanded === commit.id && <CommitDiff epic={epic.id} commit={commit.id} />}
           </VStack>
         ))}
       </List>
-      {log.truncated && (
+      {history.truncated && (
         <Text type="supporting" color="secondary">
           Older commits aren't listed. The folder is a Git repository: {epic.dir}
         </Text>
