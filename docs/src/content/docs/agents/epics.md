@@ -137,6 +137,8 @@ On the selected epic, from the list or its page:
 | `d` | Delete the epic (asks first) |
 | `p` | Start its planner, after typing its repository if it needs one |
 | `g` | Go to the planner's pane, or its workspace's window without one |
+| `h` | Show the planner's chat, when its terminal shows instead |
+| `=` | Fit the planner's terminal to this screen, when another viewer set its size |
 
 On the epic's page:
 

@@ -1323,8 +1323,7 @@ try {
         },
         pane,
       );
-    // Fit to this screen gets its key with the task detail's (task 45), which shares the agent's panel.
-    const notYet = { exempt: [NOT_YET_KEYED, '[data-task-agent-fit]'] };
+    const notYet = { exempt: [NOT_YET_KEYED] };
     const open = async () => {
       await go(page, '/agents/epics/4');
       await page4.waitFor();
@@ -1338,6 +1337,18 @@ try {
     const ws = Number(await page4.locator('[data-epic-planner-workspace]').getAttribute('data-epic-planner-workspace'));
     assert((await hinted()).includes("g: planner's pane"));
     assert((await expectActionKeys(page, notYet)).includes('epic-planner-pane'));
+    // Shown in Panes since, its terminal offers to fit this screen: = does.
+    const fit = page4.getByRole('button', { name: 'Fit to this screen' });
+    await fit.waitFor();
+    assert((await hinted()).includes('=: fit planner to this screen'));
+    assert((await expectActionKeys(page, notYet)).includes('epic-planner-fit'));
+    await press('=');
+    await fit.waitFor({ state: 'detached' });
+    // Fitted, the keyboard goes to the planner's terminal, which takes the keys: the footer lists none.
+    assert(await page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]')));
+    assert.deepEqual(await hinted(), []);
+    await open();
+    assert(!(await hinted()).includes('=: fit planner to this screen'));
     await press('g');
     await page.waitForURL(/\/s\//);
     await activePane(plannerPane);

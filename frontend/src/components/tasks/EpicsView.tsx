@@ -116,6 +116,12 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
 
   const actions = useEpicActions(selected, tasks, request);
   const epicPage = useEpicPage(selected, actions.mine);
+  // The planner's terminal's Fit to this screen, while it offers it, and whether its chat is hidden.
+  const [plannerClaim, setPlannerClaim] = useState<{ fit: () => void } | null>(null);
+  const chatHidden = useStore((s) => s.chatHidden);
+  // Its agent, while the page shows it (TaskAgent).
+  const plannerPane = actions.planner.state === 'running' && !epicPage.editor.pane ? actions.planner.pane : undefined;
+  const plannerChat = !!plannerPane?.chat;
   const host = usePageKeysHost();
   const rootRef = useRef<HTMLDivElement>(null);
   // The section with focus, for the keys and hints that depend on it.
@@ -208,6 +214,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     actions,
     page: epicPage,
     sections: !!selected && showDetail && !epicPage.editor.pane,
+    plannerChatHidden: !!plannerPane && plannerChat && chatHidden.has(plannerPane.id),
+    plannerFit: plannerPane && !(plannerChat && !chatHidden.has(plannerPane.id)) ? plannerClaim : null,
     section,
     inDetail,
     inFilter,
@@ -455,6 +463,20 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       when: (ctx) => !!(ctx.actions.planner.pane ?? ctx.actions.planner.shell),
       run: (ctx) => onGoToPane((ctx.actions.planner.pane ?? ctx.actions.planner.shell)!.id),
     },
+    {
+      action: 'epic-planner-chat',
+      keys: ['h'],
+      label: "show planner's chat",
+      when: (ctx) => ctx.plannerChatHidden,
+      run: (ctx) => useStore.getState().toggleChat(ctx.actions.planner.pane!.id, true),
+    },
+    {
+      action: 'epic-planner-fit',
+      keys: ['='],
+      label: 'fit planner to this screen',
+      when: (ctx) => !!ctx.plannerFit,
+      run: (ctx) => ctx.plannerFit!.fit(),
+    },
   ];
   const keys = usePageKeys(table, ctx, {
     register: true,
@@ -660,6 +682,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               actions={actions}
               run={keys.run}
               onGoToPane={onGoToPane}
+              onPlannerClaim={setPlannerClaim}
               back={narrow && back}
             />
           ) : missing ? (
@@ -767,6 +790,10 @@ interface EpicsCtx {
   page: EpicPageState;
   /** Whether the epic page shows its sections (not the docs editor). */
   sections: boolean;
+  /** The planner runs as a chat the page hides behind its terminal. */
+  plannerChatHidden: boolean;
+  /** The planner's terminal offers Fit to this screen. */
+  plannerFit: { fit: () => void } | null;
   /** The section with focus: `list`, `detail`, or one of the epic page's. */
   section: string | null;
   /** Focus is in the detail or one of its sections. */

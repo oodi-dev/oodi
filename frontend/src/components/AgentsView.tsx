@@ -45,7 +45,7 @@ import {
   type TasksKeys,
   type TasksLayout,
 } from './tasks/TasksView';
-import { WorkspacesView, type WorkspacesKeys } from './tasks/WorkspacesView';
+import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/agentKeys';
@@ -485,7 +485,6 @@ export function AgentsView({ route, send, request }: Props) {
   const [taskFilter, setTaskFilter] = useState('');
   // The shown page's key table (`usePageKeys`), while it has one.
   const [pageKeys, setPageKeys] = useState<ShownPageKeys | null>(null);
-  const workspacesKeys = useRef<WorkspacesKeys>(null);
   // The New dialog, while it's open; leaving the view closes it.
   const [creating, setCreating] = useState<NewRequest | null>(null);
   // Focus is in a task's terminal or chat, or the page's editor.
@@ -857,7 +856,6 @@ export function AgentsView({ route, send, request }: Props) {
     if (cycleTabs(e, AGENTS_TABS, view, changeView)) return;
     if (view !== 'live') {
       if (isTasksTab(view) && !inTabs && tasksKeys.current?.keyDown(e)) return;
-      if (view === 'workspaces' && !inTabs && workspacesKeys.current?.keyDown(e)) return;
       enterTabPanel(e);
       return;
     }
@@ -1219,14 +1217,7 @@ export function AgentsView({ route, send, request }: Props) {
   );
 
   const hasSidebar = view === 'live' && allEntries.length > 0;
-  const pageHints =
-    view === 'live'
-      ? liveKeys.hints
-      : isTasksTab(view)
-        ? TASK_HINTS
-        : view === 'workspaces'
-          ? WORKSPACE_HINTS
-          : (pageKeys?.hints ?? []);
+  const pageHints = view === 'live' ? liveKeys.hints : isTasksTab(view) ? TASK_HINTS : (pageKeys?.hints ?? []);
   // Tab goes to the next page unless the page's sections take it.
   pageTakesTab.current = pageHints.some((h) => h.keys.includes('tab'));
   // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key works there.
@@ -1385,7 +1376,6 @@ export function AgentsView({ route, send, request }: Props) {
                     send={send}
                     request={request}
                     onGoToPane={goToPane}
-                    keys={workspacesKeys}
                     selectedId={workspaceId}
                     onSelect={selectWorkspace}
                     onNew={create}
@@ -1472,5 +1462,3 @@ const TAB_HINT = hint('next-page', ['tab'], 'next page');
 const SURFACES = '[data-task-agent], [data-page-editor]';
 
 const TASK_HINTS = [hint('task-select', ['up', 'down'], 'select task')];
-
-const WORKSPACE_HINTS = [hint('workspace-select', ['up', 'down'], 'select workspace')];

@@ -27,6 +27,14 @@ actions, saved state, and API types can change in any release.
   the footer lists the keys that apply to the selected epic. Deleting and
   canceling ask first, answered with `y` or `n`
   ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- The Agents view's Workspaces page works from the keyboard: `n` creates a
+  workspace, `/` filters, `v` hides or shows stale ones, and on the selected
+  workspace `g`, `t`, `a`, `r`, `x`, `X`, `K`, `B`, `S`, and `d` go to its
+  window, make it a task, go to its agent, retry, clean up (anyway), keep it
+  after a refusal, keep the branch, clean up stale ones, and delete. Clean up
+  anyway, cleaning up stale ones, and deleting ask first; a refused cleanup
+  now shows in the workspace's details instead of a dialog
+  ([#383](https://github.com/oodi-dev/oodi/pull/383)).
 - Team mode: with `[team] url` set, each member signs in at that address
   with a passkey, the access token (or an `oodi team-setup` link) sets up
   the first admin and then works only as `Bearer` for the CLI and
@@ -37,7 +45,8 @@ actions, saved state, and API types can change in any release.
   docs, history, and compaction, `Esc` goes back to the list, and in its
   tasks `j`/`k` select, `Enter` opens, and `n` creates a task in the epic.
   The epic's keys (`s`, `c`, `x`, `d`, `p`, `g`) work there too, and `g`
-  goes to the planner's workspace window when its agent has no pane. A
+  goes to the planner's workspace window when its agent has no pane, `h`
+  shows its chat, and `=` fits its terminal. A
   compaction now has its own section beside History
   ([#385](https://github.com/oodi-dev/oodi/pull/385)).
 

@@ -115,6 +115,8 @@ interface Props {
   back: ReactNode;
   /** Shows a pane in the Panes view. */
   onGoToPane: (paneId: string) => void;
+  /** Reports the planner terminal's Fit to this screen while it offers it. */
+  onPlannerClaim: (claim: { fit: () => void } | null) => void;
 }
 
 /** Keeps a control's Enter and Space from reaching the row around it; other keys go on to the page. */
@@ -148,6 +150,7 @@ export function EpicPage({
   run,
   back,
   onGoToPane,
+  onPlannerClaim,
 }: Props) {
   const { mine, status, closed, planner, act, isBusy, error } = epicActions;
   const { groups, tab } = page;
@@ -294,6 +297,10 @@ export function EpicPage({
             send={send}
             onGoToPane={onGoToPane}
             openAction="epic-planner-pane"
+            chatAction="epic-planner-chat"
+            fitAction="epic-planner-fit"
+            run={run}
+            onClaim={onPlannerClaim}
           />
         )
       }
