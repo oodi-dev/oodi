@@ -26,6 +26,7 @@ import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime } from 
 import { getPrefix, getVscodeKeys } from '../state/configDefaults';
 import { KeyHint } from './KeyHint';
 import { actionLabel } from '../lib/actionLabel';
+import { actionAvailable } from '../lib/actionAvailable';
 import { runAction } from '../hooks/useKeybindings';
 import { EDITOR_COMMANDS } from '../lib/nativeEditor/registry';
 import { cmKeyCap, editorKeys, type EditorKey } from '../lib/nativeEditor/keyHelp';
@@ -69,17 +70,6 @@ const NEW_WINDOW: Command = {
   confirm: null,
 };
 
-/** Actions for surfaces the server can't run. */
-const UNAVAILABLE_EDITOR: Record<string, (config: ClientConfig | null) => boolean> = {
-  'editor-neovim': (config) => !config?.editors.includes('neovim'),
-  'editor-vscode': (config) => !config?.editors.includes('vscode'),
-  'shut-down-neovim': (config) => !config?.editors.includes('neovim'),
-  'shut-down-vscode': (config) => !config?.editors.includes('vscode'),
-  browser: (config) => !config?.browser,
-  // Only members sign in; elsewhere the token does.
-  'sign-out': (config) => !config?.team_url,
-};
-
 /** A palette entry, with the keys that run it without the prefix. */
 type PaletteItem = Command & { editorKeys?: EditorKey[] };
 
@@ -108,7 +98,7 @@ function actionCommands(commands: Command[], config: ClientConfig | null, view: 
   const vim = config?.vim_mode ? { binds: config.vim_binds } : null;
   return [...actions]
     .filter((action) => action !== 'command-palette' && !commands.some((command) => command.id === action))
-    .filter((action) => !UNAVAILABLE_EDITOR[action]?.(config))
+    .filter((action) => actionAvailable(action, config))
     .map((action) => {
       const bound = keys.get(action);
       return {

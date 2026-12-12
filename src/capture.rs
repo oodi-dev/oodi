@@ -185,6 +185,7 @@ pub async fn open(
     editor: Editor,
     folder: Option<String>,
 ) -> Result<(), String> {
+    let editor = crate::surfaces::Off::server().fallback(editor);
     let fitting = fitting(editor, content.len());
     let path = tokio::task::spawn_blocking(move || save(&content))
         .await

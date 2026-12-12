@@ -996,7 +996,7 @@ key_overlay_position: KeyOverlayPosition,
 browser: boolean,
 /**
  * Whether this tab reaches the server through an oodi connect relay;
- * set per control socket (`connect::relay_event`).
+ * set per control socket (`surfaces::client_event`).
  */
 relayed: boolean,
 /**

@@ -817,7 +817,7 @@ pub fn find_program(state: AppState) {
             let mgr = state.read().await;
             (mgr.shell().to_owned(), mgr.config().vscode.server)
         };
-        if !cfg!(unix) || available(kind) {
+        if !cfg!(unix) || crate::surfaces::Off::server().vscode || available(kind) {
             return;
         }
         shell_path(&shell, kind, AskShell::Once).await;
@@ -997,6 +997,9 @@ fn spawn(_kind: Kind, _path: Option<OsString>) -> Result<Server, String> {
 
 #[cfg(unix)]
 fn spawn(kind: Kind, path: Option<OsString>) -> Result<Server, String> {
+    if crate::surfaces::Off::server().vscode {
+        return Err(crate::surfaces::TEAM_MODE.into());
+    }
     let directory = PrivateDir::new()?;
     let data = match DATA_DIR.get() {
         Some(dir) => dir.clone(),

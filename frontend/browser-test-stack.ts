@@ -17,6 +17,10 @@
  * two members, Ada (admin) and Bob (member), whose passkeys tests put in
  * Chromium's virtual authenticator (`signInAs` in `browser-test-utils.ts`);
  * `team bootstrap` makes both plain members, so no admin can sign in yet.
+ * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
+ * `openvscode-server`, and Chrome/Chromium first on the server's `PATH`, each
+ * appending its name and arguments to `OODI_TEST_SURFACES` (a file) and
+ * failing, so tests can check that nothing ran them.
  *
  * Usage: bun browser-test-stack.ts [--jobs N] [--shard I/N] [--repeat N] <test.ts>...
  * `--jobs` runs that many files at once (default `OODI_TEST_JOBS`, else 1 in
@@ -34,6 +38,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -210,11 +215,12 @@ async function withStack(
   /** Start the backend again after it exits cleanly (`POST /api/server/shutdown`). */
   restarts: boolean,
   team: Team,
+  surfaceStubs: boolean,
 ) {
   const backendPort = await claimPort();
   const vitePort = await claimPort();
   try {
-    return await withPorts(dir, run, chatTest, baseConfig, restarts, backendPort, vitePort, team);
+    return await withPorts(dir, run, chatTest, baseConfig, restarts, backendPort, vitePort, team, surfaceStubs);
   } finally {
     claimed.delete(backendPort);
     claimed.delete(vitePort);
@@ -230,6 +236,7 @@ async function withPorts(
   backendPort: number,
   vitePort: number,
   team: Team,
+  surfaceStubs: boolean,
 ) {
   const token = randomBytes(18).toString('base64url');
   const url = `http://localhost:${vitePort}`;
@@ -258,6 +265,25 @@ async function withPorts(
     symlinkSync(process.execPath, path.join(serverBin, 'bun'));
     serverPath = [serverBin, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter);
     writeFileSync(shrc, `if [ "$TERM_PROGRAM" = oodi ]; then export PATH="${shellBin}:$PATH"; fi\n`);
+  }
+  if (surfaceStubs) {
+    const stubs = path.join(dir, 'surface-bin');
+    mkdirSync(stubs);
+    // Every name `browser::PATH_PROGRAMS` tries; a macOS app bundle can't be stubbed.
+    for (const name of [
+      'nvim',
+      'code',
+      'openvscode-server',
+      'google-chrome',
+      'google-chrome-stable',
+      'chromium',
+      'chromium-browser',
+    ]) {
+      const stub = path.join(stubs, name);
+      writeFileSync(stub, `#!/bin/sh\necho "${name} $*" >> '${path.join(dir, 'surfaces')}'\nexit 1\n`);
+      chmodSync(stub, 0o755);
+    }
+    serverPath = `${stubs}${path.delimiter}${serverPath}`;
   }
   mkdirSync(path.join(xdg.XDG_CONFIG_HOME, 'oodi'));
   const teamConfig = team ? `[team]\nurl = "${url}"\n` : '';
@@ -469,6 +495,7 @@ async function runFile(index: number, entry: Run) {
             OODI_TEST_GROK: path.join(dir, 'grok'),
             OODI_TEST_AGENTS: path.join(dir, 'agents'),
             OODI_TEST_LSP: path.join(dir, 'lsp'),
+            OODI_TEST_SURFACES: path.join(dir, 'surfaces'),
             OODI_TEST_TRACES: path.join(dir, 'traces'),
             OODI_TEST_BASE_CONFIG: baseConfig,
             ...(teamJson ? { OODI_TEST_TEAM: teamJson } : {}),
@@ -503,6 +530,7 @@ async function runFile(index: number, entry: Run) {
       baseConfig,
       path.basename(test) === 'chat-browser-test.ts' || /^\/\/ browser-test-stack: restarts$/m.test(source),
       team,
+      /^\/\/ browser-test-stack: surface-stubs$/m.test(source),
     );
   } catch (caught) {
     error = String(caught);

@@ -1056,7 +1056,7 @@ export function TasksView({
       tasks={tasks}
       now={now}
       isSelected={task === current}
-      action="task-open"
+      data-agent-action="task-open"
       onSelect={() => setSelectedId(task.id)}
     />
   );
@@ -1241,16 +1241,16 @@ export function TaskListRow({
   tasks,
   now,
   isSelected,
-  action,
   onSelect,
+  ...data
 }: {
   task: Task;
   tasks: Task[];
   now: number;
   isSelected: boolean;
-  /** Its `data-agent-action`, where a page's keys open it. */
-  action?: string;
   onSelect: () => void;
+  /** Attributes for the row, such as its key table action. */
+  [key: `data-${string}`]: string | boolean | undefined;
 }) {
   const animate = useAnimate(task);
   const workspace = useTaskWorkspace(task);
@@ -1260,8 +1260,8 @@ export function TaskListRow({
   return (
     <ListItem
       data-task-row={task.id}
-      data-agent-action={action}
       data-agent-section-focus={isSelected || undefined}
+      {...data}
       isSelected={isSelected}
       align="start"
       label={

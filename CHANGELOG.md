@@ -55,6 +55,14 @@ actions, saved state, and API types can change in any release.
   so `oodi` in a member's pane can't do what only admins can, and stops
   working once the member is disabled
   ([#392](https://github.com/oodi-dev/oodi/pull/392)).
+- An epic's page works from the keyboard: `1`–`4` and Tab go to its tasks,
+  docs, history, and compaction, `Esc` goes back to the list, and in its
+  tasks `j`/`k` select, `Enter` opens, and `n` creates a task in the epic.
+  The epic's keys (`s`, `c`, `x`, `d`, `p`, `g`) work there too, and `g`
+  goes to the planner's workspace window when its agent has no pane, `h`
+  shows its chat, and `=` fits its terminal. A
+  compaction now has its own section beside History
+  ([#385](https://github.com/oodi-dev/oodi/pull/385)).
 - The Tasks and Needs you pages work from the keyboard: `n` creates a task,
   `/` filters, `t` switches to the timeline, `Space`, `F`, and `U` fold the
   list's groups, and `s`, `e`, `y`, `b`, `c`, `d`, `r`, `m`, `x`, and `z`
@@ -98,6 +106,11 @@ actions, saved state, and API types can change in any release.
 - On the collapsed side nav, the Agents view's Needs you item shows its
   count in a badge on its icon, as the Agents item does, not only in its
   tooltip.
+- Team mode turns off the built-in browser, Neovim GUI, and VS Code, which
+  would run as one account shared by every member: their keys and buttons
+  say so or are hidden, `editor` falls back to oodi's own editor, and
+  `oodi open-editor --kind neovim|vscode` runs `$EDITOR`
+  ([#391](https://github.com/oodi-dev/oodi/pull/391)).
 
 ### Fixed
 

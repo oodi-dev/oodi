@@ -1597,7 +1597,14 @@
             }
           },
           "403": {
-            "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+            "description": "In team mode, Neovim and VS Code are off; `oodi open-editor` runs `$EDITOR` instead; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "description": "No such pane, or the native editor can't open the file",

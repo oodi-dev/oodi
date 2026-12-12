@@ -24,6 +24,12 @@ Over a pane of a [sandboxed session](sandbox.md), VS Code still runs on the
 host: its terminals, tasks, and extensions act on files the sandbox can change,
 with your account. oodi warns about this once per session.
 
+VS Code is off over oodi connect, and in
+[team mode](../configuration/access.md#team-mode), where members would share
+one VS Code, with its settings and sign-ins. There, `editor` falls back to
+oodi's own editor, and `oodi open-editor --kind vscode` runs `$EDITOR` in the
+pane instead.
+
 Files open in every client showing that folder. You can also
 [open VS Code directly](editors.md#using-both) with another default editor.
 

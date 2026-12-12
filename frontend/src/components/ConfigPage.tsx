@@ -46,6 +46,7 @@ import {
   getWallpaperSpeed,
 } from '../state/configDefaults';
 import { useStore } from '../state/store';
+import { actionAvailable } from '../lib/actionAvailable';
 import { ConnectSettings, ConnectSetup } from './ConnectSettings';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -735,7 +736,10 @@ export function ConfigPage({ config, send, request }: Props) {
   const { min: weightMin, max: weightMax } = getFontWeightRange(config.fonts, draft.fontFamily);
 
   // `[[popup]]` tables set popup keys, not `[keys]`.
-  const bindingRows = keyRows(config, { keys: draft.keyOverrides, agentsKeys: draft.agentsKeyOverrides });
+  // Off surfaces' actions aren't offered (`actionAvailable`), as in the palette.
+  const bindingRows = keyRows(config, { keys: draft.keyOverrides, agentsKeys: draft.agentsKeyOverrides }).filter(
+    (row) => actionAvailable(row.action, config),
+  );
 
   const goBack = () => setSettingsOpen(false);
   const [osPermission, setOsPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -966,7 +970,8 @@ export function ConfigPage({ config, send, request }: Props) {
             label: 'Terminal',
             description: 'Run $EDITOR in the pane.',
           },
-        ],
+          // Team mode turns Neovim and VS Code off.
+        ].filter((option) => !config.team_url || (option.value !== 'neovim' && option.value !== 'vscode')),
         'Opens with prefix + e, or from the file browser and Git mode.',
       ),
       toggle(

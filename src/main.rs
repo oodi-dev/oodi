@@ -53,6 +53,7 @@ mod session;
 mod shell;
 mod skill;
 mod smart_case;
+mod surfaces;
 mod system_info;
 mod tailscale;
 mod tasks;

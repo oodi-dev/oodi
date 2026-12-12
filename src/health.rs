@@ -756,7 +756,7 @@ async fn plan(state: &AppState) -> Plan {
         })
         .collect();
 
-    let groups = vec![
+    let mut groups = vec![
         (
             "Server".to_string(),
             vec![
@@ -820,6 +820,10 @@ async fn plan(state: &AppState) -> Plan {
         ("Tools".to_string(), tools),
         ("Language servers".to_string(), servers),
     ];
+    // Team mode turns them off; don't even run them for a version.
+    if crate::surfaces::Off::server().any() {
+        groups.retain(|(title, _)| title != "Surfaces");
+    }
     Plan {
         groups,
         path: std::env::var_os("PATH")
