@@ -20,6 +20,13 @@ actions, saved state, and API types can change in any release.
   allows extra browser addresses, such as `http://localhost:18004` for an
   `ssh -L 18004:localhost:8004` forward when your own oodi uses port 8004
   ([#378](https://github.com/oodi-dev/oodi/pull/378)).
+- The Agents view's Epics page works from the keyboard: `n` creates an
+  epic, `/` filters, `v` shows closed epics, and `s`, `c`, `x`, `d`, `p`,
+  and `g` start, cancel, close or reopen, and delete the selected epic and
+  start or go to its planner. Tab moves between the list and the epic, and
+  the footer lists the keys that apply to the selected epic. Deleting and
+  canceling ask first, answered with `y` or `n`
+  ([#381](https://github.com/oodi-dev/oodi/pull/381)).
 - Team mode: with `[team] url` set, each member signs in at that address
   with a passkey, the access token (or an `oodi team-setup` link) sets up
   the first admin and then works only as `Bearer` for the CLI and
@@ -29,6 +36,15 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Prefix keys are per view. The Agents view has its own keys
+  (`<prefix> + t` Tasks, `T` new task, `e`/`E` epics, `w`/`W` workspaces,
+  `n` Needs you, `l` Live, `u` Usage, `A` new chat), and other keys no
+  longer switch to the Panes view. `[agents-keys]` sets its create actions;
+  shared actions such as `agents`, sessions, the command palette, and the
+  new page actions (`agents-needs-you`, `agents-epics`, `agents-tasks`,
+  `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
+  for both views. A key set in `[keys]` now takes the key from the default
+  bound to it.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task
