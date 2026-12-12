@@ -110,11 +110,20 @@ export function infoOf<C>(table: PageKeyTable<C>, ctx: C): PageKeyInfo[] {
 }
 
 const TABBABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+const SECTION = '[data-agent-section]';
 
-/** A section's focusable controls in Tab order, without an agent's terminal or chat. */
+/** The innermost section holding `el`: sections may nest (the epic page's panel in the Epics detail). */
+export const sectionOf = (el: Element) => el.closest<HTMLElement>(SECTION);
+
+/** A section's focusable controls in Tab order, without an agent's terminal or chat or a nested section's. */
 function tabbables(section: HTMLElement): HTMLElement[] {
   return [...section.querySelectorAll<HTMLElement>(TABBABLE)].filter(
-    (el) => !el.matches(':disabled') && !el.closest(OTHERS) && el.tabIndex >= 0 && el.checkVisibility(),
+    (el) =>
+      !el.matches(':disabled') &&
+      !el.closest(OTHERS) &&
+      sectionOf(el) === section &&
+      el.tabIndex >= 0 &&
+      el.checkVisibility(),
   );
 }
 
@@ -125,10 +134,10 @@ function tabbables(section: HTMLElement): HTMLElement[] {
  * to focus, `'page'` past either end, or null to leave the key to the browser.
  */
 export function sectionStep(root: HTMLElement, from: Element, back: boolean): HTMLElement | 'page' | null {
-  const sections = [...root.querySelectorAll<HTMLElement>('[data-agent-section]')].filter((s) => s.checkVisibility());
-  const index = sections.findIndex((s) => s.contains(from));
-  if (index < 0) return null;
-  const section = sections[index];
+  const sections = [...root.querySelectorAll<HTMLElement>(SECTION)].filter((s) => s.checkVisibility());
+  const section = sectionOf(from);
+  const index = section ? sections.indexOf(section) : -1;
+  if (!section || index < 0) return null;
   if (section.hasAttribute('data-agent-section-tabs')) {
     const inner = tabbables(section);
     const at = inner.indexOf(from as HTMLElement);
@@ -145,8 +154,8 @@ export function sectionStep(root: HTMLElement, from: Element, back: boolean): HT
  * hint) moves no focus, so it moves there itself.
  */
 export function controlStep(root: HTMLElement, from: Element, back: boolean): HTMLElement | null {
-  const section = [...root.querySelectorAll<HTMLElement>('[data-agent-section]')].find((s) => s.contains(from));
-  if (!section) return null;
+  const section = sectionOf(from);
+  if (!section || !root.contains(section)) return null;
   const inner = tabbables(section);
   if (from === section) return back ? null : (inner[0] ?? null);
   const at = inner.indexOf(from as HTMLElement);
@@ -155,7 +164,9 @@ export function controlStep(root: HTMLElement, from: Element, back: boolean): HT
 
 /** Focuses a section: its `data-agent-section-focus` element (the selected row) or the control in it, else the section. */
 export function focusSection(section: HTMLElement) {
-  const marked = section.querySelector<HTMLElement>('[data-agent-section-focus]');
+  const marked = [...section.querySelectorAll<HTMLElement>('[data-agent-section-focus]')].find(
+    (el) => sectionOf(el) === section,
+  );
   const target = (marked?.matches(TABBABLE) ? marked : marked?.querySelector<HTMLElement>(TABBABLE)) ?? section;
   target.focus();
   target.scrollIntoView({ block: 'nearest' });

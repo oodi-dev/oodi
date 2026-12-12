@@ -98,10 +98,61 @@ Select an epic to show its page (`/agents/epics/3`):
   Click one for its diff; **Revert** undoes it with a new commit, refused
   when later edits changed the same lines. New doc and Revert wait for you
   to finish or abort a Git operation you started in the folder, such as a
-  merge. A compaction shows above the commits, to accept or discard.
+  merge.
+- **Compaction**: while a [compaction](#compacting-docs) is under way, its
+  progress and then its diff, to accept or discard.
 
 A task's details link its epic and show the tokens its current step's
 prompt quoted when it launched; a finished task shows its last step's.
+
+### Keys
+
+The Epics page works from the keyboard, as the
+[Agents view](../configuration/keybindings.md#agents-view)'s pages do: keys
+without the prefix, while the page has focus rather than a text field, the
+planner's terminal or chat, or the docs editor. The footer lists the keys
+that apply right now, and deleting or canceling asks first, answered with
+`y` or `n`.
+
+In the list:
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Select an epic |
+| `Enter` | Open the selected epic |
+| `n` | New epic |
+| `/` | Filter the list |
+| `Down`, `Enter`, `Tab` in the filter | Go to the matching epics, keeping the filter |
+| `Esc` | Clear the filter (in the empty filter, go to the list); on narrow screens, go back to the list |
+| `v` | Show or hide closed epics |
+| `Tab`/`Shift+Tab` | Move between the list, the epic, and its sections |
+
+On the selected epic, from the list or its page:
+
+| Key | Action |
+| --- | --- |
+| `s` | Start all of the epic's drafts |
+| `c` | Cancel all of its unfinished tasks (asks first) |
+| `x` | Close the epic (asks first), or reopen it |
+| `d` | Delete the epic (asks first) |
+| `p` | Start its planner, after typing its repository if it needs one |
+| `g` | Go to the planner's pane, or its workspace's window without one |
+
+On the epic's page:
+
+| Key | Action |
+| --- | --- |
+| `1`–`4` | Go to its Tasks, Docs, History, or Compaction section (Compaction while one is under way) |
+| `Tab`/`Shift+Tab` | Go to the next or previous section; Tab after the last goes on to the next page |
+| `Esc` | Go back to the list; on narrow screens, to the list of epics |
+
+In its Tasks section, whose keys win over the page's:
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Select a task |
+| `Enter` | Open the selected task on the Tasks page |
+| `n` | New task in this epic |
 
 ## The docs folder
 
@@ -198,7 +249,7 @@ dependent of one of those tasks is told to read the summary instead of
 getting its entry. **Compact all**
 covers `log.md` only while it's included in full.
 
-Once its turn ends, oodi commits what it left, and the History tab shows
+Once its turn ends, oodi commits what it left, and the Compaction section shows
 the diff with each doc's tokens before and after:
 
 - **Accept** merges the diff shown into the folder as one commit, keeping
@@ -217,12 +268,12 @@ and Accept is refused: ask the agent to undo it, or discard.
 
 Either way oodi stops the agent and closes its window, then removes its
 worktree and branch. If that fails (its window is the server's last, say),
-the History tab shows why and oodi keeps trying. Nothing reaches a prompt
+the Compaction section shows why and oodi keeps trying. Nothing reaches a prompt
 before you accept, and **Revert** on the accepted commit brings every
 original back. Ask the agent for more in its
 chat before accepting; the diff follows once it's done. One compaction runs
 at a time per epic. If oodi restarts while the agent works, the agent
-resumes its session; if it stops, the History tab shows what it did, with
+resumes its session; if it stops, the Compaction section shows what it did, with
 why.
 
 ```sh

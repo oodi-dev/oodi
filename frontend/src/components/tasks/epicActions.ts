@@ -22,13 +22,17 @@ export function usePlannerState(epic: EpicView | undefined) {
   return { ws, state: epic ? plannerState(epic, ws) : ('none' as const) };
 }
 
-/** The epic's planner: its workspace, its agent's pane while that exists, and where it stands. */
+/**
+ * The epic's planner: its workspace, its agent's pane while that exists, its
+ * workspace window's shell pane, and where it stands.
+ */
 export function usePlanner(epic: EpicView | undefined) {
   const { ws, state } = usePlannerState(epic);
   const panes = usePanes();
   const paneId = epic?.planner_pane ?? ws?.agent?.pane_id;
   const pane = paneId ? panes.get(paneId) : undefined;
-  return { ws, pane, state };
+  const shell = ws?.shell_pane ? panes.get(ws.shell_pane) : undefined;
+  return { ws, pane, shell, state };
 }
 
 export type Planner = ReturnType<typeof usePlanner>;

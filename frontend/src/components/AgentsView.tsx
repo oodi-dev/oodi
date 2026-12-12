@@ -820,8 +820,8 @@ export function AgentsView({ route, send, request }: Props) {
     const target = e.target as Element;
     // The session menu keeps its keys.
     if (target.closest('[role="combobox"], [role="listbox"]')) return;
-    // From a page's own tab strip, Down still enters the panel.
-    const inTabs = !!target.closest(TABLIST);
+    // From the view's tab strip, Down still enters the panel; tabs within a page (the epic page's) are the page's.
+    const inTabs = !!target.closest(TABLIST) && !target.closest('[data-tab-panel]');
     // A page's table takes keys from the view and its panel, before Tab cycles pages: its sections take Tab.
     const inPage = target === e.currentTarget || !!target.closest('[data-tab-panel]');
     if (view !== 'live' && pageKeys && inPage && !inTabs && pageKeys.keyDown(e)) return;

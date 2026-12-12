@@ -27,6 +27,12 @@ actions, saved state, and API types can change in any release.
   the footer lists the keys that apply to the selected epic. Deleting and
   canceling ask first, answered with `y` or `n`
   ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- An epic's page works from the keyboard: `1`–`4` and Tab go to its tasks,
+  docs, history, and compaction, `Esc` goes back to the list, and in its
+  tasks `j`/`k` select, `Enter` opens, and `n` creates a task in the epic.
+  The epic's keys (`s`, `c`, `x`, `d`, `p`, `g`) work there too, and `g`
+  goes to the planner's window when its agent has no pane. A compaction
+  now has its own section beside History.
 
 ### Changed
 

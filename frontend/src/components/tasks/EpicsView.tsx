@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -28,10 +29,17 @@ import {
   progressText,
   sortEpics,
 } from '../../lib/epics';
-import { EpicPage, EpicTokens, PLANNER_BADGE } from './EpicPage';
+import { EpicPage, EpicTokens, PLANNER_BADGE, useEpicPage, type EpicPageState, type EpicTab } from './EpicPage';
 import { useEpicActions, usePlannerState, type EpicActions } from './epicActions';
 import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/agentKeys';
+import {
+  controlStep,
+  focusSection,
+  sectionOf,
+  sectionStep,
+  type PageKey,
+  type PageKeyTable,
+} from '../../lib/agentKeys';
 import type { NewRequest } from '../../lib/newItem';
 import { TaskListRow, useNow } from './TasksView';
 
@@ -107,6 +115,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const showDetail = !narrow || !!selected || nothing || missing;
 
   const actions = useEpicActions(selected, tasks, request);
+  const epicPage = useEpicPage(selected, actions.mine);
   const host = usePageKeysHost();
   const rootRef = useRef<HTMLDivElement>(null);
   // The section with focus, for the keys and hints that depend on it.
@@ -135,13 +144,50 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
   /** From the filter into what it matches, keeping the query: the selected epic if listed, else the first. */
   const enterResults = () => moveTo(selected && ordered.includes(selected) ? selected : ordered[0]);
-  const tab = (back: boolean) => (_ctx: EpicsCtx, e: KeyboardEvent<HTMLElement> | null) => {
+  /** Shows one of the epic page's sections and focuses it: its selected task, else the section. */
+  const showSection = (name: EpicTab) => {
+    flushSync(() => epicPage.setTab(name));
+    const section = sectionNamed(name);
+    if (!section) return;
+    focusSection(section);
+    // The panel may have had focus already, as another section: no focus event says so.
+    setSection(name);
+  };
+  /** Selects a task in the epic page's tasks section, with focus on its row. */
+  const selectTask = (task: Task | undefined) => {
+    if (!task) return;
+    flushSync(() => epicPage.selectTask(task));
+    const row = sectionNamed('tasks')?.querySelector<HTMLElement>(`[data-task-row="${task.id}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.querySelector<HTMLElement>('button')?.focus();
+  };
+  const stepTask = (by: 1 | -1) => (ctx: EpicsCtx) => {
+    const { order, task } = ctx.page;
+    selectTask(task ? (order[order.indexOf(task) + by] ?? task) : order[0]);
+  };
+  const tab = (back: boolean) => (ctx: EpicsCtx, e: KeyboardEvent<HTMLElement> | null) => {
     const root = rootRef.current;
     const from = (e?.target as Element | undefined) ?? document.activeElement;
     if (!root || !from) return false;
     // From the filter, Tab goes on to its results.
     if (!back && from.closest('[data-agent-filter]') && ordered.length) return enterResults();
+    // The epic page's sections come after the detail's controls, in key order, whichever shows.
+    const tabs = ctx.sections ? ctx.page.tabs : [];
+    const at = tabs.indexOf(sectionOf(from)?.getAttribute('data-agent-section') as EpicTab);
+    if (at >= 0) {
+      const next = tabs[at + (back ? -1 : 1)];
+      if (next) showSection(next);
+      else if (back) {
+        const detail = sectionNamed('detail');
+        if (detail) focusSection(detail);
+      } else host?.cyclePage(1);
+      return;
+    }
     const to = sectionStep(root, from, back);
+    if (to !== null && to !== 'page' && tabs.includes(to.getAttribute('data-agent-section') as EpicTab)) {
+      showSection(tabs[0]);
+      return;
+    }
     if (to === null) {
       if (e?.nativeEvent.isTrusted !== false) return false;
       // A tapped hint's Tab moves no focus by itself.
@@ -154,10 +200,14 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     else focusSection(to);
   };
 
+  const inDetail = section !== null && section !== 'list';
   const ctx: EpicsCtx = {
     selected,
     actions,
+    page: epicPage,
+    sections: !!selected && showDetail && !epicPage.editor.pane,
     section,
+    inDetail,
     inFilter,
     filtering,
     narrow,
@@ -174,7 +224,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           ? 'results'
           : ctx.section === 'detail'
             ? 'next control'
-            : ctx.showDetail
+            : ctx.showDetail && ctx.section !== ctx.page.tabs[ctx.page.tabs.length - 1]
               ? 'next section'
               : 'next page',
       when: (ctx) => ctx.section !== null,
@@ -206,20 +256,62 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       hidden: true,
       inFields: true,
       // A field in the detail (the planner's repository) gives the keyboard back to its section.
-      when: (ctx) => ctx.section === 'detail',
+      when: (ctx) => ctx.inDetail,
       run: (_ctx, e) => {
         const target = e?.target as Element | undefined;
-        const detail = sectionNamed('detail');
-        if (!detail || !target?.matches('input, textarea')) return false;
-        focusSection(detail);
+        const section = target && sectionOf(target);
+        if (!section || !target?.matches('input, textarea')) return false;
+        focusSection(section);
       },
+    },
+    // The epic page's sections, by number.
+    ...(['tasks', 'docs', 'history', 'compaction'] as const).map((name, i): PageKey<EpicsCtx> => ({
+      action: `epic-section-${name}`,
+      keys: [`${i + 1}`],
+      hintKeys: ['1', `${epicPage.tabs.length}`],
+      label: 'sections',
+      // One hint for them all.
+      hidden: i > 0,
+      when: (ctx) => ctx.sections && ctx.page.tabs.includes(name),
+      run: () => showSection(name),
+    })),
+    // The tasks section's keys win over the page's while it has focus.
+    {
+      action: 'epic-task-previous',
+      keys: ['up', 'k'],
+      label: 'select task',
+      hidden: true,
+      when: (ctx) => ctx.section === 'tasks' && ctx.page.order.length > 0,
+      run: stepTask(-1),
+    },
+    {
+      action: 'epic-task-next',
+      keys: ['down', 'j'],
+      hintKeys: ['up', 'down'],
+      label: 'select task',
+      when: (ctx) => ctx.section === 'tasks' && ctx.page.order.length > 0,
+      run: stepTask(1),
+    },
+    {
+      action: 'epic-task-open',
+      keys: ['enter'],
+      label: 'open task',
+      when: (ctx) => ctx.section === 'tasks' && !!ctx.page.task,
+      run: (ctx) => void navigate(taskPath(ctx.page.task!.id)),
+    },
+    {
+      action: 'epic-new-task',
+      keys: ['n'],
+      label: 'new task',
+      when: (ctx) => ctx.section === 'tasks' && !!ctx.selected && !ctx.actions.closed,
+      run: (ctx) => onNew({ kind: 'task', epic: ctx.selected!.id }),
     },
     {
       action: 'epic-previous',
       keys: ['up', 'k'],
       label: 'select epic',
       hidden: true,
-      when: () => ordered.length > 0,
+      when: (ctx) => ordered.length > 0 && ctx.section !== 'tasks',
       run: step(-1),
     },
     {
@@ -227,7 +319,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       keys: ['down', 'j'],
       hintKeys: ['up', 'down'],
       label: 'select epic',
-      when: () => ordered.length > 0,
+      // The tasks section's keys move its tasks.
+      when: (ctx) => ordered.length > 0 && ctx.section !== 'tasks',
       run: step(1),
     },
     {
@@ -235,7 +328,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       keys: ['enter'],
       label: 'open',
       // In the detail, a focused control activates itself.
-      when: (ctx) => !!ctx.selected && ctx.section !== 'detail',
+      when: (ctx) => !!ctx.selected && !ctx.inDetail,
       run: (ctx, e) => {
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-epic-row]')) return false;
@@ -246,7 +339,14 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         });
       },
     },
-    { action: 'epic-new', keys: ['n'], label: 'new epic', run: () => onNew({ kind: 'epic' }) },
+    {
+      action: 'epic-new',
+      keys: ['n'],
+      label: 'new epic',
+      // In the tasks section, n makes a task in the epic.
+      when: (ctx) => !(ctx.section === 'tasks' && !!ctx.selected && !ctx.actions.closed),
+      run: () => onNew({ kind: 'epic' }),
+    },
     {
       action: 'epic-filter',
       keys: ['/'],
@@ -255,21 +355,27 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       run: () => filterRef.current?.querySelector('input')?.focus(),
     },
     {
+      action: 'epics-back',
+      keys: ['esc'],
+      label: (ctx) => (ctx.narrow || ctx.missing ? 'all epics' : 'back to list'),
+      // Beside the list, from the epic to its row.
+      when: (ctx) => (ctx.narrow && !!ctx.selected) || ctx.missing || (ctx.inDetail && ctx.showList),
+      run: (ctx) => {
+        if (ctx.narrow || ctx.missing) {
+          onSelect(null);
+          host?.focusView();
+          return;
+        }
+        const list = sectionNamed('list');
+        if (list) focusSection(list);
+      },
+    },
+    {
       action: 'epic-filter-clear',
       keys: ['esc'],
       label: 'clear filter',
       when: (ctx) => ctx.filtering,
       run: () => setFilter(''),
-    },
-    {
-      action: 'epics-back',
-      keys: ['esc'],
-      label: 'all epics',
-      when: (ctx) => (ctx.narrow && !!ctx.selected) || ctx.missing,
-      run: () => {
-        onSelect(null);
-        host?.focusView();
-      },
     },
     {
       action: 'epics-toggle-closed',
@@ -337,9 +443,10 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     {
       action: 'epic-planner-pane',
       keys: ['g'],
-      label: "planner's pane",
-      when: (ctx) => !!ctx.actions.planner.pane,
-      run: (ctx) => onGoToPane(ctx.actions.planner.pane!.id),
+      label: (ctx) => (ctx.actions.planner.pane ? "planner's pane" : "planner's window"),
+      // Its agent's pane, else its workspace's window.
+      when: (ctx) => !!(ctx.actions.planner.pane ?? ctx.actions.planner.shell),
+      run: (ctx) => onGoToPane((ctx.actions.planner.pane ?? ctx.actions.planner.shell)!.id),
     },
   ];
   const keys = usePageKeys(table, ctx, {
@@ -378,6 +485,18 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       }),
     );
   }, [selected, ordered, epics, epicsLoaded, onSelect]);
+
+  // A focused element in the epic that went away (a task row moving to another group) hands focus to its section.
+  const lastFocus = useRef<{ el: Element; section: string } | null>(null);
+  useLayoutEffect(() => {
+    const was = lastFocus.current;
+    if (!was || was.el.isConnected) return;
+    lastFocus.current = null;
+    const active = document.activeElement;
+    if (was.section === 'list' || (active && active !== document.body)) return;
+    const to = sectionNamed(was.section);
+    if (to) focusSection(to);
+  });
 
   const back = (
     <Button
@@ -481,7 +600,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       vAlign="stretch"
       data-epic-view
       onFocus={(e) => {
-        setSection(e.target.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null);
+        const name = sectionOf(e.target)?.getAttribute('data-agent-section') ?? null;
+        lastFocus.current = name ? { el: e.target, section: name } : null;
+        setSection(name);
         setInFilter(!!e.target.closest('[data-agent-filter]'));
       }}
       onBlur={(e) => {
@@ -515,17 +636,20 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               now={now}
               request={request}
               send={send}
+              page={epicPage}
               taskRow={(task: Task) => (
                 <TaskListRow
                   key={task.id}
                   task={task}
                   tasks={tasks}
                   now={now}
-                  isSelected={false}
+                  isSelected={section === 'tasks' && task === epicPage.task}
                   onSelect={() => navigate(taskPath(task.id))}
+                  data-agent-action="epic-task-open"
+                  data-agent-section-focus={task === epicPage.task || undefined}
                 />
               )}
-              onNewTask={() => onNew({ kind: 'task', epic: selected.state === 'open' ? selected.id : null })}
+              onNewTask={() => keys.run('epic-new-task', { section: 'tasks' })}
               actions={actions}
               run={keys.run}
               onGoToPane={onGoToPane}
@@ -629,8 +753,14 @@ function EpicRow({
 interface EpicsCtx {
   selected: EpicView | undefined;
   actions: EpicActions;
-  /** The section with focus. */
+  /** The epic page's sections. */
+  page: EpicPageState;
+  /** Whether the epic page shows its sections (not the docs editor). */
+  sections: boolean;
+  /** The section with focus: `list`, `detail`, or one of the epic page's. */
   section: string | null;
+  /** Focus is in the detail or one of its sections. */
+  inDetail: boolean;
   /** The filter field has focus. */
   inFilter: boolean;
   filtering: boolean;
