@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Code } from '@astryxdesign/core/Code';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
@@ -23,7 +23,7 @@ import {
 } from '../lib/agentUsage';
 import { useAgentLimits } from '../hooks/useAgentLimits';
 import { usePageKeys, usePageKeysHost } from '../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../lib/agentKeys';
+import { controlStep, focusSection, sectionStep, tabbables, type PageKeyTable } from '../lib/agentKeys';
 import { useStore } from '../state/store';
 import { AgentLimitsPanel } from './AgentLimitsPanel';
 
@@ -179,14 +179,30 @@ function cycle(values: string[], current: string | null): string | null {
   return values[index + 1] ?? null;
 }
 
-interface UsageCtx {
-  hasUsage: boolean;
+/** Where the keyboard is on the page. */
+interface UsageFocus {
   /** Whether a control on the page has focus, rather than the view. */
   inPage: boolean;
+  /** Whether Tab from it leaves the page. */
+  last: boolean;
+  /** Whether the page has any control. */
+  controls: boolean;
+}
+
+interface UsageCtx extends UsageFocus {
+  hasUsage: boolean;
   agent: string | null;
   model: string | null;
   range: number;
+  tokenType: string;
+  /** What a control picks, rather than the key's next or previous. */
+  agentTo?: string | null;
+  modelTo?: string | null;
+  rangeTo?: number;
+  tokenTo?: string;
 }
+
+const NO_FOCUS: UsageFocus = { inPage: false, last: false, controls: false };
 
 export function AgentUsageView() {
   const telemetry = useStore((s) => s.agentTelemetry);
@@ -199,26 +215,62 @@ export function AgentUsageView() {
   const [selected, setSelected] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
   const [tokenType, setTokenType] = useState('total');
-  const [inPage, setInPage] = useState(false);
+  const [focus, setFocus] = useState<UsageFocus>(NO_FOCUS);
+  // The control last focused on the page, and its place among them, for when it goes away.
+  const lastFocus = useRef<{ el: HTMLElement; index: number } | null>(null);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() / 1000), 5000);
     return () => clearInterval(timer);
   }, []);
-  // From the document, as a focused control that unmounts (All agents) sends no blur.
+  /** Reads where focus is, keeping it on the page when what had it changed under it. */
+  const syncFocus = useCallback(() => {
+    const root = rootRef.current;
+    const panel = root?.parentElement;
+    if (!root || !panel) return;
+    let active = document.activeElement as HTMLElement | null;
+    // A key changed a segmented control with focus: its checked segment takes it, as arrows do.
+    if (active && root.contains(active) && active.matches('[role="radio"]:not([aria-checked="true"])')) {
+      const checked = active
+        .closest('[role="radiogroup"]')
+        ?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+      if (checked) {
+        checked.focus();
+        active = checked;
+      }
+    }
+    const controls = tabbables(root);
+    // A focused control that went away (a cleared filter, a row) sends no blur: the one now in its place takes focus.
+    const gone = lastFocus.current;
+    if (gone && !gone.el.isConnected && (!active || active === document.body)) {
+      lastFocus.current = null;
+      const next = controls[Math.min(gone.index, controls.length - 1)];
+      if (next) {
+        next.focus();
+        active = next;
+      } else host?.focusView();
+    }
+    const inPage = !!active && active !== root && root.contains(active);
+    if (inPage && active) lastFocus.current = { el: active, index: Math.max(0, controls.indexOf(active)) };
+    else if (active && active !== document.body) lastFocus.current = null;
+    const next: UsageFocus = {
+      inPage,
+      last: inPage && !!active && sectionStep(panel, active, false) === 'page',
+      controls: controls.length > 0,
+    };
+    setFocus((was) =>
+      was.inPage === next.inPage && was.last === next.last && was.controls === next.controls ? was : next,
+    );
+  }, [host]);
   useEffect(() => {
-    const update = () => {
-      const root = rootRef.current;
-      const active = document.activeElement;
-      setInPage(!!root && !!active && active !== root && root.contains(active));
-    };
-    update();
-    document.addEventListener('focusin', update);
-    document.addEventListener('focusout', update);
+    document.addEventListener('focusin', syncFocus);
+    document.addEventListener('focusout', syncFocus);
     return () => {
-      document.removeEventListener('focusin', update);
-      document.removeEventListener('focusout', update);
+      document.removeEventListener('focusin', syncFocus);
+      document.removeEventListener('focusout', syncFocus);
     };
-  }, []);
+  }, [syncFocus]);
+  // After every render, as one may remove or change the focused control.
+  useLayoutEffect(syncFocus);
   const labels = useMemo(
     () =>
       new Map(
@@ -313,17 +365,18 @@ export function AgentUsageView() {
     else focusSection(to);
   };
   const ctx: UsageCtx = {
+    ...focus,
     hasUsage: panes.length > 0,
-    inPage,
     agent: selectedPane?.pane_id ?? null,
     model: selectedModel?.key ?? null,
     range: rangeIndex,
+    tokenType,
   };
   const table: PageKeyTable<UsageCtx> = [
     {
       action: 'next-section',
       keys: ['tab'],
-      label: 'next control',
+      label: (ctx) => (ctx.last ? 'next page' : 'next control'),
       when: (ctx) => ctx.inPage,
       run: tab(false),
     },
@@ -339,11 +392,11 @@ export function AgentUsageView() {
       action: 'usage-controls',
       keys: ['down'],
       label: 'controls',
-      when: (ctx) => !ctx.inPage,
+      when: (ctx) => !ctx.inPage && ctx.controls,
       run: () => {
-        const root = panel();
-        if (!root || !rootRef.current) return false;
-        controlStep(root, rootRef.current, false)?.focus();
+        const first = rootRef.current && tabbables(rootRef.current)[0];
+        if (!first) return false;
+        first.focus();
       },
     },
     {
@@ -353,10 +406,12 @@ export function AgentUsageView() {
       when: (ctx) => ctx.hasUsage && models.length > 0,
       run: (ctx) =>
         setModel(
-          cycle(
-            models.map((group) => group.key),
-            ctx.model,
-          ),
+          ctx.modelTo !== undefined
+            ? ctx.modelTo
+            : cycle(
+                models.map((group) => group.key),
+                ctx.model,
+              ),
         ),
     },
     {
@@ -366,10 +421,12 @@ export function AgentUsageView() {
       when: (ctx) => ctx.hasUsage && open.length > 0,
       run: (ctx) =>
         setSelected(
-          cycle(
-            open.map((pane) => pane.pane_id),
-            ctx.agent,
-          ),
+          ctx.agentTo !== undefined
+            ? ctx.agentTo
+            : cycle(
+                open.map((pane) => pane.pane_id),
+                ctx.agent,
+              ),
         ),
     },
     {
@@ -387,13 +444,22 @@ export function AgentUsageView() {
       run: (ctx) => setMinutes(RANGES[ctx.range + 1].value),
     },
     {
+      // The range's segments pick one; its keys are the two above.
+      action: 'usage-range',
+      keys: ['[', ']'],
+      label: 'time range',
+      hidden: true,
+      when: (ctx) => ctx.hasUsage && ctx.rangeTo !== undefined,
+      run: (ctx) => setMinutes(RANGES[ctx.rangeTo ?? ctx.range].value),
+    },
+    {
       action: 'usage-token-type',
       keys: ['t'],
       label: 'token type',
       when: (ctx) => ctx.hasUsage,
-      run: () => {
-        const index = TOKEN_TYPES.findIndex((type) => type.value === tokenType);
-        setTokenType(TOKEN_TYPES[(index + 1) % TOKEN_TYPES.length].value);
+      run: (ctx) => {
+        const index = TOKEN_TYPES.findIndex((type) => type.value === ctx.tokenType);
+        setTokenType(ctx.tokenTo ?? TOKEN_TYPES[(index + 1) % TOKEN_TYPES.length].value);
       },
     },
     {
@@ -410,11 +476,11 @@ export function AgentUsageView() {
       action: 'usage-leave',
       keys: ['esc'],
       label: 'leave controls',
-      when: (ctx) => ctx.inPage,
+      when: (ctx) => ctx.inPage && ctx.agent === null && ctx.model === null,
       run: () => host?.focusView(),
     },
   ];
-  usePageKeys(table, ctx, { register: true });
+  const { run } = usePageKeys(table, ctx, { register: true });
 
   const body =
     panes.length === 0 ? (
@@ -447,16 +513,21 @@ export function AgentUsageView() {
               label="All agents"
               variant="ghost"
               data-agent-action="usage-agent"
-              onClick={() => setSelected(null)}
+              onClick={() => run('usage-agent', { agentTo: null })}
             />
           )}
           {selectedModel && (
-            <Button label="All models" variant="ghost" data-agent-action="usage-model" onClick={() => setModel(null)} />
+            <Button
+              label="All models"
+              variant="ghost"
+              data-agent-action="usage-model"
+              onClick={() => run('usage-model', { modelTo: null })}
+            />
           )}
           <SegmentedControl
             label="Token type"
             value={tokenType}
-            onChange={setTokenType}
+            onChange={(value) => run('usage-token-type', { tokenTo: value })}
             size="sm"
             data-agent-action="usage-token-type"
           >
@@ -467,9 +538,9 @@ export function AgentUsageView() {
           <SegmentedControl
             label="Usage time range"
             value={minutes}
-            onChange={setMinutes}
+            onChange={(value) => run('usage-range', { rangeTo: RANGES.findIndex((item) => item.value === value) })}
             size="sm"
-            data-agent-action="usage-range-longer"
+            data-agent-action="usage-range"
           >
             {RANGES.map((item) => (
               <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
@@ -541,7 +612,9 @@ export function AgentUsageView() {
                             className={model.model === null ? undefined : 'btm-mono'}
                             aria-pressed={model.key === selectedModel?.key}
                             data-agent-action="usage-model"
-                            onClick={() => setModel(model.key === selectedModel?.key ? null : model.key)}
+                            onClick={() =>
+                              run('usage-model', { modelTo: model.key === selectedModel?.key ? null : model.key })
+                            }
                           />
                           <Text type="supporting" color="secondary">
                             {model.agent}
@@ -586,7 +659,7 @@ export function AgentUsageView() {
                           variant="ghost"
                           aria-pressed={pane.pane_id === selectedPane?.pane_id}
                           data-agent-action="usage-agent"
-                          onClick={() => setSelected(pane.pane_id)}
+                          onClick={() => run('usage-agent', { agentTo: pane.pane_id })}
                         />
                         {paneModelNames(pane).map(({ agent, models: names }) => (
                           <Text key={agent} type="supporting" color="secondary" className="btm-mono">

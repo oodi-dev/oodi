@@ -107,6 +107,10 @@ const holdLimits = () => {
   limitsHeld = new Promise((resolve) => (release = resolve));
   return release;
 };
+const hintsOf = (page: Page) =>
+  page
+    .locator('[data-agents-view] [data-agents-hints] button')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
 // Only the first page logs in; later pages share its cookie.
 let loggedIn = false;
 const prepare = async (page: Page) => {
@@ -134,6 +138,10 @@ try {
   // The first read shows it is pending.
   await page.locator('[data-agent-limits-loading]').waitFor();
   assert.equal(await page.locator('[data-agent-limits]').count(), 0);
+  // Nothing to reach yet: no Down into the controls.
+  await settled(page);
+  assert(!(await hintsOf(page)).includes('down: controls'), `${await hintsOf(page)}`);
+  await expectActionKeys(page);
   releaseLimits();
   // Chromium limits spread arguments; a full day across the pane limit must fit.
   const slots = await page.evaluate(async () => {
@@ -181,6 +189,9 @@ try {
   assert.equal(await page.locator('[data-agent-limit-agent="Codex"] [data-agent-limit-stale]').count(), 0);
   assert.equal(await page.locator('[data-agent-limits-loading]').count(), 0);
   assert.equal(limitReads, 1);
+  // The limits' info tip is a control to go to.
+  assert((await hintsOf(page)).includes('down: controls'));
+  await expectActionKeys(page);
   // On a short screen the empty state scrolls below the limits instead of covering them.
   for (const viewport of [
     { width: 375, height: 667 },
@@ -373,15 +384,26 @@ try {
   await page.getByRole('button', { name: 'All agents', exact: true }).click();
   await step('keys', async () => {
     const view = page.locator('[data-agents-view]');
-    await view.focus();
     const press = async (key: string) => {
       await page.keyboard.press(key);
       await settled(page);
     };
-    const hinted = () =>
-      page
-        .locator('[data-agents-view] [data-agents-hints] button')
-        .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+    const hinted = () => hintsOf(page);
+    const focusName = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return 'body';
+        return `${el.getAttribute('role') ?? el.tagName.toLowerCase()} ${el.getAttribute('aria-label') || el.textContent?.trim()}`;
+      });
+    const inView = () => view.evaluate((el) => el === document.activeElement);
+    // The cleared filter's button went away: the control now in its place has focus.
+    assert.equal(await focusName(), 'radio Total');
+    // The Usage binding keeps the page; Esc in the controls gives the keyboard back to the view.
+    await press('Control+a');
+    await press('u');
+    assert.equal(await selectedView(), 'usage');
+    await press('Escape');
+    assert(await inView(), `focus on ${await focusName()}`);
     const heading = async () => (await page.getByRole('heading', { level: 2 }).textContent())?.trim();
     const checked = (group: string) =>
       page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent();
@@ -447,6 +469,12 @@ try {
     while (!(await heading())?.startsWith('usage-codex')) await press('a');
     await press('m');
     assert.match((await heading()) ?? '', /^usage-codex .* · codex-test$/);
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
+      'usage-agent',
+      'usage-model',
+      'usage-range',
+      'usage-token-type',
+    ]);
     await press('Escape');
     assert.equal(await heading(), 'All agents');
     assert(!(await hinted()).includes('esc: show all'));
@@ -463,7 +491,9 @@ try {
     assert(keys.includes('tab: next control'), `${keys}`);
     assert(!keys.includes('tab: next page'), `${keys}`);
     const stops: string[] = [];
+    const tabHints: (string | null | undefined)[] = [];
     for (let i = 0; i < 30 && (await selectedView()) === 'usage'; i++) {
+      tabHints.push((await hinted()).find((key) => key?.startsWith('tab:')));
       const stop = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || el.matches('[data-agents-view]')) return null;
@@ -494,6 +524,8 @@ try {
     ];
     assert.equal(stops.length, expected.length, stops.join('\n'));
     stops.forEach((stop, i) => assert.match(stop, expected[i]));
+    // Tab's hint names where it goes.
+    assert.deepEqual(tabHints, [...expected.slice(1).map(() => 'tab: next control'), 'tab: next page']);
     assert.equal(await selectedView(), 'needs-you');
     // Shift+Tab comes back, and from the first control goes to the previous page.
     await press('Shift+Tab');
@@ -515,8 +547,75 @@ try {
     assert.equal(await heading(), 'All agents');
     assert((await hinted()).includes('esc: leave controls'));
     await press('Escape');
-    assert(await view.evaluate((el) => el === document.activeElement));
+    assert(await inView());
     assert((await hinted()).includes('tab: next page'));
+
+    // Clearing a filter from its focused button keeps focus on the page, and keys keep working.
+    await press('ArrowDown');
+    assert.equal(await focusName(), 'button About plan limits');
+    await press('m');
+    keys = await hinted();
+    assert(keys.includes('esc: show all') && !keys.includes('esc: leave controls'), `${keys}`);
+    await press('Tab');
+    assert.equal(await focusName(), 'button All models');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents');
+    assert.equal(await focusName(), 'radio Total');
+    keys = await hinted();
+    assert(keys.includes('esc: leave controls') && !keys.includes('esc: show all'), `${keys}`);
+    while (!(await heading())?.startsWith('usage-codex')) await press('a');
+    await press('m');
+    assert.match((await heading()) ?? '', /^usage-codex .* · codex-test$/);
+    assert.equal(await focusName(), 'radio Total');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'button All models');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'button All agents');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents · codex-test');
+    assert.equal(await focusName(), 'button All models');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents');
+    assert.equal(await focusName(), 'radio Total');
+    await press('m');
+    assert.equal(await heading(), 'All agents · codex-test');
+    await press('Escape');
+
+    // The page remounted, back at 8 hours. A key changing a focused segmented control moves focus to its new segment, so Tab goes on from there.
+    await press('t');
+    assert.equal(await focusName(), 'radio Input');
+    await press('Tab');
+    assert.equal(await focusName(), 'radio 8 hours');
+    await press('[');
+    assert.equal(await focusName(), 'radio 1 hour');
+    await press('Tab');
+    assert.equal(await focusName(), 'img Tokens, running total');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'radio 1 hour');
+    await press('Shift+Tab');
+    assert.equal(await focusName(), 'radio Input');
+    for (let i = 0; i < 3; i++) await press('t');
+    assert.equal(await focusName(), 'radio Total');
+    await press(']');
+    assert.equal(await checked('Usage time range'), '8 hours');
+
+    // A key removing the focused row leaves focus on the page.
+    for (let i = 0; i < 15 && (await focusName()) !== 'button claude-test'; i++) await press('Tab');
+    assert.equal(await focusName(), 'button claude-test');
+    while (!(await heading())?.startsWith('usage-codex')) await press('a');
+    assert.equal(await page.locator('[data-usage-model="claude-test"]').count(), 0);
+    assert(
+      await page.evaluate(() => {
+        const root = document.querySelector('[data-agent-usage]');
+        return !!root && root !== document.activeElement && root.contains(document.activeElement);
+      }),
+      `focus on ${await focusName()}`,
+    );
+    assert((await hinted()).some((key) => key?.startsWith('tab: next')));
+    await press('Escape');
+    assert.equal(await heading(), 'All agents');
+    await press('Escape');
+    assert(await inView());
   });
   if (process.env.OODI_TEST_SCREENSHOT)
     await page.screenshot({ path: process.env.OODI_TEST_SCREENSHOT, fullPage: true });
