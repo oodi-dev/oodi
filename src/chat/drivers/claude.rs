@@ -551,7 +551,8 @@ impl Claude {
                     let at = crate::chat::limit::reset_of(message, now)?;
                     // A 5-hour window resets within 5 hours; later, the
                     // named time already passed (the limit lifting late).
-                    let five_hour = message.contains("5-hour") || message.contains("session limit");
+                    let lower = message.to_lowercase();
+                    let five_hour = lower.contains("5-hour") || lower.contains("session limit");
                     let latest = now.as_second() as u64 + 5 * 60 * 60;
                     (!five_hour || at <= latest).then_some(at)
                 })
