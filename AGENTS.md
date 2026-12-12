@@ -1012,7 +1012,9 @@ after the prefix are per view: in Agents, `ClientConfig.agents_binds`, the
 whole table the server resolves (`resolve_agents_binds`: `[agents-keys]`,
 then `[keys]`' shared actions, over `AGENTS_BINDS` and shared defaults);
 an armed prefix there takes any key, a miss toasts and never leaves Agents,
-and the digit window-select is Panes'. Membership is separate from keys
+and the digit window-select is Panes'. Key help (`KeysDialog`, a tab per view, the
+current one first), the key overlay's labels, and the palette's keys use the
+current view's table (`viewBinds` in `lib/viewKeys.ts`). Membership is separate from keys
 (`shared_actions`, `agents_actions`, `lib/viewKeys.ts`): `runAction` runs
 other actions (as from the palette) after leaving Agents with `showPanes`,
 which navigates in `flushSync` (the router runs without transitions) so

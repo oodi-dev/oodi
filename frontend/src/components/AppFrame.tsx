@@ -261,7 +261,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                 icon={<Keyboard />}
                 onClick={() => {
                   closeSurfaces();
-                  setOverlay({ mode: 'keys', title: 'Key bindings', binds: config?.binds ?? [] });
+                  setOverlay({ mode: 'keys', title: 'Key bindings', view: agentsShown ? 'agents' : 'panes' });
                 }}
               />
               <span className="relative inline-flex">

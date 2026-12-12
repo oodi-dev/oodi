@@ -18,7 +18,7 @@ recordings, add `?keys` to the URL. The browser remembers the setting.
 | The prefix                 | `⌃ A prefix…` until the next key           |
 | `<prefix> + c`             | `⌃ A c New window`                         |
 | `<prefix>` and no key      | `⌃ A prefix, no key` once the prefix times out |
-| A key nothing is bound to  | `⌃ A y not bound`                          |
+| A key nothing is bound to in this view | `⌃ A y not bound`              |
 | Repeated resize keys       | `⌃ A ⌃↑ ×3 Resize pane up`                 |
 
 Typing pauses longer than 1.5 s start a new run. Each entry fades 2.5 s after
