@@ -17,11 +17,15 @@ pub fn is_usage_limit(message: &str) -> bool {
 
 /// When the limit a message names resets, in Unix seconds: `resets 4:50pm
 /// (Europe/Zurich)`, `resets Dec 15, 4:50pm (…)`, `resets Mon 9am`, or
-/// `resets in 2h 30m`, the next such time after `now`. Without a zone, the
-/// server's.
+/// `resets in 2h 30m`: the first such instant after `now`. Without a zone,
+/// the server's.
 pub fn reset_of(message: &str, now: Timestamp) -> Option<u64> {
-    let lower = message.to_lowercase();
-    let start = lower.find("resets ")? + "resets ".len();
+    let lower = message.to_lowercase().replace('’', "'");
+    // Claude Code's `resets …`, Codex's `try again at …`.
+    let start = ["resets ", "try again at "]
+        .iter()
+        .find_map(|marker| Some(lower.find(marker)? + marker.len()))?;
+    let message = &lower;
     let rest = &message[start..];
     let (spec, zone) = match rest.find('(') {
         Some(open) => {
@@ -43,7 +47,7 @@ pub fn reset_of(message: &str, now: Timestamp) -> Option<u64> {
 }
 
 fn resolve(spec: &str, now: Timestamp, tz: TimeZone) -> Option<i64> {
-    let tokens: Vec<String> = spec
+    let mut tokens: Vec<String> = spec
         .split([' ', ','])
         .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("at") && !t.eq_ignore_ascii_case("on"))
         .map(str::to_lowercase)
@@ -51,57 +55,71 @@ fn resolve(spec: &str, now: Timestamp, tz: TimeZone) -> Option<i64> {
     if tokens.first().is_some_and(|t| t == "in") {
         return in_duration(&tokens[1..], now);
     }
+    // `4:50 pm`: the meridiem joins its time.
+    if tokens.len() >= 2 && matches!(tokens.last().map(String::as_str), Some("am" | "pm")) {
+        let meridiem = tokens.pop()?;
+        tokens.last_mut()?.push_str(&meridiem);
+    }
     let (time, before) = tokens.split_last()?;
     let (hour, minute) = clock(time)?;
     let today = now.to_zoned(tz.clone()).date();
-    let at = |date: Date| -> Option<i64> {
-        let zoned = date.at(hour, minute, 0, 0).to_zoned(tz.clone()).ok()?;
-        Some(zoned.timestamp().as_second())
-    };
     let now = now.as_second();
-    match before {
-        [] => {
-            let first = at(today)?;
-            // Minutes ago, it's the reset that just passed (the limit lifting
-            // late), not tomorrow's.
-            if first > now - 15 * 60 {
-                Some(first)
-            } else {
-                at(today.tomorrow().ok()?)
+    // The first instant after `now` at that time on `date`: both of a
+    // repeated hour (summer time ending), and skipped ones moved forward.
+    let at = |date: Date| -> Option<i64> {
+        let ambiguous = tz.to_ambiguous_zoned(date.at(hour, minute, 0, 0));
+        let times = match ambiguous.offset() {
+            jiff::tz::AmbiguousOffset::Fold { .. } => {
+                vec![ambiguous.clone().earlier().ok()?, ambiguous.later().ok()?]
             }
+            _ => vec![ambiguous.compatible().ok()?],
+        };
+        times
+            .into_iter()
+            .map(|zoned| zoned.timestamp().as_second())
+            .find(|at| *at > now)
+    };
+    // The first matching day, from today on.
+    let first = |matches: &dyn Fn(Date) -> bool, days: usize| -> Option<i64> {
+        let mut date = today.yesterday().ok()?;
+        for _ in 0..days {
+            if matches(date) {
+                if let Some(time) = at(date) {
+                    return Some(time);
+                }
+            }
+            date = date.tomorrow().ok()?;
         }
+        None
+    };
+    match before {
+        [] => first(&|_| true, 3),
         [day] => {
             let weekday = weekday(day)?;
-            let mut date = today;
-            for _ in 0..8 {
-                if date.weekday() == weekday {
-                    if let Some(time) = at(date).filter(|time| *time > now) {
-                        return Some(time);
-                    }
-                }
-                date = date.tomorrow().ok()?;
-            }
-            None
+            first(&|date| date.weekday() == weekday, 9)
         }
-        [a, b] => {
+        [a, b] | [a, b, _] => {
             let (month, day) = match (month(a), month(b)) {
-                (Some(month), _) => (month, b.parse::<i8>().ok()?),
-                (_, Some(month)) => (month, a.parse::<i8>().ok()?),
+                (Some(month), _) => (month, day_of(b)?),
+                (_, Some(month)) => (month, day_of(a)?),
                 _ => return None,
             };
-            let this_year = Date::new(today.year(), month, day).ok().and_then(at)?;
-            // A date earlier this year is next year's (after New Year's).
-            if this_year > now - 24 * 60 * 60 {
-                Some(this_year)
-            } else {
-                Date::new(today.year() + 1, month, day).ok().and_then(at)
-            }
+            // The year given, else this year's or next year's (after New
+            // Year's).
+            let years = match before {
+                [_, _, year] => vec![year.parse::<i16>().ok()?],
+                _ => vec![today.year(), today.year() + 1],
+            };
+            years
+                .into_iter()
+                .filter_map(|year| Date::new(year, month, day).ok())
+                .find_map(at)
         }
         _ => None,
     }
 }
 
-/// `4:50pm`, `4pm`, `4:50 pm` (already joined), or `16:50`.
+/// `4:50pm`, `4pm`, or `16:50`.
 fn clock(token: &str) -> Option<(i8, i8)> {
     let (digits, meridiem) = if let Some(rest) = token.strip_suffix("am") {
         (rest, Some(false))
@@ -125,6 +143,12 @@ fn clock(token: &str) -> Option<(i8, i8)> {
         None => return None,
     };
     Some((hour, minute))
+}
+
+/// `15`, or `3rd` as Codex writes it.
+fn day_of(token: &str) -> Option<i8> {
+    let digits = token.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    digits.parse().ok()
 }
 
 fn month(token: &str) -> Option<i8> {
@@ -230,25 +254,27 @@ mod tests {
             reset(message, "2026-12-12T13:00:00Z").as_deref(),
             Some("2026-12-12T15:50:00Z")
         );
-        // Well past it: tomorrow's.
-        assert_eq!(
-            reset(message, "2026-12-12T16:30:00Z").as_deref(),
-            Some("2026-12-13T15:50:00Z")
-        );
-        // Just past it: the reset that passed, as a limit may lift late.
-        assert_eq!(
-            reset(message, "2026-12-12T15:55:00Z").as_deref(),
-            Some("2026-12-12T15:50:00Z")
-        );
+        // Past it, even just: tomorrow's.
+        for now in ["2026-12-12T15:55:00Z", "2026-12-12T16:30:00Z"] {
+            assert_eq!(
+                reset(message, now).as_deref(),
+                Some("2026-12-13T15:50:00Z"),
+                "{now}"
+            );
+        }
         // Summer time (UTC+2).
         assert_eq!(
             reset(message, "2026-07-01T08:00:00Z").as_deref(),
             Some("2026-07-01T14:50:00Z")
         );
-        // Another zone.
+        // Another zone, and a space before the meridiem.
         assert_eq!(
-            reset("resets 9am (America/New_York)", "2026-12-12T13:00:00Z").as_deref(),
+            reset("resets 9 AM (America/New_York)", "2026-12-12T13:00:00Z").as_deref(),
             Some("2026-12-12T14:00:00Z")
+        );
+        assert_eq!(
+            reset("resets 4:50 pm (UTC)", "2026-12-12T13:00:00Z").as_deref(),
+            Some("2026-12-12T16:50:00Z")
         );
     }
 
@@ -263,6 +289,26 @@ mod tests {
         assert_eq!(
             reset("resets 1am (Europe/Zurich)", "2026-12-12T23:10:00Z").as_deref(),
             Some("2026-12-13T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn a_repeated_hour_takes_its_next_occurrence() {
+        // Summer time ends in Zurich on 2026-10-25: 2:30am is 00:30Z, then
+        // 01:30Z. After the first, the second.
+        let message = "resets 2:30am (Europe/Zurich)";
+        assert_eq!(
+            reset(message, "2026-10-25T00:00:00Z").as_deref(),
+            Some("2026-10-25T00:30:00Z")
+        );
+        assert_eq!(
+            reset(message, "2026-10-25T00:45:00Z").as_deref(),
+            Some("2026-10-25T01:30:00Z")
+        );
+        // A skipped time (summer time starting, 2026-03-29) moves forward.
+        assert_eq!(
+            reset(message, "2026-03-28T23:00:00Z").as_deref(),
+            Some("2026-03-29T01:30:00Z")
         );
     }
 
@@ -297,6 +343,30 @@ mod tests {
         assert_eq!(
             reset("resets 16:05 (UTC)", now).as_deref(),
             Some("2026-12-12T16:05:00Z")
+        );
+        // Codex's, the same day and another, in the server's zone.
+        let codex = |time: &str| {
+            format!(
+                "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to \
+                 purchase more credits or try again at {time}."
+            )
+        };
+        let local = |text: &str| {
+            jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", text)
+                .unwrap()
+                .to_zoned(TimeZone::system())
+                .unwrap()
+                .timestamp()
+                .to_string()
+        };
+        let noon = local("2026-12-12 12:00");
+        assert_eq!(
+            reset(&codex("5:10 PM"), &noon),
+            Some(local("2026-12-12 17:10"))
+        );
+        assert_eq!(
+            reset(&codex("Jan 3rd, 2027 5:10 PM"), &noon),
+            Some(local("2027-01-03 17:10"))
         );
         assert_eq!(reset("You've hit your usage limit", now), None);
         assert_eq!(reset("resets soon", now), None);

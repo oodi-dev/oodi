@@ -61,6 +61,8 @@ pub struct Codex {
     /// When each exhausted rate-limit window resets (Unix seconds), by
     /// limit and window, from `account/rateLimits/updated`.
     exhausted: HashMap<String, Option<u64>>,
+    /// Rate limits' names by id, as updates name them.
+    limit_names: HashMap<String, String>,
     /// The thread's workspace-write sandbox, with the user's writable roots
     /// and network access, for switching back to it.
     workspace: Option<Value>,
@@ -189,6 +191,7 @@ impl Codex {
             models: None,
             failure: None,
             exhausted: HashMap::new(),
+            limit_names: HashMap::new(),
             workspace: None,
             reviewer: "user".into(),
             next_mode: None,
@@ -425,6 +428,39 @@ impl Codex {
     /// Otherwise accepted ones are forgotten (a turn ending by itself took
     /// them in; a plain interrupt drops them, as Stop means), and refusals
     /// of the rest requeue them.
+    /// When the usage limit a turn's error names resets: its `try again at`
+    /// time, else the latest reset of the exhausted windows of its limit
+    /// (`usage limit for <name>`, else Codex's own).
+    fn limit_reset(&self, message: &str) -> Option<u64> {
+        if let Some(at) = crate::chat::limit::reset_of(message, jiff::Timestamp::now()) {
+            return Some(at);
+        }
+        let lower = message.to_lowercase().replace('’', "'");
+        let named = lower
+            .split_once("usage limit for ")
+            .map(|(_, rest)| rest.split('.').next().unwrap_or_default().trim().to_owned());
+        let ids: Vec<&String> = match &named {
+            Some(name) => self
+                .limit_names
+                .iter()
+                .filter(|(_, limit)| *limit == name)
+                .map(|(id, _)| id)
+                .collect(),
+            None => Vec::new(),
+        };
+        self.exhausted
+            .iter()
+            .filter(|(key, _)| {
+                let id = key.rsplit_once('/').map_or(key.as_str(), |(id, _)| id);
+                match &named {
+                    Some(_) => ids.iter().any(|known| *known == id),
+                    None => id == "codex",
+                }
+            })
+            .filter_map(|(_, at)| *at)
+            .max()
+    }
+
     fn uncommitted_steers(&mut self, superseded: bool) -> Vec<Vec<Value>> {
         if !superseded {
             self.steering.retain(|_, steer| !steer.accepted);
@@ -1165,9 +1201,18 @@ impl Codex {
                 let turn = &params["turn"];
                 let error = turn["error"]["message"].as_str().map(str::to_owned);
                 let info = turn["error"]["codexErrorInfo"].as_str();
+                // Codex says `usageLimitExceeded` for API quotas and plans
+                // without Codex too, which no reset lifts: only its plan
+                // limits' text names a usage limit.
+                let message = error.clone().or_else(|| self.failure.clone());
+                let usage_limit = info == Some("usageLimitExceeded")
+                    && message
+                        .as_deref()
+                        .is_some_and(crate::chat::limit::is_usage_limit);
                 let reason = match turn["status"].as_str() {
                     Some("interrupted") => TurnEnd::Interrupted,
-                    Some("failed") if info == Some("usageLimitExceeded") => TurnEnd::UsageLimit,
+                    Some("failed") if usage_limit => TurnEnd::UsageLimit,
+                    Some("failed") if info == Some("usageLimitExceeded") => TurnEnd::Error,
                     Some("failed") => {
                         if info.is_some_and(|info| info.contains("Limit") || info.contains("Quota"))
                         {
@@ -1178,9 +1223,8 @@ impl Codex {
                     }
                     _ => TurnEnd::Done,
                 };
-                // The latest of the exhausted windows' resets.
                 let resets_at = (reason == TurnEnd::UsageLimit)
-                    .then(|| self.exhausted.values().flatten().max().copied())
+                    .then(|| self.limit_reset(message.as_deref().unwrap_or_default()))
                     .flatten();
                 for (request_id, _) in self.pending.drain() {
                     out.event(ChatEvent::RequestDone {
@@ -1281,6 +1325,9 @@ impl Codex {
             "account/rateLimits/updated" => {
                 let limits = &params["rateLimits"];
                 let id = limits["limitId"].as_str().unwrap_or("codex");
+                if let Some(name) = limits["limitName"].as_str() {
+                    self.limit_names.insert(id.to_owned(), name.to_lowercase());
+                }
                 for window in ["primary", "secondary"] {
                     let Some(used) = limits[window]["usedPercent"].as_i64() else {
                         continue;
@@ -2702,6 +2749,31 @@ mod tests {
             panic!("{events:?}")
         };
         assert!(message.contains("usage limit"));
+        // Its text's time, without rate limit updates.
+        let (_, events) = started("codex-usage-limit-text.jsonl");
+        let Some(ChatEvent::TurnEnded {
+            reason: TurnEnd::UsageLimit,
+            resets_at: Some(resets_at),
+            ..
+        }) = events.last()
+        else {
+            panic!("{events:?}")
+        };
+        let now = jiff::Timestamp::now().as_second() as u64;
+        assert!(*resets_at > now && *resets_at <= now + 24 * 60 * 60);
+        // An API quota or a plan without Codex: the same code, but no reset
+        // lifts it.
+        let (_, events) = started("codex-quota.jsonl");
+        assert!(
+            matches!(
+                events.last(),
+                Some(ChatEvent::TurnEnded {
+                    reason: TurnEnd::Error,
+                    ..
+                })
+            ),
+            "{events:?}"
+        );
     }
 
     #[test]

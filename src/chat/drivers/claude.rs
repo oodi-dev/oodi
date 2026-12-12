@@ -83,6 +83,8 @@ pub struct Claude {
     /// A `rate_limit_event` refused this turn, and when its limit resets
     /// (Unix seconds), if it said.
     rate_limited: Option<Option<u64>>,
+    /// The clock a limit's text resolves against; fixed in tests.
+    now: fn() -> jiff::Timestamp,
 }
 
 impl Claude {
@@ -124,6 +126,7 @@ impl Claude {
             applied_model: None,
             context: None,
             rate_limited: None,
+            now: jiff::Timestamp::now,
             context_model: None,
             windows: HashMap::new(),
             tasks: Vec::new(),
@@ -544,7 +547,13 @@ impl Claude {
             .then(|| {
                 rate_limited.flatten().or_else(|| {
                     let message = message.as_deref()?;
-                    crate::chat::limit::reset_of(message, jiff::Timestamp::now())
+                    let now = (self.now)();
+                    let at = crate::chat::limit::reset_of(message, now)?;
+                    // A 5-hour window resets within 5 hours; later, the
+                    // named time already passed (the limit lifting late).
+                    let five_hour = message.contains("5-hour") || message.contains("session limit");
+                    let latest = now.as_second() as u64 + 5 * 60 * 60;
+                    (!five_hour || at <= latest).then_some(at)
                 })
             })
             .flatten();
@@ -2234,30 +2243,38 @@ mod tests {
             panic!("{events:?}");
         };
         assert!(message.starts_with("You've hit your 5-hour limit"));
-        // Without the event, the message's time counts, in its zone.
-        let mut claude = driver();
-        let mut events = Vec::new();
-        for (incoming, line) in fixtures::load("claude-usage-limit.jsonl") {
-            if incoming && line["type"] != "rate_limit_event" {
-                let mut out = Out::default();
-                claude.receive(line, &mut out);
-                events.extend(out.events);
+        // Without the event, the message's time counts, in its zone: at
+        // 14:00 in Zurich, 17:10 today.
+        let without_event = |now: fn() -> jiff::Timestamp| {
+            let mut claude = driver();
+            claude.now = now;
+            let mut events = Vec::new();
+            for (incoming, line) in fixtures::load("claude-usage-limit.jsonl") {
+                if incoming && line["type"] != "rate_limit_event" {
+                    let mut out = Out::default();
+                    claude.receive(line, &mut out);
+                    events.extend(out.events);
+                }
             }
-        }
-        let Some(ChatEvent::TurnEnded {
-            reason: TurnEnd::UsageLimit,
-            resets_at: Some(resets_at),
-            ..
-        }) = events.last()
-        else {
-            panic!("{events:?}");
+            match events.last() {
+                Some(ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    resets_at,
+                    ..
+                }) => *resets_at,
+                _ => panic!("{events:?}"),
+            }
         };
-        let now = jiff::Timestamp::now().as_second() as u64;
-        assert!(*resets_at > now && *resets_at <= now + 24 * 60 * 60);
-        let zurich = jiff::Timestamp::from_second(*resets_at as i64)
-            .unwrap()
-            .to_zoned(jiff::tz::TimeZone::get("Europe/Zurich").unwrap());
-        assert_eq!((zurich.hour(), zurich.minute()), (17, 10));
+        let at = |text: &str| text.parse::<jiff::Timestamp>().unwrap().as_second() as u64;
+        assert_eq!(
+            without_event(|| "2026-12-12T13:00:00Z".parse().unwrap()),
+            Some(at("2026-12-12T16:10:00Z"))
+        );
+        // Just past it, tomorrow's would be beyond a 5-hour window: unknown.
+        assert_eq!(
+            without_event(|| "2026-12-12T16:15:00Z".parse().unwrap()),
+            None
+        );
     }
 
     #[test]
