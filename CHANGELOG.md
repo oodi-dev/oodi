@@ -53,6 +53,9 @@ actions, saved state, and API types can change in any release.
 
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere.
+- A chat's question and permission cards, finished requests, error
+  messages, and plan fit narrow chats: long paths and URLs in them wrap
+  instead of cutting off the card's text, options, and Other field.
 
 ## [0.0.249] - 2026-12-12
 
