@@ -59,13 +59,15 @@ test('a shared action displaced in one view names the view and keeps its key', (
 });
 
 test('a recorded chord keeps its modifiers and case', () => {
-  expect(recordedKey({ ctrlKey: true, altKey: false, key: 't' })).toBe('C-t');
-  expect(recordedKey({ ctrlKey: true, altKey: true, key: 'T' })).toBe('C-M-T');
-  expect(recordedKey({ ctrlKey: false, altKey: false, key: 'E' })).toBe('E');
+  expect(recordedKey({ ctrlKey: true, altKey: false, metaKey: false, key: 't' })).toBe('C-t');
+  expect(recordedKey({ ctrlKey: true, altKey: true, metaKey: false, key: 'T' })).toBe('C-M-T');
+  expect(recordedKey({ ctrlKey: false, altKey: false, metaKey: false, key: 'E' })).toBe('E');
+  // Cmd chords never run a bind.
+  expect(recordedKey({ ctrlKey: false, altKey: false, metaKey: true, key: 't' })).toBeNull();
   // A chord sharing its base key with an Agents default leaves the default.
   const rows = keyRows(config, {
     keys: {},
-    agentsKeys: { 'new-task': recordedKey({ ctrlKey: true, altKey: false, key: 't' }) },
+    agentsKeys: { 'new-task': recordedKey({ ctrlKey: true, altKey: false, metaKey: false, key: 't' })! },
   });
   expect(find(rows, 'agents', 'new-task')).toMatchObject({ key: 'C-t', unbound: false });
   expect(find(rows, 'shared', 'agents-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });

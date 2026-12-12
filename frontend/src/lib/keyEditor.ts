@@ -8,8 +8,12 @@ import { keyText } from './viewKeys';
  * overrides, so clashes show as they will once applied.
  */
 
-/** A pressed key as a bind: `C-` and `M-` in `bindFor`'s order, then the event's key as typed. */
-export function recordedKey(e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'key'>): string {
+/**
+ * A pressed key as a bind: `C-` and `M-` in `bindFor`'s order, then the
+ * event's key as typed. Cmd chords never run a bind, so they record nothing.
+ */
+export function recordedKey(e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'key'>): string | null {
+  if (e.metaKey) return null;
   return (e.ctrlKey ? 'C-' : '') + (e.altKey ? 'M-' : '') + e.key;
 }
 

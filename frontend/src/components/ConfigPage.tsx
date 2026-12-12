@@ -504,9 +504,12 @@ function KeyBindField({
     const onKeyDown = (e: KeyboardEvent) => {
       // Android keyboards send Unidentified; the touch input reads their text.
       if (MODIFIER_KEYS.has(e.key) || e.key === 'Unidentified' || e.isComposing) return;
+      // Cmd chords stay the browser's, and recording goes on.
+      const key = recordedKey(e);
+      if (key === null) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.key !== 'Escape') onChange(recordedKey(e));
+      if (e.key !== 'Escape') onChange(key);
       setRecording(false);
     };
     window.addEventListener('keydown', onKeyDown, true);
