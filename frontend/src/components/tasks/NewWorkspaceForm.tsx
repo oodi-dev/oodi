@@ -63,9 +63,7 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
   const [iface, setIface] = useState<WorkspaceInterface>('chat');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const promptRef = useRef<HTMLDivElement>(null);
   const repoRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLDivElement>(null);
   const models = useAgentModels(isOpen && isActive && iface !== 'none', [agent.cli]);
 
   const wasOpen = useRef(false);
@@ -73,9 +71,7 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
   useLayoutEffect(() => {
     if (isOpen && !wasOpen.current) {
       const saved = loadDefaults();
-      const startRepo = initialRepo || saved.repo;
-      const startIface = saved.interface ?? config?.workspace_interface ?? 'chat';
-      setRepo(startRepo);
+      setRepo(initialRepo || saved.repo);
       setPrompt('');
       setTitle('');
       setStart('new');
@@ -83,18 +79,10 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
       setBranch('');
       setRef('');
       setAgent(saved.agent ?? defaultAgent(config?.chat_default_agent ?? 'claude'));
-      setIface(startIface);
+      setIface(saved.interface ?? config?.workspace_interface ?? 'chat');
       setError(null);
-      // The first field left to fill: the repository, else the prompt, else the title.
-      if (isActive)
-        requestAnimationFrame(() => {
-          const field = !startRepo
-            ? repoRef.current?.querySelector('input')
-            : startIface !== 'none'
-              ? promptRef.current?.querySelector('textarea')
-              : titleRef.current?.querySelector('input');
-          field?.focus();
-        });
+      // The first field, filled or not, so Tab goes through the rest in order.
+      if (isActive) requestAnimationFrame(() => repoRef.current?.querySelector('input')?.focus());
     }
     wasOpen.current = isOpen;
   }, [isOpen, isActive, initialRepo, config?.chat_default_agent, config?.workspace_interface]);
@@ -222,27 +210,23 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
                 )}
               </HStack>
               {iface !== 'none' && (
-                <VStack ref={promptRef}>
-                  <TextArea
-                    label="Prompt"
-                    isOptional
-                    labelTooltip="The agent's first prompt, sent as written. Without one, the agent waits for you."
-                    value={prompt}
-                    onChange={setPrompt}
-                    rows={6}
-                  />
-                </VStack>
-              )}
-              <VStack ref={titleRef}>
-                <TextInput
-                  label="Title"
+                <TextArea
+                  label="Prompt"
                   isOptional
-                  labelTooltip="How the Workspaces page lists it. Empty: the prompt's first line, else the branch."
-                  value={title}
-                  onChange={setTitle}
-                  placeholder={prompt.trim().split('\n', 1)[0] || branch.trim() || ref.trim() || 'ws-N'}
+                  labelTooltip="The agent's first prompt, sent as written. Without one, the agent waits for you."
+                  value={prompt}
+                  onChange={setPrompt}
+                  rows={6}
                 />
-              </VStack>
+              )}
+              <TextInput
+                label="Title"
+                isOptional
+                labelTooltip="How the Workspaces page lists it. Empty: the prompt's first line, else the branch."
+                value={title}
+                onChange={setTitle}
+                placeholder={prompt.trim().split('\n', 1)[0] || branch.trim() || ref.trim() || 'ws-N'}
+              />
               {error && <Banner status="error" title="Can't create the workspace" description={error} />}
             </VStack>
           </LayoutContent>

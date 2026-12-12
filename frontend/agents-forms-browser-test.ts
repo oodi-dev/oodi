@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { launchBrowser, poll, settled, step } from './browser-test-utils';
+import { command, launchBrowser, poll, settled, step } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -79,7 +79,10 @@ const tabOrder = async (scope: Locator, what: string) => {
   const count = await scope.evaluate((root) => {
     const tabbable = [
       ...root.querySelectorAll<HTMLElement>('a[href], button, input:not([type="hidden"]), textarea, select, [tabindex]'),
-    ].filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.checkVisibility());
+    ]
+      // Toasts come and go over any dialog.
+      .filter((el) => !el.closest('[data-toast-id]'))
+      .filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.checkVisibility());
     root.querySelectorAll('[data-tab-order]').forEach((el) => el.removeAttribute('data-tab-order'));
     tabbable.forEach((el, i) => el.setAttribute('data-tab-order', String(i)));
     return tabbable.length;
@@ -172,6 +175,17 @@ try {
     return task.id;
   });
 
+  // Another task to wait for, which the picker lists beside the first.
+  const spec = await page.evaluate(async () => (await import('/src/lib/tasks.ts' as string)).emptySpec());
+  await command(page, {
+    type: 'create_task',
+    task: { ...spec, title: 'Other', repo: missing('other') },
+    draft: true,
+    dependencies: [],
+    epic: null,
+  });
+  const other = (await poll(async () => (await store('tasks')).find((t) => t.title === 'Other')))!.id;
+
   await step('the task form: every control by Tab, pickers by arrows, a dependency and a stage', async () => {
     await press('Control+a');
     await press('T');
@@ -232,8 +246,11 @@ try {
     await pick(fixes, 'Implementer fixes');
     await fixes.getByText('Implementer fixes').waitFor();
 
-    // Mod+Enter submits from a picker too, which takes Enter otherwise.
-    await expectFocus(fixes, 'the fixer');
+    // Mod+Enter submits from an open menu's search too, not picking what it highlights: the form owns the key.
+    await tabTo(waitFor, 'the dependency picker', { back: true });
+    await type('oth');
+    await page.getByRole('listbox').getByRole('option', { name: `#${other} Other` }).waitFor();
+    await press('ArrowDown');
     await press(`${mod}+Enter`);
     await dialog.waitFor({ state: 'hidden' });
     const task = (await poll(async () => (await store('tasks')).find((t) => t.title === 'Downstream')))!;
@@ -315,7 +332,7 @@ try {
     assert.equal(ws.agent, null);
   });
 
-  await step('the workspace form starts in its first empty field', async () => {
+  await step('the workspace form starts in its repository, filled or not', async () => {
     await page.evaluate(() => localStorage.removeItem('oodi-workspace-defaults'));
     await press('Control+a');
     await press('T');
@@ -338,6 +355,54 @@ try {
     await tabOrder(form, 'the workspace form');
     await press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    // Filled in, from the active pane's, it still starts there, so Tab passes every field.
+    await page.evaluate(async (repo) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setNewRequested({ kind: 'workspace', repo });
+    }, repo);
+    await dialog.waitFor();
+    await settled(page);
+    const repoField = form.getByRole('textbox', { name: 'Repository' });
+    assert.equal(await repoField.inputValue(), repo);
+    await expectFocus(repoField, 'the filled repository');
+    await tabOrder(form, 'the filled workspace form');
+    await press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step("a blocked task's dependencies, by keyboard", async () => {
+    const downstream = (await store('tasks')).find((t) => t.title === 'Downstream')!;
+    assert.equal(downstream.phase, 'blocked');
+    await page.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { taskPath } = await import('/src/lib/views.ts' as string);
+      useStore.getState().navigateFn(taskPath(id));
+    }, downstream.id);
+    const detail = page.locator(`[data-task-detail="${downstream.id}"]`);
+    const picker = detail.locator('[data-dependency-add] [aria-haspopup]');
+    await picker.waitFor();
+    await detail.locator('[data-dependency-add] [data-submit-hint]').getByText('add').waitFor();
+    // The detail's keys are task 45's; here, the picker by focus.
+    await picker.focus();
+    await type('oth');
+    await page.getByRole('listbox').getByRole('option', { name: `#${other} Other` }).waitFor();
+    await press('ArrowDown');
+    // Outside a form, Mod+Enter adds the highlighted task, as Enter does.
+    await press(`${mod}+Enter`);
+    await detail.locator(`[data-task-dependency="${other}"]`).waitFor();
+    await page.getByRole('listbox').waitFor({ state: 'hidden' });
+    await expectFocus(picker, 'the dependency picker');
+    await poll(async () => (await store('tasks')).find((t) => t.id === downstream.id)?.dependencies.length === 2);
+    // Removing one leaves focus on the picker, though its row goes only once the server agrees.
+    const remove = detail.getByRole('button', { name: `Don't wait for #${other}` });
+    await tabTo(remove, `#${other}'s remove button`, { back: true });
+    await press('Enter');
+    await detail.locator(`[data-task-dependency="${other}"]`).waitFor({ state: 'detached' });
+    await expectFocus(picker, 'the dependency picker');
+    assert.deepEqual(
+      (await store('tasks')).find((t) => t.id === downstream.id)?.dependencies,
+      [{ task: upstream, on_cancel: 'unblock' }],
+    );
   });
 
   await step('add review, by keyboard', async () => {

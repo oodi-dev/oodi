@@ -202,8 +202,10 @@ dependency picker:
 | `Enter`, `Space`              | On a menu: pick. In a menu with a search field, `Space` types        |
 | `Esc`                         | Close a menu, else the dialog                                        |
 
-Each form starts in its first field, a workspace's in the first one left
-to fill. Typing on the **Wait for** menu searches the tasks it lists.
+Each form starts in its first field. Typing on the **Wait for** menu
+searches the tasks it lists. On a blocked task's details, where **Wait for**
+isn't in a form, `Cmd+Enter` in its open menu adds the highlighted task, as
+`Enter` does.
 
 Below, **Recent** lists the last tasks and epics you opened in this
 browser, with a dot for their state and their number, such as `#12` or

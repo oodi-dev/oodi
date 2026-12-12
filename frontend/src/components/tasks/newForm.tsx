@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { HStack } from '@astryxdesign/core/Layout';
 import { KeyHint } from '../KeyHint';
+import { isSubmitChord } from '../../lib/submitChord';
 
 /** What the New dialog gives each of its forms. */
 export interface NewFormProps {
@@ -18,17 +19,16 @@ export interface NewFormProps {
 export const SUBMIT_KEYS = 'mod+enter';
 
 /**
- * Cmd+Enter (Ctrl+Enter) submits the form, from any field. A capture handler
- * (`onKeyDownCapture`), as pickers take Enter with any modifier. Keys typed in
- * a popover over the form (a menu's search, Save as profile) are its own.
+ * Cmd+Enter (Ctrl+Enter) submits the form, from any field, open menus and
+ * their search fields included. A capture handler (`onKeyDownCapture`), as
+ * pickers take Enter with any modifier. Only a part with a submit action of
+ * its own (`data-own-submit`, such as Save as profile) keeps the key.
  */
 export const submitKey = (submit: () => void | Promise<void>) => (e: KeyboardEvent) => {
   if (
-    e.key === 'Enter' &&
-    (e.metaKey || e.ctrlKey) &&
+    isSubmitChord(e) &&
     !e.defaultPrevented &&
-    !e.nativeEvent.isComposing &&
-    !(e.target instanceof Element && e.target.closest('[popover]'))
+    !(e.target instanceof Element && e.target.closest('[data-own-submit]'))
   ) {
     e.preventDefault();
     e.stopPropagation();

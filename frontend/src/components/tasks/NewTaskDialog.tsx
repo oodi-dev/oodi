@@ -233,7 +233,8 @@ function SaveProfileButton({
       isOpen={isOpen}
       onOpenChange={open}
       content={
-        <VStack gap={3}>
+        // Its Enter saves the profile, not the task.
+        <VStack gap={3} data-own-submit>
           <TextInput
             label="Profile name"
             isRequired

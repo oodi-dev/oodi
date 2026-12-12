@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { isSubmitChord } from '../lib/submitChord';
 import {
   chatInput,
   chatOver,
@@ -388,8 +389,8 @@ export function useKeybindings(
         }
         return;
       }
-      // The Agents view's dialogs take Cmd+Enter (`submitKey`).
-      if ((e.metaKey || isFKey) && !fromSurface && !inAgentsDialog(e)) {
+      // The Agents view's dialogs and menus take Cmd+Enter (`submitKey`, the dependency picker).
+      if ((e.metaKey || isFKey) && !fromSurface && !inAgentsDialog(e) && !agentsMenuSubmit(e)) {
         // PaneTerminal translates Cmd editing chords; other surfaces never see them.
         if (macosEditKeysRef.current && macEditKey(e) !== null && inPaneTerminal(e.target)) return;
         e.stopPropagation();
@@ -584,6 +585,16 @@ const EITHER_VIEW = new Set([
 ]);
 
 /** Dialogs over the Agents view, such as the new task form, keep their keys. */
+/** Cmd+Enter in an open menu of the Agents view, which may take it as a pick. */
+function agentsMenuSubmit(e: KeyboardEvent): boolean {
+  return (
+    isAgentsPath(window.location.pathname) &&
+    isSubmitChord(e) &&
+    e.target instanceof HTMLElement &&
+    (!!e.target.closest('[popover]') || e.target.getAttribute('aria-expanded') === 'true')
+  );
+}
+
 function inAgentsDialog(e: KeyboardEvent): boolean {
   return isAgentsPath(window.location.pathname) && e.target instanceof Element && !!e.target.closest('dialog[open]');
 }
