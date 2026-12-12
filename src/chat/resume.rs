@@ -37,16 +37,19 @@ async fn pass(state: &AppState) -> Option<u64> {
     if !shown.is_empty() {
         let mut mgr = state.write().await;
         let mut changed = false;
-        for (pane, agent, shown) in shown {
-            match shown {
-                // Hosted, or paused without a host (it waits for the reset).
-                Some(shown) => {
+        // Read again under this lock: a host's events may have changed it
+        // since the review.
+        for (pane, _, _) in shown {
+            match mgr.chats.shown(pane) {
+                Some((agent, shown))
+                    if mgr.chats.paused(pane) || mgr.chats.hosted_by(pane, None) =>
+                {
                     mgr.set_host_status(pane, shown.status(agent), shown.failure);
                     changed = true;
                 }
                 // A hostless pause ended.
-                None if !mgr.chats.hosted_by(pane, None) => changed |= mgr.end_host(pane),
-                None => {}
+                _ if !mgr.chats.hosted_by(pane, None) => changed |= mgr.end_host(pane),
+                _ => {}
             }
         }
         if changed {
