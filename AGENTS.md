@@ -1662,6 +1662,10 @@ the bind table, as are VS Code's keys (`lib/workbenchKeys.ts`, `vscode-keys`),
 which run actions without the prefix on the focused pane or popup (terminal
 ones only from its terminal), after the prefix and its bindings, and are left
 to VS Code while it has focus.
+Settings' key editor resolves its unsaved draft in the browser
+(`lib/keyEditor.ts`, mirroring `resolve_table` and the hjkl aliases from
+`ClientConfig.default_binds`, `agents_default_binds`, and `alias_binds`), so
+change both when the resolver's rules change.
 
 `useKeybindings.ts` parses the configured prefix (the frontend matches `C-`/`M-`
 modifiers + key),
