@@ -1233,6 +1233,73 @@ export type TeamMe = {
 id: string | null, name: string, email: string | null, role: Role, };
 
 // prettier-ignore
+export type MemberView = { id: string, name: string, email: string | null, role: Role,
+/**
+ * Unix seconds.
+ */
+created: bigint,
+/**
+ * The admin who invited them; `null` for the first admin.
+ */
+invited_by: string | null,
+/**
+ * Unix seconds.
+ */
+last_sign_in: bigint | null, disabled: boolean,
+/**
+ * How many passkeys they can sign in with.
+ */
+passkeys: number, };
+
+// prettier-ignore
+export type InviteView = {
+/**
+ * Names the invite for revoking; not its code.
+ */
+id: string, role: Role,
+/**
+ * Unix seconds.
+ */
+created: bigint,
+/**
+ * Unix seconds.
+ */
+expires: bigint,
+/**
+ * The admin who made it; `null` for the access token.
+ */
+created_by: string | null, };
+
+// prettier-ignore
+export type CreatedInvite = {
+/**
+ * `<team url>/team/join#<code>`: single use.
+ */
+url: string, invite: InviteView, };
+
+// prettier-ignore
+export type Account = { id: string, name: string, email: string | null, role: Role, passkeys: Array<AccountPasskey>, };
+
+// prettier-ignore
+export type AccountPasskey = {
+/**
+ * The credential ID, base64url.
+ */
+id: string, label: string,
+/**
+ * Unix seconds.
+ */
+created: bigint,
+/**
+ * Unix seconds.
+ */
+last_used: bigint | null,
+/**
+ * Whether this browser signed in with it: removing it signs it out.
+ */
+current: boolean, };
+
+// prettier-ignore
 export type Role = "admin" | "member";
 
 // prettier-ignore

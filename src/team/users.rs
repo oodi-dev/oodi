@@ -11,7 +11,7 @@ use crate::connect::session;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub enum Role {
     Admin,
     Member,
@@ -51,6 +51,10 @@ pub struct MemberSession {
 
 /// Sessions kept per member; the oldest go first.
 const MAX_SESSIONS: usize = 32;
+/// Invites last 72 hours.
+pub const INVITE_LIFETIME: u64 = 72 * 60 * 60;
+/// Pending invites kept; the oldest go first.
+const MAX_INVITES: usize = 100;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -79,7 +83,7 @@ pub struct Invite {
     pub created_by: Option<Uuid>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Store {
     /// Passkeys are bound to this host (`[team] url`'s); another's are dropped.
     pub rp_id: String,
@@ -219,6 +223,49 @@ impl Store {
             .any(|m| m.passkeys().any(|p| p.id == credential_id))
     }
 
+    /// Records an invite for a new random code, which only the link holds,
+    /// and returns the code.
+    pub fn invite(&mut self, role: Role, created_by: Option<Uuid>, now: u64) -> Option<String> {
+        let mut code = [0u8; 16];
+        aws_lc_rs::rand::fill(&mut code).ok()?;
+        let code = b64().encode(code);
+        self.invites.retain(|i| i.expires > now);
+        if self.invites.len() >= MAX_INVITES {
+            self.invites.remove(0);
+        }
+        self.invites.push(Invite {
+            code_hash: code_hash(&code),
+            role,
+            created: now,
+            expires: now + INVITE_LIFETIME,
+            created_by,
+        });
+        Some(code)
+    }
+
+    /// The pending invite `code` names.
+    pub fn pending_invite(&self, code: &str, now: u64) -> Option<&Invite> {
+        let hash = code_hash(code);
+        self.invites.iter().find(|i| {
+            i.expires > now
+                && crate::auth::constant_time_eq(i.code_hash.as_bytes(), hash.as_bytes())
+        })
+    }
+
+    /// Takes the pending invite whose code hashes to `hash`, spending it.
+    pub fn take_invite(&mut self, hash: &str, now: u64) -> Option<Invite> {
+        let index = self
+            .invites
+            .iter()
+            .position(|i| i.expires > now && i.code_hash == hash)?;
+        Some(self.invites.remove(index))
+    }
+
+    /// Whether an enabled admin can sign in.
+    pub fn has_admin(&self) -> bool {
+        !self.needs_bootstrap()
+    }
+
     /// Until an enabled admin can sign in, the access token sets one up.
     pub fn needs_bootstrap(&self) -> bool {
         !self
@@ -226,6 +273,14 @@ impl Store {
             .iter()
             .any(|m| m.role == Role::Admin && !m.disabled && m.passkeys().next().is_some())
     }
+}
+
+/// What the store keeps of an invite code: SHA-256, base64url.
+pub fn code_hash(code: &str) -> String {
+    b64().encode(aws_lc_rs::digest::digest(
+        &aws_lc_rs::digest::SHA256,
+        code.as_bytes(),
+    ))
 }
 
 /// A passkey for a credential an authenticator already holds (tests seed
@@ -324,6 +379,35 @@ mod tests {
         }
         assert_eq!(store.members[0].sessions.len(), MAX_SESSIONS);
         assert!(store.signed_in(&first, 1_000).is_none());
+    }
+
+    #[test]
+    fn invites_are_single_use_and_expire() {
+        let mut store = Store::empty("oodi.example.com");
+        let code = store.invite(Role::Member, None, 1_000).unwrap();
+        assert!(!store.invites[0].code_hash.contains(&code));
+        assert!(store.pending_invite("guess", 1_000).is_none());
+        let hash = store
+            .pending_invite(&code, 1_000)
+            .unwrap()
+            .code_hash
+            .clone();
+        assert!(store
+            .pending_invite(&code, 1_000 + INVITE_LIFETIME)
+            .is_none());
+        assert!(store.take_invite(&hash, 1_000 + INVITE_LIFETIME).is_none());
+        assert_eq!(store.take_invite(&hash, 1_000).unwrap().role, Role::Member);
+        assert!(store.take_invite(&hash, 1_000).is_none());
+        assert!(store.pending_invite(&code, 1_000).is_none());
+        // Bounded, oldest first; expired ones go when another is made.
+        for _ in 0..MAX_INVITES + 1 {
+            store.invite(Role::Admin, None, 2_000).unwrap();
+        }
+        assert_eq!(store.invites.len(), MAX_INVITES);
+        store
+            .invite(Role::Admin, None, 2_000 + INVITE_LIFETIME)
+            .unwrap();
+        assert_eq!(store.invites.len(), 1);
     }
 
     #[test]

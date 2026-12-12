@@ -48,6 +48,7 @@ use crate::{
         (name = "Popups", description = "Programs in a popup over a pane."),
         (name = "Events", description = "Changes to sessions, windows, panes, and agents, as they happen."),
         (name = "Notifications"),
+        (name = "Team", description = "Team mode's members, invites, and your own account. Members sign in with passkeys; the access token acts as an admin without an account."),
         (name = "Server"),
     ),
     paths(
@@ -128,6 +129,17 @@ use crate::{
         server::api_info,
         system_info::handle,
         health::handle,
+        crate::team::api::list_members,
+        crate::team::api::change_member,
+        crate::team::api::remove_member,
+        crate::team::api::list_invites,
+        crate::team::api::create_invite,
+        crate::team::api::revoke_invite,
+        crate::team::api::get_account,
+        crate::team::api::change_account,
+        crate::team::api::rename_passkey,
+        crate::team::api::remove_passkey,
+        crate::team::api::sign_out_everywhere,
         server::api_upgrade,
         server::api_shutdown,
         server::api_openapi,
@@ -307,9 +319,11 @@ const UNDOCUMENTED: &[&str] = &[
     "/api/connect/passkeys/{id}",
     "/api/connect/register",
     "/api/connect/sign-out-everywhere",
-    // Team mode: who is signed in.
+    // Team mode: who is signed in, and the browser's passkey ceremonies.
     "/api/team/me",
     "/api/team/setup",
+    "/api/team/account/passkeys/start",
+    "/api/team/account/passkeys/finish",
 ];
 
 #[test]
@@ -506,8 +520,8 @@ mod tests {
         if let Some(dir) = epics {
             manager.epics.set_dir(dir.to_owned());
         }
-        server::create_app(std::sync::Arc::new(tokio::sync::RwLock::new(manager))).merge(
-            server::info_routes(server::ServerInfo {
+        server::create_app(std::sync::Arc::new(tokio::sync::RwLock::new(manager)))
+            .merge(server::info_routes(server::ServerInfo {
                 version: crate::config::VERSION.into(),
                 profile: None,
                 config_file: None,
@@ -519,8 +533,8 @@ mod tests {
                 log_files: None,
                 instance: "test".into(),
                 pid: 0,
-            }),
-        )
+            }))
+            .merge(crate::team::api::routes())
     }
 
     /// Behind `auth.rs`, as `main` serves it.
@@ -1418,6 +1432,15 @@ mod tests {
                 None,
             )
             .await;
+
+        // Team mode is off in this app.
+        for path in [
+            "/api/team/members",
+            "/api/team/invites",
+            "/api/team/account",
+        ] {
+            check.expect(S::NOT_FOUND, M::GET, path, path, None).await;
+        }
 
         let served = check
             .expect(

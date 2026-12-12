@@ -407,7 +407,13 @@ async fn protect_team(
     let principal = if !relayed && auth.bearer(request.headers()) {
         Some(Principal::Admin)
     } else {
-        team.session(request.headers()).map(Principal::Member)
+        // Tracked, so ending the session cuts this connection.
+        let connection = request
+            .extensions()
+            .get::<crate::connection::Connection>()
+            .cloned();
+        team.sign_in_request(request.headers(), connection.as_ref())
+            .map(Principal::Member)
     };
     if let Some(principal) = principal {
         let mut request = request;
@@ -443,10 +449,7 @@ async fn protect_relayed(auth: &Auth, mut request: Request, next: Next) -> Respo
     }
     if let Some(session) = passkeys.session(request.headers()) {
         // So signing out cuts this connection, and the terminals it opens.
-        if let Some(connection) = request
-            .extensions()
-            .get::<crate::connect::RelayedConnection>()
-        {
+        if let Some(connection) = request.extensions().get::<crate::connection::Connection>() {
             passkeys.track(session, connection);
         }
         request
