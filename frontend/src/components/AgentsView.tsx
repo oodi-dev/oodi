@@ -1379,6 +1379,7 @@ export function AgentsView({ route, send, request }: Props) {
                   inSurface && 'invisible',
                 )}
                 aria-hidden={inSurface || undefined}
+                inert={inSurface}
                 data-agents-hints
                 data-agents-hints-hidden={inSurface || undefined}
               >

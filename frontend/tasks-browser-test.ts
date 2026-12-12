@@ -1566,6 +1566,12 @@ try {
   await page.mouse.up();
   await page.mouse.wheel(0, 120);
   await until(async () => (await chatWheels()) > 0, 'the focused chat never took the wheel');
+  // Page keys don't reach the focused chat, so the footer hides their hints, keeping its size.
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-task-agent]'));
+  await settled(page);
+  const footerHints = page.locator('[data-agents-view] [data-agents-hints]');
+  assert.equal(await footerHints.getAttribute('data-agents-hints-hidden'), 'true', 'hints hide in the chat');
+  assert(!(await footerHints.isVisible()), 'hidden hints are invisible');
   await chatAgent.getByRole('button', { name: 'Show the terminal' }).click();
   await chatAgent.locator('[data-pane-terminal]').waitFor();
   const chatPanel = page.locator(`[data-task-agent-panel="${implemented.pane_id}"]`);
