@@ -54,6 +54,9 @@ actions, saved state, and API types can change in any release.
   shows it; the **Wait for** menu searches as you type, on a blocked task
   too; and focus starts in the first field and stays on the form or picker
   after adding or removing a dependency or a review stage.
+- The agent VM image installs Rust and Codex at first boot, so it stays under
+  GitHub's 2 GiB limit for release files
+  ([#387](https://github.com/oodi-dev/oodi/pull/387)).
 - The agent VM image serves oodi over HTTPS on your tailnet once you log
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The

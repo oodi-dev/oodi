@@ -1,6 +1,8 @@
 #!/bin/bash
-# Agents installed at first boot rather than baked into images, by their
-# official installers, as the ubuntu user. Runs as root after provision.sh.
+# Agents installed at first boot rather than baked into images: Claude Code,
+# agy, and Grok by their official installers, as the ubuntu user, and Codex
+# with npm (its binary alone would push the agent image past GitHub's 2 GiB
+# release limit). Runs as root after provision.sh.
 # A failed agent doesn't stop the others; the exit status reports it.
 set -o pipefail
 # DNS can fail early in the first boot, so retry.
@@ -13,6 +15,13 @@ install_as_ubuntu() {
         export PATH=\"\$HOME/.local/bin:\$PATH\" && curl -fsSL $1 | bash"
 }
 status=0
+# Its launcher runs without the native package npm may have left out, so
+# check that it answers, before and after.
+codex_runs() { /usr/local/bin/codex --version >/dev/null 2>&1; }
+if ! codex_runs; then
+    retry timeout 600 npm install -g --prefix /usr/local --no-fund --no-audit \
+        @openai/codex >/dev/null && codex_runs || status=1
+fi
 install_as_ubuntu https://claude.ai/install.sh || status=1
 install_as_ubuntu https://antigravity.google/cli/install.sh || status=1
 # Grok's unified build: oodi's chats need 2.0.9+, which the stock build

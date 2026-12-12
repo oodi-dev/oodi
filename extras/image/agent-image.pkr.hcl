@@ -126,7 +126,7 @@ build {
   provisioner "shell" {
     execute_command = "sudo -S env {{ .Vars }} bash -eu {{ .Path }}"
     inline = [
-      "bash /tmp/oodi-image/provision.sh",
+      "OODI_SKIP_RUST=1 bash /tmp/oodi-image/provision.sh",
       "bash /tmp/oodi-image/provision-image.sh /tmp/oodi-image/oodi",
       "bash /tmp/oodi-image/clean-image.sh",
     ]
