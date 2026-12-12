@@ -50,7 +50,7 @@ The page takes these keys without the prefix, as the footer lists them:
 | `t` | The next token type in the Tokens chart |
 | `Esc` | Show all agents and models; with none picked, give the keyboard back to the view |
 | `Down` | Go to the page's controls |
-| `Tab`/`Shift+Tab` | Move between the controls; past the last, go to the next page |
+| `Tab`/`Shift+Tab` | Move between the controls; past the last, go to the next page, and before the first, the previous one |
 | `Left`/`Right` on a chart | Move through time |
 
 ## Plan limits
