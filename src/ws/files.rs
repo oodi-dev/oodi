@@ -40,8 +40,11 @@ pub async fn handle(
     principal: Option<axum::Extension<crate::auth::Principal>>,
 ) -> impl IntoResponse {
     // Worktree windows it opens are this member's.
-    let member = principal.and_then(|axum::Extension(p)| p.member());
-    ws.on_upgrade(move |socket| handle_socket(socket, state, member))
+    let principal = principal.map(|axum::Extension(p)| p);
+    let member = principal.and_then(|p| p.member());
+    ws.on_upgrade(move |socket| async move {
+        crate::team::while_valid(principal, handle_socket(socket, state, member)).await;
+    })
 }
 
 async fn handle_socket(socket: WebSocket, state: Arc<FilesState>, member: Option<uuid::Uuid>) {

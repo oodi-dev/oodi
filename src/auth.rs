@@ -434,7 +434,25 @@ async fn protect_team(
     if let Some(principal) = principal {
         let mut request = request;
         request.extensions_mut().insert(principal);
-        return crate::team::acting(principal.member(), next.run(request)).await;
+        let run = crate::team::acting(principal.member(), next.run(request));
+        if !matches!(principal, Principal::Pane { .. }) {
+            return run.await;
+        }
+        // A pane token's request, and what it streams, end with its pane.
+        let Some(response) = team.while_valid(Some(principal), run).await else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+            return response;
+        }
+        let (parts, body) = response.into_parts();
+        let team = auth.team.get().expect("team mode").clone();
+        let ended = async move {
+            team.while_valid(Some(principal), std::future::pending::<()>())
+                .await;
+        };
+        let body = futures_util::StreamExt::take_until(body.into_data_stream(), Box::pin(ended));
+        return Response::from_parts(parts, axum::body::Body::from_stream(body));
     }
     let mut response = if is_navigation(&request) {
         team.login_page()
@@ -706,14 +724,18 @@ pub fn routes(auth: Arc<Auth>) -> Router {
     )
 }
 
+/// `OODI_AUTH_TOKEN`, unless it's a pane token: that is a shell's in team
+/// mode, not a server's.
+pub fn env_token() -> Option<String> {
+    std::env::var("OODI_AUTH_TOKEN")
+        .ok()
+        .filter(|token| !is_pane_token(token))
+}
+
 /// Persist a per-profile random credential with owner-only permissions. Never
 /// print the credential or put it in URLs, browser history, or access logs.
 pub fn load_token(state_path: Option<&Path>) -> Result<String, String> {
-    // A pane token is a shell's in team mode, not a server's.
-    let token = if let Some(token) = std::env::var("OODI_AUTH_TOKEN")
-        .ok()
-        .filter(|t| !is_pane_token(t))
-    {
+    let token = if let Some(token) = env_token() {
         token
     } else {
         let path = state_path
@@ -1156,8 +1178,56 @@ mod middleware_tests {
             whoami(&app, owned_token.clone(), false).await.0,
             StatusCode::OK
         );
-        // Nor once its pane is gone.
-        state.write().await.close_pane(owned).await;
+        // A stream it opened ends once its pane is gone, as does a
+        // long-poll, and new requests fail.
+        let stream = Router::new()
+            .route(
+                "/api/stream",
+                axum::routing::get(|| async {
+                    let ticks = futures_util::stream::unfold((), |()| async {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        Some((Ok::<_, std::convert::Infallible>("tick\n"), ()))
+                    });
+                    axum::body::Body::from_stream(ticks)
+                }),
+            )
+            .route(
+                "/api/wait",
+                axum::routing::get(std::future::pending::<&'static str>),
+            )
+            .layer(axum::middleware::from_fn_with_state(auth.clone(), protect));
+        let get = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header("host", "localhost:5173")
+                .header("authorization", format!("Bearer {owned_token}"))
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let response = stream.clone().oneshot(get("/api/stream")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let wait = tokio::spawn(stream.oneshot(get("/api/wait")));
+        let mut body = response.into_body().into_data_stream();
+        assert!(futures_util::StreamExt::next(&mut body).await.is_some());
+        {
+            let mut mgr = state.write().await;
+            mgr.close_pane(owned).await;
+            crate::ws::control::broadcast_state(&mgr);
+        }
+        // The broadcast ends them, well before the periodic recheck.
+        let drained = tokio::time::timeout(Duration::from_secs(2), async {
+            while futures_util::StreamExt::next(&mut body).await.is_some() {}
+        });
+        assert!(drained.await.is_ok(), "the stream outlived its pane");
+        let waited = tokio::time::timeout(Duration::from_secs(2), wait).await;
+        assert_eq!(
+            waited
+                .expect("the long-poll outlived its pane")
+                .unwrap()
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
         assert_eq!(
             whoami(&app, owned_token.clone(), false).await.0,
             StatusCode::UNAUTHORIZED

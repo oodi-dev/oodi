@@ -137,8 +137,14 @@ fn disk_space(path: &Path) -> Option<DiskSpace> {
     })
 }
 
-pub async fn handle(ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.on_upgrade(handle_socket)
+pub async fn handle(
+    ws: WebSocketUpgrade,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
+) -> impl IntoResponse {
+    let principal = principal.map(|axum::Extension(p)| p);
+    ws.on_upgrade(move |socket| async move {
+        crate::team::while_valid(principal, handle_socket(socket)).await;
+    })
 }
 
 async fn handle_socket(mut socket: WebSocket) {

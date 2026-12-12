@@ -42,6 +42,8 @@ const MAX_NAME: usize = 100;
 const SETUP_CODE_TTL: Duration = Duration::from_secs(15 * 60);
 const MAX_SETUP_CODES: usize = 16;
 const MAX_EMAIL: usize = 254;
+/// How often live pane-token connections recheck their owner.
+const PANE_RECHECK: Duration = Duration::from_secs(5);
 
 static URL: OnceLock<String> = OnceLock::new();
 static TEAM: OnceLock<Arc<Team>> = OnceLock::new();
@@ -67,13 +69,27 @@ tokio::task_local! {
 
 /// Runs `work` as `owner`: panes it creates are theirs (`actor`).
 pub async fn acting<F: std::future::Future>(owner: Option<Uuid>, work: F) -> F::Output {
-    ACTOR.scope(owner, work).await
+    // Boxed: wrapped around whole sockets, which would overflow the stack.
+    ACTOR.scope(owner, Box::pin(work)).await
 }
 
 /// The member the current request or command acts as, if any; none for the
 /// access token, guests, and oodi's own work (startup, the task runner).
 pub fn actor() -> Option<Uuid> {
     ACTOR.try_with(|owner| *owner).ok().flatten()
+}
+
+/// Runs `work` until it ends or, for a pane token, its pane closes or its
+/// owner is disabled; `None` then. For what outlives its request's check:
+/// WebSockets and streamed or long-polled replies.
+pub async fn while_valid<F: std::future::Future>(
+    principal: Option<Principal>,
+    work: F,
+) -> Option<F::Output> {
+    match get() {
+        Some(team) => team.while_valid(principal, work).await,
+        None => Some(work.await),
+    }
 }
 
 /// The token a shell of `pane` gets in place of the access token: in team
@@ -249,13 +265,71 @@ impl Team {
     pub async fn pane_principal(&self, token: &str) -> Option<Principal> {
         let pane = self.keys.verify_pane_token(token)?;
         let owner = self.state.get()?.read().await.find_pane(pane)?.owner?;
-        let enabled = self
-            .store
-            .lock()
-            .unwrap()
-            .member(owner)
-            .is_some_and(|m| !m.disabled);
-        enabled.then_some(Principal::Pane { pane, owner })
+        self.pane_holds(pane, owner)
+            .await
+            .then_some(Principal::Pane { pane, owner })
+    }
+
+    /// `while_valid` for this team.
+    pub async fn while_valid<F: std::future::Future>(
+        &self,
+        principal: Option<Principal>,
+        work: F,
+    ) -> Option<F::Output> {
+        let watch = async {
+            match principal {
+                Some(Principal::Pane { pane, owner }) => self.pane_revoked(pane, owner).await,
+                _ => std::future::pending().await,
+            }
+        };
+        let work = Box::pin(work);
+        tokio::select! {
+            output = work => Some(output),
+            () = watch => None,
+        }
+    }
+
+    /// Whether `pane` exists and is still `owner`'s, an enabled member.
+    async fn pane_holds(&self, pane: Uuid, owner: Uuid) -> bool {
+        let Some(state) = self.state.get() else {
+            return false;
+        };
+        let owned = state
+            .read()
+            .await
+            .find_pane(pane)
+            .is_some_and(|p| p.owner == Some(owner));
+        owned
+            && self
+                .store
+                .lock()
+                .unwrap()
+                .member(owner)
+                .is_some_and(|m| !m.disabled)
+    }
+
+    /// Resolves once a pane token for `pane` no longer acts as `owner`:
+    /// checked on each state broadcast (panes closing) and every few
+    /// seconds (members disabled).
+    pub(crate) async fn pane_revoked(&self, pane: Uuid, owner: Uuid) {
+        let Some(state) = self.state.get() else {
+            return;
+        };
+        let mut events = state.read().await.events().subscribe();
+        let mut tick = tokio::time::interval(PANE_RECHECK);
+        loop {
+            if !self.pane_holds(pane, owner).await {
+                return;
+            }
+            tokio::select! {
+                event = events.recv() => {
+                    if matches!(event, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                        return;
+                    }
+                }
+                _ = tick.tick() => {}
+            }
+        }
     }
 
     /// Whether `principal` may administer the server.

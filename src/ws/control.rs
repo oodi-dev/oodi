@@ -38,12 +38,12 @@ pub async fn handle(
     let relayed = tunneled.is_some();
     let caller = TaskCaller::from_request(&headers, peer.map(|Extension(ConnectInfo(addr))| addr));
     // Panes its commands create are this member's.
-    let member = principal.and_then(|Extension(p)| p.member());
-    ws.on_upgrade(move |socket| {
-        crate::team::acting(
-            member,
-            handle_socket(socket, state, query.color_mode, relayed, caller),
-        )
+    let principal = principal.map(|Extension(p)| p);
+    let member = principal.and_then(|p| p.member());
+    ws.on_upgrade(move |socket| async move {
+        let socket = handle_socket(socket, state, query.color_mode, relayed, caller);
+        // A pane token's socket ends with its pane.
+        crate::team::while_valid(principal, crate::team::acting(member, socket)).await;
     })
 }
 
