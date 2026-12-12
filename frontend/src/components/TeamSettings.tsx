@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -27,7 +27,7 @@ import type {
 } from '../generated/protocol';
 import { useAlertWidth } from '../lib/dialogSize';
 import { createPasskey } from '../lib/passkeys';
-import { signOut } from '../lib/signIn';
+import { signInPath, signOut } from '../lib/signIn';
 import { useStore } from '../state/store';
 import { needsPasskey } from './AuthGate';
 import { QrCode } from './QrCode';
@@ -54,29 +54,69 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
 
+const REFRESH_MS = 5000;
+
+/**
+ * Calls `refresh` every few seconds while the tab is visible, and when it is
+ * shown or focused again, so what others change shows up.
+ */
+function useRefresh(refresh: () => void, enabled = true) {
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    if (!enabled) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') latest.current();
+    };
+    const timer = setInterval(tick, REFRESH_MS);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [enabled]);
+}
+
 /** Who this tab is signed in as, in team mode; `null` until known or outside it. */
 export function useTeamMe(): TeamMe | null {
   const teamUrl = useStore((s) => s.config?.team_url ?? null);
   const [me, setMe] = useState<TeamMe | null>(null);
-  useEffect(() => {
-    if (!teamUrl) return;
-    let current = true;
+  const generation = useRef(0);
+  const load = useCallback(() => {
+    const mine = ++generation.current;
     fetch('/api/team/me', { cache: 'no-store' })
       .then((response) => (response.ok ? (response.json() as Promise<TeamMe>) : null))
-      .then((value) => current && setMe(value))
+      .then((value) => {
+        // Keep the last answer over a failed refresh.
+        if (mine === generation.current && value) setMe(value);
+      })
       .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!teamUrl) return;
+    load();
     return () => {
-      current = false;
+      generation.current++;
     };
-  }, [teamUrl]);
+  }, [teamUrl, load]);
+  // A role an admin changes shows without reopening Settings.
+  useRefresh(load, !!teamUrl);
   return teamUrl ? me : null;
 }
 
-/** Runs one request at a time, keeping its name while busy and its error. */
+/**
+ * Runs one request at a time (others are dropped), keeping its name while
+ * busy and its error.
+ */
 function useActions() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
   const run = useCallback(async <T,>(name: string, action: () => Promise<T>): Promise<T | undefined> => {
+    if (running.current) return undefined;
+    running.current = true;
     setBusy(name);
     setError(null);
     try {
@@ -85,6 +125,7 @@ function useActions() {
       setError(message(failure));
       return undefined;
     } finally {
+      running.current = false;
       setBusy(null);
     }
   }, []);
@@ -130,41 +171,54 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
-  const load = useCallback(
-    () =>
-      run('load', async () => {
-        const [members, invites] = await Promise.all([
-          call<MemberView[]>('/api/team/members'),
-          call<InviteView[]>('/api/team/invites'),
-        ]);
-        setMembers(members);
-        setInvites(invites);
-      }),
-    [run],
-  );
+  // Bumped by every request, so an older refresh's reply is dropped.
+  const stamp = useRef(0);
+  const fetchAll = useCallback(async () => {
+    const mine = ++stamp.current;
+    const [members, invites] = await Promise.all([
+      call<MemberView[]>('/api/team/members'),
+      call<InviteView[]>('/api/team/invites'),
+    ]);
+    if (mine !== stamp.current) return;
+    setMembers(members);
+    setInvites(invites);
+  }, []);
+  const load = useCallback(() => run('load', fetchAll), [run, fetchAll]);
+  const act = <T,>(name: string, action: () => Promise<T>) =>
+    run(name, () => {
+      stamp.current++;
+      return action();
+    });
   useEffect(() => {
     void load();
   }, [load]);
+  // Joins and others' changes show up while this is open; quietly, and not
+  // over a change of ours in flight, whose reply is newer.
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+  useRefresh(() => {
+    if (!busyNow.current) fetchAll().catch(() => {});
+  });
 
   const invite = () =>
-    run('invite', async () => {
+    act('invite', async () => {
       const result = await call<CreatedInvite>('/api/team/invites', 'POST', { role });
       setCreated(result);
       setInvites((current) => [...current, result.invite]);
     });
   const revoke = (id: string) =>
-    run('revoke', async () => {
+    act('revoke', async () => {
       await call(`/api/team/invites/${encodeURIComponent(id)}`, 'DELETE');
       setInvites((current) => current.filter((i) => i.id !== id));
       if (created?.invite.id === id) setCreated(null);
     });
   const change = (member: MemberView, body: { role?: Role; disabled?: boolean }) =>
-    run('change', async () => {
+    act('change', async () => {
       const changed = await call<MemberView>(`/api/team/members/${member.id}`, 'POST', body);
       setMembers((current) => current.map((m) => (m.id === changed.id ? changed : m)));
     });
   const remove = (member: MemberView) =>
-    run('remove', async () => {
+    act('remove', async () => {
       await call(`/api/team/members/${member.id}`, 'DELETE');
       setMembers((current) => current.filter((m) => m.id !== member.id));
     });
@@ -231,6 +285,15 @@ export function MembersSettings({ me }: { me: TeamMe }) {
           <InfoTip
             label="About members"
             content="Members share the server's Unix account and can read each other's files and processes; roles guard against mistakes, not malice. At least one enabled admin must remain."
+          />
+          <IconButton
+            label="Refresh members"
+            tooltip="Refresh"
+            variant="ghost"
+            size="sm"
+            icon={<RefreshCw />}
+            isDisabled={!!busy}
+            onClick={() => void load()}
           />
         </HStack>
         <List hasDividers edge="flush" aria-label="Members">
@@ -410,22 +473,32 @@ export function AccountSettings() {
   const [removing, setRemoving] = useState<AccountPasskey | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
-  const show = useCallback((account: Account) => {
-    setAccount(account);
-    setName(account.name);
-    setEmail(account.email ?? '');
-  }, []);
+  // Replies update the account; the name and email draft is set only on
+  // load and by a save it still matches.
   useEffect(() => {
-    void run('load', async () => show(await call<Account>('/api/team/account')));
-  }, [run, show]);
+    void run('load', async () => {
+      const loaded = await call<Account>('/api/team/account');
+      setAccount(loaded);
+      setName(loaded.name);
+      setEmail(loaded.email ?? '');
+    });
+  }, [run]);
+  const draft = useRef({ name, email });
+  draft.current = { name, email };
 
   if (!account) return error ? <Banner status="error" title={error} /> : null;
 
   const changed = name.trim() !== account.name || email.trim() !== (account.email ?? '');
   const save = () =>
-    run('save', async () =>
-      show(await call<Account>('/api/team/account', 'POST', { name: name.trim(), email: email.trim() })),
-    );
+    run('save', async () => {
+      const sent = { name, email };
+      const saved = await call<Account>('/api/team/account', 'POST', { name: name.trim(), email: email.trim() });
+      setAccount(saved);
+      if (draft.current.name === sent.name && draft.current.email === sent.email) {
+        setName(saved.name);
+        setEmail(saved.email ?? '');
+      }
+    });
   const add = () =>
     run('add', async () => {
       const started = await call<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>(
@@ -442,26 +515,28 @@ export function AccountSettings() {
             : message(failure),
         );
       }
-      show(
+      setAccount(
         await call<Account>('/api/team/account/passkeys/finish', 'POST', { ceremony: started.ceremony, credential }),
       );
     });
   const rename = async (passkey: AccountPasskey, label: string) =>
     (await run('rename', async () => {
-      show(await call<Account>(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'POST', { label }));
+      setAccount(
+        await call<Account>(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'POST', { label }),
+      );
       return true;
     })) === true;
   const remove = (passkey: AccountPasskey) =>
     run('remove', async () => {
       await call(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'DELETE');
       // This browser's own passkey: its session ended.
-      if (passkey.current) location.assign('/connect/login');
-      else show(await call<Account>('/api/team/account'));
+      if (passkey.current) location.assign(signInPath());
+      else setAccount(await call<Account>('/api/team/account'));
     });
   const signOutEverywhere = () =>
     run('sign-out', async () => {
       await call('/api/team/account/sign-out-everywhere', 'POST');
-      location.assign('/connect/login');
+      location.assign(signInPath());
     });
 
   return (
@@ -476,7 +551,7 @@ export function AccountSettings() {
             label="Save"
             variant="primary"
             isLoading={busy === 'save'}
-            isDisabled={!changed || !name.trim()}
+            isDisabled={!changed || !name.trim() || (!!busy && busy !== 'save')}
             onClick={() => void save()}
           />
         </HStack>
@@ -503,7 +578,12 @@ export function AccountSettings() {
           ))}
         </List>
         <HStack gap={2} wrap="wrap">
-          <Button label="Add a passkey" isLoading={busy === 'add'} onClick={() => void add()} />
+          <Button
+            label="Add a passkey"
+            isLoading={busy === 'add'}
+            isDisabled={!!busy && busy !== 'add'}
+            onClick={() => void add()}
+          />
         </HStack>
       </VStack>
 

@@ -81,7 +81,7 @@ try {
     link = (await dialog.locator('[data-invite-link]').innerText()).trim();
     assert(link.startsWith(`${url}/team/join#`), link);
     await dialog.getByRole('list', { name: 'Pending invites' }).getByRole('listitem').first().waitFor();
-    await ada.keyboard.press('Escape');
+    // Left open: the join shows up in it.
   });
 
   let cy: Page;
@@ -118,6 +118,11 @@ try {
     await again.getByRole('button', { name: 'Create your passkey' }).click();
     await again.getByText('This invite was used, revoked, or has expired.', { exact: false }).waitFor();
     await again.close();
+    // Ada's open Members list picks up the join by itself.
+    const members = ada.getByRole('dialog', { name: 'Settings' });
+    await members.locator('[data-member="Cy"]').waitFor();
+    await members.getByRole('list', { name: 'Pending invites' }).waitFor({ state: 'detached' });
+    await ada.keyboard.press('Escape');
     await settled(cy);
     assert(
       sockets.some((s) => s.url().includes('/ws/control')) && sockets.some((s) => s.url().includes('/ws/pane/')),
@@ -153,6 +158,21 @@ try {
     assert.equal(await status(ada, `/api/team/members/${me.id}`, { method: 'DELETE' }), 409);
   });
 
+  await step('a role change shows in the member’s open Settings', async () => {
+    const mine = await settings(bob, 'Account');
+    await mine.getByRole('list', { name: 'Your passkeys' }).waitFor();
+    const dialog = await settings(ada, 'Members');
+    await dialog.getByRole('button', { name: 'Manage Bob' }).click();
+    await ada.getByRole('menuitem', { name: 'Make admin' }).click();
+    await dialog.locator('[data-member="Bob"]').getByText('Admin', { exact: true }).waitFor();
+    await mine.getByRole('tab', { name: 'Members', exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Manage Bob' }).click();
+    await ada.getByRole('menuitem', { name: 'Make member' }).click();
+    await mine.getByRole('tab', { name: 'Members', exact: true }).waitFor({ state: 'detached' });
+    await ada.keyboard.press('Escape');
+    await bob.keyboard.press('Escape');
+  });
+
   await step('members add, rename, and remove their own passkeys', async () => {
     // A security key beside the platform authenticator holding the first.
     await addAuthenticator(bob, undefined, 'usb');
@@ -161,8 +181,12 @@ try {
     await passkeys.getByText('This browser').waitFor();
     // The last one stays.
     assert(await dialog.getByRole('button', { name: 'Remove Seeded' }).isDisabled());
+    // An unsaved name survives the passkey changes.
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Bobby');
     await dialog.getByRole('button', { name: 'Add a passkey' }).click();
     await passkeys.getByRole('listitem').nth(1).waitFor();
+    assert.equal(await name.inputValue(), 'Bobby');
     const added = passkeys.getByRole('listitem').nth(1);
     await added.getByRole('button', { name: /^Rename / }).click();
     await passkeys.getByRole('textbox', { name: 'Passkey name' }).fill('Backup key');
@@ -172,6 +196,7 @@ try {
     await bob.getByRole('alertdialog').getByRole('button', { name: 'Remove passkey' }).click();
     await passkeys.getByText('Backup key').waitFor({ state: 'detached' });
     assert.equal(await passkeys.getByRole('listitem').count(), 1);
+    assert.equal(await name.inputValue(), 'Bobby');
     assert.equal(await status(bob, '/api/sessions'), 200);
   });
 } finally {
