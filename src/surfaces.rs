@@ -186,6 +186,28 @@ mod tests {
         assert_eq!(client_event(json.clone(), false, Off::default()), json);
     }
 
+    /// `refuses` sees the raw path, so an encoded one must not route to a surface.
+    #[tokio::test]
+    async fn encoded_paths_reach_no_surface() {
+        use axum::{body::Body, routing::get, Router};
+        use tower::ServiceExt;
+        let app = Router::new()
+            .route("/ws/nvim", get(|| async { "surface" }))
+            .route("/vscode/{*path}", get(|| async { "surface" }));
+        for path in [
+            "/ws/%6Evim",
+            "/ws/nvim/",
+            "/vscode%2Fx",
+            "/%76scode/x",
+            "//ws/nvim",
+        ] {
+            assert!(!Off::ALL.refuses(path), "{path}");
+            let request = axum::http::Request::get(path).body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+
     #[test]
     fn routes_off() {
         for path in [
