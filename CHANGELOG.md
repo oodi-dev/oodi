@@ -20,16 +20,42 @@ actions, saved state, and API types can change in any release.
   allows extra browser addresses, such as `http://localhost:18004` for an
   `ssh -L 18004:localhost:8004` forward when your own oodi uses port 8004
   ([#378](https://github.com/oodi-dev/oodi/pull/378)).
+- The Agents view's Epics page works from the keyboard: `n` creates an
+  epic, `/` filters, `v` shows closed epics, and `s`, `c`, `x`, `d`, `p`,
+  and `g` start, cancel, close or reopen, and delete the selected epic and
+  start or go to its planner. Tab moves between the list and the epic, and
+  the footer lists the keys that apply to the selected epic. Deleting and
+  canceling ask first, answered with `y` or `n`
+  ([#381](https://github.com/oodi-dev/oodi/pull/381)).
 
 ### Changed
 
+- Prefix keys are per view. The Agents view has its own keys
+  (`<prefix> + t` Tasks, `T` new task, `e`/`E` epics, `w`/`W` workspaces,
+  `n` Needs you, `l` Live, `u` Usage, `A` new chat), and other keys no
+  longer switch to the Panes view. `[agents-keys]` sets its create actions;
+  shared actions such as `agents`, sessions, the command palette, and the
+  new page actions (`agents-needs-you`, `agents-epics`, `agents-tasks`,
+  `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
+  for both views. A key set in `[keys]` now takes the key from the default
+  bound to it.
+- The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
+  (`Ctrl+Enter`) submits from any field, menus included, and the footer
+  shows it; the **Wait for** menu searches as you type, on a blocked task
+  too; and focus starts in the first field and stays on the form or picker
+  after adding or removing a dependency or a review stage.
 - The agent VM image installs Rust and Codex at first boot, so it stays under
   GitHub's 2 GiB limit for release files
-  ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+  ([#387](https://github.com/oodi-dev/oodi/pull/387)).
 - The agent VM image serves oodi over HTTPS on your tailnet once you log
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
   docs explain why HTTPS matters and lead the Multipass steps with it.
+
+### Fixed
+
+- `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
+  elsewhere.
 
 ## [0.0.249] - 2026-12-12
 

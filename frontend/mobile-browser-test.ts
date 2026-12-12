@@ -1408,7 +1408,7 @@ try {
   await kill.tap();
   const killDialog = page.getByRole('alertdialog', { name: 'Kill agent session?' });
   await killDialog.waitFor();
-  await killDialog.getByRole('button', { name: 'Cancel' }).tap();
+  await killDialog.getByRole('button', { name: 'Back' }).tap();
   await killDialog.waitFor({ state: 'hidden' });
   await page.setViewportSize(portrait);
   await keys('Menu').tap();
