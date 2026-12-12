@@ -1310,6 +1310,9 @@ pub struct ChatConfig {
     /// Show the agent's guess at your next prompt in the composer, where
     /// the agent makes one (Claude Code). Off, the agent isn't asked.
     pub prompt_suggestions: bool,
+    /// Resume a chat paused on a usage limit a minute after the limit
+    /// resets. Off, the turn ends on the error and waits for you.
+    pub resume_after_limit: bool,
 }
 
 impl Default for ChatConfig {
@@ -1322,6 +1325,7 @@ impl Default for ChatConfig {
             agy_args: Vec::new(),
             grok_args: Vec::new(),
             prompt_suggestions: true,
+            resume_after_limit: true,
         }
     }
 }
@@ -2418,7 +2422,7 @@ pub struct ClientConfig {
     /// Whether the server found Chrome or Chromium for the browser surface.
     pub browser: bool,
     /// Whether this tab reaches the server through an oodi connect relay;
-    /// set per control socket (`connect::relay_event`).
+    /// set per control socket (`surfaces::client_event`).
     pub relayed: bool,
     /// The team's URL in team mode (`[team] url`, as read at startup).
     pub team_url: Option<String>,
@@ -3123,6 +3127,7 @@ pub fn generate_config_toml() -> String {
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
+# resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
 
 # Language servers for the native editor. Built in: rust-analyzer,
 # typescript-language-server (or tsc, TypeScript 7's own, in projects with
@@ -3521,6 +3526,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         }
     }
 
+    let off = crate::surfaces::Off::server();
     ClientConfig {
         prefix: file
             .prefix
@@ -3589,7 +3595,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         session_sort: file.session_sort.clone(),
         window_sort: file.window_sort.clone(),
         start_view: file.start_view,
-        editor: file.editor.unwrap_or(Editor::Native),
+        editor: off.fallback(file.editor.unwrap_or(Editor::Native)),
         format_on_save: file.native_editor.format_on_save,
         vim_mode: file.native_editor.vim,
         chat_default_agent: file.chat.default_agent,
@@ -3611,13 +3617,17 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         key_overlay_position: file.key_overlay.position,
         editors: [
             (Editor::Native, true),
-            (Editor::Neovim, crate::ws::nvim::available()),
-            (Editor::Vscode, crate::vscode::available(file.vscode.server)),
+            // Off surfaces aren't probed, so team mode never runs them.
+            (Editor::Neovim, !off.neovim && crate::ws::nvim::available()),
+            (
+                Editor::Vscode,
+                !off.vscode && crate::vscode::available(file.vscode.server),
+            ),
         ]
         .into_iter()
         .filter_map(|(editor, available)| available.then_some(editor))
         .collect(),
-        browser: crate::browser::available(),
+        browser: !off.browser && crate::browser::available(),
         relayed: false,
         team_url: crate::team::url().map(str::to_owned),
         browser_search_url: file.browser.search_url.clone(),
@@ -4589,6 +4599,9 @@ palette:
         assert!(file.chat.prompt_suggestions);
         let file: FileConfig = toml::from_str("[chat]\nprompt-suggestions = false\n").unwrap();
         assert!(!file.chat.prompt_suggestions);
+        assert!(FileConfig::default().chat.resume_after_limit);
+        let file: FileConfig = toml::from_str("[chat]\nresume-after-limit = false\n").unwrap();
+        assert!(!file.chat.resume_after_limit);
         // Tasks default to the agents' auto modes too.
         let tasks = example
             .lines()

@@ -747,6 +747,7 @@ async fn only_the_planners_agent_counts_as_it() {
         id: uuid::Uuid::new_v4(),
         agent: crate::tasks::AgentCli::Claude,
         session_id: None,
+        limit: None,
     });
     let chat = |launched_at| crate::workspaces::WorkspaceAgent {
         interface: crate::workspaces::WorkspaceInterface::Chat,

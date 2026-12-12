@@ -1066,6 +1066,9 @@ fn user_agent_metadata(product: &str, google_chrome: bool, platform_version: &st
 }
 
 async fn start(scale: u32) -> Result<Arc<Browser>, String> {
+    if crate::surfaces::Off::server().browser {
+        return Err(crate::surfaces::TEAM_MODE.into());
+    }
     let program = program().ok_or(
         "Chrome or Chromium was not found. Install one, on the server's PATH or in /Applications.",
     )?;

@@ -240,6 +240,9 @@ async fn connect() -> Result<(Stream, PathBuf, watch::Receiver<State>), String> 
 }
 
 fn spawn() -> Result<NvimServer, String> {
+    if crate::surfaces::Off::server().neovim {
+        return Err(crate::surfaces::TEAM_MODE.into());
+    }
     let directory = PrivateDir::new()?;
     let path = socket_path(&directory.0);
     let plugin = directory.0.join("plugin");

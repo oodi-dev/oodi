@@ -125,8 +125,11 @@ pub enum TurnEnd {
     Done,
     Interrupted,
     Error,
-    /// A turn, token, or usage limit stopped it.
+    /// A turn or token limit stopped it.
     Limit,
+    /// A subscription usage limit (Claude's 5-hour or weekly, Codex's)
+    /// stopped it; the chat pauses until it resets.
+    UsageLimit,
     /// Stopped for a message sent with `Delivery::Now`, which the next
     /// turn answers.
     Superseded,
@@ -356,6 +359,10 @@ pub enum ChatEvent {
         usage: Option<TurnUsage>,
         #[serde(default)]
         message: Option<String>,
+        /// When a usage limit resets, in Unix seconds, if the agent said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(type = "number", optional))]
+        resets_at: Option<u64>,
     },
     SessionInfo {
         info: SessionInfo,

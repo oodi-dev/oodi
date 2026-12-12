@@ -23,6 +23,10 @@ The GUI requires `nvim` 0.12 or newer on the server's `PATH`. With Neovim
 configured as your editor, open it from the status bar. You can also use
 `editor-neovim` from the command palette. Use `:q` to quit Neovim.
 
+In [team mode](../configuration/access.md#team-mode) the Neovim GUI is off,
+as all members would share one Neovim, and `editor` falls back to oodi's own
+editor, which `oodi open-editor` without `--kind` opens. `oodi open-editor --kind neovim` runs `$EDITOR` in the pane instead.
+
 `winblend` and `pumblend` make floating windows and the completion menu
 translucent, as in the screenshots, blurring what's behind them by
 `popup-blur` while their text stays sharp.

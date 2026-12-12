@@ -199,6 +199,7 @@ async fn handle_socket(
         let client = mgr.register_client();
         (client, mgr.events().subscribe(), initial_messages(&mgr))
     };
+    let off = crate::surfaces::Off::client(relayed);
     let (reply_tx, mut replies) = tokio::sync::mpsc::channel::<String>(32);
     let keepalive = super::keepalive::Keepalive::new();
     let send = async {
@@ -208,11 +209,7 @@ async fn handle_socket(
         pending.extend(initial);
         loop {
             for json in pending.drain(..) {
-                let json = if relayed {
-                    crate::connect::relay_event(json)
-                } else {
-                    json
-                };
+                let json = crate::surfaces::client_event(json, relayed, off);
                 if !matches!(
                     tokio::time::timeout(
                         std::time::Duration::from_secs(10),
@@ -472,6 +469,15 @@ async fn handle_command(
             return Err("Pane no longer exists".into());
         };
         return result;
+    }
+
+    if let ClientMessage::NvimOpen { .. }
+    | ClientMessage::VscodeOpen { .. }
+    | ClientMessage::ShutDownEditor { .. } = &cmd
+    {
+        if crate::surfaces::Off::server().any() {
+            return Err(crate::surfaces::TEAM_MODE.into());
+        }
     }
 
     if let ClientMessage::NvimOpen { path, line } = &cmd {

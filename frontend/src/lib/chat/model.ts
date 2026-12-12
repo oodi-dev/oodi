@@ -3,6 +3,7 @@
 import type {
   BackgroundKind,
   BackgroundTask,
+  ChatPause,
   ChatSnapshot,
   ChatState,
   ContextUsage,
@@ -90,6 +91,8 @@ export interface ChatView {
   /** Requests waiting for an answer, oldest first. */
   pending: Row[];
   lastTurn: ChatState['last_turn'];
+  /** Paused on a usage limit until oodi resumes it. */
+  pause: ChatPause | null;
   totals: Totals;
   /** How full the context window is, once the agent says. */
   context: ContextUsage | null;
@@ -127,6 +130,7 @@ export function emptyView(snapshot: ChatSnapshot): ChatView {
     plan: null,
     pending: [],
     lastTurn: null,
+    pause: snapshot.pause,
     totals: { input: 0, output: 0, cost: 0 },
     context: null,
     suggestion: null,
@@ -185,6 +189,7 @@ export function applySnapshot(view: ChatView, snapshot: ChatSnapshot) {
   view.sessionId = snapshot.session_id;
   view.running = snapshot.state.running;
   view.lastTurn = snapshot.state.last_turn;
+  view.pause = snapshot.pause;
   view.context = snapshot.state.context;
   view.suggestion = snapshot.state.suggestion;
   // Not echoed by now, a prompt sent before a reconnect was lost.
@@ -371,7 +376,13 @@ function push(view: ChatView, event: SeqEvent) {
       break;
     case 'turn_ended': {
       view.running = false;
-      view.lastTurn = { reason: event.reason, message: event.message, seq: event.seq };
+      view.lastTurn = {
+        reason: event.reason,
+        message: event.message,
+        seq: event.seq,
+        at: event.at,
+        resets_at: event.resets_at ?? null,
+      };
       for (const row of view.rows) {
         if ((row.kind === 'permission' || row.kind === 'question') && !row.done) {
           row.done = true;

@@ -1681,6 +1681,7 @@ mod tests {
             id: Uuid::new_v4(),
             agent: AgentCli::Claude,
             session_id: None,
+            limit: None,
         };
         let mut mgr = state.write().await;
         let (_, conn, _) = mgr.chats.attach(pane, chat, true, tx);

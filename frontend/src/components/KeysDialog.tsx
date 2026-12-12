@@ -12,6 +12,7 @@ import { getPrefix, getSmoothScrollDuration, getVscodeKeys } from '../state/conf
 import { KeyCap } from './KeyHint';
 import { EditorKeys } from './EditorKeys';
 import { actionLabel } from '../lib/actionLabel';
+import { actionAvailable } from '../lib/actionAvailable';
 import { EDITOR_COMMANDS } from '../lib/nativeEditor/registry';
 import { cmKeyCap, editorKeyRows } from '../lib/nativeEditor/keyHelp';
 import { OPEN_SETTINGS, workbenchKeys } from '../lib/workbenchKeys';
@@ -220,7 +221,8 @@ function KeySectionList({
 
 /** A view's prefix bindings, its own then the shared ones. */
 function ViewKeys({ view, config }: { view: KeyView; config: ClientConfig | null }) {
-  const binds = viewBinds(config, view);
+  // Off surfaces' actions aren't offered (`actionAvailable`), as in the palette.
+  const binds = viewBinds(config, view).filter((bind) => actionAvailable(bind.action, config));
   const { own, shared } = viewSections(view, binds, config);
   return (
     <>
@@ -330,13 +332,15 @@ export function KeysDialog({
                       Without the prefix, from config.toml's [root-keys], while a terminal or popup has focus.
                     </Text>
                     <List density="compact" hasDividers>
-                      {config.root_binds.map(({ action, key }) => (
-                        <ListItem
-                          key={action}
-                          label={actionLabel(action, config.popups)}
-                          endContent={<KeyCap keys={key} />}
-                        />
-                      ))}
+                      {config.root_binds
+                        .filter(({ action }) => actionAvailable(action, config))
+                        .map(({ action, key }) => (
+                          <ListItem
+                            key={action}
+                            label={actionLabel(action, config.popups)}
+                            endContent={<KeyCap keys={key} />}
+                          />
+                        ))}
                     </List>
                   </VStack>
                 ) : shown === 'vscode' ? (
@@ -346,7 +350,9 @@ export function KeysDialog({
                       {workbenchKeys()
                         // Quick open is the native editor's.
                         .filter(
-                          ({ action }) => action !== 'editor-quick-open' || (config?.editor ?? 'native') === 'native',
+                          ({ action }) =>
+                            actionAvailable(action, config ?? null) &&
+                            (action !== 'editor-quick-open' || (config?.editor ?? 'native') === 'native'),
                         )
                         .map(({ action, key, terminal }) => (
                           <ListItem

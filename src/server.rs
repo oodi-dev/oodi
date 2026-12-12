@@ -256,6 +256,7 @@ pub fn create_app(state: AppState) -> Router {
             state.clone(),
             guest_scope,
         ))
+        .layer(axum::middleware::from_fn(crate::surfaces::refuse_off))
         .with_state(state)
 }
 
@@ -1198,6 +1199,7 @@ pub(crate) struct OpenEditorReply {
     ),
     responses(
         (status = 200, description = "Whether it opened; with the `pane` editor it doesn't, and the caller runs `$EDITOR` itself, as `oodi open-editor` does", body = OpenEditorReply),
+        (status = 403, description = "In team mode, Neovim and VS Code are off; `oodi open-editor` runs `$EDITOR` instead", body = String, content_type = "text/plain"),
         (status = 404, description = "No such pane, or the native editor can't open the file", body = String, content_type = "text/plain"),
         (status = 502, description = "The built-in Neovim couldn't open the file", body = String, content_type = "text/plain"),
     ),
@@ -1218,6 +1220,10 @@ pub(crate) async fn api_open_editor(
             mgr.editor_folder(pane),
         )
     };
+    // The CLI runs `$EDITOR` on a 403.
+    if crate::surfaces::Off::server().editor(editor) {
+        return (StatusCode::FORBIDDEN, crate::surfaces::TEAM_MODE).into_response();
+    }
     let msg = match editor {
         crate::config::Editor::Pane => {
             return Json(OpenEditorReply { opened: false }).into_response();
@@ -2324,6 +2330,7 @@ mod pane_notification_tests {
             id: first.chat.unwrap(),
             agent: crate::tasks::AgentCli::Claude,
             session_id: Some("session-1".into()),
+            limit: None,
         };
         state.read().await.tasks.record_chat(pane, &chat);
         assert!(launch().await.resume.is_none(), "not interrupted");

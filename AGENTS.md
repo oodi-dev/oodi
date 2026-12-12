@@ -50,7 +50,9 @@ printed per file as it ends. Stacks put a fake
 to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
 a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
 and a fake `grok`;
-its `test-editor` is the server's `$EDITOR`. They set `OODI_NO_UPDATE_CHECK`,
+its `test-editor` is the server's `$EDITOR`. A `// browser-test-stack: surface-stubs` line
+puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
+any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK`,
 so no stack asks GitHub for releases (tests set update status themselves). Stack shells read `shrc` in the
 stack's config dir (`ENV`) if a file writes one. Async page predicates must
 use `waitForAsync` (`browser-test-utils.ts`): `page.waitForFunction` treats a
@@ -1895,10 +1897,14 @@ signed in, and `?reauth` signs in again despite a session. Over the relay,
 enrolling, removing passkeys (`oodi connect-passkeys`), and signing out
 everywhere take a sign-in under 5 minutes old, and `POST /api/pair` is
 refused. Relayed
-tabs get no browser or VS Code surface: their routes return
-403, and `relay_event` rewrites each relayed control socket's config
-(`relayed`, no `browser`, no `vscode` editor), which the store's surface
-setters check. Relayed pane output is compressed (see `/ws/pane`).
+tabs get no browser or VS Code surface, and team mode turns off those and
+Neovim for everyone (`surfaces.rs`, `Off`): their routes return 403
+(`refuse_off` for team mode, without the relay too), team mode resolves the
+config without them (never probing or spawning them, nor the Health tab's
+checks), `oodi open-editor` naming one gets 403 and runs `$EDITOR`, and
+`client_event` rewrites each control socket's config (`relayed`, no
+`browser`, `editors` without those off, `editor` falling back to `native`),
+which the store's surface setters check, toasting why. Relayed pane output is compressed (see `/ws/pane`).
 `connect/status.rs` keeps what Settings' Connect tab shows (`ConnectStatus`:
 the tunnel's state, the certificate, ACME renewal, the passkeys), updated by
 the tunnel, the ACME maintainer, and `Passkeys`, and pushed as

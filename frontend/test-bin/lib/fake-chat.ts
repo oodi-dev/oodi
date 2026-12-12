@@ -41,7 +41,8 @@ type Step =
   | { kind: 'question'; question: string; options: string[]; header?: string }
   | { kind: 'wait' }
   | { kind: 'background' }
-  | { kind: 'fail'; message: string };
+  | { kind: 'fail'; message: string }
+  | { kind: 'limit' };
 
 /** What a prompt makes the agent do. */
 function script(text: string): Step[] {
@@ -99,6 +100,8 @@ function script(text: string): Step[] {
   if (words.includes('background work')) return [{ kind: 'background' }, { kind: 'say', text: 'Waiting for the background job.' }];
   if (words.includes('slow')) return [{ kind: 'say', text: 'Starting a long job…' }, { kind: 'wait' }];
   if (words.includes('fail')) return [{ kind: 'fail', message: 'The fake agent failed.' }];
+  // A usage limit that resets 3 s from now.
+  if (words.includes('hit the limit')) return [{ kind: 'limit' }];
   if (words.includes('markdown'))
     return [
       {
@@ -340,6 +343,20 @@ async function claude() {
           running = false;
           result('error_during_execution', true, step.message);
           return next();
+        case 'limit': {
+          // As Claude Code: the rejection, then a synthetic message and an
+          // error result with the plan's limit line.
+          const resetsAt = Math.ceil(Date.now() / 1000) + 3;
+          const at = new Date(resetsAt * 1000);
+          const hour = at.getUTCHours() % 12 || 12;
+          const minute = String(at.getUTCMinutes()).padStart(2, '0');
+          const line = `You've hit your 5-hour limit · resets ${hour}:${minute}${at.getUTCHours() < 12 ? 'am' : 'pm'} (UTC)`;
+          send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour' }, session_id: session });
+          send({ type: 'assistant', message: { id: id('msg_'), model: '<synthetic>', content: [{ type: 'text', text: line }] }, session_id: session, error: 'rate_limit' });
+          running = false;
+          send({ type: 'result', subtype: 'success', is_error: true, result: line, session_id: session, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } });
+          return next();
+        }
       }
     }
     finish(text);

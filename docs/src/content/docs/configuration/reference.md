@@ -346,6 +346,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
+# resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
 
 # Language servers for the native editor. Built in: rust-analyzer,
 # typescript-language-server (or tsc, TypeScript 7's own, in projects with

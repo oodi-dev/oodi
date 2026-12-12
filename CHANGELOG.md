@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- A chat stopped by a subscription usage limit (Claude Code's 5-hour or
+  weekly limit, Codex's) pauses instead of failing, and continues by itself
+  a minute after the limit resets. A banner says when, with **Resume now**
+  and **Don't resume**; `[chat] resume-after-limit = false` turns it off.
 - The agent VM image, sandboxed sessions, and `just vm` have the GitHub,
   GitLab, and Gitea CLIs (`gh`, `glab`, `gt`), so agents there can open pull
   requests ([#377](https://github.com/oodi-dev/oodi/pull/377)).
@@ -95,6 +99,11 @@ actions, saved state, and API types can change in any release.
 - On the collapsed side nav, the Agents view's Needs you item shows its
   count in a badge on its icon, as the Agents item does, not only in its
   tooltip.
+- Team mode turns off the built-in browser, Neovim GUI, and VS Code, which
+  would run as one account shared by every member: their keys and buttons
+  say so or are hidden, `editor` falls back to oodi's own editor, and
+  `oodi open-editor --kind neovim|vscode` runs `$EDITOR`
+  ([#391](https://github.com/oodi-dev/oodi/pull/391)).
 
 ### Fixed
 
