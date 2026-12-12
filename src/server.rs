@@ -2324,7 +2324,7 @@ mod pane_notification_tests {
             id: first.chat.unwrap(),
             agent: crate::tasks::AgentCli::Claude,
             session_id: Some("session-1".into()),
-            dont_resume: None,
+            limit: None,
         };
         state.read().await.tasks.record_chat(pane, &chat);
         assert!(launch().await.resume.is_none(), "not interrupted");

@@ -313,7 +313,7 @@ async fn host(state: &AppState, pane: Uuid, session: Option<&str>, events: Vec<C
         id: known.unwrap_or_else(Uuid::new_v4),
         agent: crate::tasks::AgentCli::Claude,
         session_id: session.map(str::to_owned),
-        dont_resume: None,
+        limit: None,
     };
     let conn = mgr.chats.attach(pane, chat, true, tx).1;
     let start = mgr.chats.last_seq(pane).unwrap_or(0);

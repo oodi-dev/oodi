@@ -2626,7 +2626,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 agent: AgentCli::Claude,
                 session_id: None,
-                dont_resume: None,
+                limit: None,
             };
             mgr.chats.attach(pane, chat, true, tx).1
         };

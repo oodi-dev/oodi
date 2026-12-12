@@ -140,6 +140,8 @@ export function ChatSurface({
   usePaneMotion(rootRef, rect);
   const { view, connected, loaded } = useChat(paneId);
   const canSend = connected && !!view?.live;
+  // The pause the banner shows: its buttons act on that one only.
+  const pauseSeq = view?.pause?.seq ?? 0;
   const taskAgent = useStore((s) => taskAgentPane(s.tasks, paneId));
   const connection = chatConnection(paneId);
   const theme = config?.theme ?? STARTUP_THEME;
@@ -327,14 +329,14 @@ export function ChatSurface({
                 label="Resume now"
                 size="sm"
                 isDisabled={!connected}
-                onClick={() => connection.send({ type: 'resume_now' })}
+                onClick={() => connection.send({ type: 'resume_now', seq: pauseSeq })}
               />
               <Button
                 label="Don't resume"
                 size="sm"
                 variant="ghost"
                 isDisabled={!connected}
-                onClick={() => connection.send({ type: 'dont_resume' })}
+                onClick={() => connection.send({ type: 'dont_resume', seq: pauseSeq })}
               />
             </HStack>
           }

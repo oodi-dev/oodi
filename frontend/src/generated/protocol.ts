@@ -391,19 +391,38 @@ suggestion: string | null,
 background: Array<BackgroundTask>, };
 
 // prettier-ignore
+export type LimitRecord = {
+/**
+ * The turn's seq.
+ */
+seq: number,
+/**
+ * Unix seconds, from `agent_limits`, for a turn whose agent gave none.
+ */
+resets_at: number | null,
+/**
+ * Don't resume.
+ */
+dont_resume: boolean, };
+
+// prettier-ignore
 export type PaneChat = { id: string, agent: AgentCli,
 /**
  * The agent's own session, which `--resume` continues.
  */
 session_id: string | null,
 /**
- * The turn (its seq) whose usage-limit pause the user canceled, so
- * it doesn't resume by itself.
+ * What oodi learned about the turn a usage limit ended, so restarts
+ * keep it.
  */
-dont_resume?: number, };
+limit?: LimitRecord, };
 
 // prettier-ignore
 export type ChatPause = {
+/**
+ * The turn that hit the limit, which actions on the pause name.
+ */
+seq: number,
 /**
  * When oodi prompts the agent to continue, in Unix seconds.
  */
@@ -438,10 +457,10 @@ partial: boolean, id: string, agent: AgentCli,
  */
 session_id: string | null,
 /**
- * The turn (its seq) whose usage-limit pause the user canceled, so
- * it doesn't resume by itself.
+ * What oodi learned about the turn a usage limit ended, so restarts
+ * keep it.
  */
-dont_resume?: number, };
+limit?: LimitRecord, };
 
 // prettier-ignore
 export type PaneContext = { pane_id: string, chat_id: string, context: ContextUsage, };

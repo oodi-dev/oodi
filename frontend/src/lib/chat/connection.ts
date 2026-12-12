@@ -10,8 +10,8 @@ const RECONNECT_MS = 1000;
 export type ChatClientMessage =
   | HostCommand
   | { type: 'resume' }
-  | { type: 'resume_now' }
-  | { type: 'dont_resume' }
+  | { type: 'resume_now'; seq: number }
+  | { type: 'dont_resume'; seq: number }
   | { type: 'close'; request_id?: string }
   | { type: 'ping' };
 

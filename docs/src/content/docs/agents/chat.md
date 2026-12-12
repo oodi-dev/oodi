@@ -324,13 +324,25 @@ A usage limit ends the turn as `usage_limit` (a turn or token limit is
 `limit`), with `resets_at` in Unix seconds when known. Claude Code's driver
 takes it from the `rate_limit_event` it sends with `status: "rejected"`,
 else from the result's text (`resets 4:50pm (Europe/Zurich)`, also with a
-date or weekday, the next such time in that zone); Codex's from the turn
-error's `codexErrorInfo` `usageLimitExceeded`, with the latest reset of the
-windows `account/rateLimits/updated` reported used up. The server derives
-the pause from the chat's last turn, so restarts and upgrades keep it: the
-snapshot's `pause` and the `pause` message tell clients `resumes_at`. The
-resume is an automated prompt, which doesn't count as typing. **Don't
-resume** is saved with the pane's chat as `dont_resume`.
+date or weekday: the first such instant still ahead in that zone, dropped
+when a 5-hour limit's would be more than 5 hours away). Codex's turn error
+must be `codexErrorInfo` `usageLimitExceeded` with text naming a usage
+limit (API quota and plans without Codex map to it too, and stay
+failures); the reset is the error's `try again at`, else the latest reset
+of the used-up windows of the bucket it names, else of `codex`. The server
+derives the pause from the chat's last turn, so restarts and upgrades keep
+it: the snapshot's `pause` and the `pause` message tell clients `seq` (the
+limited turn) and `resumes_at`, and **Resume now** and **Don't resume**
+name that `seq`. A plan limits lookup's reset and **Don't resume** are
+saved with the pane's chat (`limit`, for that turn). A fallback waits up
+to a minute for its first lookup. A prompt from you, sent or replayed by
+the agent after the limited turn, ends the pause, checked under the same
+lock that queues the resume, which goes only to the chat and turn it was
+due for. The resume is an automated prompt, which doesn't count as typing;
+until the agent takes it, it is sent again after a backoff (1 to 15
+minutes), at once to a new host, 5 seconds after the old one went. A
+paused chat whose host is gone gets one started the same way, and its
+pane stays waiting with the resume time.
 
 agy marks neither the start nor the end of its reply to a daemon task
 ending, so the chat starts a turn at the reply's first message or tool call

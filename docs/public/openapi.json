@@ -7110,9 +7110,16 @@
         "type": "object",
         "description": "A chat paused on a usage limit, until oodi prompts it to go on.",
         "required": [
+          "seq",
           "resumes_at"
         ],
         "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The turn that hit the limit, which actions on the pause name.",
+            "minimum": 0
+          },
           "resumes_at": {
             "type": "integer",
             "format": "int64",
@@ -9908,6 +9915,34 @@
           }
         ]
       },
+      "LimitRecord": {
+        "type": "object",
+        "description": "A usage-limited turn's reset from the plan limits, and whether the user\ncanceled its pause.",
+        "required": [
+          "seq"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The turn's seq.",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds, from `agent_limits`, for a turn whose agent gave none.",
+            "minimum": 0
+          },
+          "dont_resume": {
+            "type": "boolean",
+            "description": "Don't resume."
+          }
+        }
+      },
       "LimitSeverity": {
         "type": "string",
         "enum": [
@@ -10710,14 +10745,16 @@
             ],
             "description": "The agent's own session, which `--resume` continues."
           },
-          "dont_resume": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The turn (its seq) whose usage-limit pause the user canceled, so\nit doesn't resume by itself.",
-            "minimum": 0
+          "limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitRecord",
+                "description": "What oodi learned about the turn a usage limit ended, so restarts\nkeep it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

@@ -3,9 +3,7 @@
 
 use std::time::Duration;
 
-use uuid::Uuid;
-
-use super::store::Review;
+use super::store::{Due, Review};
 use crate::ws::control::broadcast_state;
 use crate::AppState;
 
@@ -28,7 +26,7 @@ pub fn spawn(state: AppState) {
 }
 
 /// One pass: statuses, lookups, and due resumes. Returns seconds until the
-/// next pause is due.
+/// next pass is needed.
 async fn pass(state: &AppState) -> Option<u64> {
     let Review {
         shown,
@@ -38,36 +36,60 @@ async fn pass(state: &AppState) -> Option<u64> {
     } = state.read().await.chats.review(super::limit::now_seconds());
     if !shown.is_empty() {
         let mut mgr = state.write().await;
+        let mut changed = false;
         for (pane, agent, shown) in shown {
-            if mgr.chats.hosted_by(pane, None) {
-                mgr.set_host_status(pane, shown.status(agent), shown.failure);
+            match shown {
+                // Hosted, or paused without a host (it waits for the reset).
+                Some(shown) => {
+                    mgr.set_host_status(pane, shown.status(agent), shown.failure);
+                    changed = true;
+                }
+                // A hostless pause ended.
+                None if !mgr.chats.hosted_by(pane, None) => changed |= mgr.end_host(pane),
+                None => {}
             }
         }
-        broadcast_state(&mgr);
+        if changed {
+            broadcast_state(&mgr);
+        }
     }
-    for (pane, seq, agent) in look_up {
+    for (pane, chat, seq, agent) in look_up {
         let state = state.clone();
         tokio::spawn(async move {
-            if let Some(at) = crate::agent_limits::exhausted_reset(&state, agent).await {
-                state.read().await.chats.set_limit_reset(pane, seq, at);
+            let at = crate::agent_limits::exhausted_reset(&state, agent).await;
+            let mut mgr = state.write().await;
+            // Saved with the pane, so a restart keeps it.
+            if let Some(info) = mgr.chats.lookup_done(pane, chat, seq, at) {
+                if let Some(pane) = mgr
+                    .find_pane_mut(pane)
+                    .filter(|pane| pane.chat.as_ref().is_some_and(|chat| chat.id == info.id))
+                {
+                    pane.chat = Some(info);
+                    broadcast_state(&mgr);
+                }
             }
         });
     }
-    for (pane, live) in due {
-        resume(state, pane, live).await;
+    for due in due {
+        resume(state, &due).await;
     }
     next
 }
 
-async fn resume(state: &AppState, pane: Uuid, live: bool) {
-    if live {
-        if let Err(error) = state.read().await.chats.resume_paused(pane) {
+async fn resume(state: &AppState, due: &Due) {
+    let now = super::limit::now_seconds();
+    let pane = due.pane;
+    if due.live {
+        if let Err(error) = state.read().await.chats.deliver(due, now) {
             tracing::warn!("cannot resume the chat in pane {pane}: {error}");
         }
         return;
     }
     // The host is gone (oodi restarted): start one, and resume once it's
-    // there.
+    // there. A failed start is retried after a backoff.
+    if !state.read().await.chats.begin_launch(due, now) {
+        return;
+    }
     if let Err(error) = super::sockets::resume(state, pane).await {
         tracing::warn!("cannot restart the paused chat in pane {pane}: {error}");
     }

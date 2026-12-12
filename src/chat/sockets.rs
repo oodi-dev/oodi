@@ -68,7 +68,7 @@ async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
         id: chat_id,
         agent,
         session_id: session_id.filter(|id| valid_session(id)),
-        dont_resume: None,
+        limit: None,
     };
     let restore = {
         let mgr = state.read().await;
@@ -76,11 +76,11 @@ async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
             return;
         };
         // A canceled pause stays canceled.
-        info.dont_resume = mgr
+        info.limit = mgr
             .find_pane(pane_id)
             .and_then(|pane| pane.chat.as_ref())
             .filter(|chat| chat.id == info.id)
-            .and_then(|chat| chat.dont_resume);
+            .and_then(|chat| chat.limit);
         restore
     };
     let loaded = if restore {
@@ -328,6 +328,11 @@ async fn detached(state: &AppState, pane_id: Uuid, conn: u64) {
     tokio::spawn(async move {
         tokio::time::sleep(HOST_GRACE).await;
         let mut mgr = state.write().await;
+        // A paused chat keeps waiting for its reset, which starts a host.
+        if mgr.chats.paused(pane_id) {
+            mgr.chats.waker().notify_one();
+            return;
+        }
         if !mgr.chats.hosted_by(pane_id, None) && mgr.end_host(pane_id) {
             broadcast_state(&mgr);
         }
@@ -412,10 +417,14 @@ pub struct FollowQuery {
 enum ClientMessage {
     /// Starts a host for a chat whose agent isn't running.
     Resume,
-    /// Ends a usage-limit pause now.
-    ResumeNow,
-    /// Cancels a usage-limit pause.
-    DontResume,
+    /// Ends the usage-limit pause on turn `seq` now.
+    ResumeNow {
+        seq: u64,
+    },
+    /// Cancels the usage-limit pause on turn `seq`.
+    DontResume {
+        seq: u64,
+    },
     /// Ends the chat and closes its pane; a failure's error names `request_id`.
     Close {
         #[serde(default)]
@@ -556,18 +565,23 @@ async fn client_message(
         ClientMessage::Resume => {
             return resume(state, pane_id).await.err().and_then(error);
         }
-        ClientMessage::ResumeNow => {
-            return state
-                .read()
-                .await
-                .chats
-                .resume_now(pane_id)
-                .err()
-                .and_then(error);
+        ClientMessage::ResumeNow { seq } => {
+            let due =
+                state
+                    .read()
+                    .await
+                    .chats
+                    .resume_now(pane_id, seq, super::limit::now_seconds());
+            return match due {
+                Err(message) => error(message),
+                Ok(None) => None,
+                // Its host is gone: start one, and say if that fails.
+                Ok(Some(_)) => resume(state, pane_id).await.err().and_then(error),
+            };
         }
-        ClientMessage::DontResume => {
+        ClientMessage::DontResume { seq } => {
             let mut mgr = state.write().await;
-            let chat = match mgr.chats.dont_resume(pane_id) {
+            let chat = match mgr.chats.dont_resume(pane_id, seq) {
                 Ok(chat) => chat,
                 Err(message) => return error(message),
             };
@@ -773,7 +787,7 @@ mod tests {
             id: Uuid::new_v4(),
             agent: crate::tasks::AgentCli::Claude,
             session_id: None,
-            dont_resume: None,
+            limit: None,
         };
         mgr.find_pane_mut(original).unwrap().chat = Some(info.clone());
         assert_eq!(can_attach(&mgr, original, &info), Some(true));
@@ -987,7 +1001,7 @@ mod link_tests {
                 id: chat_id,
                 agent: crate::tasks::AgentCli::Codex,
                 session_id: None,
-                dont_resume: None,
+                limit: None,
             },
             true,
             other,
