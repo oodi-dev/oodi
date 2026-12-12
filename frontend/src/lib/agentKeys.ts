@@ -54,9 +54,9 @@ export interface PageKeyInfo {
   applies: boolean;
 }
 
-// Controls that take keys themselves.
+// Controls that take keys themselves, menu triggers' typeahead included.
 export const OWN_KEYS =
-  'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"]';
+  'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"], [aria-haspopup="listbox"], [aria-haspopup="menu"], [aria-haspopup="true"]';
 /** A page's filter field, whose `inFilter` entries still run. */
 export const FILTER_FIELD = '[data-agent-filter]';
 /** Where keys belong to an agent's terminal or chat, or an editor. */

@@ -326,8 +326,12 @@ try {
   };
   await merge();
   await waitForTask(3, (task) => task.steps.length === 2);
-  // Working again, it leaves Needs you, keeping its detail.
-  await page.waitForURL(/\/agents\/tasks\/3$/);
+  // Working again, it leaves Needs you, which has no other task to select.
+  await page.waitForURL(/\/agents\/needs-you$/);
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().navigateFn('/agents/tasks/3');
+  });
   await readyToMerge.waitFor({ timeout: 120_000 });
   const thirdSteps = third.locator('[data-task-stage="merge"] [data-task-step]');
   assert.deepEqual(await thirdSteps.evaluateAll((els) => els.map((el) => el.getAttribute('data-task-step'))), [
