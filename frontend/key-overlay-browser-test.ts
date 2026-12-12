@@ -171,9 +171,21 @@ try {
   await settled(page);
   await page.getByText("C-a z isn’t bound in the Agents view").first().waitFor();
   assert(!(await everShown()).includes('Zoom pane'), 'no Panes label in Agents');
+  // With no task terminal, chat, or editor to take it, a second prefix sends nothing.
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('u');
+  await page.waitForURL(/\/agents\/usage/);
+  await settled(page);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  await settled(page);
+  await waitForEntry('not bound');
+  assert(!(await everShown()).includes('Send prefix'), 'nothing to send the prefix to');
+  // The shared toggle names where it goes.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
   await page.waitForURL((u) => !u.pathname.startsWith('/agents'));
+  await waitForEntry('Back to Panes');
   await settled(page);
   console.log('PASS labels follow the view');
 

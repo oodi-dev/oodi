@@ -301,7 +301,9 @@ try {
   });
 
   await step('overrides apply in their views', async () => {
-    writeConfig('[keys]\nagents-epics = "e"\nagents-tasks = "F2"\n\n[agents-keys]\nnew-epic = "T"\nnew-task = "Space"\n');
+    writeConfig(
+      '[keys]\nagents-epics = "e"\nagents-tasks = "F2"\n\n[agents-keys]\nnew-epic = "T"\nnew-task = "Space"\nnew-workspace = "C-a"\n',
+    );
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore
@@ -334,11 +336,28 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.press(':');
     await page.keyboard.type('New task');
+    // Space by name.
+    await page.locator('dialog:modal').getByText('C-a, then Space', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await taskForm.waitFor();
     assert.equal(await path(), '/agents/usage');
     await page.keyboard.press('Escape');
     await taskForm.waitFor({ state: 'detached' });
+    // A key that is the prefix can't be pressed after it, so key help and the palette leave it out.
+    await prefixKey('?');
+    const help = page.getByRole('dialog', { name: 'Key bindings' });
+    const agentsKeys = help.getByRole('tabpanel', { name: 'Agents' });
+    await agentsKeys.locator('li', { hasText: 'New task' }).locator('kbd', { hasText: 'Space' }).waitFor();
+    assert.equal(await agentsKeys.locator('li', { hasText: 'New workspace' }).count(), 0);
+    await page.keyboard.press('Escape');
+    await help.waitFor({ state: 'detached' });
+    await prefixKey(':');
+    const palette = page.locator('dialog:modal');
+    await palette.locator('input').first().fill('New workspace');
+    await palette.getByText('New workspace', { exact: true }).waitFor();
+    assert.equal(await palette.getByText(/C-a, then/).count(), 0);
+    await page.keyboard.press('Escape');
+    await palette.waitFor({ state: 'detached' });
     await prefixKey('a');
     assert(!(await path()).startsWith('/agents'), await path());
     await terminal(left).click();

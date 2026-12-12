@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { viewBinds } from '../lib/viewKeys';
+import { keyText, viewBinds } from '../lib/viewKeys';
 import { isAgentsPath } from '../lib/views';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize, useAlertWidth } from '../lib/dialogSize';
@@ -112,7 +112,7 @@ function actionCommands(commands: Command[], config: ClientConfig | null, view: 
       return {
         id: `${ACTION_ID_PREFIX}${action}`,
         label: actionLabel(action, config?.popups),
-        description: bound ? `${prefix}, then ${bound.join(' or ')}` : '',
+        description: bound ? `${prefix}, then ${bound.map(keyText).join(' or ')}` : '',
         confirm: null,
         editorKeys: EDITOR_COMMANDS.includes(action)
           ? [...rootKeys(action, config), ...editorKeys(action, vim)]

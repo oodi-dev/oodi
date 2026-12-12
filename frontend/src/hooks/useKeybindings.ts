@@ -119,6 +119,13 @@ function sendPrefix(sessionId: string, p: ParsedKey, send: (msg: ClientMessage) 
 }
 
 /** Sends the prefix to the Agents view's terminal, chat, or editor holding `target`, if one does. */
+/** Whether `sendPrefixToTaskAgent` has somewhere to send the prefix. */
+function taskAgentTakesPrefix(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest<HTMLElement>('[data-page-editor]')?.dataset.pageEditor) return true;
+  return !!target.closest<HTMLElement>('[data-task-agent]')?.dataset.taskAgent;
+}
+
 function sendPrefixToTaskAgent(target: EventTarget | null, p: ParsedKey, send: (msg: ClientMessage) => void) {
   // An epic's page's editor.
   const editor = target instanceof Element ? target.closest<HTMLElement>('[data-page-editor]') : null;
@@ -519,11 +526,12 @@ export function useKeybindings(
         prefixActiveRef.current = false;
         // prefix prefix → send the prefix key itself to the pane (tmux send-prefix).
         if (matchesPrefix(e, prefixRef.current)) {
-          keyCaster.note(e, { kind: 'binding', label: 'Send prefix' });
-          if (sendPrefixToTaskAgent(e.target, prefixRef.current, sendRef.current)) return;
+          const agent = taskAgentTakesPrefix(e.target);
           // The Agents view has no pane to send it to, and never leaves for Panes.
-          if (isAgentsPath(window.location.pathname)) return;
-          sendPrefix(sessionIdRef.current, prefixRef.current, sendRef.current);
+          const sends = agent || !isAgentsPath(window.location.pathname);
+          keyCaster.note(e, { kind: 'binding', label: sends ? 'Send prefix' : null });
+          if (agent) sendPrefixToTaskAgent(e.target, prefixRef.current, sendRef.current);
+          else if (sends) sendPrefix(sessionIdRef.current, prefixRef.current, sendRef.current);
           return;
         }
         const agents = isAgentsPath(window.location.pathname);
@@ -546,6 +554,8 @@ export function useKeybindings(
 }
 
 function castLabel(action: string): string {
+  // `agents` toggles: from Agents it goes back.
+  if (action === 'agents' && isAgentsPath(window.location.pathname)) return 'Back to Panes';
   return actionLabel(action, useStore.getState().config?.popups);
 }
 

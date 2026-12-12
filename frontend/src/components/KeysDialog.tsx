@@ -214,7 +214,6 @@ function KeySectionList({
 function ViewKeys({ view, config }: { view: KeyView; config: ClientConfig | null }) {
   const binds = viewBinds(config, view);
   const { own, shared } = viewSections(view, binds, config);
-  const other = view === 'agents' ? 'panes' : 'agents';
   return (
     <>
       <Text color="secondary">
@@ -230,8 +229,8 @@ function ViewKeys({ view, config }: { view: KeyView; config: ClientConfig | null
       ) : null}
       {shared.length ? (
         <VStack gap={0} data-key-group="shared">
-          <Heading level={3}>Shared</Heading>
-          <Text color="secondary">These mean the same in the {VIEW_NAMES[other]}.</Text>
+          <Heading level={3}>Shared actions</Heading>
+          <Text color="secondary">Actions of both views. Each tab shows the keys they have in its view.</Text>
           {shared.map((section) => (
             <KeySectionList key={section.title} section={section} binds={binds} config={config} />
           ))}
