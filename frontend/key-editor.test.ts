@@ -3,6 +3,7 @@ import type { ClientConfig } from './src/generated/protocol';
 import { keyRows, recordedKey, takenNote } from './src/lib/keyEditor';
 
 const config = {
+  prefix: 'C-a',
   binds: [],
   popups: [],
   shared_actions: ['agents', 'agents-tasks', 'command-palette'],
@@ -82,4 +83,11 @@ test('an alias keeps an action whose key was taken, beside the note', () => {
   // An alias never takes a key another bind has.
   const taken = keyRows(config, { keys: { 'zoom-pane': 'ArrowLeft', 'clock-mode': 'h' }, agentsKeys: {} });
   expect(find(taken, 'panes', 'navigate-left')).toMatchObject({ key: 'ArrowLeft', unbound: true });
+});
+
+test("a key that is the prefix says it can't follow it", () => {
+  const rows = keyRows(config, { keys: {}, agentsKeys: { 'new-task': 'C-a' } });
+  const task = find(rows, 'agents', 'new-task');
+  expect(takenNote(task, config, 'C-a')).toBe("C-a is the prefix, so it can't follow it");
+  expect(takenNote(task, config, 'C-b')).toBe('');
 });

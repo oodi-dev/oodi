@@ -1183,7 +1183,7 @@ export function ConfigPage({ config, send, request }: Props) {
     ],
     keybinds: bindingRows.map((row) => {
       const field = row.group === 'agents' ? 'agentsKeyOverrides' : 'keyOverrides';
-      const note = takenNote(row, config);
+      const note = takenNote(row, config, draft.prefix.trim() || config.prefix);
       const group = KEY_GROUPS[row.group];
       return {
         ...listEntry(

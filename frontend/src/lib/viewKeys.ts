@@ -20,7 +20,7 @@ export function viewBinds(config: ClientConfig | null, view: KeyView): Bind[] {
 }
 
 /** Whether a bind's key is the prefix chord, as `useKeybindings`' `bindFor` would see it. */
-function isPrefixKey(key: string, prefix: NonNullable<ReturnType<typeof parsePrefix>>): boolean {
+export function isPrefixKey(key: string, prefix: NonNullable<ReturnType<typeof parsePrefix>>): boolean {
   const match = /^(C-)?(M-)?(.+)$/s.exec(key);
   if (!match) return false;
   const event = { ctrlKey: !!match[1], altKey: !!match[2], key: match[3], code: '' } as KeyboardEvent;

@@ -1,7 +1,8 @@
 import type { Bind, ClientConfig } from '../generated/protocol';
 import type { KeyView } from '../state/types';
 import { actionLabel, popupIndex } from './actionLabel';
-import { keyText } from './viewKeys';
+import { isPrefixKey, keyText } from './viewKeys';
+import { parsePrefix } from './prefixKey';
 
 /**
  * Settings' key editor: the server's `resolve_table`, run on the draft's
@@ -90,14 +91,19 @@ export type KeyRow = {
 
 const VIEW_NAMES: Record<KeyView, string> = { panes: 'Panes', agents: 'Agents' };
 
-/** "T runs New epic instead", per view for shared actions. */
-export function takenNote(row: KeyRow, config: ClientConfig): string {
-  return row.taken
-    .map(({ view, key, by }) => {
-      const where = row.group === 'shared' ? `In ${VIEW_NAMES[view]}, ` : '';
-      return `${where}${keyText(key)} runs ${actionLabel(by, config.popups)} instead`;
-    })
-    .join('. ');
+/**
+ * "T runs New epic instead", per view for shared actions, and a key that is
+ * `prefix` itself, which can't follow the prefix (a second one sends it).
+ */
+export function takenNote(row: KeyRow, config: ClientConfig, prefix: string = config.prefix): string {
+  const notes = row.taken.map(({ view, key, by }) => {
+    const where = row.group === 'shared' ? `In ${VIEW_NAMES[view]}, ` : '';
+    return `${where}${keyText(key)} runs ${actionLabel(by, config.popups)} instead`;
+  });
+  const parsed = parsePrefix(prefix);
+  if (!row.unbound && parsed && isPrefixKey(row.key, parsed))
+    notes.push(`${keyText(row.key)} is the prefix, so it can't follow it`);
+  return notes.join('. ');
 }
 
 /**
