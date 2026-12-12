@@ -19,18 +19,20 @@ in QEMU, UTM, Multipass, Proxmox, and other hypervisors that read qcow2.
   [VS Code](../features/vscode.md), and Neovim 0.12+;
 - Git, ripgrep, fd, fzf, jq, lsof, build tools, Node, Bun, and the bash,
   zsh, and fish shells;
-- Rust (through rustup, for the `ubuntu` user) and Go;
+- Go;
 - the GitHub, GitLab, and Gitea CLIs (`gh`, `glab`, `gt`);
-- language servers for the native editor: rust-analyzer, gopls, clangd,
+- language servers for the native editor: gopls, clangd,
   typescript-language-server, ty, ruff, basedpyright, bash-language-server,
   yaml-language-server, the JSON, CSS, and HTML servers from
   vscode-langservers-extracted, lua-language-server, taplo, just-lsp,
   rumdl, and harper-ls;
-- Codex, and Tailscale.
+- Tailscale.
 
 The first boot installs Claude Code, Antigravity CLI (`agy`), and Grok Build
 with their official installers, since their licenses may not allow
-redistributing them. The image holds no logins, tokens, or SSH keys.
+redistributing them, and Codex and Rust (through rustup, for the `ubuntu`
+user, with rust-analyzer), which would make the image too large for a
+release file. The image holds no logins, tokens, or SSH keys.
 
 ## Download it
 
@@ -45,7 +47,7 @@ curl -fLO $base/oodi-agent-ubuntu-26.04-amd64.qcow2 &&
   sha256sum -c oodi-agent-ubuntu-26.04-amd64.qcow2.sha256 # macOS: shasum -a 256 -c
 ```
 
-The image is about 1.8 GB. These URLs always give the latest release's
+The image is about 1.9 GB. These URLs always give the latest release's
 image; for another release, use `releases/download/v<version>/` instead of
 `releases/latest/download/`. Images are built after a release is
 published and added to it later, so just after a release the latest one may
@@ -77,8 +79,8 @@ the size you want: it is 20 GB, and the root file system grows to fill a
 larger disk at boot.
 
 On the first boot, the console shows the address and access token once oodi
-is up, which takes under a minute. The agents install after that, in a
-minute or so on a fast connection:
+is up, which takes under a minute. Rust and the agents install after that,
+in a minute or so on a fast connection:
 
 ```
 oodi is serving at:
@@ -278,12 +280,12 @@ nothing. Sandboxed sessions and `just vm` do this.
 
 `extras/image/build.sh` runs Packer's QEMU builder (`agent-image.pkr.hcl`),
 which boots the cloud image with a NoCloud seed served over HTTP and runs, as
-root, `provision.sh` (shared with sandboxes and `just vm`),
-`provision-image.sh` (Chromium from the xtradeb PPA, since Ubuntu's is a
+root, `provision.sh` (shared with sandboxes and `just vm`; without Rust,
+its last step), `provision-image.sh` (Chromium from the xtradeb PPA, since Ubuntu's is a
 snap that can't write oodi's hidden profile directory; openvscode-server;
-Tailscale; oodi; `oodi-firstboot.service`; and `net.ifnames=0`, so the
+Tailscale; oodi; `oodi-firstboot.service`; `net.ifnames=0`, so the
 network interface is `eth0` from the start, as Multipass's network config
-names it), and `clean-image.sh`
+names it; and no kernel headers, which only build out-of-tree modules), and `clean-image.sh`
 (`cloud-init clean`, machine ID, SSH host keys and authorized keys, the
 password, apt lists, logs; then `fstrim`). Packer's `qemu-img convert -c`
 then writes the compressed disk.
@@ -298,12 +300,15 @@ addresses (including `OODI_PUBLIC_URLS`) changed, unless you replaced that servi
 status` reports the machine logged in (`BackendState` `Running`, waiting up
 to 30 s while tailscaled starts), and then makes `ubuntu` Tailscale's
 operator, so oodi can run `tailscale serve`. It goes back to the LAN only
-once Tailscale is logged out or stopped; when Tailscale doesn't answer or is
-still starting, oodi keeps serving where it last did. The addresses it shows are
+once Tailscale is logged out or stopped, first removing the `tailscale
+serve` route oodi made, which a stopped Tailscale keeps listening on (it
+reports any other route on the port); when Tailscale
+doesn't answer or is still starting, oodi keeps serving where it last did. The addresses it shows are
 those of the server that answered, so a service you replaced shows its own. Once oodi answers, it
 writes the address and token to the console, `/etc/issue.d/oodi.issue`, and
 `/var/lib/oodi/urls`, which `/etc/update-motd.d/90-oodi` reads. Then it
-installs the agents (`install-agents.sh`) and oodi's agent hooks, at every
+installs Rust (running `provision.sh` again), the agents
+(`install-agents.sh`), and oodi's agent hooks, at every
 boot until that succeeds; `sudo systemctl restart oodi-firstboot` retries at
 once.
 

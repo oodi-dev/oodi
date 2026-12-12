@@ -27,22 +27,48 @@ actions, saved state, and API types can change in any release.
   the footer lists the keys that apply to the selected epic. Deleting and
   canceling ask first, answered with `y` or `n`
   ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- Team mode: with `[team] url` set, each member signs in at that address
+  with a passkey, the access token (or an `oodi team-setup` link) sets up
+  the first admin and then works only as `Bearer` for the CLI and
+  automation, pairing links are off, and only admins can upgrade or shut
+  down the server. See the trust model in Access tokens → Team mode first
+  ([#379](https://github.com/oodi-dev/oodi/pull/379)).
 - The Agents view's Usage page can show one model, picked in its By model
   table, and works from the keyboard: `m` and `a` step through models and
   agents, `[` and `]` shorten or lengthen the time range, `t` changes the
-  token type, and Tab reaches every control.
+  token type, and Tab reaches every control
+  ([#386](https://github.com/oodi-dev/oodi/pull/386)).
 
 ### Changed
 
+- Prefix keys are per view. The Agents view has its own keys
+  (`<prefix> + t` Tasks, `T` new task, `e`/`E` epics, `w`/`W` workspaces,
+  `n` Needs you, `l` Live, `u` Usage, `A` new chat), and other keys no
+  longer switch to the Panes view. `[agents-keys]` sets its create actions;
+  shared actions such as `agents`, sessions, the command palette, and the
+  new page actions (`agents-needs-you`, `agents-epics`, `agents-tasks`,
+  `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
+  for both views. A key set in `[keys]` now takes the key from the default
+  bound to it.
+- Key help (`<prefix> + ?`), the key overlay, and the command palette show
+  the keys of the view you're in. Key help has an Agents and a Panes tab,
+  the current view's first, each listing its own keys and then the shared
+  ones.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task
   too; and focus starts in the first field and stays on the form or picker
   after adding or removing a dependency or a review stage.
+- The agent VM image installs Rust and Codex at first boot, so it stays under
+  GitHub's 2 GiB limit for release files
+  ([#387](https://github.com/oodi-dev/oodi/pull/387)).
 - The agent VM image serves oodi over HTTPS on your tailnet once you log
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
   docs explain why HTTPS matters and lead the Multipass steps with it.
+- On the collapsed side nav, the Agents view's Needs you item shows its
+  count in a badge on its icon, as the Agents item does, not only in its
+  tooltip.
 
 ### Fixed
 
