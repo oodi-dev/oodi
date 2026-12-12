@@ -41,6 +41,11 @@ actions, saved state, and API types can change in any release.
   automation, pairing links are off, and only admins can upgrade or shut
   down the server. See the trust model in Access tokens → Team mode first
   ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+- The Agents view's Usage page can show one model, picked in its By model
+  table, and works from the keyboard: `m` and `a` step through models and
+  agents, `[` and `]` shorten or lengthen the time range, `t` changes the
+  token type, and Tab reaches every control
+  ([#386](https://github.com/oodi-dev/oodi/pull/386)).
 - An epic's page works from the keyboard: `1`–`4` and Tab go to its tasks,
   docs, history, and compaction, `Esc` goes back to the list, and in its
   tasks `j`/`k` select, `Enter` opens, and `n` creates a task in the epic.
@@ -85,6 +90,9 @@ actions, saved state, and API types can change in any release.
 
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere.
+- A chat's question and permission cards, finished requests, error
+  messages, and plan fit narrow chats: long paths and URLs in them wrap
+  instead of cutting off the card's text, options, and Other field.
 
 ## [0.0.249] - 2026-12-12
 

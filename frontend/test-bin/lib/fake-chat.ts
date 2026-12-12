@@ -38,7 +38,7 @@ type Step =
   | { kind: 'tool'; command: string; output: string; ask: boolean }
   | { kind: 'edit'; path: string; before: string; after: string }
   | { kind: 'plan'; entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
-  | { kind: 'question'; question: string; options: string[] }
+  | { kind: 'question'; question: string; options: string[]; header?: string }
   | { kind: 'wait' }
   | { kind: 'background' }
   | { kind: 'fail'; message: string };
@@ -63,6 +63,17 @@ function script(text: string): Step[] {
       { kind: 'tool', command: 'ls', output: 'hello.txt', ask: true },
       { kind: 'say', text: 'There is **hello.txt**.' },
     ];
+  // Long unbroken words in every kind of row, for narrow chats.
+  if (words.includes('long path')) {
+    const path = `/var/folders/mm/j0r5cm7n1rnglhp8rqcf3tk80000gn/T/tmp.abc/${'x'.repeat(60)}/key`;
+    return [
+      { kind: 'plan', entries: [{ content: `Read ${path}`, status: 'in_progress' }] },
+      { kind: 'think', text: `Looking at ${path}.` },
+      { kind: 'tool', command: `cat ${path}`, output: path, ask: true },
+      { kind: 'question', header: path, question: `Delete ${path}?`, options: ['Yes', 'No'] },
+      { kind: 'say', text: `Removed \`${path}\`, see https://example.com${path}${path}.` },
+    ];
+  }
   if (words.includes('question'))
     return [{ kind: 'question', question: 'Which color?', options: ['Red', 'Blue'] }];
   if (words.includes('plan'))
@@ -299,7 +310,7 @@ async function claude() {
         }
         case 'question': {
           const tool = id('toolu_');
-          const input = { questions: [{ question: step.question, header: 'Color', multiSelect: false, options: step.options.map((label) => ({ label, description: `The color ${label.toLowerCase()}` })) }] };
+          const input = { questions: [{ question: step.question, header: step.header ?? 'Color', multiSelect: false, options: step.options.map((label) => ({ label, description: `The color ${label.toLowerCase()}` })) }] };
           send({ type: 'assistant', message: { id: message, model, content: [{ type: 'tool_use', id: tool, name: 'AskUserQuestion', input }] }, session_id: session });
           const request = id('req-');
           send({ type: 'control_request', request_id: request, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: tool } });
@@ -505,7 +516,7 @@ async function codex() {
           notify('turn/plan/updated', { threadId: thread, turnId, plan: step.entries.map((e) => ({ step: e.content, status: e.status === 'in_progress' ? 'inProgress' : e.status })) });
           break;
         case 'question': {
-          const reply = (await request('item/tool/requestUserInput', { threadId: thread, turnId, itemId: id('ask-'), questions: [{ id: 'color', header: 'Color', question: step.question, options: step.options.map((label) => ({ label, description: `The color ${label.toLowerCase()}` })) }] })) as { answers?: Record<string, { answers: string[] }> } | undefined;
+          const reply = (await request('item/tool/requestUserInput', { threadId: thread, turnId, itemId: id('ask-'), questions: [{ id: 'color', header: step.header ?? 'Color', question: step.question, options: step.options.map((label) => ({ label, description: `The color ${label.toLowerCase()}` })) }] })) as { answers?: Record<string, { answers: string[] }> } | undefined;
           if (interrupted) break;
           await say(`You picked ${reply?.answers?.color?.answers?.[0] ?? 'nothing'}.`);
           break;

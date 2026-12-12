@@ -116,7 +116,7 @@ const SECTION = '[data-agent-section]';
 export const sectionOf = (el: Element) => el.closest<HTMLElement>(SECTION);
 
 /** A section's focusable controls in Tab order, without an agent's terminal or chat or a nested section's. */
-function tabbables(section: HTMLElement): HTMLElement[] {
+export function tabbables(section: HTMLElement): HTMLElement[] {
   return [...section.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (el) =>
       !el.matches(':disabled') &&
