@@ -7,6 +7,8 @@
 // With $OODI_FAKE_AGENTS/no-models, Codex lists no models.
 // Claude with `--prompt-suggestions true` suggests a next prompt after a turn
 // whose prompt says "suggest", once the result is out, as Claude Code does.
+// Claude in a task step hits a usage limit first while
+// $OODI_FAKE_AGENTS/limit exists (removing it), and does the step once resumed.
 // Claude's "background work" starts a background shell that runs until
 // $OODI_FAKE_AGENTS/background-done exists, then starts a turn by itself.
 // Asked to compact an epic's docs, it rewrites each in its worktree to its
@@ -156,6 +158,9 @@ const taskStep = (text: string) => {
   return task !== undefined && /oodi task report/.test(text);
 };
 
+// A task step that hit the usage limit, which the resume carries out.
+let limitedStep: string | null = null;
+
 // The task turn running, which an interrupt ends, as Claude Code kills its tools.
 let turnProc: ReturnType<typeof Bun.spawn> | null = null;
 
@@ -269,8 +274,20 @@ async function claude() {
       stream({ type: 'content_block_stop', index });
       index++;
     };
-    const steps = script(text);
-    if (taskStep(text)) steps.push({ kind: 'say', text: await taskTurn(text) });
+    let steps = script(text);
+    if (taskStep(text)) {
+      // With $OODI_FAKE_AGENTS/limit, a step first hits a usage limit, and
+      // does its work once resumed.
+      const limit = dir ? join(dir, 'limit') : '';
+      if (limit && existsSync(limit)) {
+        rmSync(limit);
+        limitedStep = text;
+        steps = [{ kind: 'limit' }];
+      } else steps.push({ kind: 'say', text: await taskTurn(text) });
+    } else if (limitedStep && /usage limit has reset/.test(text)) {
+      steps = [{ kind: 'say', text: await taskTurn(limitedStep) }];
+      limitedStep = null;
+    }
     for (const step of steps) {
       if (interrupted) break;
       switch (step.kind) {

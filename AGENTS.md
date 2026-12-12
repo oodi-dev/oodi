@@ -375,7 +375,13 @@ and with `Decide` an agent that stops without a report is reminded once
 (`InputSender::typed`). Follow-ups wait while the pane may hold a draft
 (`InputSender::draft`). A step takes one report, and `--step` keeps a late one
 from ending a later step in the same pane. Agent states without a report become
-attention (question, blocked, exited), which notifies. `announce` also
+attention (question, blocked, exited), which notifies. A step whose chat is
+paused on a usage limit isn't: it gets `Task::limit_wait` and a `UsageLimit`
+wait (a wait reason only, never attention), and so does a launch (new agent
+or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
+chat of it, or `agent_limits::last_exhausted`, the cached plan limits),
+until the resume time; `resume_interrupted` leaves paused chats to
+`chat::resume`. `announce` also
 notifies when a poll finds a manual-merge task `mergeable`, once per PR
 head (`Task::ready_notified` keeps every head announced), and once a task
 is merged (`merged_notified`), before its cleanup; tabs keep a ready toast

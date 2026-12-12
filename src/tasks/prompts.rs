@@ -687,6 +687,7 @@ mod tests {
             merge_in_flight: false,
             attention: None,
             waits: Vec::new(),
+            limit_wait: None,
             usage: None,
             check_rounds: Vec::new(),
             request: None,

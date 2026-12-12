@@ -58,7 +58,7 @@ import { searchPaths } from '../lib/nativeEditor/quickOpen';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 import { paneRectStyle } from '../state/layout';
-import { taskAgentPane } from '../lib/tasks';
+import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import type { ClientConfig, LayoutRect } from '../state/types';
@@ -450,14 +450,6 @@ function effortItems(effort: string | null, efforts: string[], onPick: (effort: 
     endContent: value === effort ? <Icon icon={Check} size="sm" /> : undefined,
     onClick: () => onPick(value),
   }));
-}
-
-/** A resume time in this browser's zone, with the day when it isn't today. */
-function resumeTime(seconds: number): string {
-  const at = new Date(seconds * 1000);
-  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (at.toDateString() === new Date().toDateString()) return time;
-  return `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
 }
 
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {

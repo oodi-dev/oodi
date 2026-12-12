@@ -1615,7 +1615,22 @@ since: number,
 until: number | null, reason: AttentionReason, };
 
 // prettier-ignore
-export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed";
+export type LimitWait = { agent: AgentCli,
+/**
+ * The step whose agent is paused; `None` while launches are held.
+ */
+step: number | null,
+/**
+ * Unix seconds.
+ */
+since: number,
+/**
+ * When oodi resumes the agent or launches, in Unix seconds.
+ */
+until: number, };
+
+// prettier-ignore
+export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "usage_limit";
 
 // prettier-ignore
 export type Attention = { reason: AttentionReason, message: string | null,
@@ -2251,6 +2266,11 @@ merged_notified: boolean, attention: Attention | null,
  */
 waits: Array<Wait>,
 /**
+ * What the task waits for now that isn't the user: an agent CLI's
+ * usage limit to reset.
+ */
+limit_wait: LimitWait | null,
+/**
  * The sum of its steps' usage; `None` if none reported any.
  */
 usage: AgentUsage | null,
@@ -2370,6 +2390,11 @@ merged_notified: boolean, attention: Attention | null,
  * pull request's checks failed, oldest first.
  */
 waits: Array<Wait>,
+/**
+ * What the task waits for now that isn't the user: an agent CLI's
+ * usage limit to reset.
+ */
+limit_wait: LimitWait | null,
 /**
  * The sum of its steps' usage; `None` if none reported any.
  */

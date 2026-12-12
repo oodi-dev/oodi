@@ -6536,7 +6536,8 @@
           "checks_failed",
           "conflicts",
           "forge_unreachable",
-          "pr_closed"
+          "pr_closed",
+          "usage_limit"
         ]
       },
       "BackgroundKind": {
@@ -9951,6 +9952,40 @@
           "critical"
         ]
       },
+      "LimitWait": {
+        "type": "object",
+        "description": "The task waits for an agent CLI's usage limit to reset (`[chat]\nresume-after-limit`): its step's agent paused on it, or a launch of that\nCLI held until then.",
+        "required": [
+          "agent",
+          "since",
+          "until"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentCli"
+          },
+          "step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The step whose agent is paused; `None` while launches are held.",
+            "minimum": 0
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds.",
+            "minimum": 0
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When oodi resumes the agent or launches, in Unix seconds.",
+            "minimum": 0
+          }
+        }
+      },
       "Listener": {
         "type": "object",
         "required": [
@@ -13076,6 +13111,17 @@
               "$ref": "#/components/schemas/Wait"
             },
             "description": "When the task waited for the user outside its steps, as when its\npull request's checks failed, oldest first."
+          },
+          "limit_wait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitWait",
+                "description": "What the task waits for now that isn't the user: an agent CLI's\nusage limit to reset."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "usage": {
             "oneOf": [

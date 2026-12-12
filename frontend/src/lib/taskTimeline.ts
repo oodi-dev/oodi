@@ -211,7 +211,7 @@ export function taskSegments(task: Task, now: number): Segment[] {
 
 /** A short name for the segment: "Review 1", "Review 1 · attempt 1", "CI", "Waiting on you". */
 export function segmentName(segment: Segment): string {
-  if (segment.wait) return ROLE_LABELS.waiting;
+  if (segment.wait) return segment.wait.reason === 'usage_limit' ? 'Waiting on a usage limit' : ROLE_LABELS.waiting;
   if (segment.step) return stepLabel(segment.step) + (segment.attempt ? ` · restarted attempt ${segment.attempt}` : '');
   return ROLE_LABELS[segment.role];
 }

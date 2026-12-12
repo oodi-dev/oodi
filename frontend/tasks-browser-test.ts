@@ -1593,6 +1593,42 @@ try {
   await chatPanel.getByRole('button', { name: 'Show the chat' }).click();
   await chatAgent.locator(`[data-chat-pane="${implemented.pane_id}"]`).waitFor();
 
+  // A chat step that hits a usage limit waits for its reset, not for the user, and goes on.
+  writeFileSync(path.join(agents, 'limit'), '');
+  const limitCreated = cli(['create', 'Limited', '--repo', repo, '--interface', 'chat', '--review', 'self'], 'Hi.');
+  assert.equal(limitCreated.status, 0, limitCreated.stderr);
+  const limitId = limitCreated.stdout.trim();
+  type LimitedTask = Task & {
+    limit_wait: { step: number | null } | null;
+    steps: { waits: { reason: string; until: number | null }[] }[];
+  };
+  const showLimited = () => JSON.parse(cli(['show', limitId]).stdout) as LimitedTask;
+  await openTasks(`/agents/tasks/${limitId}`);
+  const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
+  // The status line, besides the chat's own banner.
+  await limitDetail.locator('span').getByText(/^Usage limit reached · resumes at /).first().waitFor({ timeout: 60_000 });
+  const paused = showLimited();
+  assert.equal(paused.attention, null);
+  assert.equal(paused.limit_wait?.step, 0);
+  // Listed as running, not under Needs you.
+  await page.locator(`[data-task-group="running"] [data-task-row="${limitId}"]`).waitFor();
+  // Resumed after the reset, the step reports and the self review follows.
+  await poll(
+    () => {
+      const task = showLimited();
+      assert.equal(task.attention, null, 'a usage limit needed the user');
+      return task.phase === 'ready';
+    },
+    { timeout: 60_000, interval: 250 },
+  );
+  const resumed = showLimited();
+  assert.equal(resumed.limit_wait, null);
+  assert.deepEqual(
+    resumed.steps[0].waits.map((wait) => [wait.reason, wait.until !== null]),
+    [['usage_limit', true]],
+  );
+  assert(!existsSync(path.join(agents, 'limit')));
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

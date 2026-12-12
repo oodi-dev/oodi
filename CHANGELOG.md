@@ -58,6 +58,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Tasks wait out usage limits instead of needing you: a step whose chat
+  agent paused on its limit stays running and resumes with it, and no new
+  agent of that CLI starts until the limit resets. The task's status says
+  when it goes on.
 - Prefix keys are per view. The Agents view has its own keys
   (`<prefix> + t` Tasks, `T` new task, `e`/`E` epics, `w`/`W` workspaces,
   `n` Needs you, `l` Live, `u` Usage, `A` new chat), and other keys no

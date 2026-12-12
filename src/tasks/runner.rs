@@ -11,9 +11,9 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use super::{
-    git, now, now_millis, prompts, Attention, AttentionReason, ChecksRound, ChecksState,
-    ChecksStatus, Interface, MergeMode, ModelWindow, Phase, Placed, PrStatus, Questions, Readiness,
-    ReportKind, Step, StepKind, Task, TaskId, TaskPr,
+    git, now, now_millis, prompts, AgentCli, Attention, AttentionReason, ChecksRound, ChecksState,
+    ChecksStatus, Interface, LimitWait, MergeMode, ModelWindow, Phase, Placed, PrStatus, Questions,
+    Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
 };
 use crate::session::manager::SessionManager;
 use crate::session::{AgentState, NotificationLevel, PaneAlert};
@@ -114,6 +114,10 @@ pub(super) async fn resume_interrupted(state: &AppState) {
             Some(found) if found.pty.foreground_program().is_none() => {}
             _ => continue,
         }
+        // Its chat resumes once its usage limit resets (`chat::resume`).
+        if paused_on_limit(&mgr, pane) {
+            continue;
+        }
         // Only the fresh shell goes, never its workspace's own.
         let ws = task.workspace.and_then(|ws| mgr.workspaces.get(ws));
         if !super::borrowed(ws.as_ref(), pane) {
@@ -137,6 +141,70 @@ pub(super) async fn resume_interrupted(state: &AppState) {
     if killed {
         broadcast_state(&mgr);
     }
+}
+
+/// Whether the pane's saved chat ended its last turn on a usage limit, at
+/// startup, before `chat::resume` loads it.
+fn paused_on_limit(mgr: &SessionManager, pane: Uuid) -> bool {
+    if !mgr.chats.resumes_after_limit() {
+        return false;
+    }
+    let (Some(chat), Some(dir)) = (
+        mgr.find_pane(pane).and_then(|pane| pane.chat.as_ref()),
+        mgr.chats.dir(),
+    ) else {
+        return false;
+    };
+    crate::chat::store::ended_on_limit(&crate::chat::store::chat_file(&dir, chat.id))
+}
+
+/// Until when (Unix seconds) agents of `cli` wait for its usage limit to
+/// reset, if it is used up: a chat of it is paused on one, or its plan
+/// limits last read at 100%. Launches wait as long as a paused chat would.
+fn limit_held(mgr: &SessionManager, cli: AgentCli, now: u64) -> Option<u64> {
+    if !mgr.chats.resumes_after_limit() {
+        return None;
+    }
+    let plan =
+        crate::agent_limits::last_exhausted(cli).map(|at| at + crate::chat::store::resume_delay());
+    mgr.chats.exhausted(cli, now).max(plan)
+}
+
+/// What the step waits for that isn't the user: its agent paused on a
+/// usage limit, or, before it launches (a new agent or a follow-up), its
+/// agent's pause or its CLI's usage limit.
+fn limit_wait(mgr: &SessionManager, task: &Task, index: usize) -> Option<LimitWait> {
+    let step = &task.steps[index];
+    if step.report.is_some() || !mgr.chats.resumes_after_limit() {
+        return None;
+    }
+    let pane = if step.launched {
+        step.pane_id
+    } else {
+        task.follows_up(step)
+            .then(|| task.follow_up_pane(step))
+            .flatten()
+    };
+    if let Some(pane) = pane {
+        if let (Some(pause), Some(chat)) = (mgr.chats.pause_of(pane), mgr.chats.info(pane)) {
+            return Some(LimitWait {
+                agent: chat.agent,
+                step: step.launched.then_some(index),
+                since: 0,
+                until: pause.resumes_at,
+            });
+        }
+    }
+    if step.launched {
+        return None;
+    }
+    let until = limit_held(mgr, step.agent.cli, now())?;
+    Some(LimitWait {
+        agent: step.agent.cli,
+        step: None,
+        since: 0,
+        until,
+    })
 }
 
 fn typed(mgr: &SessionManager, pane: Uuid, interface: Interface) -> Option<u64> {
@@ -314,6 +382,23 @@ resolved, or choose Clean up to discard the worktree's changes."
         {
             return Ok(());
         }
+        // A usage limit: waited out, not the user's to answer.
+        let limit = limit_wait(&*state.read().await, task, index);
+        let waits = limit.is_some();
+        state.read().await.tasks.update(task.id, |t| {
+            if t.phase == Phase::Running && t.steps.len() == index + 1 {
+                t.set_limit_wait(limit);
+            }
+        });
+        if waits {
+            // Its next stop counts afresh, with time to start again.
+            if let Some(watch) = self.watches.get_mut(&(task.id, index)) {
+                watch.since = Instant::now();
+                watch.settled_since = None;
+            }
+            attend(state, task, None).await;
+            return Ok(());
+        }
         // Unless the user marked it done meanwhile.
         if !step.launched && step.report.is_none() {
             self.watches.insert((task.id, index), Watch::new());
@@ -341,6 +426,21 @@ resolved, or choose Clean up to discard the worktree's changes."
             }
             self.watches.remove(&(task.id, index));
             return finish(state, task, index).await;
+        }
+        let stopped = match step.pane_id {
+            Some(pane) => state.read().await.chats.stopped_on_limit(pane),
+            None => false,
+        };
+        if stopped && !step.dismissed {
+            let message = "The agent stopped at its usage limit and won't go on by itself, as \
+Don't resume was chosen. Prompt it once the limit resets.";
+            let need = (
+                AttentionReason::AgentError,
+                Some(message.into()),
+                step.pane_id,
+            );
+            attend(state, task, Some(need)).await;
+            return Ok(());
         }
         let mut need = self.observe(state, task, index).await;
         let asks = matches!(need, Some((AttentionReason::Question, ..)));
@@ -1994,6 +2094,7 @@ mod tests {
             merge_in_flight: false,
             attention: None,
             waits: Vec::new(),
+            limit_wait: None,
             usage: None,
             check_rounds: Vec::new(),
             request: None,
@@ -2821,6 +2922,221 @@ mod tests {
             .await
             .unwrap();
         assert!(get(&state, task.id).await.attention.is_none());
+    }
+
+    /// Feeds the chat in `pane` a turn that hit a usage limit resetting at
+    /// `resets_at`, after `seq - 1` events, and shows its status as the
+    /// chat's host would.
+    async fn hit_the_limit(state: &AppState, pane: Uuid, conn: u64, seq: u64, resets_at: u64) {
+        use crate::chat::event::{ChatEvent, SeqEvent, TurnEnd};
+        let events = vec![
+            SeqEvent {
+                seq,
+                at: 0,
+                event: ChatEvent::TurnStarted,
+            },
+            SeqEvent {
+                seq: seq + 1,
+                at: now_millis(),
+                event: ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    usage: None,
+                    message: Some("You've hit your 5-hour limit".into()),
+                    resets_at: Some(resets_at),
+                },
+            },
+        ];
+        show_chat(state, pane, conn, events).await;
+    }
+
+    async fn show_chat(
+        state: &AppState,
+        pane: Uuid,
+        conn: u64,
+        events: Vec<crate::chat::event::SeqEvent>,
+    ) {
+        let mut mgr = state.write().await;
+        mgr.chats.host_events(pane, conn, events);
+        let (agent, shown) = mgr.chats.shown(pane).unwrap();
+        mgr.set_host_status(pane, shown.status(agent), shown.failure);
+    }
+
+    fn open_limit_waits(waits: &[crate::tasks::Wait]) -> usize {
+        waits
+            .iter()
+            .filter(|w| w.reason == AttentionReason::UsageLimit && w.until.is_none())
+            .count()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn steps_wait_out_usage_limits_without_the_user() {
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let resets_at = now() + 3600;
+        hit_the_limit(&state, pane, conn, 1, resets_at).await;
+        let mut events = state.read().await.events().subscribe();
+        runner.step(&state, &task).await.unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.attention.is_none(), "{:?}", seen.attention);
+        let wait = seen.limit_wait.clone().unwrap();
+        assert_eq!(wait.agent, AgentCli::Claude);
+        assert_eq!(wait.step, Some(0));
+        assert_eq!(wait.until, resets_at + crate::chat::store::resume_delay());
+        assert_eq!(open_limit_waits(&seen.steps[0].waits), 1);
+        assert!(seen.waits.is_empty());
+        assert!(!seen.steps[0].reminded);
+        let notified = std::iter::from_fn(|| events.try_recv().ok())
+            .map(|event| serde_json::from_str::<serde_json::Value>(&event).unwrap())
+            .any(|event| !matches!(event["type"].as_str(), Some("tasks" | "state")));
+        assert!(!notified, "a paused step notified");
+        // Again: the same wait.
+        runner.step(&state, &seen).await.unwrap();
+        assert_eq!(get(&state, task.id).await.steps[0].waits.len(), 1);
+
+        // The resume starts a turn: the wait ends.
+        let started = crate::chat::event::SeqEvent {
+            seq: 3,
+            at: 0,
+            event: crate::chat::event::ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none() && seen.attention.is_none());
+        assert_eq!(seen.steps[0].waits.len(), 1);
+        assert_eq!(open_limit_waits(&seen.steps[0].waits), 0);
+
+        // With resuming off, the limit is the agent error it was.
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        state.read().await.chats.set_resume_after_limit(false);
+        hit_the_limit(&state, pane, conn, 1, now() + 3600).await;
+        runner.step(&state, &task).await.unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none());
+        assert_eq!(
+            seen.attention.as_ref().map(|a| a.reason),
+            Some(AttentionReason::AgentError)
+        );
+
+        // Don't resume: the user's again.
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        hit_the_limit(&state, pane, conn, 1, now() + 3600).await;
+        runner.step(&state, &task).await.unwrap();
+        state.read().await.chats.dont_resume(pane, 2).unwrap();
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none());
+        assert_eq!(
+            seen.attention.as_ref().map(|a| a.reason),
+            Some(AttentionReason::AgentError)
+        );
+        assert_eq!(open_limit_waits(&seen.steps[0].waits), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn launches_wait_for_a_usage_limit_to_reset() {
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let next = |cli: AgentCli, kind: StepKind| {
+            let id = task.id;
+            let state = state.clone();
+            async move {
+                state.read().await.tasks.update(id, |t| {
+                    let mut step = Step::new(kind, None, agent(cli));
+                    step.stage = (kind == StepKind::Fix).then_some(0);
+                    t.steps = vec![step];
+                });
+                get(&state, id).await
+            }
+        };
+
+        // A chat of the CLI paused on its limit holds new agents of it.
+        let resets_at = now() + 3600;
+        hit_the_limit(&state, pane, conn, 1, resets_at).await;
+        let until = resets_at + crate::chat::store::resume_delay();
+        let held = next(AgentCli::Claude, StepKind::Implement).await;
+        runner.step(&state, &held).await.unwrap();
+        let seen = get(&state, task.id).await;
+        assert!(!seen.steps[0].launched && seen.attention.is_none());
+        let wait = seen.limit_wait.clone().unwrap();
+        assert_eq!(
+            (wait.agent, wait.step, wait.until),
+            (AgentCli::Claude, None, until)
+        );
+        assert_eq!(open_limit_waits(&seen.waits), 1);
+        // Not another CLI's.
+        let other = next(AgentCli::Codex, StepKind::Implement).await;
+        assert!(limit_wait(&*state.read().await, &other, 0).is_none());
+
+        // A follow-up to the paused agent waits for its resume, whatever
+        // the step's CLI.
+        state
+            .read()
+            .await
+            .tasks
+            .update(task.id, |t| t.implementer_pane = Some(pane));
+        let fix = next(AgentCli::Codex, StepKind::Fix).await;
+        assert!(fix.follows_up(&fix.steps[0]));
+        let wait = limit_wait(&*state.read().await, &fix, 0).unwrap();
+        assert_eq!(
+            (wait.agent, wait.step, wait.until),
+            (AgentCli::Claude, None, until)
+        );
+
+        // Plan limits read at 100% hold launches until their reset.
+        let plan_reset = now() + 600;
+        let limits = crate::agent_limits::AgentLimits {
+            agent: "grok".into(),
+            plan: None,
+            updated_at: 0.0,
+            limits: vec![crate::agent_limits::AgentLimit {
+                label: "Session".into(),
+                percent: 100.0,
+                resets_at: Some(plan_reset as f64),
+                severity: crate::agent_limits::LimitSeverity::Critical,
+            }],
+            refreshing: false,
+        };
+        crate::agent_limits::set_last_read(AgentCli::Grok, Some(limits.clone()));
+        let grok = next(AgentCli::Grok, StepKind::Implement).await;
+        let wait = limit_wait(&*state.read().await, &grok, 0).unwrap();
+        assert_eq!(
+            (wait.agent, wait.until),
+            (
+                AgentCli::Grok,
+                plan_reset + crate::chat::store::resume_delay()
+            )
+        );
+        // Not once it reset.
+        let mut reset = limits;
+        reset.limits[0].resets_at = Some((now() - 1) as f64);
+        crate::agent_limits::set_last_read(AgentCli::Grok, Some(reset));
+        assert!(limit_wait(&*state.read().await, &grok, 0).is_none());
+        crate::agent_limits::set_last_read(AgentCli::Grok, None);
+
+        // The pause ends: the held launch goes ahead, its wait closed.
+        let held = next(AgentCli::Claude, StepKind::Implement).await;
+        runner.step(&state, &held).await.unwrap();
+        assert!(get(&state, task.id).await.limit_wait.is_some());
+        let started = crate::chat::event::SeqEvent {
+            seq: 3,
+            at: 0,
+            event: crate::chat::event::ChatEvent::TurnStarted,
+        };
+        show_chat(&state, pane, conn, vec![started]).await;
+        assert!(limit_wait(&*state.read().await, &held, 0).is_none());
+        // It launches (and fails here, without a worktree).
+        let _ = runner.step(&state, &get(&state, task.id).await).await;
+        let seen = get(&state, task.id).await;
+        assert!(seen.limit_wait.is_none());
+        assert_eq!(open_limit_waits(&seen.waits), 0);
+        assert!(seen.waits.iter().all(|w| w.until.is_some()));
     }
 
     #[cfg(unix)]
