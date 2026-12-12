@@ -1293,7 +1293,8 @@ try {
   // the New dialog; start over.
   await page.reload();
   await nav.getByRole('button', { name: 'New epic', exact: true }).waitFor();
-  assert.equal(await nav.locator('[data-page-count]').count(), 0, 'the rail shows counts');
+  // Of the counts, the rail shows only Needs you's, and that only when nonzero.
+  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
   for (const name of ['Memory', 'Server home volume'])
     assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();

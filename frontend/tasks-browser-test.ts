@@ -495,6 +495,10 @@ try {
   await page.locator('[data-task-group="attention"] [data-task-row="1"]').waitFor();
   // On the rail, the count rides in the item's name.
   await page.locator('a[data-agents-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
+  // And in a badge on its icon, not clipped to the icon's width.
+  const railCount = page.locator('a[data-agents-page="needs-you"] [data-page-count="needs-you"]');
+  assert.equal(await railCount.innerText(), '1');
+  assert((await railCount.locator('> *').boundingBox())!.width > 0, 'the rail badge shows its count');
   // Needs you lists only the tasks waiting on the user, and keeps its nav item selected.
   const tasksUrl = page.url();
   await page.locator('a[data-agents-page="needs-you"]').click();

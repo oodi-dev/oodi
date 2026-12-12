@@ -48,6 +48,9 @@ actions, saved state, and API types can change in any release.
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
   docs explain why HTTPS matters and lead the Multipass steps with it.
+- On the collapsed side nav, the Agents view's Needs you item shows its
+  count in a badge on its icon, as the Agents item does, not only in its
+  tooltip.
 
 ### Fixed
 
