@@ -1934,15 +1934,20 @@ off): the member a request or command acts as (`Principal::member`) is
 scoped onto its future with `team::acting` (a task-local: `protect_team`
 for HTTP, the control and files sockets for their commands, MCP's
 `call_tool`, since rmcp runs tools on the session's task), and `Pane::new`
-takes `team::actor()`; spawned tasks (the task runner) and startup act as
-nobody. In team mode an owned pane's shell, and its popups, get the pane token
+takes `team::actor()` (`launch_pty` too, before a command spawns); spawned
+tasks act as nobody (the task runner, startup) unless they carry it over
+(epic actions; standalone workspaces through `Workspace::created_by`, also
+after a restart). In team mode an owned pane's shell, and its popups, get the pane token
 `p1.<pane>.<HMAC>` (`Keys::pane_token`, under `state.session-key`, derived,
 never stored) as `OODI_AUTH_TOKEN`; `protect_team` takes it only as Bearer,
 never relayed, as `Principal::Pane { pane, owner }` while the pane exists and
 its owner is enabled (`Team::pane_principal` reads the `SessionManager`).
 It acts as the owner, role included. Unowned panes keep the access token,
 guests' shells the guest token, and `load_token` ignores a pane token in the
-server's environment.
+server's environment (`auth::env_token`). `team::while_valid` ends what a
+pane token keeps open (its handler and streamed body in `protect_team`, and
+each WebSocket handler) once the pane closes or its owner is disabled.
+`oodi upgrade` in a pane uses the pane's URL and token, as other commands do.
 
 Only one running server may own a persistence profile (held OS file lock).
 

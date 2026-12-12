@@ -122,7 +122,7 @@ or MCP. Its shell, and popups over it, get a pane token in
 `OODI_AUTH_TOKEN` in place of the access token, so `oodi` and the agents in
 it act as that member: they can do what the member can, but not what only
 admins can. A pane token works only while its pane exists and its owner
-isn't disabled. It is sent only as `Authorization: Bearer`, from the server's
+isn't disabled; connections it opened, such as `oodi events`, end then too. It is sent only as `Authorization: Bearer`, from the server's
 machine, never through oodi connect.
 
 Panes nobody created as a member, such as the session oodi starts with, those

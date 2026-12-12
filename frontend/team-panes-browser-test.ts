@@ -103,6 +103,46 @@ try {
     assert.match(shutdown, /^403$/m, shutdown);
   });
 
+  await step('a command started in a new window acts as the member at once', async () => {
+    const seen = path.join(scratch, 'command-me');
+    const script = `curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" "$OODI_API_URL/api/team/me" > '${seen}.tmp'; mv '${seen}.tmp' '${seen}'`;
+    const out = await inShell(bob, pane, 'command', `"$OODI_BIN" new-window -- sh -c '${script.replaceAll("'", "'\\''")}'`);
+    assert.match(out, /rc=0$/m, out);
+    await poll(() => existsSync(seen), { timeout: 15_000 });
+    const body = readFileSync(seen, 'utf8');
+    assert(body.includes(`"id":"${bobId}"`), body);
+  });
+
+  await step("`oodi upgrade` from the member's pane is refused as theirs", async () => {
+    const out = await inShell(bob, pane, 'upgrade', `"$OODI_BIN" upgrade`);
+    assert.match(out, /Only an admin can do this/, out);
+    assert.match(out, /rc=1$/m, out);
+  });
+
+  await step("a member's standalone workspace window is theirs", async () => {
+    const out = await inShell(
+      bob,
+      pane,
+      'workspace',
+      `d=$(mktemp -d) && git -C "$d" init -q && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init && "$OODI_BIN" workspace new --repo "$d" --interface none`,
+    );
+    assert.match(out, /rc=0$/m, out);
+    const id = out.match(/^\s*W?(\d+)\s*$/m)?.[1];
+    assert(id, out);
+    const shellPane = await poll(
+      async () => {
+        const response = await bob.request.get(`${url}/api/workspaces/${id}`);
+        if (!response.ok()) return undefined;
+        const ws = (await response.json()) as { shell_pane?: string; workspace?: { shell_pane?: string } };
+        return ws.shell_pane ?? ws.workspace?.shell_pane;
+      },
+      { timeout: 20_000 },
+    );
+    await poll(async () => (await panes(bob)).some((p) => p.id === shellPane && p.owner === bobId), {
+      timeout: 10_000,
+    });
+  });
+
   await step('panes its CLI creates are the member\'s too', async () => {
     const out = await inShell(bob, pane, 'split', `"$OODI_BIN" split-window -t ${pane}`);
     const id = out.match(/[0-9a-f-]{36}/)?.[0];
