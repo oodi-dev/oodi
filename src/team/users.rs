@@ -53,8 +53,8 @@ pub struct MemberSession {
 const MAX_SESSIONS: usize = 32;
 /// Invites last 72 hours.
 pub const INVITE_LIFETIME: u64 = 72 * 60 * 60;
-/// Pending invites kept; the oldest go first.
-const MAX_INVITES: usize = 100;
+/// Pending invites at most.
+pub const MAX_INVITES: usize = 100;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -224,15 +224,23 @@ impl Store {
     }
 
     /// Records an invite for a new random code, which only the link holds,
-    /// and returns the code.
-    pub fn invite(&mut self, role: Role, created_by: Option<Uuid>, now: u64) -> Option<String> {
-        let mut code = [0u8; 16];
-        aws_lc_rs::rand::fill(&mut code).ok()?;
-        let code = b64().encode(code);
+    /// and returns the code. Refused while `MAX_INVITES` are pending, rather
+    /// than revoking one already sent.
+    pub fn invite(
+        &mut self,
+        role: Role,
+        created_by: Option<Uuid>,
+        now: u64,
+    ) -> Result<String, String> {
         self.invites.retain(|i| i.expires > now);
         if self.invites.len() >= MAX_INVITES {
-            self.invites.remove(0);
+            return Err(format!(
+                "{MAX_INVITES} invites are pending, the most there can be; revoke one first."
+            ));
         }
+        let mut code = [0u8; 16];
+        aws_lc_rs::rand::fill(&mut code).map_err(|_| "No system randomness.".to_owned())?;
+        let code = b64().encode(code);
         self.invites.push(Invite {
             code_hash: code_hash(&code),
             role,
@@ -240,7 +248,7 @@ impl Store {
             expires: now + INVITE_LIFETIME,
             created_by,
         });
-        Some(code)
+        Ok(code)
     }
 
     /// The pending invite `code` names.
@@ -399,11 +407,15 @@ mod tests {
         assert_eq!(store.take_invite(&hash, 1_000).unwrap().role, Role::Member);
         assert!(store.take_invite(&hash, 1_000).is_none());
         assert!(store.pending_invite(&code, 1_000).is_none());
-        // Bounded, oldest first; expired ones go when another is made.
-        for _ in 0..MAX_INVITES + 1 {
+        // Bounded: a full list refuses, keeping the links already sent;
+        // expired ones make room.
+        for _ in 0..MAX_INVITES {
             store.invite(Role::Admin, None, 2_000).unwrap();
         }
+        let first = store.invites[0].code_hash.clone();
+        assert!(store.invite(Role::Admin, None, 2_000).is_err());
         assert_eq!(store.invites.len(), MAX_INVITES);
+        assert_eq!(store.invites[0].code_hash, first);
         store
             .invite(Role::Admin, None, 2_000 + INVITE_LIFETIME)
             .unwrap();

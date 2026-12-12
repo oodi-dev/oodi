@@ -12,7 +12,7 @@
 use utoipa::openapi::content::ContentBuilder;
 use utoipa::openapi::response::ResponseBuilder;
 use utoipa::openapi::schema::{ObjectBuilder, Type};
-use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::openapi::{RefOr, Response};
 use utoipa::{Modify, OpenApi};
 
@@ -137,6 +137,8 @@ use crate::{
         crate::team::api::revoke_invite,
         crate::team::api::get_account,
         crate::team::api::change_account,
+        crate::team::api::start_passkey,
+        crate::team::api::finish_passkey,
         crate::team::api::rename_passkey,
         crate::team::api::remove_passkey,
         crate::team::api::sign_out_everywhere,
@@ -213,6 +215,13 @@ impl Modify for Errors {
             }
         }
         let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "member",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                crate::team::MEMBER_COOKIE,
+                "Team mode: a member's session, from signing in with a passkey at the team URL.",
+            ))),
+        );
         components.add_security_scheme(
             "token",
             SecurityScheme::Http(
@@ -319,11 +328,9 @@ const UNDOCUMENTED: &[&str] = &[
     "/api/connect/passkeys/{id}",
     "/api/connect/register",
     "/api/connect/sign-out-everywhere",
-    // Team mode: who is signed in, and the browser's passkey ceremonies.
+    // Team mode: who is signed in, and the first admin's setup link.
     "/api/team/me",
     "/api/team/setup",
-    "/api/team/account/passkeys/start",
-    "/api/team/account/passkeys/finish",
 ];
 
 #[test]

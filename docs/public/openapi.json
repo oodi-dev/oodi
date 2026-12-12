@@ -5989,7 +5989,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/team/members/{member_id}": {
@@ -6113,7 +6121,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
       },
       "delete": {
         "tags": [
@@ -6188,7 +6204,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/team/invites": {
@@ -6243,14 +6267,22 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
       },
       "post": {
         "tags": [
           "Team"
         ],
         "summary": "Invite a member",
-        "description": "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Admins only.",
+        "description": "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. At most 100 can be pending. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Admins only.",
         "operationId": "create-an-invite",
         "requestBody": {
           "content": {
@@ -6313,6 +6345,16 @@
               }
             }
           },
+          "409": {
+            "description": "100 invites are pending, the most there can be",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "description": "A body over the size limit",
             "content": {
@@ -6343,7 +6385,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/team/invites/{invite_id}": {
@@ -6409,7 +6459,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/team/account": {
@@ -6461,7 +6519,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -6560,7 +6623,196 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
+    "/api/team/account/passkeys/start": {
+      "post": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Start adding a passkey",
+        "description": "Starts enrolling another passkey for the signed-in member. Pass `options.publicKey` to `navigator.credentials.create`, then send the credential and `ceremony` to finish, within 2 minutes. A member has at most 10 passkeys.",
+        "operationId": "start-adding-a-passkey",
+        "responses": {
+          "200": {
+            "description": "The ceremony",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCeremony"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The member has 10 passkeys",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
+    "/api/team/account/passkeys/finish": {
+      "post": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Finish adding a passkey",
+        "description": "Enrolls the credential the browser created for a started ceremony, named after the browser and system.",
+        "operationId": "finish-adding-a-passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account, with the passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed JSON body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The ceremony expired, or the passkey wasn't accepted; or missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The passkey is already enrolled, or the member has 10",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "No `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A body that doesn't match its schema",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/team/account/passkeys/{passkey_id}": {
@@ -6672,7 +6924,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
       },
       "delete": {
         "tags": [
@@ -6746,7 +7003,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/team/account/sign-out-everywhere": {
@@ -6791,7 +7053,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
       }
     },
     "/api/server/upgrade": {
@@ -12304,6 +12571,24 @@
           }
         }
       },
+      "PasskeyCeremony": {
+        "type": "object",
+        "description": "A started passkey enrollment, for `navigator.credentials.create`.",
+        "required": [
+          "ceremony",
+          "options"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "description": "Sealed state to send back with the credential."
+          },
+          "options": {
+            "type": "object",
+            "description": "WebAuthn's `PublicKeyCredentialCreationOptions` in JSON form, under\n`publicKey`."
+          }
+        }
+      },
       "PasskeyChange": {
         "type": "object",
         "required": [
@@ -12312,6 +12597,23 @@
         "properties": {
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "PasskeyFinish": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "description": "`ceremony` from the start."
+          },
+          "credential": {
+            "type": "object",
+            "description": "The new credential, as `PublicKeyCredential.toJSON()` gives it."
           }
         }
       },
@@ -15801,6 +16103,12 @@
       }
     },
     "securitySchemes": {
+      "member": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-oodi_member",
+        "description": "Team mode: a member's session, from signing in with a passkey at the team URL."
+      },
       "token": {
         "type": "http",
         "scheme": "bearer",

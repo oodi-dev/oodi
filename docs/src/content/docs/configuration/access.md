@@ -109,7 +109,8 @@ It prints `<team URL>/team/join#<code>`. `oodi invite` needs the access
 token, as on the server, or a pane of an admin's. Send the link to the new
 member. It works once, for 72 hours, and isn't shown again. Opening it asks
 for a name and an email, then creates a passkey and signs them in. Pending
-invites are listed under **Members**, where an admin can revoke one.
+invites are listed under **Members**, where an admin can revoke one. At most
+100 can be pending; revoke one to make another.
 
 ### Managing members
 

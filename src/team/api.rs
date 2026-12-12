@@ -130,10 +130,26 @@ pub struct PasskeyChange {
     pub label: String,
 }
 
+/// A started passkey enrollment, for `navigator.credentials.create`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+pub struct PasskeyCeremony {
+    /// Sealed state to send back with the credential.
+    pub ceremony: String,
+    /// WebAuthn's `PublicKeyCredentialCreationOptions` in JSON form, under
+    /// `publicKey`.
+    #[cfg_attr(test, schema(value_type = Object))]
+    pub options: serde_json::Value,
+}
+
 #[derive(Deserialize)]
-struct PasskeyFinish {
-    ceremony: String,
-    credential: RegisterPublicKeyCredential,
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+pub struct PasskeyFinish {
+    /// `ceremony` from the start.
+    pub ceremony: String,
+    /// The new credential, as `PublicKeyCredential.toJSON()` gives it.
+    #[cfg_attr(test, schema(value_type = Object))]
+    pub credential: RegisterPublicKeyCredential,
 }
 
 fn forbidden() -> Refusal {
@@ -212,12 +228,7 @@ impl Team {
         let created = self.change(None, |store| {
             let code = store
                 .invite(role, created_by, session::now())
-                .ok_or_else(|| {
-                    Refusal(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "No system randomness.".into(),
-                    )
-                })?;
+                .map_err(|error| Refusal(StatusCode::CONFLICT, error))?;
             let invite = Self::invite_view(store, store.invites.last().unwrap());
             Ok(CreatedInvite {
                 url: format!("{}/team/join#{code}", self.origin),
@@ -426,6 +437,7 @@ type C = Option<Extension<Connection>>;
     path = "/api/team/members",
     tag = "Team",
     operation_id = "list-members",
+    security(("token" = []), ("member" = [])),
     summary = "List members",
     description = "Team mode's members, with their roles and how many passkeys each has. Admins only.",
     responses(
@@ -445,6 +457,7 @@ pub(crate) async fn list_members(principal: P) -> Result<Json<Vec<MemberView>>, 
     path = "/api/team/members/{member_id}",
     tag = "Team",
     operation_id = "change-a-member",
+    security(("token" = []), ("member" = [])),
     summary = "Change a member",
     description = "Changes a member's role, or disables or enables them. Disabling ends their sessions and closes every connection they opened. At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
@@ -476,6 +489,7 @@ pub(crate) async fn change_member(
     path = "/api/team/members/{member_id}",
     tag = "Team",
     operation_id = "remove-a-member",
+    security(("token" = []), ("member" = [])),
     summary = "Remove a member",
     description = "Removes a member with their passkeys, and closes every connection they opened. At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
@@ -502,6 +516,7 @@ pub(crate) async fn remove_member(
     path = "/api/team/invites",
     tag = "Team",
     operation_id = "list-invites",
+    security(("token" = []), ("member" = [])),
     summary = "List pending invites",
     description = "Invites not yet used or expired. Admins only.",
     responses(
@@ -521,11 +536,13 @@ pub(crate) async fn list_invites(principal: P) -> Result<Json<Vec<InviteView>>, 
     path = "/api/team/invites",
     tag = "Team",
     operation_id = "create-an-invite",
+    security(("token" = []), ("member" = [])),
     summary = "Invite a member",
-    description = "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Admins only.",
+    description = "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. At most 100 can be pending. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Admins only.",
     request_body = NewInvite,
     responses(
         (status = 201, description = "The invite and its link", body = CreatedInvite),
+        (status = 409, description = "100 invites are pending, the most there can be", body = String, content_type = "text/plain"),
         (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),
         (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
     ),
@@ -550,6 +567,7 @@ pub(crate) async fn create_invite(
     path = "/api/team/invites/{invite_id}",
     tag = "Team",
     operation_id = "revoke-an-invite",
+    security(("token" = []), ("member" = [])),
     summary = "Revoke an invite",
     description = "Its link no longer works. Admins only.",
     params(("invite_id", description = "Invite ID, from the list")),
@@ -574,6 +592,7 @@ pub(crate) async fn revoke_invite(
     path = "/api/team/account",
     tag = "Team",
     operation_id = "get-account",
+    security(("member" = [])),
     summary = "Your account",
     description = "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account.",
     responses(
@@ -595,6 +614,7 @@ pub(crate) async fn get_account(
     path = "/api/team/account",
     tag = "Team",
     operation_id = "change-account",
+    security(("member" = [])),
     summary = "Change your name or email",
     request_body = AccountChange,
     responses(
@@ -619,6 +639,7 @@ pub(crate) async fn change_account(
     path = "/api/team/account/passkeys/{passkey_id}",
     tag = "Team",
     operation_id = "rename-a-passkey",
+    security(("member" = [])),
     summary = "Rename one of your passkeys",
     params(("passkey_id", description = "Passkey ID")),
     request_body = PasskeyChange,
@@ -645,6 +666,7 @@ pub(crate) async fn rename_passkey(
     path = "/api/team/account/passkeys/{passkey_id}",
     tag = "Team",
     operation_id = "remove-a-passkey",
+    security(("member" = [])),
     summary = "Remove one of your passkeys",
     description = "Browsers that signed in with it are signed out, and their connections close. The last passkey can't be removed.",
     params(("passkey_id", description = "Passkey ID")),
@@ -671,6 +693,7 @@ pub(crate) async fn remove_passkey(
     path = "/api/team/account/sign-out-everywhere",
     tag = "Team",
     operation_id = "sign-out-everywhere",
+    security(("member" = [])),
     summary = "Sign out everywhere",
     description = "Ends every session of yours, this browser's too, and closes their connections.",
     responses(
@@ -695,6 +718,56 @@ pub(crate) async fn sign_out_everywhere(principal: P, connection: C) -> Result<R
         .into_response())
 }
 
+#[cfg_attr(test, utoipa::path(
+    post,
+    path = "/api/team/account/passkeys/start",
+    tag = "Team",
+    operation_id = "start-adding-a-passkey",
+    security(("member" = [])),
+    summary = "Start adding a passkey",
+    description = "Starts enrolling another passkey for the signed-in member. Pass `options.publicKey` to `navigator.credentials.create`, then send the credential and `ceremony` to finish, within 2 minutes. A member has at most 10 passkeys.",
+    responses(
+        (status = 200, description = "The ceremony", body = PasskeyCeremony),
+        (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
+        (status = 409, description = "The member has 10 passkeys", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn start_passkey(principal: P) -> Result<Json<PasskeyCeremony>, Refusal> {
+    let team = team()?;
+    let (ceremony, options) = team.passkey_start(member(principal.as_deref())?)?;
+    Ok(Json(PasskeyCeremony { ceremony, options }))
+}
+
+#[cfg_attr(test, utoipa::path(
+    post,
+    path = "/api/team/account/passkeys/finish",
+    tag = "Team",
+    operation_id = "finish-adding-a-passkey",
+    security(("member" = [])),
+    summary = "Finish adding a passkey",
+    description = "Enrolls the credential the browser created for a started ceremony, named after the browser and system.",
+    request_body = PasskeyFinish,
+    responses(
+        (status = 200, description = "The account, with the passkey", body = Account),
+        (status = 401, description = "The ceremony expired, or the passkey wasn't accepted", body = String, content_type = "text/plain"),
+        (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
+        (status = 409, description = "The passkey is already enrolled, or the member has 10", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn finish_passkey(
+    principal: P,
+    headers: HeaderMap,
+    Json(body): Json<PasskeyFinish>,
+) -> Result<Json<Account>, Refusal> {
+    let team = team()?;
+    let member = member(principal.as_deref())?;
+    let label = crate::connect::passkeys::device_label(&headers);
+    team.passkey_finish(member, &body.ceremony, &body.credential, label)?;
+    Ok(Json(team.account(member, &headers)?))
+}
+
 pub fn routes() -> Router {
     Router::new()
         .route("/api/team/members", get(list_members))
@@ -708,28 +781,8 @@ pub fn routes() -> Router {
             axum::routing::delete(revoke_invite),
         )
         .route("/api/team/account", get(get_account).post(change_account))
-        .route(
-            "/api/team/account/passkeys/start",
-            post(|principal: P| async move {
-                let team = team()?;
-                let (ceremony, options) = team.passkey_start(member(principal.as_deref())?)?;
-                Ok::<_, Refusal>(Json(
-                    serde_json::json!({ "ceremony": ceremony, "options": options }),
-                ))
-            }),
-        )
-        .route(
-            "/api/team/account/passkeys/finish",
-            post(
-                |principal: P, headers: HeaderMap, Json(body): Json<PasskeyFinish>| async move {
-                    let team = team()?;
-                    let member = member(principal.as_deref())?;
-                    let label = crate::connect::passkeys::device_label(&headers);
-                    team.passkey_finish(member, &body.ceremony, &body.credential, label)?;
-                    Ok::<_, Refusal>(Json(team.account(member, &headers)?))
-                },
-            ),
-        )
+        .route("/api/team/account/passkeys/start", post(start_passkey))
+        .route("/api/team/account/passkeys/finish", post(finish_passkey))
         .route(
             "/api/team/account/passkeys/{passkey_id}",
             post(rename_passkey).delete(remove_passkey),
