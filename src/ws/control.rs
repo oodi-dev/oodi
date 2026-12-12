@@ -593,7 +593,7 @@ async fn handle_command(
             }
         }
         let mut mgr = state.write().await;
-        let config = mgr.apply_config_override(&update).clone();
+        let config = mgr.apply_config_override(&update)?.clone();
         let json = serde_json::to_string(&ServerMessage::Config {
             config: Box::new(config),
         })
@@ -604,6 +604,7 @@ async fn handle_command(
 
     // A read-only file (Nix, Home Manager) is reported and changes nothing.
     if let ClientMessage::SaveConfig { update } = &cmd {
+        update.validate()?;
         let mut update = update.clone();
         if let Some(prefix) = update.prefix.as_mut().filter(|p| !p.trim().is_empty()) {
             *prefix = crate::config::parse_prefix(prefix)?;

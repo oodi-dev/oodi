@@ -822,7 +822,11 @@ impl SessionManager {
     /// Apply a config change from the settings UI or command palette. It is layered
     /// over the on-disk config in memory only and lasts until the next restart
     /// or config reload, unless the settings dialog saves it.
-    pub fn apply_config_override(&mut self, update: &ConfigUpdate) -> &ClientConfig {
+    pub fn apply_config_override(
+        &mut self,
+        update: &ConfigUpdate,
+    ) -> Result<&ClientConfig, String> {
+        update.validate()?;
         self.overrides.merge(update);
         self.has_overrides = true;
         self.config = self.resolve();
@@ -830,7 +834,7 @@ impl SessionManager {
             self.shell = crate::config::resolve_shell(self.config.shell.as_deref());
         }
         self.sync_palette();
-        &self.config
+        Ok(&self.config)
     }
 
     /// Drop all session-only config overrides and restore the config resolved
@@ -2914,10 +2918,59 @@ mod palette_tests {
         mgr.apply_config_override(&ConfigUpdate {
             colors_dark: Some("oodi-default-light".into()),
             ..Default::default()
-        });
+        })
+        .unwrap();
         assert!(!mgr.pty_env.palette.get().unwrap().is_dark());
         mgr.reset_config_overrides();
         assert!(mgr.pty_env.palette.get().unwrap().is_dark());
+    }
+
+    #[test]
+    fn rejected_key_overrides_leave_saving_working() {
+        let (exit_tx, _) = mpsc::unbounded_channel();
+        let (meta_tx, _) = mpsc::unbounded_channel();
+        let mut mgr = SessionManager::new(
+            "/bin/sh".to_string(),
+            FileConfig::default(),
+            exit_tx,
+            meta_tx,
+            8044,
+            None,
+        );
+        for (keys, agents_keys, error) in [
+            (None, Some("agents-tasks"), "bind it in [keys]"),
+            (None, Some("no-such-action"), "unknown action"),
+            (Some("no-such-action"), None, "unknown action"),
+        ] {
+            let table =
+                |action: Option<&str>| action.map(|a| [(a.to_string(), "y".to_string())].into());
+            let refused = mgr
+                .apply_config_override(&ConfigUpdate {
+                    keys: table(keys),
+                    agents_keys: table(agents_keys),
+                    ..Default::default()
+                })
+                .unwrap_err();
+            assert!(refused.contains(error), "{refused}");
+        }
+        assert!(!mgr.has_overrides);
+        // A later valid save still renders a file the reload accepts.
+        let update = ConfigUpdate {
+            agents_keys: Some([("new-task".into(), "x".into())].into()),
+            ..Default::default()
+        };
+        mgr.apply_config_override(&update).unwrap();
+        let dir = std::env::temp_dir().join(format!("oodi-overrides-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = crate::config::render_config(
+            &dir.join("config.toml"),
+            &mgr.overrides_with(&ConfigUpdate {
+                animations: Some(false),
+                ..Default::default()
+            }),
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved.unwrap().config.agents_keys["new-task"], "x");
     }
 
     #[test]
@@ -2937,7 +2990,8 @@ mod palette_tests {
         mgr.apply_config_override(&ConfigUpdate {
             animations: Some(false),
             ..Default::default()
-        });
+        })
+        .unwrap();
         mgr.reset_config_overrides();
         assert_eq!(mgr.config().config_error.as_deref(), Some("bad key"));
         mgr.set_file_config(FileConfig::default());
@@ -2963,7 +3017,8 @@ mod palette_tests {
         mgr.apply_config_override(&ConfigUpdate {
             appearance: Some(crate::config::Appearance::Dark),
             ..Default::default()
-        });
+        })
+        .unwrap();
         assert!(mgr.pty_env.palette.get().unwrap().is_dark());
         // A pinned appearance ignores the system.
         assert!(mgr.set_system_color_mode(ColorMode::Dark).is_none());

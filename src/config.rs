@@ -331,9 +331,14 @@ fn parse_root_keys(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, Str
 /// error rather than a dead binding.
 fn keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error> {
     let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
+    check_keys(&keys).map_err(D::Error::custom)?;
+    Ok(keys)
+}
+
+fn check_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
     match keys.keys().find(|action| !known_action(action)) {
-        Some(action) => Err(D::Error::custom(format!("keys: unknown action {action:?}"))),
-        None => Ok(keys),
+        Some(action) => Err(format!("keys: unknown action {action:?}")),
+        None => Ok(()),
     }
 }
 
@@ -342,14 +347,17 @@ fn agents_keys<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
     let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
+    check_agents_keys(&keys).map_err(D::Error::custom)?;
+    Ok(keys)
+}
+
+fn check_agents_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
     match keys.keys().find(|action| !agents_action(action)) {
-        Some(action) if SHARED_ACTIONS.contains(&action.as_str()) => Err(D::Error::custom(
-            format!("agents-keys: {action} is shared by both views; bind it in [keys]"),
+        Some(action) if SHARED_ACTIONS.contains(&action.as_str()) => Err(format!(
+            "agents-keys: {action} is shared by both views; bind it in [keys]"
         )),
-        Some(action) => Err(D::Error::custom(format!(
-            "agents-keys: unknown action {action:?}"
-        ))),
-        None => Ok(keys),
+        Some(action) => Err(format!("agents-keys: unknown action {action:?}")),
+        None => Ok(()),
     }
 }
 
@@ -3717,6 +3725,18 @@ pub struct ConfigUpdate {
 }
 
 impl ConfigUpdate {
+    /// Refuse key tables config.toml would reject, so a stored override can't
+    /// make every later save fail.
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(keys) = &self.keys {
+            check_keys(keys)?;
+        }
+        if let Some(keys) = &self.agents_keys {
+            check_agents_keys(keys)?;
+        }
+        Ok(())
+    }
+
     /// Fold a newer update into this one: every field the newer update sets wins,
     /// the rest are kept.
     pub fn merge(&mut self, other: &ConfigUpdate) {
@@ -3921,11 +3941,7 @@ pub fn resolve_with_overrides(
         file.keys.extend(keys.clone());
     }
     if let Some(keys) = &overrides.agents_keys {
-        file.agents_keys.extend(
-            keys.iter()
-                .filter(|(action, _)| agents_action(action))
-                .map(|(action, key)| (action.clone(), key.clone())),
-        );
+        file.agents_keys.extend(keys.clone());
     }
     if let Some(session_sort) = &overrides.session_sort {
         file.session_sort = session_sort.clone();
@@ -4791,14 +4807,7 @@ palette:
             ..ConfigUpdate::default()
         };
         overrides.merge(&ConfigUpdate {
-            agents_keys: Some(
-                [
-                    ("new-epic".into(), "y".into()),
-                    // Session overrides aren't parsed: a shared action is ignored.
-                    ("agents-tasks".into(), "z".into()),
-                ]
-                .into(),
-            ),
+            agents_keys: Some([("new-epic".into(), "y".into())].into()),
             ..ConfigUpdate::default()
         });
         let config = resolve_with_overrides(&FileConfig::default(), &overrides, ColorMode::Dark);
@@ -4811,6 +4820,14 @@ palette:
         assert!(has("x", "new-task") && has("y", "new-epic") && has("t", "agents-tasks"));
         assert!(!has("T", "new-task"));
         assert_eq!(config.agents_keys.len(), 2);
+        // A shared action is refused, as config.toml refuses it.
+        assert!(ConfigUpdate {
+            agents_keys: Some([("agents-tasks".into(), "z".into())].into()),
+            ..ConfigUpdate::default()
+        }
+        .validate()
+        .unwrap_err()
+        .contains("bind it in [keys]"));
         // Panes keeps its own new-task key.
         assert!(config
             .binds
