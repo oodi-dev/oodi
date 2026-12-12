@@ -214,6 +214,13 @@ try {
     await page.keyboard.press('Escape');
     await page1.locator('[data-page-editor]').waitFor({ state: 'detached' });
     await page1.locator('[data-epic-docs]').waitFor();
+    // The keyboard comes back to the epic, whose keys the footer lists again.
+    await settled(page);
+    assert(
+      await page.evaluate(() => !!document.activeElement?.closest('[data-epic-page="1"], [data-agent-section="detail"]')),
+      'focus stays on the epic',
+    );
+    assert((await page.locator('[data-agents-view] [data-agents-hints] button').count()) > 0);
   });
 
   await step('a split left in the docs window never takes over its editor', async () => {
@@ -1175,6 +1182,15 @@ try {
     await press('j');
     assert(await focused(row(ids[1])), 'j still selects tasks');
     await press('k');
+    // Enter on New task presses it rather than opening the selected task.
+    await shown.getByRole('button', { name: 'New task' }).focus();
+    await press('Enter');
+    await form.waitFor();
+    await press('Escape');
+    await form.waitFor({ state: 'hidden' });
+    await waitForAsync(page, () => document.activeElement?.textContent === 'New task');
+    await press('1');
+    assert(await focused(row(ids[0])), '1 goes back to the selected task');
 
     // Tab and Shift+Tab walk the sections in order, showing each.
     await press('Tab');

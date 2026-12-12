@@ -663,13 +663,17 @@ export function AgentsView({ route, send, request }: Props) {
     if (layout === 'timeline') selectTask(null);
   };
   // What had focus in the view when the New dialog opened, and its section, to give focus back to.
-  const createOpener = useRef<{ el: HTMLElement; section: string | null } | null>(null);
+  const createOpener = useRef<{ el: HTMLElement; section: string | null; path: string } | null>(null);
   const create = useCallback(
     (request: NewRequest) => {
       const active = document.activeElement;
       createOpener.current =
         active instanceof HTMLElement && active !== dialogRef.current && dialogRef.current?.contains(active)
-          ? { el: active, section: sectionOf(active)?.getAttribute('data-agent-section') ?? null }
+          ? {
+              el: active,
+              section: sectionOf(active)?.getAttribute('data-agent-section') ?? null,
+              path: window.location.pathname,
+            }
           : null;
       // Focus the view first, so closing the dialog gives the keyboard back to it.
       focusDialog();
@@ -686,6 +690,8 @@ export function AgentsView({ route, send, request }: Props) {
     requestAnimationFrame(() => {
       const root = dialogRef.current;
       if (!root || (document.activeElement !== root && root.contains(document.activeElement))) return;
+      // What it created shows instead (a new epic's page): the view keeps the keyboard.
+      if (window.location.pathname !== was.path) return;
       if (was.el.isConnected && was.el.checkVisibility()) {
         was.el.focus();
         return;

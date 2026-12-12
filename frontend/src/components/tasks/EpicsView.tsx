@@ -299,7 +299,12 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       keys: ['enter'],
       label: 'open task',
       when: (ctx) => ctx.section === 'tasks' && !!ctx.page.task,
-      run: (ctx) => void navigate(taskPath(ctx.page.task!.id)),
+      run: (ctx, e) => {
+        // Another control (New task) presses itself.
+        const target = e?.target as Element | undefined;
+        if (target?.closest('button, a[href]') && !target.closest('[data-task-row]')) return false;
+        void navigate(taskPath(ctx.page.task!.id));
+      },
     },
     {
       action: 'epic-new-task',
