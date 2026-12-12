@@ -9,11 +9,13 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { X } from 'lucide-react';
 import type { Dependency, OnCancel, TaskView as Task } from '../../generated/protocol';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { dependencyCandidates, dependencyLinks, dependencyStatus, type DependencyLink } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import { isDesktopApp } from '../../lib/desktopApp';
 import { RouterLink } from '../RouterLink';
+import { SubmitHint } from './newForm';
+import { isSubmitChord } from '../../lib/submitChord';
 
 const ON_CANCEL: { value: OnCancel; label: string }[] = [
   { value: 'cancel', label: 'cancel this too' },
@@ -163,6 +165,41 @@ export function DependencyPicker({
   // Remounts the add menu empty after each pick, even one the server refuses.
   const [picks, setPicks] = useState(0);
   const candidates = dependencyCandidates(tasks, self).filter((t) => !value.some((d) => d.task === t.id));
+  // The add menu's trigger: a combobox, or a button with a search field.
+  const addRef = useRef<HTMLDivElement>(null);
+  const addTrigger = () => addRef.current?.querySelector<HTMLElement>('button[aria-haspopup]');
+  // A pick remounts the menu, which drops its focus: it goes back to the new one.
+  const picked = useRef(false);
+  useLayoutEffect(() => {
+    if (!picked.current) return;
+    picked.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) addTrigger()?.focus();
+  });
+  const pick = (id: string | null) => {
+    setPicks((n) => n + 1);
+    if (!id) return;
+    picked.current = true;
+    onChange([...value, { task: Number(id), on_cancel: 'cancel' }]);
+  };
+  // Rows change rules or go. A removed row's button goes with it, maybe once the server agrees: focus moves on now.
+  const changeRows = (next: Dependency[]) => {
+    if (next.length < value.length && rowsRef.current?.contains(document.activeElement)) addTrigger()?.focus();
+    onChange(next);
+  };
+  const rowsRef = useRef<HTMLDivElement>(null);
+  /**
+   * Outside a form, Mod+Enter adds the highlighted task, as Enter does. In a
+   * form the form's handler runs first and submits it: the form owns the key.
+   */
+  const addKey = (e: React.KeyboardEvent) => {
+    if (isInForm || !isSubmitChord(e) || !(e.target instanceof HTMLElement)) return;
+    const open = !!e.target.closest('[popover]') || e.target.getAttribute('aria-expanded') === 'true';
+    if (!open) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
   return (
     <VStack gap={2} data-task-dependencies>
       {isInForm && links.length > 0 && (
@@ -173,22 +210,25 @@ export function DependencyPicker({
           <InfoTip label="About waiting for tasks" content={WAIT_TIP} />
         </HStack>
       )}
-      <DependencyList links={links} onChange={onChange} newTab={isInForm} />
-      <Selector
-        label="Wait for"
-        isLabelHidden={links.length > 0}
-        labelTooltip={WAIT_TIP}
-        placeholder="Add a task to wait for"
-        hasSearch={candidates.length > 8}
-        emptyText="No unfinished tasks"
-        width={320}
-        options={candidates.map((t) => ({ value: String(t.id), label: `#${t.id} ${t.title}` }))}
-        key={picks}
-        onChange={(id) => {
-          setPicks((n) => n + 1);
-          if (id) onChange([...value, { task: Number(id), on_cancel: 'cancel' }]);
-        }}
-      />
+      <VStack ref={rowsRef} className="empty:hidden">
+        <DependencyList links={links} onChange={changeRows} newTab={isInForm} />
+      </VStack>
+      <HStack ref={addRef} gap={3} vAlign="end" wrap="wrap" data-dependency-add onKeyDownCapture={addKey}>
+        <Selector
+          label="Wait for"
+          isLabelHidden={links.length > 0}
+          labelTooltip={WAIT_TIP}
+          placeholder="Add a task to wait for"
+          // Typing filters, rather than picking the first match.
+          hasSearch={candidates.length > 0}
+          emptyText="No unfinished tasks"
+          width={320}
+          options={candidates.map((t) => ({ value: String(t.id), label: `#${t.id} ${t.title}` }))}
+          key={picks}
+          onChange={pick}
+        />
+        {!isInForm && candidates.length > 0 && <SubmitHint label="add" />}
+      </HStack>
     </VStack>
   );
 }
