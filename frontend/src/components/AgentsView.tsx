@@ -37,14 +37,7 @@ import { KeyHint } from './KeyHint';
 import { usePressHint } from '../hooks/usePressHint';
 import { chromePalette } from '../lib/chrome-colors';
 import { AgentUsageView } from './AgentUsageView';
-import {
-  TasksFilter,
-  TasksLayoutSwitch,
-  TasksView,
-  useTasksLayout,
-  type TasksKeys,
-  type TasksLayout,
-} from './tasks/TasksView';
+import { TasksFilter, TasksLayoutSwitch, TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView, type WorkspacesKeys } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
@@ -479,7 +472,6 @@ export function AgentsView({ route, send, request }: Props) {
     if (!pageTakesTab.current || !dialogRef.current?.contains(document.activeElement)) focusDialog();
   }, [focusDialog]);
   const pressHint = usePressHint(dialogRef, beforePress);
-  const tasksKeys = useRef<TasksKeys>(null);
   // The header shows these on the Tasks and Needs you pages.
   const [tasksLayout, setTasksLayout] = useTasksLayout();
   const [taskFilter, setTaskFilter] = useState('');
@@ -823,11 +815,11 @@ export function AgentsView({ route, send, request }: Props) {
     // From a page's own tab strip, Down still enters the panel.
     const inTabs = !!target.closest(TABLIST);
     // A page's table takes keys from the view and its panel, before Tab cycles pages: its sections take Tab.
-    const inPage = target === e.currentTarget || !!target.closest('[data-tab-panel]');
+    // The Tasks page's filter sits in the header on wider screens.
+    const inPage = target === e.currentTarget || !!target.closest('[data-tab-panel], [data-agent-filter]');
     if (view !== 'live' && pageKeys && inPage && !inTabs && pageKeys.keyDown(e)) return;
     if (cycleTabs(e, AGENTS_TABS, view, changeView)) return;
     if (view !== 'live') {
-      if (isTasksTab(view) && !inTabs && tasksKeys.current?.keyDown(e)) return;
       if (view === 'workspaces' && !inTabs && workspacesKeys.current?.keyDown(e)) return;
       enterTabPanel(e);
       return;
@@ -1191,13 +1183,7 @@ export function AgentsView({ route, send, request }: Props) {
 
   const hasSidebar = view === 'live' && allEntries.length > 0;
   const pageHints =
-    view === 'live'
-      ? liveKeys.hints
-      : isTasksTab(view)
-        ? TASK_HINTS
-        : view === 'workspaces'
-          ? WORKSPACE_HINTS
-          : (pageKeys?.hints ?? []);
+    view === 'live' ? liveKeys.hints : view === 'workspaces' ? WORKSPACE_HINTS : (pageKeys?.hints ?? []);
   // Tab goes to the next page unless the page's sections take it.
   pageTakesTab.current = pageHints.some((h) => h.keys.includes('tab'));
   const hints = pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
@@ -1333,7 +1319,6 @@ export function AgentsView({ route, send, request }: Props) {
                     send={send}
                     request={request}
                     onGoToPane={goToPane}
-                    keys={tasksKeys}
                     selectedId={taskId}
                     onSelect={selectTask}
                     layout={tasksLayout}
@@ -1434,7 +1419,5 @@ interface LiveCtx {
 const hint = (action: string, keys: string[], label: string): PageHint => ({ action, keys, label });
 
 const TAB_HINT = hint('next-page', ['tab'], 'next page');
-
-const TASK_HINTS = [hint('task-select', ['up', 'down'], 'select task')];
 
 const WORKSPACE_HINTS = [hint('workspace-select', ['up', 'down'], 'select workspace')];

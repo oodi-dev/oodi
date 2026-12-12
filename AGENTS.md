@@ -1006,7 +1006,9 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key. Needs you is the Tasks page filtered
 to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
-tasks, and a task that leaves it moves its route to Tasks. On short windows the shared status
+tasks; a selected task that leaves it hands the selection to its neighbor
+(`TasksView`), or, while its agent had focus or for a link to one that doesn't
+need you, moves its route to Tasks. On short windows the shared status
 scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session, and
 actions outside `EITHER_VIEW` first leave Agents with `showPanes`, which
 navigates in `flushSync` (the router runs without transitions) so they find

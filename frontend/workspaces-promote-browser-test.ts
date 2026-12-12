@@ -192,10 +192,10 @@ try {
     await settled(page);
     const detail = page.locator('[data-task-detail="1"]');
     await detail.getByRole('button', { name: 'Cancel task' }).click();
-    const confirm = page.locator('[data-task-confirm]');
+    const confirm = page.getByRole('alertdialog', { name: 'Cancel task #1?' });
     await confirm.waitFor();
     await confirm.getByRole('switch', { name: 'Keep the workspace' }).click();
-    await page.getByRole('dialog', { name: 'Cancel task #1?' }).getByRole('button', { name: 'Cancel task' }).click();
+    await confirm.getByRole('button', { name: 'Cancel task' }).click();
     const canceled = await until(async () => {
       const t = await task(page, 1);
       return t?.phase === 'canceled' ? t : undefined;

@@ -27,6 +27,14 @@ actions, saved state, and API types can change in any release.
   the footer lists the keys that apply to the selected epic. Deleting and
   canceling ask first, answered with `y` or `n`
   ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- The Tasks and Needs you pages work from the keyboard: `n` creates a task,
+  `/` filters, `t` switches to the timeline, `Space`, `F`, and `U` fold the
+  list's groups, and `s`, `e`, `y`, `b`, `c`, `d`, `r`, `m`, `x`, and `z`
+  start, edit, duplicate, put back to draft, cancel, delete, retry, merge,
+  clean up, and dismiss the selected task. In the timeline, `.` goes to the
+  latest day and `+` and `-` set the time scale. The footer lists the keys
+  that apply to the selected task, and a task that leaves the list hands the
+  selection to the next one. Group headers fold their group when clicked.
 
 ### Changed
 

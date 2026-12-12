@@ -128,6 +128,8 @@ Tab moves to the next page from the view itself, and between a page's
 sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
 
+The Tasks and Needs you pages' keys are under [Tasks](../agents/tasks.md#keys).
+
 ### Live
 
 | Key | Action |

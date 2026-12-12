@@ -33,10 +33,10 @@ A task in an [epic](epics.md) shows a badge with the epic's number, such as
 header matches titles, task numbers (`#12`), epics (`E3`), repositories, and
 branches.
 
-`Up` and `Down`, or `j` and `k`, select the next or previous task in the
-list; each task has its own address, `/agents/tasks/<id>`, which
-notifications about it open. `Tab` switches to the next page, and
-`<prefix> + a` goes back to your panes.
+Each task has its own address, `/agents/tasks/<id>`, which notifications
+about it open. Click a group's header to fold it to its count; the page
+remembers folded groups for each browser tab. Everything on the page also
+works from the [keyboard](#keys).
 
 oodi runs tasks itself, so they keep going while no browser is open, and
 after `oodi upgrade`, which keeps agents running. A restart stops them: each
@@ -451,10 +451,59 @@ day boundaries.
 
 The timeline shows one day at a time, in your local time, and opens on the
 latest day with tasks. The arrows beside the day's name, or Left and Right,
-go to the previous or next day that has tasks, and **Latest** goes back. A task
+go to the previous or next day that has tasks, and **Latest** (`.`) goes back. A task
 that ran through midnight shows on both days, with a mark where its bar goes
 on into the other. Drafts are listed with the latest day. On a phone, each
 task's name sits above its bar.
+
+## Keys
+
+The Tasks and Needs you pages take these keys while the page has focus, not
+the filter, a task's terminal or chat, or a dialog. The footer lists the keys
+that work right now: a draft offers start and edit, a running task cancel.
+Tapping one presses it. Canceling, deleting, merging, and cleaning up ask
+first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Select a task; in the timeline, move between its rows |
+| `Enter` | Open the selected task, moving to its details |
+| `Esc` | Clear the filter; with a task open from the timeline or on a narrow screen, go back |
+| `/` | Filter the list |
+| `Down`, `Enter`, `Tab` in the filter | Go to the matching tasks, keeping the filter |
+| `n` | New task |
+| `t` | Switch between the list and the timeline |
+| `Space` | Fold or unfold the selected task's group |
+| `F`/`U` | Fold or unfold every group |
+| `Tab`/`Shift+Tab` | Move between the list and the task |
+
+On the selected task, as its state allows:
+
+| Key | Action |
+| --- | --- |
+| `s` | Start a draft |
+| `e` | Edit a draft |
+| `y` | Duplicate a finished task as a new draft |
+| `b` | Put a blocked task back to draft |
+| `c` | Cancel the task (asks first) |
+| `d` | Delete a draft or a finished task (asks first) |
+| `r` | Retry after an error or a closed pull request |
+| `m` | Merge its pull request (asks first) |
+| `x` | Clean up its worktree (asks first) |
+| `z` | Dismiss a question or an agent's error until the agent works again |
+
+In the timeline:
+
+| Key | Action |
+| --- | --- |
+| `Left`/`Right` | Previous or next day with tasks |
+| `.` | Latest day |
+| `+`/`-` | Wall clock or active time |
+
+When the selected task leaves the list, such as a task on Needs you that no
+longer needs you, the next task in the list is selected instead. If you were
+typing in its agent's terminal or chat, the page opens it on Tasks rather
+than move on.
 
 ## When a task needs you
 

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { expectActionKeys, launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -1221,7 +1221,7 @@ try {
   assert.equal(secondOf().title, 'Second draft', 'failed starts do not save edits');
   await secondForm.getByRole('button', { name: 'Delete', exact: true }).click();
   const confirmation = page.getByRole('alertdialog');
-  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Back', exact: true }).click();
   assert.equal(await secondTitle.inputValue(), 'Unsaved draft title');
   await secondForm.getByRole('button', { name: 'Use current settings' }).click();
   await secondForm.getByRole('button', { name: 'Save draft' }).click();
@@ -1572,6 +1572,249 @@ try {
   assert.equal(await chatPanel.locator('[data-task-agent-role]').innerText(), 'Implementer');
   await chatPanel.getByRole('button', { name: 'Show the chat' }).click();
   await chatAgent.locator(`[data-chat-pane="${implemented.pane_id}"]`).waitFor();
+
+  // Keyboard alone: the Tasks page's keys act on the selected task as its state allows, and the footer says which.
+  {
+    const press = async (key: string) => {
+      await page.keyboard.press(key);
+      await settled(page);
+    };
+    const hints = page.locator('[data-agents-view] [data-agents-hints]');
+    const hinted = () =>
+      hints.locator('button').evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
+    const expectHints = async (want: string[], not: string[]) => {
+      const keys = await hinted();
+      for (const key of want) assert(keys.includes(key), `${key} in ${keys}`);
+      for (const key of not) assert(!keys.some((k) => k.startsWith(key)), `no ${key} in ${keys}`);
+    };
+    const focused = (selector: string) =>
+      page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
+    const phaseOf = async (id: number) => (await tasks(page)).find((t) => t.id === id)?.phase;
+    // The task detail's own step actions are keyed by their own task.
+    const stepActions = {
+      exempt: [
+        '[data-task-step-action]',
+        '[data-task-agent-panel] button',
+        '[data-task-detail] [data-task-timeline] button',
+        '[data-task-stage] button',
+        '[data-task-description] button',
+        '[data-task-show-more] button',
+      ],
+    };
+    const confirm = page.getByRole('alertdialog');
+    const holdImplementer = path.join(agents, 'hold-implementer');
+    writeFileSync(holdImplementer, '');
+    const draft = (title: string) => {
+      const made = cli(['create', title, 'By keys.', '--repo', repo, '--draft']);
+      assert.equal(made.status, 0, made.stderr);
+      return Number(made.stdout.trim());
+    };
+    const first = draft('Keys first');
+    const second = draft('Keys second');
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/agents/tasks');
+    });
+    await page.locator(`[data-task-row="${second}"]`).waitFor();
+    await page.locator('[data-agents-view]').focus();
+
+    // / filters, and Down goes into what matches, selecting the newest draft.
+    await press('/');
+    assert(await focused('[data-agent-filter] input'), '/ focuses the filter');
+    await page.keyboard.type('Keys');
+    await settled(page);
+    await press('ArrowDown');
+    await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
+    assert(await focused(`[data-task-row="${second}"] button`), 'Down moves into the results');
+    assert.equal(await page.locator('[data-task-row]').count(), 2, 'the filter stays');
+    // A draft starts, is edited, or deleted.
+    await expectHints(['s: start', 'e: edit draft', 'd: delete', 'n: new task', '/: filter', 't: timeline'], ['c:']);
+    assert.deepEqual((await expectActionKeys(page, stepActions)).sort(), [
+      'task-delete',
+      'task-edit',
+      'task-open',
+      'task-start',
+      'tasks-fold',
+    ]);
+    await press('e');
+    const editForm = page.getByRole('dialog', { name: `Draft #${second}` });
+    await editForm.waitFor();
+    await press('Escape');
+    await editForm.waitFor({ state: 'hidden' });
+    assert(await focused(`[data-task-row="${second}"] button`), 'closing the draft gives focus back to its row');
+
+    // s starts it; running, it can be canceled.
+    await press('s');
+    await poll(async () => (await phaseOf(second)) === 'running', { timeout: 30_000, message: 's started it' });
+    await settled(page);
+    assert(await focused(`[data-task-row="${second}"] button`), 'focus follows its row into Running');
+    await expectHints(['c: cancel'], ['s:', 'e:', 'd:', 'y:']);
+    await expectActionKeys(page, stepActions);
+    // c asks first; n refuses, y cancels.
+    await press('c');
+    await confirm.getByText(`Cancel task #${second}?`).waitFor();
+    await confirm.getByRole('switch', { name: 'Keep the workspace' }).waitFor();
+    await press('n');
+    await confirm.waitFor({ state: 'hidden' });
+    assert(await focused(`[data-task-row="${second}"] button`), 'refusing gives focus back to the row');
+    assert.equal(await phaseOf(second), 'running');
+    await press('c');
+    await confirm.getByText(`Cancel task #${second}?`).waitFor();
+    await press('y');
+    await confirm.waitFor({ state: 'hidden' });
+    await poll(async () => (await phaseOf(second)) === 'canceled', { timeout: 30_000, message: 'y canceled it' });
+    await settled(page);
+    rmSync(holdImplementer);
+    // Canceled: duplicate, clean up, delete.
+    await expectHints(['y: duplicate', 'x: clean up', 'd: delete'], ['c:', 's:']);
+    assert.deepEqual((await expectActionKeys(page, stepActions)).sort(), [
+      'task-clean-up',
+      'task-delete',
+      'task-duplicate',
+      'task-open',
+      'tasks-fold',
+    ]);
+    const before = (await tasks(page)).length;
+    await press('y');
+    await poll(async () => (await tasks(page)).length === before + 1, { message: 'y duplicated it' });
+    await press('x');
+    await confirm.getByText('Remove the worktree?').waitFor();
+    await press('y');
+    await poll(
+      async () => !(await page.locator('[data-agents-view] [data-agents-hints]').innerText()).includes('clean up'),
+      {
+        message: 'x cleaned it up',
+      },
+    );
+    // Folding: space folds the selection's group, its header taking focus; F and U fold and unfold all.
+    await press(' ');
+    await page.locator('[data-task-group="finished"][data-task-group-folded]').waitFor({ state: 'attached' });
+    assert(await focused('[data-task-group-toggle="finished"]'), 'the folded group’s header takes focus');
+    await expectHints(['space: unfold group', 'U: unfold all'], []);
+    await expectActionKeys(page, stepActions);
+    await press(' ');
+    await page.locator(`[data-task-row="${second}"]`).waitFor();
+    await press('F');
+    assert.equal(await page.locator('[data-task-group]:not([data-task-group-folded])').count(), 0, 'F folds all');
+    await press('U');
+    assert.equal(await page.locator('[data-task-group][data-task-group-folded]').count(), 0, 'U unfolds all');
+    // Up goes to the drafts above it, Down back.
+    await press('ArrowUp');
+    await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
+    await press('ArrowDown');
+    await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
+    // d deletes it, and the selection and focus go to its neighbor.
+    await press('d');
+    await confirm.getByText(`Delete task #${second}?`).waitFor();
+    await press('y');
+    await page.locator(`[data-task-row="${second}"]`).waitFor({ state: 'detached' });
+    await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
+    await settled(page);
+    assert(await focused(`[data-task-row="${first}"] button`), 'focus goes to the neighbor');
+    // esc clears the filter.
+    await press('Escape');
+    assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
+    for (const t of await tasks(page)) if (t.phase === 'draft') assert.equal(cli(['delete', String(t.id)]).status, 0);
+
+    // A task that leaves Needs you hands the selection and focus to its neighbor.
+    const needing = ['Keys needs one', 'Keys needs two'].map((title) => {
+      const made = cli(['create', title, 'By keys.', '--repo', './missing-keys']);
+      assert.equal(made.status, 0, made.stderr);
+      return Number(made.stdout.trim());
+    });
+    await poll(
+      async () =>
+        (await tasks(page)).filter((t) => needing.includes(t.id) && t.attention?.reason === 'error').length === 2,
+      { timeout: 30_000, message: 'the tasks never needed me' },
+    );
+    await page.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(`/agents/needs-you/${id}`);
+    }, needing[1]);
+    await page.locator(`[data-task-detail="${needing[1]}"]`).waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await press('j');
+    await press('k');
+    assert.match(page.url(), new RegExp(`/needs-you/${needing[1]}$`));
+    assert(await focused(`[data-task-row="${needing[1]}"] button`));
+    await expectHints(['c: cancel', 'r: retry'], ['d:']);
+    await expectActionKeys(page, stepActions);
+    await press('c');
+    await confirm.getByText(`Cancel task #${needing[1]}?`).waitFor();
+    await press('y');
+    await page.locator(`[data-task-row="${needing[1]}"]`).waitFor({ state: 'detached' });
+    await page.waitForURL(new RegExp(`/needs-you/${needing[0]}$`));
+    await settled(page);
+    assert(await focused(`[data-task-row="${needing[0]}"] button`), 'focus goes to the neighbor in Needs you');
+    assert.equal(cli(['cancel', String(needing[0])]).status, 0);
+
+    // The timeline: t switches to it, left and right page by day, . goes to the latest, + and - set the scale.
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/agents/tasks');
+    });
+    await page.locator('[data-task-row]').first().waitFor();
+    // A task from yesterday, for a day to page to.
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { tasks } = useStore.getState();
+      const shift = (value: unknown, key = ''): unknown => {
+        if (typeof value === 'number' && /(_at|since|until)$/.test(key)) return value - 86_400;
+        if (Array.isArray(value)) return value.map((item) => shift(item));
+        if (value && typeof value === 'object')
+          return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shift(v, k)]));
+        return value;
+      };
+      const ran = tasks.find((t: { steps: unknown[] }) => t.steps.length);
+      if (!ran) throw new Error('no task with steps');
+      const yesterday = {
+        ...(shift(ran) as object),
+        id: 9999,
+        title: 'Yesterday task',
+        phase: 'done',
+        attention: null,
+      };
+      useStore.setState({ tasks: [...tasks, yesterday] });
+    });
+    await press('t');
+    const timelineAll = page.locator('[data-task-timeline-all]');
+    await timelineAll.waitFor();
+    assert(await focused('[data-agent-section="timeline"]'), 't focuses the timeline');
+    const dayLabel = timelineAll.locator('[data-timeline-day-label]');
+    assert.equal(await dayLabel.textContent(), 'Today');
+    await expectHints(['left: day', 'right: day', '+: time scale', 't: list'], ['.:', 's:', 'space:']);
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
+      'task-open',
+      'timeline-next-day',
+      'timeline-previous-day',
+      'timeline-scale',
+    ]);
+    await press('ArrowLeft');
+    assert.equal(await dayLabel.textContent(), 'Yesterday');
+    await expectHints(['.: latest'], []);
+    assert((await expectActionKeys(page)).includes('timeline-latest'));
+    await press('.');
+    assert.equal(await dayLabel.textContent(), 'Today');
+    await press('ArrowLeft');
+    await press('ArrowRight');
+    assert.equal(await dayLabel.textContent(), 'Today');
+    const scale = timelineAll.getByRole('radiogroup', { name: 'Time scale' });
+    await press('+');
+    assert.equal(await scale.getByRole('radio', { name: 'Wall clock' }).getAttribute('aria-checked'), 'true');
+    await press('-');
+    assert.equal(await scale.getByRole('radio', { name: 'Active time' }).getAttribute('aria-checked'), 'true');
+    // Down focuses a row, Enter opens it, and Escape goes back to the timeline.
+    await press('ArrowDown');
+    assert(await focused('[data-timeline-row-button]'), 'Down focuses a row');
+    await press('Enter');
+    await page.waitForURL(/\/agents\/tasks\/\d+$/);
+    await expectHints(['esc: timeline'], []);
+    await press('Escape');
+    await timelineAll.waitFor();
+    await press('t');
+    await page.locator('[data-task-list]').waitFor();
+    assert(await focused('[data-agent-section="list"] *, [data-agent-section="list"]'), 't focuses the list');
+  }
 
   assert.deepEqual(errors, []);
 } finally {

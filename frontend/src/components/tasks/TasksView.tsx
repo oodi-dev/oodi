@@ -3,14 +3,12 @@ import {
   useCallback,
   useEffect,
   useId,
-  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
-  type Ref,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -24,12 +22,6 @@ import { Link } from '@astryxdesign/core/Link';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Stepper, Step as StepperStep } from '@astryxdesign/core/Stepper';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
-import { Switch } from '@astryxdesign/core/Switch';
-import { useAlertWidth, dialogSize } from '../../lib/dialogSize';
-import { layerTakesEscape } from '../../lib/layerEscape';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Selector } from '@astryxdesign/core/Selector';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
@@ -47,6 +39,7 @@ import type {
   Step,
   TaskView as Task,
   TaskAction,
+  Workspace,
 } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -60,7 +53,6 @@ import {
   canChangeStages,
   capFinished,
   checksSummary,
-  cancelEffects,
   dependencyLinks,
   dependents,
   draftView,
@@ -93,6 +85,7 @@ import {
   waitsOnUser,
   type RowProgress,
   type RowTiming,
+  type TaskGroup,
   type TaskRow,
   type TaskStage,
 } from '../../lib/tasks';
@@ -101,7 +94,21 @@ import type { NewRequest } from '../../lib/newItem';
 import { AddReviewDialog } from './AddReviewDialog';
 import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
-import { TaskTimeline, TaskTimelineRow, type TimelineKeys } from './TaskTimeline';
+import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type TimelineNav } from './TaskTimeline';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
+import { controlStep, focusSection, sectionStep, type ConfirmSpec, type PageKeyTable } from '../../lib/agentKeys';
+import {
+  confirmCancel,
+  confirmCleanUp,
+  confirmDelete,
+  confirmMerge,
+  currentStep,
+  isFinished,
+  prOpen,
+  taskAbilities,
+  type TaskAbilities,
+} from './taskActions';
 import type { Segment } from '../../lib/taskTimeline';
 import { FORGES, changeRef } from '../ForgeBadge';
 import { TaskAgent } from './TaskAgent';
@@ -118,8 +125,6 @@ interface Props {
   request: (msg: ClientMessage) => Promise<string | null>;
   /** Shows the pane in the Panes view. */
   onGoToPane: (paneId: string) => void;
-  /** The Agents view passes its keys on through this. */
-  keys?: Ref<TasksKeys>;
   /** The task the URL selects. */
   selectedId: number | null;
   /** Selects a task, or none; `replace` replaces the history entry. */
@@ -128,7 +133,6 @@ interface Props {
   layout: TasksLayout;
   /** Switches the layout; the timeline clears the selection. */
   onLayoutChange: (layout: TasksLayout) => void;
-  /** Whether the New task dialog is open. */
   /** Opens the New dialog. */
   onNew: (request: NewRequest) => void;
   /** The text filter; wider screens edit it in the Agents view's header (`TasksFilter`). */
@@ -137,15 +141,6 @@ interface Props {
   /** Lists only the tasks that need the user (the Needs you page). */
   needsYou?: boolean;
 }
-
-export interface TasksKeys {
-  /** Handles the key if it's the list's: j/k and the up and down arrows. */
-  keyDown: (e: KeyboardEvent<HTMLElement>) => boolean;
-}
-
-// Controls that take these keys themselves.
-const OWN_KEYS =
-  'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"]';
 
 // What a step that follows up in a running session sends, and to whom.
 const FOLLOW_UPS: Partial<Record<Step['kind'], [string, string]>> = {
@@ -180,6 +175,28 @@ export function useTasksLayout() {
   return [layout, set] as const;
 }
 
+const FOLDED_KEY = 'oodi.tasks.folded';
+
+/** The list's folded groups, remembered per browser tab. */
+function useFoldedGroups() {
+  const [folded, setFolded] = useState<ReadonlySet<TaskGroup>>(() => {
+    try {
+      return new Set(JSON.parse(sessionStorage.getItem(FOLDED_KEY) ?? '[]') as TaskGroup[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const set = (next: ReadonlySet<TaskGroup>) => {
+    setFolded(next);
+    try {
+      sessionStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Storage may be unavailable; folding still applies here.
+    }
+  };
+  return [folded, set] as const;
+}
+
 /** Switches between the list and the timeline. */
 export function TasksLayoutSwitch({
   layout,
@@ -189,15 +206,17 @@ export function TasksLayoutSwitch({
   onChange: (layout: TasksLayout) => void;
 }) {
   return (
-    <SegmentedControl
-      label="Tasks layout"
-      value={layout}
-      onChange={(value) => onChange(value as TasksLayout)}
-      size="sm"
-    >
-      <SegmentedControlItem value="list" label="List" />
-      <SegmentedControlItem value="timeline" label="Timeline" />
-    </SegmentedControl>
+    <span className="contents" data-agent-action="tasks-layout">
+      <SegmentedControl
+        label="Tasks layout"
+        value={layout}
+        onChange={(value) => onChange(value as TasksLayout)}
+        size="sm"
+      >
+        <SegmentedControlItem value="list" label="List" />
+        <SegmentedControlItem value="timeline" label="Timeline" />
+      </SegmentedControl>
+    </span>
   );
 }
 
@@ -210,15 +229,6 @@ function useTaskWorkspace(task: Task) {
 function useAnimate(task: Task) {
   const animations = useStore((s) => getAnimations(s.config));
   return (animations && taskIsActive(task)) || undefined;
-}
-
-interface Confirm {
-  title: string;
-  description: string;
-  actionLabel: string;
-  action: TaskAction;
-  /** A switch that changes the action, such as keeping the task's workspace. */
-  option?: { label: string; tip: string; apply: (on: boolean) => TaskAction };
 }
 
 /** The time in Unix seconds, updated every `intervalMs` unless null. */
@@ -234,35 +244,84 @@ export function useNow(intervalMs: number | null) {
   return now;
 }
 
-/** The Tasks page's text filter. */
+/** Focuses the first section of the shown page (the list or timeline), else the Agents view. */
+function focusPageSection(from: Element) {
+  const view = from.closest<HTMLElement>('[data-agents-view]');
+  const panel = [...(view?.querySelectorAll<HTMLElement>('[data-tab-panel]') ?? [])].find((el) => el.checkVisibility());
+  const section = [...(panel?.querySelectorAll<HTMLElement>('[data-agent-section]') ?? [])].find((el) =>
+    el.checkVisibility(),
+  );
+  if (section) focusSection(section);
+  else view?.focus();
+}
+
+/** The Tasks page's text filter; Escape clears it, then goes to the list. */
 export function TasksFilter({ filter, onChange }: { filter: string; onChange: (filter: string) => void }) {
   return (
-    <TextInput
-      type="search"
-      label="Filter tasks"
-      isLabelHidden
-      placeholder="Filter by title, #number, E number, repository, or branch"
-      size="sm"
-      startIcon="search"
-      hasClear
-      value={filter}
-      onChange={onChange}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && filter) {
+    <div data-agent-filter>
+      <TextInput
+        type="search"
+        label="Filter tasks"
+        isLabelHidden
+        placeholder="Filter by title, #number, E number, repository, or branch"
+        size="sm"
+        startIcon="search"
+        hasClear
+        value={filter}
+        onChange={onChange}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
           e.stopPropagation();
-          onChange('');
-        }
-      }}
-    />
+          e.preventDefault();
+          if (filter) onChange('');
+          else focusPageSection(e.currentTarget);
+        }}
+      />
+    </div>
   );
 }
+
+/** What the Tasks page's keys act on. */
+interface TasksCtx {
+  selected: Task | undefined;
+  tasks: Task[];
+  workspaces: Workspace[];
+  /** Ids of closed epics. */
+  closedEpics: ReadonlySet<number>;
+  isBusy: (id: number, type: TaskAction['type']) => boolean;
+  /** The section with focus. */
+  section: string | null;
+  /** The filter field has focus. */
+  inFilter: boolean;
+  filtering: boolean;
+  narrow: boolean;
+  timeline: boolean;
+  showList: boolean;
+  showTimeline: boolean;
+  showDetail: boolean;
+}
+
+/** The selected task's abilities, or none. */
+function canOf(ctx: TasksCtx): TaskAbilities | null {
+  const task = ctx.selected;
+  if (!task) return null;
+  const epicClosed = task.epic != null && ctx.closedEpics.has(task.epic);
+  return taskAbilities(task, taskWorkspace(task, ctx.workspaces), epicClosed);
+}
+
+/** Whether the selected task allows `ability` and isn't already doing `type`. */
+const can = (ability: keyof TaskAbilities, type: TaskAction['type']) => (ctx: TasksCtx) => {
+  const abilities = canOf(ctx);
+  return (
+    !!abilities?.[ability] && !(ability === 'start' && abilities.startBlocked) && !ctx.isBusy(ctx.selected!.id, type)
+  );
+};
 
 /** Tasks in the Agents view: what each is doing, what it waits on, and its steps. */
 export function TasksView({
   send,
   request,
   onGoToPane,
-  keys,
   selectedId,
   onSelect: setSelectedId,
   layout,
@@ -282,9 +341,17 @@ export function TasksView({
   );
   const allSessions = useStore((s) => s.allSessions);
   const workspaces = useStore((s) => s.workspaces);
+  const epics = useStore((s) => s.epics);
+  const closedEpics = useMemo(
+    () => new Set(epics.filter((epic) => epic.state === 'closed').map((epic) => epic.id)),
+    [epics],
+  );
   const now = useNow(15_000);
   const timelineKeys = useRef<TimelineKeys>(null);
+  const [timelineNav, setTimelineNav] = useState<TimelineNav | null>(null);
+  const [timeMode, setTimeMode] = useTimeMode('all', 'active');
   const timeline = layout === 'timeline';
+  const [folded, setFolded] = useFoldedGroups();
   // Needs you lists only what waits on the user (needing them, or ready to merge); the
   // rest still resolve dependencies.
   const listed = useMemo(() => (needsYou ? tasks.filter(waitsOnUser) : tasks), [tasks, needsYou]);
@@ -292,6 +359,7 @@ export function TasksView({
     () => listed.filter((task) => matchesTaskFilter(task, taskWorkspace(task, workspaces), filter)),
     [listed, workspaces, filter],
   );
+  const filtering = filter.trim() !== '';
   const allGroups = useMemo(() => groupTasks(shown), [shown]);
   // The finished group grows without bound: the list renders it a batch at a time.
   const [finishedLimit, setFinishedLimit] = useState(FINISHED_BATCH);
@@ -306,10 +374,17 @@ export function TasksView({
     if (!timeline && capped.limit > finishedLimit) setFinishedLimit(capped.limit);
   }, [capped.limit, finishedLimit, timeline]);
   const showMoreFinished = useCallback(() => setFinishedLimit((limit) => limit + FINISHED_BATCH), []);
+  // Each listed task's group.
+  const groupOf = useMemo(
+    () => new Map(groups.flatMap(([group, members]) => members.map((task) => [task.id, group] as const))),
+    [groups],
+  );
   // In the order shown: by group in the list; newest first in the timeline.
   const ordered: Task[] = timeline
     ? [...shown].sort((a, b) => b.created_at - a.created_at || b.id - a.id)
     : groups.flatMap(([, members]) => members);
+  // What the list shows, without folded groups.
+  const visible = timeline ? ordered : ordered.filter((task) => !folded.has(groupOf.get(task.id)!));
   // The draft being amended, while it's still one.
   const [editingId, setEditingId] = useState<number | null>(null);
   const editing = tasks.find((task) => task.id === editingId && task.phase === 'draft') ?? null;
@@ -318,88 +393,170 @@ export function TasksView({
   }, [editingId, editing]);
   // The task a review stage is being added to.
   const [addingTo, setAddingTo] = useState<number | null>(null);
-  const [confirm, setConfirm] = useState<(Confirm & { id: number }) | null>(null);
+  // The step restart being confirmed (the task detail's own step actions).
+  const [restarting, setRestarting] = useState<{ id: number; spec: Omit<ConfirmSpec, 'subject'> } | null>(null);
   // Narrow screens show the list or one task, full width.
   const narrow = useMediaQuery(NARROW_QUERY);
-  const alertWidth = useAlertWidth();
-  // The timeline shows a task only once one is chosen; the list on wide screens, the first.
-  const fallback = narrow || timeline ? undefined : ordered[0];
+  // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
+  const fallback = narrow || timeline ? undefined : visible[0];
   const selected = tasks.find((task) => task.id === selectedId) ?? fallback;
   const nothing = listed.length === 0;
-  // Needs you shows only what still needs you: a task that no longer does moves to its
-  // Tasks address, keeping its detail, and one that is gone goes back to the list.
   const navigate = useNavigate();
   const tasksLoaded = useStore((s) => s.tasksLoaded);
-  const leaving = needsYou && selectedId !== null && !listed.some((task) => task.id === selectedId);
-  useLayoutEffect(() => {
-    if (!leaving || !tasksLoaded || selectedId === null) return;
-    const exists = tasks.some((task) => task.id === selectedId);
-    navigate(exists ? taskPath(selectedId) : agentsTabPath('needs-you'), { replace: true });
-  }, [leaving, tasksLoaded, tasks, selectedId, navigate]);
   // With no tasks, the detail's empty state takes the full width.
   const showList = !timeline && !nothing && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
   const showDetail = timeline ? !!selected : !narrow || !!selected || nothing;
+  const nav = showTimeline && shown.length > 0 ? timelineNav : null;
+  // The selected task's group, while folded: its header stands for it.
+  const selectedGroup = selected ? groupOf.get(selected.id) : undefined;
+  const foldedSelection = selectedGroup && folded.has(selectedGroup) ? selectedGroup : null;
 
-  useImperativeHandle(
-    keys,
-    () => ({
-      keyDown(e) {
-        if (e.metaKey || e.ctrlKey || e.altKey) return false;
-        if (timeline && !selected && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey) {
-          // Left and Right page the timeline by day, unless a field or a radio group has them.
-          const target = e.target as Element;
-          if (target !== e.currentTarget && !target.closest('[data-task-view]')) return false;
-          if (target.closest(OWN_KEYS) || target.closest('[role="radiogroup"], [role="radio"]')) return false;
-          if (!timelineKeys.current) return false;
-          e.preventDefault();
-          timelineKeys.current.page(e.key === 'ArrowLeft' ? -1 : 1);
-          return true;
-        }
-        const down = e.key === 'ArrowDown' || e.key === 'j';
-        const up = e.key === 'ArrowUp' || e.key === 'k';
-        if (!down && !up) return false;
-        // The timeline's rows are buttons, which Tab moves between.
-        if (timeline && !selected) return false;
-        const target = e.target as Element;
-        // Dialogs over the tab and fields keep their keys.
-        if (target !== e.currentTarget && !target.closest('[data-task-view]')) return false;
-        if (target.closest(OWN_KEYS)) return false;
-        e.preventDefault();
-        const index = selected ? ordered.indexOf(selected) : -1;
-        let next: Task | undefined =
-          index < 0 ? ordered[down ? 0 : ordered.length - 1] : ordered[index + (down ? 1 : -1)];
-        // Down from the last finished task shown renders the next batch.
-        if (!next && down && !timeline && index >= 0 && hiddenFinished > 0 && selected) {
-          const finished = allGroups.find(([group]) => group === 'finished')?.[1] ?? [];
-          const task = finished[finished.indexOf(selected) + 1];
-          if (task) {
-            next = task;
-            showMoreFinished();
-          }
-        }
-        if (!next) return true;
-        setSelectedId(next.id, true);
-        const rowSelector = `[data-task-row="${next.id}"]`;
-        const dialog = e.currentTarget;
-        requestAnimationFrame(() => {
-          const row = document.querySelector<HTMLElement>(rowSelector);
-          row?.scrollIntoView({ block: 'nearest' });
-          // Focus follows into the list, as Down once entered the panel, and Tab goes on from there.
-          // The detail's controls are replaced, and narrow screens hide the list: keep keys on the view.
-          const button = row?.querySelector<HTMLElement>('button');
-          if (button) button.focus();
-          else if (!dialog.contains(document.activeElement)) dialog.focus();
-        });
-        return true;
-      },
-    }),
-    [allGroups, hiddenFinished, ordered, selected, setSelectedId, showMoreFinished, timeline],
-  );
+  const host = usePageKeysHost();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The section with focus, and whether the filter (in the panel or the view's header) has it.
+  const [section, setSection] = useState<string | null>(null);
+  const [inFilter, setInFilter] = useState(false);
+  // The task whose row has focus: a row moving to another group (a draft that starts) remounts, dropping it.
+  const rowFocus = useRef<number | null>(null);
+  // Whether the task's agent (terminal or chat) last had focus, even if it went with the agent's pane.
+  const agentFocus = useRef(false);
+  useEffect(() => {
+    const update = (el: Element | null) => {
+      const root = rootRef.current;
+      const inside = !!el && !!root?.contains(el);
+      setSection(inside ? (el.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null) : null);
+      setInFilter(!!el?.closest('[data-agents-view] [data-agent-filter]'));
+      const row = inside ? el.closest('[data-task-row]') : null;
+      rowFocus.current = row ? Number(row.getAttribute('data-task-row')) : null;
+      if (el && el !== document.body) agentFocus.current = !!el.closest('[data-task-agent]');
+    };
+    const focusIn = (e: FocusEvent) => update(e.target as Element);
+    const focusOut = (e: FocusEvent) => {
+      if (e.relatedTarget) return;
+      setSection(null);
+      setInFilter(false);
+      // Left for nothing, rather than removed.
+      const from = e.target as Element;
+      requestAnimationFrame(() => {
+        if (from.isConnected && document.activeElement !== from) rowFocus.current = null;
+      });
+    };
+    document.addEventListener('focusin', focusIn);
+    document.addEventListener('focusout', focusOut);
+    update(document.activeElement);
+    return () => {
+      document.removeEventListener('focusin', focusIn);
+      document.removeEventListener('focusout', focusOut);
+    };
+  }, []);
 
-  const paneExists = (paneId: string | null) =>
-    !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
+  // Focus dropped from a row that moved comes back to it.
+  useEffect(() => {
+    const id = rowFocus.current;
+    const active = document.activeElement;
+    if (id === null || (active && active !== document.body)) return;
+    rootRef.current?.querySelector<HTMLElement>(`[data-task-row="${id}"] button`)?.focus({ preventScroll: true });
+  });
+
+  const sectionNamed = (name: string) =>
+    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
+  /** Focuses the list or timeline, else the detail, else the view. */
+  const focusMain = () => {
+    const to = sectionNamed('list') ?? sectionNamed('timeline') ?? sectionNamed('detail');
+    if (to) focusSection(to);
+    else host?.focusView();
+  };
+  /** Selects a task and keeps focus on its row (or its folded group's header). */
+  const moveTo = (next: Task | undefined) => {
+    if (!next) return;
+    setSelectedId(next.id, true);
+    requestAnimationFrame(() => {
+      const root = rootRef.current;
+      const row = root?.querySelector<HTMLElement>(`[data-task-row="${next.id}"]`);
+      const header = root?.querySelector<HTMLElement>(`[data-task-group-toggle="${groupOf.get(next.id)}"]`);
+      row?.scrollIntoView({ block: 'nearest' });
+      // Focus follows into the list, and Tab goes on from there. The detail's controls are replaced, and
+      // narrow screens hide the list: keep keys on the view.
+      const target = row?.querySelector<HTMLElement>('button') ?? (folded.has(groupOf.get(next.id)!) ? header : null);
+      if (target) target.focus();
+      else if (!root?.contains(document.activeElement)) host?.focusView();
+    });
+  };
+  /** The timeline's row buttons. */
+  const timelineRows = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-timeline-row-button]') ?? [])];
+  const step = (by: 1 | -1) => () => {
+    if (showTimeline) {
+      // The timeline's rows are buttons: focus moves between them.
+      const rows = timelineRows();
+      const at = rows.indexOf(document.activeElement as HTMLElement);
+      const next = at < 0 ? rows[by > 0 ? 0 : rows.length - 1] : rows[at + by];
+      next?.focus();
+      next?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const index = selected ? ordered.indexOf(selected) : -1;
+    let next: Task | undefined;
+    if (index < 0) next = visible[by > 0 ? 0 : visible.length - 1];
+    else
+      for (let i = index + by; i >= 0 && i < ordered.length && !next; i += by)
+        if (timeline || !folded.has(groupOf.get(ordered[i].id)!)) next = ordered[i];
+    // Down from the last finished task shown renders the next batch.
+    if (!next && by > 0 && !timeline && selected && hiddenFinished > 0 && !folded.has('finished')) {
+      const finished = allGroups.find(([group]) => group === 'finished')?.[1] ?? [];
+      const at = finished.indexOf(selected);
+      next = at < 0 ? undefined : finished[at + 1];
+      if (next) showMoreFinished();
+    }
+    moveTo(next);
+  };
+  const hasResults = () => (showTimeline ? shown.length > 0 : showList && visible.length > 0);
+  /** From the filter into what it matches, keeping the query: the selected task if shown, else the first. */
+  const enterResults = () => {
+    if (showTimeline) timelineRows()[0]?.focus();
+    else moveTo(selected && visible.includes(selected) ? selected : visible[0]);
+  };
+  const tab = (back: boolean) => (_ctx: TasksCtx, e: KeyboardEvent<HTMLElement> | null) => {
+    const root = rootRef.current;
+    const from = (e?.target as Element | undefined) ?? document.activeElement;
+    if (!root || !from) return false;
+    // From the filter, Tab goes on to its results.
+    if (from.closest('[data-agent-filter]')) {
+      if (back || !hasResults()) return false;
+      return enterResults();
+    }
+    const to = sectionStep(root, from, back);
+    if (to === null) {
+      if (e?.nativeEvent.isTrusted !== false) return false;
+      // A tapped hint's Tab moves no focus by itself.
+      const control = controlStep(root, from, back);
+      if (!control) return false;
+      control.focus();
+      return;
+    }
+    if (to === 'page') host?.cyclePage(back ? -1 : 1);
+    else focusSection(to);
+  };
+  const toggleFold = (group: TaskGroup) => {
+    const next = new Set(folded);
+    if (next.has(group)) next.delete(group);
+    else next.add(group);
+    setFolded(next);
+    // Focus on a row it folds goes to its header.
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      rootRef.current?.querySelector<HTMLElement>(`[data-task-group-toggle="${group}"]`)?.focus();
+    });
+  };
+  const foldAll = (fold: boolean) => {
+    setFolded(new Set(fold ? groups.map(([group]) => group) : []));
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const list = sectionNamed('list');
+      if (list) focusSection(list);
+    });
+  };
 
   // Actions awaiting their result, so a second click doesn't send another.
   const sent = useRef(new Set<string>());
@@ -416,6 +573,328 @@ export function TasksView({
       setBusy(new Set(sent.current));
     }
   };
+  const isBusy = (id: number, type: TaskAction['type']) => busy.has(`${id}:${type}`);
+  /** Runs an action on the selected task. */
+  const actOn = (action: TaskAction) => (ctx: TasksCtx) => void act(ctx.selected!.id, action);
+
+  const ctx: TasksCtx = {
+    selected,
+    tasks,
+    workspaces,
+    closedEpics,
+    isBusy,
+    section,
+    inFilter,
+    filtering,
+    narrow,
+    timeline,
+    showList,
+    showTimeline,
+    showDetail,
+  };
+  const table: PageKeyTable<TasksCtx> = [
+    {
+      action: 'next-section',
+      keys: ['tab'],
+      label: (ctx) =>
+        ctx.inFilter
+          ? 'results'
+          : ctx.section === 'detail' || ctx.section === 'timeline'
+            ? 'next control'
+            : ctx.showDetail
+              ? 'next section'
+              : 'next page',
+      when: (ctx) => ctx.section !== null || (ctx.inFilter && hasResults()),
+      inFilter: true,
+      run: tab(false),
+    },
+    {
+      action: 'previous-section',
+      keys: ['shift+tab'],
+      label: 'previous section',
+      hidden: true,
+      when: (ctx) => ctx.section !== null,
+      inFilter: true,
+      run: tab(true),
+    },
+    {
+      action: 'task-filter-results',
+      keys: ['down', 'enter'],
+      hintKeys: ['down'],
+      label: 'results',
+      inFilter: true,
+      when: (ctx) => ctx.inFilter && hasResults(),
+      run: enterResults,
+    },
+    {
+      action: 'leave-field',
+      keys: ['esc'],
+      label: 'leave the field',
+      hidden: true,
+      inFields: true,
+      // A field in the detail gives the keyboard back to its section.
+      when: (ctx) => ctx.section === 'detail',
+      run: (_ctx, e) => {
+        const target = e?.target as Element | undefined;
+        const detail = sectionNamed('detail');
+        if (!detail || !target?.matches('input, textarea')) return false;
+        focusSection(detail);
+      },
+    },
+    {
+      action: 'task-previous',
+      keys: ['up', 'k'],
+      label: 'select task',
+      hidden: true,
+      when: () => (showTimeline ? shown.length > 0 : ordered.length > 0),
+      run: step(-1),
+    },
+    {
+      action: 'task-next',
+      keys: ['down', 'j'],
+      hintKeys: ['up', 'down'],
+      label: 'select task',
+      when: () => (showTimeline ? shown.length > 0 : ordered.length > 0),
+      run: step(1),
+    },
+    {
+      action: 'task-open',
+      keys: ['enter'],
+      label: 'open',
+      // In the detail, a focused control activates itself; in the timeline, a focused row.
+      when: (ctx) => ctx.showList && !!ctx.selected && ctx.section !== 'detail',
+      run: (ctx, e) => {
+        const target = e?.target as Element | undefined;
+        if (target?.closest('button, a[href]') && !target.closest('[data-task-row]')) return false;
+        if (!visible.includes(ctx.selected!)) return false;
+        setSelectedId(ctx.selected!.id);
+        requestAnimationFrame(() => {
+          const detail = sectionNamed('detail');
+          if (detail) focusSection(detail);
+        });
+      },
+    },
+    {
+      action: 'tasks-back',
+      keys: ['esc'],
+      label: (ctx) => (ctx.timeline ? 'timeline' : 'all tasks'),
+      when: (ctx) => (ctx.narrow || ctx.timeline) && !!ctx.selected,
+      run: () => {
+        setSelectedId(null);
+        requestAnimationFrame(() => requestAnimationFrame(focusMain));
+      },
+    },
+    {
+      action: 'task-filter-clear',
+      keys: ['esc'],
+      label: 'clear filter',
+      when: (ctx) => ctx.filtering,
+      run: () => setFilter(''),
+    },
+    { action: 'task-new', keys: ['n'], label: 'new task', run: () => onNew({ kind: 'task' }) },
+    {
+      action: 'task-filter',
+      keys: ['/'],
+      label: 'filter',
+      // Narrow screens filter above the list or timeline.
+      when: (ctx) => !ctx.narrow || ctx.showList || ctx.showTimeline,
+      run: () => {
+        const view = rootRef.current?.closest('[data-agents-view]');
+        const input = [...(view?.querySelectorAll<HTMLElement>('[data-agent-filter] input') ?? [])].find((el) =>
+          el.checkVisibility(),
+        );
+        if (!input) return false;
+        input.focus();
+      },
+    },
+    {
+      action: 'tasks-layout',
+      keys: ['t'],
+      label: (ctx) => (ctx.timeline ? 'list' : 'timeline'),
+      run: (ctx) => {
+        onLayoutChange(ctx.timeline ? 'list' : 'timeline');
+        // The list or timeline it showed goes; focus what replaces it.
+        requestAnimationFrame(() => requestAnimationFrame(focusMain));
+      },
+    },
+    {
+      action: 'tasks-fold',
+      keys: ['space'],
+      label: () => (foldedSelection ? 'unfold group' : 'fold group'),
+      when: (ctx) => ctx.showList && ctx.section !== 'detail' && !!(ctx.selected && groupOf.has(ctx.selected.id)),
+      run: (ctx, e) => {
+        // A focused header folds its own group, as clicking it does.
+        if ((e?.target as Element | undefined)?.closest('[data-task-group-toggle]')) return false;
+        toggleFold(groupOf.get(ctx.selected!.id)!);
+      },
+    },
+    {
+      action: 'tasks-fold-all',
+      keys: ['F'],
+      label: 'fold all',
+      when: (ctx) => ctx.showList && groups.some(([group]) => !folded.has(group)),
+      run: () => foldAll(true),
+    },
+    {
+      action: 'tasks-unfold-all',
+      keys: ['U'],
+      label: 'unfold all',
+      when: (ctx) => ctx.showList && groups.some(([group]) => folded.has(group)),
+      run: () => foldAll(false),
+    },
+    {
+      action: 'timeline-previous-day',
+      keys: ['left'],
+      label: 'previous day',
+      hidden: true,
+      when: () => !!nav?.previous,
+      run: (_ctx, e) => {
+        // A focused radio group moves between its options.
+        if ((e?.target as Element | undefined)?.closest('[role="radiogroup"], [role="radio"]')) return false;
+        timelineKeys.current?.page(-1);
+      },
+    },
+    {
+      action: 'timeline-next-day',
+      keys: ['right'],
+      hintKeys: ['left', 'right'],
+      label: 'day',
+      when: () => !!nav && (nav.previous || nav.next),
+      run: (_ctx, e) => {
+        if ((e?.target as Element | undefined)?.closest('[role="radiogroup"], [role="radio"]')) return false;
+        if (!nav?.next) return;
+        timelineKeys.current?.page(1);
+      },
+    },
+    {
+      action: 'timeline-latest',
+      keys: ['.'],
+      label: 'latest',
+      when: () => !!nav && !nav.latest,
+      run: () => timelineKeys.current?.latest(),
+    },
+    {
+      action: 'timeline-scale',
+      keys: ['+', '-'],
+      label: 'time scale',
+      when: (ctx) => ctx.showTimeline && shown.length > 0,
+      // + spreads time out to the wall clock; - collapses idle spans.
+      run: (_ctx, e) => setTimeMode(e?.key === '-' ? 'active' : 'wall'),
+    },
+    { action: 'task-start', keys: ['s'], label: 'start', when: can('start', 'start'), run: actOn({ type: 'start' }) },
+    {
+      action: 'task-edit',
+      keys: ['e'],
+      label: 'edit draft',
+      when: can('edit', 'start'),
+      run: (ctx) => setEditingId(ctx.selected!.id),
+    },
+    {
+      action: 'task-duplicate',
+      keys: ['y'],
+      label: 'duplicate',
+      when: can('duplicate', 'duplicate'),
+      run: actOn({ type: 'duplicate' }),
+    },
+    {
+      action: 'task-back-to-draft',
+      keys: ['b'],
+      label: 'back to draft',
+      when: can('backToDraft', 'back_to_draft'),
+      run: actOn({ type: 'back_to_draft' }),
+    },
+    {
+      action: 'task-cancel',
+      keys: ['c'],
+      label: 'cancel',
+      when: can('cancel', 'cancel'),
+      confirm: (ctx) => confirmCancel(ctx.selected!, ctx.tasks, taskWorkspace(ctx.selected!, ctx.workspaces)),
+      run: (ctx, _e, keep_workspace) => {
+        const option = !!confirmCancel(ctx.selected!, ctx.tasks, taskWorkspace(ctx.selected!, ctx.workspaces)).option;
+        void act(ctx.selected!.id, option ? { type: 'cancel', keep_workspace } : { type: 'cancel' });
+      },
+    },
+    {
+      action: 'task-delete',
+      keys: ['d'],
+      label: 'delete',
+      when: can('delete', 'delete'),
+      confirm: (ctx) => confirmDelete(ctx.selected!, ctx.tasks),
+      run: actOn({ type: 'delete' }),
+    },
+    { action: 'task-retry', keys: ['r'], label: 'retry', when: can('retry', 'retry'), run: actOn({ type: 'retry' }) },
+    {
+      action: 'task-merge',
+      keys: ['m'],
+      label: 'merge',
+      when: can('merge', 'merge'),
+      confirm: (ctx) => confirmMerge(ctx.selected!),
+      run: actOn({ type: 'merge' }),
+    },
+    {
+      action: 'task-clean-up',
+      keys: ['x'],
+      label: 'clean up',
+      when: can('cleanUp', 'clean_up'),
+      confirm: (ctx) => confirmCleanUp(ctx.selected!, ctx.tasks, taskWorkspace(ctx.selected!, ctx.workspaces)),
+      run: actOn({ type: 'clean_up', keep_branch: true }),
+    },
+    {
+      action: 'task-dismiss',
+      keys: ['z'],
+      label: 'dismiss',
+      when: can('dismiss', 'dismiss'),
+      run: actOn({ type: 'dismiss' }),
+    },
+  ];
+  const keys = usePageKeys(table, ctx, { register: true, fallback: focusMain });
+
+  // When the selected task leaves the list (it went away, or no longer needs you), selection and focus go to
+  // its neighbor, else the list. A task left Needs you while its agent had the keyboard moves to its Tasks
+  // address instead, keeping its detail and agent; so does a link to one that doesn't need you.
+  const seen = useRef<{ id: number; ids: number[] } | null>(null);
+  // The selection last handled as gone, so it's handled once.
+  const gone = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const last = seen.current;
+    const chosen = selectedId === null ? undefined : listed.find((task) => task.id === selectedId);
+    if (chosen || selectedId === null) {
+      seen.current = chosen ? { id: chosen.id, ids: ordered.map((task) => task.id) } : null;
+      gone.current = null;
+      return;
+    }
+    if (!tasksLoaded || gone.current === selectedId) return;
+    gone.current = selectedId;
+    seen.current = null;
+    const exists = tasks.some((task) => task.id === selectedId);
+    const inAgent = agentFocus.current || !!document.activeElement?.closest('[data-task-agent]');
+    if (last?.id !== selectedId || (needsYou && exists && inAgent)) {
+      if (needsYou) navigate(exists ? taskPath(selectedId) : agentsTabPath('needs-you'), { replace: true });
+      return;
+    }
+    const at = last.ids.indexOf(last.id);
+    const listedTask = (id: number) => ordered.find((task) => task.id === id);
+    const neighbor = timeline
+      ? undefined
+      : (last.ids
+          .slice(at + 1)
+          .map(listedTask)
+          .find(Boolean) ?? last.ids.slice(0, at).reverse().map(listedTask).find(Boolean));
+    setSelectedId(neighbor?.id ?? null, true);
+    // Once it shows; focus that dropped out of the page, or was left on the view, comes here.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const root = rootRef.current;
+        const active = document.activeElement;
+        if (!root || (active && root.contains(active))) return;
+        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+        focusMain();
+      }),
+    );
+  });
+
+  const paneExists = (paneId: string | null) =>
+    !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
 
   const noMatch = shown.length === 0 && !nothing && (
     <Text type="supporting" color="secondary">
@@ -450,7 +929,14 @@ export function TasksView({
           icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
           title="No tasks yet"
           description="A task is carried out by an implementer agent in its own worktree, checked by review stages, and ends in a pull request."
-          actions={<Button label="New task" icon={<Plus />} onClick={() => onNew({ kind: 'task' })} />}
+          actions={
+            <Button
+              label="New task"
+              icon={<Plus />}
+              data-agent-action="task-new"
+              onClick={() => onNew({ kind: 'task' })}
+            />
+          }
         />
       )}
     </VStack>
@@ -463,6 +949,7 @@ export function TasksView({
       tasks={tasks}
       now={now}
       isSelected={task === selected}
+      action="task-open"
       onSelect={() => setSelectedId(task.id)}
     />
   );
@@ -470,43 +957,37 @@ export function TasksView({
   const list = (
     <VStack gap={3}>
       {toolbar}
-      <TaskGroups groups={groups} row={taskRow} hiddenFinished={hiddenFinished} />
-      {hiddenFinished > 0 && <ShowMoreFinished hidden={hiddenFinished} onShow={showMoreFinished} />}
+      <TaskGroups
+        groups={groups}
+        row={taskRow}
+        hiddenFinished={hiddenFinished}
+        folded={folded}
+        onFold={toggleFold}
+        focusGroup={foldedSelection}
+      />
+      {hiddenFinished > 0 && !folded.has('finished') && (
+        <ShowMoreFinished hidden={hiddenFinished} onShow={showMoreFinished} />
+      )}
     </VStack>
   );
 
   return (
-    <HStack gap={4} className="h-full min-h-0" vAlign="stretch" data-task-view>
-      <OptionConfirmDialog
-        confirm={confirm?.option ? confirm : null}
-        onClose={() => setConfirm(null)}
-        onAction={(action) => {
-          if (confirm) void act(confirm.id, action);
-          setConfirm(null);
+    <HStack ref={rootRef} gap={4} className="h-full min-h-0" vAlign="stretch" data-task-view>
+      {keys.confirm}
+      <ConfirmDialog
+        spec={restarting?.spec ?? null}
+        onClose={() => setRestarting(null)}
+        onConfirm={() => {
+          if (restarting) void act(restarting.id, { type: 'restart_step' });
+          setRestarting(null);
         }}
-      />
-      <AlertDialog
-        isOpen={confirm !== null && !confirm.option}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-        width={alertWidth}
-        title={confirm?.title ?? ''}
-        description={confirm?.description ?? ''}
-        actionLabel={confirm?.actionLabel ?? ''}
-        onAction={() => {
-          if (confirm) void act(confirm.id, confirm.action);
-          setConfirm(null);
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
       />
       <NewTaskDialog
         isOpen={!!editing}
         draft={editing}
         onClose={() => setEditingId(null)}
         onDelete={() => {
-          if (!editing) return;
-          setConfirm({ ...deleteDraft(editing, tasks), id: editing.id });
+          if (editing) keys.run('task-delete', { selected: editing });
         }}
         request={request}
       />
@@ -523,16 +1004,36 @@ export function TasksView({
         <VStack
           className={narrow ? 'min-w-0 flex-1 overflow-auto' : 'w-80 shrink-0 overflow-auto'}
           gap={3}
+          tabIndex={-1}
           data-task-list
+          data-agent-section="list"
         >
           {list}
         </VStack>
       )}
       {showTimeline && (
-        <VStack className="min-w-0 flex-1" gap={3}>
+        <VStack className="min-w-0 flex-1" gap={3} tabIndex={-1} data-agent-section="timeline" data-agent-section-tabs>
           {toolbar}
           {shown.length > 0 && (
-            <TaskTimeline tasks={shown} now={now} onSelect={(id) => setSelectedId(id)} keys={timelineKeys} />
+            <TaskTimeline
+              tasks={shown}
+              now={now}
+              onSelect={(id) => {
+                setSelectedId(id);
+                // The timeline gives way to the task: keys go on to its detail.
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => {
+                    const detail = sectionNamed('detail');
+                    const active = document.activeElement;
+                    if (detail && (!active || active === document.body)) focusSection(detail);
+                  }),
+                );
+              }}
+              keys={timelineKeys}
+              onNav={setTimelineNav}
+              mode={timeMode}
+              onModeChange={setTimeMode}
+            />
           )}
           {nothing && empty}
         </VStack>
@@ -540,7 +1041,12 @@ export function TasksView({
       {showDetail && (
         // The container the detail's split measures: the list or timeline may take part of the width. A size
         // container, as the stacked agent takes its height; flex-1 and the row's stretch give it both sizes.
-        <div className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col"
+          tabIndex={-1}
+          data-agent-section="detail"
+          data-agent-section-tabs
+        >
           {selected ? (
             <TaskDetail
               key={selected.id}
@@ -548,10 +1054,10 @@ export function TasksView({
               tasks={tasks}
               now={now}
               act={(action) => act(selected.id, action)}
-              isBusy={(type) => busy.has(`${selected.id}:${type}`)}
-              confirm={(c) => setConfirm({ ...c, id: selected.id })}
+              isBusy={(type) => isBusy(selected.id, type)}
+              run={keys.run}
+              confirmRestart={(spec) => setRestarting({ id: selected.id, spec })}
               onAddReview={() => setAddingTo(selected.id)}
-              onEdit={() => setEditingId(selected.id)}
               onGoToPane={onGoToPane}
               paneExists={paneExists}
               send={send}
@@ -563,6 +1069,7 @@ export function TasksView({
                     variant="ghost"
                     size="sm"
                     className="justify-self-start"
+                    data-agent-action="tasks-back"
                     onClick={() => setSelectedId(null)}
                   />
                 )
@@ -602,32 +1109,6 @@ function ShowMoreFinished({ hidden, onShow }: { hidden: number; onShow: () => vo
   );
 }
 
-/** What a cancellation or deletion of `task` does to the tasks waiting for it. */
-function dependentsNote(task: Task, tasks: Task[]): string {
-  const { canceled, drafts, unblocked } = cancelEffects(task, tasks);
-  const ended = canceled.length ? 'the canceled tasks' : 'it';
-  return [
-    canceled.length &&
-      ` ${taskRefs(canceled)} ${canceled.length > 1 ? 'are' : 'is'} canceled too, as ${canceled.length > 1 ? 'they wait' : 'it waits'} for it.`,
-    drafts.length && ` Drafts ${taskRefs(drafts)} can't start until they no longer wait for ${ended}.`,
-    unblocked.length && ` ${taskRefs(unblocked)} no longer ${unblocked.length > 1 ? 'wait' : 'waits'} for ${ended}.`,
-  ]
-    .filter(Boolean)
-    .join('');
-}
-
-function deleteDraft(task: Task, tasks: Task[]): Confirm {
-  const note = dependentsNote(task, tasks);
-  return {
-    title: `Delete draft #${task.id}?`,
-    description: note
-      ? `Removes it from the list, as if it were canceled.${note}`
-      : 'Removes it from the list. It never started, so nothing else changes.',
-    actionLabel: 'Delete',
-    action: { type: 'delete' },
-  };
-}
-
 /** The stage of what the task is doing, while it's doing something. */
 function currentStage(task: Task): TaskStage | null {
   if (task.phase === 'running') {
@@ -643,12 +1124,15 @@ export function TaskListRow({
   tasks,
   now,
   isSelected,
+  action,
   onSelect,
 }: {
   task: Task;
   tasks: Task[];
   now: number;
   isSelected: boolean;
+  /** Its `data-agent-action`, where a page's keys open it. */
+  action?: string;
   onSelect: () => void;
 }) {
   const animate = useAnimate(task);
@@ -659,6 +1143,8 @@ export function TaskListRow({
   return (
     <ListItem
       data-task-row={task.id}
+      data-agent-action={action}
+      data-agent-section-focus={isSelected || undefined}
       isSelected={isSelected}
       align="start"
       label={
@@ -722,9 +1208,11 @@ interface DetailProps {
   now: number;
   act: (action: TaskAction) => Promise<void>;
   isBusy: (type: TaskAction['type']) => boolean;
-  confirm: (confirm: Confirm) => void;
+  /** Runs a page key's action (`TasksView`'s table), confirming as its key does. */
+  run: (action: string) => void;
+  /** Confirms restarting the step, then restarts it. */
+  confirmRestart: (spec: Omit<ConfirmSpec, 'subject'>) => void;
   onAddReview: () => void;
-  onEdit: () => void;
   onGoToPane: (paneId: string) => void;
   paneExists: (paneId: string | null) => boolean;
   send: (msg: ClientMessage) => void;
@@ -738,9 +1226,9 @@ function TaskDetail({
   now,
   act,
   isBusy,
-  confirm,
+  run,
+  confirmRestart,
   onAddReview,
-  onEdit,
   onGoToPane,
   paneExists,
   send,
@@ -749,64 +1237,70 @@ function TaskDetail({
   const animate = useAnimate(task);
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
-  const finished = task.phase === 'done' || task.phase === 'canceled';
-  const current = task.phase === 'running' ? task.steps[task.steps.length - 1] : undefined;
+  const finished = isFinished(task);
+  const current = currentStep(task);
   const workspace = useTaskWorkspace(task);
   const pane = focusPane(task, workspace);
   // A finished task's agents are done; the pane may stay until cleanup.
   const agentPane = !finished && paneExists(pane) ? pane : null;
   const attention = task.attention;
-  const prOpen = task.pr?.status === 'draft' || task.pr?.status === 'open';
   const epicClosed = useStore(
     (s) => task.epic != null && s.epics.some((e) => e.id === task.epic && e.state === 'closed'),
   );
+  const can = taskAbilities(task, workspace, epicClosed);
+  const asking = attention?.reason === 'question' || attention?.reason === 'agent_error';
 
-  const actions = isDraft ? (
+  // The task's own actions run through the page's keys; its step's (`data-task-step-action`) are the detail's.
+  const actions = (
     <HStack gap={2} wrap="wrap">
-      <Button
-        label="Start"
-        size="sm"
-        variant="primary"
-        tooltip={epicClosed ? `E${task.epic} is closed: reopen it first` : undefined}
-        isDisabled={isBusy('start') || epicClosed}
-        onClick={() => void act({ type: 'start' })}
-      />
-      <Button label="Edit draft" size="sm" variant="secondary" onClick={onEdit} />
-      <Button
-        label="Delete"
-        size="sm"
-        variant="ghost"
-        isDisabled={isBusy('delete')}
-        onClick={() => confirm(deleteDraft(task, tasks))}
-      />
-    </HStack>
-  ) : (
-    <HStack gap={2} wrap="wrap">
-      {!agentPane && paneExists(pane) && (
+      {can.start && (
+        <Button
+          label="Start"
+          size="sm"
+          variant="primary"
+          tooltip={epicClosed ? `E${task.epic} is closed: reopen it first` : undefined}
+          isDisabled={isBusy('start') || can.startBlocked}
+          data-agent-action="task-start"
+          onClick={() => run('task-start')}
+        />
+      )}
+      {can.edit && (
+        <Button
+          label="Edit draft"
+          size="sm"
+          variant="secondary"
+          data-agent-action="task-edit"
+          onClick={() => run('task-edit')}
+        />
+      )}
+      {!isDraft && !agentPane && paneExists(pane) && (
         <Button
           label="Go to pane"
           variant={attention ? 'primary' : 'secondary'}
           size="sm"
+          data-task-step-action
           onClick={() => pane && onGoToPane(pane)}
         />
       )}
-      {(attention?.reason === 'question' || attention?.reason === 'agent_error') && current?.launched && (
+      {asking && current?.launched && (
         <Button
           label="Remind to report"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('nudge')}
+          data-task-step-action
           onClick={() => void act({ type: 'nudge' })}
         />
       )}
-      {(attention?.reason === 'question' || attention?.reason === 'agent_error') && current && (
+      {can.dismiss && (
         <Button
           label="Dismiss"
           size="sm"
           variant="ghost"
           tooltip="Hides this notice until the agent works again."
           isDisabled={isBusy('dismiss')}
-          onClick={() => void act({ type: 'dismiss' })}
+          data-agent-action="task-dismiss"
+          onClick={() => run('task-dismiss')}
         />
       )}
       {current && !current.report && (
@@ -815,6 +1309,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isDisabled={isBusy('mark_done')}
+          data-task-step-action
           onClick={() => void act({ type: 'mark_done', summary: null })}
         />
       )}
@@ -824,8 +1319,9 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isDisabled={isBusy('restart_step')}
+          data-task-step-action
           onClick={() =>
-            confirm({
+            confirmRestart({
               title: `Restart ${stepLabel(current)}?`,
               description: (() => {
                 const followUp = followsUp(task, current.kind) && FOLLOW_UPS[current.kind];
@@ -834,141 +1330,109 @@ function TaskDetail({
                   : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.';
               })(),
               actionLabel: 'Restart step',
-              action: { type: 'restart_step' },
             })
           }
         />
       )}
-      {attention && (attention.reason === 'error' || attention.reason === 'pr_closed') && (
+      {can.retry && (
         <Button
           label="Retry"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('retry')}
-          onClick={() => void act({ type: 'retry' })}
+          data-agent-action="task-retry"
+          onClick={() => run('task-retry')}
         />
       )}
-      {task.phase === 'ready' && prOpen && (task.pr?.checks === 'failure' || !!task.pr?.failed.length) && (
+      {task.phase === 'ready' && prOpen(task) && (task.pr?.checks === 'failure' || !!task.pr?.failed.length) && (
         <Button
           label="Fix checks"
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
           isDisabled={isBusy('fix_checks')}
+          data-task-step-action
           onClick={() => void act({ type: 'fix_checks' })}
         />
       )}
-      {task.phase === 'ready' && prOpen && task.pr?.conflicts && (
+      {task.phase === 'ready' && prOpen(task) && task.pr?.conflicts && (
         <Button
           label="Resolve conflicts"
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
           isDisabled={isBusy('resolve_conflicts')}
+          data-task-step-action
           onClick={() => void act({ type: 'resolve_conflicts' })}
         />
       )}
-      {task.phase === 'ready' && prOpen && task.merge_requested_at == null && (
+      {can.merge && (
         <Button
           label="Merge"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('merge')}
-          onClick={() =>
-            confirm({
-              title: task.pr
-                ? `Merge ${FORGES[task.pr.forge].change} ${changeRef(task.pr.forge, task.pr.number)}?`
-                : 'Merge?',
-              description: `Asks ${task.pr ? FORGES[task.pr.forge].name : 'the forge'} to merge it, or to queue it when the branch needs that. Once merged, oodi removes the task’s worktree, window, and branch.`,
-              actionLabel: 'Merge',
-              action: { type: 'merge' },
-            })
-          }
+          data-agent-action="task-merge"
+          onClick={() => run('task-merge')}
         />
       )}
-      {canChangeStages(task) && task.stages.length < MAX_STAGES && (
-        <Button label="Add review" icon={<Plus />} size="sm" variant="secondary" onClick={onAddReview} />
+      {!isDraft && canChangeStages(task) && task.stages.length < MAX_STAGES && (
+        <Button
+          label="Add review"
+          icon={<Plus />}
+          size="sm"
+          variant="secondary"
+          data-task-step-action
+          onClick={onAddReview}
+        />
       )}
-      {task.phase === 'blocked' && (
+      {can.backToDraft && (
         <Button
           label="Back to draft"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('back_to_draft')}
-          onClick={() => void act({ type: 'back_to_draft' })}
+          data-agent-action="task-back-to-draft"
+          onClick={() => run('task-back-to-draft')}
         />
       )}
-      {!finished && (
+      {can.cancel && (
         <Button
           label="Cancel task"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('cancel')}
-          onClick={() =>
-            confirm({
-              title: `Cancel task #${task.id}?`,
-              description:
-                (task.phase === 'blocked'
-                  ? 'It never started, so there is nothing to clean up.'
-                  : 'Stops its agents. The worktree, branch, and any pull request stay until you clean up.') +
-                dependentsNote(task, tasks),
-              actionLabel: 'Cancel task',
-              action: { type: 'cancel' },
-              option:
-                workspace?.phase === 'active' && !workspace.missing
-                  ? {
-                      label: 'Keep the workspace',
-                      tip: `W${workspace.id} stays as a standalone workspace, with its worktree, branch, window, and first agent, for you to go on working in and clean up when you're done. The task's own agents stop.`,
-                      apply: (keep_workspace) => ({ type: 'cancel', keep_workspace }),
-                    }
-                  : undefined,
-            })
-          }
+          data-agent-action="task-cancel"
+          onClick={() => run('task-cancel')}
         />
       )}
-      {finished && (
+      {can.duplicate && (
         <Button
           label="Duplicate"
           size="sm"
           variant="secondary"
           tooltip="Saves a new draft with this task's title, description, and settings as it ran."
           isDisabled={isBusy('duplicate')}
-          onClick={() => void act({ type: 'duplicate' })}
+          data-agent-action="task-duplicate"
+          onClick={() => run('task-duplicate')}
         />
       )}
-      {(finished || task.phase === 'ready' || task.phase === 'merged') &&
-        workspace?.worktree &&
-        workspace.phase !== 'cleaned_up' && (
-          <Button
-            label="Clean up"
-            size="sm"
-            variant="secondary"
-            isDisabled={isBusy('clean_up')}
-            onClick={() =>
-              confirm({
-                title: 'Remove the worktree?',
-                description:
-                  `Removes ${workspace.worktree}, its window, and uncommitted changes in it. The branch ${workspace.branch ?? ''} stays.` +
-                  // Unmerged, the task ends as if canceled.
-                  (task.phase === 'ready' && task.pr?.status !== 'merged' ? dependentsNote(task, tasks) : ''),
-                actionLabel: 'Remove worktree',
-                action: { type: 'clean_up', keep_branch: true },
-              })
-            }
-          />
-        )}
-      {finished && (
+      {can.cleanUp && (
+        <Button
+          label="Clean up"
+          size="sm"
+          variant="secondary"
+          isDisabled={isBusy('clean_up')}
+          data-agent-action="task-clean-up"
+          onClick={() => run('task-clean-up')}
+        />
+      )}
+      {can.delete && (
         <Button
           label="Delete"
           size="sm"
           variant="ghost"
           isDisabled={isBusy('delete')}
-          onClick={() =>
-            confirm({
-              title: `Delete task #${task.id}?`,
-              description: 'Removes it from the list. Its branch and pull request are not touched.',
-              actionLabel: 'Delete',
-              action: { type: 'delete' },
-            })
-          }
+          data-agent-action="task-delete"
+          onClick={() => run('task-delete')}
         />
       )}
     </HStack>
@@ -1271,7 +1735,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
           {permissionsLabel(task.permissions)}
           {task.permissions === 'bypass' && ' · no sandbox'}
         </Text>
-        <InfoTip label="Approval modes" content={PERMISSIONS_TIP} />
+        <InfoTip label="About approval modes" content={PERMISSIONS_TIP} />
       </HStack>,
     ],
   ];
@@ -1570,67 +2034,4 @@ function rowKey(row: TaskRow, index: number): string {
     case 'merge':
       return 'merge';
   }
-}
-
-/** A confirmation with a switch that changes what it does. */
-function OptionConfirmDialog({
-  confirm,
-  onClose,
-  onAction,
-}: {
-  confirm: Confirm | null;
-  onClose: () => void;
-  onAction: (action: TaskAction) => void;
-}) {
-  const [on, setOn] = useState(false);
-  useEffect(() => setOn(false), [confirm]);
-  return (
-    <Dialog
-      isOpen={confirm !== null}
-      onOpenChange={(value) => {
-        if (!value) onClose();
-      }}
-      {...dialogSize('S')}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (layerTakesEscape(e)) return;
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-      }}
-    >
-      <Layout
-        header={<DialogHeader title={confirm?.title ?? ''} onOpenChange={(value) => !value && onClose()} />}
-        content={
-          <LayoutContent padding={4}>
-            <VStack gap={3} data-task-confirm>
-              <Text>{confirm?.description}</Text>
-              {confirm?.option && (
-                <Switch
-                  label={confirm.option.label}
-                  labelTooltip={confirm.option.tip}
-                  size="sm"
-                  value={on}
-                  onChange={setOn}
-                />
-              )}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end">
-              <Button label="Back" variant="secondary" onClick={onClose} />
-              <Button
-                label={confirm?.actionLabel ?? ''}
-                variant="destructive"
-                onClick={() => confirm?.option && onAction(confirm.option.apply(on))}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
-  );
 }

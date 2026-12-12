@@ -108,12 +108,23 @@ function useLiveNow(live: boolean, now: number) {
 const TIMELINE_TIP =
   'Each bar is a step’s agent at work, colored by its role; a faded bar is an attempt stopped by restarting the step. Hatched spans are time spent waiting on you, outlined ones the pull request’s checks, muted ones the merge queue, and dashed ones waiting for the tasks it runs after. Active time collapses the longest idle spans into break marks, as many as the width has room for; wall clock shows real time, with day boundaries.';
 
-export function ModeSwitch({ mode, onChange }: { mode: TimeMode; onChange: (mode: TimeMode) => void }) {
+/** `action` is the `data-agent-action` of the page key that switches it. */
+export function ModeSwitch({
+  mode,
+  onChange,
+  action,
+}: {
+  mode: TimeMode;
+  onChange: (mode: TimeMode) => void;
+  action?: string;
+}) {
   return (
-    <SegmentedControl label="Time scale" value={mode} onChange={(v) => onChange(v as TimeMode)} size="sm">
-      <SegmentedControlItem value="active" label="Active time" />
-      <SegmentedControlItem value="wall" label="Wall clock" />
-    </SegmentedControl>
+    <span className="contents" data-agent-action={action}>
+      <SegmentedControl label="Time scale" value={mode} onChange={(v) => onChange(v as TimeMode)} size="sm">
+        <SegmentedControlItem value="active" label="Active time" />
+        <SegmentedControlItem value="wall" label="Wall clock" />
+      </SegmentedControl>
+    </span>
   );
 }
 
@@ -382,6 +393,15 @@ const NARROW_TIMELINE_QUERY = '(max-width: 639px)';
 /** Pages the timeline by day from the keyboard. */
 export interface TimelineKeys {
   page: (direction: -1 | 1) => void;
+  /** Goes to the latest day. */
+  latest: () => void;
+}
+
+/** Where the timeline can go: days before and after the shown one, and whether it shows the latest. */
+export interface TimelineNav {
+  previous: boolean;
+  next: boolean;
+  latest: boolean;
 }
 
 /**
@@ -394,14 +414,21 @@ export function TaskTimeline({
   now: baseNow,
   onSelect,
   keys,
+  onNav,
+  mode,
+  onModeChange: setMode,
 }: {
   tasks: Task[];
   now: number;
   onSelect: (id: number) => void;
   keys?: Ref<TimelineKeys>;
+  /** Told where the timeline can go, on each change. */
+  onNav?: (nav: TimelineNav) => void;
+  /** From `useTimeMode('all', 'active')`. */
+  mode: TimeMode;
+  onModeChange: (mode: TimeMode) => void;
 }) {
   const now = useLiveNow(tasks.some(isLive), baseNow);
-  const [mode, setMode] = useTimeMode('all', 'active');
   // The day asked for; null follows the latest.
   const [wanted, setWanted] = useState<number | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
@@ -439,7 +466,16 @@ export function TaskTimeline({
   }, [day]);
   const previous = day != null ? adjacentDay(days, day, -1) : null;
   const next = day != null ? adjacentDay(days, day, 1) : null;
-  useImperativeHandle(keys, () => ({ page: (direction) => goTo(direction < 0 ? previous : next, direction) }));
+  useImperativeHandle(keys, () => ({
+    page: (direction) => goTo(direction < 0 ? previous : next, direction),
+    latest: () => goTo(latest, 1),
+  }));
+  const hasPrevious = previous != null;
+  const hasNext = next != null;
+  const atLatest = day === latest;
+  useEffect(() => {
+    onNav?.({ previous: hasPrevious, next: hasNext, latest: atLatest });
+  }, [onNav, hasPrevious, hasNext, atLatest]);
   const rows = useMemo(
     () =>
       sorted.flatMap((task, i) => {
@@ -463,6 +499,7 @@ export function TaskTimeline({
             <HStack gap={1} vAlign="center" data-timeline-day={day}>
               <IconButton
                 label="Previous day"
+                data-agent-action="timeline-previous-day"
                 icon={<ChevronLeft />}
                 variant="ghost"
                 size="sm"
@@ -474,16 +511,25 @@ export function TaskTimeline({
               </Text>
               <IconButton
                 label="Next day"
+                data-agent-action="timeline-next-day"
                 icon={<ChevronRight />}
                 variant="ghost"
                 size="sm"
                 isDisabled={next == null}
                 onClick={() => goTo(next, 1)}
               />
-              {day !== latest && <Button label="Latest" variant="ghost" size="sm" onClick={() => goTo(latest, 1)} />}
+              {day !== latest && (
+                <Button
+                  label="Latest"
+                  variant="ghost"
+                  size="sm"
+                  data-agent-action="timeline-latest"
+                  onClick={() => goTo(latest, 1)}
+                />
+              )}
             </HStack>
           )}
-          <ModeSwitch mode={mode} onChange={setMode} />
+          <ModeSwitch mode={mode} onChange={setMode} action="timeline-scale" />
           <TimelineLegend roles={rolesOf(all)} restarted={all.some((s) => s.faded)} />
         </HStack>
         <div className="min-h-0 overflow-x-hidden overflow-y-auto" data-timeline-scroller>
@@ -497,11 +543,18 @@ export function TaskTimeline({
             </span>
             {rows.map(({ task, segments }) => (
               // Contents: the label and track are grid cells, and clicks on either bubble here.
-              <div key={task.id} className="contents" data-timeline-row={task.id} onClick={() => onSelect(task.id)}>
+              <div
+                key={task.id}
+                className="contents"
+                data-timeline-row={task.id}
+                data-agent-action="task-open"
+                onClick={() => onSelect(task.id)}
+              >
                 <div className={`flex min-w-0 items-center gap-1.5 self-stretch ${stacked ? 'pt-1.5' : 'py-0.5'}`}>
                   <button
                     type="button"
                     className="min-w-0 flex-1 cursor-pointer self-stretch text-start"
+                    data-timeline-row-button
                     aria-label={`#${task.id} ${task.title}: ${taskStatus(task)}`}
                   >
                     <Text maxLines={1} type="supporting">
