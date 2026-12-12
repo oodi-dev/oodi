@@ -39,6 +39,10 @@ actions, saved state, and API types can change in any release.
   `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
   for both views. A key set in `[keys]` now takes the key from the default
   bound to it.
+- Key help (`<prefix> + ?`), the key overlay, and the command palette show
+  the keys of the view you're in. Key help has an Agents and a Panes tab,
+  the current view's first, each listing its own keys and then the shared
+  ones.
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task

@@ -66,7 +66,7 @@ import {
   showPanes,
   type AgentsTab,
 } from '../lib/views';
-import { agentsViewBinds, runsInAgents } from '../lib/viewKeys';
+import { agentsViewBinds, currentKeyView, runsInAgents } from '../lib/viewKeys';
 import { routeEpic } from '../lib/newItem';
 
 /** How long the display-panes (prefix + q) number overlay stays up, in ms. */
@@ -905,11 +905,9 @@ export function runAction(
     case 'last-pane':
       send({ type: 'last_pane', session_id: sessionId });
       break;
-    case 'list-keys': {
-      const binds = store.config?.binds ?? [];
-      openOverlay({ mode: 'keys', title: 'Key bindings', binds });
+    case 'list-keys':
+      openOverlay({ mode: 'keys', title: 'Key bindings', view: currentKeyView() });
       break;
-    }
     case 'command-palette':
       openOverlay({ mode: 'command', title: 'Commands', commands: store.config?.commands ?? [] });
       break;

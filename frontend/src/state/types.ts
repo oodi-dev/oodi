@@ -1,5 +1,5 @@
 // Shared wire types are generated from Rust by `just protocol`.
-import type { Bind, Command, GuestShell } from '../generated/protocol';
+import type { Command, GuestShell } from '../generated/protocol';
 export type {
   PaneSnapshot as PaneState,
   PaneGit,
@@ -62,6 +62,9 @@ export interface PickerItem {
   active?: boolean;
 }
 
+/** A view with its own prefix key table. */
+export type KeyView = 'panes' | 'agents';
+
 export type Overlay =
   | { mode: 'info'; title: string; tab?: 'about' | 'system' | 'health' }
   | { mode: 'config-error'; title: string }
@@ -76,7 +79,8 @@ export type Overlay =
       /** `new-session` in the Multipass sandbox, once chosen. */
       sandbox?: NewSessionSandbox;
     }
-  | { mode: 'keys'; title: string; binds: Bind[] }
+  /** `view`: the view key help opened from, whose bindings it shows first. */
+  | { mode: 'keys'; title: string; view: KeyView }
   | { mode: 'command'; title: string; commands: Command[] }
   | {
       mode: 'confirm';

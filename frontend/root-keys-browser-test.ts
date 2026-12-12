@@ -202,6 +202,17 @@ try {
     await page.keyboard.press(key);
     await settled(page);
   };
+  /** The first two tabs, by accessible name. */
+  const firstTabs = async (scope: ReturnType<typeof page.getByRole>) => {
+    const names = [];
+    for (const name of ['Agents', 'Panes']) {
+      const index = await scope
+        .getByRole('tab', { name, exact: true })
+        .evaluate((tab) => [...tab.parentElement!.querySelectorAll('[role="tab"]')].indexOf(tab));
+      names[index] = name;
+    }
+    return names;
+  };
   const editorsShown = () =>
     page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -249,9 +260,44 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore.getState().prefixActive;
     }), false);
+    // Key help opens on this view's keys, Panes' a tab away.
+    await prefixKey('?');
+    const help = page.getByRole('dialog', { name: 'Key bindings' });
+    assert.deepEqual(await firstTabs(help), ['Agents', 'Panes']);
+    const agentsKeys = help.getByRole('tabpanel', { name: 'Agents' });
+    await agentsKeys
+      .locator('[data-key-group="own"] li', { hasText: 'Tasks page' })
+      .locator('kbd', { hasText: /^t$/ })
+      .waitFor();
+    await agentsKeys.locator('[data-key-group="shared"] li', { hasText: 'Command palette' }).waitFor();
+    for (const action of ['Zoom pane', 'Split vertical', 'Editor', 'File browser'])
+      assert.equal(await agentsKeys.getByText(action, { exact: true }).count(), 0, action);
+    await help.getByRole('tab', { name: 'Panes' }).click();
+    const panesKeys = help.getByRole('tabpanel', { name: 'Panes' });
+    await panesKeys.locator('[data-key-group="own"] li', { hasText: 'Zoom pane' }).waitFor();
+    assert.equal(await panesKeys.getByText('Tasks page', { exact: true }).count(), 0);
+    await page.keyboard.press('Escape');
+    await help.waitFor({ state: 'detached' });
+    // The palette shows this view's keys: none for a Panes action.
+    await prefixKey(':');
+    const palette = page.locator('dialog:modal');
+    const query = palette.locator('input').first();
+    await query.fill('Tasks page');
+    await palette.getByText('C-a, then t').waitFor();
+    await query.fill('Zoom pane');
+    await palette.getByText('Zoom pane', { exact: true }).waitFor();
+    assert.equal(await palette.getByText('C-a, then z').count(), 0);
+    await page.keyboard.press('Escape');
+    await palette.waitFor({ state: 'detached' });
     // The shared key goes back to Panes.
     await prefixKey('a');
     assert(!(await path()).startsWith('/agents'), await path());
+    // There, key help opens on Panes.
+    await prefixKey('?');
+    assert.deepEqual(await firstTabs(help), ['Panes', 'Agents']);
+    await help.getByRole('tabpanel', { name: 'Panes' }).waitFor();
+    await page.keyboard.press('Escape');
+    await help.waitFor({ state: 'detached' });
   });
 
   await step('overrides apply in their views', async () => {

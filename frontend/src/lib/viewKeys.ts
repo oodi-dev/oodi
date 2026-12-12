@@ -1,8 +1,20 @@
 import type { Bind, ClientConfig } from '../generated/protocol';
+import type { KeyView } from '../state/types';
+import { isAgentsPath } from './views';
 
 /** The Agents view's binds after the prefix: the server resolves the whole table. */
 export function agentsViewBinds(config: ClientConfig | null): Bind[] {
   return config?.agents_binds ?? [];
+}
+
+/** A view's binds after the prefix. */
+export function viewBinds(config: ClientConfig | null, view: KeyView): Bind[] {
+  return view === 'agents' ? agentsViewBinds(config) : (config?.binds ?? []);
+}
+
+/** The view this tab shows, whose keys apply. */
+export function currentKeyView(): KeyView {
+  return isAgentsPath(window.location.pathname) ? 'agents' : 'panes';
 }
 
 /**

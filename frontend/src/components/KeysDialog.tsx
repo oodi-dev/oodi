@@ -6,7 +6,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutHeader, HStack, VStack, Section } from '@astryxdesign/core/Layout';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
-import type { Bind, ClientConfig } from '../state/types';
+import type { Bind, ClientConfig, KeyView } from '../state/types';
+import { viewBinds } from '../lib/viewKeys';
 import { getPrefix, getSmoothScrollDuration, getVscodeKeys } from '../state/configDefaults';
 import { KeyCap } from './KeyHint';
 import { EditorKeys } from './EditorKeys';
@@ -17,23 +18,25 @@ import { OPEN_SETTINGS, workbenchKeys } from '../lib/workbenchKeys';
 import { smoothScrollBy } from '../lib/smoothScroll';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 
+/** The Agents view's page actions. */
+const AGENTS_PAGES = [
+  'agents-needs-you',
+  'agents-epics',
+  'agents-tasks',
+  'agents-workspaces',
+  'agents-live',
+  'agents-usage',
+];
+
 /** Ordered keybinding-help sections, each matching a set of action names. */
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   {
     title: 'Views',
-    actions: [
-      'agents',
-      'panes',
-      'agents-needs-you',
-      'agents-epics',
-      'agents-tasks',
-      'agents-workspaces',
-      'agents-live',
-      'agents-usage',
-      'new-task',
-      'new-workspace',
-      'new-epic',
-    ],
+    actions: ['agents', 'panes', ...AGENTS_PAGES],
+  },
+  {
+    title: 'Create',
+    actions: ['new-task', 'new-epic', 'new-workspace', 'new-chat'],
   },
   {
     title: 'Panes',
@@ -77,7 +80,6 @@ export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
       'shut-down-neovim',
       'shut-down-vscode',
       'browser',
-      'new-chat',
       'toggle-chat',
     ],
   },
@@ -130,39 +132,139 @@ function sectionBinds(actions: string[], binds: Bind[]): { action: string; keys:
   });
 }
 
-type KeysTab = 'prefix' | 'root' | 'vscode' | 'editor';
+type KeySection = { title: string; actions: string[] };
+
+/**
+ * A view's sections: its own actions first, then the shared ones. The Agents
+ * view's pages are shared actions, but its own keys, so they're listed as its.
+ */
+function viewSections(
+  view: KeyView,
+  binds: Bind[],
+  config: ClientConfig | null,
+): { own: KeySection[]; shared: KeySection[] } {
+  const shared = new Set(config?.shared_actions ?? []);
+  const isOwn = (action: string) => !shared.has(action) || (view === 'agents' && AGENTS_PAGES.includes(action));
+  const sections =
+    view === 'agents'
+      ? [{ title: 'Pages', actions: AGENTS_PAGES }, ...KEY_SECTIONS.filter((section) => section.title !== 'Views')]
+      : KEY_SECTIONS;
+  const other = (own: boolean) => ({
+    title: 'Other',
+    actions: [
+      ...new Set(
+        binds
+          .map((bind) => bind.action)
+          .filter((action) => isOwn(action) === own && !sections.some((section) => section.actions.includes(action))),
+      ),
+    ],
+  });
+  const pick = (own: boolean) =>
+    [...sections, other(own)]
+      .map((section) => ({ ...section, actions: section.actions.filter((action) => isOwn(action) === own) }))
+      .filter((section) => sectionBinds(section.actions, binds).length);
+  return { own: pick(true), shared: pick(false) };
+}
+
+type KeysTab = KeyView | 'root' | 'vscode' | 'editor';
 
 const TAB_LABELS: Record<KeysTab, string> = {
-  prefix: 'Prefix',
+  panes: 'Panes',
+  agents: 'Agents',
   root: 'No prefix',
   vscode: 'Shortcuts',
   editor: 'Editor',
 };
 
+const VIEW_NAMES: Record<KeyView, string> = { panes: 'Panes view', agents: 'Agents view' };
+
+/** A section's rows: each action with its keys. */
+function KeySectionList({
+  section,
+  binds,
+  config,
+}: {
+  section: KeySection;
+  binds: Bind[];
+  config: ClientConfig | null;
+}) {
+  return (
+    <Section variant="transparent">
+      <Heading level={4}>{section.title}</Heading>
+      <List density="compact" hasDividers>
+        {sectionBinds(section.actions, binds).map(({ action, keys }) => (
+          <ListItem
+            key={action}
+            label={actionLabel(action, config?.popups)}
+            endContent={
+              <HStack gap={1}>
+                {keys.map((key) => (
+                  <KeyCap key={key} keys={key} />
+                ))}
+              </HStack>
+            }
+          />
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+/** A view's prefix bindings, its own then the shared ones. */
+function ViewKeys({ view, config }: { view: KeyView; config: ClientConfig | null }) {
+  const binds = viewBinds(config, view);
+  const { own, shared } = viewSections(view, binds, config);
+  const other = view === 'agents' ? 'panes' : 'agents';
+  return (
+    <>
+      <Text color="secondary">
+        In the {VIEW_NAMES[view]}, press {getPrefix(config)}, then a key.
+      </Text>
+      {own.length ? (
+        <VStack gap={0} data-key-group="own">
+          <Heading level={3}>{VIEW_NAMES[view]}</Heading>
+          {own.map((section) => (
+            <KeySectionList key={section.title} section={section} binds={binds} config={config} />
+          ))}
+        </VStack>
+      ) : null}
+      {shared.length ? (
+        <VStack gap={0} data-key-group="shared">
+          <Heading level={3}>Shared</Heading>
+          <Text color="secondary">These mean the same in the {VIEW_NAMES[other]}.</Text>
+          {shared.map((section) => (
+            <KeySectionList key={section.title} section={section} binds={binds} config={config} />
+          ))}
+        </VStack>
+      ) : null}
+    </>
+  );
+}
+
 export function KeysDialog({
   title,
-  binds: openedBinds,
+  view,
   config,
   onClose,
 }: {
   title: string;
-  binds: Bind[];
+  /** The view key help opened from: its bindings come first. */
+  view: KeyView;
   config: ClientConfig | null;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<KeysTab>('prefix');
-  // Live, like the prefix and tabs, so a config reload can't leave them disagreeing.
-  const binds = config?.binds ?? openedBinds;
+  const [tab, setTab] = useState<KeysTab>(view);
   const keysRef = useRef<HTMLDivElement>(null);
   const tabs: KeysTab[] = [
-    'prefix',
+    view,
+    view === 'agents' ? 'panes' : 'agents',
     ...(config?.root_binds.length ? ['root' as const] : []),
     ...(getVscodeKeys(config) ? ['vscode' as const] : []),
     ...(config ? ['editor' as const] : []),
   ];
-  const shown = tabs.includes(tab) ? tab : 'prefix';
+  const shown = tabs.includes(tab) ? tab : view;
   const dialogRef = useRef<HTMLDialogElement>(null);
-  // A tab the config removed falls back to Prefix, keeping focus in the dialog.
+  // A tab the config removed falls back to the view's, keeping focus in the dialog.
   useLayoutEffect(() => {
     if (shown === tab) return;
     setTab(shown);
@@ -172,19 +274,6 @@ export function KeysDialog({
   const changeOpen = (open: boolean) => {
     if (!open) onClose();
   };
-  const sections = [
-    ...KEY_SECTIONS,
-    {
-      title: 'Other',
-      actions: [
-        ...new Set(
-          binds
-            .filter((bind) => !KEY_SECTIONS.some((section) => section.actions.includes(bind.action)))
-            .map((bind) => bind.action),
-        ),
-      ],
-    },
-  ];
   const panel = (id: KeysTab) => ({ id: `keys-${id}`, role: 'tabpanel', 'aria-label': TAB_LABELS[id] });
   return (
     <Dialog
@@ -278,31 +367,8 @@ export function KeysDialog({
                     </List>
                   </VStack>
                 ) : (
-                  <VStack gap={0} {...panel('prefix')}>
-                    <Text color="secondary">Press {getPrefix(config)}, then a key.</Text>
-                    {sections.map((section) => {
-                      const rows = sectionBinds(section.actions, binds);
-                      return rows.length ? (
-                        <Section key={section.title} variant="transparent">
-                          <Heading level={3}>{section.title}</Heading>
-                          <List density="compact" hasDividers>
-                            {rows.map(({ action, keys }) => (
-                              <ListItem
-                                key={action}
-                                label={actionLabel(action, config?.popups)}
-                                endContent={
-                                  <HStack gap={1}>
-                                    {keys.map((key) => (
-                                      <KeyCap key={key} keys={key} />
-                                    ))}
-                                  </HStack>
-                                }
-                              />
-                            ))}
-                          </List>
-                        </Section>
-                      ) : null;
-                    })}
+                  <VStack gap={4} {...panel(shown as KeyView)} data-view-key-help={shown}>
+                    <ViewKeys view={shown as KeyView} config={config} />
                   </VStack>
                 )}
               </LayoutContent>

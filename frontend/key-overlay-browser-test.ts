@@ -154,6 +154,28 @@ try {
   if (process.env.KEY_OVERLAY_SCREENSHOT) await page.screenshot({ path: process.env.KEY_OVERLAY_SCREENSHOT });
   console.log('PASS the overlay stays above dialogs');
   await page.keyboard.press('Escape');
+  await page.locator('dialog:modal').waitFor({ state: 'detached' });
+
+  // In Agents, labels are that view's: t is Tasks there, and z (zoom pane) runs nothing.
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('a');
+  await page.waitForURL(/\/agents/);
+  await settled(page);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('t');
+  await waitForEntry('Tasks page');
+  await page.waitForURL(/\/agents\/tasks/);
+  await recordOverlay();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('z');
+  await settled(page);
+  await page.getByText("C-a z isn’t bound in the Agents view").first().waitFor();
+  assert(!(await everShown()).includes('Zoom pane'), 'no Panes label in Agents');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('a');
+  await page.waitForURL((u) => !u.pathname.startsWith('/agents'));
+  await settled(page);
+  console.log('PASS labels follow the view');
 
   await page.getByRole('button', { name: 'Hide pressed keys' }).click();
   assert.equal(await entries.count(), 0, 'hiding clears it');

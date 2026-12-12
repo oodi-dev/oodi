@@ -5,7 +5,10 @@ sidebar:
 ---
 
 Press and release the prefix, then press the bound key. Use
-`<prefix> + ?` to see your current bindings.
+`<prefix> + ?` to see your current bindings: key help opens on the view
+you're in, with the other view's keys in the next tab. The command palette
+and the [key overlay](../features/key-overlay.md) also name the current
+view's keys.
 
 Keys depend on the view. The Panes view and the Agents view each have their
 own table, and some actions are shared: they mean the same in both views.

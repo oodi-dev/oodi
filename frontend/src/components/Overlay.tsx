@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { viewBinds } from '../lib/viewKeys';
+import { isAgentsPath } from '../lib/views';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize, useAlertWidth } from '../lib/dialogSize';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -20,7 +22,7 @@ import { InfoDialog } from './InfoDialog';
 import { ConfigErrorDialog } from './ConfigErrorBanner';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
-import type { ClientConfig, Command, NewSessionSandbox, Runtime } from '../state/types';
+import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime } from '../state/types';
 import { getPrefix, getVscodeKeys } from '../state/configDefaults';
 import { KeyHint } from './KeyHint';
 import { actionLabel } from '../lib/actionLabel';
@@ -91,11 +93,15 @@ function chordKeys(action: string, config: ClientConfig | null): EditorKey[] {
   return [...root, ...workbenchKeysFor(action).map((key) => ({ caps: [cmKeyCap(key)] }))];
 }
 
-/** Keybinding actions as palette entries, after the server's own commands. */
-function actionCommands(commands: Command[], config: ClientConfig | null): PaletteItem[] {
+/** Keybinding actions as palette entries, after the server's own commands, with the view's prefix keys. */
+function actionCommands(commands: Command[], config: ClientConfig | null, view: KeyView): PaletteItem[] {
   const keys = new Map<string, string[]>();
-  for (const bind of config?.binds ?? []) keys.set(bind.action, [...(keys.get(bind.action) ?? []), bind.key]);
-  const actions = new Set([...KEY_SECTIONS.flatMap((section) => section.actions), ...keys.keys()]);
+  for (const bind of viewBinds(config, view)) keys.set(bind.action, [...(keys.get(bind.action) ?? []), bind.key]);
+  const actions = new Set([
+    ...KEY_SECTIONS.flatMap((section) => section.actions),
+    ...(config?.binds ?? []).map((bind) => bind.action),
+    ...keys.keys(),
+  ]);
   const prefix = getPrefix(config);
   const vim = config?.vim_mode ? { binds: config.vim_binds } : null;
   return [...actions]
@@ -147,6 +153,7 @@ export function Overlay({ sessionId, send, config }: Props) {
   const overlay = useStore((state) => state.overlay);
   const setOverlay = useStore((state) => state.setOverlay);
   const navigate = useNavigate();
+  const view: KeyView = isAgentsPath(useLocation().pathname) ? 'agents' : 'panes';
   const [pickerIndex, setPickerIndex] = useState(0);
   const [applied, setApplied] = useState<string | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -161,10 +168,10 @@ export function Overlay({ sessionId, send, config }: Props) {
               command.id === 'open-config' ? { ...command, editorKeys: chordKeys(OPEN_SETTINGS, config) } : command,
             ),
             ...(isDesktopApp() ? [SWITCH_SERVER, NEW_WINDOW] : []),
-            ...actionCommands(overlay.commands, config),
+            ...actionCommands(overlay.commands, config, view),
           ]
         : [],
-    [overlay, config],
+    [overlay, config, view],
   );
   const source = useMemo(() => {
     const base = createStaticSource(commands);
@@ -518,5 +525,5 @@ export function Overlay({ sessionId, send, config }: Props) {
       </Dialog>
     );
   }
-  return <KeysDialog title={overlay.title} binds={overlay.binds} config={config} onClose={close} />;
+  return <KeysDialog title={overlay.title} view={overlay.view} config={config} onClose={close} />;
 }
