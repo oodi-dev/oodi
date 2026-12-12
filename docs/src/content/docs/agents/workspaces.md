@@ -96,6 +96,9 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `g` | Go to its window, opening it again if it was closed |
 | `t` | Make it a task |
 | `a` | Go to its agent's pane |
+| `h` | Show its agent's chat again, if hidden |
+| `=` | Fit its agent's terminal to this screen |
+| `p` | Show the whole first prompt, or only its first line |
 | `r` | Retry its setup or agent |
 | `x` | Clean it up |
 | `X` | Clean it up anyway (asks first) |
