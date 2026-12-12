@@ -439,6 +439,9 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
   return <Token size="sm" color="gray" label="Ready" />;
 }
 
+/** Long words (paths, URLs) break rather than widen the row past the chat. */
+const WRAP = '[overflow-wrap:anywhere]';
+
 function PlanCard({ entries }: { entries: { content: string; status: string }[] }) {
   const done = entries.filter((e) => e.status === 'completed').length;
   return (
@@ -553,9 +556,6 @@ function Transcript({
     </ChatLayout>
   );
 }
-
-/** Long words (paths, URLs) break rather than widen the row past the chat. */
-const WRAP = '[overflow-wrap:anywhere]';
 
 type AnswerFields = { option_id: string | null; text: string | null; answers: Record<string, string> };
 
