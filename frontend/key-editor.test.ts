@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { ClientConfig } from './src/generated/protocol';
-import { keyRows, takenNote } from './src/lib/keyEditor';
+import { keyRows, recordedKey, takenNote } from './src/lib/keyEditor';
 
 const config = {
   binds: [],
@@ -49,4 +49,14 @@ test('a shared action displaced in one view names the view and keeps its key', (
   const palette = find(rows, 'shared', 'command-palette');
   expect(palette).toMatchObject({ key: ':', unbound: false });
   expect(takenNote(palette, config)).toBe('In Agents, : runs New task instead');
+});
+
+test('a recorded chord keeps its modifiers and case', () => {
+  expect(recordedKey({ ctrlKey: true, altKey: false, key: 't' })).toBe('C-t');
+  expect(recordedKey({ ctrlKey: true, altKey: true, key: 'T' })).toBe('C-M-T');
+  expect(recordedKey({ ctrlKey: false, altKey: false, key: 'E' })).toBe('E');
+  // A chord sharing its base key with an Agents default leaves the default.
+  const rows = keyRows(config, { keys: {}, agentsKeys: { 'new-task': recordedKey({ ctrlKey: true, altKey: false, key: 't' }) } });
+  expect(find(rows, 'agents', 'new-task')).toMatchObject({ key: 'C-t', unbound: false });
+  expect(find(rows, 'shared', 'agents-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
 });

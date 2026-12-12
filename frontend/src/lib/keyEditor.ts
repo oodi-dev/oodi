@@ -8,6 +8,11 @@ import { keyText } from './viewKeys';
  * overrides, so clashes show as they will once applied.
  */
 
+/** A pressed key as a bind: `C-` and `M-` in `bindFor`'s order, then the event's key as typed. */
+export function recordedKey(e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'key'>): string {
+  return (e.ctrlKey ? 'C-' : '') + (e.altKey ? 'M-' : '') + e.key;
+}
+
 type Candidate = { action: string; key: string; explicit: boolean };
 
 /** A bind's key as the browser looks it up: `Space` after modifiers is " " (`bind_key`). */

@@ -71,7 +71,7 @@ import { KeyCap } from './KeyHint';
 import { dialogSize } from '../lib/dialogSize';
 import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '../lib/touch';
 import { actionLabel } from '../lib/actionLabel';
-import { keyRows, takenNote } from '../lib/keyEditor';
+import { keyRows, recordedKey, takenNote } from '../lib/keyEditor';
 import { keyText } from '../lib/viewKeys';
 import { prefixError } from '../lib/prefixKey';
 import { IS_MAC } from '../lib/nvimKeys';
@@ -506,7 +506,7 @@ function KeyBindField({
       if (MODIFIER_KEYS.has(e.key) || e.key === 'Unidentified' || e.isComposing) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.key !== 'Escape') onChange(e.key);
+      if (e.key !== 'Escape') onChange(recordedKey(e));
       setRecording(false);
     };
     window.addEventListener('keydown', onKeyDown, true);
