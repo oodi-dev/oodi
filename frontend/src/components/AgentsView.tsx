@@ -48,6 +48,7 @@ import {
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
+import clsx from 'clsx';
 import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/agentKeys';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDialog';
@@ -1220,8 +1221,7 @@ export function AgentsView({ route, send, request }: Props) {
   const pageHints = view === 'live' ? liveKeys.hints : isTasksTab(view) ? TASK_HINTS : (pageKeys?.hints ?? []);
   // Tab goes to the next page unless the page's sections take it.
   pageTakesTab.current = pageHints.some((h) => h.keys.includes('tab'));
-  // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key works there.
-  const hints = inSurface ? [] : pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
+  const hints = pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
 
   return (
     <Card
@@ -1400,8 +1400,16 @@ export function AgentsView({ route, send, request }: Props) {
               <HStack
                 gap={4}
                 wrap={navDrawer ? 'nowrap' : 'wrap'}
-                className={navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'gap-y-1'}
+                className={clsx(
+                  navDrawer ? 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]' : 'gap-y-1',
+                  // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key
+                  // works there. Hidden, not removed, so the footer keeps its height and the terminal its size.
+                  inSurface && 'invisible',
+                )}
+                aria-hidden={inSurface || undefined}
+                inert={inSurface || undefined}
                 data-agents-hints
+                data-agents-hints-hidden={inSurface || undefined}
               >
                 {hints.map((h) => (
                   <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />

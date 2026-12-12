@@ -171,9 +171,10 @@ try {
     await editor.click();
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type(`\n${DECISION}\n`);
-    // The editor takes the keys, so the footer offers none of the page's.
+    // The editor takes the keys, so the footer offers none of the page's: they hide, keeping its height.
     await settled(page);
-    assert.equal(await page.locator('[data-agents-view] [data-agents-hints] button').count(), 0);
+    assert(!(await page.locator('[data-agents-view] [data-agents-hints]').isVisible()), 'hints hidden');
+    assert.equal(await page.locator('[data-agents-view] [data-agents-hints-hidden]').count(), 1);
     await page.keyboard.type('s');
     await settled(page);
     await page.keyboard.press('Backspace');
@@ -220,6 +221,7 @@ try {
       await page.evaluate(() => !!document.activeElement?.closest('[data-epic-page="1"], [data-agent-section="detail"]')),
       'focus stays on the epic',
     );
+    assert(await page.locator('[data-agents-view] [data-agents-hints]').isVisible(), 'hints shown');
     assert((await page.locator('[data-agents-view] [data-agents-hints] button').count()) > 0);
   });
 
@@ -1346,7 +1348,7 @@ try {
     await fit.waitFor({ state: 'detached' });
     // Fitted, the keyboard goes to the planner's terminal, which takes the keys: the footer lists none.
     assert(await page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]')));
-    assert.deepEqual(await hinted(), []);
+    assert(!(await page.locator('[data-agents-view] [data-agents-hints]').isVisible()), 'hints hidden');
     await open();
     assert(!(await hinted()).includes('=: fit planner to this screen'));
     await press('g');
