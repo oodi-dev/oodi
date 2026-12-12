@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HStack, VStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -116,6 +116,11 @@ interface Props {
   /** Shows a pane in the Panes view. */
   onGoToPane: (paneId: string) => void;
 }
+
+/** Keeps a control's Enter and Space from reaching the row around it; other keys go on to the page. */
+const stopActivation = (e: React.KeyboardEvent) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+};
 
 /** The estimated included tokens, in the warning or critical color past `[epics] context-warn-tokens`. */
 export function EpicTokens({ tokens, label }: { tokens: number; label?: string }) {
@@ -367,7 +372,16 @@ export function EpicPage({
           ))}
         </TabList>
         {/* A section of the Epics page's keys: 1–4 and Tab reach it. */}
-        <div id={panel} role="tabpanel" aria-label={tab} className="min-w-0" tabIndex={-1} data-agent-section={tab}>
+        <div
+          id={panel}
+          role="tabpanel"
+          aria-label={tab}
+          className="min-w-0"
+          tabIndex={-1}
+          data-agent-section={tab}
+          // Its keys come with a later task: until then Tab reaches each of its controls.
+          data-agent-section-tabs={tab === 'tasks' ? undefined : ''}
+        >
           {tab === 'tasks' && (
             <VStack gap={2} data-epic-tasks>
               <HStack hAlign="end">
@@ -611,11 +625,12 @@ export function useEpicPage(epic: EpicView | undefined, mine: Task[]) {
   return {
     tab,
     tabs,
-    setTab: (tab: EpicTab) => setState((s) => ({ ...s, tab })),
+    /** Shows a section of this epic: one that another is selected since gets none. */
+    setTab: (tab: EpicTab) => setState((s) => (s.epic === id ? { ...s, tab } : s)),
     groups,
     order,
     task,
-    selectTask: (task: Task) => setState((s) => ({ ...s, task: task.id, at: order.indexOf(task) })),
+    selectTask: (task: Task) => setState((s) => (s.epic === id ? { ...s, task: task.id, at: order.indexOf(task) } : s)),
     editor,
   };
 }
@@ -631,6 +646,9 @@ export type EpicPageState = ReturnType<typeof useEpicPage>;
  */
 function useDocsEditor(id: number | undefined, current: boolean) {
   const [editing, setEditing] = useState<number | null>(null);
+  // The selected epic now, for openers that finish after another is selected.
+  const selected = useRef(id);
+  selected.current = current ? id : undefined;
   const pane = useStore((s) => (id === undefined ? undefined : docsPane(s.allSessions, id)));
   const config = useStore((s) => s.config);
   const { pathname } = useLocation();
@@ -647,7 +665,15 @@ function useDocsEditor(id: number | undefined, current: boolean) {
       if (useStore.getState().pageEditorPaneId === paneId) useStore.getState().setPageEditorPaneId(null);
     };
   }, [paneId]);
-  return { pane: shown ? pane : undefined, held, config, open: () => setEditing(id ?? null) };
+  return {
+    pane: shown ? pane : undefined,
+    held,
+    config,
+    /** Shows this epic's editor, unless another epic is selected since. */
+    open: () => {
+      if (id !== undefined && selected.current === id) setEditing(id);
+    },
+  };
 }
 
 /** The docs in prompt order, included ones apart from those by reference, each with its switch. */
@@ -704,7 +730,7 @@ function EpicDocs({
             {formatTokens(doc.tokens)}
           </Text>
           {/* A click on these isn't one on the row. */}
-          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
             <Button
               label="Compact"
               size="sm"
@@ -714,7 +740,7 @@ function EpicDocs({
               onClick={() => onCompact(doc.path)}
             />
           </span>
-          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
             <Switch
               label="Included"
               size="sm"
@@ -972,7 +998,7 @@ function EpicHistory({
               endContent={
                 // The first commit created the folder, so there's nothing to revert to.
                 commit.parents.length > 0 ? (
-                  <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                  <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
                     <Button label="Revert" size="sm" variant="ghost" onClick={() => setReverting(commit)} />
                   </span>
                 ) : undefined

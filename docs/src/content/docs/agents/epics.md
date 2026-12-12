@@ -143,7 +143,7 @@ On the epic's page:
 | Key | Action |
 | --- | --- |
 | `1`–`4` | Go to its Tasks, Docs, History, or Compaction section (Compaction while one is under way) |
-| `Tab`/`Shift+Tab` | Go to the next or previous section; Tab after the last goes on to the next page |
+| `Tab`/`Shift+Tab` | Go to the next or previous section, through the Docs, History, and Compaction sections' controls on the way; from the epic's controls, Tab enters the section shown. Tab after the last goes on to the next page |
 | `Esc` | Go back to the list; on narrow screens, to the list of epics |
 
 In its Tasks section, whose keys win over the page's:

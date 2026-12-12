@@ -110,6 +110,7 @@ export function TaskAgent({ role, agent, paneId, send, onGoToPane, openAction }:
               size="sm"
               variant="secondary"
               tooltip="Another viewer set this pane's size"
+              data-task-agent-fit
               onClick={claim.fit}
             />
           )}

@@ -23,15 +23,25 @@ export function usePlannerState(epic: EpicView | undefined) {
 }
 
 /**
- * The epic's planner: its workspace, its agent's pane while that exists, its
- * workspace window's shell pane, and where it stands.
+ * The epic's planner: its workspace, its agent's pane while that exists, a
+ * pane of its workspace's window (`shell`: the window's active pane, else
+ * its first, else the workspace's shell pane), and where it stands.
  */
 export function usePlanner(epic: EpicView | undefined) {
   const { ws, state } = usePlannerState(epic);
   const panes = usePanes();
+  const allSessions = useStore((s) => s.allSessions);
   const paneId = epic?.planner_pane ?? ws?.agent?.pane_id;
   const pane = paneId ? panes.get(paneId) : undefined;
-  const shell = ws?.shell_pane ? panes.get(ws.shell_pane) : undefined;
+  const windowId = ws?.window_id;
+  const shell = useMemo(() => {
+    const window = windowId ? allSessions.flatMap((s) => s.windows).find((w) => w.id === windowId) : undefined;
+    return window
+      ? (window.panes[window.active_pane] ?? window.panes[0])
+      : ws?.shell_pane
+        ? panes.get(ws.shell_pane)
+        : undefined;
+  }, [allSessions, windowId, ws?.shell_pane, panes]);
   return { ws, pane, shell, state };
 }
 

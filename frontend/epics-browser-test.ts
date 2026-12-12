@@ -171,6 +171,12 @@ try {
     await editor.click();
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type(`\n${DECISION}\n`);
+    // The editor takes the keys, so the footer offers none of the page's.
+    await settled(page);
+    assert.equal(await page.locator('[data-agents-view] [data-agents-hints] button').count(), 0);
+    await page.keyboard.type('s');
+    await settled(page);
+    await page.keyboard.press('Backspace');
     await page.keyboard.press('ControlOrMeta+s');
     const file = path.join(await dir(), 'design.md');
     await poll(() => readFileSync(file, 'utf8').includes(DECISION), { message: 'design.md was never saved' });
@@ -1163,18 +1169,34 @@ try {
     await form.getByRole('combobox', { name: 'Epic' }).getByText(`E${id} Page keys`).waitFor();
     await press('Escape');
     await form.waitFor({ state: 'hidden' });
+    // Closed, it gives the keyboard back to the task, whose section's keys still work.
+    await waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), row(ids[0]));
+    assert((await hinted()).includes('up: select task'));
+    await press('j');
+    assert(await focused(row(ids[1])), 'j still selects tasks');
+    await press('k');
 
     // Tab and Shift+Tab walk the sections in order, showing each.
-    await shown.locator(row(ids[0])).focus();
     await press('Tab');
     await selectedTab(/Docs/);
     assert(await focused('[data-agent-section="docs"]:focus-visible'), 'Tab focuses the docs');
-    assert((await hinted()).includes('tab: next section'));
+    assert((await hinted()).includes('tab: next control'));
     await expectActionKeys(page, notYet);
+    // Its controls are on the way: Tab reaches New doc, and Enter presses it.
     await press('Tab');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.closest('[data-agent-section="docs"]') && document.activeElement.textContent),
+      'New doc',
+    );
+    const newDoc = page.getByRole('dialog', { name: 'New doc' });
+    await press('Enter');
+    await newDoc.waitFor();
+    await press('Escape');
+    await newDoc.waitFor({ state: 'hidden' });
+    await press('3');
     await selectedTab('History');
-    assert(await focused('[data-agent-section="history"]'), 'Tab focuses the history');
-    assert((await hinted()).includes('tab: next page'));
+    assert(await focused('[data-agent-section="history"]'), '3 focuses the history');
+    // Shift+Tab from a section goes to the one before.
     await press('Shift+Tab');
     await selectedTab(/Docs/);
     await press('Shift+Tab');
@@ -1193,9 +1215,10 @@ try {
     assert(await focused(`[data-epic-row="${id}"] button`), 'Escape goes back to the list');
     await press('Tab');
     assert(await focused('[data-agent-section="detail"]'));
-    for (let i = 0; i < 20 && !(await focused('[data-agent-section="tasks"] *')); i++) await press('Tab');
-    await selectedTab(/Tasks/);
-    assert(await focused(row(ids[0])), "Tab passes the epic's controls into its tasks");
+    // The tab strip comes last; from it, Tab enters the section it shows.
+    for (let i = 0; i < 20 && !(await focused('[data-agent-section="docs"]')); i++) await press('Tab');
+    await selectedTab(/Docs/);
+    assert(await focused('[data-agent-section="docs"]'), "Tab passes the epic's controls into its shown section");
 
     // p from a section asks for the planner's repository; Escape gives the keyboard back to the epic.
     await press('p');
@@ -1254,6 +1277,73 @@ try {
     await press('y');
     await poll(async () => !(await thisEpic()), { message: 'never deleted' });
     await shown.waitFor({ state: 'detached' });
+  });
+
+  await step("g goes to the planner's pane, else to its workspace's window", async () => {
+    const page4 = page.locator('[data-epic-page="4"]');
+    const press = async (key: string) => {
+      await page.keyboard.press(key);
+      await settled(page);
+    };
+    const hinted = () =>
+      page
+        .locator('[data-agents-view] [data-agents-hints] button')
+        .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+    const activePane = (pane: string) =>
+      waitForAsync(
+        page,
+        async (pane) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const state = useStore.getState();
+          return state.allSessions.some((s: SessionSnapshot) => state.getActivePaneId(s.id) === pane);
+        },
+        pane,
+      );
+    // Fit to this screen gets its key with the task detail's (task 45), which shares the agent's panel.
+    const notYet = { exempt: [NOT_YET_KEYED, '[data-task-agent-fit]'] };
+    const open = async () => {
+      await go(page, '/agents/epics/4');
+      await page4.waitFor();
+      await page.locator('[data-agents-view]').focus();
+      await press('1');
+    };
+
+    // From a section, with the planner running.
+    await open();
+    const plannerPane = (await page4.locator('[data-epic-planner-pane]').getAttribute('data-epic-planner-pane'))!;
+    const ws = Number(await page4.locator('[data-epic-planner-workspace]').getAttribute('data-epic-planner-workspace'));
+    assert((await hinted()).includes("g: planner's pane"));
+    assert((await expectActionKeys(page, notYet)).includes('epic-planner-pane'));
+    await press('g');
+    await page.waitForURL(/\/s\//);
+    await activePane(plannerPane);
+
+    // Its window keeps a split after the planner's own panes close.
+    const workspace = await page.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return (useStore.getState().workspaces as { id: number; shell_pane: string | null; window_id: string }[]).find(
+        (w) => w.id === id,
+      )!;
+    }, ws);
+    const split = await fetch(`${url}/api/panes/${plannerPane}/split`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction: 'right' }),
+    });
+    const splitBody = await split.text();
+    assert(split.ok, splitBody);
+    const left = (JSON.parse(splitBody) as { pane_id: string }).pane_id;
+    for (const pane of new Set([plannerPane, workspace.shell_pane].filter((p): p is string => !!p))) {
+      const killed = await fetch(`${url}/api/panes/${pane}`, { method: 'DELETE', headers });
+      assert.equal(killed.status, 204, await killed.text());
+    }
+    await open();
+    await page4.locator(`[data-epic-planner-window="${left}"]`).waitFor();
+    assert((await hinted()).includes("g: planner's window"));
+    assert((await expectActionKeys(page, notYet)).includes('epic-planner-pane'));
+    await press('g');
+    await page.waitForURL(/\/s\//);
+    await activePane(left);
   });
 
   await step('an epic route naming no epic says so', async () => {

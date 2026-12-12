@@ -48,7 +48,7 @@ import {
 import { WorkspacesView, type WorkspacesKeys } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
-import type { PageHint, PageKeyTable } from '../lib/agentKeys';
+import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/agentKeys';
 import { layerTakesEscape } from '../lib/layerEscape';
 import { AgentBroadcastDialog, type BroadcastTarget } from './AgentBroadcastDialog';
 import { NewDialog } from './tasks/NewDialog';
@@ -488,6 +488,8 @@ export function AgentsView({ route, send, request }: Props) {
   const workspacesKeys = useRef<WorkspacesKeys>(null);
   // The New dialog, while it's open; leaving the view closes it.
   const [creating, setCreating] = useState<NewRequest | null>(null);
+  // Focus is in a task's terminal or chat, or the page's editor.
+  const [inSurface, setInSurface] = useState(false);
   if (creating && !open) setCreating(null);
   const wasOpen = useRef(false);
 
@@ -660,14 +662,39 @@ export function AgentsView({ route, send, request }: Props) {
     // The timeline shows all tasks until one is chosen.
     if (layout === 'timeline') selectTask(null);
   };
+  // What had focus in the view when the New dialog opened, and its section, to give focus back to.
+  const createOpener = useRef<{ el: HTMLElement; section: string | null } | null>(null);
   const create = useCallback(
     (request: NewRequest) => {
+      const active = document.activeElement;
+      createOpener.current =
+        active instanceof HTMLElement && active !== dialogRef.current && dialogRef.current?.contains(active)
+          ? { el: active, section: sectionOf(active)?.getAttribute('data-agent-section') ?? null }
+          : null;
       // Focus the view first, so closing the dialog gives the keyboard back to it.
       focusDialog();
       setCreating(request);
     },
     [focusDialog],
   );
+  const closeCreate = useCallback(() => {
+    setCreating(null);
+    const was = createOpener.current;
+    createOpener.current = null;
+    if (!was) return;
+    // After the dialog gives focus back to the view: to what had it, else its section.
+    requestAnimationFrame(() => {
+      const root = dialogRef.current;
+      if (!root || (document.activeElement !== root && root.contains(document.activeElement))) return;
+      if (was.el.isConnected && was.el.checkVisibility()) {
+        was.el.focus();
+        return;
+      }
+      const section =
+        was.section && root.querySelector<HTMLElement>(`[data-agent-section="${CSS.escape(was.section)}"]`);
+      if (section) focusSection(section);
+    });
+  }, []);
   // The new-* actions and the nav's "+", once the view shows.
   const newRequested = useStore((s) => s.newRequested);
   useEffect(() => {
@@ -812,11 +839,7 @@ export function AgentsView({ route, send, request }: Props) {
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (layerTakesEscape(e)) return;
     // Keys from dialogs over the view are theirs, as are a task's terminal's and chat's, and an epic's editor's.
-    if (
-      !e.currentTarget.contains(e.target as Node) ||
-      (e.target as Element).closest('[data-task-agent], [data-page-editor]')
-    )
-      return;
+    if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest(SURFACES)) return;
     const target = e.target as Element;
     // The session menu keeps its keys.
     if (target.closest('[role="combobox"], [role="listbox"]')) return;
@@ -1200,7 +1223,8 @@ export function AgentsView({ route, send, request }: Props) {
           : (pageKeys?.hints ?? []);
   // Tab goes to the next page unless the page's sections take it.
   pageTakesTab.current = pageHints.some((h) => h.keys.includes('tab'));
-  const hints = pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
+  // A task's terminal or chat, or the page's editor, takes every key but the prefix: no page key works there.
+  const hints = inSurface ? [] : pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
 
   return (
     <Card
@@ -1217,6 +1241,10 @@ export function AgentsView({ route, send, request }: Props) {
       onFocus={(e) => {
         // MirrorPane's Terminal.open() focuses its textarea; keep keys on the view.
         if ((e.target as Element).closest('[data-agent-mirror]')) dialogRef.current?.focus();
+        setInSurface(!!(e.target as Element).closest(SURFACES));
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setInSurface(false);
       }}
     >
       {liveKeys.confirm}
@@ -1390,7 +1418,7 @@ export function AgentsView({ route, send, request }: Props) {
       {/* After the page, whose controls come first in the document. */}
       <NewDialog
         opened={creating}
-        onClose={() => setCreating(null)}
+        onClose={closeCreate}
         request={request}
         onTaskCreated={taskCreated}
         onEpicCreated={(id) => navigate(epicPath(id))}
@@ -1434,6 +1462,8 @@ interface LiveCtx {
 const hint = (action: string, keys: string[], label: string): PageHint => ({ action, keys, label });
 
 const TAB_HINT = hint('next-page', ['tab'], 'next page');
+/** Where keys go to a task's terminal or chat, or the page's editor, rather than the view. */
+const SURFACES = '[data-task-agent], [data-page-editor]';
 
 const TASK_HINTS = [hint('task-select', ['up', 'down'], 'select task')];
 

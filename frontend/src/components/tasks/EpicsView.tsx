@@ -171,10 +171,12 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     if (!root || !from) return false;
     // From the filter, Tab goes on to its results.
     if (!back && from.closest('[data-agent-filter]') && ordered.length) return enterResults();
-    // The epic page's sections come after the detail's controls, in key order, whichever shows.
+    const to = sectionStep(root, from, back);
+    // The epic page's sections: past a section's ends (docs, history, and compaction keep Tab between
+    // their controls till then), the next or previous one in key order, whichever shows.
     const tabs = ctx.sections ? ctx.page.tabs : [];
     const at = tabs.indexOf(sectionOf(from)?.getAttribute('data-agent-section') as EpicTab);
-    if (at >= 0) {
+    if (at >= 0 && to !== null) {
       const next = tabs[at + (back ? -1 : 1)];
       if (next) showSection(next);
       else if (back) {
@@ -183,14 +185,14 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       } else host?.cyclePage(1);
       return;
     }
-    const to = sectionStep(root, from, back);
+    // From the epic's controls (its tab strip last), into the shown section.
     if (to !== null && to !== 'page' && tabs.includes(to.getAttribute('data-agent-section') as EpicTab)) {
-      showSection(tabs[0]);
+      showSection(ctx.page.tab);
       return;
     }
     if (to === null) {
-      if (e?.nativeEvent.isTrusted !== false) return false;
-      // A tapped hint's Tab moves no focus by itself.
+      // A tapped hint's Tab moves no focus by itself; nor does the view let one leave a tab panel for its controls.
+      if (e?.nativeEvent.isTrusted !== false && !from.matches('[role="tabpanel"]')) return false;
       const control = controlStep(root, from, back);
       if (!control) return false;
       control.focus();
@@ -222,7 +224,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       label: (ctx) =>
         ctx.inFilter && ordered.length
           ? 'results'
-          : ctx.section === 'detail'
+          : ctx.section === 'detail' || (ctx.section !== null && CONTROL_SECTIONS.has(ctx.section))
             ? 'next control'
             : ctx.showDetail && ctx.section !== ctx.page.tabs[ctx.page.tabs.length - 1]
               ? 'next section'
@@ -749,6 +751,9 @@ function EpicRow({
     />
   );
 }
+
+/** The epic page's sections that keep Tab between their own controls. */
+const CONTROL_SECTIONS = new Set(['docs', 'history', 'compaction']);
 
 interface EpicsCtx {
   selected: EpicView | undefined;
