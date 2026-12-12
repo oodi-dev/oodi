@@ -626,6 +626,7 @@ async fn main() {
                 .set_dir(dir.join("chats"), panes.chain(steps).collect());
         }
         chat::store::spawn_saver(state.clone());
+        chat::resume::spawn(state.clone());
     }
     tasks::spawn(state.clone());
     workspaces::spawn(state.clone());

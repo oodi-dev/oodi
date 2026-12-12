@@ -180,7 +180,7 @@ impl SessionManager {
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(events.clone()));
         let tasks = crate::tasks::Tasks::new(events.clone(), workspaces.clone());
         let epics = std::sync::Arc::new(crate::epics::Epics::new(events.clone()));
-        Self {
+        let manager = Self {
             sessions: Vec::new(),
             telemetry: crate::telemetry::TelemetryStore::default(),
             shell,
@@ -213,7 +213,11 @@ impl SessionManager {
             chats: Default::default(),
             git: GitTracker::new(pty_env.meta_tx.clone()),
             pty_env,
-        }
+        };
+        manager
+            .chats
+            .set_resume_after_limit(manager.file_config.chat.resume_after_limit);
+        manager
     }
 
     pub fn events(&self) -> &broadcast::Sender<String> {
@@ -807,6 +811,8 @@ impl SessionManager {
     /// was tried out from the command palette goes away.
     pub fn set_file_config(&mut self, file_config: FileConfig) -> &ClientConfig {
         self.file_config = file_config;
+        self.chats
+            .set_resume_after_limit(self.file_config.chat.resume_after_limit);
         self.overrides = ConfigUpdate::default();
         self.has_overrides = false;
         self.config_error = None;

@@ -220,6 +220,41 @@ pub(crate) async fn limits(State(state): State<AppState>) -> Json<Vec<AgentLimit
     Json(reply(readers, Instant::now()))
 }
 
+/// When the agent's exhausted subscription limit resets (the latest, if
+/// several are), in Unix seconds, for a chat paused on a usage limit its
+/// agent gave no reset for. Reads the limits first if they're due.
+pub(crate) async fn exhausted_reset(
+    state: &AppState,
+    agent: crate::tasks::AgentCli,
+) -> Option<u64> {
+    use crate::tasks::AgentCli;
+    let i = match agent {
+        AgentCli::Claude => 0,
+        AgentCli::Codex => 1,
+        AgentCli::Agy => 2,
+        AgentCli::Grok => 3,
+    };
+    let reader = &READERS[i];
+    if reader.slot().due(Instant::now()) {
+        let shell = state.read().await.shell().to_owned();
+        let paths = agent_paths(&shell).await;
+        reader.refresh(SOURCES[i].read(paths[i].clone())).await;
+    }
+    exhausted(reader.slot().limits.as_ref()?, now_seconds())
+}
+
+/// The latest reset of the limits used up and not yet reset at `now`.
+fn exhausted(limits: &AgentLimits, now: f64) -> Option<u64> {
+    limits
+        .limits
+        .iter()
+        .filter(|limit| limit.percent >= 100.0)
+        .filter_map(|limit| limit.resets_at)
+        .filter(|at| *at > now)
+        .map(|at| at.ceil() as u64)
+        .max()
+}
+
 /// The limits each reader has, marked `refreshing` while a read is due or under way.
 fn reply(readers: &[Reader], now: Instant) -> Vec<AgentLimits> {
     readers
@@ -968,6 +1003,35 @@ mod tests {
     use super::*;
 
     const NOW: f64 = 1_000.0;
+
+    #[test]
+    fn the_latest_exhausted_limit_says_when_to_resume() {
+        let limits = |limits| AgentLimits {
+            agent: "claude".into(),
+            plan: None,
+            updated_at: 0.0,
+            limits,
+            refreshing: false,
+        };
+        let now = 1000.0;
+        assert_eq!(
+            exhausted(
+                &limits(vec![
+                    limit("Session", 100.0, Some(2000.5)),
+                    limit("Weekly", 100.0, Some(5000.0)),
+                    limit("Opus", 40.0, Some(9000.0)),
+                    // Reset already.
+                    limit("Other", 100.0, Some(900.0)),
+                ]),
+                now
+            ),
+            Some(5000)
+        );
+        assert_eq!(
+            exhausted(&limits(vec![limit("Session", 99.0, Some(2000.0))]), now),
+            None
+        );
+    }
 
     fn limit(label: &str, percent: f64, resets_at: Option<f64>) -> AgentLimit {
         AgentLimit {

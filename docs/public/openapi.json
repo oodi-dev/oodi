@@ -6954,6 +6954,15 @@
                   "null"
                 ]
               },
+              "resets_at": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "When a usage limit resets, in Unix seconds, if the agent said.",
+                "minimum": 0
+              },
               "type": {
                 "type": "string",
                 "enum": [
@@ -7097,6 +7106,30 @@
         ],
         "description": "One thing that happened in a chat."
       },
+      "ChatPause": {
+        "type": "object",
+        "description": "A chat paused on a usage limit, until oodi prompts it to go on.",
+        "required": [
+          "resumes_at"
+        ],
+        "properties": {
+          "resumes_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When oodi prompts the agent to continue, in Unix seconds.",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the limit resets, in Unix seconds; unknown, oodi tries again\nevery 30 minutes.",
+            "minimum": 0
+          }
+        }
+      },
       "ChatSnapshot": {
         "allOf": [
           {
@@ -7115,6 +7148,17 @@
               "live": {
                 "type": "boolean",
                 "description": "A host runs the agent; otherwise the chat is read-only until resumed."
+              },
+              "pause": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatPause",
+                    "description": "Paused on a usage limit."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "last_seq": {
                 "type": "integer",
@@ -9742,7 +9786,8 @@
         "description": "How the last turn ended.",
         "required": [
           "reason",
-          "seq"
+          "seq",
+          "at"
         ],
         "properties": {
           "reason": {
@@ -9757,6 +9802,21 @@
           "seq": {
             "type": "integer",
             "format": "int64",
+            "minimum": 0
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it ended, in Unix milliseconds.",
+            "minimum": 0
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the usage limit that ended it resets, in Unix seconds, if known.",
             "minimum": 0
           }
         }
@@ -10649,6 +10709,15 @@
               "null"
             ],
             "description": "The agent's own session, which `--resume` continues."
+          },
+          "dont_resume": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The turn (its seq) whose usage-limit pause the user canceled, so\nit doesn't resume by itself.",
+            "minimum": 0
           }
         }
       },
@@ -14001,6 +14070,7 @@
           "interrupted",
           "error",
           "limit",
+          "usage_limit",
           "superseded"
         ]
       },

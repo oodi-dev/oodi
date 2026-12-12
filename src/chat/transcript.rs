@@ -26,6 +26,12 @@ pub struct LastTurn {
     pub message: Option<String>,
     #[cfg_attr(test, ts(type = "number"))]
     pub seq: u64,
+    /// When it ended, in Unix milliseconds.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: u64,
+    /// When the usage limit that ended it resets, in Unix seconds, if known.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub resets_at: Option<u64>,
 }
 
 /// What the events say now.
@@ -57,7 +63,10 @@ impl ChatState {
                 self.suggestion = None;
             }
             ChatEvent::TurnEnded {
-                reason, message, ..
+                reason,
+                message,
+                resets_at,
+                ..
             } => {
                 self.running = false;
                 // Nothing is left to answer.
@@ -66,6 +75,8 @@ impl ChatState {
                     reason: *reason,
                     message: message.clone(),
                     seq: event.seq,
+                    at: event.at,
+                    resets_at: *resets_at,
                 });
             }
             ChatEvent::UserMessage { .. } => {
@@ -352,6 +363,7 @@ mod tests {
                 reason: TurnEnd::Error,
                 usage: None,
                 message: Some("boom".into()),
+                resets_at: None,
             },
         ));
         let state = transcript.state();
@@ -474,6 +486,7 @@ mod tests {
             reason: TurnEnd::Done,
             usage: None,
             message: None,
+            resets_at: None,
         };
         push(&mut transcript, done());
         push(&mut transcript, suggest("next"));

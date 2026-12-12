@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- A chat stopped by a subscription usage limit (Claude Code's 5-hour or
+  weekly limit, Codex's) pauses instead of failing, and continues by itself
+  a minute after the limit resets. A banner says when, with **Resume now**
+  and **Don't resume**; `[chat] resume-after-limit = false` turns it off.
 - The agent VM image, sandboxed sessions, and `just vm` have the GitHub,
   GitLab, and Gitea CLIs (`gh`, `glab`, `gt`), so agents there can open pull
   requests ([#377](https://github.com/oodi-dev/oodi/pull/377)).

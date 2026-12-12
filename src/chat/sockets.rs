@@ -64,16 +64,23 @@ async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
     else {
         return;
     };
-    let info = PaneChat {
+    let mut info = PaneChat {
         id: chat_id,
         agent,
         session_id: session_id.filter(|id| valid_session(id)),
+        dont_resume: None,
     };
     let restore = {
         let mgr = state.read().await;
         let Some(restore) = can_attach(&mgr, pane_id, &info) else {
             return;
         };
+        // A canceled pause stays canceled.
+        info.dont_resume = mgr
+            .find_pane(pane_id)
+            .and_then(|pane| pane.chat.as_ref())
+            .filter(|chat| chat.id == info.id)
+            .and_then(|chat| chat.dont_resume);
         restore
     };
     let loaded = if restore {
@@ -405,6 +412,10 @@ pub struct FollowQuery {
 enum ClientMessage {
     /// Starts a host for a chat whose agent isn't running.
     Resume,
+    /// Ends a usage-limit pause now.
+    ResumeNow,
+    /// Cancels a usage-limit pause.
+    DontResume,
     /// Ends the chat and closes its pane; a failure's error names `request_id`.
     Close {
         #[serde(default)]
@@ -544,6 +555,27 @@ async fn client_message(
         ClientMessage::Ping => return Some(ChatServerMessage::Pong),
         ClientMessage::Resume => {
             return resume(state, pane_id).await.err().and_then(error);
+        }
+        ClientMessage::ResumeNow => {
+            return state
+                .read()
+                .await
+                .chats
+                .resume_now(pane_id)
+                .err()
+                .and_then(error);
+        }
+        ClientMessage::DontResume => {
+            let mut mgr = state.write().await;
+            let chat = match mgr.chats.dont_resume(pane_id) {
+                Ok(chat) => chat,
+                Err(message) => return error(message),
+            };
+            if let Some(pane) = mgr.find_pane_mut(pane_id) {
+                pane.chat = Some(chat);
+            }
+            broadcast_state(&mgr);
+            return None;
         }
         ClientMessage::Close { request_id } => {
             return close(state, pane_id)
@@ -741,6 +773,7 @@ mod tests {
             id: Uuid::new_v4(),
             agent: crate::tasks::AgentCli::Claude,
             session_id: None,
+            dont_resume: None,
         };
         mgr.find_pane_mut(original).unwrap().chat = Some(info.clone());
         assert_eq!(can_attach(&mgr, original, &info), Some(true));
@@ -954,6 +987,7 @@ mod link_tests {
                 id: chat_id,
                 agent: crate::tasks::AgentCli::Codex,
                 session_id: None,
+                dont_resume: None,
             },
             true,
             other,
@@ -976,6 +1010,7 @@ mod link_tests {
             reason: crate::chat::event::TurnEnd::Done,
             usage: None,
             message: None,
+            resets_at: None,
         };
         to_link.send(LinkOut::Events(vec![at(5, done)])).unwrap();
         replay

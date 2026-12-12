@@ -164,6 +164,7 @@ impl Printer {
                 reason,
                 usage,
                 message,
+                ..
             } => {
                 let (color, label) = match reason {
                     TurnEnd::Done => (DIM, "done"),
@@ -171,6 +172,7 @@ impl Printer {
                     TurnEnd::Superseded => (DIM, "stopped for the next message"),
                     TurnEnd::Error => (RED, "error"),
                     TurnEnd::Limit => (RED, "limit reached"),
+                    TurnEnd::UsageLimit => (YELLOW, "usage limit reached"),
                 };
                 let usage = usage.as_ref().map(usage_text).unwrap_or_default();
                 let _ = write!(out, "{color}── {label}{RESET}{DIM}{usage}{RESET}\r\n");
@@ -309,6 +311,7 @@ mod tests {
                     cost_usd: Some(0.5),
                 }),
                 message: None,
+                resets_at: None,
             },
         ] {
             all.push_str(&printer.render(&event));

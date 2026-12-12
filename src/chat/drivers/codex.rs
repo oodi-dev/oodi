@@ -58,6 +58,9 @@ pub struct Codex {
     /// `model/list`, by model.
     models: Option<HashMap<String, ModelEfforts>>,
     failure: Option<String>,
+    /// When each exhausted rate-limit window resets (Unix seconds), by
+    /// limit and window, from `account/rateLimits/updated`.
+    exhausted: HashMap<String, Option<u64>>,
     /// The thread's workspace-write sandbox, with the user's writable roots
     /// and network access, for switching back to it.
     workspace: Option<Value>,
@@ -185,6 +188,7 @@ impl Codex {
             context: None,
             models: None,
             failure: None,
+            exhausted: HashMap::new(),
             workspace: None,
             reviewer: "user".into(),
             next_mode: None,
@@ -524,6 +528,7 @@ impl Codex {
                         reason: TurnEnd::Error,
                         usage: None,
                         message: Some(text),
+                        resets_at: None,
                     });
                     self.send_waiting(out);
                 }
@@ -1159,12 +1164,12 @@ impl Codex {
             "turn/completed" => {
                 let turn = &params["turn"];
                 let error = turn["error"]["message"].as_str().map(str::to_owned);
+                let info = turn["error"]["codexErrorInfo"].as_str();
                 let reason = match turn["status"].as_str() {
                     Some("interrupted") => TurnEnd::Interrupted,
+                    Some("failed") if info == Some("usageLimitExceeded") => TurnEnd::UsageLimit,
                     Some("failed") => {
-                        if turn["error"]["codexErrorInfo"]
-                            .as_str()
-                            .is_some_and(|info| info.contains("Limit") || info.contains("Quota"))
+                        if info.is_some_and(|info| info.contains("Limit") || info.contains("Quota"))
                         {
                             TurnEnd::Limit
                         } else {
@@ -1173,6 +1178,10 @@ impl Codex {
                     }
                     _ => TurnEnd::Done,
                 };
+                // The latest of the exhausted windows' resets.
+                let resets_at = (reason == TurnEnd::UsageLimit)
+                    .then(|| self.exhausted.values().flatten().max().copied())
+                    .flatten();
                 for (request_id, _) in self.pending.drain() {
                     out.event(ChatEvent::RequestDone {
                         request_id,
@@ -1201,6 +1210,7 @@ impl Codex {
                     reason,
                     usage: self.usage.take(),
                     message: error.or_else(|| self.failure.take()),
+                    resets_at,
                 });
                 self.send_waiting(out);
             }
@@ -1266,6 +1276,22 @@ impl Codex {
                         request_id: key,
                         outcome: None,
                     });
+                }
+            }
+            "account/rateLimits/updated" => {
+                let limits = &params["rateLimits"];
+                let id = limits["limitId"].as_str().unwrap_or("codex");
+                for window in ["primary", "secondary"] {
+                    let Some(used) = limits[window]["usedPercent"].as_i64() else {
+                        continue;
+                    };
+                    let key = format!("{id}/{window}");
+                    if used >= 100 {
+                        let resets_at = limits[window]["resetsAt"].as_u64();
+                        self.exhausted.insert(key, resets_at);
+                    } else {
+                        self.exhausted.remove(&key);
+                    }
                 }
             }
             "error" if params["willRetry"] != true => {
@@ -2661,6 +2687,21 @@ mod tests {
             panic!("{events:?}")
         };
         assert!(message.contains("not supported"));
+    }
+
+    #[test]
+    fn a_usage_limit_ends_the_turn_with_its_reset() {
+        let (_, events) = started("codex-usage-limit.jsonl");
+        let Some(ChatEvent::TurnEnded {
+            reason: TurnEnd::UsageLimit,
+            message: Some(message),
+            resets_at: Some(1796659800),
+            ..
+        }) = events.last()
+        else {
+            panic!("{events:?}")
+        };
+        assert!(message.contains("usage limit"));
     }
 
     #[test]

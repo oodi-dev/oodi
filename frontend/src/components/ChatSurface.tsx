@@ -312,6 +312,34 @@ export function ChatSurface({
         </HStack>
       </HStack>
       {view?.plan && <PlanCard entries={view.plan} />}
+      {loaded && view?.pause && (
+        <Banner
+          status="warning"
+          container="section"
+          title={`Usage limit reached · resumes at ${resumeTime(view.pause.resumes_at)}`}
+          description={
+            view.pause.resets_at === null ? 'The reset time is unknown, so oodi tries every 30 minutes.' : undefined
+          }
+          data-chat-pause
+          endContent={
+            <HStack gap={2}>
+              <Button
+                label="Resume now"
+                size="sm"
+                isDisabled={!connected}
+                onClick={() => connection.send({ type: 'resume_now' })}
+              />
+              <Button
+                label="Don't resume"
+                size="sm"
+                variant="ghost"
+                isDisabled={!connected}
+                onClick={() => connection.send({ type: 'dont_resume' })}
+              />
+            </HStack>
+          }
+        />
+      )}
       {loaded && view && !view.live && (
         <Banner
           status="info"
@@ -422,6 +450,14 @@ function effortItems(effort: string | null, efforts: string[], onPick: (effort: 
   }));
 }
 
+/** A resume time in this browser's zone, with the day when it isn't today. */
+function resumeTime(seconds: number): string {
+  const at = new Date(seconds * 1000);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (at.toDateString() === new Date().toDateString()) return time;
+  return `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {
   if (!connected) return <Token size="sm" color="gray" label="Reconnecting…" />;
   if (!view) return null;
@@ -435,6 +471,8 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
     return tasks.length ? <Tooltip content={tasks.join(' · ')}>{token}</Tooltip> : token;
   }
   const last = view.lastTurn?.reason;
+  if (view.pause) return <Token size="sm" color="yellow" label="Paused" />;
+  if (last === 'usage_limit') return <Token size="sm" color="yellow" label="Usage limit" />;
   if (last === 'error' || last === 'limit') return <Token size="sm" color="red" label="Failed" />;
   return <Token size="sm" color="gray" label="Ready" />;
 }
@@ -629,7 +667,9 @@ const RowView = memo(function RowView({
               ? 'Stopped for the next message'
               : row.reason === 'limit'
                 ? `Stopped at a limit${row.message ? `: ${row.message}` : ''}`
-                : `The turn failed${row.message ? `: ${row.message}` : ''}`}
+                : row.reason === 'usage_limit'
+                  ? `Stopped at a usage limit${row.message ? `: ${row.message}` : ''}`
+                  : `The turn failed${row.message ? `: ${row.message}` : ''}`}
         </ChatSystemMessage>
       );
     case 'error':

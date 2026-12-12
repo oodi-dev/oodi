@@ -67,6 +67,7 @@ fn generated_protocol_is_current() {
         crate::chat::transcript::LastTurn::decl(&config),
         crate::chat::transcript::ChatState::decl(&config),
         crate::chat::store::PaneChat::decl(&config),
+        crate::chat::store::ChatPause::decl(&config),
         crate::chat::store::ChatSnapshot::decl(&config),
         crate::chat::store::PaneContext::decl(&config),
         crate::chat::store::ChatServerMessage::decl(&config),

@@ -211,6 +211,41 @@ try {
     composer(page, claude).evaluate((input) => input === document.activeElement),
   );
 
+  // A usage limit pauses the chat: a banner and a waiting agent, not a
+  // failure, until a second after the reset (the stack's resume delay),
+  // when oodi prompts the agent to go on.
+  const limitResumed = surface(page, claude).getByText('You said: Your usage limit has reset; continue where you left off.');
+  const pauseBanner = surface(page, claude).locator('[data-chat-pause]');
+  await say(page, claude, 'hit the limit');
+  await pauseBanner.waitFor();
+  assert.match(await pauseBanner.innerText(), /Usage limit reached · resumes at \d/);
+  await waitState(page, claude, 'waiting');
+  const pausedStatus = (
+    (await (await page.request.get(`${url}/api/agents`)).json()) as {
+      pane_id: string;
+      status: { message: string | null };
+    }[]
+  ).find((a) => a.pane_id === claude)?.status;
+  assert.match(pausedStatus?.message ?? '', /^Usage limit reached · resumes at /, JSON.stringify(pausedStatus));
+  await limitResumed.waitFor({ timeout: 20_000 });
+  await pauseBanner.waitFor({ state: 'detached' });
+  await waitState(page, claude, 'done');
+  // Don't resume cancels the pause; the agent stays waiting on the user.
+  await say(page, claude, 'hit the limit');
+  await pauseBanner.waitFor();
+  await pauseBanner.getByRole('button', { name: "Don't resume", exact: true }).click();
+  await pauseBanner.waitFor({ state: 'detached' });
+  // absence: past the reset and the resume delay, no resume comes.
+  await page.waitForTimeout(5_000);
+  assert.equal(await limitResumed.count(), 1, 'a canceled pause resumed');
+  assert.equal(await agentState(page, claude), 'waiting');
+  // Resume now sends the prompt at once.
+  await say(page, claude, 'hit the limit');
+  await pauseBanner.getByRole('button', { name: 'Resume now', exact: true }).click();
+  await until('the second resume', async () => (await limitResumed.count()) === 2, 2_000);
+  await pauseBanner.waitFor({ state: 'detached' });
+  await waitState(page, claude, 'done');
+
   // Prompt suggestions: asked for, kept by the server, shown as ghost text
   // in the empty composer while idle; Tab takes one without sending it.
   assert.equal(args[args.indexOf('--prompt-suggestions') + 1], 'true', args.join(' '));

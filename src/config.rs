@@ -1298,6 +1298,9 @@ pub struct ChatConfig {
     /// Show the agent's guess at your next prompt in the composer, where
     /// the agent makes one (Claude Code). Off, the agent isn't asked.
     pub prompt_suggestions: bool,
+    /// Resume a chat paused on a usage limit a minute after the limit
+    /// resets. Off, the turn ends on the error and waits for you.
+    pub resume_after_limit: bool,
 }
 
 impl Default for ChatConfig {
@@ -1310,6 +1313,7 @@ impl Default for ChatConfig {
             agy_args: Vec::new(),
             grok_args: Vec::new(),
             prompt_suggestions: true,
+            resume_after_limit: true,
         }
     }
 }
@@ -3102,6 +3106,7 @@ pub fn generate_config_toml() -> String {
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
+# resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
 
 # Language servers for the native editor. Built in: rust-analyzer,
 # typescript-language-server (or tsc, TypeScript 7's own, in projects with
@@ -4531,6 +4536,9 @@ palette:
         assert!(file.chat.prompt_suggestions);
         let file: FileConfig = toml::from_str("[chat]\nprompt-suggestions = false\n").unwrap();
         assert!(!file.chat.prompt_suggestions);
+        assert!(FileConfig::default().chat.resume_after_limit);
+        let file: FileConfig = toml::from_str("[chat]\nresume-after-limit = false\n").unwrap();
+        assert!(!file.chat.resume_after_limit);
         // Tasks default to the agents' auto modes too.
         let tasks = example
             .lines()

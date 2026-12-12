@@ -912,6 +912,7 @@ fn ended(reason: crate::chat::event::TurnEnd, message: Option<String>) -> Option
         TurnEnd::Superseded => "was stopped for a message",
         TurnEnd::Error => "failed",
         TurnEnd::Limit => "hit a limit",
+        TurnEnd::UsageLimit => "hit a usage limit",
     };
     Some(match message.filter(|m| !m.trim().is_empty()) {
         Some(message) => format!("The agent's turn {what}: {message}"),

@@ -208,7 +208,7 @@ export type Question = {
 id: string, header: string | null, question: string, options: Array<QuestionOption>, multi_select: boolean, };
 
 // prettier-ignore
-export type TurnEnd = "done" | "interrupted" | "error" | "limit" | "superseded";
+export type TurnEnd = "done" | "interrupted" | "error" | "limit" | "usage_limit" | "superseded";
 
 // prettier-ignore
 export type TurnUsage = { input_tokens: number | null, output_tokens: number | null, cached_tokens: number | null, cost_usd: number | null, };
@@ -267,7 +267,11 @@ now: boolean,
 /**
  * Not typed: the prompt the chat was started with.
  */
-automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
+automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null,
+/**
+ * When a usage limit resets, in Unix seconds, if the agent said.
+ */
+resets_at?: number, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
 /**
  * What started it, as the agent says (Claude: `clear`, `manual`, `auto`).
  */
@@ -294,7 +298,11 @@ now: boolean,
 /**
  * Not typed: the prompt the chat was started with.
  */
-automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
+automated: boolean, } | { "type": "assistant_delta", id: string, text: string, } | { "type": "assistant_message", id: string, text: string, } | { "type": "thinking_delta", id: string, text: string, } | { "type": "thinking", id: string, text: string, } | { "type": "tool_call", id: string, kind: ToolKind, title: string, input: unknown, locations: Array<Location>, edits: Array<FileEdit>, } | { "type": "tool_update", id: string, status: ToolStatus, title: string | null, output: string | null, edits: Array<FileEdit>, } | { "type": "plan", entries: Array<PlanEntry>, } | { "type": "permission", request_id: string, title: string, detail: string | null, tool_call_id: string | null, options: Array<PermissionOption>, } | { "type": "question", request_id: string, questions: Array<Question>, } | { "type": "request_done", request_id: string, outcome: string | null, } | { "type": "turn_started" } | { "type": "turn_ended", reason: TurnEnd, usage: TurnUsage | null, message: string | null,
+/**
+ * When a usage limit resets, in Unix seconds, if the agent said.
+ */
+resets_at?: number, } | { "type": "session_info", info: SessionInfo, } | { "type": "context", used: number, size: number | null, } | { "type": "context_reset", kind: ResetKind,
 /**
  * What started it, as the agent says (Claude: `clear`, `manual`, `auto`).
  */
@@ -348,7 +356,15 @@ answers: { [key in string]: string }, } | { "type": "set_model", model: string, 
 export type Permissions = "ask" | "accept-edits" | "auto" | "bypass";
 
 // prettier-ignore
-export type LastTurn = { reason: TurnEnd, message: string | null, seq: number, };
+export type LastTurn = { reason: TurnEnd, message: string | null, seq: number,
+/**
+ * When it ended, in Unix milliseconds.
+ */
+at: number,
+/**
+ * When the usage limit that ended it resets, in Unix seconds, if known.
+ */
+resets_at: number | null, };
 
 // prettier-ignore
 export type ChatState = { running: boolean, info: SessionInfo,
@@ -379,14 +395,35 @@ export type PaneChat = { id: string, agent: AgentCli,
 /**
  * The agent's own session, which `--resume` continues.
  */
-session_id: string | null, };
+session_id: string | null,
+/**
+ * The turn (its seq) whose usage-limit pause the user canceled, so
+ * it doesn't resume by itself.
+ */
+dont_resume?: number, };
+
+// prettier-ignore
+export type ChatPause = {
+/**
+ * When oodi prompts the agent to continue, in Unix seconds.
+ */
+resumes_at: number,
+/**
+ * When the limit resets, in Unix seconds; unknown, oodi tries again
+ * every 30 minutes.
+ */
+resets_at: number | null, };
 
 // prettier-ignore
 export type ChatSnapshot = {
 /**
  * A host runs the agent; otherwise the chat is read-only until resumed.
  */
-live: boolean, last_seq: number, state: ChatState,
+live: boolean,
+/**
+ * Paused on a usage limit.
+ */
+pause: ChatPause | null, last_seq: number, state: ChatState,
 /**
  * Events after `since`, when the request named the chat and its events
  * still reach back that far; otherwise all.
@@ -399,13 +436,18 @@ partial: boolean, id: string, agent: AgentCli,
 /**
  * The agent's own session, which `--resume` continues.
  */
-session_id: string | null, };
+session_id: string | null,
+/**
+ * The turn (its seq) whose usage-limit pause the user canceled, so
+ * it doesn't resume by itself.
+ */
+dont_resume?: number, };
 
 // prettier-ignore
 export type PaneContext = { pane_id: string, chat_id: string, context: ContextUsage, };
 
 // prettier-ignore
-export type ChatServerMessage = { "type": "snapshot", chat: ChatSnapshot | null, } | { "type": "events", events: Array<SeqEvent>, } | { "type": "live", live: boolean, } | { "type": "request_done", request_id: string, } | { "type": "error", message: string,
+export type ChatServerMessage = { "type": "snapshot", chat: ChatSnapshot | null, } | { "type": "events", events: Array<SeqEvent>, } | { "type": "live", live: boolean, } | { "type": "pause", pause: ChatPause | null, } | { "type": "request_done", request_id: string, } | { "type": "error", message: string,
 /**
  * The request's, when it named one.
  */

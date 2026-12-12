@@ -78,6 +78,34 @@ stops the wait. Antigravity CLI keeps its turn running until background
 commands end. Its daemon tasks, such as dev servers, don't make the chat
 wait, as they may never end; when one does, agy's reply shows as a turn.
 
+### Usage limits
+
+When the agent stops because your subscription's usage limit is used up
+(Claude Code's 5-hour or weekly limit, Codex's), the chat pauses instead of
+failing, and continues by itself once the limit resets. A banner says
+`Usage limit reached · resumes at 4:51 PM`, and the agent counts as
+waiting, not failed, so it doesn't show under Needs you or notify as an
+error.
+
+A minute after the reset, oodi sends the agent `Your usage limit has reset;
+continue where you left off.` If the limit is still used up, the chat
+pauses again. Sending a message yourself, or a turn starting, ends the
+pause.
+
+| Button       | Does                                                          |
+| ------------ | ------------------------------------------------------------- |
+| Resume now   | Sends that message at once                                    |
+| Don't resume | Cancels this pause; the chat waits for you                    |
+
+Claude Code says when the limit resets. Codex does through its rate limit
+updates. When the agent doesn't say, oodi uses the reset of the used-up
+limit in the [Usage tab's plan limits](usage.md#plan-limits), else tries again every
+30 minutes. Antigravity CLI and Grok Build don't mark the error; oodi
+pauses only when the error's text names a usage limit. A pause outlasts
+restarts and upgrades: after a restart, oodi resumes the chat's agent first.
+Set `resume-after-limit = false` and the turn ends on the error, as any
+other failure does.
+
 ### Prompt suggestions
 
 After a turn, Claude Code may guess what you'll ask next. The guess shows as
@@ -228,6 +256,7 @@ codex-args = []            # only "-c", "KEY=VALUE" and "--enable", "FEATURE" pa
 agy-args = []
 grok-args = []             # for `grok agent`, before `stdio`
 prompt-suggestions = true  # show the agent's guess at your next prompt (Claude Code)
+resume-after-limit = true  # continue a minute after a usage limit resets
 ```
 
 The values shown are the defaults.
@@ -290,6 +319,18 @@ and its sub-agent activity, and Grok Build's from its
 work but no turn running reports `waiting`. A new host's agent has none, so
 resuming a chat clears it; a resumed Grok Build chat then asks Grok for the
 work still running, which Grok's own daemon keeps.
+
+A usage limit ends the turn as `usage_limit` (a turn or token limit is
+`limit`), with `resets_at` in Unix seconds when known. Claude Code's driver
+takes it from the `rate_limit_event` it sends with `status: "rejected"`,
+else from the result's text (`resets 4:50pm (Europe/Zurich)`, also with a
+date or weekday, the next such time in that zone); Codex's from the turn
+error's `codexErrorInfo` `usageLimitExceeded`, with the latest reset of the
+windows `account/rateLimits/updated` reported used up. The server derives
+the pause from the chat's last turn, so restarts and upgrades keep it: the
+snapshot's `pause` and the `pause` message tell clients `resumes_at`. The
+resume is an automated prompt, which doesn't count as typing. **Don't
+resume** is saved with the pane's chat as `dont_resume`.
 
 agy marks neither the start nor the end of its reply to a daemon task
 ending, so the chat starts a turn at the reply's first message or tool call
