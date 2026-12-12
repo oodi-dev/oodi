@@ -119,8 +119,10 @@ pub async fn handle(
     State(state): State<AppState>,
     Path(pane): Path<Uuid>,
     Query(query): Query<ForwardQuery>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
+    let principal = principal.map(|axum::Extension(p)| p);
     let forwarder = match (query.forwarder_pid, query.forwarder_listener) {
         (Some(pid), Some(listener)) => Some(Forwarder { pid, listener }),
         _ => None,
@@ -193,7 +195,9 @@ pub async fn handle(
         return conflict(error);
     }
     let _ = tcp.set_nodelay(true);
-    ws.on_upgrade(move |socket| relay(socket, tcp))
+    ws.on_upgrade(move |socket| async move {
+        crate::team::while_valid(principal, relay(socket, tcp)).await;
+    })
 }
 
 /// The server's relay, for the CLI's tests.

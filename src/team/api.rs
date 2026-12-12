@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
 
 use super::users::{Role, Store, INVITE_LIFETIME};
-use super::{member_of, not_a_member, session, team, Team, MAX_LABEL, MEMBER_COOKIE};
+use super::{not_a_member, session, team, Team, MAX_LABEL, MEMBER_COOKIE};
 use crate::auth::Principal;
 use crate::connect::passkeys::Refusal;
 use crate::connection::Connection;
@@ -195,7 +195,7 @@ impl Team {
     /// Refuses principals that aren't admins.
     fn admin(&self, principal: Option<&Principal>) -> Result<Option<Uuid>, Refusal> {
         match principal {
-            Some(principal) if self.is_admin(principal) => Ok(member_of(principal)),
+            Some(principal) if self.is_admin(principal) => Ok(principal.member()),
             _ => Err(forbidden()),
         }
     }
@@ -426,7 +426,9 @@ fn no_passkey() -> Refusal {
 
 /// The member a request acts as; refused for the access token and guests.
 fn member(principal: Option<&Principal>) -> Result<Uuid, Refusal> {
-    principal.and_then(member_of).ok_or_else(not_a_member)
+    principal
+        .and_then(Principal::member)
+        .ok_or_else(not_a_member)
 }
 
 type P = Option<Extension<Principal>>;
@@ -1153,10 +1155,16 @@ mod tests {
         );
         let pane = Principal::Pane {
             pane: Uuid::new_v4(),
-            owner: Some(ada),
+            owner: ada,
         };
         assert_eq!(team.admin(Some(&pane)).unwrap(), Some(ada));
-        for refused in [Principal::Member(bob), Principal::Guest(None)] {
+        // A member's pane has no more than they do.
+        let bobs_pane = Principal::Pane {
+            pane: Uuid::new_v4(),
+            owner: bob,
+        };
+        assert_eq!(member(Some(&bobs_pane)).unwrap(), bob);
+        for refused in [Principal::Member(bob), bobs_pane, Principal::Guest(None)] {
             assert_eq!(
                 team.admin(Some(&refused)).err().unwrap().0,
                 StatusCode::FORBIDDEN

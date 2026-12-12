@@ -47,6 +47,10 @@ const MAX_EMAIL: usize = 254;
 const MAX_LABEL: usize = 64;
 /// Passkeys per member.
 const MAX_PASSKEYS: usize = 10;
+/// How often live pane-token connections recheck their owner.
+const PANE_RECHECK: Duration = Duration::from_secs(5);
+/// How long a pane token's work may finish once its pane is gone.
+const REVOKE_GRACE: Duration = Duration::from_secs(1);
 
 static URL: OnceLock<String> = OnceLock::new();
 static TEAM: OnceLock<Arc<Team>> = OnceLock::new();
@@ -63,6 +67,43 @@ pub fn url() -> Option<&'static str> {
 
 pub fn get() -> Option<&'static Arc<Team>> {
     TEAM.get()
+}
+
+tokio::task_local! {
+    /// The member a request or command acts as, who owns the panes it makes.
+    static ACTOR: Option<Uuid>;
+}
+
+/// Runs `work` as `owner`: panes it creates are theirs (`actor`).
+pub async fn acting<F: std::future::Future>(owner: Option<Uuid>, work: F) -> F::Output {
+    // Boxed: wrapped around whole sockets, which would overflow the stack.
+    ACTOR.scope(owner, Box::pin(work)).await
+}
+
+/// The member the current request or command acts as, if any; none for the
+/// access token, guests, and oodi's own work (startup, the task runner).
+pub fn actor() -> Option<Uuid> {
+    ACTOR.try_with(|owner| *owner).ok().flatten()
+}
+
+/// Runs `work` until it ends or, for a pane token, its pane closes or its
+/// owner is disabled; `None` then. For what outlives its request's check:
+/// WebSockets and streamed or long-polled replies.
+pub async fn while_valid<F: std::future::Future>(
+    principal: Option<Principal>,
+    work: F,
+) -> Option<F::Output> {
+    match get() {
+        Some(team) => team.while_valid(principal, work).await,
+        None => Some(work.await),
+    }
+}
+
+/// The token a shell of `pane` gets in place of the access token: in team
+/// mode, a pane token for an owned pane. Unowned panes keep the access token.
+pub fn shell_token_for(pane: Uuid, owner: Option<Uuid>) -> Option<String> {
+    owner?;
+    get().map(|team| team.keys.pane_token(pane))
 }
 
 /// Loads the users store and sign-in keys; team mode needs a state file.
@@ -98,6 +139,8 @@ pub struct Team {
     /// Runs between a request's sign-in check and its registration.
     #[cfg(test)]
     between: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Sessions, to find a pane token's pane and owner.
+    state: OnceLock<crate::AppState>,
 }
 
 /// Who a tracked connection acts for.
@@ -199,6 +242,7 @@ impl Team {
             connections: Mutex::default(),
             #[cfg(test)]
             between: Mutex::default(),
+            state: OnceLock::new(),
         })
     }
 
@@ -367,17 +411,98 @@ impl Team {
         Ok(self.keys.sign(id, now))
     }
 
+    /// Lets pane tokens find their panes.
+    pub fn set_state(&self, state: crate::AppState) {
+        let _ = self.state.set(state);
+    }
+
+    /// What a pane token acts as: its pane's owner, while the pane exists
+    /// and its owner is an enabled member.
+    pub async fn pane_principal(&self, token: &str) -> Option<Principal> {
+        let pane = self.keys.verify_pane_token(token)?;
+        let owner = self.state.get()?.read().await.find_pane(pane)?.owner?;
+        self.pane_holds(pane, owner)
+            .await
+            .then_some(Principal::Pane { pane, owner })
+    }
+
+    /// `while_valid` for this team.
+    pub async fn while_valid<F: std::future::Future>(
+        &self,
+        principal: Option<Principal>,
+        work: F,
+    ) -> Option<F::Output> {
+        let watch = async {
+            match principal {
+                Some(Principal::Pane { pane, owner }) => self.pane_revoked(pane, owner).await,
+                _ => std::future::pending().await,
+            }
+        };
+        let mut work = Box::pin(work);
+        tokio::select! {
+            // Work that's done wins, as when it closed its own pane.
+            biased;
+            output = &mut work => return Some(output),
+            () = watch => {}
+        }
+        // A moment to finish what it was doing when its pane closed.
+        tokio::time::timeout(REVOKE_GRACE, work).await.ok()
+    }
+
+    /// Whether `pane` exists and is still `owner`'s, an enabled member.
+    async fn pane_holds(&self, pane: Uuid, owner: Uuid) -> bool {
+        let Some(state) = self.state.get() else {
+            return false;
+        };
+        let owned = state
+            .read()
+            .await
+            .find_pane(pane)
+            .is_some_and(|p| p.owner == Some(owner));
+        owned
+            && self
+                .store
+                .lock()
+                .unwrap()
+                .member(owner)
+                .is_some_and(|m| !m.disabled)
+    }
+
+    /// Resolves once a pane token for `pane` no longer acts as `owner`:
+    /// checked on each state broadcast (panes closing) and every few
+    /// seconds (members disabled).
+    pub(crate) async fn pane_revoked(&self, pane: Uuid, owner: Uuid) {
+        let Some(state) = self.state.get() else {
+            return;
+        };
+        let mut events = state.read().await.events().subscribe();
+        let mut tick = tokio::time::interval(PANE_RECHECK);
+        loop {
+            if !self.pane_holds(pane, owner).await {
+                return;
+            }
+            tokio::select! {
+                event = events.recv() => {
+                    if matches!(event, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                        return;
+                    }
+                }
+                _ = tick.tick() => {}
+            }
+        }
+    }
+
     /// Whether `principal` may administer the server.
     pub fn is_admin(&self, principal: &Principal) -> bool {
         match principal {
             Principal::Admin => true,
-            _ => member_of(principal).is_some_and(|id| {
-                self.store
-                    .lock()
-                    .unwrap()
-                    .member(id)
-                    .is_some_and(|m| m.role == Role::Admin && !m.disabled)
-            }),
+            Principal::Member(id) | Principal::Pane { owner: id, .. } => self
+                .store
+                .lock()
+                .unwrap()
+                .member(*id)
+                .is_some_and(|m| m.role == Role::Admin && !m.disabled),
+            Principal::Guest(_) => false,
         }
     }
 
@@ -389,7 +514,7 @@ impl Team {
                 email: None,
                 role: Role::Admin,
             }),
-            Principal::Member(id) => {
+            Principal::Member(id) | Principal::Pane { owner: id, .. } => {
                 let store = self.store.lock().unwrap();
                 let member = store.member(*id)?;
                 Some(TeamMe {
@@ -399,7 +524,7 @@ impl Team {
                     role: member.role,
                 })
             }
-            Principal::Pane { .. } | Principal::Guest(_) => None,
+            Principal::Guest(_) => None,
         }
     }
 
@@ -935,6 +1060,20 @@ impl Team {
 
 #[cfg(test)]
 impl Team {
+    pub(crate) fn set_test_disabled(&self, id: Uuid, disabled: bool) {
+        let mut store = self.store.lock().unwrap();
+        store
+            .members
+            .iter_mut()
+            .find(|m| m.id == id)
+            .unwrap()
+            .disabled = disabled;
+    }
+
+    pub(crate) fn test_pane_token(&self, pane: Uuid) -> String {
+        self.keys.pane_token(pane)
+    }
+
     /// Adds a member with a passkey and returns its session cookie's value.
     pub(crate) fn add_test_member(&self, role: Role) -> (Uuid, String) {
         let id = Uuid::new_v4();
@@ -995,16 +1134,6 @@ fn profile(
         ));
     }
     Ok((name, email))
-}
-
-/// The member a principal acts as: a member's session, or a pane token's
-/// owner.
-pub fn member_of(principal: &Principal) -> Option<Uuid> {
-    match principal {
-        Principal::Member(id) => Some(*id),
-        Principal::Pane { owner, .. } => *owner,
-        Principal::Admin | Principal::Guest(_) => None,
-    }
 }
 
 /// Registration options that ask for a discoverable credential, which

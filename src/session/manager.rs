@@ -987,7 +987,10 @@ impl SessionManager {
         cwd: Option<std::path::PathBuf>,
         spawn: Option<crate::popup::Spawn>,
     ) -> PtyHandle {
-        let pty = self.new_pty(id, cwd, &self.pane_runtime(pane_id));
+        let mut pty = self.new_pty(id, cwd, &self.pane_runtime(pane_id));
+        // Acts as its pane's owner: its token names the pane.
+        let owner = self.find_pane(pane_id).and_then(|pane| pane.owner);
+        pty.set_auth_token(crate::team::shell_token_for(pane_id, owner));
         match spawn {
             Some(spawn) => pty.with_popup(pane_id, spawn),
             None => pty,
@@ -1126,7 +1129,7 @@ impl SessionManager {
         });
         let pty = self.new_pty(pane_id, cwd, &runtime);
 
-        let pane = Pane::new(pane_id, pty);
+        let pane = Pane::new(pane_id, pty, crate::team::actor());
         let wname = window_name
             .unwrap_or_else(|| self.unique_window_name_in(&[], &self.runtime_shell_name(&runtime)));
         let window = Window {
@@ -1358,7 +1361,7 @@ impl SessionManager {
                 .filter(|path| path.is_dir())
         });
         let pty = self.launch_pty(new_pane_id, cwd, &runtime, launch)?;
-        let new_pane = Pane::new(new_pane_id, pty);
+        let new_pane = Pane::new(new_pane_id, pty, crate::team::actor());
 
         let window = self
             .sessions
@@ -1410,6 +1413,8 @@ impl SessionManager {
         launch: Launch,
     ) -> Result<PtyHandle, crate::automation::Error> {
         let mut pty = self.new_pty(pane_id, cwd, runtime);
+        // Its command starts now, before `Pane::new` would set this.
+        pty.set_auth_token(crate::team::shell_token_for(pane_id, crate::team::actor()));
         pty.set_keep_open(launch.keep_open);
         if let Some(mut spawn) = launch.spawn {
             // A guest's environment comes from the guest.
@@ -1700,7 +1705,7 @@ impl SessionManager {
         let runtime = session.runtime.clone();
         self.check_launch_cwd(&launch, cwd.as_deref(), &runtime)?;
         let pty = self.launch_pty(pane_id, cwd, &runtime, launch)?;
-        let pane = Pane::new(pane_id, pty);
+        let pane = Pane::new(pane_id, pty, crate::team::actor());
         let base = name.unwrap_or_else(|| self.runtime_shell_name(&runtime));
 
         let Some(session) = self.session_mut(session_id) else {
@@ -2373,7 +2378,7 @@ impl SessionManager {
                     self.scrollback_lines(),
                 )
                 .with_guest(self.guest(runtime));
-                let mut pane = Pane::new(p.id, pty);
+                let mut pane = Pane::new(p.id, pty, p.owner);
                 pane.editor = p.editor;
                 pane.chat = p.chat;
                 pane.tag = p.tag;
@@ -2686,6 +2691,7 @@ impl SessionManager {
                             editor: p.editor.clone(),
                             chat: p.chat.clone(),
                             tag: p.tag,
+                            owner: p.owner,
                         })
                         .collect(),
                     active_pane: w.active_pane,

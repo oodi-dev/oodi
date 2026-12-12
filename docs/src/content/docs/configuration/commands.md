@@ -75,7 +75,7 @@ Usage: oodi restart
 
 ### `oodi upgrade`
 
-Move the running `--profile` server to this binary in place, keeping its shells and scrollback
+Move the running server to this binary in place, keeping its shells and scrollback. Inside an oodi pane this targets that pane's server; otherwise the `--profile` server
 
 ```text
 Usage: oodi upgrade

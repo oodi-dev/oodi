@@ -43,17 +43,21 @@ pub async fn handle(
     Query(params): Query<PaneParams>,
     State(state): State<AppState>,
     tunneled: Option<Extension<crate::connect::Tunneled>>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
+    let principal = principal.map(|axum::Extension(p)| p);
     let cols = params.cols.unwrap_or(config::DEFAULT_PTY_COLS);
     let rows = params.rows.unwrap_or(config::DEFAULT_PTY_ROWS);
     let mirror = is_truthy(&params.mirror);
     // Relay bandwidth is what compression saves; locally it would only cost CPU.
     let deflater = tunneled.map(|_| crate::connect::PaneDeflater::new());
 
-    ws.max_message_size(64 * 1024).on_upgrade(move |socket| {
-        handle_socket(socket, pane_id, cols, rows, mirror, deflater, state)
-    })
+    ws.max_message_size(64 * 1024)
+        .on_upgrade(move |socket| async move {
+            let socket = handle_socket(socket, pane_id, cols, rows, mirror, deflater, state);
+            crate::team::while_valid(principal, socket).await;
+        })
 }
 
 /// Serialize a size update for a mirror socket.
