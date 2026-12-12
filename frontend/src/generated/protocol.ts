@@ -1767,7 +1767,12 @@ git: WorkspaceGit | null,
 /**
  * Its worktree's directory is gone, so cleanup only forgets it.
  */
-missing: boolean, };
+missing: boolean,
+/**
+ * The team member who created it, standalone: its setup and agent act
+ * as them, so the panes they make are theirs.
+ */
+created_by?: string, };
 
 // prettier-ignore
 export type NewWorkspace = {

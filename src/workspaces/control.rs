@@ -349,6 +349,7 @@ fn checked(
             detached: git_ref.is_some(),
             requested_branch: branch,
             agent,
+            created_by: crate::team::actor(),
             ..Workspace::new(id, title, repo, None)
         }
     })
@@ -397,10 +398,22 @@ pub(crate) fn spawn_setup(
 fn spawn_claimed(state: &AppState, id: WorkspaceId, busy: super::Busy) {
     let state = state.clone();
     tokio::spawn(async move {
-        if let Err(error) = set_up(&state, id, busy).await {
+        let by = created_by(&state, id).await;
+        if let Err(error) = crate::team::acting(by, set_up(&state, id, busy)).await {
             tracing::warn!("workspace W{id}: {error}");
         }
     });
+}
+
+/// Who a workspace's work acts as, whoever asks for it and also after a
+/// restart: its creator, a member; nobody for tasks' and planners'.
+async fn created_by(state: &AppState, id: WorkspaceId) -> Option<Uuid> {
+    state
+        .read()
+        .await
+        .workspaces
+        .get(id)
+        .and_then(|ws| ws.created_by)
 }
 
 /// Sets a standalone workspace or an epic's planner's up, then starts its
@@ -449,6 +462,11 @@ fn default_branch(id: WorkspaceId, owner: Option<Owner>) -> String {
 /// once. An epic's planner gets its job and the epic's context as its
 /// prompt, and the epic's folder.
 pub(crate) async fn launch_agent_in(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
+    let by = created_by(state, id).await;
+    crate::team::acting(by, launch_agent(state, id, target)).await;
+}
+
+async fn launch_agent(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
     let (agent, pane, epic) = {
         let mgr = state.read().await;
         let Some(ws) = mgr.workspaces.get(id) else {
