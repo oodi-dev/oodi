@@ -1903,8 +1903,9 @@ by `config::load_at_startup`: config that fails to load still yields it, and
 once `state.users` exists, a config it can't read or tell `[team]` from
 stops startup, so a typo can't turn it off) signs members in with discoverable passkeys at that
 URL (RP ID its host): `/connect/login` serves its page, `signin.js` reads the
-endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (sealed
-state, the start rate limit), and the session is `__Host-oodi_member` under
+endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (state
+sealed with its purpose, `seal_for`, so one ceremony's can't finish another;
+the start rate limit), and the session is `__Host-oodi_member` under
 `state.session-key` with the label `team:<host>`, naming a random session ID
 that `state.users` (`users.rs`: members, roles, a list of sign-in methods,
 their sessions, invites) maps to an enabled member whose passkey is still
@@ -1929,12 +1930,13 @@ changes roles, disables, and removes, and Settings → Account a member's own
 name, email, passkeys, and sessions. Store changes go through
 `Team::change`, all or nothing, refused if no enabled admin with a passkey
 would remain, then `cut_ended` cuts tracked connections whose member or
-session no longer signs in (but the one asking, which carries its reply).
-`protect_team` tracks the connection each member request came on
-(`Team::sign_in_request`): direct connections are cuttable like relayed ones
+session no longer signs in (but the one asking, which carries its reply with
+`Connection: close`). `protect_team` tracks the connection each member
+request came on (`Team::sign_in_request`, checking and tracking under one
+store lock, so no revocation slips between): direct connections are cuttable like relayed ones
 (`connection.rs`: `Listener` wraps accepted sockets in `Cuttable`, whose I/O
-fails once cut, and shuts the socket down at once, so a socket nothing reads
-closes too), and `Service` puts the `Connection` and `ConnectInfo` in each
+fails once cut, and which drops the socket at once, so a socket nothing
+reads closes too), and `Service` puts the `Connection` and `ConnectInfo` in each
 request. `oodi team-seed` (hidden) enrolls
 members whose keys tests hold; `// browser-test-stack: team` seeds Ada
 (admin) and Bob, `team bootstrap` both as members, and `signInAs` in
