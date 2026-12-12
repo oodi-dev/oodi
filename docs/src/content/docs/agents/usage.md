@@ -24,7 +24,9 @@ Outside an oodi pane they run the agent unchanged.
 ## Reading the charts
 
 - Charts show running totals over the last 15 minutes, hour, 8 hours, or 24
-  hours, for all panes or one.
+  hours, for all panes or one, and all models or one. Pick a pane in the
+  **By pane** table and a model in **By model**; **All agents** and **All
+  models** go back.
 - Usage is broken down by model, including helper models an agent picks
   itself. Usage reported without a model, such as Claude's tool calls, is
   listed as Unattributed.
@@ -35,6 +37,21 @@ Outside an oodi pane they run the agent unchanged.
 
 History covers 24 hours, including panes that have since closed. It is kept in
 memory: `oodi upgrade` keeps it, and restarting the server clears it.
+
+## Keys
+
+The page takes these keys without the prefix, as the footer lists them:
+
+| Key | Action |
+| --- | --- |
+| `m` | Show the next model, most tokens first, then all models again |
+| `a` | Show the next pane's agent, then all agents again |
+| `[` / `]` | A shorter or longer time range |
+| `t` | The next token type in the Tokens chart |
+| `Esc` | Show all agents and models; with none picked, give the keyboard back to the view |
+| `Down` | Go to the page's controls |
+| `Tab`/`Shift+Tab` | Move between the controls; past the last, go to the next page |
+| `Left`/`Right` on a chart | Move through time |
 
 ## Plan limits
 

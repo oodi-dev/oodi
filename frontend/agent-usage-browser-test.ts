@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { expectActionKeys, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -303,7 +303,9 @@ try {
   await page.getByRole('radio', { checked: true }).first().click();
   await page.keyboard.press('Tab');
   assert.equal(await selectedView(), 'usage');
-  await page.getByRole('radio', { checked: true }).first().click();
+  // Esc gives the keyboard back to the view, whose Tab hint changes the page.
+  await page.keyboard.press('Escape');
+  await settled(page);
   for (const next of ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage']) {
     await page.locator('[data-agents-hints]').getByText('next page', { exact: true }).click();
     assert.equal(await selectedView(), next);
@@ -369,6 +371,153 @@ try {
   assert.deepEqual(await linesOf('Tokens'), ['codex-test']);
   assert.equal(await stroke('codex-test'), codexColor);
   await page.getByRole('button', { name: 'All agents', exact: true }).click();
+  await step('keys', async () => {
+    const view = page.locator('[data-agents-view]');
+    await view.focus();
+    const press = async (key: string) => {
+      await page.keyboard.press(key);
+      await settled(page);
+    };
+    const hinted = () =>
+      page
+        .locator('[data-agents-view] [data-agents-hints] button')
+        .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+    const heading = async () => (await page.getByRole('heading', { level: 2 }).textContent())?.trim();
+    const checked = (group: string) =>
+      page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent();
+    const tokens = () => page.locator('[data-usage-total="Tokens"]').textContent();
+
+    // From the view: the filters, the range, and the way into the controls.
+    assert.equal(await checked('Usage time range'), '24 hours');
+    assert.deepEqual(await hinted(), [
+      'tab: next page',
+      'down: controls',
+      'm: filter by model',
+      'a: filter by agent',
+      '[: shorter',
+      't: token type',
+    ]);
+    await expectActionKeys(page);
+    for (const range of ['8 hours', '1 hour', '15 min']) {
+      await press('[');
+      assert.equal(await checked('Usage time range'), range);
+    }
+    assert(!(await hinted()).includes('[: shorter'), 'no shorter range than 15 min');
+    await press('[');
+    assert.equal(await checked('Usage time range'), '15 min');
+    for (const range of ['1 hour', '8 hours', '24 hours']) {
+      await press(']');
+      assert.equal(await checked('Usage time range'), range);
+    }
+    assert(!(await hinted()).includes(']: longer'), 'no longer range than 24 hours');
+    assert.equal(await tokens(), '73.9K');
+
+    // m cycles the models, most tokens first, then all again.
+    await press('m');
+    assert.equal(await heading(), 'All agents · codex-test');
+    assert.deepEqual(await linesOf('Tokens'), ['codex-test']);
+    assert.notEqual(await tokens(), '73.9K');
+    assert.equal(await page.locator('[data-usage-model="codex-test"] button[aria-pressed="true"]').count(), 1);
+    let keys = await hinted();
+    for (const key of ['m: next model', 'esc: show all']) assert(keys.includes(key), `${key} in ${keys}`);
+    assert((await expectActionKeys(page)).includes('usage-model'));
+    await press('m');
+    assert.equal(await heading(), 'All agents · claude-test');
+    assert.deepEqual(await linesOf('Tokens'), ['claude-test']);
+    await press('m');
+    assert.equal(await heading(), 'All agents');
+    assert.equal(await tokens(), '73.9K');
+
+    // a cycles the open panes, then all again.
+    const agents: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      await press('a');
+      const name = (await heading()) ?? '';
+      assert.match(name, /^usage-(codex|claude) \//);
+      agents.push(name.split(' ')[0]);
+      assert(await page.getByRole('button', { name: 'All agents', exact: true }).isVisible());
+      assert((await expectActionKeys(page)).includes('usage-agent'));
+    }
+    assert.deepEqual(agents.sort(), ['usage-claude', 'usage-codex']);
+    assert((await hinted()).includes('a: next agent'));
+    await press('a');
+    assert.equal(await heading(), 'All agents');
+
+    // Both filters at once; esc clears them.
+    while (!(await heading())?.startsWith('usage-codex')) await press('a');
+    await press('m');
+    assert.match((await heading()) ?? '', /^usage-codex .* · codex-test$/);
+    await press('Escape');
+    assert.equal(await heading(), 'All agents');
+    assert(!(await hinted()).includes('esc: show all'));
+
+    // t cycles the token type.
+    for (const type of ['Input', 'Output', 'Cached', 'Total']) {
+      await press('t');
+      assert.equal(await checked('Token type'), type);
+    }
+
+    // Down enters the controls; Tab reaches each with visible focus, then the next page.
+    await press('ArrowDown');
+    keys = await hinted();
+    assert(keys.includes('tab: next control'), `${keys}`);
+    assert(!keys.includes('tab: next page'), `${keys}`);
+    const stops: string[] = [];
+    for (let i = 0; i < 30 && (await selectedView()) === 'usage'; i++) {
+      const stop = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el.matches('[data-agents-view]')) return null;
+        const style = getComputedStyle(el);
+        const visible =
+          el.matches(':focus-visible') &&
+          ((style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none');
+        const name = el.getAttribute('aria-label') || el.textContent?.trim() || el.tagName;
+        return `${el.getAttribute('role') ?? el.tagName.toLowerCase()} ${name}${visible ? '' : ' (no focus ring)'}`;
+      });
+      assert(stop, 'focus stays on a control');
+      stops.push(stop);
+      await press('Tab');
+    }
+    assert(!stops.some((stop) => stop.endsWith('(no focus ring)')), `focus must show: ${stops.join('\n')}`);
+    const expected = [
+      /^button About plan limits$/,
+      /^radio Total$/,
+      /^radio 24 hours$/,
+      /^img Tokens, running total$/,
+      /^img Completed requests, running total$/,
+      /^img Tool calls, running total$/,
+      /^img Reported cost, running total$/,
+      /^button codex-test$/,
+      /^button claude-test$/,
+      /^button usage-\w+ \//,
+      /^button usage-\w+ \//,
+    ];
+    assert.equal(stops.length, expected.length, stops.join('\n'));
+    stops.forEach((stop, i) => assert.match(stop, expected[i]));
+    assert.equal(await selectedView(), 'needs-you');
+    // Shift+Tab comes back, and from the first control goes to the previous page.
+    await press('Shift+Tab');
+    assert.equal(await selectedView(), 'usage');
+    await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
+    await press('ArrowDown');
+    await press('Shift+Tab');
+    assert.equal(await selectedView(), 'live');
+    await press('Tab');
+    assert.equal(await selectedView(), 'usage');
+    await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
+    // Enter on a row's model picks it; esc in the controls shows all, then leaves them.
+    await press('ArrowDown');
+    for (let i = 0; i < 7; i++) await press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'codex-test');
+    await press('Enter');
+    assert.equal(await heading(), 'All agents · codex-test');
+    await press('Escape');
+    assert.equal(await heading(), 'All agents');
+    assert((await hinted()).includes('esc: leave controls'));
+    await press('Escape');
+    assert(await view.evaluate((el) => el === document.activeElement));
+    assert((await hinted()).includes('tab: next page'));
+  });
   if (process.env.OODI_TEST_SCREENSHOT)
     await page.screenshot({ path: process.env.OODI_TEST_SCREENSHOT, fullPage: true });
   const other = await context.newPage();
