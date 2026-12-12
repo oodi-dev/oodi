@@ -639,6 +639,20 @@ export type ShaderLayers = Array<ShaderLayer>;
 // prettier-ignore
 export type ClientConfig = { prefix: string, binds: Array<Bind>,
 /**
+ * The Agents view's whole second-key table: `[agents-keys]` and the
+ * shared actions of `[keys]` over the defaults. `binds` is the Panes view's.
+ */
+agents_binds: Array<Bind>,
+/**
+ * Actions that mean the same in both views, bound in `[keys]`.
+ */
+shared_actions: Array<string>,
+/**
+ * Actions of the Agents view (`[agents-keys]`). Others, but shared ones,
+ * are the Panes view's: running one from Agents shows Panes first.
+ */
+agents_actions: Array<string>,
+/**
  * `[root-keys]`: keys that run their action without the prefix.
  */
 root_binds: Array<Bind>,
@@ -906,6 +920,10 @@ browser: boolean,
  * set per control socket (`connect::relay_event`).
  */
 relayed: boolean,
+/**
+ * The team's URL in team mode (`[team] url`, as read at startup).
+ */
+team_url: string | null,
 /**
  * Where the browser's address bar searches; `%s` is the text.
  */
@@ -1206,6 +1224,16 @@ export type PasskeySummary = { id: string, label: string,
  * Unix seconds.
  */
 created: number, last_used: number | null, };
+
+// prettier-ignore
+export type TeamMe = {
+/**
+ * `null` for the access token.
+ */
+id: string | null, name: string, email: string | null, role: Role, };
+
+// prettier-ignore
+export type Role = "admin" | "member";
 
 // prettier-ignore
 export type PickItem = { label: string, description: string | null, };
