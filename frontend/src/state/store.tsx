@@ -238,11 +238,20 @@ const sameRect = (a: LayoutRect | null, b: LayoutRect | null) =>
     a.width === b.width &&
     a.height === b.height);
 
-/** Relayed tabs get no browser or VS Code surface; the server refuses both. */
-function unavailableOverRelay(config: ClientConfig | null, name: string): boolean {
-  if (!config?.relayed) return false;
-  showNotification({ message: `${name} isn't available over oodi connect`, level: 'info' });
-  return true;
+/**
+ * Team mode turns the browser, Neovim, and VS Code off, and relayed tabs get no
+ * browser or VS Code; the server refuses them (`surfaces.rs`).
+ */
+function surfaceOff(config: ClientConfig | null, surface: 'browser' | 'neovim' | 'vscode', name: string): boolean {
+  if (config?.team_url) {
+    showNotification({ message: `${name} is off in team mode`, level: 'info' });
+    return true;
+  }
+  if (config?.relayed && surface !== 'neovim') {
+    showNotification({ message: `${name} isn't available over oodi connect`, level: 'info' });
+    return true;
+  }
+  return false;
 }
 
 /** The pane's snapshot, from any session. */
@@ -489,14 +498,16 @@ export const useStore = create<AppStore>((set, get) => ({
   setNewRequested: (newRequested) => set({ newRequested }),
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
   // One surface per pane: opening one over another's pane closes the other.
-  setNvimOpen: (open, paneId) =>
+  setNvimOpen: (open, paneId) => {
+    if (open && surfaceOff(get().config, 'neovim', 'Neovim')) return;
     set((s) => {
       const nvimPaneId = open && paneId !== undefined ? paneId : s.nvimPaneId;
       return { ...(open && surfacesOff(s, nvimPaneId)), nvimOpen: open, nvimPaneId };
-    }),
+    });
+  },
   setNvimRect: (rect) => set((s) => (sameRect(s.nvimRect, rect) ? s : { nvimRect: rect })),
   setVscodeOpen: (open, paneId) => {
-    if (open && unavailableOverRelay(get().config, 'VS Code')) return;
+    if (open && surfaceOff(get().config, 'vscode', 'VS Code')) return;
     set((s) => {
       const vscodePaneId = open && paneId !== undefined ? paneId : s.vscodePaneId;
       return {
@@ -518,7 +529,7 @@ export const useStore = create<AppStore>((set, get) => ({
     return true;
   },
   setBrowserOpen: (open, paneId) => {
-    if (open && unavailableOverRelay(get().config, 'The browser')) return;
+    if (open && surfaceOff(get().config, 'browser', 'The browser')) return;
     set((s) => {
       const browserPaneId = open && paneId !== undefined ? paneId : s.browserPaneId;
       return { ...(open && surfacesOff(s, browserPaneId)), browserOpen: open, browserPaneId };

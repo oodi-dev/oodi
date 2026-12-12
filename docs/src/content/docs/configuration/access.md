@@ -113,6 +113,7 @@ device.
 | CLI, REST, MCP | Access token as `Authorization: Bearer` | Unchanged, acting as an admin; shells get the token, so `oodi` in any pane does too |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
+| Browser, Neovim GUI, VS Code | Available | Off: they would run as the server's one account, with one shared profile and logins. Their keys and buttons say so, `oodi open-editor` runs `$EDITOR`, and `editor` falls back to oodi's own |
 | oodi connect | Your passkeys for the machine | Members sign in there only when its address is the team URL; otherwise relayed requests are refused. The machine's own passkeys can't be enrolled, listed, or removed |
 
 Members, their passkeys, and pending invites are kept in `state.users`

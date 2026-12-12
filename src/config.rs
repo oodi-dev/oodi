@@ -3489,6 +3489,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         }
     }
 
+    let off = crate::surfaces::Off::server();
     ClientConfig {
         prefix: file
             .prefix
@@ -3553,7 +3554,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         session_sort: file.session_sort.clone(),
         window_sort: file.window_sort.clone(),
         start_view: file.start_view,
-        editor: file.editor.unwrap_or(Editor::Native),
+        editor: off.fallback(file.editor.unwrap_or(Editor::Native)),
         format_on_save: file.native_editor.format_on_save,
         vim_mode: file.native_editor.vim,
         chat_default_agent: file.chat.default_agent,
@@ -3575,13 +3576,17 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         key_overlay_position: file.key_overlay.position,
         editors: [
             (Editor::Native, true),
-            (Editor::Neovim, crate::ws::nvim::available()),
-            (Editor::Vscode, crate::vscode::available(file.vscode.server)),
+            // Off surfaces aren't probed, so team mode never runs them.
+            (Editor::Neovim, !off.neovim && crate::ws::nvim::available()),
+            (
+                Editor::Vscode,
+                !off.vscode && crate::vscode::available(file.vscode.server),
+            ),
         ]
         .into_iter()
         .filter_map(|(editor, available)| available.then_some(editor))
         .collect(),
-        browser: crate::browser::available(),
+        browser: !off.browser && crate::browser::available(),
         relayed: false,
         team_url: crate::team::url().map(str::to_owned),
         browser_search_url: file.browser.search_url.clone(),

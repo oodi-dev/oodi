@@ -1888,10 +1888,14 @@ signed in, and `?reauth` signs in again despite a session. Over the relay,
 enrolling, removing passkeys (`oodi connect-passkeys`), and signing out
 everywhere take a sign-in under 5 minutes old, and `POST /api/pair` is
 refused. Relayed
-tabs get no browser or VS Code surface: their routes return
-403, and `relay_event` rewrites each relayed control socket's config
-(`relayed`, no `browser`, no `vscode` editor), which the store's surface
-setters check. Relayed pane output is compressed (see `/ws/pane`).
+tabs get no browser or VS Code surface, and team mode turns off those and
+Neovim for everyone (`surfaces.rs`, `Off`): their routes return 403
+(`refuse_off` for team mode, without the relay too), team mode resolves the
+config without them (never probing or spawning them, nor the Health tab's
+checks), `oodi open-editor` naming one gets 403 and runs `$EDITOR`, and
+`client_event` rewrites each control socket's config (`relayed`, no
+`browser`, `editors` without those off, `editor` falling back to `native`),
+which the store's surface setters check, toasting why. Relayed pane output is compressed (see `/ws/pane`).
 `connect/status.rs` keeps what Settings' Connect tab shows (`ConnectStatus`:
 the tunnel's state, the certificate, ACME renewal, the passkeys), updated by
 the tunnel, the ACME maintainer, and `Passkeys`, and pushed as

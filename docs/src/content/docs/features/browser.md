@@ -16,6 +16,10 @@ dialogs automatically.
 The browser has its own profile for logins and reopens its last page after
 a restart.
 
+In [team mode](../configuration/access.md#team-mode) the browser is off: it
+would share one profile, with its logins, between members. Over oodi connect
+it isn't available either.
+
 ## Ads and autoplay
 
 The browser blocks known ad servers and keeps video and audio from playing

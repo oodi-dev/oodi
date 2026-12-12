@@ -54,6 +54,10 @@ actions, saved state, and API types can change in any release.
   in with `sudo tailscale up`, not only with an auth key: restart
   `oodi-firstboot` or reboot, and the console shows the new address. The
   docs explain why HTTPS matters and lead the Multipass steps with it.
+- Team mode turns off the built-in browser, Neovim GUI, and VS Code, which
+  would run as one account shared by every member: their keys and buttons
+  say so or are hidden, `editor` falls back to oodi's own editor, and
+  `oodi open-editor --kind neovim|vscode` runs `$EDITOR`.
 
 ### Fixed
 

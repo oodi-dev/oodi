@@ -486,12 +486,7 @@ where
 /// Surfaces that would act on the server's machine for a relayed tab, and
 /// port forwards, which would carry arbitrary TCP through the relay.
 fn refused(path: &str) -> bool {
-    path == "/ws/browser"
-        || path.starts_with("/ws/forward/")
-        || path == "/api/vscode"
-        || path.starts_with("/api/vscode/")
-        || path == "/vscode"
-        || path.starts_with("/vscode/")
+    path.starts_with("/ws/forward/") || crate::surfaces::Off::RELAYED.refuses(path)
 }
 
 async fn refuse_surfaces(request: Request, next: Next) -> Response {
@@ -537,35 +532,6 @@ impl PaneDeflater {
             }
         }
     }
-}
-
-/// serde writes an internally tagged enum's tag first.
-const CONFIG_PREFIX: &str = r#"{"type":"config","#;
-
-/// Rewrites a pre-serialized control event for a relayed tab; others pass
-/// through untouched, so only config events are parsed.
-pub fn relay_event(json: String) -> String {
-    if !json.starts_with(CONFIG_PREFIX) {
-        return json;
-    }
-    let Ok(mut message) = serde_json::from_str::<Value>(&json) else {
-        return json;
-    };
-    let Some(config) = message.get_mut("config").and_then(Value::as_object_mut) else {
-        return json;
-    };
-    config.insert("relayed".into(), true.into());
-    config.insert("browser".into(), false.into());
-    if let Some(editors) = config.get_mut("editors").and_then(Value::as_array_mut) {
-        editors.retain(|editor| editor != "vscode");
-    }
-    if config
-        .get("editor")
-        .is_some_and(|editor| editor == "vscode")
-    {
-        config.insert("editor".into(), "native".into());
-    }
-    message.to_string()
 }
 
 #[cfg(test)]
@@ -641,38 +607,6 @@ mod tests {
         assert_eq!(again.err().unwrap().0, StatusCode::CONFLICT);
         std::fs::remove_dir_all(dir).unwrap();
     }
-    use crate::config::{ColorMode, Editor, FileConfig};
-    use crate::ws::control::ServerMessage;
-
-    fn config_event(editor: Editor, editors: Vec<Editor>) -> String {
-        let mut config = crate::config::resolve_binds(&FileConfig::default(), ColorMode::Dark);
-        config.editor = editor;
-        config.editors = editors;
-        config.browser = true;
-        serde_json::to_string(&ServerMessage::Config {
-            config: Box::new(config),
-        })
-        .unwrap()
-    }
-
-    #[test]
-    fn relayed_config_drops_the_heavy_surfaces() {
-        let json = config_event(
-            Editor::Vscode,
-            vec![Editor::Native, Editor::Neovim, Editor::Vscode],
-        );
-        assert!(json.starts_with(CONFIG_PREFIX));
-        let relayed: Value = serde_json::from_str(&relay_event(json)).unwrap();
-        let config = &relayed["config"];
-        assert_eq!(config["relayed"], true);
-        assert_eq!(config["browser"], false);
-        assert_eq!(config["editors"], serde_json::json!(["native", "neovim"]));
-        assert_eq!(config["editor"], "native");
-
-        let state = r#"{"type":"state","sessions":[]}"#.to_string();
-        assert_eq!(relay_event(state.clone()), state);
-    }
-
     #[test]
     fn pane_frames_inflate_in_order_from_one_stream() {
         let mut deflater = PaneDeflater::new();

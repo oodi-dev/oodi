@@ -928,7 +928,8 @@ export function ConfigPage({ config, send, request }: Props) {
             label: 'Terminal',
             description: 'Run $EDITOR in the pane.',
           },
-        ],
+          // Team mode turns Neovim and VS Code off.
+        ].filter((option) => !config.team_url || (option.value !== 'neovim' && option.value !== 'vscode')),
         'Opens with prefix + e, or from the file browser and Git mode.',
       ),
       toggle(
