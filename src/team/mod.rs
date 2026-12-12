@@ -110,6 +110,16 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
 }
 
+/// What sealed ceremony state is for.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+enum Purpose {
+    SignIn,
+    Bootstrap,
+    Join,
+    AddPasskey,
+}
+
 /// Sign-in state the browser hands back, sealed (`Keys::seal`).
 #[derive(Serialize, Deserialize)]
 struct SignIn {
@@ -407,10 +417,29 @@ impl Team {
         used.insert(id, expires).is_none()
     }
 
-    fn open<T: for<'de> Deserialize<'de>>(&self, sealed: &str) -> Option<T> {
-        self.keys
+    /// Seals ceremony state for the browser to hand back, bound to its
+    /// purpose, so one ceremony's state can't finish another.
+    fn seal_for<T: Serialize>(&self, purpose: Purpose, state: &T) -> String {
+        self.keys.seal(
+            &serde_json::to_vec(&serde_json::json!({ "purpose": purpose, "state": state }))
+                .unwrap(),
+        )
+    }
+
+    /// Opens state `seal_for` sealed for `purpose`; `None` for another's.
+    fn open_for<T: for<'de> Deserialize<'de>>(&self, purpose: Purpose, sealed: &str) -> Option<T> {
+        #[derive(Deserialize)]
+        struct Sealed {
+            purpose: Purpose,
+            state: serde_json::Value,
+        }
+        let sealed: Sealed = self
+            .keys
             .open(sealed)
-            .and_then(|plain| serde_json::from_slice(&plain).ok())
+            .and_then(|plain| serde_json::from_slice(&plain).ok())?;
+        (sealed.purpose == purpose)
+            .then(|| serde_json::from_value(sealed.state).ok())
+            .flatten()
     }
 
     fn login_start(&self) -> Result<(String, serde_json::Value), Refusal> {
@@ -419,13 +448,13 @@ impl Team {
             .webauthn
             .start_discoverable_authentication()
             .map_err(Refusal::from)?;
-        let sealed = self.keys.seal(
-            &serde_json::to_vec(&SignIn {
+        let sealed = self.seal_for(
+            Purpose::SignIn,
+            &SignIn {
                 id: session::random_id(),
                 expires: session::now() + CEREMONY_TTL,
                 state,
-            })
-            .unwrap(),
+            },
         );
         // webauthn-rs asks for conditional mediation (autofill); the page
         // asks from a button instead.
@@ -443,7 +472,7 @@ impl Team {
     ) -> Result<String, Refusal> {
         let expired = || Refusal::unauthorized("This sign-in expired. Try again.");
         let unknown = || Refusal::unauthorized("This passkey isn't enrolled for a member here.");
-        let ceremony: SignIn = self.open(sealed).ok_or_else(expired)?;
+        let ceremony: SignIn = self.open_for(Purpose::SignIn, sealed).ok_or_else(expired)?;
         if ceremony.expires <= session::now() {
             return Err(expired());
         }
@@ -562,8 +591,9 @@ impl Team {
             .webauthn
             .start_passkey_registration(member, email.as_deref().unwrap_or(&name), &name, None)
             .map_err(Refusal::from)?;
-        let sealed = self.keys.seal(
-            &serde_json::to_vec(&Enrollment {
+        let sealed = self.seal_for(
+            Purpose::Bootstrap,
+            &Enrollment {
                 id: session::random_id(),
                 expires: session::now() + CEREMONY_TTL,
                 member,
@@ -572,8 +602,7 @@ impl Team {
                 setup: request.setup,
                 invite: None,
                 state,
-            })
-            .unwrap(),
+            },
         );
         Ok((sealed, discoverable(options)))
     }
@@ -585,7 +614,9 @@ impl Team {
         label: String,
     ) -> Result<String, Refusal> {
         let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
-        let enrollment: Enrollment = self.open(sealed).ok_or_else(expired)?;
+        let enrollment: Enrollment = self
+            .open_for(Purpose::Bootstrap, sealed)
+            .ok_or_else(expired)?;
         if enrollment.expires <= session::now() {
             return Err(expired());
         }
@@ -661,8 +692,9 @@ impl Team {
             .webauthn
             .start_passkey_registration(member, email.as_deref().unwrap_or(&name), &name, None)
             .map_err(Refusal::from)?;
-        let sealed = self.keys.seal(
-            &serde_json::to_vec(&Enrollment {
+        let sealed = self.seal_for(
+            Purpose::Join,
+            &Enrollment {
                 id: session::random_id(),
                 expires: session::now() + CEREMONY_TTL,
                 member,
@@ -671,8 +703,7 @@ impl Team {
                 setup: None,
                 invite: Some(invite),
                 state,
-            })
-            .unwrap(),
+            },
         );
         Ok((sealed, discoverable(options)))
     }
@@ -685,7 +716,7 @@ impl Team {
         label: String,
     ) -> Result<String, Refusal> {
         let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
-        let enrollment: Enrollment = self.open(sealed).ok_or_else(expired)?;
+        let enrollment: Enrollment = self.open_for(Purpose::Join, sealed).ok_or_else(expired)?;
         if enrollment.expires <= session::now() {
             return Err(expired());
         }
@@ -756,14 +787,14 @@ impl Team {
             .webauthn
             .start_passkey_registration(member, &user, &name, Some(existing))
             .map_err(Refusal::from)?;
-        let sealed = self.keys.seal(
-            &serde_json::to_vec(&NewPasskey {
+        let sealed = self.seal_for(
+            Purpose::AddPasskey,
+            &NewPasskey {
                 id: session::random_id(),
                 expires: session::now() + CEREMONY_TTL,
                 member,
                 state,
-            })
-            .unwrap(),
+            },
         );
         Ok((sealed, discoverable(options)))
     }
@@ -776,7 +807,9 @@ impl Team {
         label: String,
     ) -> Result<(), Refusal> {
         let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
-        let ceremony: NewPasskey = self.open(sealed).ok_or_else(expired)?;
+        let ceremony: NewPasskey = self
+            .open_for(Purpose::AddPasskey, sealed)
+            .ok_or_else(expired)?;
         if ceremony.expires <= session::now() || ceremony.member != member {
             return Err(expired());
         }
@@ -1354,12 +1387,85 @@ mod tests {
         assert_eq!(selection["residentKey"], "required");
         assert_eq!(selection["userVerification"], "required");
         assert_eq!(options["publicKey"]["rp"]["id"], "localhost");
-        let enrollment: Enrollment = team.open(&sealed).unwrap();
+        let enrollment: Enrollment = team.open_for(Purpose::Bootstrap, &sealed).unwrap();
         assert_eq!(enrollment.name, "Ada");
         assert_eq!(enrollment.email.as_deref(), Some("ada@example.com"));
         // Sealed for this process: another can't open it.
         let other = Team::new("http://localhost:5173", &dir.join("state.json"), "t").unwrap();
-        assert!(other.open::<serde_json::Value>(&sealed).is_none());
+        assert!(other
+            .open_for::<serde_json::Value>(Purpose::Bootstrap, &sealed)
+            .is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A credential that parses; finishing refuses before checking it.
+    pub(crate) fn unchecked_credential() -> RegisterPublicKeyCredential {
+        serde_json::from_value(serde_json::json!({
+            "id": "AA",
+            "rawId": "AA",
+            "type": "public-key",
+            "response": { "attestationObject": "AA", "clientDataJSON": "AA" },
+            "extensions": {},
+        }))
+        .unwrap()
+    }
+
+    /// An invite's enrollment can't finish as the first admin's, which
+    /// would make an admin of a member's invite, nor the reverse.
+    #[test]
+    fn ceremonies_finish_only_as_what_they_started() {
+        let dir = temp();
+        let team = team(&dir);
+        let code = team
+            .store
+            .lock()
+            .unwrap()
+            .invite(Role::Member, None, session::now())
+            .unwrap();
+        let (join, _) = team
+            .join_start(JoinStart {
+                code,
+                name: "Cy".into(),
+                email: "cy@example.com".into(),
+            })
+            .unwrap();
+        let (bootstrap, _) = team
+            .bootstrap_start(
+                BootstrapStart {
+                    token: "t".repeat(32),
+                    setup: None,
+                    name: "Ada".into(),
+                    email: String::new(),
+                },
+                false,
+            )
+            .unwrap();
+        let credential = unchecked_credential();
+        let expired = "This enrollment expired. Try again.";
+        let refused = team
+            .bootstrap_finish(&join, &credential, "Key".into())
+            .err()
+            .unwrap();
+        assert_eq!(
+            (refused.0, refused.1.as_str()),
+            (StatusCode::UNAUTHORIZED, expired)
+        );
+        let refused = team
+            .join_finish(&bootstrap, &credential, "Key".into())
+            .err()
+            .unwrap();
+        assert_eq!(
+            (refused.0, refused.1.as_str()),
+            (StatusCode::UNAUTHORIZED, expired)
+        );
+        assert!(team.open_for::<SignIn>(Purpose::SignIn, &join).is_none());
+        assert!(team.open_for::<Enrollment>(Purpose::Join, &join).is_some());
+        // Each reaches its own credential check, which the dummy fails.
+        let checked = team
+            .bootstrap_finish(&bootstrap, &credential, "Key".into())
+            .err()
+            .unwrap();
+        assert_eq!(checked.1, "The passkey wasn't accepted.");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1394,7 +1500,7 @@ mod tests {
         // Starting doesn't spend it, so a failed attempt can start again.
         let sealed = start("", Some(code), true).unwrap();
         assert!(start("", Some(code), true).is_ok());
-        let enrollment: Enrollment = team.open(&sealed).unwrap();
+        let enrollment: Enrollment = team.open_for(Purpose::Bootstrap, &sealed).unwrap();
         assert_eq!(enrollment.setup.as_deref(), Some(code));
         assert!(team.setup_code(code, true));
         assert!(start("", Some(code), true).is_err(), "a spent code worked");

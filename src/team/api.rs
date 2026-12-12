@@ -839,7 +839,8 @@ mod tests {
             options["publicKey"]["authenticatorSelection"]["residentKey"],
             "required"
         );
-        let enrollment: crate::team::Enrollment = team.open(&sealed).unwrap();
+        let enrollment: crate::team::Enrollment =
+            team.open_for(crate::team::Purpose::Join, &sealed).unwrap();
         assert_eq!(
             enrollment.invite.as_deref(),
             Some(created.invite.id.as_str())
