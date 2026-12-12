@@ -222,6 +222,8 @@ try {
     await tabTo(rule, "the dependency's rule", { back: true, max: 4 });
     await pick(rule, 'start anyway');
     await rule.getByText('start anyway').waitFor();
+    // Changing a rule keeps the row, and focus on it.
+    await expectFocus(rule, "the dependency's rule");
 
     // A stage added and set by keyboard.
     const stages = taskForm.locator('[data-task-form-stage="review"]');

@@ -182,9 +182,9 @@ export function DependencyPicker({
     picked.current = true;
     onChange([...value, { task: Number(id), on_cancel: 'cancel' }]);
   };
-  // A row's remove button goes with its row, which may be once the server agrees: focus moves on now.
-  const remove = (next: Dependency[]) => {
-    if (rowsRef.current?.contains(document.activeElement)) addTrigger()?.focus();
+  // Rows change rules or go. A removed row's button goes with it, maybe once the server agrees: focus moves on now.
+  const changeRows = (next: Dependency[]) => {
+    if (next.length < value.length && rowsRef.current?.contains(document.activeElement)) addTrigger()?.focus();
     onChange(next);
   };
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -211,7 +211,7 @@ export function DependencyPicker({
         </HStack>
       )}
       <VStack ref={rowsRef} className="empty:hidden">
-        <DependencyList links={links} onChange={remove} newTab={isInForm} />
+        <DependencyList links={links} onChange={changeRows} newTab={isInForm} />
       </VStack>
       <HStack ref={addRef} gap={3} vAlign="end" wrap="wrap" data-dependency-add onKeyDownCapture={addKey}>
         <Selector
