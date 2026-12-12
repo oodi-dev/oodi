@@ -2397,7 +2397,7 @@ pub struct ClientConfig {
     /// Whether the server found Chrome or Chromium for the browser surface.
     pub browser: bool,
     /// Whether this tab reaches the server through an oodi connect relay;
-    /// set per control socket (`connect::relay_event`).
+    /// set per control socket (`surfaces::client_event`).
     pub relayed: bool,
     /// The team's URL in team mode (`[team] url`, as read at startup).
     pub team_url: Option<String>,
