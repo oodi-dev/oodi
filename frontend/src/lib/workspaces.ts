@@ -1,5 +1,5 @@
 import type { CleanupReason, Workspace, WorkspaceAction, WorkspaceError } from '../generated/protocol';
-import { cliLabel } from './tasks';
+import { cliLabel } from './agents';
 
 /** The Workspaces tab's groups, in order: stale ones sort after the rest still in use. */
 export type WorkspaceGroup = 'active' | 'tasks' | 'planners' | 'stale' | 'cleaned_up';

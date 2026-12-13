@@ -319,9 +319,13 @@ fn checked(
     let interface = new
         .interface
         .unwrap_or_else(|| config.workspaces.interface(&config.tasks));
+    let cli = new.agent.unwrap_or_else(|| config.chat.workspace_agent());
+    if interface != WorkspaceInterface::None {
+        cli.require_task_support()?;
+    }
     let agent = (interface != WorkspaceInterface::None).then(|| WorkspaceAgent {
         interface,
-        cli: new.agent.unwrap_or(config.chat.default_agent),
+        cli,
         model,
         effort,
         prompt: prompt.clone(),

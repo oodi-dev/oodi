@@ -7,7 +7,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { AgentSpec, NewWorkspace, Workspace, WorkspaceInterface } from '../../generated/protocol';
 import { useStore } from '../../state/store';
-import { AGENT_CLIS, defaultAgent } from '../../lib/tasks';
+import { TASK_AGENTS } from '../../lib/agents';
+import { defaultAgent } from '../../lib/tasks';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { SubmitHint, submitKey, type NewFormProps } from './newForm';
 
@@ -35,7 +36,7 @@ function loadDefaults(): Defaults {
     const agent = saved?.agent;
     return {
       repo: typeof saved?.repo === 'string' ? saved.repo : '',
-      agent: agent && AGENT_CLIS.some((c) => c.value === agent.cli) ? agent : null,
+      agent: agent && TASK_AGENTS.some((c) => c.value === agent.cli) ? agent : null,
       interface: ['chat', 'terminal', 'none'].includes(saved?.interface ?? '') ? saved!.interface! : null,
     };
   } catch {
@@ -78,7 +79,8 @@ export function NewWorkspaceForm({ isOpen, isActive, repo: initialRepo, onClose,
       setBase('');
       setBranch('');
       setRef('');
-      setAgent(saved.agent ?? defaultAgent(config?.chat_default_agent ?? 'claude'));
+      const preferred = TASK_AGENTS.find((agent) => agent.value === config?.chat_default_agent);
+      setAgent(saved.agent ?? defaultAgent(preferred?.value));
       setIface(saved.interface ?? config?.workspace_interface ?? 'chat');
       setError(null);
       // The first field, filled or not, so Tab goes through the rest in order.

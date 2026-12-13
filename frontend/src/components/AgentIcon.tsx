@@ -1,5 +1,7 @@
 import { useId, type SVGProps } from 'react';
 import type { IconType } from '@astryxdesign/core/Icon';
+import type { AgentCli } from '../generated/protocol';
+import { cliLabel } from '../lib/agents';
 
 // Paths and colors from Lobe Icons; see third-party/lobe-icons/NOTICE.
 const CLAUDE =
@@ -150,15 +152,16 @@ function AntigravityLogo(props: SVGProps<SVGSVGElement>) {
 }
 
 /** Display name, monochrome icon, and brand-colored logo per agent id from backend detection. */
-export const AGENTS = new Map<string, { name: string; icon: IconType; logo: IconType }>(
+type AgentIcon = { name: string; icon: IconType; logo: IconType };
+export const AGENTS = new Map<string, AgentIcon>(
   Object.entries({
     claude: {
-      name: 'Claude Code',
+      name: cliLabel('claude'),
       icon: glyph([{ clipRule: 'evenodd', d: CLAUDE }]),
       logo: glyph([{ clipRule: 'evenodd', d: CLAUDE }], '#D97757'),
     },
     codex: {
-      name: 'Codex',
+      name: cliLabel('codex'),
       icon: glyph([{ clipRule: 'evenodd', d: CODEX }]),
       logo: glyph([{ clipRule: 'evenodd', d: CODEX }], {
         x1: 12,
@@ -179,7 +182,7 @@ export const AGENTS = new Map<string, { name: string; icon: IconType; logo: Icon
     },
     grok: {
       // No brand color: the logo is drawn in the text color.
-      name: 'Grok Build',
+      name: cliLabel('grok'),
       icon: glyph([{ d: GROK }]),
       logo: glyph([{ d: GROK }]),
     },
@@ -189,5 +192,5 @@ export const AGENTS = new Map<string, { name: string; icon: IconType; logo: Icon
       icon: glyph([{ d: OPENCODE }]),
       logo: glyph([{ d: OPENCODE }]),
     },
-  }),
+  } satisfies Record<AgentCli | 'opencode', AgentIcon>),
 );

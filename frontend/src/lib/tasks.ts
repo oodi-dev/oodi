@@ -19,6 +19,7 @@ import type {
   Wait,
   Workspace,
 } from '../generated/protocol';
+import { cliLabel } from './agents';
 import { formatCost, formatTokens } from './agentUsage';
 
 const FORGE_NAMES: Record<Forge, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
@@ -174,13 +175,6 @@ export function waitsOnUser(task: Task): boolean {
 
 export const needsYouCount = (tasks: Task[]) => tasks.filter(waitsOnUser).length;
 
-export const AGENT_CLIS: { value: AgentCli; label: string }[] = [
-  { value: 'claude', label: 'Claude Code' },
-  { value: 'codex', label: 'Codex' },
-  { value: 'agy', label: 'Antigravity CLI' },
-  { value: 'grok', label: 'Grok Build' },
-];
-
 /** Effort levels each CLI accepts; empty means its default. */
 export const EFFORTS: Record<AgentCli, string[]> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -203,8 +197,6 @@ export const permissionsLabel = (permissions: Permissions) =>
 
 export const PERMISSIONS_TIP =
   "When the task's agents ask before acting, for every agent of the task. Ask: before edits and commands; each request is an attention notice that stalls the step until you answer. Accept edits: edits files without asking, asks before commands. Auto: the agent's own auto mode decides what needs approval. Bypass: never asks, and runs directly on this host with no sandbox (tasks never run in sandboxed sessions), so an agent can change or delete anything you can.";
-
-export const cliLabel = (cli: AgentCli) => AGENT_CLIS.find((c) => c.value === cli)?.label ?? cli;
 
 /** The CLI, models reported by its requests (the most used first) or the model requested, and effort. */
 export function agentLabel(agent: AgentSpec, used: string[] = [], launched = false): string {

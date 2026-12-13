@@ -15,6 +15,7 @@ import { colorSchemeLabel, DEFAULT_COLOR_SCHEMES } from '../lib/colorSchemeLabel
 import { APPEARANCES } from '../lib/appearance';
 import { systemColorMode } from '../state/startupTheme';
 import { PANE_BORDER_STYLES } from '../lib/paneSwitchBorder';
+import { CHAT_AGENTS } from '../lib/agents';
 import type { ShaderLayer } from '../generated/protocol';
 import { hasShaderWallpaper } from '../lib/wallpaperCatalog';
 import { useConfigPreview } from '../hooks/useConfigPreview';
@@ -990,17 +991,7 @@ export function ConfigPage({ config, send, request }: Props) {
         "Show errors, warnings, and infos from language servers at the end of their lines in oodi's editor.",
       ),
       toggle('softWrap', 'Soft wrap', "Wrap long lines at the width of oodi's editor."),
-      choose(
-        'chatAgent',
-        'Chat agent',
-        [
-          { value: 'claude', label: 'Claude Code' },
-          { value: 'codex', label: 'Codex' },
-          { value: 'agy', label: 'Antigravity CLI' },
-          { value: 'grok', label: 'Grok Build' },
-        ],
-        'The agent New chat (prefix + A) and oodi chat start.',
-      ),
+      choose('chatAgent', 'Chat agent', CHAT_AGENTS, 'The agent New chat (prefix + A) and oodi chat start.'),
       choose(
         'chatPermissions',
         'Chat permissions',

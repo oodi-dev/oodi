@@ -1,5 +1,36 @@
 # Agent integrations
 
+## Adding an agent
+
+- **Identity** — In `src/agents.rs`, add the variant to `AgentCli` and keep
+  `AgentCli::ALL` in declaration order. Enable `supports_chat`, `supports_tasks`,
+  `supports_plan_limits` and `supports_telemetry` as each integration lands. Run `just protocol`
+  for the wire type and `AGENT_CLIS` labels and flags.
+- **Detection** — Check lineage in `src/session/agent.rs`. Unless the CLI sends OSC
+  7501, add a manifest in `src/session/detection/manifests/` and register it
+  in `src/session/detection/mod.rs`.
+- **Hooks and skill** — Add templates in `extras/`, paths in `src/agent_hooks.rs`,
+  and shared readers and context in `src/skill.rs`. Test `/notify` serde aliases
+  and event mapping in `src/server.rs` against real payloads.
+- **Chat** — Update `src/chat/agents.rs`, `src/chat/api.rs`, `src/chat/cli.rs`
+  and `[chat]` arguments. Add a driver in `src/chat/drivers/` or an ACP
+  `Flavor` in `acp.rs`. Exercise
+  `frontend/test-bin/lib/fake-chat.ts` in `frontend/chat-browser-test.ts`.
+- **Tasks** — Check `launch_args` in `src/tasks/api.rs`, `src/tasks/promote.rs`,
+  `src/tasks/trust.rs`, `src/workspaces/` and `src/epics/planner.rs`. Enable
+  chat before tasks. Workspace and planner defaults use the chat default
+  if it supports tasks, otherwise `AgentCli::default()` (`claude`).
+- **Usage** — Check `src/{agent_models,agent_limits,agent_launch,telemetry,health}.rs`
+  and launcher subcommands in `src/main.rs`.
+- **Team and VM** — Check `src/team/homes.rs`, `extras/image/install-agents.sh`
+  and `extras/image/firstboot.sh`.
+- **Frontend** — Check `EFFORTS` in `frontend/src/lib/tasks.ts`, filtered choices
+  in `frontend/src/lib/agents.ts`, and `AgentIcon.tsx`, `AgentsView.tsx`,
+  `TeamSettings.tsx` and `ConfigPage.tsx` in `frontend/src/components/`.
+  Credit the logo in `third-party/lobe-icons/NOTICE`.
+- **Docs** — Update `skills/oodi/SKILL.md`, engineering guides, agent user docs
+  and changelog. Run `just docs-cli` and `just docs-config`.
+
 ## Agent telemetry
 
 `telemetry.rs` receives OTLP/HTTP at `/api/panes/{id}/telemetry/v1/{logs,metrics}` (JSON or protobuf, optional gzip), behind `auth.rs`, and keeps per-minute numeric usage per agent and model (agents run helpers on other models; `model` is `None` for usage reported without one, like Claude's tool calls) for 24 hours in `SessionManager`. Raw log content is discarded. Closed panes keep their usage, so totals don't shrink, and the last 1024 closed can still take an agent's last export, even its first. The store is in the handoff file, so upgrades keep it; restarts clear it. Tabs get all of it as `ServerMessage::AgentTelemetry` with `replace` on connect or lag, then only changed minutes, whole values they merge by timestamp (`mergeTelemetry`), since resending a day of history on every export is too much traffic. `GET /api/telemetry` returns it too; `AgentUsageView.tsx` graphs running totals per model in the Agents view's Usage tab, in 5-minute points at the 8- and 24-hour ranges. Models keep a color by first use (`modelSlots`), so filtering never repaints one; past the five slots they fold into "Other" in charts, never in the By model table. `chartColor` in `lib/astryx-theme.ts` sets those colors' lightness and chroma from the terminal palette's hues, in an order and at shades checked for colorblind separation. Claude tokens and cost come from metrics, and its requests and tool calls from logs, so nothing counts twice; Codex and Grok Build use only logs. Metrics must be delta, which `oodi claude` requests; cumulative points are ignored with a warning, since they would need per-series state. Delta points and log records are deduplicated individually through `seen`, so late retries count once. `agent_launch.rs` implements `oodi claude`/`codex`/`grok`, which set exporter settings for one invocation from the pane's `OODI_OTEL_ENDPOINT` and exec the agent, with Codex's credential in `OTEL_EXPORTER_OTLP_LOGS_HEADERS` because it doesn't expand `${VAR}` in a `-c` header, and Grok's (`GROK_EXTERNAL_OTEL=1`, logs only) in `OTEL_EXPORTER_OTLP_HEADERS`, the only header variable it reads (on Windows, they spawn it, looking for `.exe`, `.cmd`, and `.bat` on `PATH`).

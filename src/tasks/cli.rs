@@ -850,7 +850,7 @@ async fn run_agent(profile: Option<&str>) -> i32 {
         return crate::chat::host::run(profile, args).await;
     }
     let args: Vec<OsString> = launch.args.into_iter().map(OsString::from).collect();
-    crate::agent_launch::exec(launch.cli.into(), &args)
+    crate::agent_launch::exec(launch.cli, &args)
 }
 
 #[cfg(test)]

@@ -56,7 +56,7 @@ import { worktreeLabel } from '../lib/gitIdentity';
 import { actionLabel, popupIndex } from '../lib/actionLabel';
 import { keyCaster } from '../lib/keyCast';
 import { chatAgents, newChat, noChatAgents } from '../lib/chat/agents';
-import { cliLabel } from '../lib/tasks';
+import { cliLabel } from '../lib/agents';
 import { OPEN_SETTINGS, workbenchKey, type WorkbenchKey } from '../lib/workbenchKeys';
 import {
   agentsPagePath,

@@ -128,6 +128,7 @@ impl Host {
             (None, None) => return Err("--agent is needed outside oodi".into()),
         };
         let agent = args.agent.unwrap_or_default();
+        agent.require_chat_support()?;
         let chat_id = args.chat.unwrap_or_else(uuid::Uuid::new_v4);
         let (link_in_tx, mut link_in) = mpsc::unbounded_channel();
         let (link_out, link_out_rx) = mpsc::unbounded_channel();
@@ -192,7 +193,7 @@ impl Host {
             },
         );
         let argv: Vec<OsString> = driver.args().into_iter().map(OsString::from).collect();
-        let mut child = crate::agent_launch::piped(agent.into(), &argv)?
+        let mut child = crate::agent_launch::piped(agent, &argv)?
             .spawn()
             .map_err(|e| format!("cannot run {}: {e}", agent.program()))?;
         #[cfg(windows)]
@@ -281,7 +282,7 @@ impl Host {
                 drop(host);
                 print!("\r\n");
                 let _ = std::io::stdout().flush();
-                Ok(crate::agent_launch::exec(agent.into(), &args))
+                Ok(crate::agent_launch::exec(agent, &args))
             }
         }
     }
@@ -734,7 +735,7 @@ async fn read_line(
 
 /// Refuses agents older than the protocol oodi was checked against.
 async fn check_version(agent: AgentCli) -> Result<(), String> {
-    let program = crate::agent_launch::program(agent.into(), &|name| std::env::var_os(name));
+    let program = crate::agent_launch::program(agent, &|name| std::env::var_os(name));
     let output = crate::agent_limits::run_to_end(
         std::path::Path::new(&program),
         None,

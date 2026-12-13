@@ -620,11 +620,16 @@ struct Plan {
 /// Found and run as plan limits run it: with the pane shell's `PATH` if the server's lacks it.
 async fn agent_check(
     name: String,
-    program_name: &str,
-    purpose: &str,
+    agent: crate::agents::AgentCli,
     shell: String,
     run_as: RunAs,
 ) -> HealthCheck {
+    let program_name = agent.program();
+    let purpose = if agent.supports_telemetry() {
+        format!("Plan limits in the Agents view, and usage through oodi {program_name}.")
+    } else {
+        "Plan limits in the Agents view.".into()
+    };
     let [path] = crate::agent_limits::programs_paths(
         &shell,
         [OsString::from(program_name)],
@@ -634,7 +639,7 @@ async fn agent_check(
     .await;
     program(
         &name,
-        purpose,
+        &purpose,
         agent_version(program_name, path, &run_as).await,
         (HealthStatus::Missing, None),
     )
@@ -758,31 +763,15 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
         }));
     }
 
-    let agent = |name: &str, program_name: &'static str, purpose: &'static str| {
-        let shell = shell.clone();
-        let run_as = run_as.clone();
-        planned(name, move |name| {
-            agent_check(name, program_name, purpose, shell, run_as)
+    let agents = crate::agents::AgentCli::ALL
+        .into_iter()
+        .filter(|agent| agent.supports_plan_limits())
+        .map(|agent| {
+            planned(agent.label(), |name| {
+                agent_check(name, agent, shell.clone(), run_as.clone())
+            })
         })
-    };
-    let agents = vec![
-        agent(
-            "Claude Code",
-            "claude",
-            "Plan limits in the Agents view, and usage through oodi claude.",
-        ),
-        agent(
-            "Codex",
-            "codex",
-            "Plan limits in the Agents view, and usage through oodi codex.",
-        ),
-        agent("Antigravity CLI", "agy", "Plan limits in the Agents view."),
-        agent(
-            "Grok Build",
-            "grok",
-            "Plan limits in the Agents view, and usage through oodi grok.",
-        ),
-    ];
+        .collect();
 
     // Not run: some start serving instead of printing a version.
     let servers = language_servers()

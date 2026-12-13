@@ -28,6 +28,7 @@ import type {
   Role,
   TeamMe,
 } from '../generated/protocol';
+import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary } from '../lib/memberRemoval';
 import { createPasskey } from '../lib/passkeys';
@@ -501,13 +502,6 @@ function PasskeyRow({
   );
 }
 
-const AGENT_LABELS: Record<string, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  agy: 'Antigravity CLI',
-  grok: 'Grok Build',
-};
-
 /** One agent's setup, summed up: set up, needs setup, or not found. */
 function agentState(agent: AgentSkill): { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' } {
   const parts = [agent.skill, agent.context_hook, agent.status_hooks].filter((part) => part !== null);
@@ -550,7 +544,7 @@ function HomeSection({ home }: { home: string }) {
                 data-agent={agent.agent}
                 label={
                   <HStack gap={2} vAlign="center">
-                    <Text>{AGENT_LABELS[agent.agent] ?? agent.agent}</Text>
+                    <Text>{cliLabel(agent.agent)}</Text>
                     <Badge label={state.label} variant={state.variant} />
                   </HStack>
                 }

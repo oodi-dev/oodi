@@ -7,6 +7,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Switch } from '@astryxdesign/core/Switch';
 import type { AgentSpec, EpicView, NewEpic } from '../../generated/protocol';
 import { useStore } from '../../state/store';
+import { TASK_AGENTS } from '../../lib/agents';
 import { defaultAgent } from '../../lib/tasks';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
@@ -44,7 +45,8 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
   const [planner, setPlanner] = useState(false);
   const defaultCli = useStore((s) => s.config?.epics_agent ?? s.config?.chat_default_agent);
   const [selection, setSelection] = useState<AgentSpec | null>(null);
-  const agent = selection ?? defaultAgent(defaultCli);
+  const preferred = TASK_AGENTS.find((agent) => agent.value === defaultCli);
+  const agent = selection ?? defaultAgent(preferred?.value);
   const withPlanner = planner && repo.trim() !== '';
   const models = useAgentModels(isOpen && isActive && withPlanner, [agent.cli]);
   const [plannerStarts, setPlannerStarts] = useState(false);

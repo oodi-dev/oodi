@@ -40,17 +40,16 @@ import type {
   TaskSpec,
   Workspace,
 } from '../../generated/protocol';
+import { cliLabel, TASK_AGENTS } from '../../lib/agents';
 import { ownerTask, workspaceAction } from '../../lib/workspaces';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import {
-  AGENT_CLIS,
   EFFORTS,
   PERMISSIONS_TIP,
   PERMISSION_OPTIONS,
   STAGE_COLORS,
   applyProfile,
-  cliLabel,
   defaultAgent,
   draftSpec,
   emptySpec,
@@ -106,7 +105,7 @@ async function fetchModels(cli: AgentCli): Promise<AgentModels> {
 }
 
 const isAgent = (value: unknown): value is AgentSpec =>
-  !!value && typeof value === 'object' && AGENT_CLIS.some((c) => c.value === (value as AgentSpec).cli);
+  !!value && typeof value === 'object' && TASK_AGENTS.some((c) => c.value === (value as AgentSpec).cli);
 
 function savedPlan(value: unknown): PlanStage | null {
   if (!value || typeof value !== 'object') return null;
@@ -321,7 +320,7 @@ export function AgentFields({
         label={`${label} agent`}
         width={180}
         options={[
-          ...AGENT_CLIS.map(({ value, label }) => ({ value: value as string, label })),
+          ...TASK_AGENTS.map(({ value, label }) => ({ value: value as string, label })),
           ...(same ? [{ value: same.value, label: same.label }] : []),
         ]}
         value={isSame && same ? same.value : agent.cli}
@@ -582,7 +581,7 @@ function useWorkspaceAgent(ws: Workspace | null | undefined): { cli: AgentCli; b
   const panes = allSessions.flatMap((s) => s.windows).flatMap((w) => w.panes);
   for (const id of [ws.agent?.pane_id, ws.shell_pane]) {
     const status = panes.find((p) => p.id === id)?.agent_status;
-    const cli = AGENT_CLIS.find((c) => c.value === status?.agent)?.value;
+    const cli = TASK_AGENTS.find((c) => c.value === status?.agent)?.value;
     // Only chats that switch approval modes: see `agrees` in promote.rs.
     if (cli) return { cli, borrowable: status?.source === 'chat' && (cli === 'claude' || cli === 'codex') };
   }

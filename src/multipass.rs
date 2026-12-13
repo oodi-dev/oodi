@@ -20,8 +20,8 @@ use std::{
 use axum::{http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 
+use crate::agents::AgentCli;
 use crate::config::MultipassConfig;
-use crate::tasks::AgentCli;
 
 /// Where the guest's oodi lives, for hooks and `oodi` commands.
 pub const GUEST_BIN: &str = "/usr/local/bin/oodi";
@@ -1942,7 +1942,10 @@ impl GuestAgents {
 async fn installed_chat_agents(instance: &str, shell: GuestShell) -> Option<Vec<AgentCli>> {
     const READY: &str = "oodi-chat-agents";
     const MARKER: &str = "oodi-chat-agent:";
-    let programs = crate::chat::agents::ALL.map(AgentCli::program).join(" ");
+    let programs = AgentCli::chat_agents()
+        .map(AgentCli::program)
+        .collect::<Vec<_>>()
+        .join(" ");
     let script = format!(
         r#"exec /bin/sh -c 'echo {READY}; for agent in {programs}; do
             path=$(command -v "$agent") && [ -f "$path" ] && [ -x "$path" ] && echo "{MARKER}$agent"
@@ -1970,8 +1973,7 @@ async fn installed_chat_agents(instance: &str, shell: GuestShell) -> Option<Vec<
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut lines = stdout.lines();
     (output.status.success() && lines.any(|line| line == READY)).then(|| {
-        crate::chat::agents::ALL
-            .into_iter()
+        AgentCli::chat_agents()
             .filter(|agent| {
                 lines
                     .clone()

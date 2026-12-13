@@ -5,6 +5,7 @@ use std::time::Duration;
 use clap::Parser;
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
 
+use crate::agents::AgentCli;
 use crate::session::NotificationLevel;
 use crate::worktree::DEFAULT_PATH as DEFAULT_WORKTREE_PATH;
 
@@ -1246,12 +1247,14 @@ pub struct EpicsConfig {
     #[serde(deserialize_with = "planner_interface")]
     pub interface: Option<crate::workspaces::WorkspaceInterface>,
     /// The planner's agent; unset, `[chat] default-agent`.
-    pub agent: Option<crate::tasks::AgentCli>,
+    #[serde(deserialize_with = "planner_agent")]
+    pub agent: Option<AgentCli>,
     /// Tell an epic's planner when one of its tasks finishes.
     pub notify_planner: bool,
     /// The agent that compacts an epic's docs, as a chat; unset, `[chat]
     /// default-agent`.
-    pub compact_agent: Option<crate::tasks::AgentCli>,
+    #[serde(deserialize_with = "compact_agent")]
+    pub compact_agent: Option<AgentCli>,
 }
 
 impl Default for EpicsConfig {
@@ -1276,6 +1279,12 @@ impl EpicsConfig {
     }
 }
 
+fn planner_agent<'de, D: Deserializer<'de>>(de: D) -> Result<Option<AgentCli>, D::Error> {
+    let agent = AgentCli::deserialize(de)?;
+    agent.require_task_support().map_err(D::Error::custom)?;
+    Ok(Some(agent))
+}
+
 /// A planner is an agent: "none" isn't an interface for one.
 fn planner_interface<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -1294,7 +1303,8 @@ fn planner_interface<'de, D: serde::Deserializer<'de>>(
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct ChatConfig {
     /// The agent `oodi chat` starts, and first in the New chat menus.
-    pub default_agent: crate::tasks::AgentCli,
+    #[serde(deserialize_with = "chat_agent")]
+    pub default_agent: AgentCli,
     /// When the agent asks before acting.
     pub permissions: crate::chat::drivers::Permissions,
     /// Arguments a chat's Claude Code gets.
@@ -1314,6 +1324,16 @@ pub struct ChatConfig {
     pub resume_after_limit: bool,
 }
 
+fn chat_agent<'de, D: Deserializer<'de>>(de: D) -> Result<AgentCli, D::Error> {
+    let agent = AgentCli::deserialize(de)?;
+    agent.require_chat_support().map_err(D::Error::custom)?;
+    Ok(agent)
+}
+
+fn compact_agent<'de, D: Deserializer<'de>>(de: D) -> Result<Option<AgentCli>, D::Error> {
+    chat_agent(de).map(Some)
+}
+
 impl Default for ChatConfig {
     fn default() -> Self {
         Self {
@@ -1330,12 +1350,21 @@ impl Default for ChatConfig {
 }
 
 impl ChatConfig {
-    pub fn args(&self, agent: crate::tasks::AgentCli) -> &[String] {
+    /// Workspaces and epic planners also need terminal launch support.
+    pub fn workspace_agent(&self) -> AgentCli {
+        if self.default_agent.supports_tasks() {
+            self.default_agent
+        } else {
+            AgentCli::default()
+        }
+    }
+
+    pub fn args(&self, agent: AgentCli) -> &[String] {
         match agent {
-            crate::tasks::AgentCli::Claude => &self.claude_args,
-            crate::tasks::AgentCli::Codex => &self.codex_args,
-            crate::tasks::AgentCli::Agy => &self.agy_args,
-            crate::tasks::AgentCli::Grok => &self.grok_args,
+            AgentCli::Claude => &self.claude_args,
+            AgentCli::Codex => &self.codex_args,
+            AgentCli::Agy => &self.agy_args,
+            AgentCli::Grok => &self.grok_args,
         }
     }
 }
@@ -1344,7 +1373,7 @@ impl ChatConfig {
 /// `[tasks] *-args` without approval flags, which `permissions` sets.
 fn task_args<'de, D: serde::Deserializer<'de>>(
     de: D,
-    cli: crate::tasks::AgentCli,
+    cli: AgentCli,
 ) -> Result<Vec<String>, D::Error> {
     let args = Vec::<String>::deserialize(de)?;
     if let Some(flag) = crate::tasks::api::approval_flag(cli, &args) {
@@ -1358,19 +1387,19 @@ fn task_args<'de, D: serde::Deserializer<'de>>(
 }
 
 fn claude_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
-    task_args(de, crate::tasks::AgentCli::Claude)
+    task_args(de, AgentCli::Claude)
 }
 
 fn codex_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
-    task_args(de, crate::tasks::AgentCli::Codex)
+    task_args(de, AgentCli::Codex)
 }
 
 fn agy_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
-    task_args(de, crate::tasks::AgentCli::Agy)
+    task_args(de, AgentCli::Agy)
 }
 
 fn grok_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
-    task_args(de, crate::tasks::AgentCli::Grok)
+    task_args(de, AgentCli::Grok)
 }
 
 fn codex_chat_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
@@ -2409,11 +2438,11 @@ pub struct ClientConfig {
     /// `[native-editor] vim`.
     pub vim_mode: bool,
     /// `[epics] agent`.
-    pub epics_agent: Option<crate::tasks::AgentCli>,
+    pub epics_agent: Option<AgentCli>,
     /// `[chat] default-agent`.
-    pub chat_default_agent: crate::tasks::AgentCli,
+    pub chat_default_agent: AgentCli,
     /// The chat agents whose CLI the server found, for the chat menus.
-    pub chat_agents: Vec<crate::tasks::AgentCli>,
+    pub chat_agents: Vec<AgentCli>,
     /// `[chat] permissions`.
     pub chat_permissions: crate::chat::drivers::Permissions,
     /// `[chat] prompt-suggestions`.
@@ -3719,7 +3748,7 @@ pub struct ConfigUpdate {
     /// `[native-editor] vim`.
     pub vim_mode: Option<bool>,
     /// `[chat] default-agent`.
-    pub chat_default_agent: Option<crate::tasks::AgentCli>,
+    pub chat_default_agent: Option<AgentCli>,
     /// `[chat] permissions`.
     pub chat_permissions: Option<crate::chat::drivers::Permissions>,
     /// `[chat] prompt-suggestions`.
@@ -3779,9 +3808,12 @@ pub struct ConfigUpdate {
 }
 
 impl ConfigUpdate {
-    /// Refuse key tables config.toml would reject, so a stored override can't
+    /// Refuse settings config.toml would reject, so a stored override can't
     /// make every later save fail.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(agent) = self.chat_default_agent {
+            agent.require_chat_support()?;
+        }
         if let Some(keys) = &self.keys {
             check_keys(keys)?;
         }
@@ -4620,6 +4652,46 @@ palette:
     }
 
     #[test]
+    fn planner_and_workspace_defaults_require_task_support() {
+        assert!(AgentCli::default().supports_tasks());
+        for agent in AgentCli::ALL {
+            let text = format!("[epics]\nagent = '{}'", agent.program());
+            assert_eq!(
+                toml::from_str::<FileConfig>(&text).is_ok(),
+                agent.supports_tasks(),
+                "{text}"
+            );
+            let chat = ChatConfig {
+                default_agent: agent,
+                ..Default::default()
+            };
+            let preferred = chat.workspace_agent();
+            assert!(preferred.supports_tasks());
+            assert_eq!(preferred == agent, agent.supports_tasks());
+        }
+    }
+
+    #[test]
+    fn chat_defaults_require_chat_support() {
+        for agent in AgentCli::ALL {
+            let name = agent.program();
+            for setting in ["[chat]\ndefault-agent", "[epics]\ncompact-agent"] {
+                let text = format!("{setting} = '{name}'");
+                assert_eq!(
+                    toml::from_str::<FileConfig>(&text).is_ok(),
+                    agent.supports_chat(),
+                    "{text}"
+                );
+            }
+            let update = ConfigUpdate {
+                chat_default_agent: Some(agent),
+                ..Default::default()
+            };
+            assert_eq!(update.validate().is_ok(), agent.supports_chat(), "{name}");
+        }
+    }
+
+    #[test]
     fn chat_settings_parse_and_codex_args_are_checked() {
         let example = generate_config_toml();
         let table = example
@@ -4639,7 +4711,7 @@ palette:
             "[chat]\ndefault-agent = \"codex\"\npermissions = \"accept-edits\"\ncodex-args = [\"-c\", \"model=x\"]\n",
         )
         .unwrap();
-        assert_eq!(file.chat.default_agent, crate::tasks::AgentCli::Codex);
+        assert_eq!(file.chat.default_agent, AgentCli::Codex);
         assert_eq!(
             file.chat.permissions,
             crate::chat::drivers::Permissions::AcceptEdits

@@ -113,7 +113,10 @@ pub fn epic_of_agent(mgr: &SessionManager, pane: Uuid) -> Option<EpicId> {
 }
 
 fn default_cli(config: &crate::config::FileConfig) -> AgentCli {
-    config.epics.agent.unwrap_or(config.chat.default_agent)
+    config
+        .epics
+        .agent
+        .unwrap_or_else(|| config.chat.workspace_agent())
 }
 
 /// No options means reuse the saved selection.
@@ -148,8 +151,11 @@ fn new_agent(config: &crate::config::FileConfig, spec: Option<&AgentSpec>) -> Wo
 #[test]
 fn planner_defaults_follow_epics_then_chat() {
     let mut config = crate::config::FileConfig::default();
+    for cli in AgentCli::ALL {
+        config.chat.default_agent = cli;
+        assert_eq!(new_agent(&config, None).cli, config.chat.workspace_agent());
+    }
     config.chat.default_agent = AgentCli::Codex;
-    assert_eq!(new_agent(&config, None).cli, AgentCli::Codex);
     config.epics.agent = Some(AgentCli::Claude);
     let agent = new_agent(&config, None);
     assert_eq!(
@@ -418,6 +424,9 @@ pub(super) fn found_agent(
             let program = found.pty.foreground_program()?;
             <AgentCli as clap::ValueEnum>::from_str(&program, false).ok()
         })?;
+        if !cli.supports_tasks() {
+            return None;
+        }
         if let Some(agent) = ws
             .agent
             .clone()
