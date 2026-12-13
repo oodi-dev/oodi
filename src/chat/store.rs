@@ -1013,8 +1013,11 @@ impl Chats {
                 ChatEvent::RequestDone { request_id, .. } => {
                     chat.answered.remove(request_id);
                 }
-                ChatEvent::TurnEnded { .. } => {
-                    chat.answered.clear();
+                ChatEvent::TurnEnded { reason, .. } => {
+                    // A reply to an async question may still be in flight.
+                    if *reason != TurnEnd::Done {
+                        chat.answered.clear();
+                    }
                     self.wake.notify_one();
                 }
                 ChatEvent::UserMessage {

@@ -69,8 +69,10 @@ impl ChatState {
                 ..
             } => {
                 self.running = false;
-                // Nothing is left to answer.
-                self.pending.clear();
+                // Drivers close turn-scoped questions with RequestDone.
+                self.pending.retain(|pending| {
+                    *reason == TurnEnd::Done && matches!(pending.event, ChatEvent::Question { .. })
+                });
                 self.last_turn = Some(LastTurn {
                     reason: *reason,
                     message: message.clone(),

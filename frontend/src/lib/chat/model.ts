@@ -385,7 +385,8 @@ function push(view: ChatView, event: SeqEvent) {
         resets_at: event.resets_at ?? null,
       };
       for (const row of view.rows) {
-        if ((row.kind === 'permission' || row.kind === 'question') && !row.done) {
+        // Drivers close turn-scoped questions with request_done.
+        if ((row.kind === 'permission' || (row.kind === 'question' && event.reason !== 'done')) && !row.done) {
           row.done = true;
           row.rev++;
         }

@@ -1388,7 +1388,16 @@ impl Acp {
         let questions = match (self.flavor, method) {
             (Flavor::Grok, "_x.ai/ask_user_question") => super::ask_user_questions(params),
             (Flavor::Agy, "elicitation/create") if params["mode"] == "form" => {
-                agy_questions(params)
+                let questions = agy_questions(params);
+                let fields = params["requestedSchema"]["properties"]
+                    .as_object()
+                    .map_or(0, |fields| fields.len());
+                // Only accept complete ask_question forms, including each write-in field.
+                if questions.is_empty() || fields != 2 * questions.len() {
+                    out.write(json!({"jsonrpc":"2.0","id":id,"result":{"action":"decline"}}));
+                    return;
+                }
+                questions
             }
             _ => Vec::new(),
         };
@@ -1844,6 +1853,23 @@ impl Driver for Acp {
 mod tests {
     use super::*;
     use crate::chat::drivers::fixtures;
+
+    #[test]
+    fn agy_declines_unrecognized_forms() {
+        let mut acp = Acp::new(Flavor::Agy, Options::default());
+        let mut out = Out::default();
+        acp.on_request(
+            json!(9),
+            "elicitation/create",
+            &json!({"mode":"form","requestedSchema":{"properties":{"name":{"type":"string"}}}}),
+            &mut out,
+        );
+        assert_eq!(
+            out.writes,
+            [json!({"jsonrpc":"2.0","id":9,"result":{"action":"decline"}})]
+        );
+        assert!(out.events.is_empty() && acp.pending.is_empty());
+    }
 
     #[test]
     fn native_questions_use_the_agents_answer_format() {

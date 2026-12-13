@@ -794,6 +794,13 @@ try {
   await surface(page, codex).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, codex, 'Received Blue');
   await waitState(page, codex, 'done');
+  await say(page, codex, 'async question then finish');
+  await shows(page, codex, 'Reply when ready.');
+  await surface(page, codex).getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden' });
+  await waitState(page, codex, 'blocked');
+  await surface(page, codex).getByRole('button', { name: 'Red', exact: true }).click();
+  await shows(page, codex, 'You said: Red');
+  await waitState(page, codex, 'done');
   await say(page, codex, 'something slow');
   await surface(page, codex).getByRole('button', { name: 'Stop', exact: true }).waitFor();
   await say(page, codex, 'and also this');
