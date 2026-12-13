@@ -585,6 +585,12 @@ pub enum SubCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
         args: Vec<std::ffi::OsString>,
     },
+    /// Run Antigravity CLI with telemetry collection in this pane. All arguments go to agy.
+    #[command(disable_help_flag = true)]
+    Agy {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Run Grok Build with telemetry collection in this pane. All arguments go to Grok.
     #[command(disable_help_flag = true)]
     Grok {

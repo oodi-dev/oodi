@@ -97,9 +97,8 @@ impl AgentCli {
 
     pub fn supports_telemetry(self) -> bool {
         match self {
-            Self::Claude | Self::Codex | Self::Grok => true,
+            Self::Claude | Self::Codex | Self::Agy | Self::Grok => true,
             Self::Opencode => false,
-            Self::Agy => false,
         }
     }
 

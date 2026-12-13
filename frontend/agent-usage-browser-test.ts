@@ -162,6 +162,9 @@ try {
     ['codex\0a', 1],
   ]);
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
+  for (const command of ['oodi claude', 'oodi codex', 'oodi agy', 'oodi grok']) {
+    await page.getByText(command, { exact: true }).waitFor();
+  }
   // Limits don't depend on telemetry, and rows keep their order and grade.
   await page.locator('[data-agent-limits]').waitFor();
   assert.deepEqual(
