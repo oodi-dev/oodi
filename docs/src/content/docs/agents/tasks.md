@@ -522,6 +522,34 @@ In the timeline:
 | `.` | Latest day |
 | `+`/`-` | Wall clock or active time |
 
+### Task details
+
+With a task's details focused (`Tab` from the list, or `Enter` on a task),
+these keys work too, besides the selected task's above, as the task's state
+allows:
+
+| Key | Action |
+| --- | --- |
+| `i` | Focus the agent's terminal or chat, to type to it |
+| `Esc` `Esc` | Back from the agent to the details, when pressed quickly; the first `Esc` still reaches the agent |
+| `Esc` | Clear the filter; else back to the task's row in the list, or to the timeline |
+| `R` | Restart the step (asks first) |
+| `f` | Mark the step done |
+| `p` | Remind the agent to report |
+| `C` | Fix the failed checks |
+| `M` | Resolve conflicts with the base branch |
+| `a` | Add a review stage |
+| `D` | Remove the last review stage that hasn't started |
+| `g` | Go to the step's pane, when the details don't show its agent |
+| `o` | Open the agent's pane in the Panes view |
+| `h` | Show the chat, or the terminal instead |
+| `=` | Fit the agent's terminal to this screen |
+| `v` | Show the whole description, or only its first line |
+| `+`/`-` | Wall clock or active time on the task's timeline |
+
+While the agent has focus, keys go to it: `<prefix> <prefix>` sends it the
+prefix, and the footer hides the page's keys.
+
 When the selected task leaves the list, such as a task on Needs you that no
 longer needs you, the next task in the list (else the previous one) is
 selected instead, in the list and the timeline. If you were

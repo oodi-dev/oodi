@@ -1612,7 +1612,11 @@ try {
   await openTasks(`/agents/tasks/${limitId}`);
   const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
   // The status line, besides the chat's own banner.
-  await limitDetail.locator('span').getByText(/^Usage limit reached · resumes at /).first().waitFor({ timeout: 60_000 });
+  await limitDetail
+    .locator('span')
+    .getByText(/^Usage limit reached · resumes at /)
+    .first()
+    .waitFor({ timeout: 60_000 });
   const paused = showLimited();
   assert.equal(paused.attention, null);
   assert.equal(paused.limit_wait?.step, 0);
@@ -1652,16 +1656,8 @@ try {
     const focused = (selector: string) =>
       page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
     const phaseOf = async (id: number) => (await tasks(page)).find((t) => t.id === id)?.phase;
-    // The task detail's own step actions are keyed by their own task.
-    const stepActions = {
-      exempt: [
-        '[data-task-step-action]',
-        '[data-task-agent-panel] button',
-        '[data-task-detail] [data-task-timeline] button',
-        '[data-task-stage] button',
-        '[data-task-description] button',
-      ],
-    };
+    // Step reports' Show more and the timeline's segments have no key yet (task 51).
+    const stepActions = { exempt: ['[data-task-report] button', '[data-timeline-segment]'] };
     const confirm = page.getByRole('alertdialog');
     const holdImplementer = path.join(agents, 'hold-implementer');
     writeFileSync(holdImplementer, '');
@@ -1749,6 +1745,7 @@ try {
       'task-delete',
       'task-duplicate',
       'task-open',
+      'task-time-scale',
       'tasks-fold',
     ]);
     const before = (await tasks(page)).length;
@@ -2012,6 +2009,134 @@ try {
       await poll(async () => (await finishedRows.count()) > shownNow, { message: 'Show more showed more' });
     }
     await page.setViewportSize({ width: 1200, height: 900 });
+
+    // The task detail's keys: i focuses the agent, a double esc comes back, R restarts the step.
+    writeFileSync(holdImplementer, '');
+    const made = cli(['create', 'Keys detail', 'By keys.', '--repo', repo]);
+    assert.equal(made.status, 0, made.stderr);
+    const held = Number(made.stdout.trim());
+    type Held = Task & { steps: { pane_id: string | null; attempts: unknown[] }[] };
+    const heldTask = async () => (await tasks(page)).find((t) => t.id === held) as Held | undefined;
+    await poll(async () => !!(await heldTask())?.steps[0]?.pane_id, { timeout: 30_000, message: 'it never started' });
+    const heldPane = (await heldTask())!.steps[0].pane_id!;
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/agents/tasks');
+    });
+    await page.locator(`[data-task-row="${held}"]`).waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await press('/');
+    await page.keyboard.type('Keys detail');
+    await settled(page);
+    await press('ArrowDown');
+    await press('Enter');
+    await page.waitForURL(new RegExp(`/agents/tasks/${held}$`));
+    const heldDetail = page.locator(`[data-task-detail="${held}"]`);
+    const heldAgent = heldDetail.locator(`[data-task-agent="${heldPane}"]`);
+    await heldAgent.locator('[data-pane-terminal]').waitFor();
+    await settled(page);
+    assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
+    await expectHints(
+      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'o: open in Panes', 'c: cancel'],
+      ['g:', 'C:', 'M:', 'p:'],
+    );
+    assert.deepEqual((await expectActionKeys(page, stepActions)).sort(), [
+      'task-add-review',
+      'task-cancel',
+      'task-mark-done',
+      'task-open',
+      'task-open-pane',
+      'task-restart-step',
+      'task-time-scale',
+      'tasks-fold',
+    ]);
+    // i: typing reaches the agent, which reads it, and the hints hide without resizing the terminal.
+    const agentHeight = async () => (await heldAgent.boundingBox())!.height;
+    const height = await agentHeight();
+    const input = path.join(agents, `implementer-input-${heldPane}`);
+    const read = () => (existsSync(input) ? readFileSync(input, 'utf8') : '');
+    await press('i');
+    assert(await focused(`[data-task-agent="${heldPane}"] *`), 'i focuses the terminal');
+    assert.equal(await hints.getAttribute('data-agents-hints-hidden'), 'true');
+    assert.equal(await agentHeight(), height, 'i keeps the terminal’s size');
+    await page.keyboard.type('typed-by-keys');
+    await settled(page);
+    await poll(async () => read().includes('typed-by-keys'), { message: 'the agent never read the typing' });
+    // A double esc comes back to the detail (the pair within 300 ms); the first one reaches the agent, the second doesn't.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert(await focused('[data-agent-section="detail"]'), 'a double esc returns to the detail');
+    assert.equal(await hints.getAttribute('data-agents-hints-hidden'), null);
+    assert.equal(await agentHeight(), height, 'coming back keeps the terminal’s size');
+    await expectActionKeys(page, stepActions);
+    // Back in, what's typed next follows the one esc the agent got.
+    await press('i');
+    await page.keyboard.type('more');
+    await settled(page);
+    await poll(async () => read().includes('typed-by-keys\x1bmore'), {
+      message: `the agent read ${JSON.stringify(read())}, not one esc between`,
+    });
+    // A click that leaves focus in the agent (as in WebKit) still runs the detail's button.
+    await heldDetail
+      .getByRole('button', { name: 'Add review' })
+      .evaluate((button) => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    const clickedReview = page.getByRole('dialog', { name: `Add a review stage to task #${held}` });
+    await clickedReview.waitFor();
+    await press('Escape');
+    await clickedReview.waitFor({ state: 'hidden' });
+    await heldAgent.locator('[data-pane-terminal] textarea').focus();
+    await settled(page);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert(await focused('[data-agent-section="detail"]'));
+    // a opens Add review; closing it gives the keys back to the detail.
+    await press('a');
+    const addReview = page.getByRole('dialog', { name: `Add a review stage to task #${held}` });
+    await addReview.waitFor();
+    await press('Escape');
+    await addReview.waitFor({ state: 'hidden' });
+    assert(await focused('[data-agent-section="detail"]'), 'Add review gives focus back');
+    // R asks first; n refuses, y restarts the step.
+    await press('R');
+    await confirm.getByText('Restart Implement?').waitFor();
+    await press('n');
+    await confirm.waitFor({ state: 'hidden' });
+    assert(await focused('[data-agent-section="detail"]'), 'refusing gives focus back to the detail');
+    assert.equal((await heldTask())!.steps[0].attempts.length, 0);
+    await press('R');
+    await confirm.getByText('Restart Implement?').waitFor();
+    await press('y');
+    await confirm.waitFor({ state: 'hidden' });
+    await poll(async () => (await heldTask())!.steps[0].attempts.length === 1, {
+      timeout: 30_000,
+      message: 'y never restarted the step',
+    });
+    const restartedPane = (await heldTask())!.steps[0].pane_id;
+    await heldDetail.locator(`[data-task-agent="${restartedPane}"] [data-pane-terminal]`).waitFor();
+    await settled(page);
+    assert(await focused('[data-agent-section="detail"]'), 'the detail keeps focus after the restart');
+    await expectHints(['i: focus terminal', 'R: restart step'], []);
+    await expectActionKeys(page, stepActions);
+    // esc clears the filter, then goes back to the task's row.
+    await press('Escape');
+    assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
+    await expectHints(['esc: list'], []);
+    await press('Escape');
+    assert(await focused(`[data-task-row="${held}"] button`), 'esc goes back to the list');
+    await expectActionKeys(page, stepActions);
+    // With its group folded, esc from the detail goes to the group's header.
+    await press('Tab');
+    assert(await focused('[data-agent-section="detail"]'), 'Tab goes to the detail');
+    await press('F');
+    await page.locator('[data-task-group="running"][data-task-group-folded]').waitFor({ state: 'attached' });
+    await press('Escape');
+    assert(await focused('[data-task-group-toggle="running"]'), 'esc goes to the folded group’s header');
+    await expectActionKeys(page, stepActions);
+    await press('U');
+    rmSync(holdImplementer);
+    assert.equal(cli(['cancel', String(held)]).status, 0);
   }
 
   assert.deepEqual(errors, []);

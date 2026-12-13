@@ -431,7 +431,9 @@ A task's detail shows the pane `focusPane` picks, unless the task is finished
 takes the wheel only while focused, as alternate-screen agents take it as
 arrow keys. The Agents view's keys skip `[data-task-agent]`, and `<prefix> <prefix>` there
 goes to its pane without leaving the view (a chat's composer, never its host's
-PTY). The pool may hold another terminal of the same pane: the store's
+PTY). The detail's `i` focuses it (`TaskAgent`'s `focusRef`), and a second Esc
+within 300 ms (`onDoubleEscape`) gives the keyboard back to the detail, the
+first still reaching the agent. The pool may hold another terminal of the same pane: the store's
 `terminals` gives a pane's entry back to the earlier one as the later goes,
 `terminalAt` finds a terminal by its element (the key overlay, `MobileKeyBar`),
 and `terminalInput` keys sockets by terminal (`inputKey`), not pane.
