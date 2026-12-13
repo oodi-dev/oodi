@@ -198,7 +198,7 @@ impl Host {
         if agent == AgentCli::Opencode {
             command.env("OODI_CHAT_HOST", "1");
             if matches!(permissions, Permissions::Ask | Permissions::AcceptEdits) {
-                super::opencode::configure(&mut command, permissions).await?;
+                super::opencode::configure(&mut command, permissions, &args.add_dirs).await?;
             }
         }
         let mut child = command

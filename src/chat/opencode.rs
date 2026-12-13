@@ -13,6 +13,7 @@ use serde_yaml::Value;
 pub(crate) async fn configure(
     command: &mut Command,
     permissions: Permissions,
+    add_dirs: &[String],
 ) -> Result<(), String> {
     let mut probe = Command::new(command.as_std().get_program());
     probe
@@ -23,7 +24,7 @@ pub(crate) async fn configure(
     // Resolve project config in the same directory as ACP.
     let mut args = command.as_std().get_args();
     while let Some(arg) = args.next() {
-        if arg == "--prompt" {
+        if arg == "--prompt" || arg.to_str().is_some_and(|a| a.starts_with("--prompt=")) {
             break;
         }
         if arg == "--pure" {
@@ -65,7 +66,7 @@ pub(crate) async fn configure(
         .and_then(|(_, value)| value?.to_str().map(String::from))
         .or_else(|| std::env::var("OPENCODE_CONFIG_CONTENT").ok())
         .unwrap_or_default();
-    let content = defaults(permissions, &config, &inherited)?;
+    let content = defaults(permissions, &config, &inherited, add_dirs)?;
     command.env("OPENCODE_CONFIG_CONTENT", content);
     Ok(())
 }
@@ -99,7 +100,12 @@ fn matches_wildcard(rules: &Value, action: &str) -> bool {
     })
 }
 
-fn defaults(permissions: Permissions, config: &Value, inherited: &str) -> Result<String, String> {
+fn defaults(
+    permissions: Permissions,
+    config: &Value,
+    inherited: &str,
+    add_dirs: &[String],
+) -> Result<String, String> {
     let mut inline: Value = if inherited.trim().is_empty() {
         Value::Mapping(Default::default())
     } else {
@@ -108,10 +114,21 @@ fn defaults(permissions: Permissions, config: &Value, inherited: &str) -> Result
     if !inline.is_mapping() {
         return Err("expected an object in OPENCODE_CONFIG_CONTENT".into());
     }
+    // OpenCode matches <directory>/* recursively. Never turn a path into a broader glob.
+    let mut directories = serde_yaml::Mapping::new();
+    for dir in add_dirs {
+        let path = std::path::Path::new(dir);
+        if path.is_absolute() && path.parent().is_some() && !dir.contains(['*', '?']) {
+            directories.insert(
+                path.join("*").to_string_lossy().into_owned().into(),
+                "allow".into(),
+            );
+        }
+    }
     // A global edit rule would also enable edits in plan and explore.
     for agent in ["build", "general", "plan", "explore"] {
         let local = &config["agent"][agent]["permission"];
-        for action in ["bash", "edit"] {
+        for action in ["external_directory", "bash", "edit"] {
             if action == "edit"
                 && (permissions == Permissions::AcceptEdits || matches!(agent, "plan" | "explore"))
             {
@@ -124,7 +141,20 @@ fn defaults(permissions: Permissions, config: &Value, inherited: &str) -> Result
                 continue;
             }
             let global = &config["permission"][action];
-            if global.is_null() {
+            if action == "external_directory" {
+                if directories.is_empty() {
+                    continue;
+                }
+                let mut rules = directories.clone();
+                if let Some(patterns) = global.as_mapping() {
+                    // Keep the order of existing rules, including an exact match.
+                    rules.retain(|key, _| !patterns.contains_key(key));
+                    rules.extend(patterns.clone());
+                } else if !global.is_null() {
+                    continue;
+                }
+                inline["agent"][agent]["permission"][action] = Value::Mapping(rules);
+            } else if global.is_null() {
                 inline["agent"][agent]["permission"][action] = "ask".into();
             } else if let Some(patterns) = global.as_mapping() {
                 if !patterns.contains_key("*") {
@@ -161,7 +191,7 @@ mod tests {
     #[test]
     fn asks_only_for_actions_needing_approval() {
         for mode in [Permissions::Ask, Permissions::AcceptEdits] {
-            let content = defaults(mode, &Value::Null, "").unwrap();
+            let content = defaults(mode, &Value::Null, "", &[]).unwrap();
             let config: serde_json::Value = serde_json::from_str(&content).unwrap();
             for name in ["build", "general", "plan", "explore"] {
                 let rules = &config["agent"][name]["permission"];
@@ -185,12 +215,69 @@ mod tests {
         }"#,
         )
         .unwrap();
-        let content = defaults(Permissions::Ask, &config, "").unwrap();
+        let content = defaults(Permissions::Ask, &config, "", &[]).unwrap();
         let inline: serde_json::Value = serde_json::from_str(&content).unwrap();
         assert_eq!(
             inline,
             json!({"agent":{"general":{"permission":{"edit":"ask"}}}})
         );
+    }
+
+    #[test]
+    fn grants_only_added_directories_before_user_rules() {
+        let dir = std::env::temp_dir().join("epic 10");
+        let pattern = dir.join("*").to_string_lossy().into_owned();
+        let denied = dir.join("private").join("*").to_string_lossy().into_owned();
+        let config = json!({
+            "permission":{"external_directory":{&denied:"deny"}},
+            "agent":{"general":{"permission":{"external_directory":"deny"}}}
+        });
+        let dirs = [
+            dir.to_string_lossy().into_owned(),
+            format!("{}?", dir.display()),
+        ];
+        for mode in [Permissions::Ask, Permissions::AcceptEdits] {
+            let content = defaults(
+                mode,
+                &serde_json::from_value(config.clone()).unwrap(),
+                "",
+                &dirs,
+            )
+            .unwrap();
+            let inline: Value = serde_json::from_str(&content).unwrap();
+            let rules = inline["agent"]["build"]["permission"]["external_directory"]
+                .as_mapping()
+                .unwrap();
+            assert_eq!(
+                rules.keys().filter_map(Value::as_str).collect::<Vec<_>>(),
+                [pattern.as_str(), denied.as_str()]
+            );
+            assert_eq!(rules[&Value::String(pattern.clone())], "allow");
+            assert_eq!(rules[&Value::String(denied.clone())], "deny");
+            assert!(inline["agent"]["general"]["permission"]["external_directory"].is_null());
+        }
+    }
+
+    #[test]
+    fn existing_directory_denial_stays_after_catchall() {
+        let dir = std::env::temp_dir().join("epic");
+        let pattern = dir.join("*").to_string_lossy().into_owned();
+        let mut config = Value::Null;
+        config["permission"]["external_directory"]["*"] = "allow".into();
+        config["permission"]["external_directory"][pattern.clone()] = "deny".into();
+        let content = defaults(
+            Permissions::Ask,
+            &config,
+            "",
+            &[dir.to_string_lossy().into_owned()],
+        )
+        .unwrap();
+        let inline: Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(
+            inline["agent"]["build"]["permission"]["external_directory"],
+            config["permission"]["external_directory"]
+        );
+        assert!(content.contains(r#""external_directory":{"*":"allow","#));
     }
 
     #[test]
@@ -204,6 +291,7 @@ mod tests {
             Permissions::Ask,
             &serde_json::from_str(config).unwrap(),
             inherited,
+            &[],
         )
         .unwrap();
         assert!(content.contains(r#""bash":{"*":"ask","rm *":"deny","git status *":"allow"}"#));

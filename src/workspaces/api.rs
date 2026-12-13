@@ -236,6 +236,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         Ok(args) => Json(AgentLaunch {
             cli: agent.cli,
             permissions,
+            add_dirs,
             args,
             chat: None,
         })
@@ -267,9 +268,14 @@ fn terminal_args(
         None,
         add_dirs,
     )?;
-    // The separator or prompt flag and an empty prompt.
     if agent.prompt.is_none() {
-        args.truncate(args.len() - 2);
+        // OpenCode takes --prompt=TEXT. Other CLIs take two arguments.
+        let count = if agent.cli == crate::tasks::AgentCli::Opencode {
+            1
+        } else {
+            2
+        };
+        args.truncate(args.len() - count);
     }
     Ok(args)
 }
@@ -304,8 +310,19 @@ mod tests {
         agent.cli = AgentCli::Opencode;
         assert_eq!(
             terminal_args(&agent, Permissions::Ask, &[], &["--pure".into()]).unwrap(),
-            ["--pure", "--model", "m"]
+            ["--pure", "--model=m"]
         );
+        agent.prompt = Some("- fix X\n- fix Y".into());
+        assert_eq!(
+            terminal_args(&agent, Permissions::Ask, &[], &[]).unwrap(),
+            ["--model=m", "--prompt=- fix X\n- fix Y"]
+        );
+        agent.effort = Some("high".into());
+        assert!(terminal_args(&agent, Permissions::Ask, &[], &[])
+            .unwrap_err()
+            .contains("effort"));
+        agent.effort = None;
+        agent.prompt = None;
         agent.cli = AgentCli::Agy;
         assert_eq!(
             terminal_args(&agent, Permissions::Auto, &[], &[]).unwrap(),

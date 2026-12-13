@@ -209,10 +209,12 @@ place of the epic's `Esc` and `g`:
 Add any other Markdown files, in subfolders too. You and the tasks' agents
 edit them freely, and agents are told to record their decisions there.
 Claude Code, Codex, Antigravity, and terminal sessions of Grok Build get
-the folder as an added directory. OpenCode and Grok Build chats access it
-according to their [approval mode](tasks.md#approval-mode). OpenCode in a
-terminal also follows its own rules for external directories. If a task joins or changes epics while an agent works on it, the
-next step that would go to that agent starts a new one with access instead.
+the folder as an added directory. For OpenCode chats and terminals, oodi
+allows access to the folder and its subfolders while respecting explicit
+permission rules. Edits still follow the edit policy. Grok Build chats
+access the folder according to their [approval mode](tasks.md#approval-mode).
+If a task joins or changes epics while an agent works on it, the next step
+that would go to that agent starts a new one with access instead.
 
 The folder is a Git repository. oodi commits edits after 10 seconds without
 changes, and when a step starts, as `oodi`, so each step's agent sees a

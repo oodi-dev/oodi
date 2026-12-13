@@ -352,11 +352,12 @@ except explicit denials. Ask requests approval for edits in build and general
 and for shell commands in build, general, plan, and explore. Accept edits
 keeps the shell prompts and leaves edits to OpenCode. Your permission rules
 take precedence. Other tools and custom agents follow your OpenCode settings.
-OpenCode may ask for access to an epic's folder because it has no `--add-dir`.
+For epic tasks, oodi allows access to the shared folder and its subfolders
+unless your OpenCode settings restrict it. Edits still follow the edit policy.
 
 Choose a `provider/model` ID from `opencode models`. For example, use
-`--implementer opencode,model=opencode/big-pickle`. The terminal has no effort
-flag. You can change effort in a running chat if the model supports it.
+`--implementer opencode,model=opencode/big-pickle`. Terminal tasks reject
+`effort`. You can change effort in a running chat if the model supports it.
 Set shared arguments in `[chat] opencode-args` for chats, tasks, and workspaces.
 When promoting a workspace, oodi starts a fresh OpenCode agent because an
 existing chat can't confirm its approval mode.

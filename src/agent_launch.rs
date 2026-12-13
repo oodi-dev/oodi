@@ -251,6 +251,7 @@ pub async fn terminal(
     agent: AgentCli,
     args: &[OsString],
     permissions: crate::tasks::Permissions,
+    add_dirs: &[String],
 ) -> i32 {
     use crate::tasks::Permissions;
     if agent != AgentCli::Opencode
@@ -261,7 +262,7 @@ pub async fn terminal(
     let prepared = async {
         let mut child =
             tokio::process::Command::from(command(agent, args, |key| std::env::var_os(key))?);
-        crate::chat::opencode::configure(&mut child, permissions).await?;
+        crate::chat::opencode::configure(&mut child, permissions, add_dirs).await?;
         Ok(child.into_std())
     }
     .await;

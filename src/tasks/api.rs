@@ -328,6 +328,8 @@ pub struct AgentLaunch {
     pub args: Vec<String>,
     #[serde(default)]
     pub permissions: Permissions,
+    #[serde(default)]
+    pub add_dirs: Vec<String>,
     /// A chat to host instead, with `interface: chat`.
     #[serde(default)]
     pub chat: Option<crate::chat::store::Launch>,
@@ -548,13 +550,14 @@ pub fn launch_args(
             Ok(args)
         }
         AgentCli::Opencode => {
+            agent.check_terminal_effort()?;
             let mut args = opencode_args.to_vec();
             args.extend(mode);
             if let Some(model) = model {
-                args.extend(["--model".into(), model]);
+                args.push(format!("--model={model}"));
             }
-            // Only ACP exposes effort.
-            args.extend(["--prompt".into(), prompt]);
+            // yargs treats a separate leading dash as another option.
+            args.push(format!("--prompt={prompt}"));
             Ok(args)
         }
         AgentCli::Copilot => unreachable!("task support checked above"),
@@ -670,6 +673,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
             cli: step.agent.cli,
             permissions: task.permissions,
             args: Vec::new(),
+            add_dirs: Vec::new(),
             chat: Some(crate::chat::store::Launch {
                 agent: step.agent.cli,
                 model: step.agent.model.clone(),
@@ -710,6 +714,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
             cli: step.agent.cli,
             permissions: task.permissions,
             args,
+            add_dirs,
             chat: None,
         })
         .into_response(),
@@ -835,7 +840,7 @@ mod tests {
                 &["--pure".into()],
                 &agent,
                 permissions,
-                "First\nSecond".into(),
+                "- First\n- Second".into(),
                 None,
                 &["/epic".into()],
             )
@@ -844,7 +849,7 @@ mod tests {
             if matches!(permissions, Permissions::Auto | Permissions::Bypass) {
                 expected.push("--auto");
             }
-            expected.extend(["--model", "local/mock", "--prompt", "First\nSecond"]);
+            expected.extend(["--model=local/mock", "--prompt=- First\n- Second"]);
             assert_eq!(args, expected);
         }
     }
