@@ -323,6 +323,9 @@ fn checked(
     if interface != WorkspaceInterface::None {
         cli.require_task_support()?;
     }
+    if interface == WorkspaceInterface::Terminal {
+        cli.check_terminal_effort(effort.as_deref())?;
+    }
     let agent = (interface != WorkspaceInterface::None).then(|| WorkspaceAgent {
         interface,
         cli,
@@ -2111,6 +2114,23 @@ mod tests {
             branch: Some("ws-1".into()),
         };
         assert!(describe(1, &[changes, commits]).contains("keep the branch"));
+    }
+
+    #[test]
+    fn opencode_terminal_effort_is_rejected_before_setup() {
+        let config = crate::config::FileConfig::default();
+        let new = |interface| NewWorkspace {
+            repo: std::env::temp_dir().to_string_lossy().into_owned(),
+            interface: Some(interface),
+            agent: Some(AgentCli::Opencode),
+            effort: Some("high".into()),
+            ..Default::default()
+        };
+        assert!(checked(new(WorkspaceInterface::Terminal), &config)
+            .err()
+            .unwrap()
+            .contains("effort"));
+        assert!(checked(new(WorkspaceInterface::Chat), &config).is_ok());
     }
 
     #[test]
