@@ -127,6 +127,10 @@ OpenCode's own denials in force. Global plugins load in ACP. The host sets
 `OODI_CHAT_HOST` on the child so the status plugin skips notifications.
 The context plugin remains the sole source of pane context.
 
+OpenCode sends pending calls with empty arguments and locations. Wait for
+the first tool update to emit those calls with their inputs and file links.
+Completed `apply_patch` calls carry per-file diffs in `rawOutput.metadata.files`.
+
 OpenCode also sends `fs/write_text_file` with client filesystem support
 disabled. Acknowledge it without touching the filesystem. OpenCode writes
 the file and prints a stack trace if the client rejects the request.

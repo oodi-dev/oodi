@@ -185,6 +185,8 @@ pub struct Acp {
     effort_requests: HashMap<u64, String>,
     /// Running tool calls' kinds, while the driver approves edits.
     tool_kinds: HashMap<String, String>,
+    /// OpenCode sends the title and kind before the arguments arrive.
+    pending_calls: HashMap<String, (String, String)>,
     context: Option<crate::chat::event::ContextUsage>,
     /// A turn the agent started by itself, with no prompt to answer: Grok's
     /// wake turns, which `turn_completed` ends, and agy's replies once a
@@ -255,6 +257,7 @@ impl Acp {
             switching_model: None,
             effort_requests: HashMap::new(),
             tool_kinds: HashMap::new(),
+            pending_calls: HashMap::new(),
             context: None,
             own_turn: false,
             quiet_until: None,
@@ -647,6 +650,8 @@ impl Acp {
         out: &mut Out,
     ) {
         self.flush(out);
+        self.pending_calls.clear();
+        self.tool_kinds.clear();
         for (request_id, _) in self.pending.drain() {
             out.event(ChatEvent::RequestDone {
                 request_id,
@@ -968,11 +973,32 @@ impl Acp {
                 self.tool_kinds.remove(&id);
             }
         }
+        // The first update supplies the path and input. Emit one complete
+        // call so the pane and browser both show it once.
+        if start
+            && self.flavor == Flavor::Opencode
+            && status == ToolStatus::Pending
+            && update["rawInput"]
+                .as_object()
+                .is_some_and(|input| input.is_empty())
+            && update["locations"].as_array().is_some_and(Vec::is_empty)
+            && update["content"].is_null()
+        {
+            let title = update["title"].as_str().unwrap_or("Tool");
+            let kind = update["kind"].as_str().unwrap_or("other");
+            self.pending_calls.insert(id, (title.into(), kind.into()));
+            return;
+        }
+        let pending = self.pending_calls.remove(&id);
+        let start = start || pending.is_some();
         if start {
+            let (title, kind) = pending.as_ref().map_or(("Tool", "other"), |(title, kind)| {
+                (title.as_str(), kind.as_str())
+            });
             out.event(ChatEvent::ToolCall {
                 id: id.clone(),
-                kind: kind_from(update["kind"].as_str().unwrap_or("other")),
-                title: update["title"].as_str().unwrap_or("Tool").into(),
+                kind: kind_from(update["kind"].as_str().unwrap_or(kind)),
+                title: update["title"].as_str().unwrap_or(title).into(),
                 input: update["rawInput"].clone(),
                 locations: locations(update),
                 edits: std::mem::take(&mut edits),
@@ -1828,6 +1854,18 @@ mod tests {
             },
         );
         assert_eq!(acp.args(), ["acp", "--pure"]);
+        let calls: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                ChatEvent::ToolCall {
+                    input, locations, ..
+                } => Some((input, locations)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0["content"], "Hello");
+        assert_eq!(calls[0].1[0].path, "/work/third.txt");
         assert_eq!(
             writes.last().unwrap(),
             &json!({"jsonrpc": "2.0", "id": 1, "result": {}})
