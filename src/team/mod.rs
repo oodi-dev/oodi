@@ -31,14 +31,13 @@ use crate::auth::Principal;
 use crate::connect::passkeys::{escape, page_with, Refusal};
 use crate::connect::session::{self, Keys};
 use crate::connection::{Connection, Live};
+use crate::sign_in_limit::Client;
 use users::{Member, MemberPasskey, Role, SignInMethod, Store};
 
 /// The member session cookie. `__Host-`, so `Secure`: browsers accept that on
 /// HTTPS and on `http://localhost`, the only team URLs allowed.
 pub const MEMBER_COOKIE: &str = "__Host-oodi_member";
 const CEREMONY_TTL: u64 = 2 * 60;
-/// Unauthenticated ceremony starts, across all clients.
-const STARTS_PER_MINUTE: u32 = 60;
 const BODY_LIMIT: usize = 64 * 1024;
 const MAX_NAME: usize = 100;
 const SETUP_CODE_TTL: Duration = Duration::from_secs(15 * 60);
@@ -129,7 +128,8 @@ pub struct Team {
     keys: Keys,
     /// Ceremonies already finished, until they expire.
     used: Mutex<HashMap<String, u64>>,
-    starts: Mutex<(Instant, u32)>,
+    /// Unauthenticated ceremony starts, per client.
+    starts: crate::sign_in_limit::StartLimit,
     /// Single-use setup codes (`oodi team-setup`), which stand in for the
     /// token where it can't be used: at a relayed team URL.
     setup_codes: Mutex<Vec<(String, Instant)>>,
@@ -141,6 +141,18 @@ pub struct Team {
     between: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Sessions, to find a pane token's pane and owner.
     state: OnceLock<crate::AppState>,
+    /// Control sockets' broadcast, for `ServerMessage::Members`.
+    events: OnceLock<tokio::sync::broadcast::Sender<String>>,
+    /// The member directory last sent to tabs.
+    announced: Mutex<Vec<MemberName>>,
+}
+
+/// A member's id and display name: what every tab gets, to name pane owners.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MemberName {
+    pub id: Uuid,
+    pub name: String,
 }
 
 /// Who a tracked connection acts for.
@@ -237,12 +249,14 @@ impl Team {
             store: Mutex::new(store),
             keys,
             used: Mutex::default(),
-            starts: Mutex::new((Instant::now(), 0)),
+            starts: Default::default(),
             setup_codes: Mutex::default(),
             connections: Mutex::default(),
             #[cfg(test)]
             between: Mutex::default(),
             state: OnceLock::new(),
+            events: OnceLock::new(),
+            announced: Mutex::default(),
         })
     }
 
@@ -411,9 +425,51 @@ impl Team {
         Ok(self.keys.sign(id, now))
     }
 
-    /// Lets pane tokens find their panes.
-    pub fn set_state(&self, state: crate::AppState) {
+    /// Lets pane tokens find their panes, and member name changes reach tabs.
+    pub fn set_state(
+        &self,
+        state: crate::AppState,
+        events: tokio::sync::broadcast::Sender<String>,
+    ) {
         let _ = self.state.set(state);
+        let _ = self.events.set(events);
+    }
+
+    /// Every member's id and name, for tabs to name pane owners.
+    pub fn directory(&self) -> Vec<MemberName> {
+        Self::directory_of(&self.store.lock().unwrap())
+    }
+
+    fn directory_of(store: &Store) -> Vec<MemberName> {
+        store
+            .members
+            .iter()
+            .map(|m| MemberName {
+                id: m.id,
+                name: m.name.clone(),
+            })
+            .collect()
+    }
+
+    /// `ServerMessage::Members` with the directory, for a socket that connects.
+    pub fn members_message(&self) -> String {
+        let members = self.directory();
+        *self.announced.lock().unwrap() = members.clone();
+        serde_json::to_string(&crate::ws::control::ServerMessage::Members { members }).unwrap()
+    }
+
+    /// Broadcasts the directory once it differs from what tabs were sent.
+    fn announce(&self, store: &Store) {
+        let members = Self::directory_of(store);
+        let mut announced = self.announced.lock().unwrap();
+        if *announced == members {
+            return;
+        }
+        *announced = members.clone();
+        if let Some(events) = self.events.get() {
+            let message = crate::ws::control::ServerMessage::Members { members };
+            let _ = events.send(serde_json::to_string(&message).unwrap());
+        }
     }
 
     /// What a pane token acts as: its pane's owner, while the pane exists
@@ -532,24 +588,21 @@ impl Team {
         self.store.lock().unwrap().needs_bootstrap()
     }
 
+    /// Saves `store`, which is about to become the store, and tells tabs
+    /// when a member's name, or the members, changed.
     fn save(&self, store: &Store) -> Result<(), String> {
-        store.save(&self.path)
+        store.save(&self.path)?;
+        self.announce(store);
+        Ok(())
     }
 
     /// Bounds unauthenticated ceremony starts.
-    fn admit(&self) -> Result<(), Refusal> {
-        let mut starts = self.starts.lock().unwrap();
-        if starts.0.elapsed() > Duration::from_secs(60) {
-            *starts = (Instant::now(), 0);
+    fn admit(&self, client: Client) -> Result<(), Refusal> {
+        if self.starts.admit(client) {
+            Ok(())
+        } else {
+            Err(Refusal::too_many())
         }
-        starts.1 += 1;
-        if starts.1 > STARTS_PER_MINUTE {
-            return Err(Refusal(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many sign-in attempts; try again in a minute.".into(),
-            ));
-        }
-        Ok(())
     }
 
     /// Marks a sealed ceremony finished; false if it already was.
@@ -585,8 +638,8 @@ impl Team {
             .flatten()
     }
 
-    fn login_start(&self) -> Result<(String, serde_json::Value), Refusal> {
-        self.admit()?;
+    fn login_start(&self, client: Client) -> Result<(String, serde_json::Value), Refusal> {
+        self.admit(client)?;
         let (options, state) = self
             .webauthn
             .start_discoverable_authentication()
@@ -702,8 +755,9 @@ impl Team {
         &self,
         request: BootstrapStart,
         relayed: bool,
+        client: Client,
     ) -> Result<(String, serde_json::Value), Refusal> {
-        self.admit()?;
+        self.admit(client)?;
         match (&request.setup, request.token.is_empty()) {
             (Some(code), _) => {
                 if !self.setup_code(code, false) {
@@ -820,8 +874,12 @@ impl Team {
 
     /// Starts an invited member's enrollment. The invite is checked here and
     /// spent when enrollment finishes, so a dismissed prompt can retry.
-    fn join_start(&self, request: JoinStart) -> Result<(String, serde_json::Value), Refusal> {
-        self.admit()?;
+    fn join_start(
+        &self,
+        request: JoinStart,
+        client: Client,
+    ) -> Result<(String, serde_json::Value), Refusal> {
+        self.admit(client)?;
         let invite = self
             .store
             .lock()
@@ -1245,8 +1303,8 @@ pub fn routes() -> Router {
     let ceremonies = Router::new()
         .route(
             "/team/login/start",
-            post(|| async {
-                let (ceremony, options) = team()?.login_start()?;
+            post(|client: Client| async move {
+                let (ceremony, options) = team()?.login_start(client)?;
                 Ok::<_, Refusal>(Json(
                     serde_json::json!({ "ceremony": ceremony, "options": options }),
                 ))
@@ -1263,8 +1321,10 @@ pub fn routes() -> Router {
             "/team/bootstrap/start",
             post(
                 |tunneled: Option<Extension<crate::connect::Tunneled>>,
+                 client: Client,
                  Json(body): Json<BootstrapStart>| async move {
-                    let (ceremony, options) = team()?.bootstrap_start(body, tunneled.is_some())?;
+                    let (ceremony, options) =
+                        team()?.bootstrap_start(body, tunneled.is_some(), client)?;
                     Ok::<_, Refusal>(Json(
                         serde_json::json!({ "ceremony": ceremony, "options": options }),
                     ))
@@ -1273,8 +1333,8 @@ pub fn routes() -> Router {
         )
         .route(
             "/team/join/start",
-            post(|Json(body): Json<JoinStart>| async move {
-                let (ceremony, options) = team()?.join_start(body)?;
+            post(|client: Client, Json(body): Json<JoinStart>| async move {
+                let (ceremony, options) = team()?.join_start(body, client)?;
                 Ok::<_, Refusal>(Json(
                     serde_json::json!({ "ceremony": ceremony, "options": options }),
                 ))
@@ -1512,6 +1572,7 @@ mod tests {
                     email: email.into(),
                 },
                 false,
+                Client::Unknown,
             )
         };
         assert_eq!(
@@ -1570,11 +1631,14 @@ mod tests {
             .invite(Role::Member, None, session::now())
             .unwrap();
         let (join, _) = team
-            .join_start(JoinStart {
-                code,
-                name: "Cy".into(),
-                email: "cy@example.com".into(),
-            })
+            .join_start(
+                JoinStart {
+                    code,
+                    name: "Cy".into(),
+                    email: "cy@example.com".into(),
+                },
+                Client::Unknown,
+            )
             .unwrap();
         let (bootstrap, _) = team
             .bootstrap_start(
@@ -1585,6 +1649,7 @@ mod tests {
                     email: String::new(),
                 },
                 false,
+                Client::Unknown,
             )
             .unwrap();
         let credential = unchecked_credential();
@@ -1629,6 +1694,7 @@ mod tests {
                     email: String::new(),
                 },
                 relayed,
+                Client::Unknown,
             )
             .map(|(sealed, _)| sealed)
         };
@@ -1654,22 +1720,60 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Tabs get every member's name, again only when one changes.
+    #[test]
+    fn member_names_reach_tabs_when_they_change() {
+        let dir = temp();
+        let team = team(&dir);
+        let (events, mut rx) = tokio::sync::broadcast::channel(16);
+        team.events.set(events).unwrap();
+        let (ada, cookie) = team.add_test_member(Role::Admin);
+        let message: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(message["type"], "members");
+        assert_eq!(message["members"][0]["id"], ada.to_string());
+        assert_eq!(message["members"][0]["name"], "Test");
+        // A sign-in changes no name.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("{MEMBER_COOKIE}={cookie}").parse().unwrap(),
+        );
+        team.sign_out(&headers, None).unwrap();
+        assert!(rx.try_recv().is_err());
+        team.change(None, |store| {
+            store.members[0].name = "Ada".into();
+            Ok(())
+        })
+        .unwrap();
+        let message: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(message["members"][0]["name"], "Ada");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&team.members_message()).unwrap()["members"]
+                [0]["name"],
+            "Ada"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn sign_in_names_no_credential_and_is_rate_limited() {
         let dir = temp();
         let team = team(&dir);
-        let (_, options) = team.login_start().unwrap();
+        let client = |last: u8| Client::Addr([192, 0, 2, last].into());
+        let (_, options) = team.login_start(client(1)).unwrap();
         assert!(options.get("mediation").is_none());
         let allowed = &options["publicKey"]["allowCredentials"];
         assert!(allowed.is_null() || allowed.as_array().is_some_and(Vec::is_empty));
         assert_eq!(options["publicKey"]["userVerification"], "required");
-        for _ in 1..STARTS_PER_MINUTE {
-            team.admit().unwrap();
+        for _ in 1..crate::sign_in_limit::PER_CLIENT {
+            team.admit(client(1)).unwrap();
         }
         assert_eq!(
-            team.login_start().err().unwrap().0,
+            team.login_start(client(1)).err().unwrap().0,
             StatusCode::TOO_MANY_REQUESTS
         );
+        // Others still sign in.
+        assert!(team.login_start(client(2)).is_ok());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

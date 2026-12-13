@@ -18,6 +18,8 @@ import { chromePalette } from '../lib/chrome-colors';
 import { PaneGit, SessionState } from '../state/types';
 import { WindowThumbnail } from './WindowThumbnail';
 import { SessionIcon } from './SessionIcon';
+import { OwnerToken } from './PaneTitleBar';
+import { windowOwners } from '../lib/paneOwners';
 import { sortSessions } from '../state/sessionMru';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { sortWindows } from '../state/windowMru';
@@ -68,6 +70,7 @@ export function SessionSwitcher({ send }: Props) {
   if (open) mountedOnce.current = true;
 
   const allSessions = useStore((s) => s.allSessions);
+  const memberNames = useStore((s) => s.memberNames);
   const config = useStore((s) => s.config);
   const setOverlay = useStore((s) => s.setOverlay);
   const overlay = useStore((s) => s.overlay);
@@ -503,6 +506,7 @@ export function SessionSwitcher({ send }: Props) {
     const win = sess.windows[row.windowIndex];
     if (!win) return null;
     const paneCount = win.panes.length;
+    const owners = windowOwners(win.panes, memberNames);
     return (
       <ListItem
         key={`w-${row.windowId}`}
@@ -529,6 +533,12 @@ export function SessionSwitcher({ send }: Props) {
         }
         endContent={
           <HStack gap={2} vAlign="center">
+            {owners.length > 0 && (
+              <OwnerToken
+                name={owners.length > 2 ? `${owners[0]} +${owners.length - 1}` : owners.join(', ')}
+                tooltip={`Panes owned by ${owners.join(', ')}`}
+              />
+            )}
             {win.zoomed_pane && <Icon icon={Maximize2} size="sm" color="secondary" label="Zoomed" />}
             <Text color="secondary" className="min-w-[4.5em] text-end">
               {paneCount} {paneCount === 1 ? 'pane' : 'panes'}

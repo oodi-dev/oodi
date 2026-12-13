@@ -26,6 +26,7 @@ use webauthn_rs::prelude::*;
 
 use super::session::{self, Keys, Session};
 use crate::auth::Auth;
+use crate::sign_in_limit::Client;
 
 const CODE_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_CODES: usize = 16;
@@ -36,9 +37,6 @@ const CEREMONY_TTL: u64 = 2 * 60;
 /// Enrolling, removing passkeys, and signing out everywhere over the relay
 /// take a sign-in this recent, so a stolen session can't become permanent.
 const FRESH: u64 = 5 * 60;
-/// Unauthenticated ceremony starts, across all clients: the relay hides
-/// their addresses.
-const STARTS_PER_MINUTE: u32 = 60;
 /// Sign-in state names every enrolled passkey and comes back in the finish
 /// request, so the cap on passkeys keeps that request well under the limit.
 const MAX_PASSKEYS: usize = 10;
@@ -78,7 +76,8 @@ pub struct Passkeys {
     registrations: Mutex<HashMap<String, (PasskeyRegistration, Instant)>>,
     /// Sign-in ceremonies already finished, until they expire.
     used: Mutex<HashMap<String, u64>>,
-    starts: Mutex<(Instant, u32)>,
+    /// Unauthenticated ceremony starts, per client.
+    starts: crate::sign_in_limit::StartLimit,
     /// Settings' view, and the events toasts go out on.
     status: Option<Arc<super::status::Status>>,
     /// Numbers the passkey lists published to `status`.
@@ -150,7 +149,7 @@ impl Passkeys {
             codes: Mutex::default(),
             registrations: Mutex::default(),
             used: Mutex::default(),
-            starts: Mutex::new((Instant::now(), 0)),
+            starts: Default::default(),
             status,
             revision: AtomicU64::default(),
             salt,
@@ -229,19 +228,12 @@ impl Passkeys {
     }
 
     /// Bounds unauthenticated ceremony starts.
-    fn admit(&self) -> Result<(), Refusal> {
-        let mut starts = self.starts.lock().unwrap();
-        if starts.0.elapsed() > Duration::from_secs(60) {
-            *starts = (Instant::now(), 0);
+    fn admit(&self, client: Client) -> Result<(), Refusal> {
+        if self.starts.admit(client) {
+            Ok(())
+        } else {
+            Err(Refusal::too_many())
         }
-        starts.1 += 1;
-        if starts.1 > STARTS_PER_MINUTE {
-            return Err(Refusal(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many sign-in attempts; try again in a minute.".into(),
-            ));
-        }
-        Ok(())
     }
 
     pub fn issue_code(&self) -> (String, String) {
@@ -266,8 +258,12 @@ impl Passkeys {
         found.map(|index| codes.swap_remove(index)).is_some()
     }
 
-    fn register_start(&self, code: &str) -> Result<(String, CreationChallengeResponse), Refusal> {
-        self.admit()?;
+    fn register_start(
+        &self,
+        code: &str,
+        client: Client,
+    ) -> Result<(String, CreationChallengeResponse), Refusal> {
+        self.admit(client)?;
         self.room_for_one()?;
         if !self.redeem(code) {
             return Err(Refusal::unauthorized(
@@ -349,8 +345,8 @@ impl Passkeys {
             .sign(session::credential_digest(passkey.cred_id()), now))
     }
 
-    fn login_start(&self) -> Result<(String, RequestChallengeResponse), Refusal> {
-        self.admit()?;
+    fn login_start(&self, client: Client) -> Result<(String, RequestChallengeResponse), Refusal> {
+        self.admit(client)?;
         let passkeys: Vec<Passkey> = self
             .store
             .lock()
@@ -576,6 +572,13 @@ impl Refusal {
     pub fn unauthorized(message: &str) -> Self {
         Self(StatusCode::UNAUTHORIZED, message.into())
     }
+
+    pub fn too_many() -> Self {
+        Self(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many sign-in attempts; try again in a minute.".into(),
+        )
+    }
 }
 
 impl From<WebauthnError> for Refusal {
@@ -752,48 +755,52 @@ struct LoginFinish {
 }
 
 pub fn routes(auth: Arc<Auth>) -> Router {
-    let ceremonies = Router::new()
-        .route(
-            "/connect/passkeys/register/start",
-            post(
-                |State(auth): State<Arc<Auth>>, Json(body): Json<RegisterStart>| async move {
-                    let (id, options) = passkeys(&auth)?.register_start(&body.code)?;
-                    Ok::<_, Refusal>(Json(serde_json::json!({ "id": id, "options": options })))
-                },
-            ),
-        )
-        .route(
-            "/connect/passkeys/register/finish",
-            post(
-                |State(auth): State<Arc<Auth>>,
-                 headers: HeaderMap,
-                 Json(body): Json<RegisterFinish>| async move {
-                    let label = device_label(&headers);
-                    let cookie =
-                        passkeys(&auth)?.register_finish(&body.id, &body.credential, label)?;
-                    Ok::<_, Refusal>(signed_in(cookie))
-                },
-            ),
-        )
-        .route(
-            "/connect/passkeys/login/start",
-            post(|State(auth): State<Arc<Auth>>| async move {
-                let (ceremony, options) = passkeys(&auth)?.login_start()?;
-                Ok::<_, Refusal>(Json(
-                    serde_json::json!({ "ceremony": ceremony, "options": options }),
-                ))
-            }),
-        )
-        .route(
-            "/connect/passkeys/login/finish",
-            post(
-                |State(auth): State<Arc<Auth>>, Json(body): Json<LoginFinish>| async move {
-                    let cookie = passkeys(&auth)?.login_finish(&body.ceremony, &body.credential)?;
-                    Ok::<_, Refusal>(signed_in(cookie))
-                },
-            ),
-        )
-        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+    let ceremonies =
+        Router::new()
+            .route(
+                "/connect/passkeys/register/start",
+                post(
+                    |State(auth): State<Arc<Auth>>,
+                     client: Client,
+                     Json(body): Json<RegisterStart>| async move {
+                        let (id, options) = passkeys(&auth)?.register_start(&body.code, client)?;
+                        Ok::<_, Refusal>(Json(serde_json::json!({ "id": id, "options": options })))
+                    },
+                ),
+            )
+            .route(
+                "/connect/passkeys/register/finish",
+                post(
+                    |State(auth): State<Arc<Auth>>,
+                     headers: HeaderMap,
+                     Json(body): Json<RegisterFinish>| async move {
+                        let label = device_label(&headers);
+                        let cookie =
+                            passkeys(&auth)?.register_finish(&body.id, &body.credential, label)?;
+                        Ok::<_, Refusal>(signed_in(cookie))
+                    },
+                ),
+            )
+            .route(
+                "/connect/passkeys/login/start",
+                post(|State(auth): State<Arc<Auth>>, client: Client| async move {
+                    let (ceremony, options) = passkeys(&auth)?.login_start(client)?;
+                    Ok::<_, Refusal>(Json(
+                        serde_json::json!({ "ceremony": ceremony, "options": options }),
+                    ))
+                }),
+            )
+            .route(
+                "/connect/passkeys/login/finish",
+                post(
+                    |State(auth): State<Arc<Auth>>, Json(body): Json<LoginFinish>| async move {
+                        let cookie =
+                            passkeys(&auth)?.login_finish(&body.ceremony, &body.credential)?;
+                        Ok::<_, Refusal>(signed_in(cookie))
+                    },
+                ),
+            )
+            .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()
         .route(
             "/connect/login",
@@ -1079,9 +1086,9 @@ mod tests {
             url,
             format!("https://laptop.oodi.test/connect/enroll#code={code}")
         );
-        assert!(passkeys.register_start(&code).is_ok());
-        assert!(passkeys.register_start(&code).is_err());
-        assert!(passkeys.register_start("guess").is_err());
+        assert!(passkeys.register_start(&code, Client::Unknown).is_ok());
+        assert!(passkeys.register_start(&code, Client::Unknown).is_err());
+        assert!(passkeys.register_start("guess", Client::Unknown).is_err());
         let first = passkeys.issue_code().0;
         for _ in 0..MAX_CODES {
             passkeys.issue_code();
@@ -1096,7 +1103,7 @@ mod tests {
     #[test]
     fn sign_in_needs_an_enrolled_passkey() {
         let (passkeys, dir) = passkeys();
-        assert!(passkeys.login_start().is_err());
+        assert!(passkeys.login_start(Client::Unknown).is_err());
         let mut headers = HeaderMap::new();
         let cookie = passkeys.keys.read().unwrap().sign(
             session::credential_digest(b"never enrolled"),
@@ -1115,10 +1122,16 @@ mod tests {
     #[test]
     fn ceremony_starts_are_rate_limited() {
         let (passkeys, dir) = passkeys();
-        for _ in 0..STARTS_PER_MINUTE {
-            assert!(passkeys.admit().is_ok());
+        let client = |last: u8| Client::Addr([192, 0, 2, last].into());
+        for _ in 0..crate::sign_in_limit::PER_CLIENT {
+            assert!(passkeys.admit(client(1)).is_ok());
         }
-        assert!(passkeys.admit().is_err());
+        assert_eq!(
+            passkeys.login_start(client(1)).err().unwrap().0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // Another client still gets to sign in.
+        assert!(passkeys.admit(client(2)).is_ok());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

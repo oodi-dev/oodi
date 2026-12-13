@@ -344,6 +344,8 @@ export function useControlSocket() {
           useStore.getState().setEpics(msg.epics);
         } else if (msg.type === 'task_profiles') {
           useStore.getState().setTaskProfiles(msg.profiles);
+        } else if (msg.type === 'members') {
+          useStore.getState().setMembers(msg.members);
         }
       };
 

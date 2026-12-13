@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Team mode names each pane's owner in its title bar or corner, and the
+  owners of a window's panes in the session switcher.
 - The epic page's Docs, History, and Compaction sections work from the
   keyboard: select a doc and open, include, or compact it, show a commit's
   diff and revert it, and accept or discard a compaction, choosing a side for
@@ -132,6 +134,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Team mode and oodi connect limit passkey sign-in attempts per client
+  address, not for everyone at once, so one client can't keep members from
+  signing in. `[team] trusted-proxies` names a local reverse proxy whose
+  `X-Forwarded-For` gives the client.
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere.
 - A chat's question and permission cards, finished requests, error

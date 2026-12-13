@@ -1771,6 +1771,9 @@ pub struct TeamConfig {
     /// origin, or `http://localhost` (tests).
     #[serde(deserialize_with = "team_url")]
     pub url: Option<String>,
+    /// Addresses of local reverse proxies whose `X-Forwarded-For` names the
+    /// client, for the per-client sign-in limit. Others' headers are ignored.
+    pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
 fn team_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
@@ -3176,9 +3179,12 @@ pub fn generate_config_toml() -> String {
 # Team mode: each member signs in as themselves with a passkey at the team's
 # address, which passkeys are bound to; changing it means every member enrolls
 # again. Read when oodi starts. Members share one Unix account, so they can
-# read each other's files and processes.
+# read each other's files and processes. Sign-in attempts are limited per
+# client address; behind a reverse proxy on this machine, list its address in
+# trusted-proxies, so the client it names in X-Forwarded-For counts instead.
 # [team]
 # url = "https://oodi.example.com"   # https://, or http://localhost for testing
+# trusted-proxies = ["127.0.0.1", "::1"]
 
 # Wallpaper shader layers, bottom first (at most {MAX_WALLPAPER_SHADER_LAYERS}). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >
@@ -4544,6 +4550,7 @@ palette:
             .join("\n");
         let file: FileConfig = toml::from_str(&table).unwrap();
         assert!(file.team.url.is_some());
+        assert_eq!(file.team.trusted_proxies.len(), 2);
     }
 
     #[test]

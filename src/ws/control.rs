@@ -155,6 +155,9 @@ fn initial_messages(mgr: &crate::session::manager::SessionManager) -> Vec<String
     messages.push(mgr.workspaces.message());
     messages.push(mgr.epics.message());
     messages.push(mgr.tasks.profiles.message());
+    if let Some(team) = crate::team::get() {
+        messages.push(team.members_message());
+    }
     messages
 }
 
@@ -1513,6 +1516,11 @@ pub enum ServerMessage {
     /// Every task profile; sent on connect and on change.
     TaskProfiles {
         profiles: Vec<crate::tasks::profiles::TaskProfile>,
+    },
+    /// Every team member's id and name, to name pane owners; sent on connect
+    /// and on change in team mode.
+    Members {
+        members: Vec<crate::team::MemberName>,
     },
 }
 
