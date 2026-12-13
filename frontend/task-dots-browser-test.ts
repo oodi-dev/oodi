@@ -226,6 +226,19 @@ try {
   const agentsItem = (await page.locator('a[href^="/agents"]').first().boundingBox())!;
   assert(badge.y >= agentsItem.y - 0.5, `the badge pokes ${agentsItem.y - badge.y}px above the item`);
 
+  // Simulate ten waiting tasks until the reload below.
+  await page.evaluate(async (id) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const lead = useStore.getState().tasks.find((task: { id: number }) => task.id === id);
+    useStore.setState({ tasks: Array.from({ length: 10 }, (_, i) => ({ ...lead, id: id + i })) });
+  }, first.id);
+  const double = page.locator('[data-needs-you]').filter({ hasText: '10' });
+  await double.waitFor();
+  const box = (await double.boundingBox())!;
+  assert.equal(box.height, badge.height);
+  assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
+  assert(box.y + box.height < (await page.locator('[data-task-dots]').boundingBox())!.y, 'the count clears the dots');
+
   // Expanded, the dots sit inline before the badge.
   await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
   await page.reload();
