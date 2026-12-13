@@ -88,8 +88,10 @@ OSC 7501, so it has no screen manifest.
 
 OpenCode loads the two marked JavaScript files in `extras/opencode/` from
 its global `plugins/` directory. Separate files let setup skip context on a
-skill conflict. Team homes clear `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`
-and `OPENCODE_CONFIG_CONTENT`. OpenCode 1.19.6 loads global plugins without
+skill conflict. Team homes clear `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`,
+`OPENCODE_CONFIG_CONTENT` and `OPENCODE_TUI_CONFIG`. They also clear
+`OPENCODE_AUTH_CONTENT` (inline credentials) and `OPENCODE_TEST_HOME`
+(which redirects skill discovery). OpenCode 1.19.6 loads global plugins without
 project trust. Its TUI runs the plugins in process, so the PID header is
 `process.pid`. The event plugin serializes authenticated posts of selected
 fields to the pane's `/notify`. It suppresses repeated busy events and idle
