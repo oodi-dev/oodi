@@ -160,18 +160,18 @@ try {
     });
     assert(response.ok(), await response.text());
     const { id: epic } = (await response.json()) as { id: number };
-    const draft = path.join(agents, 'planner-draft');
-    await poll(() => existsSync(draft), { timeout: 30_000, message: 'the planner never ran' });
+    // The draft itself, as the planner's output file is there before it's
+    // written.
+    type Listed = Task & { title: string; epic: number | null };
+    const listed = async () => (await (await bob.request.get(`${url}/api/tasks`)).json()) as Listed[];
+    const planned = await poll(async () => (await listed()).find((t) => t.epic === epic && t.title === 'Planned'), {
+      timeout: 30_000,
+      message: 'the planner drafted nothing',
+    });
     const pane = readFileSync(path.join(agents, 'epic-planner-pane'), 'utf8').trim();
     assert((await panes(bob)).some((p) => p.id === pane && p.owner === bobId), pane);
     assert.deepEqual([...new Set(agentFiles('.home'))], [home]);
     assert.deepEqual([...new Set(agentFiles('.server'))], ['']);
-    const tasks = (await (await bob.request.get(`${url}/api/tasks`)).json()) as (Task & {
-      title: string;
-      epic: number | null;
-    })[];
-    const planned = tasks.find((t) => t.epic === epic && t.title === 'Planned');
-    assert(planned, readFileSync(draft, 'utf8'));
     const detail = (await (await bob.request.get(`${url}/api/tasks/${planned.id}`)).json()) as Task;
     assert.equal(detail.owner, bobId);
   });
