@@ -1,0 +1,100 @@
+# Chat
+
+`src/chat/` runs Claude Code, Codex, agy, or Grok Build headless in a pane and shows it
+over the pane as a chat (`ChatSurface.tsx`). The pane runs the hidden `oodi
+agent-host`, which spawns the agent (`claude -p --input-format stream-json`,
+`codex app-server`, `agy acp`, `grok agent stdio`; the last two speak ACP,
+`drivers/acp.rs` with a `Flavor` each: Grok's approval mode is `_meta`
+`autoMode`/`yoloMode` when a session opens, its model `grok agent -m`, so
+the session lists that model's efforts, and its effort the
+`reasoning_effort` option, set only when listed, else reported; a model
+other than the session's is set as the `model` option, whose reply lists
+its efforts; Grok has no accept-edits over ACP, so the driver approves `edit`
+permission requests itself) and drives it with a driver per protocol
+(`drivers/`: translates agent lines and server commands into `ChatEvent`s,
+tested on recorded sessions). A prompt sent during a turn steers it:
+Claude's driver writes it at once (Claude takes it in at the next tool
+boundary) and counts it unread until Claude replays it
+(`--replay-user-messages`); one unread at a `result` keeps the chat running
+into the turn Claude starts for it (`owed`, ended after `OWED_WAIT` if none
+starts), and `Halt` interrupts with `cancel_queued`. Codex gets `turn/steer`;
+ACP drivers queue it until the turn ends. One with `delivery: "now"`
+(Ctrl+Enter, **Send now**) stops the turn instead, which ends
+`TurnEnd::Superseded` with the next turn started in the same batch: Claude
+gets `"priority": "now"` and starts that turn itself (counted as unread);
+Codex gets `turn/interrupt`, then `turn/start` once `turn/completed` comes,
+steering nothing meanwhile and resending steers whose `clientUserMessageId`
+no `userMessage` item echoed (an interrupt drops them); ACP gets `session/cancel`, then the prompt
+ahead of the queue. The host owns the chat's events,
+numbering them (`SeqEvent`), prints them to the pane (`render.rs`), where
+typing a number answers the oldest request, and keeps the server's copy
+current over `/ws/panes/{id}/agent-host`, a guest route, which it reopens
+after drops and upgrades, replaying from the server's `last_seq` before
+forwarding live events. Saved chat IDs are scoped to their pane or interrupted
+task step.
+Reading agent lines is cancel safe (`LineBuf`). Host and server bound events
+the same way (`Transcript`, 32 MiB). The server (`Chats` on
+`SessionManager`, `store.rs`) keeps a copy per pane for browsers
+(`/ws/chat/{pane}`), automation, and `<state dir>/chats/<id>.jsonl`,
+appended by a saver, compacted past twice the budget, and pruned after 30
+days unchanged. A chat without a host (it ended, crashed, or oodi
+restarted) is read-only until `resume` starts a host with `--resume` on the
+agent's session id (`PaneChat`, saved with the pane). The host's state is
+the pane's agent status, as `Authority::Host`, above hooks and screens.
+The server forwards the first browser answer to a request (`Chats::answer`).
+"Continue in the TUI" ends the host with `Bye { tui
+}` and starts the agent's TUI on the session. `send_prompt` on a chat pane
+sends a prompt command and returns the last reply as `screen`; `POST
+/api/chats`, `GET /api/panes/{id}/chat`, and MCP's `create_chat`/`read_chat`
+are in `api.rs`. `[chat]` holds `default-agent`, `permissions` (`ask`,
+`accept-edits`, `auto`, `bypass`; `auto` is each agent's auto mode, for Codex
+the `auto_review` approvals reviewer), and `*-args`. `ClientConfig.chat_agents` lists the
+agents whose CLI `agents.rs` finds (as plan limits do, the shell's `PATH` asked
+once at startup), for the `new-chat` picker and the status bar's `ChatMenu`;
+sandboxed sessions use the guest shell's list from `SandboxHealth.chat_agents`,
+checked by the heartbeat. Markdown never renders raw HTML,
+links open with `noopener`, and remote images aren't loaded. Drivers report
+the context window's use as `ChatEvent::Context` when it changes (Claude:
+the last main-agent message's input plus cache tokens, the window from
+results' per-model `contextWindow`, remembered; Codex: `last.totalTokens`;
+ACP: `usage_update`); `ChatState.context` keeps the latest, and control
+sockets get `ServerMessage::ChatContexts` (all on connect, then each change,
+keyed by pane and chat) for the Agents view's tiles. Drivers report the
+agent's background work, whole on each change, as `ChatEvent::Background`
+(kind and description per task; Claude: `background_tasks_changed`
+snapshots, without `ambient` tasks, Monitor tasks known by their tool call
+through `task_started`; Codex: unified exec `commandExecution` items, those
+with a `processId`, still open at `turn/completed`, whose late
+`item/completed` gets a row of its own, plus sub-agents from
+`subAgentActivity` `started` (in the older runtime `collabAgentToolCall`
+`agentsStates`) and their own threads' turns, since a message sent to one
+(`interacted`) may start none; an interrupt or `thread/closed`
+clears it, and a resume resyncs terminals from
+`thread/backgroundTerminals/list`; Grok: `_x.ai/task_backgrounded`/`task_completed`
+and `subagent_spawned`/`subagent_finished` in `_x.ai/session_notification`,
+never `_x.ai/sessions/changed`, which calls the session idle; agy: none, as
+its prompt turn waits for background commands and daemon tasks may never
+end); `ChatState.background` keeps it, and `Shown` makes a chat with work
+and no turn running `Waiting`, with the set summed up as the status's
+`background` ("2 shells, 1 monitor"). Its end may start a turn by itself
+(Claude: a `system/init` between turns; Codex: only a sub-agent's, with
+`wake_on_agent_messages`, a `turn/started` with no prompt; Grok: a
+`runningPromptId` in `_x.ai/queue/changed` other than the chat's prompt's,
+until its `turn_completed`; that turn's updates name the work that woke it
+in their `promptId`, which drops it, as `subagent_finished` may come only
+after the turn), so the host holds an emptied set until a turn starts, at
+most `RESUME_GRACE`, rather than show done in between. A new host's agent
+runs none of it, so a fresh attach (no events yet) clears it; a resumed
+Grok session asks `_x.ai/task/list` and `_x.ai/subagent/list_running`, as
+its work runs in Grok's own daemon; a host reconnecting after an upgrade
+keeps it and
+restates it, and one whose first welcome came late restates its own, even
+none. An agent that exits ends it. agy streams its reply to a daemon task's
+end after the prompt's answer, with no start or end: content updates with
+no turn running start one, which ends after `QUIET` without updates
+(`Driver::deadline`/`wake`, timed by the host) or at the next prompt. The
+ACP driver ignores notifications naming another session (a Grok subagent's
+child session). Prompts sent during a Grok wake turn wait for it. Host lifecycles skip screen scans and `observe_background`, as
+the host's agent is outside the pane's foreground group. The fake agents
+(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`) run
+`chat-browser-test.ts`.

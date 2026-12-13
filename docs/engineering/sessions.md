@@ -1,0 +1,63 @@
+# Persistence and profiles
+
+`persistence.rs` saves the session/window/pane tree, layouts, names, active
+indices, and last-known pane cwd to `$XDG_STATE_HOME/oodi/state.json` (falling
+back to `$HOME/.local/state/oodi/state.json`). `--profile NAME` uses a separate
+`<profile>/state.json` and token file. Running processes and scrollback are not
+restored; restored panes spawn fresh shells lazily in their saved cwd. A
+per-profile OS file lock prevents two oodi processes from owning the same
+profile.
+
+`oodi upgrade` (`handoff.rs`) keeps them instead: it asks the profile's server
+(`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
+process, after running that binary's hidden `handoff-version` with the
+server's arguments, which the exec passes on. It refuses
+while the built-in Neovim has unsaved changes. The server holds the state
+lock, quits Neovim (`:qall`) and stops VS Code, stops every PTY reader (unread
+output stays in the kernel), and writes session snapshots, replay
+journals, title/cwd, program-set colors, kitty keyboard flags, OSC 133 prompt state, agent telemetry, the native editor's unsaved buffers, any partly read escape sequence, and
+accepted input not yet written to the PTY (the writer stops too)
+to an unlinked file. PTY masters, the listener, the profile lock, and that
+file survive `execve`; shells stay its children. The new process takes them
+over through `OODI_HANDOFF` before anything spawns; browsers reconnect and
+replay. Tabs get a toast when an upgrade starts or is refused; after
+reconnecting, the frontend toasts a changed server version. If the exec fails,
+the readers and writers restart, tabs get an error toast, and `oodi upgrade`
+reports the error (`upgrade_error` in `/api/info`). If a pane's reader or
+writer doesn't stop within 2 s, the upgrade fails before the exec; one that
+stops later restarts without its state. `handoff-version` prints
+the handoff version and the oodi version.
+It exits with status 3 whenever the server keeps running unchanged, and checks
+the pid to tell an exec from a service manager's restart. Bump
+`handoff::VERSION` whenever the handoff file changes; `just protocol` then
+records its shape in `src/handoff.schema`, and the tests reject a changed shape
+without a bump. The Home Manager module upgrades this way when only the package
+changed, and doesn't restart on status 3. The desktop picker's **Upgrade** does the same for
+a desktop server kept running, when the app is newer; `upgrade_status.rs`
+(release comparison, upgrade progress from `/api/info`) is shared with the
+launcher, as `discovery.rs` is.
+
+`discovery.rs` is shared with the Tauri launcher. After binding, standalone
+servers (not bundled desktop servers) publish an owner-only `state.server`
+record beside their state file, containing the loopback endpoint and
+credential; normal shutdown removes it. The desktop
+startup picker probes these records through the authenticated API and installs
+an HTTP-only cookie before connecting. Reused servers remain independently
+owned; only a bundled private server is stopped when the desktop app exits.
+With "Keep it running after oodi quits", the launcher starts the bundled server
+detached (own session, no parent watch, null stdio) so it registers and
+outlives the app; the picker stops desktop-profile servers through
+`POST /api/server/shutdown`. Connected pages return to the picker through
+`switch_server` (the palette's "desktop: switch server") and open another
+window on it through `new_window` ("desktop: new window", ⌘N on macOS);
+the launcher keeps each window's listed servers and watchdog by label, and
+capabilities match every window (`*`). Pages report their shown color mode
+(`set_color_scheme`); a picker opened from a window, or returned to, uses that
+window's scheme (`?scheme=`), else follows the system's.
+Remote servers (`desktop/src-tauri/src/remote.rs`) are saved by origin and
+token in an owner-only file and checked through `/api/info`, whose `Set-Cookie`
+names the auth cookie to install. Connecting adds a runtime capability that
+gives the remote origin the commands `capabilities/notifications.json` gives
+loopback pages.
+
+Only one running server may own a persistence profile (held OS file lock).

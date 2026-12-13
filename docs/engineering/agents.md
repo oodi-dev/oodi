@@ -1,0 +1,60 @@
+# Agent integrations
+
+## Agent telemetry
+
+`telemetry.rs` receives OTLP/HTTP at `/api/panes/{id}/telemetry/v1/{logs,metrics}` (JSON or protobuf, optional gzip), behind `auth.rs`, and keeps per-minute numeric usage per agent and model (agents run helpers on other models; `model` is `None` for usage reported without one, like Claude's tool calls) for 24 hours in `SessionManager`. Raw log content is discarded. Closed panes keep their usage, so totals don't shrink, and the last 1024 closed can still take an agent's last export, even its first. The store is in the handoff file, so upgrades keep it; restarts clear it. Tabs get all of it as `ServerMessage::AgentTelemetry` with `replace` on connect or lag, then only changed minutes, whole values they merge by timestamp (`mergeTelemetry`), since resending a day of history on every export is too much traffic. `GET /api/telemetry` returns it too; `AgentUsageView.tsx` graphs running totals per model in the Agents view's Usage tab, in 5-minute points at the 8- and 24-hour ranges. Models keep a color by first use (`modelSlots`), so filtering never repaints one; past the five slots they fold into "Other" in charts, never in the By model table. `chartColor` in `lib/astryx-theme.ts` sets those colors' lightness and chroma from the terminal palette's hues, in an order and at shades checked for colorblind separation. Claude tokens and cost come from metrics, and its requests and tool calls from logs, so nothing counts twice; Codex and Grok Build use only logs. Metrics must be delta, which `oodi claude` requests; cumulative points are ignored with a warning, since they would need per-series state. Delta points and log records are deduplicated individually through `seen`, so late retries count once. `agent_launch.rs` implements `oodi claude`/`codex`/`grok`, which set exporter settings for one invocation from the pane's `OODI_OTEL_ENDPOINT` and exec the agent, with Codex's credential in `OTEL_EXPORTER_OTLP_LOGS_HEADERS` because it doesn't expand `${VAR}` in a `-c` header, and Grok's (`GROK_EXTERNAL_OTEL=1`, logs only) in `OTEL_EXPORTER_OTLP_HEADERS`, the only header variable it reads (on Windows, they spawn it, looking for `.exe`, `.cmd`, and `.bat` on `PATH`).
+
+## Events and the agent skill
+
+`events.rs` serves `GET /api/events` (`oodi events`): newline-delimited
+JSON. One `Feed` per server (`SessionManager::events_feed`, started on first
+use) translates the control broadcast once: `State` snapshots are diffed
+against the last (`diff`: creations, then changes, then closings), widget and
+popup lists too (each keeps where it opened, and a widget over a popup is
+placed at the popup's pane with `popup_id`), and notifications, config, and
+toasts pass through; UI directives and telemetry are dropped. Streams
+subscribe to its batches and filter by `?session=`, ending after it closes.
+`ready` carries the sessions a stream starts from, taken with its
+subscription; a feed or stream that lags diffs its last state against the
+current one and sends `resync` first. Empty lines every 30 s keep proxies
+open, and `events::shutdown` ends streams so they don't hold up shutdown.
+The CLI escapes control characters in its human lines, reconnects after a
+drop (by the session ID `ready` named), fails at once if the first connection
+does, and exits once stdout's reader goes away (`poll` for `POLLOUT`, which
+macOS needs to report it).
+
+`skill.rs` implements `oodi skill setup|status|remove|show`: per agent, the
+status hooks (`extras/*/hooks.json`), and for Claude Code, Codex,
+Antigravity CLI, and Grok Build a skill and, but for Grok Build (whose
+SessionStart hooks can't add context), a context hook. The guide is `skills/oodi/SKILL.md` (also what `npx
+skills add` copies), which `show` prints without its frontmatter; the skill
+is a marked stub telling the agent to run `oodi skill show`, in
+`$CLAUDE_CONFIG_DIR/skills/oodi` (`~/.claude`), `~/.agents/skills/oodi`
+(Codex, Grok Build), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
+and its agent's context hook is skipped. The context hook runs the hidden
+`oodi skill context --agent NAME`, which prints
+`hookSpecificOutput.additionalContext` naming the pane. Hooks merge and remove
+through `agent_hooks.rs` (`merged`, `without`, scoped to the generated
+events), owned by a trailing marker comment (`# oodi-notify`,
+`# oodi-context`); status hooks from before the marker match exactly.
+Antigravity's `~/.gemini/config/hooks.json` names whole hooks at its top
+level, so oodi owns `oodi` and `oodi-context` there (`Hooks::Named`,
+`with_named`/`without_named`) while every handler in one is marked as oodi's;
+otherwise it is the user's (a conflict on setup, kept on remove). Refreshing
+one keeps its `enabled`. Its context hook prints `injectSteps`. Its
+camelCase payloads (`hookEventName`, `conversationId`, `toolCall`) reach
+`/notify` through serde aliases; `PreInvocation` starts a turn, `Stop`'s
+`terminationReason` (any case) tells a cancel, an error, or a `MAX_*` limit
+from a finished turn, and a `Stop` with `fullyIdle: false` is ignored, as
+background tasks resume the turn. Grok Build's hooks are a file oodi owns,
+`~/.grok/hooks/oodi.json` (Grok reads hooks there even with `GROK_HOME`), with Claude Code's exact commands: Grok also
+runs Claude Code's hooks, and runs a command named twice once. It sends
+`hookEventName` in snake case beside `hook_event_name`, so the two are
+separate fields; `StopCancelled` is an interrupt. It runs hooks from its node
+daemon (`grok` → supervisor `sh` → `node`), so `process_lineage` starts at the
+nearest agent process within a few ancestors. Grok also reports its state over
+OSC 7501, so it has no screen manifest.
+
+## Plan limits
+
+`agent_limits.rs` serves `GET /api/agent-limits`: the session, weekly, and per-model subscription limits above the Agents view's Usage tab (`AgentLimitsPanel.tsx`). It starts each CLI and asks without a prompt, so the CLI does its own auth and oodi never reads a credential: Claude's undocumented `get_usage` control request (`claude -p --safe-mode`; `--safe-mode` skips hooks, MCP, and plugins, while `--bare` skips OAuth too), Codex's experimental `account/rateLimits/read` (`codex app-server`), and Antigravity's `/usage` (`agy -p /usage --output-format json`, answered without a model turn or hooks from 1.1.11, so the same executable's `--version` is checked first; exit status 2 means no account quota; its process group is killed on timeout), and Grok's `grok usage --json` (one limit for the plan; no JSON and a failed exit means no login). Only an open Usage tab in a visible browser tab polls (`useAgentLimits`), each agent's read is shared for 50 s and refreshed on its own (`Reader`): only a first read is waited for, later ones, and finding the CLIs for them, get 3 s (`REFRESH_WAIT`) and then run in the background behind the last limits; replies mark agents whose read is due or under way `refreshing`, and the tab polls again after 4 s and 12 s (`nextLimitsPoll`), then each minute, so reopening it shows fresh limits within seconds, and drops replies from before it was last hidden; a missing `agy` or `grok` alone asks the shell for its `PATH` only once (`AskShell::Once`), and a failed one keeps the last limits for 10 minutes, with their age shown. A service's `PATH` lacks what shell startup adds, like `~/.local/bin`, so a CLI missing from it runs with the `PATH` of the pane shell, asked for without a terminal (again every 10 minutes while a CLI stays missing). The Health tab finds and runs them the same way. API keys and no login mean no limits, so that agent isn't shown; so does a CLI too old or changed to answer, with a warning logged once per distinct error. Claude's `limits[]` rows are shown in the server's order and severity, so a new meter needs no change; Codex's windows are named by duration, since the weekly one can be `primary` or `secondary`. Antigravity's buckets are named by window and model group, since groups of models share them.

@@ -1,0 +1,142 @@
+# Tasks
+
+`src/tasks/` runs the Agents view's Tasks page: a task (`TaskSpec`: title, body,
+repo path or clone URL, optional plan stage, implementer, review stages, merge
+mode) is carried out by agents in panes of a worktree window, in a session
+named after the repo. That place is the task's workspace (`src/workspaces/`,
+`Task::workspace`, `Workspace::owner`): its repository root and name, base and
+base commit, branch, worktree, session, window, and shell pane, in a
+`Workspaces` store saved to `workspaces.json` and broadcast as
+`ServerMessage::Workspaces` on connect and every change. Its lock is taken
+after the tasks' (`Tasks` holds the store too), so a task and its workspace
+change together (the epics lock, when needed, comes after the tasks' and never with the workspaces'); readers take both as one snapshot (`Placed`, from
+`Tasks::placed`/`list_placed`). `workspaces::setup` (resolve, clone, branch,
+session, `worktree::create_in`), `reopen_window`, and `clean_up` (worktree,
+window, branch, session, `owns_branch`) do the work, given what the owner
+still wants (`Wanted`), checked under the state lock before anything is
+recorded; a cleaned-up workspace stays listed for the task's history until the
+task is deleted. A closed window leaves it active: `broadcast_state` clears
+references to windows and shell panes that are gone (`forget_closed`), and the
+runner reopens one when a step needs it. `tasks.json` is written only once
+`workspaces.json` holds every workspace it names (`ensure_saved`); a workspace
+is removed only after its task, and `load` gives tasks back workspaces naming
+them as owner and drops those of deleted tasks, so a crash between the writes
+is harmless. A `tasks.json` from before workspaces is converted on load
+(`tasks/migrate.rs`). Tasks reach tabs as `TaskView`, with the name of the
+repository they ask for (`Tasks::label`, kept in memory) until their workspace
+resolves it, and REST and MCP details as `TaskDetail`, with their workspace's
+place.
+`Tasks` (on `SessionManager`) keeps them in `tasks.json` beside the state file
+and broadcasts `ServerMessage::Tasks` on every change; `create_task` and
+`task_action` are control commands. The WebSocket, REST (`tasks/api.rs`), and
+MCP use `tasks/control.rs` to create tasks. Its `TaskState` sums a task up for
+waiting. Its `refuse_agents` keeps tasks' agents from creating tasks: it
+takes the caller's pane from the CLI's `X-Oodi-Pane` header, else from the
+process at the other end of a local connection (`ConnectInfo`,
+`Snapshot::client_pane`), and refuses the panes of an unfinished task's agents,
+its window, and its worktree. If sockets can't be sampled, only the header
+counts. `deps.rs` holds dependencies between tasks (`Task::dependencies`,
+each with `OnCancel`): a started task with unmerged ones is `Blocked`, keeping
+its request for `BackToDraft`; `settle` unblocks or cancels blocked tasks
+(transitively, never drafts) under one lock over all tasks (`update_all`),
+run on every task change and each pass, and cycle checks share that lock.
+A merged dependency is satisfied; one done without a merge, or deleted
+(`forget`), counts as canceled. `runner.rs` is one loop (a 5 s tick, woken
+by agent status broadcasts and changes) that reconciles each task from its
+saved state, so restarts and upgrades need no handoff: setup (clone,
+`worktree::create_in`, branch `task-N`), then steps (an optional `Plan`, its
+`PlanReview`, and a `Revise` pasted to the planner when the plan reviewer's
+findings go to it; plan steps commit nothing, and the plan is the summary
+last reported by the planner or a reviser (`Task::plan_text`), quoted in
+later prompts; with `implementer: None` the planner implements, its
+`Implement` a follow-up in its pane (`Task::follows_up`); then implement, then per
+stage a review and, when the implementer fixes, a fix pasted to it with
+`send_prompt`, else a new implementer, never one beside an implementer still
+running; a stage without a `reviewer` is one `SelfReview` step, where the
+implementer reviews and fixes, sent as a fix is). Sessions are local ones, as
+oodi runs Git on the host in the worktree. A step's pane runs the hidden `oodi
+task run-agent`, typed into its shell so the agent gets the user's
+environment; it fetches its argv (`[tasks] *-args`, model, effort, the prompt
+from `prompts.rs`) from `GET /api/panes/{id}/task-agent` and execs through
+`agent_launch`; agy gets session-only trust in a worktree of a repository it
+trusts (`trust.rs`), as Claude Code and Codex carry trust to worktrees
+themselves. Agents end a step with `oodi task report` (`POST
+.../task-report`, a guest route); `planner_questions`, `implementer_questions`, and
+`reviewer_questions` pick what prompts say about questions (`prompts::questions`),
+and with `Decide` an agent that stops without a report is reminded once
+(`remind`), unless someone typed in its pane since the step launched
+(`InputSender::typed`). Follow-ups wait while the pane may hold a draft
+(`InputSender::draft`). A step takes one report, and `--step` keeps a late one
+from ending a later step in the same pane. Agent states without a report become
+attention (question, blocked, exited), which notifies. A step whose chat is
+paused on a usage limit isn't: it gets `Task::limit_wait` and a `UsageLimit`
+wait (a wait reason only, never attention), and so does a launch (new agent
+or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
+chat of it, or `agent_limits::last_exhausted`, the cached plan limits),
+until the resume time; `resume_interrupted` leaves paused chats to
+`chat::resume`. `announce` also
+notifies when a poll finds a manual-merge task `mergeable`, once per PR
+head (`Task::ready_notified` keeps every head announced), and once a task
+is merged (`merged_notified`), before its cleanup; tabs keep a ready toast
+while the task is in the `ready` group. After each step oodi
+commits leftovers and pushes; after the implementation it opens a draft PR
+through the forge of `origin` (`git.rs` dispatches to `forge/{github,gitlab,
+gitea}.rs`: `gh`, `glab` merge requests, `gt`; `TaskPr::forge` says which),
+marks it ready after the last stage, polls it every 30 s, merges
+(`merge-method`), and cleans up. Commands name the repository (`--repo`, from
+origin's configured URL through `forge::parse_remote_url`) or the PR's URL
+(GitLab's IID with its project URL), never a bare number. Failed checks
+become a `fix_checks` step for the implementer (`judge_checks`), up to
+`fix-checks` times or until one changes nothing; checks count only for the
+head oodi pushed (`headRefOid`, for 2 minutes), and none yet means pending
+for 5 minutes after a push or after the runner first saw that head, as others
+push too; a pass counts a minute after (`SETTLE`). A failure counts once no
+check is pending; `STALE` is a failure, as the check never finished, unless a
+newer run superseded it (`current_checks`). A pull request that conflicts
+with its base, polled or when a merge is refused (`pr_view_mergeable` waits
+out GitHub's `UNKNOWN` and GitLab's `CHECKING`), becomes a `resolve_conflicts` step before checks
+count: the implementer merges the PR's current base (`baseRefName`), up to 3
+times in a row. Failed polls are retried. `finish` refuses a worktree on a branch that isn't
+the task's (`owns_branch`: its own, or, before its PR, that renamed by its
+reflog), and cleanup deletes no other. The runner works on snapshots, so what
+it writes back checks the task is still where it was (`finishing`, `attend`,
+`mark_launched`). A merge passes `--match-head-commit` and only
+sets `merge_requested_at`, as GitHub may queue it; the task is merged once a
+poll says so, and its cleanup doesn't force and keeps commits the merge lacks
+(`holds_branch`), so both wait for the user; a request the queue dropped
+(`pr_queued`) is cleared. The auto-merge it may turn on (`merge_armed`) is
+turned off before a fix and on cancel (`disarm`). `merge` claims the task (`merge_in_flight`, not saved) under the
+task lock, and cancel refuses while it's set, so no merge follows a cancel.
+At startup (`resume_interrupted`), a step whose pane runs no program (a
+restart, not an upgrade) gets a new agent, told the step was interrupted.
+The fake `gh` serves one pull request for `tasks-checks-browser-test.ts`.
+The new task form's model menus come from `GET /api/agent-models/{cli}`
+(`agent_models.rs`), which, like plan limits, asks each CLI without a prompt:
+Claude Code's `initialize` control request, Codex's `model/list`, `agy
+models` (only if `agy --help` lists it, as older ones would take it as a
+prompt), and `grok models` (text: `Default model:` and an indented list);
+lists are kept 10 minutes.
+A task's detail shows the pane `focusPane` picks, unless the task is finished
+(`TaskAgent.tsx`): its chat if it has one, else a terminal through
+`usePaneTerminal`, an ordinary viewer of the pane (no automatic claim), which
+takes the wheel only while focused, as alternate-screen agents take it as
+arrow keys. The Agents view's keys skip `[data-task-agent]`, and `<prefix> <prefix>` there
+goes to its pane without leaving the view (a chat's composer, never its host's
+PTY). The detail's `i` focuses it (`TaskAgent`'s `focusRef`), and a second Esc
+within 300 ms (`onDoubleEscape`) gives the keyboard back to the detail, the
+first still reaching the agent. The pool may hold another terminal of the same pane: the store's
+`terminals` gives a pane's entry back to the earlier one as the later goes,
+`terminalAt` finds a terminal by its element (the key overlay, `MobileKeyBar`),
+and `terminalInput` keys sockets by terminal (`inputKey`), not pane.
+`frontend/test-bin/claude` (also `codex`) is a fake agent that carries out
+steps for `tasks-browser-test.ts` and lists fake models.
+A task's `interface` (`[tasks] interface`) set to `chat`, the default, runs
+its agents as chats: `task-agent` returns a `chat` launch and `run-agent`
+runs `agent-host` in place of the CLI, with `[tasks] chat-permissions`
+(default auto) and `[chat]`'s args. The host records its chat on the
+step (`Tasks::record_chat`, also for follow-ups), so a step interrupted by a
+restart resumes the agent's session while `restart-step` starts afresh.
+Follow-ups and reminders are prompt commands; a chat message counts as typing
+(`Chats::typed_at`) unless automated (oodi's prompts, the launch prompt). A
+host that ended is an exited agent, and cancel and cleanup send `stop` before
+closing panes (`close_agent_pane`).
