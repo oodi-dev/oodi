@@ -336,6 +336,21 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         focusSection(section);
       },
     },
+    // The docs editor view's buttons, while one has focus (the editor itself keeps its keys).
+    {
+      action: 'epic-editor-window',
+      keys: ['g'],
+      label: 'docs window',
+      when: (ctx) => ctx.inDetail && !!ctx.page.editor.pane,
+      run: (ctx) => onGoToPane(ctx.page.editor.pane!.id),
+    },
+    {
+      action: 'epic-editor-close',
+      keys: ['esc'],
+      label: 'close editor',
+      when: (ctx) => ctx.inDetail && !!ctx.page.editor.pane,
+      run: (ctx) => send({ type: 'editor_view', pane_id: ctx.page.editor.pane!.id, op: { kind: 'hide' } }),
+    },
     // The epic page's sections, by number.
     ...(['tasks', 'docs', 'history', 'compaction'] as const).map((name, i): PageKey<EpicsCtx> => ({
       action: `epic-section-${name}`,

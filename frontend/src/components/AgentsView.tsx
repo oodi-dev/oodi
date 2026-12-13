@@ -766,9 +766,28 @@ export function AgentsView({ route, send, request }: Props) {
         setSelectedId(entry.paneId);
       },
     },
-    { action: 'agent-go-to-pane', keys: ['enter'], label: 'go to pane', when: someSelected, run: press(false) },
+    {
+      action: 'agent-go-to-pane',
+      keys: ['enter', 'g'],
+      hintKeys: ['enter'],
+      label: 'go to pane',
+      when: someSelected,
+      run: press(false),
+    },
     { action: 'agent-show', keys: ['space'], label: 'show/hide', when: someSelected, run: press(true) },
     { action: 'agent-only', keys: ['o'], label: 'only', when: someSelected, run: (ctx) => toggleOnly(ctx.selected!) },
+    {
+      action: 'agent-chat',
+      keys: ['i'],
+      label: 'open chat',
+      when: (ctx) => someSelected(ctx) && !!ctx.selected!.chat,
+      run: (ctx) => {
+        const entry = ctx.selected!;
+        useStore.getState().hideEditorSurfaces(entry.paneId);
+        useStore.getState().toggleChat(entry.paneId, true);
+        select(entry);
+      },
+    },
     {
       action: 'agent-next-session',
       keys: ['s'],
@@ -1099,16 +1118,15 @@ export function AgentsView({ route, send, request }: Props) {
                       {entry.chat && (
                         <IconButton
                           label="Open chat"
-                          tooltip="Open chat"
+                          tooltip="Open chat (i)"
                           icon={<MessagesSquare />}
                           variant="ghost"
                           size="sm"
+                          data-agent-action="agent-chat"
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            useStore.getState().hideEditorSurfaces(entry.paneId);
-                            useStore.getState().toggleChat(entry.paneId, true);
-                            select(entry);
+                            liveKeys.run('agent-chat', { selected: entry });
                           }}
                         />
                       )}

@@ -491,7 +491,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     },
     {
       action: 'workspace-agent',
-      keys: ['a'],
+      keys: ['o'],
       label: 'open agent',
       when: (ctx) => !!ctx.agentPane,
       run: (ctx) => onGoToPane(ctx.agentPane!),

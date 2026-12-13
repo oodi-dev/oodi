@@ -298,6 +298,8 @@ interface TasksCtx {
   detail: DetailKeys | null;
   /** Set by a review stage's Remove button. */
   stageTo?: number;
+  /** Set by a step report's Show more button: the step's index. */
+  reportTo?: number;
 }
 
 /** What the task detail's own keys act on. */
@@ -312,6 +314,8 @@ interface DetailKeys {
   description: { shown: boolean; open: boolean };
   /** Whether it shows a timeline. */
   timeline: boolean;
+  /** The steps whose report has a Show more, and those showing all. */
+  reports: { toggles: number[]; open: number[] };
 }
 
 /** Whether the detail has focus and its task allows `ability` and isn't already doing `type`. */
@@ -419,6 +423,9 @@ export function TasksView({
   const agentInput = useRef<(() => void) | null>(null);
   // The task whose description shows whole, until another shows, and whether its toggle shows.
   const [descriptionOpen, setDescriptionOpen] = useState<number | null>(null);
+  // The detail's step reports: those showing all, and those with a Show more, by step index.
+  const [reportsOpen, setReportsOpen] = useState<{ task: number; steps: number[] } | null>(null);
+  const [reportToggles, setReportToggles] = useState<{ task: number; steps: number[] } | null>(null);
   const [descriptionToggle, setDescriptionToggle] = useState(false);
   const chatHidden = useStore((s) => s.chatHidden);
   // The detail's timeline row's scale.
@@ -668,11 +675,24 @@ export function TasksView({
             open: descriptionOpen === detailTask.id,
           },
           timeline: taskSegments(detailTask, now).length > 0,
+          reports: {
+            toggles: reportToggles?.task === detailTask.id ? reportToggles.steps : [],
+            open: reportsOpen?.task === detailTask.id ? reportsOpen.steps : [],
+          },
         }
       : null;
   useEffect(() => {
     if (descriptionOpen !== null && descriptionOpen !== detailTask?.id) setDescriptionOpen(null);
-  }, [descriptionOpen, detailTask?.id]);
+    if (reportsOpen && reportsOpen.task !== detailTask?.id) setReportsOpen(null);
+  }, [descriptionOpen, reportsOpen, detailTask?.id]);
+  /** Records whether a report of the shown task has a Show more. */
+  const onReportToggleShown = useCallback((task: number, step: number, shown: boolean) => {
+    setReportToggles((was) => {
+      const steps = was?.task === task ? was.steps : [];
+      if (steps.includes(step) === shown) return was;
+      return { task, steps: shown ? [...steps, step] : steps.filter((s) => s !== step) };
+    });
+  }, []);
   /** Gives the keyboard back to the detail, from its agent. */
   const focusDetail = () => {
     const section = sectionNamed('detail');
@@ -1140,6 +1160,26 @@ export function TasksView({
       when: inDetail((detail) => detail.description.shown),
       run: (ctx) => setDescriptionOpen(ctx.detail!.description.open ? null : ctx.detail!.task.id),
     },
+    {
+      action: 'task-reports',
+      keys: ['V'],
+      label: (ctx) => (ctx.detail && allReportsOpen(ctx.detail) ? 'hide reports' : 'show reports'),
+      when: inDetail((detail, ctx) => ctx.reportTo != null || detail.reports.toggles.length > 0),
+      // All of them, or the one its button names.
+      run: (ctx) => {
+        const { task, reports } = ctx.detail!;
+        const { reportTo } = ctx;
+        const steps =
+          reportTo != null
+            ? reports.open.includes(reportTo)
+              ? reports.open.filter((s) => s !== reportTo)
+              : [...reports.open, reportTo]
+            : allReportsOpen(ctx.detail!)
+              ? []
+              : [...new Set([...reports.open, ...reports.toggles])];
+        setReportsOpen({ task: task.id, steps });
+      },
+    },
   ];
   // Keys other than the filter's own don't run from it, so they show no hints there.
   const table: PageKeyTable<TasksCtx> = entries.map((entry) =>
@@ -1362,6 +1402,8 @@ export function TasksView({
               agentInput={agentInput}
               onAgentEscape={focusDetail}
               descriptionOpen={descriptionOpen === selected.id}
+              reportsOpen={reportsOpen?.task === selected.id ? reportsOpen.steps : NO_STEPS}
+              onReportToggleShown={onReportToggleShown}
               onDescriptionToggleShown={setDescriptionToggle}
               timeMode={rowTimeMode}
               onTimeModeChange={setRowTimeMode}
@@ -1521,7 +1563,7 @@ interface DetailProps {
   act: (action: TaskAction) => Promise<void>;
   isBusy: (type: TaskAction['type']) => boolean;
   /** Runs a page key's action (`TasksView`'s table), confirming as its key does. */
-  run: (action: string, overrides?: { stageTo?: number }) => void;
+  run: (action: string, overrides?: { stageTo?: number; reportTo?: number }) => void;
   /** Its step actions, as the task's state allows. */
   step: StepAbilities;
   /** Tells the page whether its agent offers Fit to this screen. */
@@ -1533,6 +1575,9 @@ interface DetailProps {
   /** Whether its description shows whole, and whether its toggle shows. */
   descriptionOpen: boolean;
   onDescriptionToggleShown: (shown: boolean) => void;
+  /** Its step reports showing all, by step index, and what reports whether each has a Show more. */
+  reportsOpen: number[];
+  onReportToggleShown: (task: number, step: number, shown: boolean) => void;
   /** Its timeline's scale. */
   timeMode: TimeMode;
   onTimeModeChange: (mode: TimeMode) => void;
@@ -1555,6 +1600,8 @@ function TaskDetail({
   onAgentEscape,
   descriptionOpen,
   onDescriptionToggleShown,
+  reportsOpen,
+  onReportToggleShown,
   timeMode,
   onTimeModeChange,
   onGoToPane,
@@ -1826,6 +1873,11 @@ function TaskDetail({
         <TaskSteps
           task={task}
           animate={animate}
+          reports={{
+            open: reportsOpen,
+            toggle: (step) => run('task-reports', { reportTo: step }),
+            onToggleShown: (step, shown) => onReportToggleShown(task.id, step, shown),
+          }}
           onRemoveStage={
             canChangeStages(task) && !isBusy('remove_stage')
               ? (index) => run('task-remove-stage', { stageTo: index })
@@ -2111,7 +2163,7 @@ const ROUND_STATUS: Partial<Record<ChecksRound['state'], 'success' | 'error' | '
 };
 
 /** A row's label, description, status, and details. */
-function rowView(task: Task, row: TaskRow, progress: RowProgress) {
+function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: StepReports) {
   const attention = progress === 'active' && task.attention ? ('warning' as const) : undefined;
   switch (row.type) {
     case 'step': {
@@ -2131,9 +2183,8 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress) {
           <VStack gap={0.5}>
             <StepStats task={task} step={real} />
             {real.report && (
-              // Its Show more has no page key yet, as the timeline row's segments have none (task 51).
               <div data-task-report>
-                <StepReport report={real.report} step={label} />
+                <StepReport report={real.report} step={label} index={task.steps.indexOf(real)} reports={reports} />
               </div>
             )}
           </VStack>
@@ -2175,13 +2226,43 @@ function StepStats({ task, step }: { task: Task; step: Step }) {
   );
 }
 
+/** The detail's step reports: which show all, and the page keys' handlers. */
+interface StepReports {
+  open: number[];
+  toggle: (step: number) => void;
+  onToggleShown: (step: number, shown: boolean) => void;
+}
+
+const NO_STEPS: number[] = [];
+
+/** Whether every report with a Show more shows all. */
+const allReportsOpen = (detail: DetailKeys) =>
+  detail.reports.toggles.length > 0 && detail.reports.toggles.every((s) => detail.reports.open.includes(s));
+
 /** A step's report, its summary's first line until expanded. */
-function StepReport({ report, step }: { report: Report; step: string }) {
+function StepReport({
+  report,
+  step,
+  index,
+  reports,
+}: {
+  report: Report;
+  step: string;
+  /** The step's index, for the page's keys. */
+  index: number;
+  reports?: StepReports;
+}) {
   return (
     <CollapsibleText
       text={report.summary}
       type="supporting"
       name={step}
+      {...(reports && {
+        open: reports.open.includes(index),
+        onOpenChange: () => reports.toggle(index),
+        onToggleShown: (shown: boolean) => reports.onToggleShown(index, shown),
+        action: 'task-reports',
+      })}
       details={
         report.findings && (
           <Text type="supporting" color="secondary" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -2275,10 +2356,12 @@ function RowTime({ timing }: { timing: RowTiming }) {
 function TaskSteps({
   task,
   animate,
+  reports,
   onRemoveStage,
 }: {
   task: Task;
   animate: true | undefined;
+  reports?: StepReports;
   /** Removes a review stage that hasn't started. */
   onRemoveStage?: (index: number) => void;
 }) {
@@ -2338,7 +2421,7 @@ function TaskSteps({
                 label={`Task #${task.id} ${STAGE_LABELS[stage].toLowerCase()} steps`}
               >
                 {rows.map(({ row, progress }, index) => {
-                  const view = rowView(task, row, progress);
+                  const view = rowView(task, row, progress, reports);
                   const timing = rowTiming(task, row);
                   const stage = removable(row);
                   return (
