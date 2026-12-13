@@ -1143,7 +1143,12 @@ impl Driver for Claude {
         }
     }
 
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String> {
         match command {
             HostCommand::Prompt {
                 text,
@@ -1160,7 +1165,7 @@ impl Driver for Claude {
                     images: images.len() as u32,
                     queued: during && !now,
                     now,
-                    automated: false,
+                    automated,
                 });
                 if during {
                     self.unread.push_back(text.clone());

@@ -119,7 +119,15 @@ pub trait Driver: Send {
     /// What to write once the agent runs.
     fn start(&mut self, out: &mut Out);
     fn receive(&mut self, message: Value, out: &mut Out);
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String>;
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String>;
+    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+        self.host_command(command, false, out)
+    }
     fn running(&self) -> bool;
     /// When the driver wants `wake` called, if ever.
     fn deadline(&self) -> Option<std::time::Instant> {

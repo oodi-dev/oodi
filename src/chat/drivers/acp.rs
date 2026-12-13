@@ -1684,7 +1684,12 @@ impl Driver for Acp {
         }
     }
 
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String> {
         match command {
             HostCommand::Prompt {
                 text,
@@ -1706,7 +1711,7 @@ impl Driver for Acp {
                     images: images.len() as u32,
                     queued: busy && !now,
                     now,
-                    automated: false,
+                    automated,
                 });
                 if now {
                     // Cancelled, then sent once the cancelled prompt

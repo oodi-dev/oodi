@@ -402,6 +402,7 @@ impl Codex {
         images: u32,
         input: Vec<Value>,
         now: bool,
+        automated: bool,
         out: &mut Out,
     ) {
         out.event(ChatEvent::UserMessage {
@@ -409,7 +410,7 @@ impl Codex {
             images,
             queued: self.running && !now,
             now,
-            automated: false,
+            automated,
         });
         if now {
             self.superseding.push(input);
@@ -1510,7 +1511,7 @@ impl Codex {
                 });
                 if !text.is_empty() {
                     let input = self.input(&text, &[])?;
-                    self.queue_prompt(text, 0, input, false, out);
+                    self.queue_prompt(text, 0, input, false, false, out);
                 }
                 return Ok(());
             }
@@ -1704,7 +1705,12 @@ impl Driver for Codex {
         }
     }
 
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String> {
         match command {
             HostCommand::Prompt {
                 text,
@@ -1718,7 +1724,7 @@ impl Driver for Codex {
                 let now = self.running && delivery == Delivery::Now;
                 // A typed reply has no question ID. Codex receives it as ordinary input.
                 self.pending.retain(|request_id, (_, request)| {
-                    if !matches!(request, Pending::AsyncQuestions(_)) {
+                    if automated || !matches!(request, Pending::AsyncQuestions(_)) {
                         return true;
                     }
                     out.event(ChatEvent::RequestDone {
@@ -1727,7 +1733,7 @@ impl Driver for Codex {
                     });
                     false
                 });
-                self.queue_prompt(text, images.len() as u32, input, now, out);
+                self.queue_prompt(text, images.len() as u32, input, now, automated, out);
                 if !now {
                     return Ok(());
                 }

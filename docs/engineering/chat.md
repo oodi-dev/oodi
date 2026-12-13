@@ -115,10 +115,10 @@ on normal completion and clear them on interruption or failure.
   A `call_` ID also occurs on `send_message_to_user_async` updates with
   null questions. In default mode the model from task 70 advertised only
   the async question tool even with `default_mode_request_user_input`
-  enabled. A typed prompt resolves all pending async questions. A card
-  answer resolves just that card. Both steer a running turn, waking
-  `clock.sleep` (its `sleep` items carry `durationMs`), or start a new
-  turn if Codex already finished.
+  enabled. A typed prompt resolves all pending async questions. Automated
+  prompts leave them open. A card answer resolves just that card. Replies
+  steer a running turn, waking `clock.sleep` (its `sleep` items carry
+  `durationMs`), or start a new turn if Codex already finished.
 - Claude Code sends `AskUserQuestion` through `can_use_tool`. Grok Build
   2.0.21 sends `_x.ai/ask_user_question`. Both key answers by question
   text. Grok accepts an answer map keyed by ID but treats it as a decline.
