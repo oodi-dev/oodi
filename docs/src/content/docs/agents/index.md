@@ -5,8 +5,8 @@ sidebar:
   label: "Overview"
 ---
 
-oodi tracks Claude Code, Codex, Antigravity CLI, Grok Build, and
-OpenCode in your panes so you can see which agents need attention. It can
+oodi tracks Claude Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI,
+and OpenCode in your panes so you can see which agents need attention. It can
 also run them for you:
 
 - A [chat](chat.md) shows Claude Code, Codex, Antigravity CLI, or Grok Build
@@ -21,7 +21,7 @@ also run them for you:
 ## Setup
 
 Run this once to set up every agent oodi finds (Claude Code, Codex,
-Antigravity CLI, and Grok Build):
+Antigravity CLI, Grok Build, and GitHub Copilot CLI):
 
 ```sh
 oodi skill setup
@@ -37,7 +37,7 @@ It installs, for each agent:
   coordinate other agents. It goes in `~/.claude/skills/oodi` for Claude
   Code (under `CLAUDE_CONFIG_DIR` if set), `~/.gemini/config/skills/oodi`
   for Antigravity CLI, and `~/.agents/skills/oodi` for Codex, Grok Build,
-  and other agents, and tells the agent to read the guide `oodi skill show`
+  GitHub Copilot CLI, and other agents, and tells the agent to read the guide `oodi skill show`
   prints.
 - **A context hook** for all except Grok Build that tells the agent
   at the start of each session which oodi session, window, and pane it runs
@@ -55,7 +55,7 @@ setup again is safe and updates what an older oodi installed.
 | `oodi skill remove`  | Remove it, leaving your other hooks alone    |
 | `oodi skill show`    | Print the guide                              |
 
-`setup` and `remove` take `--agent claude`, `codex`, `agy`, or `grok`
+`setup` and `remove` take `--agent claude`, `codex`, `agy`, `grok`, or `copilot`
 (repeatable), `--dry-run` to report what would change, and `--json`. With no
 agent found, setup puts the skill alone in `~/.agents/skills`. Removing one
 agent keeps a skill in `~/.agents/skills` while another agent set up for
@@ -79,9 +79,16 @@ both only once, so its hooks are the same commands as Claude Code's. Grok
 Build also reports its state itself, through the
 [program status](detection.md) protocol.
 
+For GitHub Copilot CLI, run `oodi skill setup --agent copilot` and
+restart Copilot. This adds hooks in `~/.copilot/hooks/oodi.json`.
+Copilot reports when it needs permission or an answer and when a turn
+finishes. Use `/oodi` to load the skill. If you set `COPILOT_HOME` to
+another directory, setup puts both `hooks/oodi.json` and `skills/oodi`
+there because Copilot stops reading shared skills.
+
 To paste the status hooks yourself instead, print them with
 `oodi generate-claude-code-hooks`, `generate-codex-hooks`,
-`generate-antigravity-hooks`, or `generate-grok-hooks`.
+`generate-antigravity-hooks`, `generate-grok-hooks`, or `generate-copilot-hooks`.
 
 :::note
 Codex runs hooks in a shared background daemon, which reports every turn to the

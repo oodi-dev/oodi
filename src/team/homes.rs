@@ -32,10 +32,17 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// a service may export, which forge CLIs (also as Git credential helpers)
 /// and askpass programs would use over the member's own logins, and Git
 /// identity overrides, which would name the account rather than them.
-const REMOVED: [&str; 25] = [
+const REMOVED: &[&str] = &[
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
+    "COPILOT_HOME",
+    "COPILOT_GITHUB_TOKEN",
+    "COPILOT_PROVIDER_API_KEY",
+    "COPILOT_PROVIDER_API_KEY_COMMAND",
+    "COPILOT_PROVIDER_BEARER_TOKEN",
+    "COPILOT_PROVIDER_HEADERS",
+    "COPILOT_PROVIDERS_CONFIG",
     "GH_CONFIG_DIR",
     "GLAB_CONFIG_DIR",
     "GIT_CONFIG_GLOBAL",

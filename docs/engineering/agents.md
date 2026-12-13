@@ -55,13 +55,13 @@ does, and exits once stdout's reader goes away (`poll` for `POLLOUT`, which
 macOS needs to report it).
 
 `skill.rs` implements `oodi skill setup|status|remove|show`: Claude Code,
-Codex, Antigravity CLI, and Grok Build each get status hooks
+Codex, Antigravity CLI, Grok Build, and GitHub Copilot CLI each get status hooks
 (`extras/*/hooks.json`) and a skill. All except Grok Build get a context
 hook because Grok Build's SessionStart hooks can't add context. The guide is `skills/oodi/SKILL.md` (also what `npx
 skills add` copies), which `show` prints without its frontmatter; the skill
 is a marked stub telling the agent to run `oodi skill show`, in
 `$CLAUDE_CONFIG_DIR/skills/oodi` (`~/.claude`), `~/.agents/skills/oodi`
-(Codex, Grok Build), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
+(Codex, Grok Build, Copilot), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
 and its agent's context hook is skipped. The context hook runs the hidden
 `oodi skill context --agent NAME`, which prints
 `hookSpecificOutput.additionalContext` naming the pane. Hooks merge and remove
@@ -85,6 +85,19 @@ separate fields; `StopCancelled` is an interrupt. It runs hooks from its node
 daemon (`grok` → supervisor `sh` → `node`), so `process_lineage` starts at the
 nearest agent process within a few ancestors. Grok also reports its state over
 OSC 7501, so it has no screen manifest.
+
+Copilot CLI 1.0.125 reports OSC 7501 with `app=copilot`. Its
+[user hooks](https://docs.github.com/en/copilot/reference/hooks-reference)
+in `~/.copilot/hooks/oodi.json` are flat arrays of Bash commands.
+Use Claude-compatible event names for status so stdin includes
+`hook_event_name`. `Stop` corresponds to `agentStop`. The native
+`notification` event includes that field and uses `sessionId`. Match
+`permission_prompt` and `elicitation_dialog` for visible prompts.
+Both `preToolUse` and `permissionRequest` can run for automatically
+approved calls. Native `sessionStart` reads top-level `additionalContext`.
+A custom `COPILOT_HOME` moves the hooks and switches skill discovery
+to `$COPILOT_HOME/skills`. Team homes clear this override. Folder trust
+is in `config.json` under `trustedFolders`.
 
 ## Plan limits
 

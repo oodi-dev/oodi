@@ -528,6 +528,9 @@ pub(crate) struct PaneNotifyRequest {
     /// Harness identity; shared by every event in one agent session.
     #[serde(alias = "conversationId")]
     session_id: Option<String>,
+    /// Copilot notifications. Grok sends both spellings.
+    #[serde(rename = "sessionId")]
+    session_id_camel: Option<String>,
     /// Turn identity, when the harness provides one.
     turn_id: Option<String>,
     /// Claude Code: shared by every event of one turn.
@@ -706,7 +709,12 @@ impl PaneNotifyRequest {
     ) -> Option<AgentReport> {
         Some(AgentReport {
             event: infer_agent_event(event, self.notification_type.as_deref())?,
-            session_id: clean_status_field(self.session_id.clone(), 128),
+            session_id: clean_status_field(
+                self.session_id
+                    .clone()
+                    .or_else(|| self.session_id_camel.clone()),
+                128,
+            ),
             turn_id: clean_status_field(self.turn_id.clone().or(self.prompt_id.clone()), 128),
             tool: self.tool(),
             process: lineage.first().copied(),
@@ -819,7 +827,7 @@ fn truncate_msg(s: &str, max: usize) -> String {
     tag = "Notifications",
     operation_id = "notify-pane",
     summary = "Report an agent event",
-    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
     params(
         ("pane_id", description = "Pane ID"),
     ),
@@ -1444,7 +1452,10 @@ fn infer_agent_event(event: &str, notification_type: Option<&str>) -> Option<Age
                 let value = value.to_ascii_lowercase();
                 matches!(
                     value.as_str(),
-                    "permission_prompt" | "approval_request" | "approval_required"
+                    "permission_prompt"
+                        | "elicitation_dialog"
+                        | "approval_request"
+                        | "approval_required"
                 )
             }) =>
         {
@@ -2918,6 +2929,44 @@ mod pane_notification_tests {
         assert_eq!(truncate_msg(&text, 200), format!("{}…", "a".repeat(199)));
         assert_eq!(truncate_msg("你好世界", 5), "你…");
         assert_eq!(truncate_msg("🙂", 4), "🙂");
+    }
+
+    #[test]
+    fn resolves_copilot_payloads() {
+        // Copilot CLI 1.0.125, with paths, timestamps and session IDs shortened.
+        for (payload, expected) in [
+            (
+                serde_json::json!({"hook_event_name":"SessionStart","session_id":"s","source":"new","initial_prompt":"Write a file"}),
+                AgentEvent::SessionStart,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"s","prompt":"Write a file"}),
+                AgentEvent::TurnStart,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"Notification","sessionId":"s","message":"Run command: echo hello > test66.txt","title":"Permission needed","notification_type":"permission_prompt"}),
+                AgentEvent::PermissionRequest,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"PostToolUse","session_id":"s","tool_use_id":"call_1","tool_name":"Bash","tool_input":{"command":"echo hello > test66.txt","description":"Write file"},"tool_result":{"result_type":"success"}}),
+                AgentEvent::ToolFinished,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"Stop","session_id":"s","stop_reason":"end_turn","stop_hook_active":false}),
+                AgentEvent::TurnFinished,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"SessionEnd","session_id":"s","reason":"user_exit"}),
+                AgentEvent::SessionEnd,
+            ),
+        ] {
+            let req: PaneNotifyRequest = serde_json::from_value(payload).unwrap();
+            let report = req
+                .agent_report(&req.resolve_event(), None, Vec::new())
+                .unwrap();
+            assert_eq!(report.event, expected);
+            assert_eq!(report.session_id.as_deref(), Some("s"));
+        }
     }
 
     #[test]

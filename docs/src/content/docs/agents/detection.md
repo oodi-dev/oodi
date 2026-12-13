@@ -12,7 +12,7 @@ screen rules oodi uses to detect it.
 oodi combines four kinds of evidence:
 
 - **Processes.** It detects interactive Codex, Claude Code,
-  Antigravity CLI, Grok Build, and OpenCode processes under each pane's shell, including known Node/Bun entry points,
+  Antigravity CLI, Grok Build, GitHub Copilot CLI, and OpenCode processes under each pane's shell, including known Node/Bun entry points,
   about once a second. The foreground job selects the agent whose screen it
   reads. A confirmed process exit clears the status even when Ctrl+C skips the
   end hook. Suspended or background agents stay listed with unknown activity,
@@ -61,7 +61,9 @@ oodi uses these rules to resolve conflicting reports.
   is interrupted, and an error or a step, invocation, or token limit fails.
   One sent while background tasks still run (`fullyIdle: false`) doesn't end
   the turn, since those tasks resume it; its last `Stop` does.
-- Grok Build has no bundled screen rules: it reports its state over OSC 7501.
+- Grok Build and GitHub Copilot CLI report their state over OSC 7501,
+  so neither needs bundled screen rules. Process detection includes
+  `copilot -i` and skips `copilot -p`, `--prompt`, `--acp`, and CLI subcommands.
   It runs hooks from a helper process, so a hook's report names the nearest
   agent above it. A canceled turn (`StopCancelled`) is interrupted.
 - Hooks may report a wrapper's child process; the process scan's own choice

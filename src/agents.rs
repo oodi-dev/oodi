@@ -22,10 +22,17 @@ pub enum AgentCli {
     Codex,
     Agy,
     Grok,
+    Copilot,
 }
 
 impl AgentCli {
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok];
+    pub const ALL: [Self; 5] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Agy,
+        Self::Grok,
+        Self::Copilot,
+    ];
 
     pub const fn program(self) -> &'static str {
         match self {
@@ -33,6 +40,7 @@ impl AgentCli {
             Self::Codex => "codex",
             Self::Agy => "agy",
             Self::Grok => "grok",
+            Self::Copilot => "copilot",
         }
     }
 
@@ -42,12 +50,14 @@ impl AgentCli {
             Self::Codex => "Codex",
             Self::Agy => "Antigravity CLI",
             Self::Grok => "Grok Build",
+            Self::Copilot => "GitHub Copilot CLI",
         }
     }
 
     pub fn supports_chat(self) -> bool {
         match self {
             Self::Claude | Self::Codex | Self::Agy | Self::Grok => true,
+            Self::Copilot => false,
         }
     }
 
@@ -66,6 +76,7 @@ impl AgentCli {
     pub fn supports_tasks(self) -> bool {
         match self {
             Self::Claude | Self::Codex | Self::Agy | Self::Grok => true,
+            Self::Copilot => false,
         }
     }
 
@@ -80,13 +91,14 @@ impl AgentCli {
     pub fn supports_plan_limits(self) -> bool {
         match self {
             Self::Claude | Self::Codex | Self::Agy | Self::Grok => true,
+            Self::Copilot => false,
         }
     }
 
     pub fn supports_telemetry(self) -> bool {
         match self {
             Self::Claude | Self::Codex | Self::Grok => true,
-            Self::Agy => false,
+            Self::Copilot | Self::Agy => false,
         }
     }
 

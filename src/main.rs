@@ -380,6 +380,11 @@ async fn main() {
         return;
     }
 
+    if let Some(config::SubCommand::GenerateCopilotHooks) = args.command {
+        print!("{}", AgentCli::Copilot.hook_snippet());
+        return;
+    }
+
     if let Some(config::SubCommand::GenerateFishTheme) = args.command {
         print!("{}", fish_integration::theme());
         return;

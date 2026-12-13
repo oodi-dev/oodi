@@ -159,7 +159,7 @@ fn command(
                         ),
                     );
             }
-            AgentCli::Agy => {}
+            AgentCli::Agy | AgentCli::Copilot => {}
         }
     }
     command.args(args);

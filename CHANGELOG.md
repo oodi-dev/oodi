@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Track GitHub Copilot CLI in panes and install its hooks and skill with
+  `oodi skill setup --agent copilot`
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A66-copilot-cli)).
+
 ### Changed
 
 - Removed Gemini CLI support, including `generate-gemini-cli-hooks` and

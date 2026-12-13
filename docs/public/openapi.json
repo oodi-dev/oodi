@@ -5715,7 +5715,7 @@
           "Notifications"
         ],
         "summary": "Report an agent event",
-        "description": "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+        "description": "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
         "operationId": "notify-pane",
         "parameters": [
           {
@@ -7620,7 +7620,8 @@
           "claude",
           "codex",
           "agy",
-          "grok"
+          "grok",
+          "copilot"
         ]
       },
       "AgentLimit": {
@@ -12819,6 +12820,13 @@
               "null"
             ],
             "description": "Harness identity; shared by every event in one agent session."
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Copilot notifications. Grok sends both spellings."
           },
           "turn_id": {
             "type": [

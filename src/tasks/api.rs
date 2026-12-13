@@ -351,6 +351,7 @@ fn permission_args(cli: AgentCli, permissions: Permissions) -> &'static [&'stati
         (AgentCli::Agy, Permissions::AcceptEdits) => &["--mode", "accept-edits"],
         (AgentCli::Agy, Permissions::Auto) => &["--mode", "auto"],
         (AgentCli::Agy, Permissions::Bypass) => &["--dangerously-skip-permissions"],
+        (AgentCli::Copilot, _) => &[],
         (AgentCli::Grok, Permissions::Ask) => &["--permission-mode", "default"],
         (AgentCli::Grok, Permissions::AcceptEdits) => &["--permission-mode", "acceptEdits"],
         (AgentCli::Grok, Permissions::Auto) => &["--permission-mode", "auto"],
@@ -406,6 +407,7 @@ pub(crate) fn approval_flag(cli: AgentCli, args: &[String]) -> Option<&str> {
                 }
             }
             AgentCli::Agy => named(arg, &["--mode", "--dangerously-skip-permissions"]),
+            AgentCli::Copilot => false,
             AgentCli::Grok => named(
                 arg,
                 &[
@@ -535,6 +537,7 @@ pub fn launch_args(
             args.extend(["--".into(), prompt]);
             Ok(args)
         }
+        AgentCli::Copilot => unreachable!("checked task support"),
         AgentCli::Grok => {
             let mut args = config.grok_args.clone();
             args.extend(mode);

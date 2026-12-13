@@ -2,14 +2,19 @@
 
 use std::time::Duration;
 
+use clap::{
+    builder::{PossibleValuesParser, TypedValueParser},
+    ValueEnum,
+};
 use reqwest::Method;
 
 use super::event::AgentCli;
 
 #[derive(clap::Args, Clone, Debug)]
 pub struct ChatArgs {
-    /// claude, codex, agy, or grok; default `[chat] default-agent`.
-    #[arg(value_enum)]
+    /// The agent to run. Defaults to `[chat] default-agent`.
+    #[arg(value_parser = PossibleValuesParser::new(AgentCli::chat_agents().map(AgentCli::program))
+        .try_map(|name| AgentCli::from_str(&name, false)))]
     pub agent: Option<AgentCli>,
     /// The model, as the agent names it; default the agent's.
     #[arg(long)]

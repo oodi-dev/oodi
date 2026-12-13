@@ -668,7 +668,7 @@ pub enum SubCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build) to use oodi: a skill that
+    /// Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI) to use oodi: a skill that
     /// teaches them its CLI, and a hook that tells them which pane they run
     /// in. Both take their text from the installed oodi when they run.
     Skill {
@@ -746,6 +746,8 @@ pub enum SubCommand {
     GenerateAntigravityHooks,
     /// Print a Grok Build hooks file (~/.grok/hooks/oodi.json) for oodi pane notifications.
     GenerateGrokHooks,
+    /// Print GitHub Copilot CLI hooks (~/.copilot/hooks/oodi.json) for oodi pane notifications.
+    GenerateCopilotHooks,
     /// Print a fish theme that follows the oodi color scheme.
     GenerateFishTheme,
     /// Install the oodi fish theme and a conf.d snippet for oodi panes, which
@@ -1365,6 +1367,7 @@ impl ChatConfig {
             AgentCli::Codex => &self.codex_args,
             AgentCli::Agy => &self.agy_args,
             AgentCli::Grok => &self.grok_args,
+            AgentCli::Copilot => &[],
         }
     }
 }
@@ -4672,6 +4675,11 @@ palette:
     fn chat_defaults_require_chat_support() {
         for agent in AgentCli::ALL {
             let name = agent.program();
+            assert_eq!(
+                CliArgs::try_parse_from(["oodi", "chat", name]).is_ok(),
+                agent.supports_chat(),
+                "{name}"
+            );
             for setting in ["[chat]\ndefault-agent", "[epics]\ncompact-agent"] {
                 let text = format!("{setting} = '{name}'");
                 assert_eq!(
