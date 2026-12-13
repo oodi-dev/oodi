@@ -121,11 +121,18 @@ impl RunAs {
         self,
         f: impl FnOnce() -> R + Send + 'static,
     ) -> Result<R, tokio::task::JoinError> {
+        /// Puts back what the thread ran as, even if `f` panics: the
+        /// pool reuses the thread for others' work.
+        struct Restore(Option<RunAs>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let before = self.0.take().unwrap_or_default();
+                THREAD.with(|thread| *thread.borrow_mut() = before);
+            }
+        }
         tokio::task::spawn_blocking(move || {
-            let before = THREAD.with(|thread| thread.replace(self));
-            let result = f();
-            THREAD.with(|thread| *thread.borrow_mut() = before);
-            result
+            let _restore = Restore(Some(THREAD.with(|thread| thread.replace(self))));
+            f()
         })
         .await
     }
@@ -220,6 +227,18 @@ mod tests {
         let run_as = RunAs::at(Uuid::new_v4(), PathBuf::from("/homes/ada"));
         let seen = run_as.clone().spawn_blocking(RunAs::thread).await.unwrap();
         assert_eq!(seen, run_as);
+        let after = tokio::task::spawn_blocking(RunAs::thread).await.unwrap();
+        assert_eq!(after, RunAs::server());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_panic_leaves_no_member_on_the_thread() {
+        // One blocking thread, so the next work reuses it.
+        let run_as = RunAs::at(Uuid::new_v4(), PathBuf::from("/homes/ada"));
+        assert!(run_as
+            .spawn_blocking(|| panic!("in the member's work"))
+            .await
+            .is_err());
         let after = tokio::task::spawn_blocking(RunAs::thread).await.unwrap();
         assert_eq!(after, RunAs::server());
     }
