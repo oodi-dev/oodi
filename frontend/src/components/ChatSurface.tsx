@@ -398,18 +398,20 @@ function ModelMenu({ view, canSend, onPick }: { view: ChatView; canSend: boolean
     <DropdownMenu
       button={{ label: view.info.model ?? 'Default model', size: 'sm', variant: 'ghost', isDisabled: !canSend }}
       onOpenChange={(open) => {
-        if (open) void agentModels(view.agent).then(setList);
+        if (open && !view.info.models) void agentModels(view.agent).then(setList);
       }}
       items={
-        list === null
-          ? [{ label: 'Loading…', isDisabled: true }]
-          : list.models.length === 0
-            ? [{ label: list.error ? 'Models unavailable' : 'No models', isDisabled: true }]
-            : list.models.map((model) => ({
-                label: model.label,
-                description: model.description ?? undefined,
-                onClick: () => onPick(model.id),
-              }))
+        view.info.models
+          ? view.info.models.map((model) => ({ label: model, onClick: () => onPick(model) }))
+          : list === null
+            ? [{ label: 'Loading…', isDisabled: true }]
+            : list.models.length === 0
+              ? [{ label: list.error ? 'Models unavailable' : 'No models', isDisabled: true }]
+              : list.models.map((model) => ({
+                  label: model.label,
+                  description: model.description ?? undefined,
+                  onClick: () => onPick(model.id),
+                }))
       }
     />
   );
@@ -422,7 +424,7 @@ function ModelMenu({ view, canSend, onPick }: { view: ChatView; canSend: boolean
 function useEfforts(view: ChatView | null): { effort: string | null; efforts: string[] } {
   const [list, setList] = useState<AgentModels | null>(null);
   const agent = view?.agent;
-  const known = !!view?.info.efforts;
+  const known = !!(view?.info.efforts || view?.info.models);
   useEffect(() => {
     if (!agent || known) return;
     let live = true;
@@ -436,7 +438,7 @@ function useEfforts(view: ChatView | null): { effort: string | null; efforts: st
   const listed = model
     ? (list?.models.find((m) => m.id === model) ?? (list?.default?.id === model ? list.default : undefined))
     : list?.default;
-  return { effort: view.info.effort, efforts: view.info.efforts ?? listed?.efforts ?? [] };
+  return { effort: view.info.effort, efforts: view.info.efforts ?? (known ? [] : (listed?.efforts ?? [])) };
 }
 
 const effortLabel = (effort: string | null) => (effort ? `${effort} effort` : 'Default effort');

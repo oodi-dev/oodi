@@ -122,7 +122,8 @@ children, caches the `oodi skill context` promise per root session until
 `experimental.chat.system.transform` rebuilds the prompt.
 
 Copilot CLI 1.0.125 reports OSC 7501 with `app=copilot`. It also runs
-hooks in prompt mode. `process_lineage` ignores a direct Copilot reporter
+hooks in prompt and ACP modes. The [chat host](chat.md) sets
+`OODI_CHAT_HOST=1` to suppress status posts in ACP. `process_lineage` ignores a direct Copilot reporter
 whose arguments identify a noninteractive command. Guest requests have
 no host PID. A tool completion carries no lineage and cannot start an
 agent on its own. Copilot's

@@ -193,7 +193,11 @@ impl Host {
             },
         );
         let argv: Vec<OsString> = driver.args().into_iter().map(OsString::from).collect();
-        let mut child = crate::agent_launch::piped(agent, &argv)?
+        let mut command = crate::agent_launch::piped(agent, &argv)?;
+        if agent == AgentCli::Copilot {
+            command.env("OODI_CHAT_HOST", "1");
+        }
+        let mut child = command
             .spawn()
             .map_err(|e| format!("cannot run {}: {e}", agent.program()))?;
         #[cfg(windows)]

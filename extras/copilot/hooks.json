@@ -4,21 +4,21 @@
     "SessionStart": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3
       }
     ],
     "UserPromptSubmit": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3
       }
     ],
     "notification": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3,
         "matcher": "permission_prompt|elicitation_dialog"
       }
@@ -26,28 +26,28 @@
     "PostToolUse": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3
       }
     ],
     "PostToolUseFailure": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3
       }
     ],
     "SessionEnd": [
       {
         "type": "command",
-        "bash": "curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
+        "bash": "test \"${OODI_CHAT_HOST:-}\" = 1 || curl --connect-timeout 1 --max-time 2 -H \"X-Oodi-Agent-Pid: ${PPID}\" -H \"Authorization: Bearer ${OODI_AUTH_TOKEN}\" -sS --fail -X POST -H 'Content-Type: application/json' --data-binary @- \"${OODI_API_URL}/api/panes/${OODI_PANE_ID}/notify\" >/dev/null 2>&1 || true # oodi-notify",
         "timeoutSec": 3
       }
     ]

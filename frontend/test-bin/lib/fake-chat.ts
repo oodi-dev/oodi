@@ -1,5 +1,5 @@
 // A fake headless agent for chat browser tests: `claude -p --input-format
-// stream-json`, `codex app-server`, `agy acp`, and `grok agent stdio`. Each prompt runs a script
+// stream-json`, `codex app-server`, `agy acp`, `grok agent stdio`, and `copilot --acp --stdio`. Each prompt runs a script
 // picked by its words (see `script`); a task step's prompt runs the fake
 // agent's own turn (`claude` with FAKE_TURN_ONLY) and replies with its output.
 // "crash" exits, as an agent that died.
@@ -17,7 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
-type Agent = 'claude' | 'codex' | 'agy' | 'grok';
+type Agent = 'claude' | 'codex' | 'agy' | 'grok' | 'copilot';
 const agent = process.argv[2] as Agent;
 const args = process.argv.slice(3);
 const dir = process.env.OODI_FAKE_AGENTS;
@@ -638,7 +638,7 @@ async function codex() {
   }
 }
 
-// ---- Antigravity CLI and Grok Build: ACP ----
+// ---- Antigravity CLI, Grok Build and Copilot: ACP ----
 const ACP = {
   agy: {
     models: [
@@ -650,6 +650,10 @@ const ACP = {
       { id: 'accept-edits', name: 'Accept edits' },
       { id: 'auto', name: 'Auto' },
     ],
+  },
+  copilot: {
+    models: [{ modelId: 'fake-copilot' }, { modelId: 'fake-copilot-fast' }],
+    modes: [{ id: 'agent', name: 'Agent' }],
   },
   grok: {
     models: [
@@ -664,7 +668,7 @@ const ACP = {
   },
 };
 
-async function acp(flavor: 'agy' | 'grok') {
+async function acp(flavor: 'agy' | 'grok' | 'copilot') {
   const { models, modes } = ACP[flavor];
   let session = `fake-${flavor}-${process.pid}`;
   let model = models[0].modelId;
@@ -672,7 +676,15 @@ async function acp(flavor: 'agy' | 'grok') {
   let cancelled = false;
   const update = (body: Record<string, unknown>) =>
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: session, update: body } });
+  let effort = 'medium';
+  let permissions = 'off';
+  const configOptions = () => [
+    { id: 'allow_all', currentValue: permissions },
+    { id: 'model', currentValue: model, options: models.map(({ modelId }) => ({ value: modelId })) },
+    { id: 'reasoning_effort', currentValue: effort, options: [{ value: 'medium' }, { value: 'high' }] },
+  ];
   const opened = () => ({
+    ...(flavor === 'copilot' && { configOptions: configOptions() }),
     sessionId: session,
     models: { currentModelId: model, availableModels: models },
     modes: { currentModeId: 'default', availableModes: modes },
@@ -759,7 +771,7 @@ async function acp(flavor: 'agy' | 'grok') {
           protocolVersion: 1,
           agentCapabilities: {
             loadSession: true,
-            sessionCapabilities: flavor === 'agy' ? { resume: {}, additionalDirectories: {} } : { list: {}, resume: {}, close: {} },
+            sessionCapabilities: flavor === 'copilot' ? { list: {}, close: {} } : flavor === 'agy' ? { resume: {}, additionalDirectories: {} } : { list: {}, resume: {}, close: {} },
           },
         });
         break;
@@ -785,7 +797,12 @@ async function acp(flavor: 'agy' | 'grok') {
       case 'session/set_mode':
       case 'session/set_config_option':
         log({ [message.method]: params });
-        reply({});
+        if (flavor === 'copilot') {
+          if (params.configId === 'model') model = params.value;
+          if (params.configId === 'reasoning_effort') effort = params.value;
+          if (params.configId === 'allow_all') permissions = params.value;
+          reply({ configOptions: configOptions() });
+        } else reply({});
         break;
       case 'session/prompt': {
         const text = (params.prompt ?? []).filter((p: { type: string }) => p.type === 'text').map((p: { text: string }) => p.text).join('');
@@ -804,5 +821,5 @@ async function acp(flavor: 'agy' | 'grok') {
 }
 
 process.on('SIGTERM', () => process.exit(0));
-const run: Record<Agent, () => Promise<void>> = { claude, codex, agy: () => acp('agy'), grok: () => acp('grok') };
+const run: Record<Agent, () => Promise<void>> = { claude, codex, agy: () => acp('agy'), grok: () => acp('grok'), copilot: () => acp('copilot') };
 await run[agent]();

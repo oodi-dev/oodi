@@ -11933,7 +11933,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AgentCli",
-                "description": "claude, codex, agy, or grok; default `[chat] default-agent`."
+                "description": "claude, codex, agy, grok, or copilot; default `[chat] default-agent`."
               },
               {
                 "type": "null"
@@ -12368,7 +12368,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AgentCli",
-                "description": "claude, codex, agy, or grok; by default `[chat] default-agent`."
+                "description": "claude, codex, agy, or grok. Uses `[chat] default-agent` if it supports tasks, else claude."
               },
               {
                 "type": "null"
@@ -14154,6 +14154,16 @@
               "string",
               "null"
             ]
+          },
+          "models": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Model IDs offered by this session."
           },
           "mode": {
             "type": [

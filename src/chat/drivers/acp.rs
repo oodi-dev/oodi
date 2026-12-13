@@ -1,4 +1,4 @@
-//! The Agent Client Protocol (v1) over stdio, as `agy acp` and `grok agent
+//! The Agent Client Protocol (v1) over stdio, as `copilot --acp --stdio`, `agy acp`, and `grok agent
 //! stdio` speak it. This client advertises no capabilities, so agents keep
 //! files and terminals to themselves; `Flavor` holds what is particular to an
 //! agent.
@@ -24,11 +24,21 @@ const QUIET: Duration = Duration::from_secs(8);
 pub enum Flavor {
     Agy,
     Grok,
+    // Copilot 1.0.125 reports usage but no background task lifecycle.
+    Copilot,
 }
 
 impl Flavor {
     fn args(self, options: &Options) -> Vec<String> {
         match self {
+            Self::Copilot => {
+                let mut args = vec!["--acp".into(), "--stdio".into()];
+                for dir in &options.add_dirs {
+                    args.extend(["--add-dir".into(), dir.clone()]);
+                }
+                args.extend(options.extra_args.iter().cloned());
+                args
+            }
             Self::Agy => {
                 let mut args = vec!["acp".to_string()];
                 if options.permissions == Permissions::Bypass {
@@ -67,6 +77,7 @@ impl Flavor {
             // Grok's modes are Agent, Plan, and Ask (questions only); its
             // approval mode is set apart, in `session_meta`.
             (Self::Grok, _) => &["default"],
+            (Self::Copilot, _) => &[],
         }
     }
 
@@ -83,14 +94,14 @@ impl Flavor {
     /// Whether the driver answers edit permission requests itself, for an
     /// accept-edits mode the agent lacks.
     fn approves_edits(self, permissions: Permissions) -> bool {
-        self == Self::Grok && permissions == Permissions::AcceptEdits
+        matches!(self, Self::Grok | Self::Copilot) && permissions == Permissions::AcceptEdits
     }
 
     /// The session config option that sets the effort.
     fn effort_option(self) -> &'static str {
         match self {
             Self::Agy => "thought_level",
-            Self::Grok => "reasoning_effort",
+            Self::Grok | Self::Copilot => "reasoning_effort",
         }
     }
 
@@ -103,6 +114,7 @@ impl Flavor {
         }
         let model = opened["models"]["currentModelId"]
             .as_str()
+            .or_else(|| options.iter().find(|o| o["id"] == "model")?["currentValue"].as_str())
             .unwrap_or("This model");
         let Some(option) = options
             .iter()
@@ -168,9 +180,11 @@ pub struct Acp {
     failed: Option<String>,
     /// `session/set_mode` requests by id: the mode asked for, shown once accepted.
     mode_requests: HashMap<u64, String>,
-    /// Grok's switch to the model asked for, which lists that model's
+    /// The switch to the model asked for, which lists that model's
     /// efforts: the effort and prompts wait for it.
     switching_model: Option<u64>,
+    /// Copilot must confirm this setting before the first prompt.
+    setting_permissions: Option<(u64, &'static str)>,
     /// Effort changes by request id: the effort asked for.
     effort_requests: HashMap<u64, String>,
     /// Running tool calls' kinds, while the driver approves edits.
@@ -195,17 +209,21 @@ pub struct Acp {
 impl Acp {
     /// Reports why no session opened, dropping prompts waiting for one.
     fn fail(&mut self, message: String, out: &mut Out) {
-        let unsent = std::mem::take(&mut self.queue).len();
-        self.now_queued = 0;
-        let message = match unsent {
-            0 => message,
-            1 => format!("{message}. A message wasn't sent."),
-            n => format!("{message}. {n} messages weren't sent."),
-        };
+        let message = self.discard_queued(message);
         out.event(ChatEvent::Error {
             message: message.clone(),
         });
         self.failed = Some(message);
+    }
+
+    fn discard_queued(&mut self, message: String) -> String {
+        self.now_queued = 0;
+        self.superseding = false;
+        match std::mem::take(&mut self.queue).len() {
+            0 => message,
+            1 => format!("{message}. A message wasn't sent."),
+            n => format!("{message}. {n} messages weren't sent."),
+        }
     }
 
     pub fn new(flavor: Flavor, options: Options) -> Self {
@@ -239,6 +257,7 @@ impl Acp {
             failed: None,
             mode_requests: HashMap::new(),
             switching_model: None,
+            setting_permissions: None,
             effort_requests: HashMap::new(),
             tool_kinds: HashMap::new(),
             context: None,
@@ -267,8 +286,7 @@ impl Acp {
         });
     }
 
-    /// Takes the effort and its choices from the session's config options,
-    /// if `options` lists them; returns whether the info changed.
+    /// Updates session choices and returns whether the info changed.
     fn read_configs(&mut self, options: &Value) -> bool {
         let Some(options) = options.as_array() else {
             return false;
@@ -285,7 +303,40 @@ impl Acp {
                 .filter_map(|choice| choice["value"].as_str().map(str::to_owned))
                 .collect(),
         );
-        let changed = self.info.effort != effort || self.info.efforts != efforts;
+        let mut changed = self.info.effort != effort || self.info.efforts != efforts;
+        // Copilot's configuration replies list models and modes here.
+        if self.flavor == Flavor::Copilot {
+            for option in options {
+                let current = option["currentValue"].as_str().map(str::to_owned);
+                let choices = option["options"].as_array().into_iter().flatten();
+                match option["id"].as_str() {
+                    Some("model") => {
+                        let models = Some(
+                            choices
+                                .filter_map(|o| o["value"].as_str().map(str::to_owned))
+                                .collect(),
+                        );
+                        changed |= self.info.model != current || self.info.models != models;
+                        self.info.model = current;
+                        self.info.models = models;
+                    }
+                    Some("mode") => {
+                        let modes = choices
+                            .filter_map(|o| {
+                                Some(ModeInfo {
+                                    id: o["value"].as_str()?.into(),
+                                    name: o["name"].as_str()?.into(),
+                                })
+                            })
+                            .collect();
+                        changed |= self.info.mode != current || self.info.modes != modes;
+                        self.info.mode = current;
+                        self.info.modes = modes;
+                    }
+                    _ => {}
+                }
+            }
+        }
         self.info.effort = effort;
         self.info.efforts = efforts;
         changed
@@ -358,7 +409,7 @@ impl Acp {
         let mut switching = false;
         if let Some(model) = self.options.model.clone() {
             if self.info.model.as_deref() != Some(model.as_str()) {
-                if self.flavor == Flavor::Grok {
+                if matches!(self.flavor, Flavor::Grok | Flavor::Copilot) {
                     // Its reply lists the new model's options, efforts among them.
                     let id = self.request(
                         "session/set_config_option",
@@ -410,7 +461,7 @@ impl Acp {
             out.event(ChatEvent::Error { message });
             return;
         }
-        self.request(
+        let id = self.request(
             "session/set_config_option",
             json!({
                 "sessionId": self.session.clone().unwrap_or_default(),
@@ -419,9 +470,12 @@ impl Acp {
             }),
             out,
         );
+        if self.flavor == Flavor::Copilot {
+            self.effort_requests.insert(id, effort);
+        }
     }
 
-    /// Grok switched models (or refused): sets the effort against the
+    /// The agent switched models (or refused): sets the effort against the
     /// options its reply lists, then sends waiting prompts.
     fn switched_model(&mut self, result: &Value, error: Option<String>, out: &mut Out) {
         self.switching_model = None;
@@ -457,6 +511,35 @@ impl Acp {
             }
         });
         let result = &message["result"];
+        if let Some((_, expected)) = self
+            .setting_permissions
+            .filter(|(request, _)| *request == id)
+        {
+            self.setting_permissions = None;
+            let confirmed = result["configOptions"].as_array().is_some_and(|options| {
+                options
+                    .iter()
+                    .any(|o| o["id"] == "allow_all" && o["currentValue"] == expected)
+            });
+            match error {
+                Some(error) => self.fail(format!("Copilot couldn't set permissions: {error}"), out),
+                None if !confirmed => self.fail(
+                    "Copilot didn't confirm the requested permissions".into(),
+                    out,
+                ),
+                None => self.opened(result, out),
+            }
+            return;
+        }
+        // Never send queued prompts under the wrong model or mode.
+        let error = if self.flavor == Flavor::Copilot
+            && method == "session/set_config_option"
+            && !self.effort_requests.contains_key(&id)
+        {
+            error.map(|message| self.discard_queued(message))
+        } else {
+            error
+        };
         match method {
             "initialize" => {
                 let capabilities = &result["agentCapabilities"];
@@ -499,6 +582,24 @@ impl Acp {
                 Some(error) => {
                     self.loading = false;
                     self.fail(format!("The agent couldn't open the session: {error}"), out);
+                }
+                None if self.flavor == Flavor::Copilot => {
+                    self.session = result["sessionId"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| self.options.resume.clone());
+                    // Permissions are independent of Agent, Plan and Autopilot.
+                    let value = match self.options.permissions {
+                        Permissions::Ask | Permissions::AcceptEdits => "off",
+                        Permissions::Auto => "auto",
+                        Permissions::Bypass => "on",
+                    };
+                    let id = self.request(
+                        "session/set_config_option",
+                        json!({"sessionId": self.session, "configId": "allow_all", "value": value}),
+                        out,
+                    );
+                    self.setting_permissions = Some((id, value));
                 }
                 None => self.opened(result, out),
             },
@@ -561,6 +662,9 @@ impl Acp {
                         }
                     }
                 }
+                if self.flavor == Flavor::Copilot && method == "session/set_config_option" {
+                    self.next_prompt(out);
+                }
             }
         }
     }
@@ -622,9 +726,19 @@ impl Acp {
         out.event(ChatEvent::TurnStarted);
     }
 
+    /// Let Copilot apply the selected model, effort and mode before prompting.
+    fn ready(&self) -> bool {
+        self.phase == Phase::Ready
+            && !(self.flavor == Flavor::Copilot
+                && self
+                    .requests
+                    .values()
+                    .any(|method| *method == "session/set_config_option"))
+    }
+
     /// Sends the next queued prompt, if no turn runs.
     fn next_prompt(&mut self, out: &mut Out) {
-        if !self.running() && self.phase == Phase::Ready {
+        if !self.running() && self.ready() {
             if let Some((text, images)) = self.queue.pop_front() {
                 self.send_prompt(text, images, out);
             }
@@ -817,6 +931,14 @@ impl Acp {
 
     /// Asks for `mode`, shown once the agent accepts it.
     fn set_mode(&mut self, session: String, mode: String, out: &mut Out) {
+        if self.flavor == Flavor::Copilot {
+            self.request(
+                "session/set_config_option",
+                json!({"sessionId": session, "configId": "mode", "value": mode}),
+                out,
+            );
+            return;
+        }
         let id = self.request(
             "session/set_mode",
             json!({ "sessionId": session, "modeId": mode }),
@@ -1090,7 +1212,11 @@ impl Acp {
             return None;
         }
         let options = params["options"].as_array()?;
-        ["allow_once", "allow_always"].iter().find_map(|wanted| {
+        let kinds: &[&str] = match self.flavor {
+            Flavor::Copilot => &["allow_once"],
+            _ => &["allow_once", "allow_always"],
+        };
+        kinds.iter().find_map(|wanted| {
             options.iter().find(|option| option["kind"] == *wanted)?["optionId"]
                 .as_str()
                 .map(str::to_owned)
@@ -1193,7 +1319,7 @@ impl Driver for Acp {
                     self.end_turn(TurnEnd::Done, None, None, out);
                 }
                 let busy = self.running();
-                let queued = busy || self.phase != Phase::Ready;
+                let queued = busy || !self.ready();
                 let now = busy && delivery == Delivery::Now && self.session.is_some();
                 out.event(ChatEvent::UserMessage {
                     text: text.clone(),
@@ -1271,7 +1397,7 @@ impl Driver for Acp {
             }
             HostCommand::SetModel { model } => {
                 let session = self.session.clone().ok_or("no session yet")?;
-                if self.flavor == Flavor::Grok {
+                if matches!(self.flavor, Flavor::Grok | Flavor::Copilot) {
                     // Its reply lists the new model's options, efforts among them.
                     self.request(
                         "session/set_config_option",
@@ -1285,8 +1411,10 @@ impl Driver for Acp {
                         out,
                     );
                 }
-                self.info.model = Some(model);
-                self.info_changed(out);
+                if self.flavor != Flavor::Copilot {
+                    self.info.model = Some(model);
+                    self.info_changed(out);
+                }
             }
             HostCommand::SetMode { mode } => {
                 let session = self.session.clone().ok_or("no session yet")?;
@@ -1442,6 +1570,106 @@ mod tests {
             writes.extend(out.writes);
         }
         (acp, events, writes)
+    }
+
+    #[test]
+    fn copilot_approves_only_requested_edits_and_reports_usage() {
+        let (acp, events, writes) = replay_as(
+            Flavor::Copilot,
+            "copilot-edit.jsonl",
+            Options {
+                permissions: Permissions::AcceptEdits,
+                extra_args: vec!["--no-color".into()],
+                add_dirs: vec!["/docs".into()],
+                ..Options::default()
+            },
+        );
+        assert_eq!(
+            acp.args(),
+            ["--acp", "--stdio", "--add-dir", "/docs", "--no-color"]
+        );
+        assert_eq!(writes[2]["params"]["value"], "off");
+        assert_eq!(writes[3]["method"], "session/prompt");
+        assert_eq!(writes[4]["id"], 0);
+        assert_eq!(writes[4]["result"]["outcome"]["optionId"], "allow_once");
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, ChatEvent::Permission { .. })));
+        assert!(events.iter().any(|e| matches!(e, ChatEvent::ToolUpdate { edits, .. } if edits.iter().any(|e| e.path == "/work/test2.txt"))));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            ChatEvent::Context {
+                used: 13016,
+                size: Some(64000)
+            }
+        )));
+        let (_, events, _) = replay_as(
+            Flavor::Copilot,
+            "copilot-edit.jsonl",
+            Options {
+                permissions: Permissions::Ask,
+                ..Options::default()
+            },
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ChatEvent::Permission { .. })));
+    }
+
+    #[test]
+    fn copilot_loads_without_replaying_history_and_lists_model_efforts() {
+        let (acp, events, writes) = replay_as(
+            Flavor::Copilot,
+            "copilot-resumed.jsonl",
+            Options {
+                resume: Some("s".into()),
+                permissions: Permissions::Ask,
+                effort: Some("high".into()),
+                ..Options::default()
+            },
+        );
+        assert_eq!(writes[1]["method"], "session/load");
+        assert_eq!(writes[1]["params"]["sessionId"], "s");
+        assert_eq!(writes[2]["params"]["configId"], "allow_all");
+        assert_eq!(writes[3]["params"]["configId"], "reasoning_effort");
+        assert_eq!(writes[3]["params"]["value"], "high");
+        assert_eq!(acp.info.model.as_deref(), Some("gpt-5.4"));
+        assert_eq!(acp.info.models.unwrap(), ["auto", "gpt-5.4"]);
+        assert_eq!(
+            acp.info.efforts.unwrap(),
+            ["low", "medium", "high", "xhigh"]
+        );
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            ChatEvent::AssistantDelta { .. } | ChatEvent::ToolUpdate { .. }
+        )));
+    }
+
+    #[test]
+    fn copilot_waits_for_permissions_and_stops_on_refusal() {
+        for (permissions, value) in [(Permissions::Auto, "auto"), (Permissions::Bypass, "on")] {
+            let mut acp = Acp::new(
+                Flavor::Copilot,
+                Options {
+                    permissions,
+                    ..Options::default()
+                },
+            );
+            let mut out = Out::default();
+            acp.start(&mut out);
+            acp.command(prompt(), &mut out).unwrap();
+            acp.receive(json!({"id":1,"result":{}}), &mut out);
+            acp.receive(json!({"id":2,"result":{"sessionId":"s"}}), &mut out);
+            assert_eq!(out.writes[2]["params"]["value"], value);
+            let response = if permissions == Permissions::Auto {
+                json!({"id":3,"error":{"message":"denied"}})
+            } else {
+                json!({"id":3,"result":{"configOptions":[{"id":"allow_all","currentValue":"off"}]}})
+            };
+            acp.receive(response, &mut out);
+            assert_eq!(out.writes.len(), 3);
+            assert!(acp.command(prompt(), &mut out).is_err());
+        }
     }
 
     #[test]

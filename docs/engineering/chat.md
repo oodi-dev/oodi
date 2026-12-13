@@ -1,9 +1,9 @@
 # Chat
 
-`src/chat/` runs Claude Code, Codex, agy, or Grok Build headless in a pane and shows it
+`src/chat/` runs Claude Code, Codex, agy, Grok Build, or GitHub Copilot CLI headless in a pane and shows it
 over the pane as a chat (`ChatSurface.tsx`). The pane runs the hidden `oodi
 agent-host`, which spawns the agent (`claude -p --input-format stream-json`,
-`codex app-server`, `agy acp`, `grok agent stdio`; the last two speak ACP,
+`codex app-server`, `agy acp`, `grok agent stdio`, `copilot --acp --stdio`; the last three speak ACP,
 `drivers/acp.rs` with a `Flavor` each: Grok's approval mode is `_meta`
 `autoMode`/`yoloMode` when a session opens, its model `grok agent -m`, so
 the session lists that model's efforts, and its effort the
@@ -96,5 +96,22 @@ no turn running start one, which ends after `QUIET` without updates
 ACP driver ignores notifications naming another session (a Grok subagent's
 child session). Prompts sent during a Grok wake turn wait for it. Host lifecycles skip screen scans and `observe_background`, as
 the host's agent is outside the pane's foreground group. The fake agents
-(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`) run
+(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `copilot`) run
 `chat-browser-test.ts`.
+
+## GitHub Copilot CLI
+
+Copilot 1.0.125 supports `session/load` with history replay. Ignore replayed
+content because oodi retains the transcript. The TUI takes `--resume ID`.
+Use `--add-dir` for extra directories. Copilot runs hooks over ACP, so the
+host sets `OODI_CHAT_HOST=1` on the child. The status commands skip
+`/notify` even in guests. The session context hook still runs.
+
+Set `allow_all` through `session/set_config_option` on new and loaded
+sessions before sending prompts. Ask and accept-edits use `off`, with
+the driver selecting `allow_once` for edits in accept-edits. Auto uses
+`auto` (assisted) and bypass uses `on`. A refusal stops the chat from
+sending prompts. The reply's `configOptions` supply `mode`, `model`, and,
+for models that support it, `reasoning_effort`. Wait for the model's
+reply before setting effort. Copilot sends `usage_update` but no background
+task lifecycle. The recorded tests use a local model provider.

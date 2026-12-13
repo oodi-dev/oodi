@@ -255,6 +255,9 @@ pub struct SessionInfo {
     pub session_id: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// Model IDs offered by this session.
+    #[serde(default)]
+    pub models: Option<Vec<String>>,
     #[serde(default)]
     pub mode: Option<String>,
     #[serde(default)]
