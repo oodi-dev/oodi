@@ -23,11 +23,13 @@ import type {
   AgentSkill,
   CreatedInvite,
   InviteView,
+  MemberRemoval,
   MemberView,
   Role,
   TeamMe,
 } from '../generated/protocol';
 import { useAlertWidth } from '../lib/dialogSize';
+import { removalSummary } from '../lib/memberRemoval';
 import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
 import { useStore } from '../state/store';
@@ -172,6 +174,21 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   const [role, setRole] = useState<Role>('member');
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  // What removing the member being confirmed affects, or why it can't say.
+  const [removal, setRemoval] = useState<{ id: string; summary: string } | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  useEffect(() => {
+    if (confirm?.kind !== 'remove') return;
+    const { id } = confirm.member;
+    let current = true;
+    setRemoval(null);
+    call<MemberRemoval>(`/api/team/members/${id}/removal`)
+      .then((found) => current && setRemoval({ id, summary: removalSummary(found, me.id) }))
+      .catch((failure: unknown) => current && setRemoval({ id, summary: message(failure) }));
+    return () => {
+      current = false;
+    };
+  }, [confirm, me.id]);
 
   // Bumped by every request, so an older refresh's reply is dropped.
   const stamp = useRef(0);
@@ -225,7 +242,8 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     });
   const remove = (member: MemberView) =>
     act('remove', async () => {
-      await call(`/api/team/members/${member.id}`, 'DELETE');
+      const removed = await call<MemberRemoval>(`/api/team/members/${member.id}`, 'DELETE');
+      setArchiveError(removed.archive_error && `${member.name}’s home wasn’t archived: ${removed.archive_error}`);
       setMembers((current) => current.filter((m) => m.id !== member.id));
       // Their invites may have ended with their role.
       void fetchAll().catch(() => {});
@@ -234,6 +252,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   return (
     <VStack gap={6}>
       {error && <Banner status="error" title={error} />}
+      {archiveError && <Banner status="warning" title={archiveError} />}
       <VStack gap={3}>
         <HStack gap={1} vAlign="center">
           <Heading level={3}>Invite</Heading>
@@ -366,7 +385,9 @@ export function MembersSettings({ me }: { me: TeamMe }) {
         title={confirm?.kind === 'remove' ? `Remove ${confirm.member.name}?` : `Disable ${confirm?.member.name}?`}
         description={
           confirm?.kind === 'remove'
-            ? 'Their passkeys are removed, and every tab and connection they opened closes. Invite them again to bring them back.'
+            ? `Their passkeys are removed, and every tab and connection they opened closes. ${
+                removal?.id === confirm.member.id ? removal.summary : 'Checking what they own…'
+              } Invite them again to bring them back, with a new home.`
             : 'They are signed out, every tab and connection they opened closes, and they can’t sign in until enabled again.'
         }
         actionLabel={confirm?.kind === 'remove' ? 'Remove' : 'Disable'}

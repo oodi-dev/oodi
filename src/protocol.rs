@@ -147,6 +147,7 @@ fn generated_protocol_is_current() {
         crate::team::TeamMe::decl(&config),
         crate::team::MemberName::decl(&config),
         crate::team::api::MemberView::decl(&config),
+        crate::team::removal::MemberRemoval::decl(&config),
         crate::team::api::InviteView::decl(&config),
         crate::team::api::CreatedInvite::decl(&config),
         crate::team::api::Account::decl(&config),

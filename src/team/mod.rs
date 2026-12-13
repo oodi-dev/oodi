@@ -10,6 +10,7 @@
 
 pub mod api;
 pub mod homes;
+pub mod removal;
 mod run_as;
 pub mod users;
 
@@ -156,7 +157,7 @@ pub struct Team {
 
 /// A member's id and display name: what every tab gets, to name pane owners.
 #[derive(Serialize, Clone, Debug, PartialEq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct MemberName {
     pub id: Uuid,
     pub name: String,
@@ -386,10 +387,7 @@ impl Team {
         let value = change(&mut next)?;
         next.drop_orphaned_invites();
         if store.has_admin() && !next.has_admin() {
-            return Err(Refusal(
-                StatusCode::CONFLICT,
-                "At least one enabled admin with a passkey must remain.".into(),
-            ));
+            return Err(last_admin());
         }
         self.save(&next)
             .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
@@ -1181,6 +1179,11 @@ impl Team {
             .disabled = disabled;
     }
 
+    pub(crate) fn set_test_handle(&self, id: Uuid, handle: &str) {
+        let mut store = self.store.lock().unwrap();
+        store.member_mut(id).unwrap().handle = handle.to_owned();
+    }
+
     pub(crate) fn test_pane_token(&self, pane: Uuid) -> String {
         self.keys.pane_token(pane)
     }
@@ -1214,6 +1217,13 @@ impl Team {
             .unwrap();
         (id, cookie)
     }
+}
+
+fn last_admin() -> Refusal {
+    Refusal(
+        StatusCode::CONFLICT,
+        "At least one enabled admin with a passkey must remain.".into(),
+    )
 }
 
 /// A member's name and email, trimmed and checked.

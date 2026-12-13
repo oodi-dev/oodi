@@ -28,6 +28,10 @@ actions, saved state, and API types can change in any release.
   and commits, pushes, and pull requests on their Git identity and forge
   account. Their agents trust a task's worktree when the server's account
   trusts the repository.
+- In team mode, removing a member passes their tasks, epics, and workspaces
+  to the admin removing them, closes their panes, and moves their home to
+  `<homes>/.archived/<handle>-<date>`. The confirmation in **Settings →
+  Members** says how many panes, tasks, and epics it affects.
 - The Agents view works from the keyboard. Each page takes keys without the
   prefix, the same key meaning the same on every page (`n` new, `/` filter,
   `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes, `r` retry;

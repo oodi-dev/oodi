@@ -122,12 +122,31 @@ many passkeys they have. Its menu on each member:
 | Make admin, Make member | Changes the role |
 | Disable | Signs them out and closes every tab and connection they opened, within seconds. They can't sign in until enabled again |
 | Enable | Lets them sign in again; their old sessions stay ended |
-| Remove | Deletes them and their passkeys, and closes their connections. Invite them again to bring them back |
+| Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home |
 
 At least one enabled admin with a passkey must remain, so the last one can't
 be demoted, disabled, or removed.
 Invites an admin sent are revoked when they are demoted, disabled, or
 removed; those `oodi invite` printed with the access token stay.
+
+### Removing a member
+
+Removing a member hands over their work and puts their files away. The
+confirmation says how many panes, tasks, epics, and workspaces it affects.
+
+- Their tasks, epics, and standalone workspaces pass to the admin who
+  removes them. Removed with the access token, they pass to the first
+  enabled admin. What runs next for them, such as a task's next step or
+  its pull request, runs as the new owner.
+- Their panes close, with the popups over them. A task step running in
+  one stops and asks for attention; restarting it starts the agent as
+  the new owner.
+- Their home moves to `<homes>/.archived/<handle>-<date>`, for example
+  `~/members/.archived/bob-2026-12-13`. It's never deleted; delete it
+  yourself once nothing in it is needed.
+
+Disabling a member keeps everything: their tasks and epics stay theirs and
+stop until they are enabled again, and their home stays where it is.
 
 ### Your account
 
@@ -352,9 +371,10 @@ Their work runs as their owner:
   starts in a pane of the owner's.
 - Epic docs are still committed as `oodi`.
 
-If the owner is removed or disabled, their tasks and epics stop with an
-error rather than running as the server. Canceling or cleaning up such a
-task runs as whoever does it.
+If the owner is disabled, their tasks and epics stop with an error rather
+than running as the server. Canceling or cleaning up such a task runs as
+whoever does it. Removing a member passes their tasks and epics to whoever
+removes them (see [Removing a member](#removing-a-member)).
 
 A new home trusts no repositories, so agents would ask again in every
 member's home. A member's task agent trusts a task's worktree when the

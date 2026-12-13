@@ -1334,6 +1334,34 @@ last_sign_in: number | null, disabled: boolean,
 passkeys: number, };
 
 // prettier-ignore
+export type MemberRemoval = {
+/**
+ * Their panes, which close with the popups over them; running task
+ * steps among them stop, and restart as the new owner.
+ */
+panes: number, tasks: number, epics: number,
+/**
+ * Standalone workspaces they created.
+ */
+workspaces: number,
+/**
+ * Who their tasks, epics, and workspaces pass to; `null`: the server.
+ */
+to: MemberName | null,
+/**
+ * Their home, if it exists, which is archived.
+ */
+home: string | null,
+/**
+ * Where their home was archived to (once removed).
+ */
+archived: string | null,
+/**
+ * Why their home couldn't be archived (once removed).
+ */
+archive_error: string | null, };
+
+// prettier-ignore
 export type InviteView = {
 /**
  * Names the invite for revoking; not its code.

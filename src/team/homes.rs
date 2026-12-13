@@ -126,8 +126,13 @@ pub fn configure(config: &crate::config::TeamConfig) {
 fn homes() -> &'static Homes {
     HOMES.get_or_init(|| {
         let real_home = dirs::home_dir();
+        // Unit tests never touch the account's homes.
+        #[cfg(test)]
+        let parent = std::env::temp_dir().join(format!("oodi-test-homes-{}", Uuid::new_v4()));
+        #[cfg(not(test))]
+        let parent = real_home.clone().unwrap_or_default().join("members");
         Homes {
-            parent: real_home.clone().unwrap_or_default().join("members"),
+            parent,
             skeleton: PathBuf::from("/etc/skel"),
             real_home,
         }
@@ -274,6 +279,42 @@ fn ensure_from(home: &Path, skeleton: &Path, profile: &Profile) -> Result<bool, 
         });
     }
     Ok(made)
+}
+
+/// Moves a removed member's home to `<parent>/.archived/<handle>-<date>`
+/// (`-2`, `-3`, … if taken), never deleting it. `None` if there was none.
+pub fn archive(home: &Path, date: &str) -> Result<Option<PathBuf>, String> {
+    let _making = MAKING.lock().unwrap();
+    match std::fs::symlink_metadata(home) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read {}: {error}", home.display())),
+    }
+    let parent = home.parent().ok_or("a home needs a parent directory")?;
+    let name = home
+        .file_name()
+        .ok_or("a home needs a name")?
+        .to_string_lossy();
+    let archived = parent.join(".archived");
+    if let Err(error) = make_private_dir(&archived) {
+        if !archived.is_dir() {
+            return Err(error);
+        }
+    }
+    for n in 1.. {
+        let to = archived.join(match n {
+            1 => format!("{name}-{date}"),
+            n => format!("{name}-{date}-{n}"),
+        });
+        // Never over another archive.
+        if std::fs::symlink_metadata(&to).is_ok() {
+            continue;
+        }
+        std::fs::rename(home, &to)
+            .map_err(|e| format!("cannot move {} to {}: {e}", home.display(), to.display()))?;
+        return Ok(Some(to));
+    }
+    unreachable!()
 }
 
 /// Makes `home` from `skeleton`, owner-only, with a Git identity unless the
@@ -544,6 +585,27 @@ mod tests {
             .permissions()
             .mode()
             & 0o777
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archiving_moves_homes_aside_never_over_another() {
+        let dir = temp();
+        let home = dir.join("bob");
+        assert_eq!(archive(&home, "2026-12-13"), Ok(None));
+        for n in 0..2 {
+            std::fs::create_dir_all(home.join(".config")).unwrap();
+            std::fs::write(home.join("notes"), n.to_string()).unwrap();
+            let to = archive(&home, "2026-12-13").unwrap().unwrap();
+            let name = ["bob-2026-12-13", "bob-2026-12-13-2"][n];
+            assert_eq!(to, dir.join(".archived").join(name));
+            assert_eq!(
+                std::fs::read_to_string(to.join("notes")).unwrap(),
+                n.to_string()
+            );
+            assert!(!home.exists());
+        }
+        assert_eq!(mode(&dir.join(".archived")), 0o700);
     }
 
     #[cfg(unix)]

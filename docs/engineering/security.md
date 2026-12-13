@@ -162,7 +162,12 @@ registration's URL is the team URL. Admins invite members (`team/api.rs`: `POST
 hours in a `/team/join#<code>` link, whose page (`/team/join/*`) takes a
 name and email and enrolls a passkey (at most 100 pending; an admin's end
 when they stop being one, `drop_orphaned_invites`); Settings → Members (`TeamSettings.tsx`)
-changes roles, disables, and removes, and Settings → Account a member's own
+changes roles, disables, and removes (`Team::remove_member`, `team/removal.rs`:
+tasks, epics, and standalone workspaces pass to the remover, or with the
+access token the first enabled admin, `Store::successor`, before and again
+after the store change; then their panes close and `homes::archive` moves
+their home to `<homes>/.archived/<handle>-<date>`, never over another;
+`GET /api/team/members/{id}/removal` previews the counts), and Settings → Account a member's own
 name, email, passkeys, and sessions. Store changes go through
 `Team::change`, all or nothing, refused if no enabled admin with a passkey
 would remain, then `cut_ended` cuts tracked connections whose member or

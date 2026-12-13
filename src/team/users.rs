@@ -169,6 +169,21 @@ impl Store {
         Some(member)
     }
 
+    /// Who `removed`'s work passes to: `by`, an enabled member other than
+    /// them, else the first enabled admin other than them.
+    pub fn successor(&self, removed: Uuid, by: Option<Uuid>) -> Option<Uuid> {
+        let enabled = |m: &&Member| m.id != removed && !m.disabled;
+        by.and_then(|by| self.member(by))
+            .filter(enabled)
+            .or_else(|| {
+                self.members
+                    .iter()
+                    .filter(enabled)
+                    .find(|m| m.role == Role::Admin)
+            })
+            .map(|m| m.id)
+    }
+
     /// Adds a member, with a new handle.
     pub fn add(&mut self, mut member: Member) {
         member.handle = self.new_handle(member.email.as_deref(), &member.name);
@@ -513,6 +528,30 @@ mod tests {
         for bad in ["", "-a", "a-", "A", "a/b", ".."] {
             assert!(!is_handle(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn work_passes_to_the_remover_else_the_first_enabled_admin() {
+        let mut store = Store::empty("oodi.example.com");
+        let mut off = member(Role::Admin, true);
+        off.disabled = true;
+        let [off, ada, cy, bob] = [
+            off,
+            member(Role::Admin, true),
+            member(Role::Admin, true),
+            member(Role::Member, true),
+        ]
+        .map(|m| {
+            let id = m.id;
+            store.members.push(m);
+            id
+        });
+        assert_eq!(store.successor(bob, Some(cy)), Some(cy));
+        // The access token, themselves, a disabled or unknown remover.
+        for by in [None, Some(bob), Some(off), Some(Uuid::new_v4())] {
+            assert_eq!(store.successor(bob, by), Some(ada));
+        }
+        assert_eq!(store.successor(ada, None), Some(cy));
     }
 
     #[test]

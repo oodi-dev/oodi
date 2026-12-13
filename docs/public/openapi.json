@@ -6163,7 +6163,7 @@
           "Team"
         ],
         "summary": "Remove a member",
-        "description": "Removes a member with their passkeys, and closes every connection they opened. At least one enabled admin with a passkey must remain. Admins only.",
+        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes, and restart as the new owner. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
         "operationId": "remove-a-member",
         "parameters": [
           {
@@ -6178,8 +6178,107 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Removed"
+          "200": {
+            "description": "Removed: what was affected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed ID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an admin; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such member, or team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No enabled admin would remain",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
+      }
+    },
+    "/api/team/members/{member_id}/removal": {
+      "get": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Preview removing a member",
+        "description": "What removing a member would affect: how many panes close, how many tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin), and the home that is archived. Admins only.",
+        "operationId": "preview-removing-a-member",
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "description": "Member ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What removing them affects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRemoval"
+                }
+              }
+            }
           },
           "400": {
             "description": "A malformed ID",
@@ -11568,6 +11667,85 @@
               "null"
             ],
             "description": "Disabling a member ends their sessions and closes every connection\nthey opened; they can't sign in until enabled again."
+          }
+        }
+      },
+      "MemberName": {
+        "type": "object",
+        "description": "A member's id and display name: what every tab gets, to name pane owners.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "MemberRemoval": {
+        "type": "object",
+        "description": "What removing a member affects, or did.",
+        "required": [
+          "panes",
+          "tasks",
+          "epics",
+          "workspaces"
+        ],
+        "properties": {
+          "panes": {
+            "type": "integer",
+            "description": "Their panes, which close with the popups over them; running task\nsteps among them stop, and restart as the new owner.",
+            "minimum": 0
+          },
+          "tasks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epics": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "workspaces": {
+            "type": "integer",
+            "description": "Standalone workspaces they created.",
+            "minimum": 0
+          },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberName",
+                "description": "Who their tasks, epics, and workspaces pass to; `null`: the server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their home, if it exists, which is archived."
+          },
+          "archived": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where their home was archived to (once removed)."
+          },
+          "archive_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why their home couldn't be archived (once removed)."
           }
         }
       },

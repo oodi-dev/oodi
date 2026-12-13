@@ -14,6 +14,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
 
+use super::removal::{self, MemberRemoval};
 use super::users::{Role, Store, INVITE_LIFETIME};
 use super::{not_a_member, session, team, Team, MAX_LABEL, MEMBER_COOKIE};
 use crate::auth::Principal;
@@ -279,12 +280,101 @@ impl Team {
         Ok(view)
     }
 
-    pub(crate) fn remove_member(&self, id: Uuid, keep: Option<&Connection>) -> Result<(), Refusal> {
+    /// What removing `id` would affect, `by` removing them: refused as
+    /// removing them would be.
+    pub(crate) async fn removal(
+        &self,
+        id: Uuid,
+        by: Option<Uuid>,
+    ) -> Result<MemberRemoval, Refusal> {
+        let (mut removal, _, _) = self.plan_removal(id, by)?;
+        if let Some(state) = self.state.get() {
+            removal::count(&*state.read().await, id, &mut removal);
+        }
+        Ok(removal)
+    }
+
+    /// Who `id`'s work passes to, and their home; refused for an unknown
+    /// member, or the last enabled admin who can sign in.
+    fn plan_removal(
+        &self,
+        id: Uuid,
+        by: Option<Uuid>,
+    ) -> Result<(MemberRemoval, Option<Uuid>, Option<std::path::PathBuf>), Refusal> {
+        let store = self.store.lock().unwrap();
+        let member = store.member(id).ok_or_else(no_member)?;
+        let home = super::homes::home_of(&member.handle);
+        let mut next = store.clone();
+        next.remove(id);
+        if store.has_admin() && !next.has_admin() {
+            return Err(super::last_admin());
+        }
+        let to = store.successor(id, by);
+        let removal = MemberRemoval {
+            to: to
+                .and_then(|to| store.member(to))
+                .map(|m| super::MemberName {
+                    id: m.id,
+                    name: m.name.clone(),
+                }),
+            home: home
+                .as_ref()
+                .filter(|home| home.symlink_metadata().is_ok())
+                .map(|home| home.display().to_string()),
+            ..MemberRemoval::default()
+        };
+        Ok((removal, to, home))
+    }
+
+    /// Removes `id`, `by` removing them: their work passes to `by` (or the
+    /// first enabled admin), their panes close, and their home is archived.
+    pub(crate) async fn remove_member(
+        &self,
+        id: Uuid,
+        by: Option<Uuid>,
+        keep: Option<&Connection>,
+    ) -> Result<MemberRemoval, Refusal> {
+        let (mut removal, to, home) = self.plan_removal(id, by)?;
+        let state = self.state.get();
+        // Handed over first, so nothing of theirs runs as a removed member;
+        // again after, for what they made meanwhile.
+        let mut handed = (0, 0, 0);
+        if let Some(state) = state {
+            handed = removal::hand_over(&*state.read().await, id, to);
+        }
         self.change(keep, |store| {
             store.remove(id).map(drop).ok_or_else(no_member)
         })?;
-        tracing::info!(member = %id, "team: member removed");
-        Ok(())
+        if let Some(state) = state {
+            let mut mgr = state.write().await;
+            let (tasks, epics, workspaces) = removal::hand_over(&mgr, id, to);
+            handed = (handed.0 + tasks, handed.1 + epics, handed.2 + workspaces);
+            removal.panes = removal::close_panes(&mut mgr, id).await;
+        }
+        (removal.tasks, removal.epics, removal.workspaces) = handed;
+        if let Some(home) = home {
+            let date = removal::today();
+            let archived =
+                tokio::task::spawn_blocking(move || super::homes::archive(&home, &date)).await;
+            match archived.unwrap_or_else(|e| Err(e.to_string())) {
+                Ok(to) => removal.archived = to.map(|to| to.display().to_string()),
+                Err(error) => {
+                    tracing::warn!(member = %id, "team: archiving a removed member's home: {error}");
+                    removal.archive_error = Some(error);
+                }
+            }
+        }
+        tracing::info!(
+            member = %id,
+            to = ?to,
+            panes = removal.panes,
+            tasks = removal.tasks,
+            epics = removal.epics,
+            workspaces = removal.workspaces,
+            archived = ?removal.archived,
+            "team: member removed"
+        );
+        Ok(removal)
     }
 
     /// The session a request's cookie names, if it is `member`'s.
@@ -487,16 +577,41 @@ pub(crate) async fn change_member(
 }
 
 #[cfg_attr(test, utoipa::path(
+    get,
+    path = "/api/team/members/{member_id}/removal",
+    tag = "Team",
+    operation_id = "preview-removing-a-member",
+    security(("token" = []), ("member" = [])),
+    summary = "Preview removing a member",
+    description = "What removing a member would affect: how many panes close, how many tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin), and the home that is archived. Admins only.",
+    params(("member_id", description = "Member ID")),
+    responses(
+        (status = 200, description = "What removing them affects", body = MemberRemoval),
+        (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),
+        (status = 404, description = "No such member, or team mode is off", body = String, content_type = "text/plain"),
+        (status = 409, description = "No enabled admin would remain", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn preview_removal(
+    principal: P,
+    Path(member_id): Path<Uuid>,
+) -> Result<Json<MemberRemoval>, Refusal> {
+    let team = team()?;
+    let by = team.admin(principal.as_deref())?;
+    Ok(Json(team.removal(member_id, by).await?))
+}
+
+#[cfg_attr(test, utoipa::path(
     delete,
     path = "/api/team/members/{member_id}",
     tag = "Team",
     operation_id = "remove-a-member",
     security(("token" = []), ("member" = [])),
     summary = "Remove a member",
-    description = "Removes a member with their passkeys, and closes every connection they opened. At least one enabled admin with a passkey must remain. Admins only.",
+    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes, and restart as the new owner. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
     responses(
-        (status = 204, description = "Removed"),
+        (status = 200, description = "Removed: what was affected", body = MemberRemoval),
         (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),
         (status = 404, description = "No such member, or team mode is off", body = String, content_type = "text/plain"),
         (status = 409, description = "No enabled admin would remain", body = String, content_type = "text/plain"),
@@ -506,11 +621,13 @@ pub(crate) async fn remove_member(
     principal: P,
     connection: C,
     Path(member_id): Path<Uuid>,
-) -> Result<StatusCode, Refusal> {
+) -> Result<Json<MemberRemoval>, Refusal> {
     let team = team()?;
-    team.admin(principal.as_deref())?;
-    team.remove_member(member_id, connection.as_deref())?;
-    Ok(StatusCode::NO_CONTENT)
+    let by = team.admin(principal.as_deref())?;
+    Ok(Json(
+        team.remove_member(member_id, by, connection.as_deref())
+            .await?,
+    ))
 }
 
 #[cfg_attr(test, utoipa::path(
@@ -853,6 +970,10 @@ pub fn routes() -> Router {
             "/api/team/members/{member_id}",
             post(change_member).delete(remove_member),
         )
+        .route(
+            "/api/team/members/{member_id}/removal",
+            get(preview_removal),
+        )
         .route("/api/team/invites", get(list_invites).post(create_invite))
         .route(
             "/api/team/invites/{invite_id}",
@@ -998,8 +1119,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn an_enabled_admin_remains() {
+    #[tokio::test]
+    async fn an_enabled_admin_remains() {
         let dir = temp();
         let team = team(&dir);
         let (ada, _) = team.add_test_member(Role::Admin);
@@ -1012,7 +1133,7 @@ mod tests {
             );
         }
         assert_eq!(
-            team.remove_member(ada, None).err().unwrap().0,
+            team.remove_member(ada, None, None).await.err().unwrap().0,
             StatusCode::CONFLICT
         );
         assert!(team.is_admin(&Principal::Member(ada)));
@@ -1022,20 +1143,20 @@ mod tests {
             .unwrap();
         assert!(team.members().iter().any(|m| m.id == ada && m.disabled));
         assert_eq!(
-            team.remove_member(bob, None).err().unwrap().0,
+            team.remove_member(bob, None, None).await.err().unwrap().0,
             StatusCode::CONFLICT
         );
-        team.remove_member(ada, None).unwrap();
+        team.remove_member(ada, None, None).await.unwrap();
         assert_eq!(
-            team.remove_member(ada, None).err().unwrap().0,
+            team.remove_member(ada, None, None).await.err().unwrap().0,
             StatusCode::NOT_FOUND
         );
         assert_eq!(team.members().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn disabling_or_removing_a_member_closes_their_connections() {
+    #[tokio::test]
+    async fn disabling_or_removing_a_member_closes_their_connections() {
         let dir = temp();
         let team = team(&dir);
         let (_ada, _) = team.add_test_member(Role::Admin);
@@ -1064,7 +1185,7 @@ mod tests {
         assert_eq!(team.session(&cookie(&bob_cookie)), None);
         // Removing keeps the connection that asked: it carries the reply.
         let asking = opened(&team, &cookie(&cy_cookie));
-        team.remove_member(cy, Some(&asking)).unwrap();
+        team.remove_member(cy, None, Some(&asking)).await.unwrap();
         assert!(cy_tab.is_cut() && !asking.is_cut());
         std::fs::remove_dir_all(dir).unwrap();
     }
