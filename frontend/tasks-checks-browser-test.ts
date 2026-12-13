@@ -5,7 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, waitForAsync, writeConfig } from './browser-test-utils';
+import { expectActionKeys, launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+
+// Step reports' Show more and the timeline's segments have no key yet (task 51).
+const CHECKS_EXEMPT = { exempt: ['[data-task-report] button', '[data-timeline-segment]'] };
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -250,7 +253,22 @@ try {
   assert.equal(task.phase, 'ready');
   const failedCheck = second.getByRole('link', { name: 'CI / test' }).first();
   assert.equal(await failedCheck.getAttribute('href'), 'https://github.com/test/repo/actions/runs/1');
-  await second.getByRole('button', { name: 'Fix checks', exact: true }).click();
+  // By keys: Tab from its row goes to the detail, whose C asks the implementer to fix them.
+  await page.locator('[data-task-row="2"] button').focus();
+  await settled(page);
+  await page.keyboard.press('Tab');
+  await settled(page);
+  assert(
+    await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="detail"]')),
+    'Tab focuses the detail',
+  );
+  const hintLabels = await page
+    .locator('[data-agents-view] [data-agents-hints] button')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
+  assert(hintLabels.includes('C: fix checks'), hintLabels.join(', '));
+  assert((await expectActionKeys(page, CHECKS_EXEMPT)).includes('task-fix-checks'));
+  await page.keyboard.press('C');
+  await settled(page);
   await waitForAsync(
     page,
     async () => {

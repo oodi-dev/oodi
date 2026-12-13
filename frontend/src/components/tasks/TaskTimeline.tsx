@@ -353,13 +353,20 @@ export function TaskTimelineRow({
   task,
   now: baseNow,
   onSegment,
+  mode,
+  onModeChange: setMode,
+  action,
 }: {
   task: Task;
   now: number;
   onSegment?: (segment: Segment) => void;
+  /** From `useTimeMode('task', 'wall')`. */
+  mode: TimeMode;
+  onModeChange: (mode: TimeMode) => void;
+  /** The time scale's page key table action. */
+  action?: string;
 }) {
   const now = useLiveNow(isLive(task), baseNow);
-  const [mode, setMode] = useTimeMode('task', 'wall');
   const segments = useMemo(() => taskSegments(task, now), [task, now]);
   const [axisRef, width] = useWidth();
   if (!segments.length) return null;
@@ -370,7 +377,7 @@ export function TaskTimelineRow({
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Text type="label">Timeline</Text>
         <span className="ms-auto">
-          <ModeSwitch mode={mode} onChange={setMode} />
+          <ModeSwitch mode={mode} onChange={setMode} action={action} />
         </span>
       </HStack>
       <Axis marks={marks} ref={axisRef} />

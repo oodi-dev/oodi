@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- A task's details work from the keyboard: `i` focuses its agent's terminal
+  or chat and a quick double `Esc` comes back, `R` restarts the step, `f`
+  marks it done, `p` reminds the agent, `C` fixes checks, `M` resolves
+  conflicts, `a` adds a review stage, and `o` opens the agent in Panes.
 - The epic page's Docs, History, and Compaction sections work from the
   keyboard: select a doc and open, include, or compact it, show a commit's
   diff and revert it, and accept or discard a compaction, choosing a side for
