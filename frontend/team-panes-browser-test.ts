@@ -85,6 +85,18 @@ try {
     await switcher.waitFor();
     await bob.keyboard.press('ArrowRight');
     await switcher.locator('[data-pane-owner="Bob"]').first().waitFor();
+    // A long name is cut short, leaving the row's pane count in view.
+    const long = 'B'.repeat(100);
+    await rename(long);
+    const token = switcher.locator(`[data-pane-owner="${long}"]`).first();
+    await token.waitFor();
+    const dialog = await switcher.boundingBox();
+    const tokenBox = await token.boundingBox();
+    assert(dialog && tokenBox && tokenBox.width <= 200, `owner token is ${tokenBox?.width}px wide`);
+    const count = await switcher.getByText(/^\d+ panes?$/).first().boundingBox();
+    assert(count && count.x + count.width <= dialog.x + dialog.width, 'the pane count is cut off');
+    await rename('Bob');
+    await switcher.locator('[data-pane-owner="Bob"]').first().waitFor();
     await bob.keyboard.press('Escape');
     await switcher.waitFor({ state: 'hidden' });
   });

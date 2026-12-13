@@ -191,7 +191,10 @@ export function PaneCorner({
   );
 }
 
-/** Who owns a pane in team mode: their panes act as them. */
+/**
+ * Who owns a pane in team mode: their panes act as them. Long names are
+ * cut short; the tooltip has them whole.
+ */
 export function OwnerToken({ name, tooltip = `Owned by ${name}` }: { name: string; tooltip?: string }) {
   return (
     <Tooltip content={tooltip}>
@@ -200,6 +203,7 @@ export function OwnerToken({ name, tooltip = `Owned by ${name}` }: { name: strin
         color="gray"
         icon={<Icon icon={User} size="xsm" label="Owner" />}
         label={name}
+        className="max-w-40"
         data-pane-owner={name}
       />
     </Tooltip>
