@@ -169,4 +169,6 @@ The TUI takes `--interactive=TEXT` (omit for a workspace without a prompt),
 `--add-dir`, `--model`, and `--reasoning-effort`. Version 1.0.125 inherits
 trust from the main checkout. Promotion starts fresh because the ACP mode
 selects Agent, Plan or Autopilot independently of tool permissions.
+Ask and Auto leave the TUI's interactive permission default in effect.
+Copilot rejects `--assisted-approval` in interactive sessions.
 See [agent integrations](agents.md) for model and quota probes.

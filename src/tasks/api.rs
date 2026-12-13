@@ -340,11 +340,10 @@ fn permission_args(cli: AgentCli, permissions: Permissions) -> &'static [&'stati
     match (cli, permissions) {
         (AgentCli::Opencode, Permissions::Auto | Permissions::Bypass) => &["--auto"],
         (AgentCli::Opencode, _) => &[],
-        (AgentCli::Copilot, Permissions::Ask) => &[],
+        // Assisted approval has no TUI flag. Keep the interactive default.
+        (AgentCli::Copilot, Permissions::Ask | Permissions::Auto) => &[],
         (AgentCli::Copilot, Permissions::AcceptEdits) => &["--allow-tool=write"],
         (AgentCli::Copilot, Permissions::Bypass) => &["--allow-all"],
-        // --assisted-approval is restricted to noninteractive runs.
-        (AgentCli::Copilot, Permissions::Auto) => &[],
         // The CLI lists `manual` for Ask; `default` is what Claude reports.
         (AgentCli::Claude, Permissions::Ask) => &["--permission-mode", "default"],
         (AgentCli::Claude, Permissions::AcceptEdits) => &["--permission-mode", "acceptEdits"],
@@ -1184,6 +1183,7 @@ mod tests {
             ["--allow-all"]
         );
         assert!(permission_args(agent.cli, Permissions::Ask).is_empty());
+        assert!(permission_args(agent.cli, Permissions::Auto).is_empty());
     }
 
     #[test]

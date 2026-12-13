@@ -369,7 +369,8 @@ efforts. oodi asks the signed-in CLI for the list without using a prompt.
 Set extra arguments for chats, terminal tasks, and workspaces with
 `copilot-args` under `[chat]`.
 
-In a terminal, **Ask** uses Copilot's configured permissions. **Accept edits**
+In a terminal, **Ask** and **Auto** keep Copilot's configured interactive
+default, usually manual approval. **Accept edits**
 adds `--allow-tool=write` and **Bypass** passes `--allow-all`. Copilot
 1.0.125 accepts `--assisted-approval` only outside the TUI. Use the chat
 interface for assisted review. Check Copilot's `defaultPermissionMode`
