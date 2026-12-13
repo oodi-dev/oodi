@@ -82,18 +82,17 @@ impl Client {
     }
 }
 
-/// The address the nearest proxy appended: the last `X-Forwarded-For` entry.
+/// The address the nearest proxy appended or set: the last entry of the
+/// last `X-Forwarded-For` field, split on raw bytes, so what clients put
+/// before it can't make another entry count. `None` if that entry isn't an
+/// address.
 fn forwarded_client(headers: &HeaderMap) -> Option<IpAddr> {
-    let last = headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .last()?;
-    let last = last.trim();
-    let address = last
+    let field = headers.get_all("x-forwarded-for").iter().next_back()?;
+    let entry = field.as_bytes().rsplit(|&b| b == b',').next()?;
+    let entry = std::str::from_utf8(entry).ok()?.trim();
+    let address = entry
         .parse::<IpAddr>()
-        .or_else(|_| last.parse::<SocketAddr>().map(|s| s.ip()))
+        .or_else(|_| entry.parse::<SocketAddr>().map(|s| s.ip()))
         .ok()?;
     Some(address.to_canonical())
 }
@@ -277,5 +276,38 @@ mod tests {
             Client::Relayed
         );
         assert_eq!(Client::of(None, false, &headers, &[]), Client::Unknown);
+    }
+
+    #[test]
+    fn only_the_last_forwarded_entry_counts() {
+        let proxy: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let trusted: [IpAddr; 1] = ["127.0.0.1".parse().unwrap()];
+        let client = |fields: &[&[u8]]| {
+            let mut headers = HeaderMap::new();
+            for field in fields {
+                headers.append(
+                    "x-forwarded-for",
+                    axum::http::HeaderValue::from_bytes(field).unwrap(),
+                );
+            }
+            Client::of(Some(proxy), false, &headers, &trusted)
+        };
+        // Repeated fields: the last one's last entry.
+        assert_eq!(
+            client(&[b"192.0.2.1", b"192.0.2.2, 198.51.100.4"]),
+            addr("198.51.100.4")
+        );
+        // A client's opaque prefix doesn't hide the proxy's entry.
+        assert_eq!(
+            client(&[b"192.0.2.1", b"\xff\xfe, 198.51.100.5"]),
+            addr("198.51.100.5")
+        );
+        assert_eq!(client(&[b"[2001:db8::1]:443"]), addr("2001:db8::1"));
+        // An invalid last entry falls back to the peer, never an earlier one.
+        assert_eq!(
+            client(&[b"192.0.2.1", b"198.51.100.4, junk"]),
+            Client::Local
+        );
+        assert_eq!(client(&[b"192.0.2.1, \xff"]), Client::Local);
     }
 }
