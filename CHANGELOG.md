@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Team mode gives each member a home of their own (`~/members/<handle>`,
+  `[team] homes`), made from `[team] skeleton` when they first sign in, with
+  their Git identity and oodi's agent hooks. Their panes start with it as
+  `HOME`, so agent, Git, and forge logins are per member. **Settings →
+  Account** shows the home and the agents' setup.
 - The epic page's Docs, History, and Compaction sections work from the
   keyboard: select a doc and open, include, or compact it, show a commit's
   diff and revert it, and accept or discard a compaction, choosing a side for

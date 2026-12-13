@@ -20,6 +20,10 @@ pub enum Role {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Member {
     pub id: Uuid,
+    /// Names their home (`homes.rs`): unique, set when they are added
+    /// (`Store::add`), never changed.
+    #[serde(default)]
+    pub handle: String,
     pub name: String,
     pub email: Option<String>,
     pub role: Role,
@@ -148,6 +152,46 @@ impl Store {
             }
         }
         Ok(store)
+    }
+
+    /// Adds a member, with a new handle.
+    pub fn add(&mut self, mut member: Member) {
+        member.handle = self.new_handle(member.email.as_deref(), &member.name);
+        self.members.push(member);
+    }
+
+    /// Gives members without a handle one (stores from before handles).
+    /// Returns whether any changed.
+    pub fn assign_handles(&mut self) -> bool {
+        let mut changed = false;
+        for index in 0..self.members.len() {
+            if self.members[index].handle.is_empty() {
+                let member = &self.members[index];
+                let handle = self.new_handle(member.email.as_deref(), &member.name);
+                self.members[index].handle = handle;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// A handle no member has: from the email's local part, else the name.
+    fn new_handle(&self, email: Option<&str>, name: &str) -> String {
+        let local = email.and_then(|email| email.split('@').next());
+        let base = [local, Some(name)]
+            .into_iter()
+            .flatten()
+            .map(handle_base)
+            .find(|base| !base.is_empty())
+            .unwrap_or_else(|| "member".to_owned());
+        let taken = |handle: &str| self.members.iter().any(|m| m.handle == handle);
+        if !taken(&base) {
+            return base;
+        }
+        (2..)
+            .map(|n| format!("{base}-{n}"))
+            .find(|handle| !taken(handle))
+            .unwrap()
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -297,6 +341,20 @@ impl Store {
     }
 }
 
+/// Lowercase `[a-z0-9-]`, other characters as one `-`, at most 32 long.
+pub fn handle_base(text: &str) -> String {
+    let mut handle = String::new();
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            handle.push(c);
+        } else if !handle.is_empty() && !handle.ends_with('-') {
+            handle.push('-');
+        }
+    }
+    handle.truncate(32);
+    handle.trim_end_matches('-').to_owned()
+}
+
 /// What the store keeps of an invite code: SHA-256, base64url.
 pub fn code_hash(code: &str) -> String {
     b64().encode(aws_lc_rs::digest::digest(
@@ -336,6 +394,7 @@ mod tests {
     fn member(role: Role, passkey: bool) -> Member {
         Member {
             id: Uuid::new_v4(),
+            handle: String::new(),
             name: "Ada".into(),
             email: None,
             role,
@@ -356,6 +415,35 @@ mod tests {
             },
             sessions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn handles_are_unique_and_kept() {
+        let mut store = Store::empty("oodi.example.com");
+        let mut ada = member(Role::Admin, false);
+        ada.email = Some("Ada.Lovelace@example.com".into());
+        store.add(ada);
+        store.add(member(Role::Member, false));
+        let mut again = member(Role::Member, false);
+        again.name = "  Ada!! ".into();
+        store.add(again);
+        let mut nameless = member(Role::Member, false);
+        nameless.name = "Ünï".into();
+        store.add(nameless);
+        let handles: Vec<_> = store.members.iter().map(|m| m.handle.as_str()).collect();
+        assert_eq!(handles, ["ada-lovelace", "ada", "ada-2", "n"]);
+        assert_eq!(handle_base("Ελένη"), "");
+        let mut greek = member(Role::Member, false);
+        greek.name = "Ελένη".into();
+        store.add(greek);
+        assert_eq!(store.members[4].handle, "member");
+        // Renaming keeps it; a store from before handles gets them.
+        store.members[0].name = "Grace".into();
+        assert!(!store.assign_handles());
+        assert_eq!(store.members[0].handle, "ada-lovelace");
+        store.members[1].handle.clear();
+        assert!(store.assign_handles());
+        assert_eq!(store.members[1].handle, "ada");
     }
 
     #[test]

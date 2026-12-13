@@ -493,6 +493,7 @@ async fn main() {
     }
     if let Some(url) = &team_url {
         team::set_url(url);
+        team::homes::configure(&file_config.team);
     }
 
     // CLI `--shell` wins over config.toml `shell`, which wins over $SHELL, then

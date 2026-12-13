@@ -294,7 +294,7 @@ impl Pane {
     /// `owner` is the member who creates it (`team::actor`); in team mode
     /// its shell gets a pane token acting as them.
     pub fn new(id: Uuid, mut pty: PtyHandle, owner: Option<Uuid>) -> Self {
-        pty.set_auth_token(crate::team::shell_token_for(id, owner));
+        pty.set_owner(id, owner);
         Self {
             id,
             pty,

@@ -17,6 +17,7 @@
  * two members, Ada (admin) and Bob (member), whose passkeys tests put in
  * Chromium's virtual authenticator (`signInAs` in `browser-test-utils.ts`);
  * `team bootstrap` makes both plain members, so no admin can sign in yet.
+ * Members' homes are made in the stack's `homes` directory from its `skel`.
  * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
  * `openvscode-server`, and Chrome/Chromium first on the server's `PATH`, each
  * appending its name and arguments to `OODI_TEST_SURFACES` (a file) and
@@ -286,7 +287,15 @@ async function withPorts(
     serverPath = `${stubs}${path.delimiter}${serverPath}`;
   }
   mkdirSync(path.join(xdg.XDG_CONFIG_HOME, 'oodi'));
-  const teamConfig = team ? `[team]\nurl = "${url}"\n` : '';
+  // Members' homes under the stack, made from a skeleton with one file.
+  const skeleton = path.join(dir, 'skel');
+  if (team) {
+    mkdirSync(skeleton);
+    writeFileSync(path.join(skeleton, '.skel-marker'), 'from the skeleton\n');
+  }
+  const teamConfig = team
+    ? `[team]\nurl = "${url}"\nhomes = "${path.join(dir, 'homes')}"\nskeleton = "${skeleton}"\n`
+    : '';
   writeFileSync(
     path.join(xdg.XDG_CONFIG_HOME, 'oodi', 'config.toml'),
     (chatTest ? `${baseConfig}[chat]\ndefault-agent = "codex"\n` : baseConfig) + teamConfig,

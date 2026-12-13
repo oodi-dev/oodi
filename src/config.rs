@@ -1771,6 +1771,11 @@ pub struct TeamConfig {
     /// origin, or `http://localhost` (tests).
     #[serde(deserialize_with = "team_url")]
     pub url: Option<String>,
+    /// Where members' homes are made, one directory per member's handle;
+    /// `~/members` if unset.
+    pub homes: Option<String>,
+    /// What a new home starts as a copy of; `/etc/skel` if unset.
+    pub skeleton: Option<String>,
 }
 
 fn team_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
@@ -3177,8 +3182,12 @@ pub fn generate_config_toml() -> String {
 # address, which passkeys are bound to; changing it means every member enrolls
 # again. Read when oodi starts. Members share one Unix account, so they can
 # read each other's files and processes.
+# Each member gets a home of their own, made from the skeleton when they
+# first sign in; their panes start with it as HOME.
 # [team]
 # url = "https://oodi.example.com"   # https://, or http://localhost for testing
+# homes = "~/members"   # one directory per member
+# skeleton = "/etc/skel"   # what new homes start as a copy of
 
 # Wallpaper shader layers, bottom first (at most {MAX_WALLPAPER_SHADER_LAYERS}). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >

@@ -1357,7 +1357,15 @@ export type CreatedInvite = {
 url: string, invite: InviteView, };
 
 // prettier-ignore
-export type Account = { id: string, name: string, email: string | null, role: Role, passkeys: Array<AccountPasskey>, };
+export type Account = { id: string, name: string, email: string | null, role: Role,
+/**
+ * Names their home; never changes.
+ */
+handle: string,
+/**
+ * Their home, which their panes start with as `HOME`.
+ */
+home: string | null, passkeys: Array<AccountPasskey>, };
 
 // prettier-ignore
 export type AccountPasskey = {
@@ -1377,6 +1385,23 @@ last_used: number | null,
  * Whether this browser signed in with it: removing it signs it out.
  */
 current: boolean, };
+
+// prettier-ignore
+export type AgentSetup = { home: string, agents: Array<AgentSkill>, };
+
+// prettier-ignore
+export type AgentSkill = { agent: string,
+/**
+ * Its CLI is on `PATH`, or it left config in the home.
+ */
+found: boolean, skill: SkillPart | null, context_hook: SkillPart | null, status_hooks: SkillPart, };
+
+// prettier-ignore
+export type SkillPart = { path: string,
+/**
+ * `current`, `outdated`, `missing`, `foreign`, or `error`.
+ */
+state: string, error?: string, };
 
 // prettier-ignore
 export type Role = "admin" | "member";

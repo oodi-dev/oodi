@@ -396,8 +396,12 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # address, which passkeys are bound to; changing it means every member enrolls
 # again. Read when oodi starts. Members share one Unix account, so they can
 # read each other's files and processes.
+# Each member gets a home of their own, made from the skeleton when they
+# first sign in; their panes start with it as HOME.
 # [team]
 # url = "https://oodi.example.com"   # https://, or http://localhost for testing
+# homes = "~/members"   # one directory per member
+# skeleton = "/etc/skel"   # what new homes start as a copy of
 
 # Wallpaper shader layers, bottom first (at most 8). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >

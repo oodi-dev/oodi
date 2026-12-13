@@ -75,6 +75,10 @@ pub struct Account {
     pub name: String,
     pub email: Option<String>,
     pub role: Role,
+    /// Names their home; never changes.
+    pub handle: String,
+    /// Their home, which their panes start with as `HOME`.
+    pub home: Option<String>,
     pub passkeys: Vec<AccountPasskey>,
 }
 
@@ -308,6 +312,8 @@ impl Team {
             name: member.name.clone(),
             email: member.email.clone(),
             role: member.role,
+            handle: member.handle.clone(),
+            home: super::homes::home_of(&member.handle).map(|home| home.display().to_string()),
             passkeys: member
                 .passkeys()
                 .map(|p| AccountPasskey {
@@ -770,8 +776,79 @@ pub(crate) async fn finish_passkey(
     Ok(Json(team.account(member, &headers)?))
 }
 
+/// oodi's skill and hooks for each agent, in the member's home.
+#[derive(Serialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct AgentSetup {
+    pub home: String,
+    pub agents: Vec<super::homes::AgentSkill>,
+}
+
+/// Runs `oodi skill` (setup first, if `setup`) in the member's home.
+async fn agent_setup(principal: P, setup: bool) -> Result<Json<AgentSetup>, Refusal> {
+    let team = team()?;
+    let member = member(principal.as_deref())?;
+    let (home, profile) = team.home_profile(member).ok_or_else(not_a_member)?;
+    let failed = |error: String| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error);
+    let agents = tokio::task::spawn_blocking({
+        let home = home.clone();
+        move || {
+            // Made already, unless it was removed since.
+            super::homes::ensure(&home, &profile)?;
+            super::homes::skill(&home, setup)
+        }
+    })
+    .await
+    .map_err(|e| failed(e.to_string()))?
+    .map_err(failed)?;
+    Ok(Json(AgentSetup {
+        home: home.display().to_string(),
+        agents,
+    }))
+}
+
+#[cfg_attr(test, utoipa::path(
+    get,
+    path = "/api/team/account/agents",
+    tag = "Team",
+    operation_id = "agent-setup-status",
+    security(("member" = [])),
+    summary = "Show oodi's setup for your agents",
+    description = "What `oodi skill status` reports in the signed-in member's home: for each agent, whether it was found and the state of oodi's skill, context hook, and status hooks.",
+    responses(
+        (status = 200, description = "The setup", body = AgentSetup),
+        (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
+        (status = 500, description = "oodi skill failed", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn agent_status(principal: P) -> Result<Json<AgentSetup>, Refusal> {
+    agent_setup(principal, false).await
+}
+
+#[cfg_attr(test, utoipa::path(
+    post,
+    path = "/api/team/account/agents/setup",
+    tag = "Team",
+    operation_id = "set-up-agents",
+    security(("member" = [])),
+    summary = "Set up oodi for your agents",
+    description = "Runs `oodi skill setup` in the signed-in member's home, for the agents found, and returns the setup after it.",
+    responses(
+        (status = 200, description = "The setup", body = AgentSetup),
+        (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
+        (status = 500, description = "oodi skill failed", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn set_up_agents(principal: P) -> Result<Json<AgentSetup>, Refusal> {
+    agent_setup(principal, true).await
+}
+
 pub fn routes() -> Router {
     Router::new()
+        .route("/api/team/account/agents", get(agent_status))
+        .route("/api/team/account/agents/setup", post(set_up_agents))
         .route("/api/team/members", get(list_members))
         .route(
             "/api/team/members/{member_id}",

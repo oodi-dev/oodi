@@ -142,6 +142,8 @@ use crate::{
         crate::team::api::rename_passkey,
         crate::team::api::remove_passkey,
         crate::team::api::sign_out_everywhere,
+        crate::team::api::agent_status,
+        crate::team::api::set_up_agents,
         server::api_upgrade,
         server::api_shutdown,
         server::api_openapi,

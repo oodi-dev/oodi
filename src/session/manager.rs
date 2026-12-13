@@ -996,7 +996,7 @@ impl SessionManager {
         let mut pty = self.new_pty(id, cwd, &self.pane_runtime(pane_id));
         // Acts as its pane's owner: its token names the pane.
         let owner = self.find_pane(pane_id).and_then(|pane| pane.owner);
-        pty.set_auth_token(crate::team::shell_token_for(pane_id, owner));
+        pty.set_owner(pane_id, owner);
         match spawn {
             Some(spawn) => pty.with_popup(pane_id, spawn),
             None => pty,
@@ -1420,7 +1420,7 @@ impl SessionManager {
     ) -> Result<PtyHandle, crate::automation::Error> {
         let mut pty = self.new_pty(pane_id, cwd, runtime);
         // Its command starts now, before `Pane::new` would set this.
-        pty.set_auth_token(crate::team::shell_token_for(pane_id, crate::team::actor()));
+        pty.set_owner(pane_id, crate::team::actor());
         pty.set_keep_open(launch.keep_open);
         if let Some(mut spawn) = launch.spawn {
             // A guest's environment comes from the guest.

@@ -374,6 +374,8 @@ pub struct PtyHandle {
     /// `OODI_AUTH_TOKEN` in place of the access token: a team member's
     /// pane token.
     auth_token: Option<String>,
+    /// A team member's environment (`team::homes::member_env`): their home.
+    member_env: Option<crate::team::homes::Env>,
     /// The shell's exit status once reaped; 128 + the signal if killed.
     exit_status: Arc<Mutex<Option<i32>>>,
     /// The pane stays, with its output, once its program exits.
@@ -467,6 +469,7 @@ impl PtyHandle {
             command: None,
             env_pane: pane_id,
             auth_token: None,
+            member_env: None,
             exit_status: Arc::default(),
             keep_open: false,
             runs_command: false,
@@ -484,8 +487,11 @@ impl PtyHandle {
         self
     }
 
-    pub fn set_auth_token(&mut self, token: Option<String>) {
-        self.auth_token = token;
+    /// Acts as `owner` of `pane`: in team mode, an owned pane's shell (and
+    /// its popups') gets a pane token and the member's environment.
+    pub fn set_owner(&mut self, pane: Uuid, owner: Option<Uuid>) {
+        self.auth_token = crate::team::shell_token_for(pane, owner);
+        self.member_env = owner.and_then(crate::team::homes::member_env);
     }
 
     fn is_popup(&self) -> bool {
@@ -845,6 +851,13 @@ impl PtyHandle {
             cmd.env_clear();
             for (key, value) in env {
                 cmd.env(key, value);
+            }
+        } else if let (None, Some(env)) = (&self.guest, &self.member_env) {
+            for (key, value) in env {
+                match value {
+                    Some(value) => cmd.env(key, value),
+                    None => cmd.env_remove(key),
+                }
             }
         }
         cmd.env("TERM", "xterm-256color");

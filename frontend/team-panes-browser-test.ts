@@ -1,7 +1,7 @@
 // browser-test-stack: team
 /**
  * Team mode's pane owners and pane tokens: a member's new pane is theirs,
- * and its shell's `oodi` acts as them, not as an admin.
+ * and its shell's `oodi` acts as them, not as an admin, in their own home.
  */
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -79,6 +79,43 @@ try {
     assert.match(out, /^pane-token$/m, out);
     assert(out.includes(`"id":"${bobId}"`), out);
     assert.match(out, /rc=0/);
+  });
+
+  await step('its shell has his home, made from the skeleton, with his Git identity', async () => {
+    const configHome = process.env.OODI_TEST_CONFIG_HOME;
+    assert(configHome, 'OODI_TEST_CONFIG_HOME is required');
+    const home = path.join(path.dirname(configHome), 'homes', 'bob');
+    const out = await inShell(
+      bob,
+      pane,
+      'home',
+      `echo "home=$HOME"; echo "config=$XDG_CONFIG_HOME"; cat ~/.skel-marker; ` +
+        `ls -ld ~ | cut -c1-10; git config --global user.name; echo "pwd=$(pwd)"`,
+    );
+    assert.match(out, new RegExp(`^home=${home}$`, 'm'), out);
+    assert.match(out, new RegExp(`^config=${home}/\\.config$`, 'm'), out);
+    assert.match(out, /^from the skeleton$/m, out);
+    assert.match(out, /^drwx------$/m, out);
+    assert.match(out, /^Bob$/m, out);
+    assert.match(out, /rc=0$/m, out);
+    // oodi's hooks for the agents found (the stack's fake claude), set up in his home.
+    await poll(() => {
+      const settings = path.join(home, '.claude', 'settings.json');
+      return existsSync(settings) && readFileSync(settings, 'utf8').includes('oodi-notify');
+    });
+  });
+
+  await step('Settings → Account shows his home and agent setup', async () => {
+    await bob.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    const dialog = bob.getByRole('dialog', { name: 'Settings' });
+    await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
+    await dialog.locator('[data-home-path]', { hasText: /homes\/bob$/ }).waitFor();
+    const claude = dialog.locator('[data-agent="claude"]');
+    await claude.getByText('Set up', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Set up agents' }).click();
+    await claude.getByText('Set up', { exact: true }).waitFor();
+    await bob.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
   });
 
   await step('it can do what the member can, not what only admins can', async () => {
