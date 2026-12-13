@@ -37,7 +37,7 @@ pub enum EpicCommand {
         #[arg(long, requires = "repo", conflicts_with = "from_workspace")]
         planner: bool,
         /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
-        /// agy, grok, or opencode. Defaults to `[epics] agent`, then `[chat] default-agent`.
+        /// agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`.
         #[arg(long, value_name = "AGENT", value_parser = parse_agent, requires = "planner")]
         agent: Option<AgentSpec>,
         /// Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's.
@@ -177,7 +177,7 @@ pub enum PlannerCommand {
         #[arg(long)]
         repo: Option<String>,
         /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
-        /// agy, grok, or opencode. Defaults to `[epics] agent`, then `[chat] default-agent`.
+        /// agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`.
         #[arg(long, value_name = "AGENT", value_parser = parse_agent)]
         agent: Option<AgentSpec>,
         /// Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's.

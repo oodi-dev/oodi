@@ -162,7 +162,7 @@ try {
     ['codex\0a', 1],
   ]);
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
-  for (const command of ['oodi claude', 'oodi codex', 'oodi agy', 'oodi grok', 'oodi opencode']) {
+  for (const command of ['oodi claude', 'oodi codex', 'oodi agy', 'oodi grok', 'oodi opencode', 'oodi copilot']) {
     await page.getByText(command, { exact: true }).waitFor();
   }
   // Limits don't depend on telemetry, and rows keep their order and grade.

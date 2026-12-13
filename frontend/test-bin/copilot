@@ -2,6 +2,19 @@
 set -euo pipefail
 case "${1:-}" in
   --version) echo "GitHub Copilot CLI 1.0.125." ;;
+  --headless)
+    [ "$2" = --stdio ] && [ "$3" = --no-auto-update ] || exit 2
+    read -r header length
+    read -r blank
+    IFS= read -r -n "${length%$'\r'}" body
+    case "$body" in
+      *models.list*) result='{"models":[{"id":"test","name":"Copilot test","supportedReasoningEfforts":["low","high"]}]}' ;;
+      *account.getQuota*) result='{"quotaSnapshots":{}}' ;;
+      *) exit 2 ;;
+    esac
+    reply='{"jsonrpc":"2.0","id":1,"result":'"$result"'}'
+    printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+    ;;
   --acp)
     [ "${2:-}" = --stdio ] || exit 2
     shift 2

@@ -1,4 +1,4 @@
-//! Claude Code and Codex trust a repository's worktrees once they trust it, so
+//! Claude Code, Codex and Copilot CLI trust a repository's worktrees once they trust it, so
 //! they ask once per repository. Antigravity CLI trusts exact paths only, and
 //! would ask again in every task's new worktree. With `[tasks]
 //! trust-worktrees`, a worktree of a repository it trusts (any of its
@@ -227,11 +227,11 @@ fn trusts(cli: AgentCli, home: &Path, account: bool, worktrees: &[PathBuf]) -> b
 type AccountTrusts<'a> = &'a dyn Fn(AgentCli, &[PathBuf]) -> bool;
 
 /// Whether the member's `cli` trusts `worktree` itself: as `trusts`, or
-/// through the repository's `main` worktree (Claude Code, Codex). Another
+/// through the main worktree (Claude Code, Codex, Copilot CLI). Another
 /// worktree's trust, perhaps granted here, doesn't count.
 fn member_trusts(cli: AgentCli, home: &Path, worktree: &Path, main: Option<&Path>) -> bool {
     let mut targets = vec![worktree.to_path_buf()];
-    if matches!(cli, AgentCli::Claude | AgentCli::Codex) {
+    if matches!(cli, AgentCli::Claude | AgentCli::Codex | AgentCli::Copilot) {
         targets.extend(main.map(Path::to_path_buf));
     }
     trusts(cli, home, false, &targets)
@@ -783,6 +783,15 @@ mod tests {
             ));
             assert!(grok_trusted(&grok).contains(&real(worktree)));
         }
+        let trusted = TempDir::new();
+        record_copilot(trusted.path(), &real(&main)).unwrap();
+        granted(AgentCli::Copilot, trusted.path(), &second).unwrap();
+        assert!(!trusts(
+            AgentCli::Copilot,
+            trusted.path(),
+            false,
+            &[real(&second)]
+        ));
         // The main worktree's trust covers its worktrees for Claude Code.
         std::fs::remove_file(member.path().join(".claude.json")).unwrap();
         record_claude(member.path(), &real(&main)).unwrap();

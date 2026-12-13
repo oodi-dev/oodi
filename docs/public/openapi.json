@@ -3193,7 +3193,7 @@
           "Agents"
         ],
         "summary": "Subscription limits",
-        "description": "How much of each subscription limit Claude Code, Codex, Antigravity, and Grok Build accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
+        "description": "How much of each subscription limit Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
         "operationId": "agent-limits",
         "responses": {
           "200": {
@@ -12400,7 +12400,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AgentCli",
-                "description": "claude, codex, agy, grok, or opencode. Uses `[chat] default-agent` if it supports tasks, else claude."
+                "description": "claude, codex, agy, grok, opencode, or copilot. Uses `[chat] default-agent` if it supports tasks, else claude."
               },
               {
                 "type": "null"

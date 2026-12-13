@@ -628,7 +628,7 @@ async fn agent_check(
     let purpose = if !agent.supports_plan_limits() {
         format!("Chats, tasks, workspaces, and usage through oodi {program_name}.")
     } else if agent.supports_telemetry() {
-        format!("Plan limits in the Agents view, and usage through oodi {program_name}.")
+        format!("Chats, tasks, workspaces, plan limits and usage through oodi {program_name}.")
     } else {
         "Plan limits in the Agents view.".into()
     };

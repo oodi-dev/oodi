@@ -644,9 +644,11 @@ fn parse_traces(request: ExportTraceServiceRequest) -> Result<Vec<Sample>, Statu
     let mut count = 0;
     for resource in request.resource_spans {
         let attrs = resource.resource.unwrap_or_default().attributes;
-        if text_attr(&attrs, "service.name") != Some("opencode") {
-            continue;
-        }
+        let agent = match text_attr(&attrs, "service.name") {
+            Some("opencode") => "opencode",
+            Some("github-copilot") => "copilot",
+            _ => continue,
+        };
         for span in resource
             .scope_spans
             .into_iter()
@@ -658,9 +660,14 @@ fn parse_traces(request: ExportTraceServiceRequest) -> Result<Vec<Sample>, Statu
             }
             let attrs = &span.attributes;
             let mut usage = AgentUsage::default();
-            // The parent ai.streamText repeats the request's tokens.
-            match span.name.as_str() {
-                "ai.streamText.doStream" | "ai.generateText.doGenerate" => {
+            let operation = if agent == "copilot" {
+                text_attr(attrs, "gen_ai.operation.name").unwrap_or_default()
+            } else {
+                span.name.as_str()
+            };
+            match (agent, operation) {
+                ("copilot", "chat")
+                | ("opencode", "ai.streamText.doStream" | "ai.generateText.doGenerate") => {
                     if span
                         .status
                         .as_ref()
@@ -669,37 +676,55 @@ fn parse_traces(request: ExportTraceServiceRequest) -> Result<Vec<Sample>, Statu
                         continue;
                     }
                     usage.requests = 1.0;
-                    usage.input_tokens = number_attr(attrs, &["ai.usage.inputTokens"]);
-                    usage.output_tokens = number_attr(attrs, &["ai.usage.outputTokens"]);
-                    usage.cached_tokens = number_attr(
-                        attrs,
-                        &[
-                            "ai.usage.inputTokenDetails.cacheReadTokens",
-                            "ai.usage.cachedInputTokens",
-                        ],
-                    );
-                    usage.cache_write_tokens =
-                        number_attr(attrs, &["ai.usage.inputTokenDetails.cacheWriteTokens"]);
-                    usage.reasoning_tokens = number_attr(
-                        attrs,
-                        &[
-                            "ai.usage.outputTokenDetails.reasoningTokens",
-                            "ai.usage.reasoningTokens",
-                        ],
-                    );
+                    if agent == "copilot" {
+                        // Copilot's input already includes cache hits.
+                        usage.input_tokens = number_attr(attrs, &["gen_ai.usage.input_tokens"]);
+                        usage.output_tokens = number_attr(attrs, &["gen_ai.usage.output_tokens"]);
+                        usage.cached_tokens =
+                            number_attr(attrs, &["gen_ai.usage.cache_read.input_tokens"]);
+                        usage.cache_write_tokens =
+                            number_attr(attrs, &["gen_ai.usage.cache_creation.input_tokens"]);
+                        usage.reasoning_tokens =
+                            number_attr(attrs, &["gen_ai.usage.reasoning.output_tokens"]);
+                    } else {
+                        usage.input_tokens = number_attr(attrs, &["ai.usage.inputTokens"]);
+                        usage.output_tokens = number_attr(attrs, &["ai.usage.outputTokens"]);
+                        usage.cached_tokens = number_attr(
+                            attrs,
+                            &[
+                                "ai.usage.inputTokenDetails.cacheReadTokens",
+                                "ai.usage.cachedInputTokens",
+                            ],
+                        );
+                        usage.cache_write_tokens =
+                            number_attr(attrs, &["ai.usage.inputTokenDetails.cacheWriteTokens"]);
+                        usage.reasoning_tokens = number_attr(
+                            attrs,
+                            &[
+                                "ai.usage.outputTokenDetails.reasoningTokens",
+                                "ai.usage.reasoningTokens",
+                            ],
+                        );
+                    }
                     usage.duration_ms = span
                         .end_time_unix_nano
                         .saturating_sub(span.start_time_unix_nano)
                         as f64
                         / 1e6;
                 }
-                "ai.toolCall" => usage.tool_calls = 1.0,
+                ("copilot", "execute_tool") | ("opencode", "ai.toolCall") => usage.tool_calls = 1.0,
                 _ => continue,
             }
             let timestamp = span.end_time_unix_nano;
             samples.push(Sample {
-                agent: "opencode",
-                model: text_attr(attrs, "ai.model.id").map(|id| id.chars().take(100).collect()),
+                agent,
+                model: if agent == "copilot" {
+                    text_attr(attrs, "gen_ai.response.model")
+                        .or_else(|| text_attr(attrs, "gen_ai.request.model"))
+                } else {
+                    text_attr(attrs, "ai.model.id")
+                }
+                .map(|id| id.chars().take(100).collect()),
                 timestamp,
                 request_at: (usage.requests > 0.0 && timestamp != 0)
                     .then_some(timestamp / 1_000_000),
@@ -990,6 +1015,28 @@ mod tests {
                 kv("reasoning_token_count", json!({"intValue": "30"})),
             ],
         )
+    }
+
+    #[test]
+    fn copilot_usage_from_traces() {
+        // Copilot CLI 1.0.125 with a local model. Unrelated spans and fields removed.
+        let bytes = include_bytes!("../tests/fixtures/copilot-traces.json");
+        let mut store = TelemetryStore::default();
+        let pane = Uuid::new_v4();
+        for _ in 0..2 {
+            let samples = parse_traces(decode(bytes, true).unwrap()).unwrap();
+            assert_eq!(samples.len(), 3);
+            assert_eq!(samples[1].model.as_deref(), Some("gpt-4o"));
+            let now = samples[0].timestamp / 1_000_000_000;
+            store.ingest(pane, samples, now);
+            let totals = &store.snapshots(now)[0].totals;
+            assert_eq!(totals.requests, 2.);
+            assert_eq!(totals.tool_calls, 1.);
+            assert_eq!(totals.input_tokens, 246.);
+            assert_eq!(totals.cached_tokens, 22.);
+            assert_eq!(totals.output_tokens, 84.0);
+            assert_eq!(totals.reasoning_tokens, 16.0);
+        }
     }
 
     #[test]
@@ -1603,6 +1650,33 @@ mod tests {
             .header(header::CONTENT_TYPE, content_type)
             .body(Body::from(body))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn copilot_traces_reach_the_pane_once() {
+        let (app, state, pane) = app().await;
+        let mut trace: ExportTraceServiceRequest = decode(
+            include_bytes!("../tests/fixtures/copilot-traces.json"),
+            true,
+        )
+        .unwrap();
+        let now = now_seconds() * 1_000_000_000;
+        for span in &mut trace.resource_spans[0].scope_spans[0].spans {
+            span.start_time_unix_nano = now - 1;
+            span.end_time_unix_nano = now;
+        }
+        for (kind, bytes) in [
+            ("application/json", serde_json::to_vec(&trace).unwrap()),
+            ("application/x-protobuf", trace.encode_to_vec()),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(request(pane, "traces", kind, bytes))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(snapshots(&*state.read().await)[0].totals.requests, 2.0);
+        }
     }
 
     #[tokio::test]

@@ -59,12 +59,12 @@ task run-agent`, typed into its shell so the agent gets the user's
 environment; it fetches its argv (`[tasks] *-args`, model, effort, the prompt
 from `prompts.rs`) from `GET /api/panes/{id}/task-agent` and execs through
 `agent_launch`; agy gets session-only trust in a worktree of a repository it
-trusts (`trust.rs`), as Claude Code and Codex carry trust to worktrees
+trusts (`trust.rs`), as Claude Code, Codex, and Copilot CLI carry trust to worktrees
 themselves. In a member's home, a worktree is trusted when the member's agent
-doesn't trust it (itself, a folder holding it, or for Claude Code and Codex
+doesn't trust it (itself, a folder holding it, or for Claude Code, Codex, and Copilot CLI
 the main worktree) and the account's trusts any worktree of its repository
 (`trust::for_member`): Codex by one `-c projects={...}` inline table (Codex
-splits `-c` keys on every dot), agy by `--settings`, and Claude Code and
+splits `-c` keys on every dot), agy by `--settings`, and Claude Code, Copilot CLI, and
 Grok Build recorded in the member's file (`trust::update`: refused through a
 link or out of the home, one at a time, and redone if the file changed
 meanwhile). Agents end a step with `oodi task report` (`POST
@@ -121,8 +121,8 @@ The new task form's model menus come from `GET /api/agent-models/{cli}`
 (`agent_models.rs`), which, like plan limits, asks each CLI without a prompt:
 Claude Code's `initialize` control request, Codex's `model/list`, `agy
 models` (only if `agy --help` lists it, as older ones would take it as a
-prompt), `grok models` (text with a default and an indented list), and
-`opencode models` (one provider/model ID per line). Lists are kept 10 minutes.
+prompt), `grok models` (text with a default and an indented list),
+`opencode models` (one provider/model ID per line), and Copilot SDK `models.list`. Lists are kept 10 minutes.
 
 OpenCode tasks and workspaces take `[chat] opencode-args`, `--model` and
 `--prompt`. The TUI has no effort or extra directory flag. Auto and bypass
@@ -163,3 +163,10 @@ Follow-ups and reminders are prompt commands; a chat message counts as typing
 (`Chats::typed_at`) unless automated (oodi's prompts, the launch prompt). A
 host that ended is an exited agent, and cancel and cleanup send `stop` before
 closing panes (`close_agent_pane`).
+
+Copilot CLI uses `[chat] copilot-args` in both interfaces and workspaces.
+The TUI takes `--interactive=TEXT` (omit for a workspace without a prompt),
+`--add-dir`, `--model`, and `--reasoning-effort`. Version 1.0.125 inherits
+trust from the main checkout. Promotion starts fresh because the ACP mode
+selects Agent, Plan or Autopilot independently of tool permissions.
+See [agent integrations](agents.md) for model and quota probes.

@@ -16,7 +16,7 @@ use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::Serialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -85,6 +85,8 @@ pub struct AgentLimit {
     /// Unix seconds.
     pub resets_at: Option<f64>,
     pub severity: LimitSeverity,
+    #[serde(skip)]
+    pub(crate) allows_overage: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -148,8 +150,8 @@ impl AgentCli {
     pub(crate) fn probe_program(self) -> OsString {
         match self {
             // Resolve agy on the selected PATH before checking its version.
-            Self::Agy | Self::Opencode | Self::Copilot => self.program().into(),
-            Self::Claude | Self::Codex | Self::Grok => {
+            Self::Agy | Self::Opencode => self.program().into(),
+            Self::Claude | Self::Codex | Self::Grok | Self::Copilot => {
                 agent_launch::program(self, &|key| std::env::var_os(key))
             }
         }
@@ -168,7 +170,11 @@ impl AgentCli {
             Self::Codex => read_codex(path, &run_as).await,
             Self::Agy => read_agy(path, &run_as).await,
             // OpenCode stats reports past use, not provider quotas.
-            Self::Opencode | Self::Copilot => Ok(None),
+            Self::Opencode => Ok(None),
+            Self::Copilot => match copilot_request(path, &run_as, "account.getQuota").await? {
+                Some(result) => parse_copilot(&result, now_seconds()),
+                None => Ok(None),
+            },
             Self::Grok => read_grok(path, &run_as).await,
         }
     }
@@ -248,7 +254,7 @@ pub fn routes() -> Router<AppState> {
     tag = "Agents",
     operation_id = "agent-limits",
     summary = "Subscription limits",
-    description = "How much of each subscription limit Claude Code, Codex, Antigravity, and Grok Build accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
+    description = "How much of each subscription limit Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
     responses(
         (status = 200, description = "Each logged-in agent's limits", body = Vec<AgentLimits>),
         (status = 500, description = "The member's home can't be made", body = String),
@@ -319,7 +325,7 @@ fn exhausted(limits: &AgentLimits, now: f64) -> Option<u64> {
     limits
         .limits
         .iter()
-        .filter(|limit| limit.percent >= 100.0)
+        .filter(|limit| limit.percent >= 100.0 && !limit.allows_overage)
         .filter_map(|limit| limit.resets_at)
         .filter(|at| *at > now)
         .map(|at| at.ceil() as u64)
@@ -759,6 +765,7 @@ fn parse_grok(reply: &Value, now: f64) -> Read {
         plan: reply["plan"].as_str().map(str::to_owned),
         updated_at: now,
         limits: vec![AgentLimit {
+            allows_overage: false,
             label,
             percent,
             resets_at: reply["resetsAt"]
@@ -828,8 +835,110 @@ pub(crate) async fn run_to_end(
     Ok(output)
 }
 
-/// Writes one JSON line per request, then returns the first output line
-/// `reply` accepts. Runs as `run_as`.
+const COPILOT_ARGS: &[&str] = &["--headless", "--stdio", "--no-auto-update"];
+
+/// Copilot SDK calls use Content-Length framing and the CLI's login.
+pub(crate) async fn copilot_request(
+    path: Option<OsString>,
+    run_as: &RunAs,
+    method: &str,
+) -> Result<Option<Value>, String> {
+    let mut reply = exchange(
+        AgentCli::Copilot.probe_program(),
+        path,
+        run_as,
+        COPILOT_ARGS,
+        &[json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}})],
+        READ_TIMEOUT,
+        |message| (message["id"] == 1).then_some(message),
+    )
+    .await?;
+    if reply["result"].is_object() {
+        return Ok(Some(reply["result"].take()));
+    }
+    if reply["error"]["message"]
+        .as_str()
+        .is_some_and(|m| m.contains("Not authenticated"))
+    {
+        return Ok(None);
+    }
+    Err(format!("copilot {method} failed"))
+}
+
+fn parse_copilot(result: &Value, now: f64) -> Read {
+    let snapshots = result["quotaSnapshots"]
+        .as_object()
+        .ok_or("Copilot returned no quota snapshots")?;
+    let Some(row) = snapshots.get("premium_interactions") else {
+        return Ok(None);
+    };
+    if row["isUnlimitedEntitlement"] == true
+        || row["entitlementRequests"]
+            .as_f64()
+            .is_some_and(|n| n <= 0.0)
+    {
+        return Ok(None);
+    }
+    let percent = (100.0
+        - row["remainingPercentage"]
+            .as_f64()
+            .ok_or("Copilot returned no remaining percentage")?)
+    .clamp(0.0, 100.0);
+    let resets_at = row["resetDate"]
+        .as_str()
+        .and_then(|at| {
+            OffsetDateTime::parse(at, &Rfc3339)
+                .or_else(|_| OffsetDateTime::parse(&format!("{at}T00:00:00Z"), &Rfc3339))
+                .ok()
+        })
+        .map(|at| at.unix_timestamp() as f64);
+    Ok(Some(AgentLimits {
+        agent: "GitHub Copilot".into(),
+        plan: None,
+        updated_at: now,
+        refreshing: false,
+        limits: vec![AgentLimit {
+            label: "Monthly".into(),
+            percent,
+            resets_at,
+            severity: graded(percent),
+            allows_overage: row["usageAllowedWithExhaustedQuota"] == true
+                || row["overageAllowedWithExhaustedQuota"] == true,
+        }],
+    }))
+}
+
+async fn copilot_message(reader: &mut (impl AsyncBufReadExt + Unpin)) -> Result<Value, String> {
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        if reader
+            .read_line(&mut line)
+            .await
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            return Err("exited without a reply".into());
+        }
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(n) = line.strip_prefix("Content-Length:") {
+            length = n.trim().parse::<usize>().ok();
+        }
+    }
+    let length = length
+        .filter(|n| *n <= 8 * 1024 * 1024)
+        .ok_or("invalid Copilot frame length")?;
+    let mut bytes = vec![0; length];
+    reader
+        .read_exact(&mut bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    serde_json::from_slice(&bytes).map_err(|_| "invalid Copilot response".into())
+}
+
+/// Write requests and return the first accepted response.
 pub(crate) async fn exchange(
     program: OsString,
     path: Option<OsString>,
@@ -863,8 +972,13 @@ pub(crate) async fn exchange(
     let talk = async {
         let mut input = String::new();
         for request in requests {
-            input.push_str(&request.to_string());
-            input.push('\n');
+            if args == COPILOT_ARGS {
+                let body = request.to_string();
+                input.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+            } else {
+                input.push_str(&request.to_string());
+                input.push('\n');
+            }
         }
         let written = async {
             stdin.write_all(input.as_bytes()).await?;
@@ -875,7 +989,15 @@ pub(crate) async fn exchange(
             Err(error) if error.kind() != ErrorKind::BrokenPipe => return Err(error.to_string()),
             _ => {}
         }
-        let mut lines = BufReader::new(stdout).lines();
+        let mut reader = BufReader::new(stdout);
+        if args == COPILOT_ARGS {
+            loop {
+                if let Some(value) = reply(copilot_message(&mut reader).await?) {
+                    return Ok(value);
+                }
+            }
+        }
+        let mut lines = reader.lines();
         while let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? {
             let Ok(message) = serde_json::from_str(&line) else {
                 continue;
@@ -890,7 +1012,7 @@ pub(crate) async fn exchange(
         .await
         .unwrap_or_else(|_| Err("timed out".into()))
         .map_err(|error| format!("{name}: {error}"));
-    // EOF ends both CLIs cleanly; dropping `child` kills one that doesn't stop.
+    // EOF ends the CLIs cleanly; dropping `child` kills one that doesn't stop.
     drop(stdin);
     let _ = tokio::time::timeout(EXIT_TIMEOUT, child.wait()).await;
     result
@@ -926,6 +1048,7 @@ fn claude_limit(row: &Value) -> Option<AgentLimit> {
         kind => capitalized(&kind.replace('_', " ")),
     };
     Some(AgentLimit {
+        allows_overage: false,
         label: match scope {
             Some(scope) => format!("{base} ({scope})"),
             None => base,
@@ -1008,6 +1131,7 @@ fn codex_limit(snapshot: &Value, window: &Value) -> Option<AgentLimit> {
             .filter(|id| *id != CODEX_DEFAULT_LIMIT)
     });
     Some(AgentLimit {
+        allows_overage: false,
         label: match name {
             Some(name) => format!("{base} ({name})"),
             None => base,
@@ -1066,6 +1190,7 @@ fn agy_limit(group: Option<&str>, bucket: &Value) -> Option<AgentLimit> {
         None => bucket["name"].as_str().or(window)?.to_string(),
     };
     Some(AgentLimit {
+        allows_overage: false,
         label: match group {
             Some(group) => format!("{base} ({group})"),
             None => base,
@@ -1147,6 +1272,7 @@ mod tests {
 
     fn limit(label: &str, percent: f64, resets_at: Option<f64>) -> AgentLimit {
         AgentLimit {
+            allows_overage: false,
             label: label.into(),
             percent,
             resets_at,
@@ -1329,6 +1455,38 @@ mod tests {
         assert!(parse_agy(&json!({ "status": "SUCCESS" }), NOW).is_err());
         let empty = json!({ "command": { "data": { "groups": [] } } });
         assert_eq!(parse_agy(&empty, NOW), Ok(None));
+    }
+
+    #[tokio::test]
+    async fn copilot_reads_one_frame_at_a_time() {
+        let mut frames =
+            &b"Content-Length: 8\r\n\r\n{\"id\":1}Content-Length: 8\r\n\r\n{\"id\":2}"[..];
+        assert_eq!(copilot_message(&mut frames).await.unwrap()["id"], 1);
+        assert_eq!(copilot_message(&mut frames).await.unwrap()["id"], 2);
+        assert!(copilot_message(&mut frames).await.is_err());
+        let mut large = &b"Content-Length: 999999999\r\n\r\n"[..];
+        assert!(copilot_message(&mut large)
+            .await
+            .unwrap_err()
+            .contains("length"));
+    }
+
+    #[test]
+    fn copilot_waits_only_for_a_hard_monthly_limit() {
+        let mut data = json!({"quotaSnapshots":{"premium_interactions":{
+            "remainingPercentage":0,
+            "entitlementRequests":300,
+            "resetDate":"2027-01-01"
+        }}});
+        let parse = |v: &Value| parse_copilot(v, 0.).unwrap().unwrap();
+        assert_eq!(exhausted(&parse(&data), 0.), Some(1798761600));
+        data["quotaSnapshots"]["premium_interactions"]["usageAllowedWithExhaustedQuota"] =
+            true.into();
+        assert_eq!(exhausted(&parse(&data), 0.), None);
+        data["quotaSnapshots"]["premium_interactions"]["remainingPercentage"] = json!(62.5);
+        assert_eq!(parse(&data).limits[0].percent, 37.5);
+        data["quotaSnapshots"]["premium_interactions"]["isUnlimitedEntitlement"] = true.into();
+        assert_eq!(parse_copilot(&data, 0.), Ok(None));
     }
 
     #[test]

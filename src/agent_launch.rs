@@ -213,7 +213,26 @@ fn command(
                     command.env_remove(format!("OTEL_EXPORTER_OTLP_{signal}_ENDPOINT"));
                 }
             }
-            AgentCli::Copilot => {}
+            AgentCli::Copilot => {
+                command
+                    .env("COPILOT_OTEL_ENABLED", "true")
+                    .env("COPILOT_OTEL_EXPORTER_TYPE", "otlp-http")
+                    .env_remove("COPILOT_OTEL_FILE_EXPORTER_PATH")
+                    .env("OTEL_SERVICE_NAME", "github-copilot")
+                    .env("OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", "NO_CONTENT")
+                    .env("OTEL_EXPORTER_OTLP_ENDPOINT", &telemetry.endpoint)
+                    .env("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json")
+                    .env(
+                        "OTEL_EXPORTER_OTLP_HEADERS",
+                        format!("Authorization={}", telemetry.authorization),
+                    );
+                // Never forward the pane credential to an inherited destination.
+                for signal in ["TRACES", "METRICS", "LOGS"] {
+                    for key in ["ENDPOINT", "PROTOCOL", "HEADERS"] {
+                        command.env_remove(format!("OTEL_EXPORTER_OTLP_{signal}_{key}"));
+                    }
+                }
+            }
         }
     }
     command.args(args);
@@ -308,7 +327,7 @@ mod tests {
 
     #[test]
     fn forwards_agent_flags_and_positionals() {
-        for agent in ["claude", "codex", "agy", "grok", "opencode"] {
+        for agent in ["claude", "codex", "agy", "grok", "opencode", "copilot"] {
             for args in [
                 vec!["--help"],
                 vec!["-h"],
@@ -333,6 +352,7 @@ mod tests {
                     | crate::config::SubCommand::Codex { args }
                     | crate::config::SubCommand::Agy { args }
                     | crate::config::SubCommand::Grok { args }
+                    | crate::config::SubCommand::Copilot { args }
                     | crate::config::SubCommand::Opencode { args } => args,
                     _ => panic!("wrong command"),
                 };
@@ -502,6 +522,24 @@ mod tests {
         assert!(inline.contains(r#""batch_tool":true"#));
         assert!(inline.contains(r#""*":"ask","ls":"deny""#));
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--auto"]);
+    }
+
+    #[test]
+    fn copilot_uses_the_pane_endpoint_and_literal_bearer_space() {
+        let command = command(AgentCli::Copilot, &[], env).unwrap();
+        let settings = settings(&command);
+        assert_eq!(
+            settings["OTEL_EXPORTER_OTLP_ENDPOINT"],
+            "http://127.0.0.1:8044/api/panes/test/telemetry"
+        );
+        assert_eq!(
+            settings["OTEL_EXPORTER_OTLP_HEADERS"],
+            "Authorization=Bearer test-token"
+        );
+        assert_eq!(
+            settings["OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT"],
+            "NO_CONTENT"
+        );
     }
 
     #[test]

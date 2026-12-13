@@ -346,7 +346,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
 # opencode-args = []   # for OpenCode chats, tasks and workspaces
-# copilot-args = []   # for `copilot --acp --stdio`
+# copilot-args = []   # for Copilot chats, tasks and workspaces
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
 # resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
 

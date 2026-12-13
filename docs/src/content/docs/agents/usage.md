@@ -10,7 +10,7 @@ and per-model totals for tokens, completed requests, tool calls, and reported co
 ## Collecting usage
 
 oodi automatically tracks usage for Claude Code, Codex, Antigravity CLI,
-Grok Build, and OpenCode in chats, tasks, and workspaces. To track usage when starting
+Grok Build, OpenCode, and GitHub Copilot CLI in chats, tasks, and workspaces. To track usage when starting
 an agent yourself in a pane, use its oodi wrapper.
 
 ```sh
@@ -20,6 +20,7 @@ oodi codex exec "Explain this project"
 oodi agy
 oodi grok
 oodi opencode
+oodi copilot
 ```
 
 The wrappers forward arguments and set telemetry options for that run.
@@ -39,10 +40,10 @@ can exit before OpenCode sends its last batch.
 - Usage is broken down by model, including helper models an agent picks
   itself. Usage reported without a model, such as tool calls from Claude Code, Antigravity, or OpenCode, is
   listed as Unattributed.
-- Cached input is included in input and also shown on its own. For Codex and Antigravity,
+- Cached input is included in input and also shown on its own. For Codex, Copilot, and Antigravity,
   reasoning tokens are part of output.
 - Cost is the agent's own estimate, not a subscription bill. oodi does not
-  infer prices, so Codex, Grok Build, and OpenCode show none. Antigravity shows a cost only
+  infer prices, so Codex, Grok Build, OpenCode, and GitHub Copilot CLI show none. Antigravity shows a cost only
   when it reports a USD amount or list price estimate.
 
 History covers 24 hours, including panes that have since closed. It is kept in
@@ -69,13 +70,19 @@ OpenCode uses your providers. `opencode stats` reports past usage and
 costs. The CLI has no command to read remaining provider quotas, so
 OpenCode has no plan meter.
 
-For Claude Code, Codex, Antigravity, and Grok Build accounts logged in on the
+For Claude Code, Codex, Antigravity, Grok Build, and GitHub Copilot accounts logged in on the
 server, Usage shows the percentage used and reset time for each subscription
 limit, including use outside oodi. Antigravity's limits are shared by groups
 of models, so each is named by its window and group. Grok Build reports one
 limit for its plan, through `grok usage --json`. Agents using an API key, or not logged in,
 aren't listed. In [team mode](../configuration/access.md#homes), each member
 sees the limits of their own logins, read in their home.
+
+Copilot shows the monthly allowance when its CLI reports a finite quota.
+Depending on your plan this covers AI credits or premium requests.
+An exhausted allowance pauses new task steps until the reported reset unless
+Copilot allows continued use. Team members on the same unlocked OS keychain
+may share a Copilot login even with separate homes.
 
 oodi reads limits through the CLI without sending a prompt or reading
 credentials. For Antigravity it first checks the CLI's version and reads only
@@ -167,6 +174,13 @@ Each `antigravity.gen_ai.usage` event counts as one model request.
 `antigravity.tool.execution` events count tool calls. You can leave
 Antigravity's [Enable Telemetry setting](https://antigravity.google/docs/settings)
 unchanged. It controls data collection by Google.
+
+### GitHub Copilot CLI
+
+`oodi copilot` sends OTLP/HTTP traces to the pane with message capture off.
+The receiver counts completed `chat` spans and `execute_tool` spans.
+Tools without a model appear under Unattributed. Input includes cache hits.
+oodi ignores duplicate counts in metrics and discards the raw traces.
 
 ### How the wrappers differ
 

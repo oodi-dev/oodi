@@ -227,7 +227,7 @@ pub(crate) const SETTINGS: [&str; 9] = [
 #[derive(clap::Args, Clone)]
 pub(crate) struct SettingsArgs {
     /// Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is
-    /// claude, codex, agy, grok, or opencode.
+    /// claude, codex, agy, grok, opencode, or copilot.
     #[arg(long, value_name = "AGENT", value_parser = parse_agent)]
     plan: Option<AgentSpec>,
     /// A review of the plan: AGENT[,model=MODEL][,effort=EFFORT][,reviser=REVISER],
@@ -235,7 +235,7 @@ pub(crate) struct SettingsArgs {
     #[arg(long, value_name = "AGENT", requires = "plan", value_parser = parse_plan_review)]
     plan_review: Option<PlanReview>,
     /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
-    /// agy, grok, or opencode; or `planner`, for the planner to implement its plan.
+    /// agy, grok, opencode, or copilot; or `planner`, for the planner to implement its plan.
     #[arg(long, value_name = "AGENT", default_value = "claude", value_parser = parse_implementer)]
     implementer: Implementer,
     /// A review stage: AGENT[,model=MODEL][,effort=EFFORT][,fixer=FIXER],
@@ -329,7 +329,7 @@ fn parse_spec(spec: &str, key: Option<&str>) -> Result<(AgentSpec, Option<String
     let cli = parts.next().unwrap_or_default();
     let mut agent = AgentSpec {
         cli: <AgentCli as clap::ValueEnum>::from_str(cli, false).map_err(|_| {
-            format!("unknown agent {cli:?}: use claude, codex, agy, grok, or opencode")
+            format!("unknown agent {cli:?}: use claude, codex, agy, grok, opencode, or copilot")
         })?,
         model: None,
         effort: None,

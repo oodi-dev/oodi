@@ -55,7 +55,7 @@ pub struct NewWorkspace {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub interface: Option<WorkspaceInterface>,
-    /// claude, codex, agy, grok, or opencode. Uses `[chat] default-agent` if it supports tasks, else claude.
+    /// claude, codex, agy, grok, opencode, or copilot. Uses `[chat] default-agent` if it supports tasks, else claude.
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub agent: Option<AgentCli>,

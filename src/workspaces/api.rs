@@ -188,7 +188,7 @@ pub(crate) async fn pane_workspace(
 /// planner gets its job and the epic's context as its prompt, and the
 /// epic's folder.
 async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Response {
-    let (found, permissions, opencode_args) = {
+    let (found, permissions, chat_args) = {
         let mgr = state.read().await;
         let found = mgr.workspaces.list().into_iter().find_map(|ws| {
             let epic = ws.owner.and_then(super::Owner::epic);
@@ -198,11 +198,11 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
                 })
                 .map(|agent| (agent, epic))
         });
-        (
-            found,
-            mgr.file_config().chat.permissions,
-            mgr.file_config().chat.opencode_args.clone(),
-        )
+        let chat_args = found
+            .as_ref()
+            .map(|(agent, _)| mgr.file_config().chat.args(agent.cli).to_vec())
+            .unwrap_or_default();
+        (found, mgr.file_config().chat.permissions, chat_args)
     };
     let Some((mut agent, epic)) = found else {
         return (
@@ -232,7 +232,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         }
         agent.prompt = Some(prompt);
     }
-    match terminal_args(&agent, permissions, &add_dirs, &opencode_args) {
+    match terminal_args(&agent, permissions, &add_dirs, &chat_args) {
         Ok(args) => Json(AgentLaunch {
             cli: agent.cli,
             permissions,
@@ -251,7 +251,7 @@ fn terminal_args(
     agent: &super::WorkspaceAgent,
     permissions: crate::tasks::Permissions,
     add_dirs: &[String],
-    opencode_args: &[String],
+    chat_args: &[String],
 ) -> Result<Vec<String>, String> {
     let spec = crate::tasks::AgentSpec {
         cli: agent.cli,
@@ -261,7 +261,7 @@ fn terminal_args(
     let prompt = agent.prompt.clone().unwrap_or_default();
     let mut args = crate::tasks::api::launch_args(
         &crate::config::TasksConfig::default(),
-        opencode_args,
+        chat_args,
         &spec,
         permissions,
         prompt,
@@ -269,8 +269,11 @@ fn terminal_args(
         add_dirs,
     )?;
     if agent.prompt.is_none() {
-        // OpenCode takes --prompt=TEXT. Other CLIs take two arguments.
-        let count = if agent.cli == crate::tasks::AgentCli::Opencode {
+        // OpenCode and Copilot bind the prompt to its flag.
+        let count = if matches!(
+            agent.cli,
+            crate::tasks::AgentCli::Opencode | crate::tasks::AgentCli::Copilot
+        ) {
             1
         } else {
             2
@@ -323,6 +326,11 @@ mod tests {
             .contains("effort"));
         agent.effort = None;
         agent.prompt = None;
+        agent.cli = AgentCli::Copilot;
+        assert_eq!(
+            terminal_args(&agent, Permissions::Ask, &[], &["--no-color".into()]).unwrap(),
+            ["--no-color", "--model", "m"]
+        );
         agent.cli = AgentCli::Agy;
         assert_eq!(
             terminal_args(&agent, Permissions::Auto, &[], &[]).unwrap(),

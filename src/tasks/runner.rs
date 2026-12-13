@@ -3156,35 +3156,34 @@ mod tests {
 
         // Plan limits read at 100% hold launches until their reset.
         let plan_reset = now() + 600;
-        let limits = crate::agent_limits::AgentLimits {
-            agent: "grok".into(),
-            plan: None,
-            updated_at: 0.0,
-            limits: vec![crate::agent_limits::AgentLimit {
-                label: "Session".into(),
-                percent: 100.0,
-                resets_at: Some(plan_reset as f64),
-                severity: crate::agent_limits::LimitSeverity::Critical,
-            }],
-            refreshing: false,
-        };
-        crate::agent_limits::set_last_read(AgentCli::Grok, Some(limits.clone()));
-        let grok = next(AgentCli::Grok, StepKind::Implement).await;
-        let wait = limit_wait(&*state.read().await, &grok, 0).unwrap();
-        assert_eq!(
-            (wait.agent, wait.until),
-            (
-                AgentCli::Grok,
-                plan_reset + crate::chat::store::resume_delay()
-            )
-        );
-        // Not once it reset.
-        let mut reset = limits;
-        reset.limits[0].resets_at = Some((now() - 1) as f64);
-        crate::agent_limits::set_last_read(AgentCli::Grok, Some(reset));
-        assert!(limit_wait(&*state.read().await, &grok, 0).is_none());
-        crate::agent_limits::set_last_read(AgentCli::Grok, None);
-
+        for cli in [AgentCli::Grok, AgentCli::Copilot] {
+            let limits = crate::agent_limits::AgentLimits {
+                agent: cli.program().into(),
+                plan: None,
+                updated_at: 0.0,
+                limits: vec![crate::agent_limits::AgentLimit {
+                    label: "Session".into(),
+                    percent: 100.0,
+                    allows_overage: false,
+                    resets_at: Some(plan_reset as f64),
+                    severity: crate::agent_limits::LimitSeverity::Critical,
+                }],
+                refreshing: false,
+            };
+            crate::agent_limits::set_last_read(cli, Some(limits.clone()));
+            let task = next(cli, StepKind::Implement).await;
+            let wait = limit_wait(&*state.read().await, &task, 0).unwrap();
+            assert_eq!(
+                (wait.agent, wait.until),
+                (cli, plan_reset + crate::chat::store::resume_delay())
+            );
+            // Not once it reset.
+            let mut reset = limits;
+            reset.limits[0].resets_at = Some((now() - 1) as f64);
+            crate::agent_limits::set_last_read(cli, Some(reset));
+            assert!(limit_wait(&*state.read().await, &task, 0).is_none());
+            crate::agent_limits::set_last_read(cli, None);
+        }
         // The pause ends: the held launch goes ahead, its wait closed.
         let held = next(AgentCli::Claude, StepKind::Implement).await;
         runner.step(&state, &held).await.unwrap();

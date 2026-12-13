@@ -2031,7 +2031,7 @@ branch?: string,
  */
 interface?: WorkspaceInterface,
 /**
- * claude, codex, agy, grok, or opencode. Uses `[chat] default-agent` if it supports tasks, else claude.
+ * claude, codex, agy, grok, opencode, or copilot. Uses `[chat] default-agent` if it supports tasks, else claude.
  */
 agent?: AgentCli,
 /**
@@ -2719,4 +2719,4 @@ export type PortInfo = { pid: number | null, protocol: string, local_address: st
 export const MAX_WALLPAPER_SHADER_LAYERS = 8;
 
 // prettier-ignore
-export const AGENT_CLIS: { value: AgentCli; label: string; chat: boolean; tasks: boolean }[] = [{"chat":true,"label":"Claude Code","tasks":true,"value":"claude"},{"chat":true,"label":"Codex","tasks":true,"value":"codex"},{"chat":true,"label":"Antigravity CLI","tasks":true,"value":"agy"},{"chat":true,"label":"Grok Build","tasks":true,"value":"grok"},{"chat":true,"label":"OpenCode","tasks":true,"value":"opencode"},{"chat":true,"label":"GitHub Copilot CLI","tasks":false,"value":"copilot"}];
+export const AGENT_CLIS: { value: AgentCli; label: string; chat: boolean; tasks: boolean }[] = [{"chat":true,"label":"Claude Code","tasks":true,"value":"claude"},{"chat":true,"label":"Codex","tasks":true,"value":"codex"},{"chat":true,"label":"Antigravity CLI","tasks":true,"value":"agy"},{"chat":true,"label":"Grok Build","tasks":true,"value":"grok"},{"chat":true,"label":"OpenCode","tasks":true,"value":"opencode"},{"chat":true,"label":"GitHub Copilot CLI","tasks":true,"value":"copilot"}];

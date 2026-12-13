@@ -252,6 +252,13 @@ try {
   await page.getByRole('option', { name: 'local/mock', exact: true }).click();
   assert(await implementerEffort.isDisabled(), 'OpenCode has no TUI effort flag');
   await implementerAgent.click();
+  await page.getByRole('option', { name: 'GitHub Copilot CLI', exact: true }).click();
+  await implementerModel.click();
+  await page.getByRole('option', { name: 'Copilot test', exact: true }).click();
+  await implementerEffort.click();
+  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Default', 'low', 'high']);
+  await page.getByRole('option', { name: 'high', exact: true }).click();
+  await implementerAgent.click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await implementerModel.getByText('Default (Fake Opus)').waitFor();
   await implementerModel.click();

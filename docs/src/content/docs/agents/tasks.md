@@ -61,7 +61,7 @@ steps use too:
 | Agents run as | [Chats](#agents-as-chats), or terminals; by default `interface`                               |
 | Approval mode | When every agent of the task asks before acting; by default `permissions`. See [Approval mode](#approval-mode) |
 | Plan          | Optional. A planner, and optionally a plan reviewer and who revises the plan                  |
-| Implementer   | Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode, with a model and effort, or their defaults; or the planner |
+| Implementer   | Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI, with a model and effort, or their defaults; or the planner |
 | Review stages | Up to 8 reviews, each by an agent or the implementer itself, and who fixes what it finds      |
 | Questions     | Whether the planner, the implementer, and the reviewers ask you or decide themselves          |
 | Merging       | By you, or automatically once checks pass                                                     |
@@ -364,6 +364,17 @@ Only the ACP server accepts `--cwd`. Terminal agents start in their worktree.
 When promoting a workspace, oodi starts a fresh OpenCode agent because an
 existing chat can't confirm its approval mode.
 
+For GitHub Copilot CLI, choose `copilot` and a model to see its reasoning
+efforts. oodi asks the signed-in CLI for the list without using a prompt.
+Set extra arguments for chats, terminal tasks, and workspaces with
+`copilot-args` under `[chat]`.
+
+In a terminal, **Ask** uses Copilot's configured permissions. **Accept edits**
+adds `--allow-tool=write` and **Bypass** passes `--allow-all`. Copilot
+1.0.125 accepts `--assisted-approval` only outside the TUI. Use the chat
+interface for assisted review. Check Copilot's `defaultPermissionMode`
+and saved grants before relying on manual approval.
+
 Codex's terminal interface no longer takes `untrusted` approvals, so its Ask
 is its read-only sandbox, which asks before edits and before commands that
 need more. Antigravity CLI starts in Auto where it can, and no `--mode`
@@ -408,7 +419,8 @@ when it goes on, such as `Usage limit reached · resumes at 4:51 PM`.
   implementers, reviewers, and fixes. So do follow-ups to an agent that is
   paused. A CLI counts as out of its limit while one of its chats is paused
   on it, or while the [Usage](usage.md) page last read one of its limits at
-  100%. The task says when it continues, and starts the agent then.
+  100%. Copilot can still run if its plan permits further usage after
+  the monthly allowance runs out. The task shows when it will continue.
 
 The time spent waiting shows on the [timeline](#timeline) as **Waiting on a
 usage limit**. With `[chat] resume-after-limit = false`, or when you choose
@@ -654,7 +666,7 @@ Other actions:
 ### Trusting a repository
 
 Agents ask before working in a folder they don't trust, since a repository's
-settings can run commands. Claude Code and Codex ask once per repository and
+settings can run commands. Claude Code, Codex, and Copilot CLI ask once per repository and
 then trust its worktrees, so only a repository's first task stops to ask.
 Antigravity CLI trusts single folders, and would ask in every task's new
 worktree; oodi trusts the worktree for that session when Antigravity trusts
@@ -689,7 +701,7 @@ profile's mode.
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `--plan AGENT[,model=M][,effort=E]`             | Plan first, with this planner                                                                                  |
 | `--plan-review AGENT[,model=M][,effort=E][,reviser=R]` | A review of the plan. `reviser` is `reviewer` (the default) or `planner`                               |
-| `--implementer AGENT[,model=M][,effort=E]`      | The implementer: `claude` (the default), `codex`, `agy`, `grok`, or `opencode`; or `planner`, for the planner to implement its plan |
+| `--implementer AGENT[,model=M][,effort=E]`      | The implementer: `claude` (the default), `codex`, `agy`, `grok`, `opencode`, or `copilot`; or `planner`, for the planner to implement its plan |
 | `--review AGENT[,model=M][,effort=E][,fixer=F]` | A review stage; repeat it for more. `fixer` is `reviewer` (the default) or `implementer`. No stages by default |
 | `--review self`                                 | A stage where the implementer reviews its own work                                                             |
 
@@ -825,7 +837,7 @@ come before the approval mode's flags, the model, effort, and prompt, and
 can't set the approval mode themselves.
 
 oodi automatically tracks [usage](usage.md) for tasks that run Claude Code,
-Codex, Antigravity CLI, Grok Build, or OpenCode. It launches each agent with the same
+Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI. It launches each agent with the same
 telemetry settings as its `oodi <agent>` wrapper.
 
 For GitLab, `merge-method = "rebase"` requires a project that allows

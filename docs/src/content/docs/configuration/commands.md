@@ -179,6 +179,17 @@ Arguments:
   [ARGS]...
 ```
 
+### `oodi copilot`
+
+Run GitHub Copilot CLI with telemetry collection in this pane. All arguments go to Copilot
+
+```text
+Usage: oodi copilot [ARGS]...
+
+Arguments:
+  [ARGS]...
+```
+
 ### `oodi chat`
 
 Run Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI headless as a chat, shown in the browser over this pane (or, with --split or --window, a new one). Its transcript shows in the pane too, where a number answers a request
@@ -361,13 +372,13 @@ Options:
           Take the agents, stages, questions, and merging from a saved task profile (see `oodi task profile`)
 
       --plan <AGENT>
-          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode
+          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
 
       --plan-review <AGENT>
           A review of the plan: AGENT[,model=MODEL][,effort=EFFORT][,reviser=REVISER], where REVISER is reviewer (default) or planner
 
       --implementer <AGENT>
-          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode; or `planner`, for the planner to implement its plan
+          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot; or `planner`, for the planner to implement its plan
 
           [default: claude]
 
@@ -461,13 +472,13 @@ Options:
           Take the agents, stages, questions, and merging from a saved task profile (see `oodi task profile`)
 
       --plan <AGENT>
-          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode
+          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
 
       --plan-review <AGENT>
           A review of the plan: AGENT[,model=MODEL][,effort=EFFORT][,reviser=REVISER], where REVISER is reviewer (default) or planner
 
       --implementer <AGENT>
-          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode; or `planner`, for the planner to implement its plan
+          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot; or `planner`, for the planner to implement its plan
 
           [default: claude]
 
@@ -648,13 +659,13 @@ Options:
           The branch its tasks start from and merge into
 
       --plan <AGENT>
-          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode
+          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
 
       --plan-review <AGENT>
           A review of the plan: AGENT[,model=MODEL][,effort=EFFORT][,reviser=REVISER], where REVISER is reviewer (default) or planner
 
       --implementer <AGENT>
-          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode; or `planner`, for the planner to implement its plan
+          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot; or `planner`, for the planner to implement its plan
 
           [default: claude]
 
@@ -1025,7 +1036,7 @@ Options:
           The branch: a local one to work on (never deleted on cleanup), else the remote's, through a local branch tracking it that oodi makes (and cleanup deletes, keeping the remote's), else a new one; by default a new `ws-N`
 
       --agent <AGENT>
-          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode. Uses `[chat] default-agent` if it supports tasks, else claude
+          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Uses `[chat] default-agent` if it supports tasks, else claude
 
       --interface <INTERFACE>
           Run the agent as a chat, in a terminal, or not at all; by default `[workspaces] interface`, else `[tasks] interface`'s
@@ -1112,13 +1123,13 @@ Options:
           Take the agents, stages, questions, and merging from a saved task profile (see `oodi task profile`)
 
       --plan <AGENT>
-          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode
+          Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
 
       --plan-review <AGENT>
           A review of the plan: AGENT[,model=MODEL][,effort=EFFORT][,reviser=REVISER], where REVISER is reviewer (default) or planner
 
       --implementer <AGENT>
-          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode; or `planner`, for the planner to implement its plan
+          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot; or `planner`, for the planner to implement its plan
 
           [default: claude]
 
@@ -1228,7 +1239,7 @@ Options:
       --body <TEXT>                 The goal, as the second argument gives it
       --repo <REPO>                 The primary repository (a directory or a URL to clone), where its planner works
       --planner                     Start its planner: an agent in a new workspace in `--repo` that splits the goal into draft tasks and keeps the docs current
-      --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode. Defaults to `[epics] agent`, then `[chat] default-agent`
+      --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>               Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>             Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
       --planner-starts              Let its planner start the tasks it creates, rather than leave them drafts for you to start
@@ -1400,7 +1411,7 @@ Usage: oodi epic planner <ID> start [OPTIONS]
 
 Options:
       --repo <REPO>        The primary repository, if the epic has none or to change it
-      --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, or opencode. Defaults to `[epics] agent`, then `[chat] default-agent`
+      --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>      Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>    Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
       --planner-starts     Let the planner start the tasks it creates

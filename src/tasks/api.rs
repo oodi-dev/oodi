@@ -339,7 +339,12 @@ pub struct AgentLaunch {
 fn permission_args(cli: AgentCli, permissions: Permissions) -> &'static [&'static str] {
     match (cli, permissions) {
         (AgentCli::Opencode, Permissions::Auto | Permissions::Bypass) => &["--auto"],
-        (AgentCli::Opencode | AgentCli::Copilot, _) => &[],
+        (AgentCli::Opencode, _) => &[],
+        (AgentCli::Copilot, Permissions::Ask) => &[],
+        (AgentCli::Copilot, Permissions::AcceptEdits) => &["--allow-tool=write"],
+        (AgentCli::Copilot, Permissions::Bypass) => &["--allow-all"],
+        // --assisted-approval is restricted to noninteractive runs.
+        (AgentCli::Copilot, Permissions::Auto) => &[],
         // The CLI lists `manual` for Ask; `default` is what Claude reports.
         (AgentCli::Claude, Permissions::Ask) => &["--permission-mode", "default"],
         (AgentCli::Claude, Permissions::AcceptEdits) => &["--permission-mode", "acceptEdits"],
@@ -413,7 +418,19 @@ pub(crate) fn approval_flag(cli: AgentCli, args: &[String]) -> Option<&str> {
             }
             AgentCli::Agy => named(arg, &["--mode", "--dangerously-skip-permissions"]),
             AgentCli::Opencode => named(arg, &["--auto", "--no-auto"]),
-            AgentCli::Copilot => false,
+            AgentCli::Copilot => named(
+                arg,
+                &[
+                    "--allow-tool",
+                    "--allow-all",
+                    "--allow-all-tools",
+                    "--allow-all-paths",
+                    "--allow-all-urls",
+                    "--allow-url",
+                    "--assisted-approval",
+                    "--yolo",
+                ],
+            ),
             AgentCli::Grok => named(
                 arg,
                 &[
@@ -488,7 +505,7 @@ fn agy_session(
 /// value for agy (see `trust.rs`).
 pub fn launch_args(
     config: &TasksConfig,
-    opencode_args: &[String],
+    chat_args: &[String],
     agent: &AgentSpec,
     permissions: Permissions,
     prompt: String,
@@ -551,7 +568,7 @@ pub fn launch_args(
         }
         AgentCli::Opencode => {
             agent.check_terminal_effort()?;
-            let mut args = crate::chat::opencode::terminal_args(opencode_args);
+            let mut args = crate::chat::opencode::terminal_args(chat_args);
             args.extend(mode);
             if let Some(model) = model {
                 args.push(format!("--model={model}"));
@@ -560,7 +577,18 @@ pub fn launch_args(
             args.push(format!("--prompt={prompt}"));
             Ok(args)
         }
-        AgentCli::Copilot => unreachable!("task support checked above"),
+        AgentCli::Copilot => {
+            let mut args = chat_args.to_vec();
+            args.extend(mode);
+            if let Some(model) = model {
+                args.extend(["--model".into(), model]);
+            }
+            if let Some(effort) = effort {
+                args.extend(["--reasoning-effort".into(), effort]);
+            }
+            args.push(format!("--interactive={prompt}"));
+            Ok(args)
+        }
         AgentCli::Grok => {
             let mut args = config.grok_args.clone();
             args.extend(mode);
@@ -578,7 +606,7 @@ pub fn launch_args(
 }
 
 async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Response {
-    let (task, index, mut config, opencode_args, owner) = {
+    let (task, index, mut config, chat_args, owner) = {
         let mgr = state.read().await;
         let Some((task, index)) = mgr
             .tasks
@@ -592,13 +620,12 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
                 .into_response();
         };
         let owner = mgr.find_pane(pane_id).and_then(|pane| pane.owner);
-        (
-            task,
-            index,
-            mgr.tasks_config().clone(),
-            mgr.file_config().chat.opencode_args.clone(),
-            owner,
-        )
+        let chat_args = mgr
+            .file_config()
+            .chat
+            .args(task.steps[index].agent.cli)
+            .to_vec();
+        (task, index, mgr.tasks_config().clone(), chat_args, owner)
     };
     let step = &task.steps[index];
     // The pane's owner's home in team mode, else the server's.
@@ -703,7 +730,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
     }
     match launch_args(
         &config,
-        &opencode_args,
+        &chat_args,
         &step.agent,
         task.permissions,
         prompt,
@@ -1101,6 +1128,8 @@ mod tests {
             (AgentCli::Agy, &["--dangerously-skip-permissions"]),
             (AgentCli::Grok, &["--permission-mode", "auto"]),
             (AgentCli::Grok, &["--yolo"]),
+            (AgentCli::Copilot, &["--allow-tool=write"]),
+            (AgentCli::Copilot, &["--allow-all-tools"]),
             (AgentCli::Grok, &["--always-approve"]),
         ] {
             assert!(found(cli, args).is_some(), "{args:?}");
@@ -1117,6 +1146,44 @@ mod tests {
         ] {
             assert_eq!(found(cli, args), None, "{args:?}");
         }
+    }
+
+    #[test]
+    fn copilot_runs_interactively_with_the_epic_and_effort() {
+        let agent = AgentSpec {
+            cli: AgentCli::Copilot,
+            model: Some("gpt-5.4".into()),
+            effort: Some("high".into()),
+        };
+        let args = launch_args(
+            &TasksConfig::default(),
+            &["--no-color".into()],
+            &agent,
+            Permissions::AcceptEdits,
+            "- test".into(),
+            None,
+            &["/epic".into()],
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            [
+                "--no-color",
+                "--allow-tool=write",
+                "--add-dir",
+                "/epic",
+                "--model",
+                "gpt-5.4",
+                "--reasoning-effort",
+                "high",
+                "--interactive=- test"
+            ]
+        );
+        assert_eq!(
+            permission_args(agent.cli, Permissions::Bypass),
+            ["--allow-all"]
+        );
+        assert!(permission_args(agent.cli, Permissions::Ask).is_empty());
     }
 
     #[test]

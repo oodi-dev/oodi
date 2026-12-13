@@ -83,8 +83,12 @@ impl AgentCli {
 
     pub fn supports_tasks(self) -> bool {
         match self {
-            Self::Claude | Self::Codex | Self::Agy | Self::Grok | Self::Opencode => true,
-            Self::Copilot => false,
+            Self::Claude
+            | Self::Codex
+            | Self::Agy
+            | Self::Grok
+            | Self::Opencode
+            | Self::Copilot => true,
         }
     }
 
@@ -98,15 +102,19 @@ impl AgentCli {
 
     pub fn supports_plan_limits(self) -> bool {
         match self {
-            Self::Claude | Self::Codex | Self::Agy | Self::Grok => true,
-            Self::Opencode | Self::Copilot => false,
+            Self::Claude | Self::Codex | Self::Agy | Self::Grok | Self::Copilot => true,
+            Self::Opencode => false,
         }
     }
 
     pub fn supports_telemetry(self) -> bool {
         match self {
-            Self::Claude | Self::Codex | Self::Agy | Self::Grok | Self::Opencode => true,
-            Self::Copilot => false,
+            Self::Claude
+            | Self::Codex
+            | Self::Agy
+            | Self::Grok
+            | Self::Opencode
+            | Self::Copilot => true,
         }
     }
 

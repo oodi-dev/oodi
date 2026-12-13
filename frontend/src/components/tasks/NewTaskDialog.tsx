@@ -354,6 +354,9 @@ export function AgentFields({
       />
       <Selector
         label="Effort"
+        labelTooltip={
+          agent.cli === 'copilot' ? 'Choose a model to see which reasoning efforts it supports.' : undefined
+        }
         width={140}
         isDisabled={isSame || (agent.cli === 'opencode' && !agent.effort)}
         disabledMessage={isSame ? same?.message : 'OpenCode offers effort choices in a running chat only.'}

@@ -180,7 +180,7 @@ export const EFFORTS: Record<AgentCli, string[]> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['minimal', 'low', 'medium', 'high', 'xhigh'],
   agy: ['low', 'medium', 'high', 'xhigh', 'max'],
-  copilot: [],
+  copilot: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   // What Grok models with an effort setting share; some have none.
   grok: ['low', 'medium', 'high'],
   // OpenCode exposes effort only in a live ACP session.

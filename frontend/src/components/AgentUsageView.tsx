@@ -501,7 +501,7 @@ export function AgentUsageView() {
           actions={
             <Text color="secondary">
               To track usage in a pane, run <Code>oodi claude</Code>, <Code>oodi codex</Code>, <Code>oodi agy</Code>,{' '}
-              <Code>oodi grok</Code>, or <Code>oodi opencode</Code>.
+              <Code>oodi grok</Code>, <Code>oodi opencode</Code>, or <Code>oodi copilot</Code>.
             </Text>
           }
         />
