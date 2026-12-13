@@ -1,6 +1,14 @@
+import path from 'node:path';
 import timings from './browser-test-timings.json';
 
 export type Run = { test: string; run: number };
+
+export function timingKey(test: string): string {
+  return path
+    .relative(import.meta.dir, path.resolve(import.meta.dir, test))
+    .split(path.sep)
+    .join('/');
+}
 
 export function shardRuns(
   tests: string[],
@@ -12,7 +20,7 @@ export function shardRuns(
   if (!durations.length) durations.push(1);
   const middle = Math.floor(durations.length / 2);
   const median = durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2;
-  const seconds = (test: string) => timingsSeconds[test] ?? median;
+  const seconds = (test: string) => timingsSeconds[timingKey(test)] ?? median;
   const ordered = shard.count === 1 ? tests : [...tests].sort((a, b) => seconds(b) - seconds(a));
   const loads = Array.from({ length: shard.count }, (_, i) => ({ index: i + 1, seconds: 0 }));
   const runs: Run[] = [];

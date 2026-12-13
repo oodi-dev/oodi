@@ -48,3 +48,10 @@ test('partial logs update successful files and preserve previous timings for the
   });
   expect(() => parseTimings('', previous)).toThrow('No browser test timings found');
 });
+
+test('equivalent file paths share timings without changing the path to execute', () => {
+  const timings = { 'a.ts': 5, 'b.ts': 60 };
+  const runs = shardRuns(['./a.ts', './b.ts'], 1, { index: 1, count: 2 }, timings);
+  expect(runs).toEqual([{ test: './b.ts', run: 1 }]);
+  expect(parseTimings('ok ./a.ts (7s)', timings)).toEqual({ 'a.ts': 7, 'b.ts': 60 });
+});
