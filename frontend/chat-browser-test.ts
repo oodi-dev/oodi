@@ -371,6 +371,7 @@ try {
 
   // A question.
   await say(page, claude, 'a question');
+  await waitState(page, claude, 'blocked');
   await surface(page, claude).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, claude, 'You picked Blue.');
 
@@ -787,6 +788,12 @@ try {
 
   // Codex: a prompt during a turn steers it.
   const codex = await createChat(page, { pane_id: first, agent: 'codex' });
+  await say(page, codex, 'async question');
+  await waitState(page, codex, 'blocked');
+  await shows(page, codex, 'Sleep for 30s');
+  await surface(page, codex).getByRole('button', { name: 'Blue', exact: true }).click();
+  await shows(page, codex, 'Received Blue');
+  await waitState(page, codex, 'done');
   await say(page, codex, 'something slow');
   await surface(page, codex).getByRole('button', { name: 'Stop', exact: true }).waitFor();
   await say(page, codex, 'and also this');
@@ -998,6 +1005,10 @@ try {
     'the context over ACP',
     async () => (await surface(page, agy).locator('[data-chat-context]').textContent()) === '42k / 1M · 4%',
   );
+  await say(page, agy, 'a question');
+  await waitState(page, agy, 'blocked');
+  await surface(page, agy).getByRole('button', { name: 'Blue', exact: true }).click();
+  await shows(page, agy, 'You picked Blue.');
   await surface(page, agy).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'End the chat and close the pane', exact: true }).click();
   await surface(page, agy).waitFor({ state: 'detached', timeout: 20_000 });
@@ -1009,6 +1020,10 @@ try {
   const grokSession = chatLog('grok').find((e) => e.session)?.session as Record<string, unknown>;
   assert.deepEqual(grokSession._meta, { autoMode: true });
   assert.deepEqual(chatLog('grok')[0].args, []);
+  await say(page, grok, 'a question');
+  await waitState(page, grok, 'blocked');
+  await surface(page, grok).getByRole('button', { name: 'Blue', exact: true }).click();
+  await shows(page, grok, 'You picked Blue.');
   await surface(page, grok).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'End the chat', exact: true }).click();
   await surface(page, grok).waitFor({ state: 'detached', timeout: 20_000 });

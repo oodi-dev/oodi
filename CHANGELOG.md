@@ -47,6 +47,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Answer mid-turn questions in Codex, Antigravity, and Grok chats.
+  Pending questions mark the pane as blocked and alert you on tasks.
+  Codex chats also show when the agent sleeps
+  ([task 83 PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A83-codex-questions)).
+
 - Headless GitHub Copilot CLI runs no longer appear as pane agents when
   oodi can't read the local process's command line. Update existing hooks
   with `oodi skill setup --agent copilot`

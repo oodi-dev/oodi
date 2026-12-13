@@ -550,6 +550,17 @@ async function codex() {
           notify('turn/plan/updated', { threadId: thread, turnId, plan: step.entries.map((e) => ({ step: e.content, status: e.status === 'in_progress' ? 'inProgress' : e.status })) });
           break;
         case 'question': {
+          if (text.includes('async')) {
+            const question = { type: 'agentMessage', id: id('call_'), delivery: 'async', text: step.question, questions: [{ title: step.question, options: step.options }] };
+            const pause = { type: 'sleep', id: id('call_'), durationMs: 30000 };
+            notify('item/started', { threadId: thread, turnId, item: question });
+            notify('item/completed', { threadId: thread, turnId, item: question });
+            notify('item/started', { threadId: thread, turnId, item: pause });
+            const answer = await ask('steer');
+            notify('item/completed', { threadId: thread, turnId, item: pause });
+            if (!interrupted) await say(`Received ${answer}`);
+            break;
+          }
           const reply = (await request('item/tool/requestUserInput', { threadId: thread, turnId, itemId: id('ask-'), questions: [{ id: 'color', header: step.header ?? 'Color', question: step.question, options: step.options.map((label) => ({ label, description: `The color ${label.toLowerCase()}` })) }] })) as { answers?: Record<string, { answers: string[] }> } | undefined;
           if (interrupted) break;
           await say(`You picked ${reply?.answers?.color?.answers?.[0] ?? 'nothing'}.`);
@@ -624,12 +635,16 @@ async function codex() {
       case 'turn/steer': {
         const text = (params.input ?? []).map((i: { text?: string }) => i.text ?? '').join('');
         log({ steer: text });
+        answers.get('steer')?.(text);
+        answers.delete('steer');
         reply({ turnId: `turn-${turn}` });
         break;
       }
       case 'turn/interrupt':
         reply({});
         if (running) interrupt();
+        answers.get('steer')?.(undefined);
+        answers.delete('steer');
         break;
       default:
         // Plan limits: no answer, as without an account.
@@ -750,9 +765,22 @@ async function acp(flavor: 'agy' | 'grok' | 'opencode' | 'copilot') {
         case 'plan':
           update({ sessionUpdate: 'plan', entries: step.entries.map((e) => ({ content: e.content, status: e.status, priority: 'medium' })) });
           break;
-        case 'question':
-          await chunk('agent_message_chunk', `${step.question} ${step.options.join(' or ')}?`);
+        case 'question': {
+          if (flavor !== 'agy' && flavor !== 'grok') {
+            await chunk('agent_message_chunk', `${step.question} ${step.options.join(' or ')}?`);
+            break;
+          }
+          const requestId = ++serverId;
+          const method = flavor === 'agy' ? 'elicitation/create' : '_x.ai/ask_user_question';
+          const params = flavor === 'agy'
+            ? { mode: 'form', requestedSchema: { properties: { q1: { type: 'string', title: step.question, oneOf: step.options.map((title, i) => ({ title, const: String(i + 1) })) }, q1_other: { type: 'string' } } } }
+            : { questions: [{ question: step.question, options: step.options.map((label) => ({ label })) }] };
+          send({ jsonrpc: '2.0', id: requestId, method, params: { sessionId: session, ...params } });
+          const reply = await ask(String(requestId)) as { action?: string; content?: { q1: string }; outcome?: string; answers?: Record<string, string> };
+          const picked = reply.action === 'accept' ? step.options[Number(reply.content?.q1) - 1] : reply.outcome === 'accepted' ? reply.answers?.[step.question] : 'nothing';
+          await chunk('agent_message_chunk', `You picked ${picked}.`);
           break;
+        }
         case 'wait':
           await waitInterrupt();
           break;

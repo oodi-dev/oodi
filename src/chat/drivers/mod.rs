@@ -9,7 +9,33 @@ pub mod codex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::event::{AgentCli, ChatEvent, ContextUsage, HostCommand, ToolKind};
+use super::event::{
+    AgentCli, ChatEvent, ContextUsage, HostCommand, Question, QuestionOption, ToolKind,
+};
+
+/// Claude and Grok both key answers by question text.
+fn ask_user_questions(input: &Value) -> Vec<Question> {
+    input["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| Question {
+            id: q["question"].as_str().unwrap_or_default().into(),
+            header: q["header"].as_str().map(str::to_owned),
+            question: q["question"].as_str().unwrap_or_default().into(),
+            options: q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|o| QuestionOption {
+                    label: o["label"].as_str().unwrap_or_default().into(),
+                    description: o["description"].as_str().map(str::to_owned),
+                })
+                .collect(),
+            multi_select: q["multiSelect"] == true,
+        })
+        .collect()
+}
 
 /// How freely the agent may act, mapped onto each protocol.
 #[derive(

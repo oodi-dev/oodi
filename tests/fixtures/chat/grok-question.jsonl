@@ -1,0 +1,2 @@
+# grok 2.0.21, session and tool IDs shortened.
+<< {"jsonrpc": "2.0", "id": 0, "method": "_x.ai/ask_user_question", "params": {"sessionId": "s", "toolCallId": "tool", "questions": [{"question": "Which color?", "options": [{"label": "Red", "description": "", "id": "red"}, {"label": "Blue", "description": "", "id": "blue"}], "multiSelect": false, "id": "color"}], "mode": "default"}}

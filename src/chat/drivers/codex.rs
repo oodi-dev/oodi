@@ -21,6 +21,8 @@ enum Pending {
     /// Permission requests grant what they asked.
     Permissions(Value),
     UserInput,
+    /// Async questions take a steer, with answers in display order.
+    AsyncQuestions(usize),
     Elicitation(Option<serde_json::Map<String, Value>>),
 }
 
@@ -958,10 +960,61 @@ impl Codex {
             _ => ToolStatus::Running,
         };
         match item["type"].as_str() {
-            Some("agentMessage") if completed => out.event(ChatEvent::AssistantMessage {
-                id,
-                text: item["text"].as_str().unwrap_or_default().into(),
-            }),
+            Some("agentMessage") if completed => {
+                let questions: Vec<_> = item["questions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|q| Some((q["title"].as_str()?, &q["options"])))
+                    .enumerate()
+                    .map(|(index, (title, options))| Question {
+                        id: index.to_string(),
+                        header: None,
+                        question: title.into(),
+                        options: options
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .map(|label| QuestionOption {
+                                label: label.into(),
+                                description: None,
+                            })
+                            .collect(),
+                        multi_select: false,
+                    })
+                    .collect();
+                if questions.is_empty() {
+                    out.event(ChatEvent::AssistantMessage {
+                        id,
+                        text: item["text"].as_str().unwrap_or_default().into(),
+                    });
+                } else {
+                    let request_id = format!("async:{id}");
+                    self.pending.insert(
+                        request_id.clone(),
+                        (Value::Null, Pending::AsyncQuestions(questions.len())),
+                    );
+                    out.event(ChatEvent::Question {
+                        request_id,
+                        questions,
+                    });
+                }
+            }
+            Some("sleep") if completed => out.event(tool_update(id, status, None, Vec::new())),
+            Some("sleep") => {
+                let duration = std::time::Duration::from_millis(
+                    item["durationMs"].as_u64().unwrap_or_default(),
+                );
+                out.event(ChatEvent::ToolCall {
+                    id,
+                    kind: ToolKind::Other,
+                    title: format!("Sleep for {duration:?}"),
+                    input: json!({"durationMs": item["durationMs"]}),
+                    locations: Vec::new(),
+                    edits: Vec::new(),
+                });
+            }
             Some("reasoning") if completed => {
                 let text = item["summary"]
                     .as_array()
@@ -1401,6 +1454,36 @@ impl Codex {
                     .map(|(id, text)| (id.clone(), json!({ "answers": [text] })))
                     .collect();
                 (json!({ "answers": answers }), "answered".into())
+            }
+            Pending::AsyncQuestions(count) => {
+                // Only the user's answers belong in the steer.
+                let text = if count == 1 {
+                    answer
+                        .answers
+                        .get("0")
+                        .cloned()
+                        .or(answer.text)
+                        .unwrap_or_default()
+                } else {
+                    (0..count)
+                        .filter_map(|index| {
+                            let reply = answer.answers.get(&index.to_string())?;
+                            Some(format!("{}. {reply}", index + 1))
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                let outcome = if text.is_empty() {
+                    "dismissed"
+                } else {
+                    self.command(HostCommand::prompt(text), out)?;
+                    "answered"
+                };
+                out.event(ChatEvent::RequestDone {
+                    request_id: request_id.into(),
+                    outcome: Some(outcome.into()),
+                });
+                return Ok(());
             }
             Pending::Elicitation(fields) => {
                 let accept = option == Some("accept") || !answer.answers.is_empty();
@@ -2774,6 +2857,82 @@ mod tests {
             ),
             "{events:?}"
         );
+    }
+
+    #[test]
+    fn async_questions_steer_the_sleeping_turn() {
+        let mut codex = Codex::new(Options::default());
+        codex.thread = Some("t".into());
+        let mut out = Out::default();
+        codex.on_notification("turn/started", &json!({"turn":{"id":"u"}}), &mut out);
+        let events = fixtures::replay(&mut codex, "codex-question.jsonl");
+        let [ChatEvent::Question {
+            request_id,
+            questions,
+        }, ChatEvent::AssistantMessage { text, .. }, ChatEvent::ToolCall { title, .. }, ChatEvent::ToolUpdate {
+            status: ToolStatus::Completed,
+            ..
+        }] = events.as_slice()
+        else {
+            panic!("{events:?}")
+        };
+        assert_eq!(text, "Update");
+        assert_eq!(title, "Sleep for 30s");
+        assert_eq!(questions[0].options[1].label, "Blue");
+        let answer = Answer {
+            answers: [(questions[0].id.clone(), "Blue".into())].into(),
+            ..Answer::default()
+        };
+        codex.answer(request_id, answer, &mut out).unwrap();
+        assert_eq!(out.writes.len(), 1);
+        let steer = &out.writes[0];
+        assert_eq!(steer["method"], "turn/steer");
+        assert_eq!(steer["params"]["expectedTurnId"], "u");
+        assert_eq!(steer["params"]["input"][0]["text"], "Blue");
+        assert!(
+            matches!(out.events.last(), Some(ChatEvent::RequestDone {request_id: id,..}) if id == request_id)
+        );
+        assert!(codex
+            .answer(request_id, Answer::default(), &mut out)
+            .is_err());
+    }
+
+    #[test]
+    fn async_questions_keep_free_text_in_display_order_and_expire_with_the_turn() {
+        let mut codex = Codex::new(Options::default());
+        codex.thread = Some("t".into());
+        let mut out = Out::default();
+        codex.on_notification("turn/started", &json!({"turn":{"id":"u"}}), &mut out);
+        let item = json!({"id":"call_a","type":"agentMessage","delivery":"async",
+            "questions":[{"title":"Where?"},{"title":"When?","options":null}]});
+        codex.on_item(&item, true, &mut out);
+        codex
+            .answer(
+                "async:call_a",
+                Answer {
+                    answers: [("1".into(), "Tomorrow".into()), ("0".into(), "Home".into())].into(),
+                    ..Answer::default()
+                },
+                &mut out,
+            )
+            .unwrap();
+        assert_eq!(
+            out.writes[0]["params"]["input"][0]["text"],
+            "1. Home\n2. Tomorrow"
+        );
+        let events = fixtures::replay(&mut codex, "codex-question.jsonl");
+        let ChatEvent::Question { request_id, .. } = &events[0] else {
+            panic!()
+        };
+        codex.on_notification(
+            "turn/completed",
+            &json!({"turn":{"id":"u","status":"interrupted"}}),
+            &mut out,
+        );
+        assert!(codex
+            .answer(request_id, Answer::default(), &mut out)
+            .is_err());
+        assert_eq!(out.writes.len(), 1);
     }
 
     #[test]
