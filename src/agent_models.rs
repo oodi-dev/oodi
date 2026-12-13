@@ -31,8 +31,8 @@ const KEEP: Duration = Duration::from_secs(600);
 /// A failed read isn't repeated for every menu that opens.
 const KEEP_FAILURE: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct AgentModel {
     /// What `--model` takes.
     pub id: String,

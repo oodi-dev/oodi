@@ -110,7 +110,7 @@ pub fn driver(agent: AgentCli, options: Options) -> Box<dyn Driver> {
         AgentCli::Codex => Box::new(codex::Codex::new(options)),
         AgentCli::Agy => Box::new(acp::Acp::new(acp::Flavor::Agy, options)),
         AgentCli::Opencode => Box::new(acp::Acp::new(acp::Flavor::Opencode, options)),
-        AgentCli::Copilot => unreachable!("chat support required"),
+        AgentCli::Copilot => Box::new(acp::Acp::new(acp::Flavor::Copilot, options)),
         AgentCli::Grok => Box::new(acp::Acp::new(acp::Flavor::Grok, options)),
     }
 }
@@ -155,7 +155,7 @@ pub fn min_version(agent: AgentCli) -> [u64; 3] {
         AgentCli::Codex => [0, 173, 0],
         AgentCli::Agy => [1, 5, 24],
         AgentCli::Opencode => [1, 19, 6],
-        AgentCli::Copilot => unreachable!("chat support required"),
+        AgentCli::Copilot => [1, 0, 125],
         AgentCli::Grok => [2, 0, 9],
     }
 }

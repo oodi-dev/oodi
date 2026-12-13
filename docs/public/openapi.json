@@ -7689,6 +7689,38 @@
           }
         }
       },
+      "AgentModel": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What `--model` takes."
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "efforts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The efforts it accepts, `None` when the CLI doesn't say."
+          }
+        }
+      },
       "AgentPane": {
         "type": "object",
         "description": "A pane running an agent, as listed to automation.",
@@ -11933,7 +11965,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AgentCli",
-                "description": "claude, codex, agy, grok, or opencode; default `[chat] default-agent`."
+                "description": "claude, codex, agy, grok, opencode, or copilot; default `[chat] default-agent`."
               },
               {
                 "type": "null"
@@ -14161,9 +14193,9 @@
               "null"
             ],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AgentModel"
             },
-            "description": "Model IDs offered by this session."
+            "description": "Models offered by this session."
           },
           "mode": {
             "type": [
