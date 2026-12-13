@@ -3459,6 +3459,7 @@ fn duplicate(
     let profiles = &mgr.tasks.profiles;
     let config = mgr.tasks_config();
     mgr.tasks.insert(|new, tasks| {
+        crate::team::check_owner(owner)?;
         let task = tasks
             .iter()
             .find(|t| t.id == id)
