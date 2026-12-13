@@ -493,8 +493,11 @@ but its planner doesn't start, the error's `X-Oodi-Epic` header gives the
 epic's number. Epics, as tabs and `GET /api/epics` get them, carry
 `planner_pane`, the pane their planner's agent runs in while it runs, and
 `planner_agent`, the saved selection. Both creation with `planner: true`
-and `start_planner` (MCP `start_epic_planner`) accept optional `agent`,
-`model`, and `effort` strings, just like the CLI flags.
+and `start_planner` (MCP `start_epic_planner`) accept three optional strings.
+Set `agent` to `claude`, `codex`, `agy`, or `grok` and pass `model` and
+`effort` as separate fields. On start, giving any of the three replaces
+the saved selection. Omit all three to reuse it. Blank model and effort
+values count as omitted.
 `POST /api/tasks` and `create_task` take `epic`, and the task action
 `set_epic` takes `epic` (`null` leaves), as do `update_draft` and `start`,
 which change it only if the rest succeeds.

@@ -36,13 +36,14 @@ pub enum EpicCommand {
         /// splits the goal into draft tasks and keeps the docs current.
         #[arg(long, requires = "repo", conflicts_with = "from_workspace")]
         planner: bool,
-        /// Planner CLI, optionally AGENT[,model=MODEL][,effort=EFFORT].
-        #[arg(long, value_parser = parse_agent, requires = "planner")]
+        /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
+        /// agy, or grok. Defaults to `[epics] agent`, then `[chat] default-agent`.
+        #[arg(long, value_name = "AGENT", value_parser = parse_agent, requires = "planner")]
         agent: Option<AgentSpec>,
-        /// Planner model (default: the CLI's).
+        /// Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's.
         #[arg(long, requires = "planner")]
         model: Option<String>,
-        /// Planner effort (default: the CLI's).
+        /// Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's.
         #[arg(long, requires = "planner")]
         effort: Option<String>,
         /// Let its planner start the tasks it creates, rather than leave them
@@ -170,18 +171,19 @@ pub enum EpicCommand {
 pub enum PlannerCommand {
     /// Start the epic's planner in a new workspace in its primary
     /// repository, or a new planner agent in its workspace if the last one
-    /// is gone.
+    /// is gone. Omit agent, model, and effort to reuse the saved selection.
     Start {
         /// The primary repository, if the epic has none or to change it.
         #[arg(long)]
         repo: Option<String>,
-        /// Planner CLI, optionally AGENT[,model=MODEL][,effort=EFFORT].
-        #[arg(long, value_parser = parse_agent)]
+        /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
+        /// agy, or grok. Defaults to `[epics] agent`, then `[chat] default-agent`.
+        #[arg(long, value_name = "AGENT", value_parser = parse_agent)]
         agent: Option<AgentSpec>,
-        /// Planner model (default: the CLI's).
+        /// Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's.
         #[arg(long)]
         model: Option<String>,
-        /// Planner effort (default: the CLI's).
+        /// Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's.
         #[arg(long)]
         effort: Option<String>,
         /// Let the planner start the tasks it creates.

@@ -123,15 +123,12 @@ pub(super) fn selection(
     model: Option<String>,
     effort: Option<String>,
 ) -> Result<Option<AgentSpec>, String> {
-    if cli.is_none() && model.is_none() && effort.is_none() {
-        return Ok(None);
-    }
-    crate::tasks::check_agent(&AgentSpec {
+    let spec = crate::tasks::check_agent(&AgentSpec {
         cli: cli.unwrap_or_else(|| default_cli(mgr.file_config())),
         model,
         effort,
-    })
-    .map(Some)
+    })?;
+    Ok((cli.is_some() || spec.model.is_some() || spec.effort.is_some()).then_some(spec))
 }
 
 fn new_agent(config: &crate::config::FileConfig, spec: Option<&AgentSpec>) -> WorkspaceAgent {

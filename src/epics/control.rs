@@ -233,6 +233,12 @@ pub enum EpicAction {
     /// whether it may start tasks. Giving agent, model or effort replaces
     /// the saved selection. Omit all three to reuse it.
     StartPlanner {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        repo: Option<String>,
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        planner_starts: Option<bool>,
         /// Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
         #[serde(default)]
         #[cfg_attr(test, ts(optional))]
@@ -245,13 +251,6 @@ pub enum EpicAction {
         #[serde(default)]
         #[cfg_attr(test, ts(optional))]
         effort: Option<String>,
-
-        #[serde(default)]
-        #[cfg_attr(test, ts(optional))]
-        repo: Option<String>,
-        #[serde(default)]
-        #[cfg_attr(test, ts(optional))]
-        planner_starts: Option<bool>,
     },
     /// Create a doc, headed by its name, and commit it.
     NewDoc { doc: String },

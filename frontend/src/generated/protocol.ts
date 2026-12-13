@@ -2349,7 +2349,7 @@ planner_starts?: boolean,
 from_workspace?: number, };
 
 // prettier-ignore
-export type EpicAction = { "type": "close", cancel_tasks?: boolean, force?: boolean, } | { "type": "reopen" } | { "type": "delete" } | { "type": "start_all" } | { "type": "cancel_all" } | { "type": "include", doc: string, } | { "type": "reference", doc: string, } | { "type": "start_planner",
+export type EpicAction = { "type": "close", cancel_tasks?: boolean, force?: boolean, } | { "type": "reopen" } | { "type": "delete" } | { "type": "start_all" } | { "type": "cancel_all" } | { "type": "include", doc: string, } | { "type": "reference", doc: string, } | { "type": "start_planner", repo?: string, planner_starts?: boolean,
 /**
  * Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
  */
@@ -2361,7 +2361,7 @@ model?: string,
 /**
  * Planner effort, defaulting to the CLI's.
  */
-effort?: string, repo?: string, planner_starts?: boolean, } | { "type": "new_doc", doc: string, } | { "type": "revert", commit: string, } | { "type": "compact", doc?: string, } | { "type": "accept", number: number, head: string, current?: string, resolutions?: { [key in string]: Resolution }, } | { "type": "discard", number: number, } | { "type": "open_doc", doc: string, };
+effort?: string, } | { "type": "new_doc", doc: string, } | { "type": "revert", commit: string, } | { "type": "compact", doc?: string, } | { "type": "accept", number: number, head: string, current?: string, resolutions?: { [key in string]: Resolution }, } | { "type": "discard", number: number, } | { "type": "open_doc", doc: string, };
 
 // prettier-ignore
 export type Task = { id: number, title: string, body: string,

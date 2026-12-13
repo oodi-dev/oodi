@@ -9874,6 +9874,18 @@
               "type"
             ],
             "properties": {
+              "repo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "planner_starts": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "agent": {
                 "oneOf": [
                   {
@@ -9898,18 +9910,6 @@
                   "null"
                 ],
                 "description": "Planner effort, defaulting to the CLI's."
-              },
-              "repo": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "planner_starts": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
               },
               "type": {
                 "type": "string",

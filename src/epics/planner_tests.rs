@@ -734,12 +734,22 @@ async fn planner_selection_survives_retries_and_can_be_replaced() {
     };
     failed().await;
     workspaces.update(ws, |w| w.agent = None);
-    epic_act(&state, user, id, start(None)).await.unwrap();
-    let agent = failed().await;
-    assert_eq!(
-        (agent.cli, agent.model, agent.effort),
-        (spec.cli, spec.model, spec.effort)
-    );
+    let blank = EpicAction::StartPlanner {
+        repo: None,
+        planner_starts: None,
+        agent: None,
+        model: Some(String::new()),
+        effort: Some("  ".into()),
+    };
+    for action in [start(None), blank] {
+        epic_act(&state, user, id, action).await.unwrap();
+        let agent = failed().await;
+        assert_eq!(agent.cli, spec.cli);
+        assert_eq!(agent.model, spec.model);
+        assert_eq!(agent.effort, spec.effort);
+        let saved = state.read().await.epics.get(id).unwrap();
+        assert_eq!(saved.planner_agent.as_ref(), Some(&spec));
+    }
     epic_act(&state, user, id, start(Some(AgentCli::Claude)))
         .await
         .unwrap();
@@ -760,7 +770,17 @@ async fn planner_selection_survives_retries_and_can_be_replaced() {
 
 #[tokio::test]
 async fn planner_options_require_a_new_planner_and_valid_values() {
-    let (state, _, _, id, _) = app().await;
+    let (state, _scratch, _, id, _) = app().await;
+    let new = NewEpic {
+        title: "No planner".into(),
+        model: Some("  ".into()),
+        effort: Some(String::new()),
+        ..Default::default()
+    };
+    let made = control::create(&state, TaskCaller::default(), new)
+        .await
+        .unwrap();
+    assert_eq!(made.epic.epic.planner_agent, None);
     for (planner, from_workspace, model, error) in [
         (false, None, "ok", "planner"),
         (true, Some(1), "ok", "from_workspace"),
