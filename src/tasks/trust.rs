@@ -30,11 +30,11 @@ fn same(a: &Path, b: &Path) -> bool {
 
 /// Paths agy trusts, from its settings file's contents.
 fn trusted_paths(settings: &str) -> Vec<PathBuf> {
-    folder_list(settings, "trustedWorkspaces")
+    folder_list(serde_json::from_str(settings), "trustedWorkspaces")
 }
 
-fn folder_list(settings: &str, key: &str) -> Vec<PathBuf> {
-    serde_json::from_str::<serde_json::Value>(settings)
+fn folder_list(settings: serde_json::Result<serde_json::Value>, key: &str) -> Vec<PathBuf> {
+    settings
         .ok()
         .and_then(|v| {
             v.get(key)?.as_array().map(|list| {
@@ -195,7 +195,7 @@ fn trust_file(cli: AgentCli, home: &Path, account: bool) -> Option<TrustFile> {
         ),
         AgentCli::Copilot => (
             tool_dir(home, account, "COPILOT_HOME", ".copilot").join("config.json"),
-            |contents| folder_list(contents, "trustedFolders"),
+            |contents| folder_list(crate::jsonc::parse_jsonc(contents), "trustedFolders"),
             true,
         ),
         AgentCli::Grok => (
@@ -334,9 +334,15 @@ fn record_claude(home: &Path, folder: &Path) -> Result<(), String> {
 fn record_copilot(home: &Path, folder: &Path) -> Result<(), String> {
     let file = home.join(".copilot/config.json");
     update(home, &file, |contents| {
-        let mut config: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(contents.unwrap_or("{}")).map_err(|e| e.to_string())?;
+        let contents = contents.unwrap_or("{}");
+        let header: String = contents
+            .split_inclusive('\n')
+            .take_while(|line| line.trim_start().starts_with("//"))
+            .collect();
+        let mut config = crate::jsonc::parse_jsonc(contents).map_err(|e| e.to_string())?;
         let folders = config
+            .as_object_mut()
+            .ok_or_else(|| format!("{} isn't a JSON object", file.display()))?
             .entry("trustedFolders")
             .or_insert_with(|| serde_json::json!([]))
             .as_array_mut()
@@ -345,7 +351,8 @@ fn record_copilot(home: &Path, folder: &Path) -> Result<(), String> {
         if !folders.contains(&path) {
             folders.push(path);
         }
-        serde_json::to_string_pretty(&config).map_err(|e| e.to_string())
+        let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+        Ok(format!("{header}{json}\n"))
     })
 }
 
@@ -620,20 +627,29 @@ mod tests {
             account.path().join(".grok/trusted_folders.toml"),
             format!("[folders.{}]\ntrusted = true\n", key(&main)),
         );
+        let header =
+            "// User settings belong in settings.json.\n// This file is managed automatically.\n";
         let copilot = member.path().join(".copilot/config.json");
         assert!(!copilot.exists());
         write(
             account.path().join(".copilot/config.json"),
-            serde_json::json!({"trustedFolders":[repos.path()]}).to_string(),
+            format!(
+                "{header}{}",
+                serde_json::json!({"trustedFolders":[repos.path()]})
+            ),
         );
         write(
             copilot.clone(),
-            serde_json::json!({"theme":"dark","trustedFolders":["/other"]}).to_string(),
+            format!(
+                "{header}{}",
+                serde_json::json!({"theme":"dark","trustedFolders":["/other"]})
+            ),
         );
         assert!(grant(AgentCli::Copilot).is_empty());
         assert!(grant(AgentCli::Copilot).is_empty());
-        let settings: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(copilot).unwrap()).unwrap();
+        let contents = std::fs::read_to_string(copilot).unwrap();
+        assert!(contents.starts_with(header));
+        let settings = crate::jsonc::parse_jsonc(&contents).unwrap();
         assert_eq!(
             settings,
             serde_json::json!({"theme":"dark","trustedFolders":["/other",real]})

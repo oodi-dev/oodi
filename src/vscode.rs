@@ -563,60 +563,6 @@ fn link_extensions(
     Ok(())
 }
 
-/// Parse JSON with comments and trailing commas, as VS Code's settings allow.
-fn parse_jsonc(text: &str) -> serde_json::Result<serde_json::Value> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    // Drop comments.
-    let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut in_string = false;
-    while let Some(c) = chars.next() {
-        if in_string {
-            plain.push(c);
-            match c {
-                '\\' => plain.extend(chars.next()),
-                '"' => in_string = false,
-                _ => {}
-            }
-            continue;
-        }
-        match (c, chars.peek()) {
-            ('/', Some('/')) => while chars.next_if(|&c| c != '\n').is_some() {},
-            ('/', Some('*')) => {
-                chars.next();
-                let mut last = ' ';
-                for c in chars.by_ref() {
-                    if last == '*' && c == '/' {
-                        break;
-                    }
-                    last = c;
-                }
-                plain.push(' ');
-            }
-            _ => {
-                in_string = c == '"';
-                plain.push(c);
-            }
-        }
-    }
-    // Drop trailing commas.
-    let mut json = String::with_capacity(plain.len());
-    let mut in_string = false;
-    let mut escaped = false;
-    for (i, c) in plain.char_indices() {
-        if in_string {
-            in_string = escaped || c != '"';
-            escaped = !escaped && c == '\\';
-        } else if c == '"' {
-            in_string = true;
-        } else if c == ',' && plain[i + 1..].trim_start().starts_with(['}', ']']) {
-            continue;
-        }
-        json.push(c);
-    }
-    serde_json::from_str(&json)
-}
-
 /// Read a shared settings or keybindings file. Desktop VS Code's may be missing.
 async fn read_user_file(source: &Source) -> Option<serde_json::Value> {
     let path = source.path.display();
@@ -631,7 +577,7 @@ async fn read_user_file(source: &Source) -> Option<serde_json::Value> {
     if text.trim().is_empty() {
         return None;
     }
-    parse_jsonc(&text)
+    crate::jsonc::parse_jsonc(&text)
         .inspect_err(|e| tracing::warn!("VS Code: {path}: {e}"))
         .ok()
 }
@@ -1364,19 +1310,6 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn parses_settings_with_comments_and_trailing_commas() {
-        let value = parse_jsonc(
-            "\u{feff}{\n  // line\n  \"a\": \"//not a comment\", /* block */\n  \"b\": [1, 2,],\n  \"c\": \"q\\\",\",\n}\n",
-        )
-        .unwrap();
-        assert_eq!(
-            value,
-            serde_json::json!({ "a": "//not a comment", "b": [1, 2], "c": "q\"," })
-        );
-        assert!(parse_jsonc("{\"a\": }").is_err());
     }
 
     fn write_extension(dir: &Path, publisher: &str, name: &str, version: &str) {

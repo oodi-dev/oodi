@@ -97,7 +97,9 @@ Both `preToolUse` and `permissionRequest` can run for automatically
 approved calls. Native `sessionStart` reads top-level `additionalContext`.
 A custom `COPILOT_HOME` moves the hooks and switches skill discovery
 to `$COPILOT_HOME/skills`. Team homes clear this override. Folder trust
-is in `config.json` under `trustedFolders`.
+is in `trustedFolders` in the JSONC file `config.json`. Preserve Copilot's
+leading comments when updating it. Team homes share the Unix account's
+keychain. See [Security](security.md) for Copilot login storage.
 
 ## Plan limits
 

@@ -268,13 +268,53 @@ fn copilot_is_tui(args: &[String]) -> bool {
             "-p" | "--prompt" | "--acp" | "--headless" | "--server" | "--stdio" | "--help"
             | "-h" | "--version" | "-v" | "--output-format" | "--trust-folder" => return false,
             "--" => break,
-            "-i" | "--interactive" | "-r" | "--resume" | "-C" | "--model" | "--agent" | "-n"
-            | "--name" | "--add-dir" | "--session-id"
+            "--allow-tool" | "--allow-url" | "--available-tools" | "--deny-tool" | "--deny-url"
+            | "--excluded-tools" | "--secret-env-vars"
                 if !arg.contains('=') =>
             {
-                if args.peek().is_some_and(|value| !value.starts_with('-')) {
-                    args.next();
-                }
+                while args.next_if(|value| !value.starts_with('-')).is_some() {}
+            }
+            "-i"
+            | "--interactive"
+            | "-r"
+            | "--resume"
+            | "-C"
+            | "--model"
+            | "--agent"
+            | "-n"
+            | "--name"
+            | "--add-dir"
+            | "--session-id"
+            | "--add-github-mcp-tool"
+            | "--add-github-mcp-toolset"
+            | "--additional-mcp-config"
+            | "--attachment"
+            | "--auto-tier"
+            | "--bash-env"
+            | "--choice"
+            | "--connect"
+            | "--context"
+            | "--decision"
+            | "--disable-mcp-server"
+            | "--dynamic-retrieval"
+            | "--enable-mcp-server"
+            | "--extension-preload"
+            | "--extension-sdk-path"
+            | "--log-dir"
+            | "--log-level"
+            | "--max-ai-credits"
+            | "--max-autopilot-continues"
+            | "--mcp-github-auth"
+            | "--mode"
+            | "--mouse"
+            | "--plugin-dir"
+            | "--reasoning-effort"
+            | "--share"
+            | "--stream"
+            | "--usage-output-file"
+                if !arg.contains('=') =>
+            {
+                args.next_if(|value| !value.starts_with('-'));
             }
             _ if arg.starts_with("-p") => return false,
             "app" | "login" | "logout" | "help" | "init" | "config" | "update" | "version"
@@ -1524,6 +1564,10 @@ mod tests {
         for line in [
             "copilot",
             "/bin/copilot -i login",
+            "copilot --plugin-dir plugin",
+            "copilot --log-dir sessions",
+            "copilot --disable-mcp-server mcp",
+            "copilot --allow-tool bash mcp",
             "node /bin/copilot --resume",
             "node /lib/@github/copilot/npm-loader.js --model x",
         ] {
@@ -1536,6 +1580,8 @@ mod tests {
             "copilot --acp --stdio",
             "copilot --headless",
             "copilot workflow run",
+            "copilot --log-dir sessions skill list",
+            "copilot --allow-tool mcp --acp",
             "copilot --version",
             "node /bin/copilot --model x --prompt ask",
             "copilot --no-color skill list",

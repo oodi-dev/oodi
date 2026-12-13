@@ -25,6 +25,10 @@ in `INSTALLED_FOR` so it isn't fetched again) with agent hooks, writes the bash/
 integration (OSC 7 with the guest hostname, OSC 133), printing progress in the
 pane, then execs `multipass exec … <shell> -l`, which reads the guest token
 from a guest file (`GUEST_TOKEN`), never arguments, which process lists show.
+`hooks_script` sets up Claude Code and Codex, plus Copilot when the
+guest binary supports `generate-copilot-hooks`. Older releases can still
+serve as fallback binaries.
+
 Until the first OSC 133 mark the pane counts as running a program. On failure
 it waits for Enter. A shell that exits nonzero while the instance no longer
 answers (stopped, deleted) gets an offer to start or create it again, so

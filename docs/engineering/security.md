@@ -240,6 +240,14 @@ the account's `CARGO_HOME`/`RUSTUP_HOME`, minus variables naming the account's
 own config) goes over any caller's (`oodi popup`, command panes). Settings →
 Account runs `oodi skill status`/`setup` in the home
 (`/api/team/account/agents`).
+
+Copilot CLI stores account metadata in each home's `.copilot/config.json`
+(JSONC), but its default [OAuth token store](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+is the Unix account's keychain under `copilot-cli`. Members with access to
+that keychain can access the same entries. Clearing `COPILOT_HOME` and token
+overrides does not isolate the keychain. oodi leaves `storeTokenPlaintext`
+alone because it puts the token in a file readable by the same Unix account.
+
 Work outside panes runs as a `team::RunAs`: `RunAs::actor()` (the
 request's member, home made or an error, else the server; a member gone,
 disabled, or without a valid handle is an error, `Team::work_home`), whose `apply`

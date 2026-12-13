@@ -189,6 +189,7 @@ export const AGENTS = new Map<string, AgentIcon>(
       logo: glyph([{ d: GROK }]),
     },
     copilot: {
+      // No brand color: the logo is drawn in the text color.
       name: cliLabel('copilot'),
       icon: glyph([{ d: COPILOT }]),
       logo: glyph([{ d: COPILOT }]),

@@ -239,6 +239,15 @@ Each member gets a home of their own, so their agent logins, Git identity,
 forge logins, and dotfiles are theirs. Git, `gh`, Claude Code, Codex, and
 most other tools keep these under `HOME`.
 
+GitHub Copilot CLI keeps its account list in each home. By default it
+[stores OAuth tokens](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+in the system keychain. Members who share an unlocked keychain can access
+the same entries. If you set `"storeTokenPlaintext": true` in
+`~/.copilot/settings.json` before signing in, Copilot saves the token in
+plaintext in that home's `~/.copilot/config.json`. Other members can read
+that file too. Use separate Unix accounts and servers if you need private
+credentials.
+
 A member's home is `~/members/<handle>`, where the handle comes from their
 email or name (`ada`, `ada-2`) and never changes, even when they rename
 themselves. A removed member's handle is never given to anyone else, so a

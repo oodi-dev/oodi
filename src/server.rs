@@ -3062,6 +3062,11 @@ mod pane_notification_tests {
             infer_agent_event("Notification", Some("permission_prompt")),
             Some(AgentEvent::PermissionRequest)
         );
+        // Claude Code forwards MCP elicitation through Notification.
+        assert_eq!(
+            infer_agent_event("Notification", Some("elicitation_dialog")),
+            Some(AgentEvent::PermissionRequest)
+        );
         assert_eq!(infer_agent_event("Notification", Some("Progress")), None);
         assert_eq!(infer_agent_event("TaskCompleted", None), None);
         assert_eq!(

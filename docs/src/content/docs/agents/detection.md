@@ -61,11 +61,14 @@ oodi uses these rules to resolve conflicting reports.
   is interrupted, and an error or a step, invocation, or token limit fails.
   One sent while background tasks still run (`fullyIdle: false`) doesn't end
   the turn, since those tasks resume it; its last `Stop` does.
-- Grok Build and GitHub Copilot CLI report their state over OSC 7501,
-  so neither needs bundled screen rules. Process detection includes
+- Claude Code's `elicitation_dialog` notification marks the agent as
+  blocked while an MCP server waits for your answer.
+- Grok Build reports its state over OSC 7501. It runs hooks from a helper
+  process, so a hook's report names the nearest agent above it. A canceled
+  turn (`StopCancelled`) is interrupted.
+- GitHub Copilot CLI also reports its state over OSC 7501. Neither it nor
+  Grok Build needs bundled screen rules. Process detection includes
   `copilot -i` and skips `copilot -p`, `--prompt`, `--acp`, and CLI subcommands.
-  It runs hooks from a helper process, so a hook's report names the nearest
-  agent above it. A canceled turn (`StopCancelled`) is interrupted.
 - Hooks may report a wrapper's child process; the process scan's own choice
   identifies the agent and selects its rules. Names reported by hooks take
   precedence over process names. A newly detected agent ignores OSC titles
