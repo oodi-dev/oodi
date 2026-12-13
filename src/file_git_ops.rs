@@ -1,6 +1,7 @@
 //! Magit-style branch, fetch, pull, push, and stash operations for git mode.
 //! Mutations shell out to `git` so credential helpers, hooks, and SSH config apply.
 
+use crate::team::RunAs;
 use git2::{BranchType, Repository};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -111,16 +112,22 @@ pub enum GitOp {
     UnstageAll,
 }
 
-/// The refs to act on, and the worktrees if `worktrees`.
+/// The refs to act on, and the worktrees if `worktrees`, listed by `git`
+/// run as the member asking, as the actions offered on them are.
 pub async fn git_refs(root: &Path, worktrees: bool) -> Result<GitRefsResult, String> {
     let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || git_refs_sync(&root, worktrees))
+    RunAs::actor()
+        .await?
+        .spawn_blocking(move || git_refs_sync(&root, worktrees))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// Runs `op` with the git CLI and returns its combined output.
+/// Runs `op` with the git CLI and returns its combined output. In team mode
+/// it runs as the member asking, in their home, so a push or fetch uses
+/// their credentials and Git config.
 pub async fn git_run(root: &Path, op: GitOp) -> Result<String, String> {
+    let run_as = RunAs::actor().await?;
     let root = root.to_path_buf();
     let (workdir, args) = {
         let root = root.clone();
@@ -136,16 +143,20 @@ pub async fn git_run(root: &Path, op: GitOp) -> Result<String, String> {
         .map_err(|e| e.to_string())??
     };
 
-    run_git(&workdir, &args, None).await
+    run_git(&workdir, &args, None, &run_as).await
 }
 
-/// Runs `git args` in `workdir`, writing `stdin` to it, and returns its combined output.
+/// Runs `git args` in `workdir` as `run_as`, writing `stdin` to it, and
+/// returns its combined output.
 pub(crate) async fn run_git(
     workdir: &Path,
     args: &[String],
     stdin: Option<Vec<u8>>,
+    run_as: &RunAs,
 ) -> Result<String, String> {
-    let mut child = tokio::process::Command::new("git")
+    let mut command = tokio::process::Command::new("git");
+    run_as.apply(command.as_std_mut(), None);
+    let mut child = command
         .args(args)
         .current_dir(workdir)
         .env("GIT_TERMINAL_PROMPT", "0")

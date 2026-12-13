@@ -10,6 +10,7 @@ import type {
   Editor,
   EpicView,
   ForgeStatus,
+  MemberName,
   PaneContext,
   TaskView as Task,
   TaskProfile,
@@ -74,6 +75,9 @@ interface AppStore {
   setEpics: (epics: EpicView[]) => void;
   taskProfiles: TaskProfile[];
   setTaskProfiles: (taskProfiles: TaskProfile[]) => void;
+  /** Team members' names by id, to name pane owners (team mode only). */
+  memberNames: Map<string, string>;
+  setMembers: (members: MemberName[]) => void;
   setForges: (statuses: ForgeStatus[]) => void;
   agentTelemetry: Record<string, AgentTelemetry>;
   updateAgentTelemetry: (panes: AgentTelemetry[], replace?: boolean, removed?: string[]) => void;
@@ -360,6 +364,8 @@ export const useStore = create<AppStore>((set, get) => ({
   setEpics: (epics) => set({ epics, epicsLoaded: true }),
   taskProfiles: [],
   setTaskProfiles: (taskProfiles) => set({ taskProfiles }),
+  memberNames: new Map(),
+  setMembers: (members) => set({ memberNames: new Map(members.map((m) => [m.id, m.name])) }),
   setForges: (statuses) => set({ forges: new Map(statuses.map((s) => [forgeKey(s.repo_id, s.branch), s])) }),
   agentTelemetry: {},
   updateAgentTelemetry: (panes, replace = false, removed = []) =>

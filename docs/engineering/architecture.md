@@ -1,0 +1,79 @@
+# Architecture
+
+## Server-authoritative state
+
+All session structure lives on the backend in `SessionManager`, held as
+`Arc<RwLock<SessionManager>>` (aliased `AppState` in `main.rs`). The frontend
+holds **no canonical session state** — it renders whatever the server pushes;
+its Zustand store also contains local UI state, terminal instances, URL helpers,
+and notifications. A fresh profile starts with one default session ("0"); a
+saved profile restores its session/window/pane tree and pane working directories.
+Window and pane selection is shared server state. The session currently shown is
+derived from each browser tab's URL, so session navigation is per-tab.
+
+## WebSocket channels
+
+1. **`/ws/control`** (`src/ws/control.rs`) — JSON command channel for structural changes (pane split/kill/navigate/zoom, pane selection/cycling/swapping, layout changes, window create/switch/rename/close, session create/rename/kill, pane capture/input, and config overrides). Each command mutates `SessionManager` and the server **broadcasts** the result. The client does not own canonical layout; divider dragging (`useDividerDrag`) uses an ephemeral local ratio until the committed `resize_split` push arrives (or the request fails), and terminals keep their grids during the drag (`dividerDragging`), fitting once after the release commits, so the shell redraws its prompt once. A drag whose window or split stops being shown is canceled. Auto-reconnects every 2s (`useControlSocket.ts`).
+
+   **Broadcast fan-out:** `SessionManager` owns a `tokio::sync::broadcast::Sender<String>` (`events()`) carrying pre-serialized `ServerMessage` JSON. Every control socket subscribes to that stream, so a mutation in one browser tab, a REST/MCP call, a config reload, or an agent notification reaches _all_ tabs. On connect a socket is also sent its current `Config` + `State` directly so it doesn't wait for the next event. `ServerMessage` includes `State { sessions, all_sessions }` (`Vec<SessionSummary>` for the StatusBar/picker + `Vec<SessionSnapshot>` with full window/layout data), `Config`, `Toast`, pane notification/clear messages, and per-request `CommandResult` replies. `request_id` command results go only to the originating socket.
+
+2. **`/ws/pane/{pane_id}?cols=&rows=`** (`src/ws/pane_io.rs`) — one socket **per visible pane**, carrying raw terminal bytes. Binary frames = PTY I/O; a JSON text frame `{type:"resize",cols,rows}` reports the viewer's size, `{type:"claim"}` makes it the size owner, and `{type:"watch_input",on}` asks for `input_mode` reports (see [Key overlay](configuration.md)); other text frames are ignored. The server sends `{type:"owner",owner}` before the replay and whenever ownership changes. On connect, a checkpoint and journal are replayed, followed by `ready`. The browser accepts input only after this initial replay completes. Runs of output go out merged, up to 1 MiB per frame (`coalesce`). On relayed sockets (oodi connect), output is compressed: a `{type:"compression",format:"deflate-raw"}` frame comes first, then each binary frame is a u32 uncompressed length plus the next sync-flushed piece of one deflate stream (`connect::PaneDeflater`), which `lib/paneSocket.ts` inflates in order with the text frames.
+
+   `?mirror=1` creates a read-only attachment for Recent windows and Agents view thumbnails. Mirrors receive output and ordered size frames but never resize or write to the PTY. A `{type:"current_size",cols,rows}` frame precedes the replay, whose `size` frames walk the pane's resize history; the Agents view lays out tiles from that frame and `size` frames after `ready`.
+
+3. **`/ws/files`** (`src/ws/files.rs`) — correlated JSON request/response messages for the file browser. It supports directory/file metadata, tree and content search, rich previews, Git status/diff/stage/unstage/discard, rename, copy, move, trash, and delete. Commit and file diffs (`git_commit_diff`, `git_diff`) cap the lines and bytes they send, commit diffs also the files, with exact totals; `DiffRows` draws row chunks as they near the viewport. `search_files` (`file_search.rs`) fuzzy-matches paths with nucleo over a `FileIndex`: `fd` (else `find`) lists for up to 4 roots, least recently searched dropped first, and roots not searched for 10 minutes. A search of a list older than 5 s, or four times as long as listing it took, serves it while the root is listed again in the background and says so (`refreshing`); clients repeat it with `fresh` (`searchFiles` in `file-messages.ts`), which waits for that listing. An empty query only starts a first listing. Replies name the root searched with symlinks resolved, which result paths start with; results carry nucleo's score plus any `boost` the request gives their path, and matched code point indices (nucleo's own haystack counts graphemes, or bytes). Opening a binary file (NUL or invalid UTF-8 in its first 8 KiB) runs `open`/`xdg-open` on the server host (`open_if_binary`) instead of the editor. `prefix + f` opens file mode; `prefix + g` opens Git mode. Git mode's magit-style popups (`b` branch, `f` fetch, `F` pull, `P` push, `z` stash, `%` worktree) send `git_refs`/`git_run`; `file_git_ops.rs` maps a structured op to `git` CLI arguments (so credentials and hooks apply) and rejects option-like values. The worktree popup lists `git_refs`' worktrees and sends `git_worktree` (`worktree::Op`: add, open, remove, lock, unlock, prune), which reaches the `SessionManager` through `FilesState` to open windows and close panes as `prefix + W`/`X` do; visiting a worktree with panes navigates to one instead. Keep filesystem access behind the authenticated route and preserve path validation in `fs_ops.rs`. HTML previews load in an iframe from `/api/preview/<path>`, a path URL so relative assets resolve; `v` shows the source instead. They keep the app's origin so assets get the auth cookie, which is safe only because the iframe's `sandbox` and the route's CSP allow no scripts, forms, `<a ping>`, or requests to other origins. Preview keys are replayed to the file browser, as in `VscodeSurface`, from when the frame takes focus, not just once it loads; WebKit runs no listeners on a sandboxed document, so there the frame gives up focus instead, as it does everywhere when a nested frame takes it or a link is followed (the new page would take keys until it loads). The UTF-8 charset header is decided from the file's first 1 MiB.
+
+4. **`/ws/sysstat`** (`src/ws/sysstat.rs`) — emits one JSON frame per second with per-core CPU, memory, the home volume's space (from one shared blocking sampler, `statvfs`/`GetDiskFreeSpaceExW` on the home path, every 5 s; `null` when unknown or over 15 s old), and aggregate network rates for the side nav (`SysStatBar`). The frontend reconnects this auxiliary socket independently.
+
+5. **`/ws/nvim`** (`src/ws/nvim.rs`) — a byte proxy between the browser and a new connection to the shared built-in Neovim's RPC socket. The browser speaks msgpack-RPC itself; see [Built-in Neovim](neovim.md).
+
+6. **`/ws/editor`** (`src/ws/editor.rs`) — the native editor's buffers (open, collab pushes and updates, save, revert) and its language servers' JSON-RPC. See [Native editor](editor.md).
+
+7. **`/ws/browser`** (`src/browser.rs`) — the shared server-side Chromium: JPEG frames as binary messages and page state as JSON, with input and navigation coming back as JSON. See [Browser surface](browser.md).
+
+8. **`/ws/panes/{pane_id}/agent-host`** and **`/ws/chat/{pane_id}`** (`src/chat/sockets.rs`) — a chat's host and the browsers following it. See [Chat](chat.md).
+
+REST handlers and MCP tools share the same `SessionManager`; structural mutations must call `broadcast_state` so browser tabs stay synchronized. REST lives under `/api` and includes session/window/pane/layout operations, pane input/output, notifications, and raw local-file serving. Automation routes carry a test-only `utoipa::path` attribute giving their statuses and response bodies, collected in `api/openapi.rs`, which also lists the routes left out (`UNDOCUMENTED`); its tests check the document against the router, the sources, and real replies. `GET /api/openapi.json` serves it, and the docs render it as the API reference and list its operations in the REST API page (`docs/src/remark-api-endpoints.mjs`). `GET /api/system` (`system_info.rs`) reports the server host fastfetch-style (`sysinfo`, plus `ioreg` for the Mac model name and the shell's `--version`) for the About dialog's System tab and the `system_info` MCP tool, which adds what the browser reports about its own machine (`lib/clientInfo.ts`). `GET /api/health` (`health.rs`) finds the optional programs oodi uses and runs each one's version command in its own process group (a job on Windows), killed whole on timeout or cancellation since wrappers wait on children. The About dialog's Health tab reads `GET /api/health/stream` instead: newline-delimited JSON naming every check first (`HealthEvent::Plan`), then each result as it finishes, so rows fill in; it adds what the browser supports. MCP is mounted at `/mcp`, with rmcp's own Host check off in favor of `auth.rs`; tools cover session/window/pane lifecycle, `send_keys` (text plus tmux-style key names), `read_pane_output` (the rendered screen or scrollback), `run_command`, `system_info`, and agents (`list_agents`, `wait_for_agent`, `send_prompt`). `automation.rs` implements the pane and agent operations that REST, MCP, and the `oodi agents`/`wait` commands share; waits recheck agent status on each state broadcast. `run_command` appends Enter, captures ANSI-stripped output until 400 ms of quiet by default, and has a 15 s default timeout; quiet output does not prove process exit.
+
+## Command results and connection recovery
+
+Control commands may carry `request_id`; each gets a `command_result` with the
+same id and an optional error, sent only to its originating socket. State remains
+server-authoritative and shared, including active window/pane selection; session
+navigation in the URL is per browser. Lagging control sockets resnapshot config
+and state. Lagging PTY sockets disconnect and reconnect to a fresh replay.
+Sockets can die without closing (a laptop that slept, a VPN route change):
+the server pings control, pane, and editor sockets (`ws/keepalive.rs`) and
+drops peers silent for 45 s; tabs (`lib/liveness.ts`) give up on connects not
+open in 8 s and, on wake (`online`, shown, or a timer firing late) or after
+10 s without a frame, send `{"type":"ping"}`, dropping sockets that get no
+frame within 3 s (longer while their send buffer drains) and retrying at
+once. A reader held up by its own work (a full PTY input queue, a slow
+control command or editor save) counts its peer alive and answers each second
+(`Keepalive::busy`), so neither side takes a stall for a dead socket.
+
+## Layout tree — the shared contract
+
+`Layout` (`src/session/layout.rs`) is a recursive binary tree:
+`Leaf` / `VSplit` / `HSplit`. It is serialized with serde `tag = "type"`,
+`rename_all = "snake_case"`, and the frontend's `LayoutNode`
+(`frontend/src/state/types.ts`) plus `computeRectsAndDividers` in
+`frontend/src/state/layout.ts` decode it into percentage-based rects.
+When the shown window's layout changes, `useLayoutMotion` gives each rect the
+one it moves `from` (new panes grow from the outer edge of their split, closed
+ones leave a box shrinking to it, dropped when their window isn't shown), and
+`lib/paneMotion.ts` animates boxes with the Web Animations API: a pane's
+terminal is held at its final size and surfaces over panes are revealed by a
+clip, so contents resize once. A change mid-motion starts from where the box
+shows; dividers take no input until boxes settle. **After changing Rust wire types, run `just protocol`.** Test-only `ts-rs`
+derives generate `frontend/src/generated/protocol.ts`; frontend aliases preserve
+existing import names. The generated layout is a discriminated union.
+
+## Protocol magic numbers and session routing
+
+`switch_window` uses sentinel indices: `-1` = next, `-2` = prev, `>=0` = absolute.
+Resolved by the shared `resolve_index` helper in `manager.rs`; the senders live
+in `useKeybindings.ts` and the REST window API. There is no server-side
+`switch_session` command: session changes are URL navigation, and `last-session`
+uses tab-local `sessionStorage`. Keep the URL/session-name routing and shared
+window/pane selection behavior in sync.

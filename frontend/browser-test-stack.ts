@@ -17,7 +17,8 @@
  * two members, Ada (admin) and Bob (member), whose passkeys tests put in
  * Chromium's virtual authenticator (`signInAs` in `browser-test-utils.ts`);
  * `team bootstrap` makes both plain members, so no admin can sign in yet.
- * Members' homes are made in the stack's `homes` directory from its `skel`.
+ * Members' homes are made in the stack's `homes` directory from its `skel`,
+ * and the server's own `HOME` is its empty `account` directory.
  * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
  * `openvscode-server`, and Chrome/Chromium first on the server's `PATH`, each
  * appending its name and arguments to `OODI_TEST_SURFACES` (a file) and
@@ -297,15 +298,16 @@ async function withPorts(
   }
   mkdirSync(path.join(xdg.XDG_CONFIG_HOME, 'oodi'));
   // Members' homes under the stack, made from a skeleton with one file.
-  // The account's home is the stack's too, so members' `PATH` (which starts
-  // with its `~/.local/bin`) finds the fake agents, not the real ones.
   const skeleton = path.join(dir, 'skel');
-  const accountHome = path.join(dir, 'account');
   if (team) {
-    mkdirSync(accountHome);
     mkdirSync(skeleton);
     writeFileSync(path.join(skeleton, '.skel-marker'), 'from the skeleton\n');
   }
+  // In team mode, the server's own home is the account's, whose
+  // `~/.local/bin` members' `PATH`s put before the server's: an empty one, so
+  // they find the fake CLIs, never the developer's.
+  const accountHome = path.join(dir, 'account');
+  if (team) mkdirSync(accountHome);
   const teamConfig = team
     ? `[team]\nurl = "${url}"\nhomes = "${path.join(dir, 'homes')}"\nskeleton = "${skeleton}"\n`
     : '';
@@ -356,6 +358,7 @@ async function withPorts(
         env: {
           ...backendEnv,
           ...xdg,
+          ...(team ? { HOME: accountHome } : {}),
           PATH: serverPath,
           OODI_FAKE_MULTIPASS: path.join(dir, 'multipass'),
           OODI_FAKE_GH: path.join(dir, 'gh'),
@@ -374,7 +377,6 @@ async function withPorts(
           ENV: shrc,
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
-          ...(team ? { HOME: accountHome } : {}),
         },
         log: path.join(dir, 'backend.log'),
       },

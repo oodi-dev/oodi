@@ -1,0 +1,148 @@
+# Frontend
+
+## UI and theme
+
+Astryx provides the app shell, navigation, forms, dialogs, tabs, and notifications.
+Follow `frontend/AGENTS.md` and inspect component docs with `cd frontend && bunx
+astryx component <Name>`. `OodiTheme.tsx` derives the Astryx theme from the
+resolved terminal palette and font family, including settings previews; semantic
+colors and contrast belong in `lib/astryx-theme.ts`.
+Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
+XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
+fill the screen on narrow ones.
+Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
+label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
+`animations = false` `OodiTheme` sets `data-no-animations` on the root and
+`index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
+The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
+`mark.svg` in `currentColor`); `just icons` renders the favicons, web app
+icons, and desktop icons from them.
+
+Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
+uses the configured terminal font. Identifiers and code-like chrome go in
+`.btm-mono` (`index.css`), which also remaps `--font-family-body` and
+`--font-weight-normal` so Astryx inputs and menus inside follow the terminal
+font and weight. It covers the status bar, pane titles, file
+browser, process viewer, Neovim surface, command palette labels, and
+session/window names; prose, labels, and descriptions stay sans.
+
+Terminal geometry, live mirrors, and file previews retain specialized rendering.
+UI navigation must preserve terminal and socket lifetimes.
+
+Touch devices (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides) get
+`MobileKeyBar` above the status bar. Its keys go through
+`PaneTerminal.pressKey`, a synthetic keydown on wterm's textarea, so
+keybindings and wterm's encoding (kitty protocol, cursor modes) apply, or to
+Neovim's input when it has focus; taps
+prevent `mousedown`, not `pointerdown` (which cancels a tap's click in WebKit),
+to keep the keyboard open. Its keys go to a focused text field (pane search)
+instead, and it has a key to hide an editor covering the active pane, since
+VS Code ignores synthetic keys. Armed Ctrl, Alt, or prefix apply to the next single
+character typed, including text sent without key events or committed by a
+composition; longer text (a suggestion) passes through and disarms them.
+On iOS, text inserted without key events stays in wterm's textarea and
+changes reach the PTY as backspaces and text (`lib/dictation.ts`): dictation
+replaces its guesses only while they are before the caret, and stops when
+wterm empties the field. Other keys empty it. An edit deleting a grapheme of
+several code points is undone instead, since shells delete those differently
+(fish a grapheme per Backspace, bash a code point).
+Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
+only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
+select another. Phones replace the key bar and status bar with `PhoneDock` in
+the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
+and the minimap, below the panes so they cover no output. When the full dock
+would leave the panes less than half the height (the keyboard is up), it
+compacts to one scrolling row (`layout="row"`), Hide keyboard first.
+`useVisualViewport` sizes `#root` to the visual
+viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
+alternate-screen or mouse-tracking programs become wheel events. Below 768px,
+the status bar's session button opens the side nav drawer (no top bar), its
+tools are one menu, and the file browser
+and process viewer are fullscreen, showing a list or, after a tap, the
+preview or details. Footer key hints everywhere type their key when tapped
+(`usePressHint`); on touch screens, filters type into an input and a tap on a
+session switcher window switches to it.
+`mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
+
+## Process viewer
+
+`prefix + t` opens it (`ProcessOverlay.tsx`) over `/ws/processes`, which sends a
+snapshot of all processes each second while open, with sockets in every third,
+since on Linux reading them walks every process's open fds. It is split in two
+(`Tab` switches; one at a time below 768px): the process or port list, and
+per-pane usage. The server assigns each process a `pane_id`, from its nearest
+ancestor that is a pane's shell, else the shell leading its session
+(`AncestorPanes`), so a daemon that calls `setsid` and reparents counts for no pane,
+nor do the built-in editors and browser. Threads aren't listed. On Windows, Git
+Bash and WSL programs aren't the shell's descendants, so those panes are marked
+as not counted. `lib/paneUsage.ts` groups by session, window, and pane, summing
+CPU (100% is one core), resident memory (shared pages count once per process),
+disk rates, and listening sockets, listed under panes. That is TCP in `LISTEN`
+and UDP below the ephemeral range, as nothing tells a UDP server from a client.
+Sessions start folded. On the usage side, the list shows only the processes and
+ports of the focused row's panes; going back keeps that scope, so the list doesn't
+change under a click, until Esc clears it or the row goes away (a closed port's
+row hands focus and scope to its pane).
+
+## Frontend lifetime and routing
+
+`useControlSocket.ts` mirrors pushed `sessions`, `all_sessions`, and `config`
+into the Zustand store. `App.tsx` derives the active session/window route from
+`/s/<session>/w/<window>`; there is no server-side current session. The session
+pool keeps up to four recently visited sessions mounted, while hidden panes are
+suspended rather than torn down. `PanesView` wraps the pool and the surfaces
+over panes in a stage beside Recent windows (`prefix + w`,
+`RecentWindows.tsx`, toggled by the Panes nav's item below Switch session and
+`PhoneDock`), the panes view's zoomed-out mode: tiles of recent windows with `mirror=1` pane
+sockets, mounted on first open and kept. Opening it shrinks the stage into
+the shown window's tile with a transform (`animateZoom` in
+`lib/paneMotion.ts`), then hides it (`inert`, transparent), never
+unmounting it; closing grows the stage out of the picked window's tile once
+that window shows (`recentWindowsTarget`). `proposeDimensions` divides out the
+transform, so terminals that fit meanwhile keep their size. Until then the
+stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
+popups, modal prompts inside the stage, which would make it inert) checks
+`recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
+switcher, and file browser) and Recent windows own keyboard input while open.
+
+`/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
+show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
+session pool, which stays mounted with every pane hidden and suspended; the
+view stays mounted once shown. Panes and Agents are peers in one frame
+(`AppFrame.tsx`): the side nav's header, Views, and `footer` (`FrameStatus`:
+`TailscaleButton`, `ReconnectingIndicator`, `SysStatBar`) are shared, and its
+body is the view's: sessions and windows, or `AgentsNav.tsx`'s pages (with
+counts, a "+", and Recent, from `lib/recentAgents.ts` in `localStorage`).
+Tasks, epics, and workspaces are created in one dialog (`tasks/NewDialog.tsx`):
+the "+", the pages' New buttons, and the `new-*` actions set
+`newRequested` (`lib/newItem.ts`; `newRequestFor` picks the "+"'s kind from
+the route), which `AgentsView` opens once shown. Its three forms stay
+mounted behind a `TabList` while it's open, start over on each opening, and
+a submitting form keeps the dialog on it and open. Only Panes has the app footer
+(status bar, key bar, `PhoneDock`); on narrow screens the Agents header has a
+Menu button for the nav drawer, which hands the keyboard to the page picked
+in it. The Agents view has its own footer of the page's key hints
+(`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
+a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
+first, so its handler gets the key. Needs you is the Tasks page filtered
+to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
+tasks; a selected task that leaves it hands the selection to its neighbor
+(`TasksView`), or, while its agent had focus or for a link to one that doesn't
+need you, moves its route to Tasks. On short windows the shared status
+scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys
+after the prefix are per view: in Agents, `ClientConfig.agents_binds`, the
+whole table the server resolves (`resolve_agents_binds`: `[agents-keys]`,
+then `[keys]`' shared actions, over `AGENTS_BINDS` and shared defaults);
+an armed prefix there takes any key, a miss toasts and never leaves Agents,
+and the digit window-select is Panes'. Key help (`KeysDialog`, a tab per view, the
+current one first), the key overlay's labels, and the palette's keys use the
+current view's table (`viewBinds` in `lib/viewKeys.ts`). Membership is separate from keys
+(`shared_actions`, `agents_actions`, `lib/viewKeys.ts`): `runAction` runs
+other actions (as from the palette) after leaving Agents with `showPanes`,
+which navigates in `flushSync` (the router runs without transitions) so
+they find their panes shown. `start-view` picks what `/` opens.
+
+The file browser has a separate `fileStore` for directory/search/Git selection
+state. It can mutate files, so changes to its WebSocket protocol or path
+handling must be reviewed with `ws/files.rs`, `fs_ops.rs`, and
+`frontend/src/protocol/file-messages.ts` together.

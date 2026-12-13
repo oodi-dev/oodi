@@ -9,6 +9,7 @@ import { StatusDot, type StatusDotProps } from '@astryxdesign/core/StatusDot';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Button } from '@astryxdesign/core/Button';
 import { clsx } from 'clsx';
+import { User } from 'lucide-react';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
@@ -46,6 +47,8 @@ interface Props {
   onToggleLatex?: () => void;
   /** The pane's chat is hidden in this tab: shows it again. */
   onShowChat?: () => void;
+  /** The team member who owns the pane, by name (team mode). */
+  owner?: string;
 }
 
 /**
@@ -67,6 +70,7 @@ export function PaneTitleBar({
   latexOpen = false,
   onToggleLatex,
   onShowChat,
+  owner,
 }: Props) {
   const label = (title && title.trim()) || 'shell';
   const dir = shortCwd(cwd);
@@ -115,6 +119,7 @@ export function PaneTitleBar({
             {cols}×{rows}
           </Text>
         ) : null}
+        {owner && <OwnerToken name={owner} />}
         {forge && <ForgeBadge status={forge} size="sm" />}
         <AgentStatusBadge status={agentStatus} className="min-w-0 shrink!" />
         <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
@@ -147,6 +152,7 @@ export function PaneCorner({
   latexCount,
   onToggleLatex,
   onShowChat,
+  owner,
 }: {
   index: number;
   status?: AgentStatus;
@@ -155,6 +161,7 @@ export function PaneCorner({
   latexCount: number;
   onToggleLatex: () => void;
   onShowChat?: () => void;
+  owner?: string;
 }) {
   return (
     <HStack gap={2} vAlign="center" className="pointer-events-none absolute top-2 right-2 z-3">
@@ -170,12 +177,36 @@ export function PaneCorner({
           className="pointer-events-auto"
         />
       )}
+      {owner && (
+        <span className="pointer-events-auto">
+          <OwnerToken name={owner} />
+        </span>
+      )}
       {forge && <ForgeBadge status={forge} />}
       <span className="pointer-events-auto">
         <AgentStatusBadge status={status} />
       </span>
       <Token color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
     </HStack>
+  );
+}
+
+/**
+ * Who owns a pane in team mode: their panes act as them. Long names are
+ * cut short; the tooltip has them whole.
+ */
+export function OwnerToken({ name, tooltip = `Owned by ${name}` }: { name: string; tooltip?: string }) {
+  return (
+    <Tooltip content={tooltip}>
+      <Token
+        size="sm"
+        color="gray"
+        icon={<Icon icon={User} size="xsm" label="Owner" />}
+        label={name}
+        className="max-w-40"
+        data-pane-owner={name}
+      />
+    </Tooltip>
   );
 }
 

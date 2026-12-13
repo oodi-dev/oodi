@@ -44,6 +44,7 @@ pub fn find_programs(state: AppState) {
             &shell,
             ALL.map(|agent| OsString::from(agent.program())),
             AskShell::Once,
+            &crate::team::RunAs::server(),
         )
         .await;
         let Some(path) = paths.into_iter().flatten().next() else {

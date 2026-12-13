@@ -165,8 +165,8 @@ fn limit_held(mgr: &SessionManager, cli: AgentCli, now: u64) -> Option<u64> {
     if !mgr.chats.resumes_after_limit() {
         return None;
     }
-    let plan =
-        crate::agent_limits::last_exhausted(cli).map(|at| at + crate::chat::store::resume_delay());
+    let plan = crate::agent_limits::last_exhausted(cli, None)
+        .map(|at| at + crate::chat::store::resume_delay());
     mgr.chats.exhausted(cli, now).max(plan)
 }
 

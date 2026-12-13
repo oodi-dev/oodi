@@ -10,11 +10,19 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Team mode names each pane's owner in its title bar or corner, and the
+  owners of a window's panes in the session switcher.
 - Team mode gives each member a home of their own (`~/members/<handle>`,
   `[team] homes`), made from `[team] skeleton` when they first sign in, with
   their Git identity and oodi's agent hooks. Their panes start with it as
   `HOME`, so agent, Git, and forge logins are per member. **Settings →
   Account** shows the home and the agents' setup.
+- In team mode, plan limits, the new task form's model menus, and the Health
+  tab run the agent CLIs in the home of the member viewing them, so each
+  member sees their own logins' limits and models, and Git mode's fetch,
+  pull, push, branch, stash, and worktree actions run as the member who
+  asked. Forge status keeps using the server's own login; the Access docs
+  say how to log it in as a service account.
 - In team mode, tasks and epics belong to the member who creates them, and
   their work runs as that member: agents in panes they own, in their home,
   and commits, pushes, and pull requests on their Git identity and forge
@@ -155,6 +163,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Team mode and oodi connect limit passkey sign-in attempts per client
+  address, not for everyone at once, so one client reaching the server
+  directly can't keep members from signing in. Clients through oodi
+  connect's relay still share one limit, as the relay doesn't pass their
+  addresses on. `[team] trusted-proxies` names a local reverse proxy whose
+  `X-Forwarded-For` gives the client.
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere
   ([#382](https://github.com/oodi-dev/oodi/pull/382)).

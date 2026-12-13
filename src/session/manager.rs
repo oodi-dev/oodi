@@ -177,6 +177,7 @@ impl SessionManager {
         pty_env.palette.set(Palette::from_theme(&config.theme));
         crate::vscode::configure(&config);
         crate::native_editor::lsp::config::configure(&file_config, &shell);
+        crate::sign_in_limit::configure(&file_config.team.trusted_proxies);
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(events.clone()));
         let tasks = crate::tasks::Tasks::new(events.clone(), workspaces.clone());
         let epics = std::sync::Arc::new(crate::epics::Epics::new(events.clone()));
@@ -821,6 +822,7 @@ impl SessionManager {
             self.shell = crate::config::resolve_shell(self.config.shell.as_deref());
         }
         crate::native_editor::lsp::config::configure(&self.file_config, &self.shell);
+        crate::sign_in_limit::configure(&self.file_config.team.trusted_proxies);
         self.sync_palette();
         &self.config
     }

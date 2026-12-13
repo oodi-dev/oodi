@@ -801,8 +801,13 @@ pub fn available(kind: Kind) -> bool {
 /// The pane shell's `PATH` if oodi's lacks `kind`'s program, which the server
 /// then runs with too, so its extensions find what panes do.
 async fn shell_path(shell: &str, kind: Kind, ask: AskShell) -> Option<OsString> {
-    let [path] =
-        crate::agent_limits::programs_paths(shell, [OsString::from(program_name(kind))], ask).await;
+    let [path] = crate::agent_limits::programs_paths(
+        shell,
+        [OsString::from(program_name(kind))],
+        ask,
+        &crate::team::RunAs::server(),
+    )
+    .await;
     if path.is_some() {
         *SHELL_PATH.write().unwrap() = path.clone();
     }

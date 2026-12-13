@@ -272,7 +272,14 @@ pub(crate) async fn cli(shell: &str, forge: Forge) -> Option<Cli> {
     }
     let name = OsString::from(forge.program());
     // Polling never starts a shell after the first time; the Health tab can.
-    let [path] = programs_paths(shell, [name.clone()], AskShell::Once).await;
+    // Forge status runs as the server, logged in as its own account.
+    let [path] = programs_paths(
+        shell,
+        [name.clone()],
+        AskShell::Once,
+        &crate::team::RunAs::server(),
+    )
+    .await;
     let search = path.clone().or_else(|| std::env::var_os("PATH"))?;
     let program = crate::agent_limits::find_in(&name, &search)?;
     Some(Cli {

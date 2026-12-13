@@ -230,7 +230,8 @@ pub async fn git_discard(root: &Path, paths: Vec<String>) -> Result<(), String> 
     ]
     .map(String::from);
     let stdin = targets.join("\0").into_bytes();
-    crate::file_git_ops::run_git(&workdir, &args, Some(stdin))
+    let run_as = crate::team::RunAs::actor().await?;
+    crate::file_git_ops::run_git(&workdir, &args, Some(stdin), &run_as)
         .await
         .map(|_| ())
 }

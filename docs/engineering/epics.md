@@ -1,0 +1,137 @@
+# Epics
+
+`src/epics/` groups tasks (`Task::epic`) that share a docs folder,
+`<state dir>/epics/<id>/`: `index.md` from the epic's body, `log.md`, and
+any other Markdown, in a Git repository `folder.rs` commits as `oodi`
+(no user or system config, no hooks; `.prompts/` ignored). `Epics` (on
+`SessionManager`) keeps them in `epics.json` beside `tasks.json` and
+broadcasts `ServerMessage::Epics` on connect and every change, with each
+doc's token estimate (bytes / 4, `docs.rs`) and the folder's head, computed
+by `refresh`, never saved. Lock order: tasks, then epics; the epics lock is
+never held with the workspaces lock, and Git runs off every lock, serialized
+by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
+startup) and recounts. Prompts quote the epic after the task's body
+(`context.rs`): included docs in full, in link order from `index.md`, others
+by path and first line (`log.md` by its entry count and any compaction
+summary, `docs::describe`, also the Epics page's `first_line`; `log::scan`
+finds entry headings as `entry` writes them, outside fenced code), the log
+entries of the task's direct
+dependencies in the epic while `log.md` is by reference, as new epics start
+it (`log::entry_of`, from the quoted commit), and the other tasks. A step
+records what it quotes (`Step::quoted`: epic, commit, docs by reference, and
+dependencies, with the entries' tokens), kept across restarts
+and cleared by `restart-step`; a commit that can't be read is an error, never
+the head. A follow-up carries only what changed in what its agent was shown
+(`changes`: diffs of docs it has in full, docs newly included, and others by
+path and first line), toggles included; dependencies' entries aren't resent. Agents get the folder through
+`--add-dir` (Codex chats: the sandbox's `writableRoots`; agy chats: ACP
+`additionalDirectories`, only when advertised; Grok 2.0.9 chats advertise
+none, so their approval mode governs the folder). A follow-up to an agent
+started without its task's current epic (`agent_epic`, from the step that
+started it, `Step::new_agent`) goes to a new agent instead, closing the old
+pane unless the agent was borrowed (`replace_unrooted`). A
+terminal prompt too long for one argument (`fits_argument`, smaller on
+Windows) goes through a file in `.prompts/`. Each
+runner pass first appends finished tasks to `log.md` (`log.rs`,
+`Task::epic_logged`, set only once the entry is committed; a folder that
+isn't a repository is a failure, retried each pass) and skips tasks whose
+dependencies in the same epic aren't logged, judged from the list steps
+launch from. A resumed chat keeps its epic's folder (`agent_dirs`), and a
+quote commits edits the watcher hasn't yet (`commit_pending`).
+`control.rs` serves the control commands (`create_epic`, `epic_action`),
+REST (`/api/epics`), MCP, and `oodi epic`; group actions (start, cancel,
+close with `cancel_tasks`, delete) are refused from task panes, as creating
+tasks is, and delete trashes the folder and detaches the tasks. Deleting
+claims the epic under the tasks lock (`Epics::claim`, which `check_joinable`
+refuses) until it's gone or trashing failed; a new epic is listed only after
+its folder's first commit (`reserve`, then `add`). Both run detached from
+the request, as task actions do.
+In the Agents view, the Tasks page folds each epic's tasks under one row and
+`/agents/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
+progress and status are derived in `lib/epics.ts` as `Progress::of` does.
+Docs open on the page in the native editor of the epic's docs pane
+(`open_doc`, which takes a listed path as it is, unlike `new_doc`, and
+`docs_pane`): a pane in a `docs` window of its system session, in its
+folder. Both carry a tag (`SystemTag::Docs` on `Window::tag` and
+`Pane::tag`, saved and handed off) and are found by it, never by name; a
+closed docs pane is made again beside what's left of its window, else in a
+new one (`ensure_owned_pane`), and its editor's workspace is pinned to the
+folder (`PaneEditor::root`, which `editor_folder` and `workspaceFolder`
+prefer to the cwd). `EpicPage.tsx` shows that pane's `NativeEditor` without
+a `rect`, filling its panel, until the editor is hidden or the Epics tab is
+left; `pageEditorPaneId` in the store keeps `SessionPane` from mounting
+another for the pane, and `runAction` sends editor commands to it rather
+than leaving the Agents view. `[data-page-editor]` keeps the Agents view's
+keys off it, as `[data-task-agent]` does, while `<prefix> <prefix>` goes to
+the editor. History and diffs
+come from `GET /api/epics/{id}/history[/{commit}]` (`file_git`'s log of
+HEAD and commit diff, only of HEAD's ancestors, which `revert` takes);
+`new_doc` and `revert` are epic actions that, holding `Epics::git`, refuse
+while a Git operation is in progress (`folder::busy`), then commit pending
+edits first. `new_doc` creates folders one at a time, never through a
+symlink, refuses ignored paths, and checks the commit holds the doc. `Quoted::tokens` records the included
+tokens a step launched with.
+Each epic has a system session (`Session::owner`, `SessionOwner::Epic`,
+named `Epic #N` or a unique variant), local, made on first need
+(`open_owned_window`) and found by owner, never by name. Deleting the epic
+kills it with every window (`kill_owned_session`, which first makes a
+default session if it's the last); startup drops one whose epic is gone
+(`drop_orphaned_sessions`; the last session just loses its owner). Users
+may change it freely and kill it, but never rename it (`check_renamable`,
+for the control socket, REST, and so the CLI). The switcher and side nav
+list system sessions in their own group, and `next-session`/`prev-session`
+skip them.
+`compact.rs` runs compactions (`Epic::compaction`, one at a time, numbered
+by `Epic::compactions`): `compact` commits pending edits and records the
+base; its own loop (`compact::spawn`, a 3 s tick, woken by epic changes and
+agent statuses) reconciles each from saved state: `Starting` makes a
+worktree at `<epics root>/.compactions/<id>-<N>` on `compact-N` and a window
+in the epic's system session running `agent-host` with the prompt (`[epics]
+compact-agent`, `[tasks] permissions`); `Running` waits for the chat's turn
+to end after it was asked (`Launched::seq`), then squashes what it left into
+one commit on the base (`folder::squash_worktree`) and counts tokens before
+and after (`Review`); a host gone after a restart is resumed once on its
+session, and a closed window or stopped agent goes to `Review` with `error`.
+A turn started from its chat during review goes back to `Running`. Review
+records the files changed outside its docs (`unexpected`), which refuse
+Accept. `accept` (only in `Review`, not mid-turn) names the number and the
+`head` shown; a worktree changed since is squashed again and refused. It
+merges in Git's object store under `in_folder` (`folder::merge_compaction`:
+`merge-tree`, conflicts resolved in a scratch index, `commit-tree` on the
+folder's head), so the checkout never holds a merge: only `log.md` with
+task entries appended merges by itself; others both changed need a
+`Resolution`, given for `current`, the head they were shown at
+(`conflicts_at`), else it records `conflicts` and refuses. `folder::apply`
+then runs `read-tree -m -u` (refused if an edit touches a changed file) and
+a compare-and-swap `update-ref`; `applying` remembers the commit, so a
+retry after a crash between the two finds it (`folder::holds`). Accept and
+discard move it to `Closing`, which closes the pane (stopping its chat
+first), then removes the worktree and branch, and drops the compaction
+only once all succeed; failures stay as `error`, retried each pass. Both
+are refused from task panes and the compaction's, and `Epics::compacting`
+serializes them with the loop (taken before `git`). `GET
+/api/epics/{id}/compaction` gives the diff, and for conflicts the folder's
+changes from the base to `conflicts_at` (`folder::range_commit`).
+
+An epic's planner (`planner.rs`) is an agent in a workspace whose `owner` is
+`Owner::Epic` (`Workspace::owner` is `Option<Owner>`, a bare number loading
+as a task); the epic keeps no workspace id, only `Planner { briefed,
+unheard }`, the latter the log entries as committed (`Heard`). `[epics]
+interface` and `agent` start it (`start`), or a standalone workspace becomes
+its (`adopt`): an agent there oodi can prompt keeps its conversation and
+gets the job once idle (`tend`, each runner pass, which also sends `unheard`
+entries, queued by `log.rs` through `heard_of`, rechecking the agent, its
+idleness, and typing before the paste and the Enter), else a new agent
+starts in the idle shell, with nothing typed (`run_in_shell`, refused after
+a draft in the PTY writer), or a pane split beside it. The planner is the
+agent oodi started or found, reporting as that CLI, or any program just
+after launch (`agent_pane`, `WorkspaceAgent::launched_at`). A refused start
+changes nothing. `tasks::control::role_of` tells a task's agent from a
+planner (`Role`; a planner's until its workspace is cleaned up);
+`tasks/control.rs` and `epics/control.rs` (`check_role`) limit a planner to
+drafts and their edits in its epic, starts with `planner_starts`, docs, and
+closing it unforced, checked again with the write (`tasks::Within`, also for each
+`start_all` start), and tasks' agents to drafts in their task's epic.
+Closing claims the workspace and runs the cleanup's checks first
+(`clean_up_owned_then`), so a refusal changes nothing; closing a closed
+epic whose cleanup failed retries it.

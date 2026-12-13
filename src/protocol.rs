@@ -145,6 +145,7 @@ fn generated_protocol_is_current() {
         crate::connect::status::AcmeStatus::decl(&config),
         crate::connect::passkeys::PasskeySummary::decl(&config),
         crate::team::TeamMe::decl(&config),
+        crate::team::MemberName::decl(&config),
         crate::team::api::MemberView::decl(&config),
         crate::team::api::InviteView::decl(&config),
         crate::team::api::CreatedInvite::decl(&config),

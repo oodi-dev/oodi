@@ -4,22 +4,25 @@
 //! credential. `GET /api/agent-limits` reads at most once per `CACHE_FOR`,
 //! waiting up to `REFRESH_WAIT` for a refresh, and only tabs showing the limits ask.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::Serialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 use crate::agent_launch::{self, Agent};
+use crate::team::RunAs;
 use crate::AppState;
 
 const CACHE_FOR: Duration = Duration::from_secs(50);
@@ -151,12 +154,12 @@ enum Source {
 const SOURCES: [Source; 4] = [Source::Claude, Source::Codex, Source::Agy, Source::Grok];
 
 impl Source {
-    async fn read(self, path: Option<OsString>) -> Read {
+    async fn read(self, path: Option<OsString>, run_as: RunAs) -> Read {
         match self {
-            Source::Claude => read_claude(path).await,
-            Source::Codex => read_codex(path).await,
-            Source::Agy => read_agy(path).await,
-            Source::Grok => read_grok(path).await,
+            Source::Claude => read_claude(path, &run_as).await,
+            Source::Codex => read_codex(path, &run_as).await,
+            Source::Agy => read_agy(path, &run_as).await,
+            Source::Grok => read_grok(path, &run_as).await,
         }
     }
 }
@@ -185,9 +188,33 @@ impl Reader {
     }
 }
 
-static READERS: LazyLock<[Reader; 4]> = LazyLock::new(Default::default);
-/// Shared with the Health tab, so it finds the CLIs where limits run them.
-static SHELL_PATH: LazyLock<Mutex<ShellPath>> = LazyLock::new(Mutex::default);
+type Readers = [Reader; 4];
+
+/// Per member (`RunAs::key`), `None` for the server: each has their own logins.
+static READERS: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, &'static Readers>>> =
+    LazyLock::new(Default::default);
+type SharedShellPath = Arc<Mutex<ShellPath>>;
+
+/// Per member, as their shells' startup files differ, each locked on its
+/// own, so one member's slow shell holds up no one else. Shared with the
+/// Health tab, so it finds the CLIs where limits run them.
+static SHELL_PATH: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, SharedShellPath>>> =
+    LazyLock::new(Default::default);
+
+/// The readers of `key`'s limits, made on first use. Members are few, so
+/// they're kept for the server's lifetime.
+fn readers(key: Option<Uuid>) -> &'static Readers {
+    let mut readers = READERS.lock().unwrap_or_else(|e| e.into_inner());
+    readers
+        .entry(key)
+        .or_insert_with(|| Box::leak(Box::default()))
+}
+
+/// `key`'s readers, if any were made.
+fn existing_readers(key: Option<Uuid>) -> Option<&'static Readers> {
+    let readers = READERS.lock().unwrap_or_else(|e| e.into_inner());
+    readers.get(&key).copied()
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/agent-limits", get(limits))
@@ -199,64 +226,80 @@ pub fn routes() -> Router<AppState> {
     tag = "Agents",
     operation_id = "agent-limits",
     summary = "Subscription limits",
-    description = "How much of each subscription limit Claude Code, Codex, Antigravity, and Grok Build accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed.",
+    description = "How much of each subscription limit Claude Code, Codex, Antigravity, and Grok Build accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
     responses(
         (status = 200, description = "Each logged-in agent's limits", body = Vec<AgentLimits>),
+        (status = 500, description = "The member's home can't be made", body = String),
     ),
 ))]
-pub(crate) async fn limits(State(state): State<AppState>) -> Json<Vec<AgentLimits>> {
-    let readers: &'static [Reader; 4] = &READERS;
+pub(crate) async fn limits(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<AgentLimits>>, (StatusCode, String)> {
+    let run_as = RunAs::actor()
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let readers = readers(run_as.key());
     if readers
         .iter()
         .any(|reader| reader.slot().due(Instant::now()))
     {
         let shell = state.read().await.shell().to_owned();
-        let paths = async move { agent_paths(&shell).await };
-        refresh_due(readers, REFRESH_WAIT, paths, |i, paths| {
-            SOURCES[i].read(paths[i].clone())
+        let finding = run_as.clone();
+        let paths = async move { agent_paths(&shell, &finding).await };
+        refresh_due(readers, REFRESH_WAIT, paths, move |i, paths| {
+            SOURCES[i].read(paths[i].clone(), run_as.clone())
         })
         .await;
     }
-    Json(reply(readers, Instant::now()))
+    Ok(Json(reply(readers, Instant::now())))
 }
 
 /// When the agent's exhausted subscription limit resets (the latest, if
 /// several are), in Unix seconds, for a chat paused on a usage limit its
-/// agent gave no reset for. Reads the limits first if they're due.
+/// agent gave no reset for, read as `run_as` (the pane's owner). Reads the
+/// limits first if they're due.
 pub(crate) async fn exhausted_reset(
     state: &AppState,
     agent: crate::tasks::AgentCli,
+    run_as: RunAs,
 ) -> Option<u64> {
-    let reader = reader_of(agent);
+    let reader = &readers(run_as.key())[index_of(agent)];
     if reader.slot().due(Instant::now()) {
-        let i = agent as usize;
+        let i = index_of(agent);
         let shell = state.read().await.shell().to_owned();
-        let paths = agent_paths(&shell).await;
-        reader.refresh(SOURCES[i].read(paths[i].clone())).await;
+        let paths = agent_paths(&shell, &run_as).await;
+        reader
+            .refresh(SOURCES[i].read(paths[i].clone(), run_as))
+            .await;
     }
     exhausted(reader.slot().limits.as_ref()?, now_seconds())
 }
 
-fn reader_of(agent: crate::tasks::AgentCli) -> &'static Reader {
+fn index_of(agent: crate::tasks::AgentCli) -> usize {
     use crate::tasks::AgentCli;
-    &READERS[match agent {
+    match agent {
         AgentCli::Claude => 0,
         AgentCli::Codex => 1,
         AgentCli::Agy => 2,
         AgentCli::Grok => 3,
-    }]
+    }
 }
 
-/// As `exhausted_reset`, from the limits last read, without reading them:
-/// for the task runner, which holds launches of an agent until then.
-pub(crate) fn last_exhausted(agent: crate::tasks::AgentCli) -> Option<u64> {
-    exhausted(reader_of(agent).slot().limits.as_ref()?, now_seconds())
+/// As `exhausted_reset`, from the limits last read as `member` (`None`: the
+/// server), without reading them: for the task runner, which holds launches
+/// of an agent until then.
+pub(crate) fn last_exhausted(agent: crate::tasks::AgentCli, member: Option<Uuid>) -> Option<u64> {
+    let readers = existing_readers(member)?;
+    exhausted(
+        readers[index_of(agent)].slot().limits.as_ref()?,
+        now_seconds(),
+    )
 }
 
-/// Sets the limits last read, for tests.
+/// Sets the limits last read as the server, for tests.
 #[cfg(test)]
 pub(crate) fn set_last_read(agent: crate::tasks::AgentCli, limits: Option<AgentLimits>) {
-    reader_of(agent).slot().limits = limits;
+    readers(None)[index_of(agent)].slot().limits = limits;
 }
 
 /// The latest reset of the limits used up and not yet reset at `now`.
@@ -352,17 +395,19 @@ fn now_seconds() -> f64 {
 /// The `PATH` the Claude, Codex, Antigravity, and Grok CLIs run with, `None` for the
 /// server's own. Fewer have agy and grok, so their absence alone doesn't start the
 /// shell again.
-async fn agent_paths(shell: &str) -> [Option<OsString>; 4] {
+async fn agent_paths(shell: &str, run_as: &RunAs) -> [Option<OsString>; 4] {
     let [claude, codex] = programs_paths(
         shell,
         [agent_program(Agent::Claude), agent_program(Agent::Codex)],
         AskShell::Retry,
+        run_as,
     )
     .await;
     let [agy, grok] = programs_paths(
         shell,
         [AGY_PROGRAM.into(), agent_program(Agent::Grok)],
         AskShell::Once,
+        run_as,
     )
     .await;
     [claude, codex, agy, grok]
@@ -377,16 +422,31 @@ pub(crate) enum AskShell {
     Once,
 }
 
-/// The `PATH` each program runs with, `None` for the server's own.
+/// The `PATH` each program runs with as `run_as`, `None` for the server's
+/// own; `run_as` then puts a member's directories first (`RunAs::apply`).
 pub(crate) async fn programs_paths<const N: usize>(
     shell: &str,
     programs: [OsString; N],
     ask: AskShell,
+    run_as: &RunAs,
 ) -> [Option<OsString>; N] {
-    let server = std::env::var_os("PATH");
-    let mut shell_path = SHELL_PATH.lock().await;
+    let server = run_as.search_path(None);
+    let entry = SHELL_PATH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(run_as.key())
+        .or_default()
+        .clone();
+    let mut shell_path = entry.lock().await;
     let shell_path = shell_path
-        .refresh(shell, &programs, server.as_deref(), Instant::now(), ask)
+        .refresh(
+            shell,
+            &programs,
+            server.as_deref(),
+            Instant::now(),
+            ask,
+            run_as,
+        )
         .await;
     programs.map(|program| agent_path(&program, server.as_deref(), shell_path))
 }
@@ -451,6 +511,7 @@ impl ShellPath {
         server: Option<&OsStr>,
         now: Instant,
         ask: AskShell,
+        run_as: &RunAs,
     ) -> Option<&OsStr> {
         let found = programs.iter().all(|program| {
             [server, self.value.as_deref()]
@@ -463,7 +524,7 @@ impl ShellPath {
             .is_none_or(|at| ask == AskShell::Retry && now.duration_since(at) >= SHELL_PATH_RETRY);
         if !found && due {
             self.asked_at = Some(now);
-            match shell_path(shell, SHELL_PATH_TIMEOUT).await {
+            match shell_path(shell, SHELL_PATH_TIMEOUT, run_as).await {
                 Ok(path) => self.value = Some(path),
                 Err(error) => tracing::warn!("no PATH from {shell}: {error}"),
             }
@@ -473,8 +534,10 @@ impl ShellPath {
 }
 
 #[cfg(unix)]
-async fn shell_path(shell: &str, timeout: Duration) -> Result<OsString, String> {
+async fn shell_path(shell: &str, timeout: Duration, run_as: &RunAs) -> Result<OsString, String> {
     let mut command = Command::new(shell);
+    // As a member's panes start it, reading their startup files.
+    run_as.apply(command.as_std_mut(), None);
     command
         // Interactive but not login, as panes start it: the two read different files.
         .args([
@@ -513,7 +576,7 @@ async fn shell_path(shell: &str, timeout: Duration) -> Result<OsString, String> 
 }
 
 #[cfg(not(unix))]
-async fn shell_path(_shell: &str, _timeout: Duration) -> Result<OsString, String> {
+async fn shell_path(_shell: &str, _timeout: Duration, _run_as: &RunAs) -> Result<OsString, String> {
     Err("unsupported".into())
 }
 
@@ -533,10 +596,11 @@ fn parse_shell_path(output: &[u8]) -> Option<OsString> {
     std::env::join_paths(dirs).ok()
 }
 
-async fn read_claude(path: Option<OsString>) -> Read {
+async fn read_claude(path: Option<OsString>, run_as: &RunAs) -> Read {
     let reply = exchange(
         agent_program(Agent::Claude),
         path,
+        run_as,
         CLAUDE_ARGS,
         &[json!({
             "type": "control_request",
@@ -556,10 +620,11 @@ async fn read_claude(path: Option<OsString>) -> Read {
     parse_claude(&reply["response"], now_seconds())
 }
 
-async fn read_codex(path: Option<OsString>) -> Read {
+async fn read_codex(path: Option<OsString>, run_as: &RunAs) -> Read {
     let reply = exchange(
         agent_program(Agent::Codex),
         path,
+        run_as,
         CODEX_ARGS,
         &[
             json!({
@@ -585,19 +650,31 @@ async fn read_codex(path: Option<OsString>) -> Read {
 const AGY_MIN_VERSION: [u64; 3] = [1, 1, 11];
 const AGY_VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn read_agy(path: Option<OsString>) -> Read {
-    let search = path.clone().or_else(|| std::env::var_os("PATH"));
-    let program = search
+async fn read_agy(path: Option<OsString>, run_as: &RunAs) -> Read {
+    let program = run_as
+        .search_path(path.as_deref())
         .and_then(|search| find_in(OsStr::new(AGY_PROGRAM), &search))
         .ok_or_else(|| format!("{AGY_PROGRAM}: not found"))?;
-    read_agy_at(&program, path, READ_TIMEOUT).await
+    read_agy_at(&program, path, run_as, READ_TIMEOUT).await
 }
 
 /// Checks the version of the same executable first, so no read can start a
 /// model turn.
-async fn read_agy_at(program: &Path, path: Option<OsString>, timeout: Duration) -> Read {
+async fn read_agy_at(
+    program: &Path,
+    path: Option<OsString>,
+    run_as: &RunAs,
+    timeout: Duration,
+) -> Read {
     // With the `PATH` it reads with, which a shim may need.
-    let probed = run_to_end(program, path.clone(), &["--version"], AGY_VERSION_TIMEOUT).await?;
+    let probed = run_to_end(
+        program,
+        path.clone(),
+        run_as,
+        &["--version"],
+        AGY_VERSION_TIMEOUT,
+    )
+    .await?;
     let output = String::from_utf8_lossy(&probed.stdout);
     let version = probed
         .status
@@ -610,7 +687,7 @@ async fn read_agy_at(program: &Path, path: Option<OsString>, timeout: Duration) 
             "{AGY_PROGRAM} {version} predates 1.1.11, which answers /usage without a model turn"
         ));
     }
-    let output = run_to_end(program, path, AGY_ARGS, timeout).await?;
+    let output = run_to_end(program, path, run_as, AGY_ARGS, timeout).await?;
     if output.status.code() == Some(AGY_NO_QUOTA) {
         return Ok(None);
     }
@@ -625,13 +702,13 @@ async fn read_agy_at(program: &Path, path: Option<OsString>, timeout: Duration) 
     parse_agy(&reply, now_seconds())
 }
 
-async fn read_grok(path: Option<OsString>) -> Read {
+async fn read_grok(path: Option<OsString>, run_as: &RunAs) -> Read {
     let name = agent_program(Agent::Grok);
-    let search = path.clone().or_else(|| std::env::var_os("PATH"));
-    let program = search
+    let program = run_as
+        .search_path(path.as_deref())
         .and_then(|search| find_in(&name, &search))
         .ok_or("grok: not found")?;
-    let output = run_to_end(&program, path, GROK_ARGS, READ_TIMEOUT).await?;
+    let output = run_to_end(&program, path, run_as, GROK_ARGS, READ_TIMEOUT).await?;
     let reply = serde_json::from_slice::<Value>(&output.stdout).ok();
     match reply {
         Some(reply) => parse_grok(&reply, now_seconds()),
@@ -690,12 +767,13 @@ pub(crate) fn version_at_least(version: &str, min: [u64; 3]) -> bool {
     have >= min
 }
 
-/// Runs `program` to its exit, without input, keeping its output. A timeout
-/// or cancellation kills its whole tree, since hooks and wrappers can leave
-/// children behind.
+/// Runs `program` to its exit as `run_as`, without input, keeping its
+/// output. A timeout or cancellation kills its whole tree, since hooks and
+/// wrappers can leave children behind.
 pub(crate) async fn run_to_end(
     program: &Path,
     path: Option<OsString>,
+    run_as: &RunAs,
     args: &[&str],
     timeout: Duration,
 ) -> Result<std::process::Output, String> {
@@ -711,9 +789,7 @@ pub(crate) async fn run_to_end(
         // agy prints its help here.
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(path) = path {
-        command.env("PATH", path);
-    }
+    run_as.apply(command.as_std_mut(), path.as_deref());
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
@@ -732,10 +808,12 @@ pub(crate) async fn run_to_end(
     Ok(output)
 }
 
-/// Writes one JSON line per request, then returns the first output line `reply` accepts.
+/// Writes one JSON line per request, then returns the first output line
+/// `reply` accepts. Runs as `run_as`.
 pub(crate) async fn exchange(
     program: OsString,
     path: Option<OsString>,
+    run_as: &RunAs,
     args: &[&str],
     requests: &[Value],
     timeout: Duration,
@@ -754,9 +832,7 @@ pub(crate) async fn exchange(
         .stderr(Stdio::null())
         .kill_on_drop(true);
     // Also where Unix looks for `program`.
-    if let Some(path) = path {
-        command.env("PATH", path);
-    }
+    run_as.apply(command.as_std_mut(), path.as_deref());
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let mut child = command
@@ -1483,13 +1559,15 @@ mod tests {
         async fn agy_reads_only_from_a_version_that_answers_usage_itself() {
             let reply = r#"{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"5h","remaining_fraction":0.5}]}]}}}"#;
             let (dir, path) = fake_agy("1.1.10", &format!("echo '{reply}'"));
-            assert!(read_agy_at(&path, None, READ_TIMEOUT).await.is_err());
+            assert!(read_agy_at(&path, None, &RunAs::server(), READ_TIMEOUT)
+                .await
+                .is_err());
             // Never asked, so it can't have sent `/usage` as a prompt.
             assert!(!dir.join("tool.calls").exists());
             std::fs::remove_dir_all(&dir).unwrap();
 
             let (dir, path) = fake_agy("1.5.14", &format!("echo '{reply}'"));
-            let limits = read_agy_at(&path, None, READ_TIMEOUT)
+            let limits = read_agy_at(&path, None, &RunAs::server(), READ_TIMEOUT)
                 .await
                 .unwrap()
                 .unwrap();
@@ -1504,7 +1582,10 @@ mod tests {
 
             // An API key has no account quota.
             let (dir, path) = fake_agy("1.5.14", "exit 2");
-            assert_eq!(read_agy_at(&path, None, READ_TIMEOUT).await, Ok(None));
+            assert_eq!(
+                read_agy_at(&path, None, &RunAs::server(), READ_TIMEOUT).await,
+                Ok(None)
+            );
             std::fs::remove_dir_all(&dir).unwrap();
 
             // A shim answers its version only with the `PATH` it was found on.
@@ -1513,23 +1594,30 @@ mod tests {
                  if [ \"$1\" = --version ]; then echo 1.5.14; else exit 2; fi",
                 0o755,
             );
-            assert!(read_agy_at(&path, None, READ_TIMEOUT).await.is_err());
+            assert!(read_agy_at(&path, None, &RunAs::server(), READ_TIMEOUT)
+                .await
+                .is_err());
             let shim = Some(OsString::from("/oodi-shim:/usr/bin:/bin"));
-            assert_eq!(read_agy_at(&path, shim, READ_TIMEOUT).await, Ok(None));
+            assert_eq!(
+                read_agy_at(&path, shim, &RunAs::server(), READ_TIMEOUT).await,
+                Ok(None)
+            );
             std::fs::remove_dir_all(&dir).unwrap();
         }
 
         #[tokio::test(start_paused = true)]
         async fn agy_timeouts_and_cancellation_kill_its_children() {
             let (dir, path) = test_script(&spawns_child("wait"), 0o755);
-            let run = run_to_end(&path, None, &[], CHILD_STARTED);
+            let server = RunAs::server();
+            let run = run_to_end(&path, None, &server, &[], CHILD_STARTED);
             let timed_out = once_child_started(&dir, run).await;
             assert!(timed_out.unwrap_err().ends_with("timed out"));
             assert_child_exits(&dir).await;
             std::fs::remove_dir_all(&dir).unwrap();
 
             let (dir, path) = test_script(&spawns_child("wait"), 0o755);
-            let run = run_to_end(&path, None, &[], Duration::from_secs(30));
+            let server = RunAs::server();
+            let run = run_to_end(&path, None, &server, &[], Duration::from_secs(30));
             cancel_once_child_started(&dir, run).await;
             assert_child_exits(&dir).await;
             std::fs::remove_dir_all(&dir).unwrap();
@@ -1540,12 +1628,49 @@ mod tests {
             super::super::exchange(
                 "sh".into(),
                 None,
+                &RunAs::server(),
                 &args,
                 &[json!({ "ping": 1 }), json!({ "ping": 2 })],
                 timeout,
                 |message| (message["reply"] == true).then_some(message),
             )
             .await
+        }
+
+        #[tokio::test]
+        async fn members_run_clis_in_their_home_with_their_own_limits() {
+            let (ada, bob) = (Uuid::new_v4(), Uuid::new_v4());
+            let as_bob = RunAs::at(bob, "/homes/bob".into());
+            let reply = super::super::exchange(
+                "sh".into(),
+                None,
+                &as_bob,
+                &[
+                    "-c",
+                    r#"read a; echo "{\"reply\":true,\"home\":\"$HOME\"}""#,
+                ],
+                &[json!({ "ping": 1 })],
+                Duration::from_secs(10),
+                |message| (message["reply"] == true).then_some(message),
+            )
+            .await
+            .unwrap();
+            assert_eq!(reply["home"], "/homes/bob");
+            let output = run_to_end(
+                Path::new("/bin/sh"),
+                None,
+                &as_bob,
+                &["-c", "echo $HOME"],
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "/homes/bob");
+            // Each member, and the server, reads and keeps limits of their own.
+            assert!(!std::ptr::eq(readers(Some(ada)), readers(Some(bob))));
+            assert!(std::ptr::eq(readers(Some(ada)), readers(Some(ada))));
+            assert!(!std::ptr::eq(readers(None), readers(Some(ada))));
+            assert!(last_exhausted(crate::tasks::AgentCli::Claude, Some(Uuid::new_v4())).is_none());
         }
 
         #[tokio::test]
@@ -1577,6 +1702,7 @@ mod tests {
             super::super::exchange(
                 "sh".into(),
                 None,
+                &RunAs::server(),
                 &["-c", script],
                 &[json!("x".repeat(1 << 20))],
                 Duration::from_secs(10),
@@ -1598,6 +1724,7 @@ mod tests {
             let error = super::super::exchange(
                 "oodi-no-such-agent".into(),
                 None,
+                &RunAs::server(),
                 &[],
                 &[],
                 Duration::from_secs(5),
@@ -1618,6 +1745,7 @@ mod tests {
             let reply = super::super::exchange(
                 "oodi-test-agent".into(),
                 Some(dir.clone().into()),
+                &RunAs::server(),
                 &["-c", r#"echo '{"reply":true}'"#],
                 &[],
                 Duration::from_secs(10),
@@ -1630,11 +1758,17 @@ mod tests {
 
         #[tokio::test]
         async fn asks_the_shell_for_its_path() {
-            let path = shell_path("sh", Duration::from_secs(10)).await.unwrap();
-            assert!(!path.is_empty());
-            assert!(shell_path("oodi-no-such-shell", Duration::from_secs(10))
+            let path = shell_path("sh", Duration::from_secs(10), &RunAs::server())
                 .await
-                .is_err());
+                .unwrap();
+            assert!(!path.is_empty());
+            assert!(shell_path(
+                "oodi-no-such-shell",
+                Duration::from_secs(10),
+                &RunAs::server()
+            )
+            .await
+            .is_err());
         }
 
         #[test]
@@ -1666,7 +1800,8 @@ mod tests {
         async fn shell_path_timeouts_kill_descendants() {
             for end in ["wait", "exit 0"] {
                 let (dir, shell) = test_script(&spawns_child(end), 0o755);
-                let asked = shell_path(shell.to_str().unwrap(), CHILD_STARTED);
+                let server = RunAs::server();
+                let asked = shell_path(shell.to_str().unwrap(), CHILD_STARTED, &server);
                 assert!(once_child_started(&dir, asked).await.is_err());
                 assert_child_exits(&dir).await;
                 std::fs::remove_dir_all(&dir).unwrap();
@@ -1676,7 +1811,8 @@ mod tests {
         #[tokio::test]
         async fn cancelling_shell_path_kills_descendants() {
             let (dir, shell) = test_script(&spawns_child("wait"), 0o755);
-            let asked = shell_path(shell.to_str().unwrap(), Duration::from_secs(30));
+            let server = RunAs::server();
+            let asked = shell_path(shell.to_str().unwrap(), Duration::from_secs(30), &server);
             cancel_once_child_started(&dir, asked).await;
             assert_child_exits(&dir).await;
             std::fs::remove_dir_all(&dir).unwrap();
@@ -1691,7 +1827,12 @@ mod tests {
                 ),
                 0o755,
             );
-            let path = shell_path(shell.to_str().unwrap(), Duration::from_secs(30)).await;
+            let path = shell_path(
+                shell.to_str().unwrap(),
+                Duration::from_secs(30),
+                &RunAs::server(),
+            )
+            .await;
             assert_eq!(path.unwrap(), "/a/b");
             let pid: libc::pid_t = std::fs::read_to_string(dir.join("tool.child"))
                 .unwrap()
@@ -1753,6 +1894,41 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_slow_shell_holds_up_only_its_own_member() {
+            // Ada's shell starts, then hangs; others need no shell.
+            let (dir, shell) = test_script("touch \"$0.started\"; sleep 30", 0o755);
+            let ada = RunAs::at(Uuid::new_v4(), dir.join("ada"));
+            let started = dir.join("tool.started");
+            let shell_name = shell.to_str().unwrap().to_owned();
+            let hung = tokio::spawn(async move {
+                programs_paths(
+                    &shell_name,
+                    [OsString::from("oodi-no-such-cli")],
+                    AskShell::Retry,
+                    &ada,
+                )
+                .await
+            });
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !started.exists() {
+                assert!(Instant::now() < deadline, "the shell never started");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let bob = RunAs::at(Uuid::new_v4(), dir.join("bob"));
+            for run_as in [bob, RunAs::server()] {
+                let found = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    programs_paths("sh", [OsString::from("sh")], AskShell::Retry, &run_as),
+                )
+                .await;
+                assert!(found.is_ok(), "{:?} waited for Ada's shell", run_as.key());
+            }
+            hung.abort();
+            let _ = hung.await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
         async fn asks_the_shell_once_until_the_retry_is_due() {
             let start = Instant::now();
             let empty = OsStr::new("/oodi-no-such-dir");
@@ -1765,6 +1941,7 @@ mod tests {
                 Some(empty),
                 start,
                 AskShell::Retry,
+                &RunAs::server(),
             )
             .await;
             let asked = path.asked_at;
@@ -1775,6 +1952,7 @@ mod tests {
                 Some(empty),
                 start + Duration::from_secs(1),
                 AskShell::Retry,
+                &RunAs::server(),
             )
             .await;
             assert_eq!(path.asked_at, asked);
@@ -1785,11 +1963,25 @@ mod tests {
                 asked_at: asked,
                 ..ShellPath::default()
             };
-            once.refresh("sh", &programs, Some(empty), later, AskShell::Once)
-                .await;
+            once.refresh(
+                "sh",
+                &programs,
+                Some(empty),
+                later,
+                AskShell::Once,
+                &RunAs::server(),
+            )
+            .await;
             assert_eq!(once.asked_at, asked);
             assert!(path
-                .refresh("sh", &programs, Some(empty), later, AskShell::Retry)
+                .refresh(
+                    "sh",
+                    &programs,
+                    Some(empty),
+                    later,
+                    AskShell::Retry,
+                    &RunAs::server()
+                )
                 .await
                 .is_some());
             assert_eq!(path.asked_at, Some(later));

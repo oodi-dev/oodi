@@ -1,0 +1,63 @@
+# Testing
+
+`just test` runs the Rust regression suite. `just protocol` regenerates the frontend
+wire types and the REST API's OpenAPI document (`docs/public/openapi.json`); the
+tests reject stale generated files. `just check` and `just lint`
+remain required compilation/lint checks. `just test-browser` runs
+`frontend/reliability-test.ts`, which exercises authentication, origin rejection,
+reconnect/replay, config updates, correlated command errors, and multiple viewers,
+followed by upgrade, Astryx interaction, theme, Git, and mobile (WebKit) checks
+(`just test-nvim-browser` covers the Neovim surface, `just test-fish-browser` the fish integration; `just test-shader-browser`,
+run on demand, the shader wallpapers). `frontend/browser-test-stack.ts`
+gives each file a fresh stack (debug backend and Vite on free ports, a random token,
+`/bin/sh`, temporary XDG and Git config), so a running `just dev`, user config, and
+repo state don't affect it; failures keep the stack logs (CI uploads them).
+On macOS it keeps the display awake (`caffeinate`): WebKit can't click while
+it sleeps.
+Files run up to 4 at once by core count (`--jobs N`, 1 in CI, where the job is
+split into four `--shard I/N` jobs instead), with Vite's dependency cache built
+first (`vite optimize`) so concurrent stacks don't race to build it, and output
+printed per file as it ends. Stacks put a fake
+`multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
+to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
+a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
+and a fake `grok`;
+its `test-editor` is the server's `$EDITOR`. A `// browser-test-stack: surface-stubs` line
+puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
+any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK`,
+so no stack asks GitHub for releases (tests set update status themselves). Stack shells read `shrc` in the
+stack's config dir (`ENV`) if a file writes one. Async page predicates must
+use `waitForAsync` (`browser-test-utils.ts`): `page.waitForFunction` treats a
+returned Promise as truthy and doesn't wait.
+`just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
+`just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
+
+## Writing browser tests
+
+Open browsers with `launchBrowser` (`browser-test-utils.ts`), which records a
+Playwright trace per context; a failed file keeps them in its stack logs
+(`traces/`, `bunx playwright show-trace`), which CI uploads. Failures name the
+step after the last `PASS <name>`, or the `step(name, fn)` that threw.
+
+The debug backend reads `frontend/dist` from disk on each request, and a
+build of the checkout (`just check`, `just lint`) empties it for a moment, so
+load pages from Vite and don't assert on the backend's own pages' content.
+
+Wait on conditions, never on time. After an action, a REST call, or an
+`update_config` command, `await settled(page)`: it pings the page's control socket
+(the server sends a command's result after the broadcasts it made, so every
+earlier command and state push has reached the store), waits for React to
+commit, and for no finite animation to run. `command(page, msg)` sends a
+control command on the page's socket and returns once its result (and state)
+arrived. Use `waitForAsync` or locator waits for page conditions and `poll`
+for ones in the test process (files, logs, REST replies). These use a test
+hook Vite installs only for the stack (`VITE_OODI_TEST`). Stacks write
+`animations = false` into config.toml; a file testing motion opts back in
+with a `// browser-test-stack: animations` line, and tests rewrite the config
+with `writeConfig`, which keeps the setting; the server reloads it later,
+through its file watcher, so wait for the changed field in the store. `just
+lint` runs `frontend/scripts/lint-browser-tests.ts`, which fails on `waitForTimeout`,
+`Bun.sleep`, or a `setTimeout` sleep in a browser test without a comment on
+its line or the one above: a sleep may only check that something doesn't
+happen (`// absence: …`) or inject a delay (`// delay: …`). Polling loops
+belong in `browser-test-utils.ts`, which is exempt.

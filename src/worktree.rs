@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::automation::Error;
+use crate::team::RunAs;
 use crate::ws::control::broadcast_state;
 use crate::AppState;
 
@@ -254,15 +255,22 @@ fn parse_records(output: &str, end: char) -> Vec<Record> {
     records
 }
 
+/// Runs `f` off the async threads as the member asking (`RunAs::actor`),
+/// so the `git` it runs has their home, config, and hooks.
+async fn as_actor<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Result<R, Error> {
+    let run_as = RunAs::actor().await.map_err(Error::Failed)?;
+    run_as
+        .spawn_blocking(f)
+        .await
+        .map_err(|e| Error::Failed(e.to_string()))
+}
+
 async fn blocking(
     dir: &Path,
     f: impl FnOnce(&Path) -> Result<String, String> + Send + 'static,
 ) -> Result<String, Error> {
     let dir = dir.to_path_buf();
-    tokio::task::spawn_blocking(move || f(&dir))
-        .await
-        .map_err(|e| Error::Failed(e.to_string()))?
-        .map_err(Error::Failed)
+    as_actor(move || f(&dir)).await?.map_err(Error::Failed)
 }
 
 /// The worktrees of `repo`, which contains `dir`, the main one first.
@@ -355,7 +363,7 @@ pub async fn create_detached_in(
     }
     let template = state.read().await.worktree_path_template();
     let (dir, name_owned, commit) = (dir.to_path_buf(), name.to_string(), commit.to_string());
-    let path = tokio::task::spawn_blocking(move || {
+    let path = as_actor(move || {
         let path = planned_path(&dir, &name_owned, &template)?;
         if path.exists() {
             return Err(Error::Conflict(format!(
@@ -369,8 +377,7 @@ pub async fn create_detached_in(
         )?;
         Ok(path)
     })
-    .await
-    .map_err(|e| Error::Failed(e.to_string()))??;
+    .await??;
     open_in(state, session_id, &path, name, select).await
 }
 
@@ -403,9 +410,7 @@ pub async fn open_in(
 pub async fn path_for(state: &AppState, dir: &Path, branch: &str) -> Result<PathBuf, Error> {
     let template = state.read().await.worktree_path_template();
     let (dir, branch) = (dir.to_path_buf(), branch.to_string());
-    tokio::task::spawn_blocking(move || planned_path(&dir, &branch, &template))
-        .await
-        .map_err(|e| Error::Failed(e.to_string()))?
+    as_actor(move || planned_path(&dir, &branch, &template)).await?
 }
 
 fn planned_path(dir: &Path, branch: &str, template: &str) -> Result<PathBuf, Error> {
@@ -432,9 +437,7 @@ async fn add_async(
     let template = state.read().await.worktree_path_template();
     let (dir, branch) = (dir.to_path_buf(), branch.trim().to_string());
     let track = track.map(|track| track.trim().to_string());
-    tokio::task::spawn_blocking(move || add(&dir, &branch, track.as_deref(), &template))
-        .await
-        .map_err(|e| Error::Failed(e.to_string()))?
+    as_actor(move || add(&dir, &branch, track.as_deref(), &template)).await?
 }
 
 /// Mount `dir` in a sandboxed session, for a window there: a guest shell
@@ -504,19 +507,14 @@ pub async fn remove(state: &AppState, pane_id: Uuid) -> Result<Removed, Error> {
 /// unless `force`, changes or submodules), checked before anything stops.
 pub async fn check_removable(dir: &Path, force: bool) -> Result<(), Error> {
     let dir = dir.to_path_buf();
-    tokio::task::spawn_blocking(move || removable(&dir, force))
-        .await
-        .map_err(|e| Error::Failed(e.to_string()))?
-        .map(drop)
+    as_actor(move || removable(&dir, force)).await?.map(drop)
 }
 
 /// [`remove`] for the worktree containing `dir`. `force` also removes one
 /// with uncommitted changes or submodules.
 pub async fn remove_at(state: &AppState, dir: &Path, force: bool) -> Result<Removed, Error> {
     let dir = dir.to_path_buf();
-    let target = tokio::task::spawn_blocking(move || removable(&dir, force))
-        .await
-        .map_err(|e| Error::Failed(e.to_string()))??;
+    let target = as_actor(move || removable(&dir, force)).await??;
 
     // Close the panes first: a shell's directory blocks removal on Windows.
     let closed_panes = {
@@ -543,7 +541,7 @@ pub async fn remove_at(state: &AppState, dir: &Path, force: bool) -> Result<Remo
 
     let root = target.root.clone();
     let common_dir = target.common_dir.clone();
-    tokio::task::spawn_blocking(move || {
+    as_actor(move || {
         let mut args: Vec<&dyn AsRef<OsStr>> = vec![&"worktree", &"remove"];
         if force {
             args.push(&"--force");
@@ -551,8 +549,7 @@ pub async fn remove_at(state: &AppState, dir: &Path, force: bool) -> Result<Remo
         args.extend([&"--" as &dyn AsRef<OsStr>, &root]);
         git(&common_dir, &args)
     })
-    .await
-    .map_err(|e| Error::Failed(e.to_string()))?
+    .await?
     .map_err(|e| Error::Failed(format!("{e} (its panes were closed)")))?;
     Ok(Removed {
         path: target.root.to_string_lossy().into_owned(),
@@ -722,9 +719,12 @@ fn has_submodules(root: &Path, git_dir: &Path) -> Result<bool, Error> {
         .any(|(_, path)| root.join(path).join(".git").exists()))
 }
 
-/// Run git in `dir`. Returns trimmed stdout, or git's message.
+/// Run git in `dir`, as what the thread runs as (`as_actor`). Returns
+/// trimmed stdout, or git's message.
 fn git(dir: &Path, args: &[&dyn AsRef<OsStr>]) -> Result<String, String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    RunAs::thread().apply(&mut command, None);
+    let output = command
         .arg("-C")
         .arg(dir)
         .args(args.iter().map(|arg| arg.as_ref()))

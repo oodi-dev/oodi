@@ -1123,8 +1123,9 @@ mod middleware_tests {
         let (unowned, owned) = (pane_of(&mgr, unowned), pane_of(&mgr, owned));
         assert_eq!(mgr.find_pane(owned).unwrap().owner, Some(member));
         assert_eq!(mgr.find_pane(unowned).unwrap().owner, None);
+        let events = mgr.events().clone();
         let state: crate::AppState = Arc::new(tokio::sync::RwLock::new(mgr));
-        team.set_state(state.clone());
+        team.set_state(state.clone(), events);
         let auth = Arc::new(Auth::new(token.clone(), "127.0.0.1", 8004, &[]).unwrap());
         auth.set_team(team.clone()).unwrap();
         let app = Router::new()

@@ -8,7 +8,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use axum::body::Body;
-use axum::http::header;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{extract::State, Json};
 use futures_util::future::join_all;
@@ -18,6 +18,7 @@ use serde::Serialize;
 use crate::config::{Editor, LanguageServerConfig, VscodeServer};
 use crate::forge::Forge;
 use crate::system_info::{shell_version, version};
+use crate::team::RunAs;
 use crate::AppState;
 
 /// `code --version` starts Electron, and agents start Node.
@@ -164,12 +165,11 @@ async fn run(
     path: &Path,
     args: &[&str],
     timeout: Duration,
+    run_as: &RunAs,
     search_path: Option<&OsStr>,
 ) -> std::io::Result<Option<String>> {
     let mut command = tokio::process::Command::new(path);
-    if let Some(search_path) = search_path {
-        command.env("PATH", search_path);
-    }
+    run_as.apply(command.as_std_mut(), search_path);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -201,20 +201,21 @@ async fn run(
 }
 
 pub(crate) async fn probe(path: Option<PathBuf>, args: &[&str], timeout: Duration) -> Probe {
-    probe_with(path, args, timeout, None).await
+    probe_with(path, args, timeout, &RunAs::server(), None).await
 }
 
-/// `search_path` replaces the program's `PATH`.
+/// Runs as `run_as`; `search_path` replaces the program's `PATH`.
 async fn probe_with(
     path: Option<PathBuf>,
     args: &[&str],
     timeout: Duration,
+    run_as: &RunAs,
     search_path: Option<&OsStr>,
 ) -> Probe {
     let Some(path) = path else {
         return Probe::default();
     };
-    let (output, launch_error) = match run(&path, args, timeout, search_path).await {
+    let (output, launch_error) = match run(&path, args, timeout, run_as, search_path).await {
         Ok(output) => (output, None),
         Err(error) => (None, Some(error)),
     };
@@ -229,25 +230,37 @@ async fn version_of(path: Option<PathBuf>) -> Probe {
     probe(path, &["--version"], PROBE_TIMEOUT).await
 }
 
-/// Found and run as plan limits run it: with the pane shell's `PATH` if the server's lacks it.
-async fn agent_version(name: &str, search_path: Option<OsString>) -> Probe {
-    let Some(search_path) = search_path else {
+/// Found and run as plan limits run it, as `run_as`: with the pane shell's
+/// `PATH` if the server's lacks it.
+async fn agent_version(name: &str, search_path: Option<OsString>, run_as: &RunAs) -> Probe {
+    if search_path.is_none() && run_as.home().is_none() {
         return version_of(locate(name)).await;
-    };
-    let path = crate::agent_limits::find_in(OsStr::new(name), &search_path);
-    probe_with(path, &["--version"], PROBE_TIMEOUT, Some(&search_path)).await
+    }
+    let path = run_as
+        .search_path(search_path.as_deref())
+        .and_then(|search| crate::agent_limits::find_in(OsStr::new(name), &search));
+    probe_with(
+        path,
+        &["--version"],
+        PROBE_TIMEOUT,
+        run_as,
+        search_path.as_deref(),
+    )
+    .await
 }
 
-/// Found as forge status runs it.
+/// Found as forge status runs it: as the server.
 async fn forge_cli_version(shell: &str, forge: crate::forge::Forge) -> Probe {
     let program = forge.program();
+    let server = RunAs::server();
     let [path] = crate::agent_limits::programs_paths(
         shell,
         [OsString::from(program)],
         crate::agent_limits::AskShell::Retry,
+        &server,
     )
     .await;
-    agent_version(program, path).await
+    agent_version(program, path, &server).await
 }
 
 fn check(name: &str, purpose: &str, status: HealthStatus, value: impl Into<String>) -> HealthCheck {
@@ -449,26 +462,40 @@ async fn shell_check(shell: String) -> HealthCheck {
     operation_id = "health",
     summary = "Check optional programs",
     responses(
-        (status = 200, description = "Which optional programs the server found and whether they run", body = HealthReport),
+        (status = 200, description = "Which optional programs the server found and whether they run. In team mode, agents and Git are found and run in the member's home.", body = HealthReport),
+        (status = 500, description = "The member's home can't be made", body = String),
     ),
 ))]
-pub async fn handle(State(state): State<AppState>) -> Json<HealthReport> {
-    let plan = plan(&state).await;
+pub async fn handle(
+    State(state): State<AppState>,
+) -> Result<Json<HealthReport>, (StatusCode, String)> {
+    let plan = plan(&state, member().await?).await;
     let groups = join_all(plan.groups.into_iter().map(|(title, checks)| async move {
         let checks = join_all(checks.into_iter().map(|c| c.check)).await;
         HealthGroup { title, checks }
     }))
     .await;
-    Json(HealthReport {
+    Ok(Json(HealthReport {
         groups,
         path: plan.path,
-    })
+    }))
+}
+
+/// Whom the checks run as: the member asking, in their home.
+async fn member() -> Result<RunAs, (StatusCode, String)> {
+    RunAs::actor()
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))
 }
 
 /// `GET /api/health/stream`: the checks, then each result as it finishes, as
 /// newline-delimited JSON. Dropping the response kills the probes.
 pub async fn stream(State(state): State<AppState>) -> Response {
-    let plan = plan(&state).await;
+    let run_as = match member().await {
+        Ok(run_as) => run_as,
+        Err(error) => return error.into_response(),
+    };
+    let plan = plan(&state, run_as).await;
     let start = HealthEvent::Plan {
         groups: plan
             .groups
@@ -560,7 +587,7 @@ where
 /// A forge's CLI, for its pull requests on panes and tasks.
 fn forge_cli(name: &str, forge: Forge, shell: String) -> Planned {
     planned(name, move |name| async move {
-        let purpose = format!(
+        let mut purpose = format!(
             "{} and CI status on panes in {} repos, and tasks' {}s there.",
             match forge {
                 Forge::Gitlab => "Merge request",
@@ -569,6 +596,13 @@ fn forge_cli(name: &str, forge: Forge, shell: String) -> Planned {
             forge.name(),
             forge.change(),
         );
+        // Members see their own agents, but forge status uses the server's login.
+        if crate::team::get().is_some() {
+            purpose.push_str(
+                " Checked as the server: forge status uses whatever login the server's own \
+                 account has (a service account), not yours.",
+            );
+        }
         program(
             &name,
             &purpose,
@@ -589,17 +623,19 @@ async fn agent_check(
     program_name: &str,
     purpose: &str,
     shell: String,
+    run_as: RunAs,
 ) -> HealthCheck {
     let [path] = crate::agent_limits::programs_paths(
         &shell,
         [OsString::from(program_name)],
         crate::agent_limits::AskShell::Retry,
+        &run_as,
     )
     .await;
     program(
         &name,
         purpose,
-        agent_version(program_name, path).await,
+        agent_version(program_name, path, &run_as).await,
         (HealthStatus::Missing, None),
     )
 }
@@ -644,7 +680,8 @@ fn language_servers() -> Vec<(String, LanguageServerConfig, String)> {
 }
 
 /// Every check, named, none started.
-async fn plan(state: &AppState) -> Plan {
+/// Agents and Git are found and run as `run_as`, the member asking.
+async fn plan(state: &AppState, run_as: RunAs) -> Plan {
     let (shell, editor, vscode_kind, config_error, config_file) = {
         let state = state.read().await;
         let config = state.config();
@@ -661,12 +698,13 @@ async fn plan(state: &AppState) -> Plan {
         VscodeServer::OpenvscodeServer => "openvscode-server",
     };
 
+    let git_as = run_as.clone();
     let mut tools = vec![
         planned("Git", |name| async move {
             program(
                 &name,
                 "Git mode, worktrees, and the branch names on sessions.",
-                version_of(locate("git")).await,
+                agent_version("git", None, &git_as).await,
                 (
                     HealthStatus::Warning,
                     Some("Git mode and worktrees won't work.".into()),
@@ -722,8 +760,9 @@ async fn plan(state: &AppState) -> Plan {
 
     let agent = |name: &str, program_name: &'static str, purpose: &'static str| {
         let shell = shell.clone();
+        let run_as = run_as.clone();
         planned(name, move |name| {
-            agent_check(name, program_name, purpose, shell)
+            agent_check(name, program_name, purpose, shell, run_as)
         })
     };
     let agents = vec![
@@ -826,7 +865,8 @@ async fn plan(state: &AppState) -> Plan {
     }
     Plan {
         groups,
-        path: std::env::var_os("PATH")
+        path: run_as
+            .search_path(None)
             .map(|path| {
                 std::env::split_paths(&path)
                     .map(|dir| display(&dir))
@@ -1085,10 +1125,15 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn agents_run_with_the_path_they_were_found_on() {
         let (dir, _) = test_script("echo \"tool $PATH\"", 0o755);
-        let found = agent_version("tool", Some(dir.clone().into())).await;
+        let found = agent_version("tool", Some(dir.clone().into()), &RunAs::server()).await;
         assert_eq!(found.path, Some(dir.join("tool")));
         assert_eq!(found.output, Some(format!("tool {}\n", dir.display())));
-        let missing = agent_version("oodi-no-such-agent", Some(dir.clone().into())).await;
+        let missing = agent_version(
+            "oodi-no-such-agent",
+            Some(dir.clone().into()),
+            &RunAs::server(),
+        )
+        .await;
         assert!(missing.path.is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }

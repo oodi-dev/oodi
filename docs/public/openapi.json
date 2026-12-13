@@ -3193,7 +3193,7 @@
           "Agents"
         ],
         "summary": "Subscription limits",
-        "description": "How much of each subscription limit Claude Code, Codex, Antigravity, and Grok Build accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed.",
+        "description": "How much of each subscription limit Claude Code, Codex, Antigravity, and Grok Build accounts on the server have used, and when each resets. Agents using an API key, or not logged in, aren't listed. In team mode, a member gets the limits of their own logins, as the CLIs run in their home.",
         "operationId": "agent-limits",
         "responses": {
           "200": {
@@ -3221,6 +3221,16 @@
           },
           "403": {
             "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+          },
+          "500": {
+            "description": "The member's home can't be made",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -5919,7 +5929,7 @@
         "operationId": "health",
         "responses": {
           "200": {
-            "description": "Which optional programs the server found and whether they run",
+            "description": "Which optional programs the server found and whether they run. In team mode, agents and Git are found and run in the member's home.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5940,6 +5950,16 @@
           },
           "403": {
             "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+          },
+          "500": {
+            "description": "The member's home can't be made",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
