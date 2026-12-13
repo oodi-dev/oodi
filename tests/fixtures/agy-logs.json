@@ -1,0 +1,47 @@
+{"resourceLogs": [{"scopeLogs": [{"logRecords": [
+      {"timeUnixNano": "1800000000000000000", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.step.completed"}},
+        {"key": "antigravity.step.type", "value": {"stringValue": "CORTEX_STEP_TYPE_USER_INPUT"}},
+        {"key": "antigravity.is_tool_call", "value": {"boolValue": false}}
+      ]},
+      {"timeUnixNano": "1800000000000000001", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.step.completed"}},
+        {"key": "antigravity.step.type", "value": {"stringValue": "CORTEX_STEP_TYPE_PLANNER_RESPONSE"}},
+        {"key": "antigravity.is_tool_call", "value": {"boolValue": false}}
+      ]},
+      {"timeUnixNano": "1800000000000000002", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.gen_ai.usage"}},
+        {"key": "gen_ai.request.model", "value": {"stringValue": "MODEL_PLACEHOLDER_M532"}},
+        {"key": "gen_ai.response.model", "value": {"stringValue": "gemini-4-neon"}},
+        {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "10093"}},
+        {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "103"}},
+        {"key": "gen_ai.usage.cache_read.input_tokens", "value": {"intValue": "0"}},
+        {"key": "gen_ai.usage.cache_creation.input_tokens", "value": {"intValue": "0"}},
+        {"key": "antigravity.usage.thinking_output_tokens", "value": {"intValue": "64"}},
+        {"key": "antigravity.usage.response_output_tokens", "value": {"intValue": "39"}}
+      ]},
+      {"timeUnixNano": "1800000000000000003", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.tool.execution"}},
+        {"key": "antigravity.step.type", "value": {"stringValue": "CORTEX_STEP_TYPE_RUN_COMMAND"}},
+        {"key": "antigravity.is_tool_call", "value": {"boolValue": true}}
+      ]},
+      {"timeUnixNano": "1800000000000000004", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.step.completed"}},
+        {"key": "antigravity.step.type", "value": {"stringValue": "CORTEX_STEP_TYPE_PLANNER_RESPONSE"}},
+        {"key": "antigravity.is_tool_call", "value": {"boolValue": false}}
+      ]},
+      {"timeUnixNano": "1800000000000000005", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.gen_ai.usage"}},
+        {"key": "gen_ai.request.model", "value": {"stringValue": "MODEL_PLACEHOLDER_M532"}},
+        {"key": "gen_ai.response.model", "value": {"stringValue": "gemini-4-neon"}},
+        {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "2352"}},
+        {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "9"}},
+        {"key": "gen_ai.usage.cache_read.input_tokens", "value": {"intValue": "7889"}},
+        {"key": "gen_ai.usage.cache_creation.input_tokens", "value": {"intValue": "0"}},
+        {"key": "antigravity.usage.thinking_output_tokens", "value": {"intValue": "7"}},
+        {"key": "antigravity.usage.response_output_tokens", "value": {"intValue": "2"}}
+      ]},
+      {"timeUnixNano": "1800000000000000006", "attributes": [
+        {"key": "event.name", "value": {"stringValue": "antigravity.execution.completed"}}
+      ]}
+]}]}]}

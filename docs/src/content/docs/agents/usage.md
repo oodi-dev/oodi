@@ -9,12 +9,15 @@ and per-model totals for tokens, completed requests, tool calls, and reported co
 
 ## Collecting usage
 
-Launch agents through oodi to track usage by pane.
+oodi automatically tracks usage for Claude Code, Codex, Antigravity CLI,
+and Grok Build in chats, tasks, and workspaces. To track usage when starting
+an agent yourself in a pane, use its oodi wrapper.
 
 ```sh
 oodi claude --resume
 oodi codex
 oodi codex exec "Explain this project"
+oodi agy
 oodi grok
 ```
 
@@ -28,12 +31,13 @@ Outside an oodi pane they run the agent unchanged.
   **By pane** table and a model in **By model**; **All agents** and **All
   models** go back.
 - Usage is broken down by model, including helper models an agent picks
-  itself. Usage reported without a model, such as Claude's tool calls, is
+  itself. Usage reported without a model, such as tool calls from Claude Code or Antigravity, is
   listed as Unattributed.
-- Cached input is included in input and also shown on its own. For Codex,
+- Cached input is included in input and also shown on its own. For Codex and Antigravity,
   reasoning tokens are part of output.
 - Cost is the agent's own estimate, not a subscription bill. oodi does not
-  infer prices, so Codex and Grok Build show none.
+  infer prices, so Codex and Grok Build show none. Antigravity shows a cost only
+  when it reports a USD amount or list price estimate.
 
 History covers 24 hours, including panes that have since closed. It is kept in
 memory: `oodi upgrade` keeps it, and restarting the server clears it.
@@ -132,6 +136,25 @@ The header stays in the environment because Codex sends a `${VAR}` header from
 completed requests come from `response.completed` log events; tool calls come
 from `codex.tool_result`. Codex's token metrics are ignored. See
 [Codex telemetry configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry).
+
+### Antigravity CLI
+
+With `agy` 1.5.30, these settings send logs to the pane for one run.
+
+```sh
+ANTIGRAVITY_OTEL_ENABLED=true \
+ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp \
+ANTIGRAVITY_OTEL_TRACES_EXPORTER=none \
+ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf \
+ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="$OODI_OTEL_ENDPOINT/v1/logs" \
+ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_HEADERS="Authorization=Bearer%20$OODI_AUTH_TOKEN" \
+agy
+```
+
+Each `antigravity.gen_ai.usage` event counts as one model request.
+`antigravity.tool.execution` events count tool calls. You can leave
+Antigravity's [Enable Telemetry setting](https://antigravity.google/docs/settings)
+unchanged. It controls data collection by Google.
 
 ### How the wrappers differ
 

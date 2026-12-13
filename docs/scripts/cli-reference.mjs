@@ -11,15 +11,17 @@ const out = join(
   dirname(fileURLToPath(import.meta.url)),
   "../src/content/docs/configuration/commands.md",
 );
+// Wrappers forward --help to the agent. Ask clap for oodi's help instead.
+const wrappers = new Set(["claude", "codex", "agy", "grok"]);
 const help = (...args) =>
-  execFileSync(bin, [...args, "--help"], { encoding: "utf8" })
+  execFileSync(bin, wrappers.has(args[0]) ? ["help", ...args] : [...args, "--help"], { encoding: "utf8" })
     .replace(/[ \t]+$/gm, "")
     .trimEnd();
 
 // Sections in reading order; a command not listed here fails the run.
 const groups = {
   "Service and upgrades": ["install", "uninstall", "restart", "upgrade", "connect", "team-setup", "invite", "version"],
-  "Agents": ["claude", "codex", "grok", "chat", "skill", "agents", "wait", "prompt", "task", "workspace", "epic", "events"],
+  "Agents": [...wrappers, "chat", "skill", "agents", "wait", "prompt", "task", "workspace", "epic", "events"],
   "From a pane": ["open-editor", "popup", "pick", "fzf", "confirm", "input", "send-notification"],
   "Sessions, windows, and panes": [
     "list-sessions", "list-windows", "list-panes", "new-session", "new-window",

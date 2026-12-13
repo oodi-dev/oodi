@@ -586,15 +586,18 @@ fn text_attr<'a>(attrs: &'a [KeyValue], key: &str) -> Option<&'a str> {
 }
 
 fn number_attr(attrs: &[KeyValue], keys: &[&str]) -> f64 {
+    optional_number_attr(attrs, keys).unwrap_or_default()
+}
+
+fn optional_number_attr(attrs: &[KeyValue], keys: &[&str]) -> Option<f64> {
     keys.iter()
-        .find_map(|key| match attr(attrs, key)? {
+        .filter_map(|key| match attr(attrs, key)? {
             any_value::Value::IntValue(n) => Some(*n as f64),
             any_value::Value::DoubleValue(n) => Some(*n),
             any_value::Value::StringValue(n) => n.parse().ok(),
             _ => None,
         })
-        .filter(|n| n.is_finite() && (0.0..=MAX_VALUE).contains(n))
-        .unwrap_or_default()
+        .find(|n| n.is_finite() && (0.0..=MAX_VALUE).contains(n))
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -634,7 +637,10 @@ fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCo
                     })
                     .unwrap_or_default();
                 let mut usage = AgentUsage::default();
-                let agent = if event.starts_with("codex.") {
+
+                let agent = if event.starts_with("antigravity.") {
+                    "agy"
+                } else if event.starts_with("codex.") {
                     "codex"
                 } else if event.starts_with("grok_code.") {
                     "grok"
@@ -668,6 +674,27 @@ fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCo
                         usage.requests = 1.0;
                         usage.duration_ms = number_attr(attrs, &["duration_ms"]);
                     }
+                    "antigravity.gen_ai.usage" => {
+                        // agy excludes cache hits from input and includes thinking in output.
+                        usage.cached_tokens =
+                            number_attr(attrs, &["gen_ai.usage.cache_read.input_tokens"]);
+                        usage.cache_write_tokens =
+                            number_attr(attrs, &["gen_ai.usage.cache_creation.input_tokens"]);
+                        usage.input_tokens = number_attr(attrs, &["gen_ai.usage.input_tokens"])
+                            + usage.cached_tokens
+                            + usage.cache_write_tokens;
+                        usage.cost_usd = optional_number_attr(
+                            attrs,
+                            &[
+                                "antigravity.cost.usd",
+                                "antigravity.cost.estimated_list_usd",
+                            ],
+                        );
+                        usage.output_tokens = number_attr(attrs, &["gen_ai.usage.output_tokens"]);
+                        usage.reasoning_tokens =
+                            number_attr(attrs, &["antigravity.usage.thinking_output_tokens"]);
+                        usage.requests = 1.0;
+                    }
                     "grok_code.api_request" => {
                         usage.input_tokens = number_attr(attrs, &["input_tokens"]);
                         usage.output_tokens = number_attr(attrs, &["output_tokens"]);
@@ -678,6 +705,7 @@ fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCo
                     }
                     "codex.tool_result"
                     | "claude_code.tool_result"
+                    | "antigravity.tool.execution"
                     | "grok_code.tool_result"
                     | "tool_result" => usage.tool_calls = 1.0,
                     _ => continue,
@@ -689,7 +717,16 @@ fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCo
                 } else {
                     record.time_unix_nano
                 };
-                let model = text_attr(attrs, "model").map(|s| s.chars().take(100).collect());
+                let model = if agent == "agy" {
+                    ["gen_ai.response.model", "gen_ai.request.model", "model"]
+                        .into_iter()
+                        .filter_map(|key| text_attr(attrs, key))
+                        .map(str::trim)
+                        .find(|name| !name.is_empty() && !name.starts_with("MODEL_PLACEHOLDER_"))
+                } else {
+                    text_attr(attrs, "model")
+                }
+                .map(|s| s.chars().take(100).collect());
                 record.attributes.sort_by(|a, b| a.key.cmp(&b.key));
                 // Retries may re-observe a record, but this may be its only timestamp.
                 if record.time_unix_nano != 0 {
@@ -1035,6 +1072,76 @@ mod tests {
         assert_eq!(total.reasoning_tokens, 30.0);
         assert_eq!(total.requests, 1.0);
         assert_eq!(total.cost_usd, None);
+    }
+
+    #[test]
+    fn agy_counts_generations_and_tool_executions_once() {
+        // agy 1.5.30 OTLP converted to JSON, trimmed and retimed.
+        let logs = serde_json::from_str(include_str!("../tests/fixtures/agy-logs.json")).unwrap();
+        let mut store = TelemetryStore::default();
+        let pane = Uuid::new_v4();
+        store.ingest(pane, parse_logs(logs).unwrap(), NOW);
+        let snapshot = &store.snapshots(NOW)[0];
+        assert_eq!(snapshot.models.len(), 2);
+        let model = &snapshot.models[0];
+        assert_eq!(model.agent, "agy");
+        assert_eq!(model.model.as_deref(), Some("gemini-4-neon"));
+        assert_eq!(model.totals.requests, 2.0);
+        assert_eq!(model.totals.input_tokens, 20_334.0);
+        assert_eq!(model.totals.cached_tokens, 7889.0);
+        assert_eq!(model.totals.output_tokens, 112.0);
+        assert_eq!(model.totals.reasoning_tokens, 71.0);
+        assert_eq!(snapshot.totals.cost_usd, None);
+        assert_eq!(snapshot.models[1].model, None);
+        assert_eq!(snapshot.models[1].totals.tool_calls, 1.0);
+        assert_eq!(snapshot.totals.tool_calls, 1.0);
+    }
+
+    #[test]
+    fn agy_uses_the_first_available_model_name() {
+        let model = |response: &str, request: &str| {
+            let logs = log(
+                NOW,
+                "antigravity.gen_ai.usage",
+                vec![
+                    kv("gen_ai.response.model", json!({"stringValue": response})),
+                    kv("gen_ai.request.model", json!({"stringValue": request})),
+                ],
+            );
+            parse_logs(logs).unwrap().remove(0).model
+        };
+        assert_eq!(model(" ", "fallback").as_deref(), Some("fallback"));
+        assert_eq!(model("", "MODEL_PLACEHOLDER_M532"), None);
+    }
+
+    #[test]
+    fn agy_prefers_reported_cost_over_list_price() {
+        let mut attrs = vec![
+            kv("gen_ai.request.model", json!({"stringValue": "test"})),
+            kv(
+                "gen_ai.usage.cache_creation.input_tokens",
+                json!({"intValue": "20"}),
+            ),
+            kv(
+                "antigravity.cost.estimated_list_usd",
+                json!({"doubleValue": 0.04}),
+            ),
+        ];
+        let parse = |attrs| {
+            parse_logs(log(NOW, "antigravity.gen_ai.usage", attrs))
+                .unwrap()
+                .remove(0)
+        };
+        let sample = parse(attrs.clone());
+        assert_eq!(sample.model.as_deref(), Some("test"));
+        assert_eq!(sample.usage.input_tokens, 20.0);
+        assert_eq!(sample.usage.cache_write_tokens, 20.0);
+        assert_eq!(sample.usage.cost_usd, Some(0.04));
+        for (reported, expected) in [("0.01", 0.01), ("0", 0.0), ("NaN", 0.04), ("-1", 0.04)] {
+            attrs.push(kv("antigravity.cost.usd", json!({"stringValue": reported})));
+            assert_eq!(parse(attrs.clone()).usage.cost_usd, Some(expected));
+            attrs.pop();
+        }
     }
 
     #[test]

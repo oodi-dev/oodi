@@ -500,8 +500,8 @@ export function AgentUsageView() {
           title="No usage received yet"
           actions={
             <Text color="secondary">
-              Run <Code>oodi claude</Code> or <Code>oodi codex</Code> in a pane to see tokens, costs, and tool activity
-              here.
+              To track usage in a pane, run <Code>oodi claude</Code>, <Code>oodi codex</Code>, <Code>oodi agy</Code>, or{' '}
+              <Code>oodi grok</Code>.
             </Text>
           }
         />
