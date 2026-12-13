@@ -9,7 +9,8 @@ reconnect/replay, config updates, correlated command errors, and multiple viewer
 followed by upgrade, Astryx interaction, theme, Git, and mobile (WebKit) checks
 (`just test-nvim-browser` covers the Neovim surface, `just test-fish-browser` the fish integration; `just test-shader-browser`,
 run on demand, the shader wallpapers). `frontend/browser-test-stack.ts`
-gives each file a fresh stack (debug backend and Vite on free ports, a random token,
+gives each file a fresh stack (debug backend, Vite, and mock release server
+on separately claimed ports, a random token,
 `/bin/sh`, temporary XDG and Git config), so a running `just dev`, user config, and
 repo state don't affect it; failures keep the stack logs (CI uploads them).
 On macOS it keeps the display awake (`caffeinate`): WebKit can't click while

@@ -228,13 +228,11 @@ async function withStack(
   team: Team,
   surfaceStubs: boolean,
 ) {
-  const backendPort = await claimPort();
-  const vitePort = await claimPort();
+  const ports = { backend: await claimPort(), vite: await claimPort(), releases: await claimPort() };
   try {
-    return await withPorts(dir, run, chatTest, baseConfig, restarts, backendPort, vitePort, team, surfaceStubs);
+    return await withPorts(dir, run, chatTest, baseConfig, restarts, ports, team, surfaceStubs);
   } finally {
-    claimed.delete(backendPort);
-    claimed.delete(vitePort);
+    for (const port of Object.values(ports)) claimed.delete(port);
   }
 }
 
@@ -244,13 +242,12 @@ async function withPorts(
   chatTest: boolean,
   baseConfig: string,
   restarts: boolean,
-  backendPort: number,
-  vitePort: number,
+  ports: { backend: number; vite: number; releases: number },
   team: Team,
   surfaceStubs: boolean,
 ) {
   const token = randomBytes(18).toString('base64url');
-  const url = `http://localhost:${vitePort}`;
+  const url = `http://localhost:${ports.vite}`;
   const xdg = Object.fromEntries(
     ['CONFIG', 'STATE', 'DATA', 'CACHE'].map((name) => {
       const home = path.join(dir, name.toLowerCase());
@@ -330,7 +327,7 @@ async function withPorts(
   mkdirSync(releasesDir);
   const releases = Bun.serve({
     hostname: '127.0.0.1',
-    port: 0,
+    port: ports.releases,
     fetch(request) {
       const file = path.join(releasesDir, decodeURIComponent(new URL(request.url).pathname));
       const found = file.startsWith(releasesDir + path.sep) && existsSync(file);
@@ -352,13 +349,13 @@ async function withPorts(
         '--host',
         '127.0.0.1',
         '--port',
-        String(backendPort),
+        String(ports.backend),
         '--shell',
         '/bin/sh',
         '--public-url',
         url,
         '--public-url',
-        `http://127.0.0.1:${vitePort}`,
+        `http://127.0.0.1:${ports.vite}`,
       ],
       {
         cwd: dir,
@@ -401,10 +398,10 @@ async function withPorts(
       }
     });
   if (restarts) restart(backend);
-  const vite = start('bunx', ['vite', '--port', String(vitePort), '--strictPort', '--bypass-lock'], {
+  const vite = start('bunx', ['vite', '--port', String(ports.vite), '--strictPort', '--bypass-lock'], {
     cwd: frontend,
     // `VITE_OODI_TEST` installs the page's test hook (`settled`).
-    env: { ...baseEnv(), OODI_BACKEND_PORT: String(backendPort), VITE_OODI_TEST: '1' },
+    env: { ...baseEnv(), OODI_BACKEND_PORT: String(ports.backend), VITE_OODI_TEST: '1' },
     log: path.join(dir, 'vite.log'),
   });
   try {
@@ -424,7 +421,7 @@ async function withPorts(
       await Bun.sleep(200);
     }
     const teamJson = team ? JSON.stringify(members.map((member) => member.test)) : undefined;
-    return await run(url, `http://127.0.0.1:${backendPort}`, token, xdg.XDG_CONFIG_HOME, teamJson);
+    return await run(url, `http://127.0.0.1:${ports.backend}`, token, xdg.XDG_CONFIG_HOME, teamJson);
   } finally {
     stopping = true;
     await Promise.all([stop(vite), stop(backend)]);

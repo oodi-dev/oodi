@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, signInAs, step, teamMembers, waitForAsync } from './browser-test-utils';
+import { launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -100,7 +100,8 @@ try {
       .getByRole('button', { name: 'Close file browser' })
       .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
     await bob.keyboard.press('P');
-    await bob.getByText('To upstream', { exact: true }).waitFor();
+    const push = bob.getByRole('dialog', { name: 'Push', exact: true });
+    await push.getByText('To upstream', { exact: true }).waitFor();
     await bob.keyboard.press('u');
     await poll(() => existsSync(pushed), { timeout: 20_000 });
     assert.equal(readFileSync(pushed, 'utf8'), bobHome);
@@ -108,7 +109,8 @@ try {
     await poll(() => git(remote, 'rev-parse', 'main').toString() === git(repo, 'rev-parse', 'HEAD').toString(), {
       timeout: 20_000,
     });
-    await waitForAsync(bob, () => !document.body.innerText.includes('To upstream'));
+    // The actions disappear while the push dialog still captures keys.
+    await push.waitFor({ state: 'detached' });
   });
 
   await step("Bob's worktree picker lists worktrees with Git in his home", async () => {
