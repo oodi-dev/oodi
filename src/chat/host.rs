@@ -198,11 +198,7 @@ impl Host {
         if agent == AgentCli::Opencode {
             command.env("OODI_CHAT_HOST", "1");
             if matches!(permissions, Permissions::Ask | Permissions::AcceptEdits) {
-                let inherited = std::env::var("OPENCODE_PERMISSION").unwrap_or_default();
-                command.env(
-                    "OPENCODE_PERMISSION",
-                    opencode_asks(permissions, &inherited)?,
-                );
+                super::opencode::configure(&mut command, permissions).await?;
             }
         }
         let mut child = command
@@ -745,27 +741,6 @@ async fn read_line(
     }
 }
 
-/// OpenCode allows edits and commands by default. Override only actions
-/// that need a human answer, leaving other rules (especially edit denials) intact.
-fn opencode_asks(permissions: Permissions, inherited: &str) -> Result<String, String> {
-    let mut rules: serde_json::Map<String, serde_json::Value> = if inherited.is_empty() {
-        Default::default()
-    } else {
-        serde_json::from_str(inherited)
-            .map_err(|_| "Expected a JSON object in OPENCODE_PERMISSION")?
-    };
-    for action in ["bash", "edit"] {
-        if action == "edit" && permissions == Permissions::AcceptEdits {
-            continue;
-        }
-        let rule = rules.entry(action).or_insert(serde_json::Value::Null);
-        if rule != "deny" {
-            *rule = "ask".into();
-        }
-    }
-    Ok(serde_json::Value::Object(rules).to_string())
-}
-
 /// Refuses agents older than the protocol oodi was checked against.
 async fn check_version(agent: AgentCli) -> Result<(), String> {
     let program = crate::agent_launch::program(agent, &|name| std::env::var_os(name));
@@ -1020,26 +995,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn opencode_asks_only_for_actions_needing_approval() {
-        let rules = |mode, inherited| {
-            serde_json::from_str::<serde_json::Value>(&opencode_asks(mode, inherited).unwrap())
-                .unwrap()
-        };
-        assert_eq!(
-            rules(Permissions::Ask, ""),
-            serde_json::json!({"bash":"ask","edit":"ask"})
-        );
-        assert_eq!(
-            rules(Permissions::AcceptEdits, ""),
-            serde_json::json!({"bash":"ask"})
-        );
-        assert_eq!(
-            rules(Permissions::AcceptEdits, r#"{"edit":"deny","read":"ask"}"#),
-            serde_json::json!({"bash":"ask","edit":"deny","read":"ask"})
-        );
-    }
 
     fn host() -> Host {
         host_for(AgentCli::Claude)

@@ -108,10 +108,19 @@ the chat menu, including in guests. Use `session/set_config_option` for
 Wait for a model switch before checking its efforts. The session reports
 context in `usage_update`. Continue in the TUI runs `opencode --session ID`.
 
-OpenCode allows edits and commands by default. For `ask`, the host sets
-`OPENCODE_PERMISSION` to ask for `edit` and `bash`. For `accept-edits`, set
-only `bash` and approve edit requests in the driver. Overriding `edit` would
-also replace explicit edit denials. The TUI's `--auto` flag is absent from
+For `ask` and `accept-edits`, `chat/opencode.rs` reads the effective rules
+with `opencode debug config` in the launch directory. Never log that output.
+It adds defaults to `OPENCODE_CONFIG_CONTENT` for the ACP child. Set
+`bash` to ask for build, general, plan and explore. In `ask`, set `edit`
+only for build and general. A global edit rule would override the built-in
+plan and explore restrictions. In `accept-edits`, approve edit requests in
+the driver. Leave explicit policies and custom agents alone. OpenCode
+1.19.6 uses the last matching rule. Where a global tool has only specific
+patterns, put the fallback first in the agent's rules, then copy the
+patterns in their original order. Merging a wildcard into the global
+object would append it after the patterns, masking even denials.
+
+The TUI's `--auto` flag is absent from
 ACP. For `auto` and `bypass` the driver approves each request once, leaving
 OpenCode's own denials in force. Global plugins load in ACP. The host sets
 `OODI_CHAT_HOST` on the child so the status plugin skips notifications.

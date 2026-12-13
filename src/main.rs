@@ -35,6 +35,7 @@ mod handoff;
 #[path = "handoff_windows.rs"]
 mod handoff;
 mod health;
+mod jsonc;
 mod mcp;
 mod multipass;
 mod native_editor;

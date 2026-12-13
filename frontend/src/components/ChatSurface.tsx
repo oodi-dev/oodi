@@ -424,9 +424,9 @@ function ModelMenu({ view, canSend, onPick }: { view: ChatView; canSend: boolean
 function useEfforts(view: ChatView | null): { effort: string | null; efforts: string[] } {
   const [list, setList] = useState<AgentModels | null>(null);
   const agent = view?.agent;
-  const known = !!view?.info.efforts;
+  const known = !!(view?.info.efforts || view?.info.models);
   useEffect(() => {
-    if (!agent || agent === 'opencode' || known) return;
+    if (!agent || known) return;
     let live = true;
     void agentModels(agent).then((models) => live && setList(models));
     return () => {
@@ -438,7 +438,7 @@ function useEfforts(view: ChatView | null): { effort: string | null; efforts: st
   const listed = model
     ? (list?.models.find((m) => m.id === model) ?? (list?.default?.id === model ? list.default : undefined))
     : list?.default;
-  return { effort: view.info.effort, efforts: view.info.efforts ?? listed?.efforts ?? [] };
+  return { effort: view.info.effort, efforts: view.info.efforts ?? (known ? [] : (listed?.efforts ?? [])) };
 }
 
 const effortLabel = (effort: string | null) => (effort ? `${effort} effort` : 'Default effort');

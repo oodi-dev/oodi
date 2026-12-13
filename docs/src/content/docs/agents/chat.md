@@ -205,11 +205,16 @@ Where Claude Code's auto mode isn't available to the account or model, it
 falls back to asking, and the chat's mode menu shows the mode in effect. An
 Antigravity CLI without an `auto` mode uses `accept-edits`.
 
-OpenCode normally allows edits and shell commands. With `ask`, oodi sets
-OpenCode to ask for both. With `accept-edits`, it sets shell commands to
-ask and approves edit requests. These settings override OpenCode rules for
-the actions set to ask. With `auto` and `bypass`, oodi approves every request
-OpenCode sends. OpenCode still blocks actions it explicitly denies.
+OpenCode's `ask` covers **file edits and shell commands only**.
+It asks for shell commands in build, general, plan, and explore, and for
+edits in build and general. Plan and explore keep their edit restrictions.
+With `accept-edits`, oodi asks for shell commands and approves edit requests.
+Your explicit OpenCode rules take precedence over these defaults. Custom
+agents, web fetches, web searches, MCP tools, and starting subagents follow
+OpenCode's own settings and can run without a prompt.
+
+With `auto` and `bypass`, oodi approves every request OpenCode sends.
+OpenCode still blocks actions it explicitly denies.
 
 OpenCode's mode menu selects an agent such as **build** or **plan**.
 The model menu lists the models available in that session. For example,

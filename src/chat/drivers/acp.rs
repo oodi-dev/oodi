@@ -112,6 +112,7 @@ impl Flavor {
         }
         let model = opened["models"]["currentModelId"]
             .as_str()
+            .or_else(|| options.iter().find(|o| o["id"] == "model")?["currentValue"].as_str())
             .unwrap_or("This model");
         let Some(option) = options
             .iter()
@@ -1135,11 +1136,7 @@ impl Acp {
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
-            detail: tool["rawInput"]["diff"].as_str().map(|diff| {
-                let mut text = diff.to_owned();
-                crate::chat::event::truncate(&mut text, MAX_OUTPUT);
-                text
-            }),
+            detail: permission_diff(tool),
             tool_call_id: tool["toolCallId"].as_str().map(str::to_owned),
             options,
         });
@@ -1172,6 +1169,46 @@ impl Acp {
                 .map(str::to_owned)
         })
     }
+}
+
+fn permission_diff(tool: &Value) -> Option<String> {
+    let input = &tool["rawInput"];
+    let mut text = input["diff"].as_str().unwrap_or_default().to_owned();
+    if text.is_empty() {
+        for file in input["files"].as_array().into_iter().flatten() {
+            if let Some(patch) = file["patch"].as_str() {
+                text.push_str(patch);
+                text.push('\n');
+                if text.len() >= MAX_OUTPUT {
+                    break;
+                }
+            }
+        }
+    }
+    if text.is_empty() {
+        for diff in tool["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["type"] == "diff")
+        {
+            let path = diff["path"].as_str().unwrap_or_default();
+            text.push_str(&format!("--- {path}\n+++ {path}\n"));
+            for (key, prefix) in [("oldText", '-'), ("newText", '+')] {
+                for line in diff[key].as_str().unwrap_or_default().lines() {
+                    text.push(prefix);
+                    text.push_str(line);
+                    text.push('\n');
+                    if text.len() >= MAX_OUTPUT {
+                        crate::chat::event::truncate(&mut text, MAX_OUTPUT);
+                        return Some(text);
+                    }
+                }
+            }
+        }
+    }
+    crate::chat::event::truncate(&mut text, MAX_OUTPUT);
+    (!text.is_empty()).then_some(text)
 }
 
 fn locations(update: &Value) -> Vec<Location> {
@@ -1783,6 +1820,20 @@ mod tests {
     }
 
     #[test]
+    fn opencode_patch_permission_shows_each_file() {
+        let (_, request) = fixtures::load("opencode-patch.jsonl").pop().unwrap();
+        let mut tool = request["params"]["toolCall"].clone();
+        tool["rawInput"]["diff"] = Value::Null;
+        for _ in 0..2 {
+            let detail = permission_diff(&tool).unwrap();
+            for fragment in ["a.txt", "-old", "+new", "b.txt", "+second"] {
+                assert!(detail.contains(fragment), "{detail}");
+            }
+            tool["rawInput"] = Value::Null;
+        }
+    }
+
+    #[test]
     fn opencode_auto_approves_once_and_accept_edits_excludes_commands() {
         let (_, request) = fixtures::load("opencode-edit.jsonl")
             .into_iter()
@@ -1834,6 +1885,11 @@ mod tests {
         );
         assert_eq!(writes[1]["method"], "session/resume");
         assert_eq!(writes[1]["params"]["sessionId"], "ses_test");
+        let (_, opened) = fixtures::load("opencode-resume.jsonl").pop().unwrap();
+        assert!(Flavor::Opencode
+            .effort_refused(&opened["result"], "unknown")
+            .unwrap()
+            .contains("local/test"));
         assert_eq!(acp.info.model.as_deref(), Some("local/test"));
         assert_eq!(
             acp.info.models.as_ref().unwrap(),

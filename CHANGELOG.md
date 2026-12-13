@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Pick OpenCode in **New chat** or run `oodi chat opencode`. Switch models
   and effort levels, resume a session, or continue in the terminal
-  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A67-opencode-chat)).
+  ([#415](https://github.com/oodi-dev/oodi/pull/415)).
 - Run `oodi skill setup --agent opencode` to give OpenCode the oodi skill,
   pane context, and status notifications. Check any agent with
   `oodi skill status --agent NAME`
