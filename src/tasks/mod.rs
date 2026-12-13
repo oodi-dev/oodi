@@ -2810,10 +2810,28 @@ pub async fn act_within(
         // As the task's owner, as the runner works: its merges, pushes,
         // and panes are theirs.
         let owner = state.read().await.tasks.get(id).and_then(|t| t.owner);
-        crate::team::acting(owner, act_inner(&state, id, action, within, actor)).await
+        let available = crate::team::RunAs::member(owner).await.is_ok();
+        let acts_as = acts_as(&action, owner, available, actor);
+        crate::team::acting(acts_as, act_inner(&state, id, action, within, actor)).await
     })
     .await
     .map_err(|error| format!("Task action failed: {error}"))?
+}
+
+/// Whom an action on a task owned by `owner` runs as: the owner, but with
+/// the owner gone or disabled (not `available`), stopping and cleaning up
+/// run as `actor`, who asks, so a removed member's tasks can still be
+/// cleaned up. Anything else fails as the owner.
+fn acts_as(
+    action: &TaskAction,
+    owner: Option<Uuid>,
+    available: bool,
+    actor: Option<Uuid>,
+) -> Option<Uuid> {
+    match action {
+        TaskAction::Cancel { .. } | TaskAction::CleanUp { .. } if !available => actor,
+        _ => owner,
+    }
 }
 
 /// `actor` asked for it, and owns a task it creates.
@@ -5331,6 +5349,22 @@ esac
         // Its dependencies are fixed from now on.
         assert!(act(&state, second, set(Vec::new())).await.is_err());
         assert!(act(&state, second, TaskAction::BackToDraft).await.is_err());
+    }
+
+    #[test]
+    fn a_gone_owners_task_is_cleaned_up_as_whoever_asks() {
+        let (owner, admin) = (Some(uuid::Uuid::new_v4()), Some(uuid::Uuid::new_v4()));
+        let cancel = TaskAction::Cancel {
+            keep_workspace: false,
+        };
+        let clean_up = TaskAction::CleanUp { keep_branch: false };
+        for action in [&cancel, &clean_up] {
+            assert_eq!(acts_as(action, owner, true, admin), owner);
+            assert_eq!(acts_as(action, owner, false, admin), admin);
+        }
+        // Anything else still runs as the owner, and fails.
+        assert_eq!(acts_as(&TaskAction::Retry, owner, false, admin), owner);
+        assert_eq!(acts_as(&TaskAction::Merge, owner, false, admin), owner);
     }
 
     #[tokio::test]

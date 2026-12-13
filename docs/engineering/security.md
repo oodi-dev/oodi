@@ -197,7 +197,8 @@ runner (`advance`), task actions (`act_within`), planners
 (`planner::start`/`adopt`/`tend`), compactions, and an epic's or task's
 workspace (`workspaces::control::created_by`) act as them, after
 `RunAs::member` checks the owner: one gone or disabled fails visibly, never
-falling back to the server. Only the owner's idle agent or shell is reused
+falling back to the server (but `Cancel` and `CleanUp` then run as whoever
+asks, `tasks::acts_as`). Only the owner's idle agent or shell is reused
 (`promote::idle_agent`, `planner::found_agent`, `target_pane`). Commands for
 the actor take `RunAs::apply_actor`: `workspaces::git` (so `tasks/git.rs`)
 and the forge CLIs (`forge::run`), so a task's commits, pushes, and pull

@@ -353,7 +353,8 @@ Their work runs as their owner:
 - Epic docs are still committed as `oodi`.
 
 If the owner is removed or disabled, their tasks and epics stop with an
-error rather than running as the server.
+error rather than running as the server. Canceling or cleaning up such a
+task runs as whoever does it.
 
 A new home trusts no repositories, so agents would ask again in every
 member's home. A member's task agent trusts a task's worktree when the
