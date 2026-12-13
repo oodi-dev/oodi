@@ -118,6 +118,8 @@ const NOT_ACTIONS = [
   '[data-agent-filter] button',
   '[data-task-agent] button',
   '[data-page-editor] button',
+  // The dependency picker is a field: Tab reaches each row's Don't wait for, which Enter presses, as in forms.
+  '[data-task-dependency-rows] button',
   // A timeline's segment bars scroll to their step and hold its times' tooltip: the pointer's way to what keys
   // reach by scrolling the detail (the epic's keys.md).
   '[data-timeline-segment]',

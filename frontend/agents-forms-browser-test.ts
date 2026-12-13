@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { command, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn } from './browser-test-utils';
+import { command, expectActionKeys, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -361,6 +361,8 @@ try {
     await page.getByRole('listbox').waitFor({ state: 'hidden' });
     await expectFocus(picker, 'the dependency picker');
     await poll(async () => (await store('tasks')).find((t) => t.id === downstream.id)?.dependencies.length === 2);
+    // The picker is a field, with its rows' remove buttons: every other button there has a key.
+    await expectActionKeys(page);
     // Removing one leaves focus on the picker, though its row goes only once the server agrees.
     const remove = detail.getByRole('button', { name: `Don't wait for #${other}` });
     await tabTo(remove, `#${other}'s remove button`, { back: true });

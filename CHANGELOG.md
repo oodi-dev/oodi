@@ -12,15 +12,17 @@ actions, saved state, and API types can change in any release.
 
 - The Agents view works from the keyboard. Each page takes keys without the
   prefix, the same key meaning the same on every page (`n` new, `/` filter,
-  `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes), and the
+  `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes, `r` retry;
+  Live panes keeps its own `o`, `h`, and `r`), and the
   footer lists those that apply to the selected item in its state; tapping
   one presses it. Deleting, canceling, and other actions that can't be
   undone ask first, answered with `y` or `n`. Each page's keys are in the
   Agents docs ([#381](https://github.com/oodi-dev/oodi/pull/381)).
 - The Epics page: `n` creates an epic, `/` filters, `v` shows closed epics,
   and `s`, `c`, `x`, `d`, `p`, and `g` start, cancel, close or reopen, and
-  delete the selected epic and start or go to its planner, whose chat `h`
-  shows and whose terminal `=` fits
+  delete the selected epic and start or go to its planner, whose failed setup
+  `r` retries, whose agent `o` opens in Panes, whose chat `h` shows, and
+  whose terminal `=` fits
   ([#381](https://github.com/oodi-dev/oodi/pull/381),
   [#385](https://github.com/oodi-dev/oodi/pull/385)).
 - An epic's page: `1`–`4` and Tab go to its tasks, docs, history, and

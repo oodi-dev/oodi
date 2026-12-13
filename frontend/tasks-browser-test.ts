@@ -54,6 +54,7 @@ type Task = {
     reminded: boolean;
     usage: { requests: number; tool_calls: number } | null;
     waits: { reason: string; until: number | null }[];
+    report?: unknown;
   }[];
   usage: { tool_calls: number } | null;
 };
@@ -692,6 +693,31 @@ try {
   assert.equal(await review.getByRole('button', { name: 'Show less for Review 1', exact: true }).count(), 1);
   await expectAgentsHints(page, ['V: hide reports']);
   assert((await expectActionKeys(page)).includes('task-reports'));
+  // A report that goes (a restarted step clears its own) takes its expansion along, and V's hint once none is left.
+  const reports = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const tasks = useStore.getState().tasks as Task[];
+    useStore.setState({
+      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s) => ({ ...s, report: null })) } : t)),
+    });
+    return tasks.find((t) => t.id === 1)!.steps.map((s) => s.report);
+  });
+  await settled(page);
+  await findings.waitFor({ state: 'detached' });
+  await expectAgentsHints(page, [], ['V:']);
+  await page.evaluate(async (reports) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const tasks = useStore.getState().tasks as Task[];
+    useStore.setState({
+      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s, i) => ({ ...s, report: reports[i] })) } : t)),
+    });
+  }, reports);
+  await settled(page);
+  // Back, it starts collapsed.
+  await expectAgentsHints(page, ['V: show reports']);
+  assert.equal(await findings.count(), 0, 'a returning report starts collapsed');
+  await pressKey(page, 'V');
+  await findings.waitFor();
   await pressKey(page, 'V');
   await findings.waitFor({ state: 'detached' });
   await detail.getByText('Decided and noted it.').waitFor();

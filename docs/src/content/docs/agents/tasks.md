@@ -549,7 +549,9 @@ allows:
 | `+`/`-` | Wall clock or active time on the task's timeline |
 
 Clicking a bar on the task's timeline scrolls to its step; from the
-keyboard, scroll the details instead.
+keyboard, scroll the details instead. A blocked task's dependencies are a
+field, as in a form: `Tab` reaches **Wait for** and each dependency's
+**Don't wait for** button, which `Enter` presses.
 
 While the agent has focus, keys go to it: `<prefix> <prefix>` sends it the
 prefix, and the footer hides the page's keys.

@@ -681,6 +681,18 @@ try {
     );
     await page.keyboard.press('Enter');
   });
+  // g goes to the pane too, also from a focused row, whose button it doesn't press.
+  await leavesFor(rowIds[2], async () => {
+    await page.locator(`[data-agent-row="${rowIds[0]}"] button:not([aria-pressed])`).focus();
+    await pressAndExpect('ArrowDown', rowIds[1]);
+    await pressAndExpect('ArrowDown', rowIds[2]);
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.closest('[data-agent-row]')?.getAttribute('data-agent-row') === id,
+      rowIds[2],
+    );
+    await page.keyboard.press('g');
+  });
 
   // Reconnecting mirrors replay old sizes without moving tiles.
   await watchLayouts(page);

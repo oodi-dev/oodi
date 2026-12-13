@@ -136,7 +136,9 @@ On the selected epic, from the list or its page:
 | `x` | Close the epic (asks first), or reopen it |
 | `d` | Delete the epic (asks first) |
 | `p` | Start its planner, after typing its repository if it needs one |
+| `r` | Retry the planner's setup, after it failed |
 | `g` | Go to the planner's pane, or its workspace's window without one |
+| `o` | Open the planner's agent in Panes, while the page shows it |
 | `h` | Show the planner's chat, when its terminal shows instead |
 | `=` | Fit the planner's terminal to this screen, when another viewer set its size |
 
@@ -186,7 +188,8 @@ In its Compaction section, each while its button is offered:
 | `o` | Open the compaction's agent in Panes |
 
 While a doc is open in the editor on the page, the editor takes the keys.
-With focus on its **Go to window** or **Close** button:
+With focus on its **Go to window** or **Close** button, these take the
+place of the epic's `Esc` and `g`:
 
 | Key | Action |
 | --- | --- |

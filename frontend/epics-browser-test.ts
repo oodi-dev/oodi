@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { agentsHints, expectActionKeys, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { agentsHints, expectActionKeys, expectAgentsHints, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -1020,16 +1020,11 @@ try {
     await go(page, '/agents/epics/2');
     await page.locator('[data-epic-page="2"]').waitFor();
     await page.locator('[data-agents-view]').focus();
-    const press = async (key: string) => {
-      await page.keyboard.press(key);
-      await settled(page);
-    };
+    const press = (key: string) => pressKey(page, key);
     const page3 = page.locator('[data-epic-page="3"]');
     const hints = page.locator('[data-agents-view] [data-agents-hints]');
-    const hinted = () =>
-      hints.locator('button').evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
-    const focused = (selector: string) =>
-      page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
+    const hinted = () => agentsHints(page);
+    const focused = (selector: string) => focusMatches(page, selector);
     const epic3 = async () => (await store<EpicView[]>(page, 'epics')).find((e) => e.id === 3);
     const epic3Tasks = async () => (await store<TaskView[]>(page, 'tasks')).filter((t) => t.epic === 3);
     const confirm = page.getByRole('alertdialog');
@@ -1285,16 +1280,9 @@ try {
     await go(page, `/agents/epics/${id}`);
     await shown.locator(`[data-task-row="${ids[1]}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
-    const press = async (key: string) => {
-      await page.keyboard.press(key);
-      await settled(page);
-    };
-    const hinted = () =>
-      page
-        .locator('[data-agents-view] [data-agents-hints] button')
-        .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
-    const focused = (selector: string) =>
-      page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
+    const press = (key: string) => pressKey(page, key);
+    const hinted = () => agentsHints(page);
+    const focused = (selector: string) => focusMatches(page, selector);
     const row = (task: number) => `[data-agent-section="tasks"] [data-task-row="${task}"] button`;
     const selectedTab = (name: string | RegExp) => shown.getByRole('tab', { name, selected: true }).waitFor();
     const thisEpic = async () => (await store<EpicView[]>(page, 'epics')).find((e) => e.id === id);
@@ -1468,14 +1456,8 @@ try {
 
   await step("g goes to the planner's pane, else to its workspace's window", async () => {
     const page4 = page.locator('[data-epic-page="4"]');
-    const press = async (key: string) => {
-      await page.keyboard.press(key);
-      await settled(page);
-    };
-    const hinted = () =>
-      page
-        .locator('[data-agents-view] [data-agents-hints] button')
-        .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+    const press = (key: string) => pressKey(page, key);
+    const hinted = () => agentsHints(page);
     const activePane = (pane: string) =>
       waitForAsync(
         page,
@@ -1511,9 +1493,31 @@ try {
     assert(!(await page.locator('[data-agents-view] [data-agents-hints]').isVisible()), 'hints hidden');
     await open();
     assert(!(await hinted()).includes('=: fit planner to this screen'));
+    // o opens the planner's agent in Panes, as its Open in Panes button does.
+    assert((await hinted()).includes('o: open planner in Panes'));
+    assert((await expectActionKeys(page)).includes('epic-planner-open'));
+    await press('o');
+    await page.waitForURL(/\/s\//);
+    await activePane(plannerPane);
+    await open();
     await press('g');
     await page.waitForURL(/\/s\//);
     await activePane(plannerPane);
+
+    // The docs editor's toolbar, reached from the editor by keys, has its own Esc and g, beside the list and a planner.
+    await open();
+    await press('2');
+    await press('Enter');
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-editor]'));
+    // CodeMirror leaves Tab to the browser for one key after Escape; Shift+Tab then passes the editor's file tabs.
+    await page.keyboard.press('Escape');
+    await press('Shift+Tab');
+    for (let i = 0; i < 5 && !(await focusMatches(page, '[data-epic-editor-close]')); i++) await press('Shift+Tab');
+    assert(await focusMatches(page, '[data-epic-editor-close]'), `the toolbar has focus, not ${await focusName(page)}`);
+    await expectAgentsHints(page, ['esc: close editor', 'g: docs window'], ['esc: back', "g: planner's", 'o:']);
+    await expectActionKeys(page);
+    await press('Escape');
+    await page4.locator('[data-page-editor]').waitFor({ state: 'detached' });
 
     // Its window keeps a split after the planner's own panes close.
     const workspace = await page.evaluate(async (id) => {

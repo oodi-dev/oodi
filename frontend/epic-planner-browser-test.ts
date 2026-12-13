@@ -4,7 +4,17 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, poll, step, waitForAsync, writeConfig } from './browser-test-utils';
+import {
+  expectActionKeys,
+  expectAgentsHints,
+  launchBrowser,
+  poll,
+  pressKey,
+  settled,
+  step,
+  waitForAsync,
+  writeConfig,
+} from './browser-test-utils';
 import type { Locator, Page } from 'playwright';
 import type { TaskView, Workspace } from './src/generated/protocol';
 
@@ -329,6 +339,38 @@ try {
     const section = page.locator('[data-epic-page="1"] [data-epic-planner="none"]');
     await section.getByText('Reopen the epic to start a planner.').waitFor();
     assert.equal(await section.getByRole('button', { name: 'Start planner' }).count(), 0);
+  });
+
+  await step("a planner whose setup failed is retried with r, as a workspace's is", async () => {
+    const created = await rest('POST', '/api/epics', {
+      title: 'Missing repo',
+      repo: path.join(parent, 'missing'),
+      planner: true,
+    });
+    assert.equal(created.status, 200, String(created.body));
+    const id = (created.body as { id: number }).id;
+    await page.goto(`${url}/agents/epics/${id}`);
+    const section = page.locator(`[data-epic-page="${id}"] [data-epic-planner="failed"]`);
+    await section.waitFor({ timeout: 30_000 });
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    await expectAgentsHints(page, ['r: retry planner setup'], ['p:']);
+    assert((await expectActionKeys(page)).includes('epic-planner-retry'));
+    // r sends the epic's start_planner action, which sets the workspace up again.
+    await page.evaluate(() => {
+      const sent: string[] = [];
+      (window as unknown as { sentFrames: string[] }).sentFrames = sent;
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === 'string') sent.push(data);
+        return send.call(this, data);
+      };
+    });
+    await pressKey(page, 'r');
+    await waitForAsync(page, () =>
+      (window as unknown as { sentFrames: string[] }).sentFrames.some((f) => f.includes('"start_planner"')),
+    );
+    await section.waitFor({ timeout: 30_000 });
   });
 
   await step('a chat planner shows its chat beside the details, which takes messages', async () => {

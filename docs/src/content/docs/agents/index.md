@@ -186,9 +186,10 @@ lists: a task on Tasks and Needs you, an epic on Epics, a task in the epic
 on an open epic's page, a workspace on Workspaces, and a task anywhere else.
 With the nav collapsed, the **+** is the last item instead, and the counts
 are in each item's tooltip. The **New task**, **New epic**, and **New
-workspace** buttons in the page headers, `<prefix> + T` (`new-task`), and
-the unbound `new-epic` and `new-workspace` actions open it on their kind.
-From Panes, the actions first show that kind's page.
+workspace** buttons in the page headers, and `<prefix> + T`, `E`, and `W`
+(`new-task`, `new-epic`, `new-workspace`) in the Agents view, open it on
+their kind. In Panes, `<prefix> + T` and the unbound `new-epic` and
+`new-workspace` actions first show that kind's page.
 
 The dialog works without the mouse, as do **Add review** and a draft's
 dependency picker:
@@ -243,7 +244,8 @@ deleting, ask first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
 
-These keys mean the same on every page that has them:
+These keys mean the same on every page that has them, but for Live panes,
+whose `o`, `h`, and `r` are older and stay its own (see [below](#live-panes)):
 
 | Key | Action |
 | --- | --- |
@@ -258,7 +260,7 @@ These keys mean the same on every page that has them:
 | `o` | Open in the Panes view |
 | `h` | Show an agent's chat |
 | `=` | Fit an agent's terminal to this screen |
-| `r` | Retry |
+| `r` | Retry, such as a failed setup |
 | `Tab`/`Shift+Tab` | Next or previous section |
 
 Each page lists its own:
