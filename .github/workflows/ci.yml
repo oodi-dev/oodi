@@ -106,10 +106,13 @@ jobs:
             exit 1
           }
 
+      # Slow uncached build; PRs only check frontend-deps.nix.
       - name: Build
+        if: github.event_name != 'pull_request'
         run: nix build .#source -L
 
       - name: Smoke test
+        if: github.event_name != 'pull_request'
         run: |
           ./result/bin/oodi --version
           ./result/bin/oodi completions fish > /dev/null
