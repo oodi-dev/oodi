@@ -205,17 +205,21 @@ pub struct Acp {
 impl Acp {
     /// Reports why no session opened, dropping prompts waiting for one.
     fn fail(&mut self, message: String, out: &mut Out) {
-        let unsent = std::mem::take(&mut self.queue).len();
-        self.now_queued = 0;
-        let message = match unsent {
-            0 => message,
-            1 => format!("{message}. A message wasn't sent."),
-            n => format!("{message}. {n} messages weren't sent."),
-        };
+        let message = self.discard_queued(message);
         out.event(ChatEvent::Error {
             message: message.clone(),
         });
         self.failed = Some(message);
+    }
+
+    fn discard_queued(&mut self, message: String) -> String {
+        self.now_queued = 0;
+        self.superseding = false;
+        match std::mem::take(&mut self.queue).len() {
+            0 => message,
+            1 => format!("{message}. A message wasn't sent."),
+            n => format!("{message}. {n} messages weren't sent."),
+        }
     }
 
     pub fn new(flavor: Flavor, options: Options) -> Self {
@@ -452,7 +456,7 @@ impl Acp {
             out.event(ChatEvent::Error { message });
             return;
         }
-        self.request(
+        let id = self.request(
             "session/set_config_option",
             json!({
                 "sessionId": self.session.clone().unwrap_or_default(),
@@ -461,6 +465,9 @@ impl Acp {
             }),
             out,
         );
+        if self.flavor == Flavor::Opencode {
+            self.effort_requests.insert(id, effort);
+        }
     }
 
     /// The agent switched models (or refused): sets the effort against the
@@ -498,6 +505,16 @@ impl Acp {
                 _ => text.to_string(),
             }
         });
+        // A rejected model or mode could send the prompt to another
+        // provider or run a planning request in build mode.
+        let error = if self.flavor == Flavor::Opencode
+            && method == "session/set_config_option"
+            && !self.effort_requests.contains_key(&id)
+        {
+            error.map(|message| self.discard_queued(message))
+        } else {
+            error
+        };
         let result = &message["result"];
         match method {
             "initialize" => {
@@ -1871,6 +1888,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn opencode_refused_model_or_mode_never_sends_waiting_prompts() {
+        let (mut acp, _, writes) = replay_as(
+            Flavor::Opencode,
+            "opencode-resume.jsonl",
+            Options {
+                resume: Some("ses_test".into()),
+                model: Some("other/missing".into()),
+                ..Options::default()
+            },
+        );
+        let mut out = Out::default();
+        let switch = writes.last().unwrap();
+        assert_eq!(switch["params"]["configId"], "model");
+        acp.command(HostCommand::prompt("private"), &mut out)
+            .unwrap();
+        acp.receive(json!({"id":switch["id"], "error":{"code":-32602,"message":"Invalid params: model not found: other/missing"}}), &mut out);
+        assert!(out.writes.is_empty());
+        assert!(
+            matches!(out.events.last(), Some(ChatEvent::Error {message}) if message.contains("wasn't sent"))
+        );
+
+        acp.command(
+            HostCommand::SetMode {
+                mode: "plan".into(),
+            },
+            &mut out,
+        )
+        .unwrap();
+        acp.command(HostCommand::prompt("plan only"), &mut out)
+            .unwrap();
+        acp.receive(
+            json!({"id":out.writes[0]["id"],"error":{"message":"unknown mode"}}),
+            &mut out,
+        );
+        assert_eq!(out.writes.len(), 1);
+        acp.command(HostCommand::prompt("new prompt"), &mut out)
+            .unwrap();
+        assert_eq!(out.writes[1]["params"]["prompt"][0]["text"], "new prompt");
     }
 
     #[test]

@@ -219,7 +219,9 @@ OpenCode still blocks actions it explicitly denies.
 OpenCode's mode menu selects an agent such as **build** or **plan**.
 The model menu lists the models available in that session. For example,
 start a chat with `oodi chat opencode --model provider/model --effort high`
-if your model offers that level. Use `oodi chat opencode --resume SESSION_ID`
+if your model offers that level. If OpenCode rejects a model or mode
+change, oodi discards messages waiting for that change. Check the current
+model and mode before resending. Use `oodi chat opencode --resume SESSION_ID`
 to reopen a session or **Continue in the TUI** to run
 `opencode --session SESSION_ID`.
 
