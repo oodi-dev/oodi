@@ -1,8 +1,7 @@
 #!/bin/bash
-# Agents installed at first boot rather than baked into images: Claude Code,
-# agy, and Grok by their official installers, as the ubuntu user, and Codex
-# with npm (its binary alone would push the agent image past GitHub's 2 GiB
-# release limit). Runs as root after provision.sh.
+# First boot runs this as root after provision.sh. Install Claude Code, agy,
+# and Grok as ubuntu with their official installers, and Codex and Copilot
+# with npm. Codex alone would push the image past GitHub's 2 GiB limit.
 # A failed agent doesn't stop the others; the exit status reports it.
 set -o pipefail
 # DNS can fail early in the first boot, so retry.
@@ -21,6 +20,11 @@ codex_runs() { /usr/local/bin/codex --version >/dev/null 2>&1; }
 if ! codex_runs; then
     retry timeout 600 npm install -g --prefix /usr/local --no-fund --no-audit \
         @openai/codex >/dev/null && codex_runs || status=1
+fi
+copilot_runs() { su - ubuntu -c "/usr/local/bin/copilot --version" >/dev/null 2>&1; }
+if ! copilot_runs; then
+    retry timeout 600 npm install -g --prefix /usr/local --no-fund --no-audit \
+        @github/copilot >/dev/null && copilot_runs || status=1
 fi
 install_as_ubuntu https://claude.ai/install.sh || status=1
 install_as_ubuntu https://antigravity.google/cli/install.sh || status=1

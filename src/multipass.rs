@@ -1377,7 +1377,11 @@ fn hooks_script(bin: &str, version: &str) -> String {
         r#"cd && [ "$(cat {HOOKS_FOR} 2>/dev/null)" = "{version}" ] && exit 0
 failed=
 if {bin} skill --help >/dev/null 2>&1; then
-  out=$({bin} skill setup --agent claude --agent codex 2>&1 >/dev/null) || {{ printf '%s\n' "$out"; failed=1; }}
+  set -- --agent claude --agent codex
+  if {bin} generate-copilot-hooks --help >/dev/null 2>&1; then
+    set -- "$@" --agent copilot
+  fi
+  out=$({bin} skill setup "$@" 2>&1 >/dev/null) || {{ printf '%s\n' "$out"; failed=1; }}
 else
   {{ {bin} install-claude-code-hooks; {bin} install-codex-hooks; }} >/dev/null 2>&1
 fi
@@ -2325,6 +2329,9 @@ mod tests {
         assert_eq!(run("1.0"), "");
         assert_eq!(run("1.0"), "");
         assert_eq!(setups(), 2);
+        assert!(std::fs::read_to_string(&calls)
+            .unwrap()
+            .contains("skill setup --agent claude --agent codex --agent copilot"));
         run("1.1");
         assert_eq!(setups(), 3);
         std::fs::remove_dir_all(&dir).unwrap();

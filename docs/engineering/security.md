@@ -241,6 +241,13 @@ own config) goes over any caller's (`oodi popup`, command panes). Settings →
 Account runs `oodi skill status`/`setup` in the home
 (`/api/team/account/agents`).
 
+Copilot CLI stores account metadata in each home's `.copilot/config.json`
+(JSONC), but its default [OAuth token store](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+is the Unix account's keychain under `copilot-cli`. Members with access to
+that keychain can access the same entries. Clearing `COPILOT_HOME` and token
+overrides does not isolate the keychain. oodi leaves `storeTokenPlaintext`
+alone because it puts the token in a file readable by the same Unix account.
+
 For Antigravity, `env_for` clears the plugin CLI shim paths
 (`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`, and
 `JETSKI_APP_DATA_DIR`) and both data paths used by the Swarm Board sidecar

@@ -12,7 +12,7 @@ screen rules oodi uses to detect it.
 oodi combines four kinds of evidence:
 
 - **Processes.** It detects interactive Codex, Claude Code,
-  Antigravity CLI, Grok Build, and OpenCode processes under each pane's shell, including known Node/Bun entry points,
+  Antigravity CLI, Grok Build, GitHub Copilot CLI, and OpenCode processes under each pane's shell, including known Node/Bun entry points,
   about once a second. The foreground job selects the agent whose screen it
   reads. A confirmed process exit clears the status even when Ctrl+C skips the
   end hook. Suspended or background agents stay listed with unknown activity,
@@ -66,9 +66,16 @@ oodi uses these rules to resolve conflicting reports.
   is interrupted, and an error or a step, invocation, or token limit fails.
   One sent while background tasks still run (`fullyIdle: false`) doesn't end
   the turn, since those tasks resume it; its last `Stop` does.
-- Grok Build has no bundled screen rules: it reports its state over OSC 7501.
-  It runs hooks from a helper process, so a hook's report names the nearest
-  agent above it. A canceled turn (`StopCancelled`) is interrupted.
+- Claude Code's `elicitation_dialog` notification marks the agent as
+  blocked while an MCP server waits for your answer.
+- Grok Build reports its state over OSC 7501. It runs hooks from a helper
+  process, so a hook's report names the nearest agent above it. A canceled
+  turn (`StopCancelled`) is interrupted.
+- GitHub Copilot CLI also reports its state over OSC 7501. Neither it nor
+  Grok Build needs bundled screen rules. Process detection includes
+  `copilot -i` and skips `copilot -p`, `--prompt`, `--acp`, and CLI subcommands.
+  oodi also ignores status hooks when it can identify a local Copilot
+  process running in one of these noninteractive modes.
 - Hooks may report a wrapper's child process; the process scan's own choice
   identifies the agent and selects its rules. Names reported by hooks take
   precedence over process names. A newly detected agent ignores OSC titles

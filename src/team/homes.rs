@@ -32,10 +32,17 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// a service may export, which forge CLIs (also as Git credential helpers)
 /// and askpass programs would use over the member's own logins, and Git
 /// identity overrides, which would name the account rather than them.
-const REMOVED: [&str; 37] = [
+const REMOVED: &[&str] = &[
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
+    "COPILOT_HOME",
+    "COPILOT_GITHUB_TOKEN",
+    "COPILOT_PROVIDER_API_KEY",
+    "COPILOT_PROVIDER_API_KEY_COMMAND",
+    "COPILOT_PROVIDER_BEARER_TOKEN",
+    "COPILOT_PROVIDER_HEADERS",
+    "COPILOT_PROVIDERS_CONFIG",
     "OPENCODE_CONFIG_DIR",
     "OPENCODE_CONFIG",
     "OPENCODE_CONFIG_CONTENT",
@@ -761,6 +768,13 @@ mod tests {
             assert_eq!(get("RUSTUP_HOME"), Some(real.join(".rustup").into()));
         }
         assert_eq!(get("CLAUDE_CONFIG_DIR"), None);
+        assert_eq!(get("COPILOT_HOME"), None);
+        assert_eq!(get("COPILOT_GITHUB_TOKEN"), None);
+        assert_eq!(get("COPILOT_PROVIDER_API_KEY"), None);
+        assert_eq!(get("COPILOT_PROVIDER_API_KEY_COMMAND"), None);
+        assert_eq!(get("COPILOT_PROVIDER_BEARER_TOKEN"), None);
+        assert_eq!(get("COPILOT_PROVIDER_HEADERS"), None);
+        assert_eq!(get("COPILOT_PROVIDERS_CONFIG"), None);
         for key in [
             "OPENCODE_CONFIG_DIR",
             "OPENCODE_CONFIG",

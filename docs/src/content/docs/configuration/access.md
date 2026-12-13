@@ -239,6 +239,15 @@ Each member gets a home of their own, so their agent logins, Git identity,
 forge logins, and dotfiles are theirs. Git, `gh`, Claude Code, Codex, and
 most other tools keep these under `HOME`.
 
+GitHub Copilot CLI keeps its account list in each home. By default it
+[stores OAuth tokens](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+in the system keychain. Members who share an unlocked keychain can access
+the same entries. If you set `"storeTokenPlaintext": true` in
+`~/.copilot/settings.json` before signing in, Copilot saves the token in
+plaintext in that home's `~/.copilot/config.json`. Other members can read
+that file too. Use separate Unix accounts and servers if you need private
+credentials.
+
 A member's home is `~/members/<handle>`, where the handle comes from their
 email or name (`ada`, `ada-2`) and never changes, even when they rename
 themselves. A removed member's handle is never given to anyone else, so a
@@ -283,12 +292,14 @@ A member's panes and their popups start with these variables:
 | `GIT_SSH_COMMAND` | `ssh` with their `~/.ssh/config` (if any, else the system's), `known_hosts`, and default keys (`id_ed25519` and the like) in their home |
 
 Variables that point at the account's own config (`CLAUDE_CONFIG_DIR`,
-`CODEX_HOME`, `GROK_HOME`, `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `ZDOTDIR`,
-and a few others), its SSH agent (`SSH_AUTH_SOCK`), and credentials a service
-may export (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`,
-`GITEA_TOKEN`, `GIT_ASKPASS`, and the like) are removed, so a member's Git and
-forge CLIs use their own logins. oodi also clears Antigravity's plugin and
-sidecar paths (`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`,
+`CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`,
+`GIT_CONFIG_GLOBAL`, `ZDOTDIR`, and a few others), its SSH agent
+(`SSH_AUTH_SOCK`), and credentials a service may export (`GH_TOKEN`,
+`GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`, `GITEA_TOKEN`,
+`COPILOT_GITHUB_TOKEN`, `GIT_ASKPASS`, and the like) are removed, so a
+member's Git and forge CLIs use their own logins. oodi also clears
+Antigravity's plugin and sidecar paths
+(`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`,
 `JETSKI_APP_DATA_DIR`, `ANTIGRAVITY_SIDECAR_APP_DATA_DIR`, and
 `ANTIGRAVITY_EXECUTABLE_DATA_DIR`). It removes `GOOGLE_APPLICATION_CREDENTIALS`
 so Antigravity and other Google Cloud tools don't inherit the account's
@@ -301,8 +312,9 @@ Panes without an owner keep the server's environment, as outside team mode.
 
 **Logging in to agents.** Each member logs in to each agent CLI once, in
 one of their own panes. Run `/login` in Claude Code, `codex login` for Codex,
-`agy login` for Antigravity CLI, or `gh auth login` for GitHub CLI.
-The login stays in their home. Agents installed for the account,
+`agy login` for Antigravity CLI, `copilot login` for GitHub Copilot CLI,
+or `gh auth login` for GitHub CLI. Copilot uses the shared system keychain
+by default, as described above. Agents installed for the account,
 in its `~/.local/bin`, are found by everyone; a member can install their
 own in theirs.
 

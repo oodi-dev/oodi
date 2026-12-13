@@ -29,7 +29,7 @@ const STUB_VERSION: &str = "1";
 
 #[derive(clap::Subcommand, Clone)]
 pub enum SkillCommand {
-    /// Set up Claude Code, Codex, Antigravity CLI, Grok Build, and OpenCode when found,
+    /// Set up Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, and GitHub Copilot CLI when found,
     /// or select agents with --agent. Each gets status hooks and the oodi
     /// skill. All except Grok Build also get a hook that tells them their pane.
     /// With no agent found, install only the skill in ~/.agents/skills.
@@ -84,7 +84,11 @@ impl AgentCli {
     /// How the user invokes the skill by name.
     fn invocation(self) -> &'static str {
         match self {
-            AgentCli::Claude | AgentCli::Agy | AgentCli::Grok | AgentCli::Opencode => "/oodi",
+            AgentCli::Claude
+            | AgentCli::Agy
+            | AgentCli::Grok
+            | AgentCli::Opencode
+            | AgentCli::Copilot => "/oodi",
             AgentCli::Codex => "$oodi",
         }
     }
@@ -93,8 +97,13 @@ impl AgentCli {
     fn skill_dir(self, home: &Path) -> PathBuf {
         match self {
             AgentCli::Claude => agent_hooks::claude_dir(home).join("skills").join("oodi"),
-            // Codex, OpenCode, and Grok Build read the shared directory.
-            AgentCli::Codex | AgentCli::Grok | AgentCli::Opencode => shared_dir(home),
+            // Copilot stops reading shared skills with a custom home.
+            AgentCli::Copilot if agent_hooks::copilot_dir(home) != home.join(".copilot") => {
+                agent_hooks::copilot_dir(home).join("skills/oodi")
+            }
+            AgentCli::Codex | AgentCli::Grok | AgentCli::Opencode | AgentCli::Copilot => {
+                shared_dir(home)
+            }
             AgentCli::Agy => agent_hooks::antigravity_dir(home)
                 .join("skills")
                 .join("oodi"),
@@ -112,6 +121,7 @@ impl AgentCli {
             AgentCli::Codex => agent_hooks::codex_dir(home).is_dir(),
             AgentCli::Agy => home.join(".gemini/antigravity-cli").is_dir(),
             AgentCli::Opencode => agent_hooks::opencode_dir(home).is_dir(),
+            AgentCli::Copilot => agent_hooks::copilot_dir(home).is_dir(),
             AgentCli::Grok => agent_hooks::grok_dir(home).is_dir(),
         }
     }
@@ -126,9 +136,9 @@ impl AgentCli {
 
     /// The SessionStart hook naming the pane. Grok Build cannot add context.
     fn context_hook(self) -> Option<Hooks> {
-        // Antigravity wants a JSON object even when there is nothing to say.
+        // Antigravity and Copilot expect a JSON object even when there is nothing to say.
         let fallback = match self {
-            AgentCli::Agy => "printf '{}'",
+            AgentCli::Agy | AgentCli::Copilot => "printf '{}'",
             AgentCli::Claude | AgentCli::Codex => "true",
             AgentCli::Grok => return None,
             AgentCli::Opencode => {
@@ -143,6 +153,15 @@ impl AgentCli {
         );
         let handler = json!({ "type": "command", "command": command, "timeout": 5 });
         Some(match self {
+            AgentCli::Copilot => Hooks::Merged {
+                generated: json!({
+                    "version": 1,
+                    "hooks": { "sessionStart": [
+                        { "type": "command", "bash": command, "timeoutSec": 5 }
+                    ] }
+                }),
+                is_ours: is_context_hook,
+            },
             AgentCli::Agy => Hooks::Named {
                 generated: json!({ "oodi-context": { "SessionStart": [handler] } }),
                 is_ours: is_context_hook,
@@ -163,6 +182,10 @@ impl AgentCli {
             AgentCli::Agy => Hooks::Named {
                 generated,
                 is_ours: agent_hooks::is_oodi_hook,
+            },
+            AgentCli::Copilot => Hooks::Merged {
+                generated,
+                is_ours: agent_hooks::is_copilot_hook,
             },
             _ => Hooks::Merged {
                 generated,
@@ -294,6 +317,7 @@ fn shared_dir(home: &Path) -> PathBuf {
 fn is_context_hook(handler: &Value) -> bool {
     handler
         .get("command")
+        .or_else(|| handler.get("bash"))
         .and_then(Value::as_str)
         .is_some_and(|command| command.ends_with(CONTEXT_MARKER))
 }
@@ -809,7 +833,7 @@ async fn context(profile: Option<&str>, agent: Option<AgentCli>) -> i32 {
         .ok()
         .and_then(|id| uuid::Uuid::parse_str(&id).ok())
     else {
-        if agent == Some(AgentCli::Agy) {
+        if matches!(agent, Some(AgentCli::Agy | AgentCli::Copilot)) {
             println!("{{}}");
         }
         return 0;
@@ -849,6 +873,7 @@ async fn context(profile: Option<&str>, agent: Option<AgentCli>) -> i32 {
 /// Claude Code and Codex read `additionalContext`; Antigravity injects steps.
 fn context_output(agent: Option<AgentCli>, text: String) -> Value {
     match agent {
+        Some(AgentCli::Copilot) => json!({ "additionalContext": text }),
         Some(AgentCli::Agy) => json!({ "injectSteps": [
             { "systemMessage": { "systemMessage": text } }
         ] }),
@@ -995,13 +1020,32 @@ mod tests {
             [AgentCli::Grok]
         );
         assert_eq!(
-            other_readers(&shared, &[AgentCli::Codex, AgentCli::Grok], home, |_| true),
+            other_readers(
+                &AgentCli::Copilot.skill_dir(home),
+                &[AgentCli::Codex],
+                home,
+                |agent| agent == AgentCli::Copilot
+            ),
+            [AgentCli::Copilot]
+        );
+        assert_eq!(
+            other_readers(
+                &shared,
+                &[AgentCli::Codex, AgentCli::Grok, AgentCli::Copilot],
+                home,
+                |_| true
+            ),
             [AgentCli::Opencode]
         );
         // Removing every reader, or the only one set up, removes it.
         assert!(other_readers(
             &shared,
-            &[AgentCli::Grok, AgentCli::Codex, AgentCli::Opencode],
+            &[
+                AgentCli::Grok,
+                AgentCli::Codex,
+                AgentCli::Opencode,
+                AgentCli::Copilot
+            ],
             home,
             |_| true
         )
@@ -1010,6 +1054,41 @@ mod tests {
         // Claude Code's skill is its own.
         let claude = AgentCli::Claude.skill_dir(home);
         assert!(other_readers(&claude, &[AgentCli::Claude], home, |_| true).is_empty());
+    }
+
+    #[test]
+    fn copilot_flat_hooks_preserve_user_commands() {
+        let path = temp();
+        let template = AgentCli::Copilot.generated_hooks().unwrap();
+        let unmarked = template["hooks"]["Stop"][0]["bash"]
+            .as_str()
+            .unwrap()
+            .strip_suffix(" # oodi-notify")
+            .unwrap();
+        let original = json!({"version": 1, "hooks": {
+            "SessionStart": [{"type": "command", "bash": "echo user"}],
+            "Stop": [{"type": "command", "bash": unmarked, "powershell": "echo custom"}]
+        }});
+        let status = AgentCli::Copilot.status_hooks();
+        let context = AgentCli::Copilot.context_hook().unwrap();
+        let install = |config| {
+            let config = status.merged(&path, Some(config)).unwrap();
+            context.merged(&path, Some(config)).unwrap()
+        };
+        let installed = install(original.clone());
+        assert_eq!(installed, install(installed.clone()));
+        assert_eq!(
+            installed["hooks"]["SessionStart"].as_array().unwrap().len(),
+            2
+        );
+        let left = context
+            .without(&status.without(&installed).unwrap())
+            .unwrap();
+        assert_eq!(left, original);
+        assert_eq!(
+            context_output(Some(AgentCli::Copilot), "here".into()),
+            json!({"additionalContext":"here"})
+        );
     }
 
     #[test]

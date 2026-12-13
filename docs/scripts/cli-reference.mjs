@@ -31,7 +31,7 @@ const groups = {
   ],
   "Setup": [
     "completions", "generate-config", "generate-claude-code-hooks", "generate-codex-hooks",
-    "generate-antigravity-hooks", "generate-grok-hooks",
+    "generate-antigravity-hooks", "generate-grok-hooks", "generate-copilot-hooks",
     "install-fish-integration",
     "generate-fish-theme",
   ],

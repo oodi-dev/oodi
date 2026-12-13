@@ -13,6 +13,7 @@ impl AgentCli {
             Self::Codex => include_str!("../extras/codex/hooks.json"),
             Self::Agy => include_str!("../extras/antigravity/hooks.json"),
             Self::Opencode => include_str!("../extras/opencode/oodi.js"),
+            Self::Copilot => include_str!("../extras/copilot/hooks.json"),
             // Match Claude Code's commands so Grok runs each only once.
             Self::Grok => include_str!("../extras/grok/hooks.json"),
         }
@@ -31,6 +32,7 @@ impl AgentCli {
             Self::Codex => codex_dir(&home).join("hooks.json"),
             Self::Agy => antigravity_dir(&home).join("hooks.json"),
             Self::Opencode => opencode_dir(&home).join("plugins/oodi.js"),
+            Self::Copilot => copilot_dir(&home).join("hooks/oodi.json"),
             // Grok reads every file there; this one is oodi's.
             Self::Grok => grok_dir(&home).join("hooks").join("oodi.json"),
         })
@@ -56,6 +58,13 @@ pub fn claude_dir(home: &Path) -> PathBuf {
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".claude"))
+}
+
+pub fn copilot_dir(home: &Path) -> PathBuf {
+    std::env::var_os("COPILOT_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".copilot"))
 }
 
 /// Codex's config directory: `CODEX_HOME`, else `~/.codex`.
@@ -124,6 +133,14 @@ pub fn is_oodi_hook(handler: &Value) -> bool {
         .is_some_and(|command| {
             command.ends_with(NOTIFY_MARKER) || UNMARKED.iter().any(|old| old == command)
         })
+}
+
+/// Copilot has never had unmarked oodi hooks.
+pub fn is_copilot_hook(handler: &Value) -> bool {
+    handler
+        .get("bash")
+        .and_then(Value::as_str)
+        .is_some_and(|command| command.ends_with(NOTIFY_MARKER))
 }
 
 /// The JSON config at `path`; `None` if there is none.
@@ -203,6 +220,10 @@ pub fn without(config: &Value, generated: &Value, is_ours: fn(&Value) -> bool) -
             return true;
         };
         groups.retain_mut(|group| {
+            if is_ours(group) {
+                found = true;
+                return false;
+            }
             let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
                 return true;
             };
@@ -342,6 +363,30 @@ fn merge_event_hooks(
     let generated_groups = generated_groups
         .as_array()
         .ok_or_else(|| "generated event hooks must be an array".to_string())?;
+    // Copilot lists commands directly under each event.
+    if let Some(handler) = generated_groups.iter().find(|h| is_ours(h)) {
+        let handlers = destination
+            .entry(event)
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or("configured event hooks must be an array")?;
+        let mut found = false;
+        handlers.retain_mut(|old| {
+            if !is_ours(old) {
+                return true;
+            }
+            if found {
+                return false;
+            }
+            *old = handler.clone();
+            found = true;
+            true
+        });
+        if !found {
+            handlers.push(handler.clone());
+        }
+        return Ok(());
+    }
     let generated_handlers: Vec<Value> = generated_groups
         .iter()
         .filter_map(|group| group.get("hooks").and_then(Value::as_array))

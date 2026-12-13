@@ -110,6 +110,7 @@ pub fn driver(agent: AgentCli, options: Options) -> Box<dyn Driver> {
         AgentCli::Codex => Box::new(codex::Codex::new(options)),
         AgentCli::Agy => Box::new(acp::Acp::new(acp::Flavor::Agy, options)),
         AgentCli::Opencode => Box::new(acp::Acp::new(acp::Flavor::Opencode, options)),
+        AgentCli::Copilot => unreachable!("chat support required"),
         AgentCli::Grok => Box::new(acp::Acp::new(acp::Flavor::Grok, options)),
     }
 }
@@ -122,7 +123,7 @@ pub fn permissions_of(agent: AgentCli, mode: &str) -> Option<Permissions> {
         // agy shows `default` for Bypass too, which is a flag.
         AgentCli::Agy => None,
         // Grok and OpenCode set approvals separately from session modes.
-        AgentCli::Grok | AgentCli::Opencode => None,
+        AgentCli::Grok | AgentCli::Opencode | AgentCli::Copilot => None,
     }
 }
 
@@ -132,7 +133,7 @@ pub fn mode_id(agent: AgentCli, permissions: Permissions) -> Option<&'static str
     match agent {
         AgentCli::Claude => Some(claude::mode_for(permissions)),
         AgentCli::Codex => Some(codex::mode_id(permissions)),
-        AgentCli::Agy | AgentCli::Grok | AgentCli::Opencode => None,
+        AgentCli::Agy | AgentCli::Grok | AgentCli::Opencode | AgentCli::Copilot => None,
     }
 }
 
@@ -143,7 +144,7 @@ pub fn tui_resume_args(agent: AgentCli, session: &str) -> Vec<String> {
         AgentCli::Codex => vec!["resume".into(), session.into()],
         AgentCli::Agy => vec!["--conversation".into(), session.into()],
         AgentCli::Opencode => vec!["--session".into(), session.into()],
-        AgentCli::Grok => vec!["--resume".into(), session.into()],
+        AgentCli::Grok | AgentCli::Copilot => vec!["--resume".into(), session.into()],
     }
 }
 
@@ -154,6 +155,7 @@ pub fn min_version(agent: AgentCli) -> [u64; 3] {
         AgentCli::Codex => [0, 173, 0],
         AgentCli::Agy => [1, 5, 24],
         AgentCli::Opencode => [1, 19, 6],
+        AgentCli::Copilot => unreachable!("chat support required"),
         AgentCli::Grok => [2, 0, 9],
     }
 }

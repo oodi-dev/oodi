@@ -180,7 +180,7 @@ fn command(
                         ),
                     );
             }
-            AgentCli::Opencode => {}
+            AgentCli::Opencode | AgentCli::Copilot => {}
         }
     }
     command.args(args);

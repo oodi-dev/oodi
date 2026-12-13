@@ -66,13 +66,13 @@ does, and exits once stdout's reader goes away (`poll` for `POLLOUT`, which
 macOS needs to report it).
 
 `skill.rs` implements `oodi skill setup|status|remove|show`: Claude Code,
-Codex, Antigravity CLI, Grok Build, and OpenCode each get status hooks
+Codex, Antigravity CLI, Grok Build, OpenCode, and GitHub Copilot CLI each get status hooks
 (`extras/*/hooks.json` or OpenCode plugins) and a skill. All except Grok Build get a context
 hook because Grok Build's SessionStart hooks can't add context. The guide is `skills/oodi/SKILL.md` (also what `npx
 skills add` copies), which `show` prints without its frontmatter; the skill
 is a marked stub telling the agent to run `oodi skill show`, in
 `$CLAUDE_CONFIG_DIR/skills/oodi` (`~/.claude`), `~/.agents/skills/oodi`
-(Codex, Grok Build, OpenCode), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
+(Codex, Grok Build, OpenCode, Copilot), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
 and its agent's context hook is skipped. The context hook runs the hidden
 `oodi skill context --agent NAME`, which prints
 `hookSpecificOutput.additionalContext` naming the pane. Hooks merge and remove
@@ -120,6 +120,27 @@ text and tool output stay out of reports. The context plugin skips known
 children, caches the `oodi skill context` promise per root session until
 `session.deleted` and adds the text whenever
 `experimental.chat.system.transform` rebuilds the prompt.
+
+Copilot CLI 1.0.125 reports OSC 7501 with `app=copilot`. It also runs
+hooks in prompt mode. `process_lineage` ignores a direct Copilot reporter
+whose arguments identify a noninteractive command. Guest requests have
+no host PID. A tool completion carries no lineage and cannot start an
+agent on its own. Copilot's
+[user hooks](https://docs.github.com/en/copilot/reference/hooks-reference)
+in `~/.copilot/hooks/oodi.json` are flat arrays of Bash commands.
+Only marked commands belong to oodi here. The historical unmarked
+commands predate Copilot support.
+Use Claude-compatible event names for status so stdin includes
+`hook_event_name`. `Stop` corresponds to `agentStop`. The native
+`notification` event includes that field and uses `sessionId`. Match
+`permission_prompt` and `elicitation_dialog` for visible prompts.
+Both `preToolUse` and `permissionRequest` can run for automatically
+approved calls. Native `sessionStart` reads top-level `additionalContext`.
+A custom `COPILOT_HOME` moves the hooks and switches skill discovery
+to `$COPILOT_HOME/skills`. Team homes clear this override. Folder trust
+is in `trustedFolders` in the JSONC file `config.json`. Preserve Copilot's
+leading comments when updating it. Team homes share the Unix account's
+keychain. See [Security](security.md) for Copilot login storage.
 
 ### Antigravity directories
 

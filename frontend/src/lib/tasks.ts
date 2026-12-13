@@ -180,6 +180,7 @@ export const EFFORTS: Record<AgentCli, string[]> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['minimal', 'low', 'medium', 'high', 'xhigh'],
   agy: ['low', 'medium', 'high', 'xhigh', 'max'],
+  copilot: [],
   // What Grok models with an effort setting share; some have none.
   grok: ['low', 'medium', 'high'],
   opencode: [],

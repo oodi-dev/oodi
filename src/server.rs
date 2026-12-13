@@ -532,6 +532,9 @@ pub(crate) struct PaneNotifyRequest {
     /// Harness identity; shared by every event in one agent session.
     #[serde(alias = "conversationId")]
     session_id: Option<String>,
+    /// Copilot notifications. Grok sends both spellings.
+    #[serde(rename = "sessionId")]
+    session_id_camel: Option<String>,
     /// Turn identity, when the harness provides one.
     turn_id: Option<String>,
     /// Claude Code: shared by every event of one turn.
@@ -773,7 +776,12 @@ impl PaneNotifyRequest {
     ) -> Option<AgentReport> {
         Some(AgentReport {
             event: infer_agent_event(event, self.notification_type.as_deref())?,
-            session_id: clean_status_field(self.session_id.clone(), 128),
+            session_id: clean_status_field(
+                self.session_id
+                    .clone()
+                    .or_else(|| self.session_id_camel.clone()),
+                128,
+            ),
             turn_id: clean_status_field(self.turn_id.clone().or(self.prompt_id.clone()), 128),
             tool: self.tool(),
             process: lineage.first().copied(),
@@ -886,7 +894,7 @@ fn truncate_msg(s: &str, max: usize) -> String {
     tag = "Notifications",
     operation_id = "notify-pane",
     summary = "Report an agent event",
-    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, GitHub Copilot CLI), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
     params(
         ("pane_id", description = "Pane ID"),
     ),
@@ -912,8 +920,10 @@ pub(crate) async fn api_pane_notify(
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" | "SessionEnd"
     ) {
         Vec::new()
+    } else if let Some(lineage) = hook_lineage(&headers) {
+        lineage
     } else {
-        hook_lineage(&headers)
+        return StatusCode::NO_CONTENT.into_response();
     };
     let report = body.agent_report(&event, notif_body.as_deref(), lineage);
     let agent_alert =
@@ -1077,14 +1087,14 @@ pub(crate) async fn api_notify(
     StatusCode::NO_CONTENT.into_response()
 }
 
-/// The process that ran a hook, then its ancestors.
-fn hook_lineage(headers: &HeaderMap) -> Vec<AgentProcess> {
+/// The reporter and its ancestors. None skips a known headless reporter.
+fn hook_lineage(headers: &HeaderMap) -> Option<Vec<AgentProcess>> {
     let pid = headers
         .get("x-oodi-agent-pid")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u32>().ok())
         .filter(|pid| *pid > 1);
-    pid.map_or_else(Vec::new, process_lineage)
+    pid.map_or_else(|| Some(Vec::new()), process_lineage)
 }
 
 /// Hooks report their parent, which for Grok Build is a helper of the agent
@@ -1093,9 +1103,9 @@ fn hook_lineage(headers: &HeaderMap) -> Vec<AgentProcess> {
 /// report themselves, and an agent above a headless one is its parent.
 const HOOK_HELPER_DEPTH: usize = 4;
 
-fn process_lineage(pid: u32) -> Vec<AgentProcess> {
+fn process_lineage(pid: u32) -> Option<Vec<AgentProcess>> {
     let Ok(mut system) = System::new() else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let mut lineage = Vec::new();
     let mut agent_at = None;
@@ -1113,6 +1123,16 @@ fn process_lineage(pid: u32) -> Vec<AgentProcess> {
             agent_at = process
                 .and_then(|process| agent_of(current, process))
                 .map(|agent| (depth, agent));
+            // Copilot's native binary runs hooks even in prompt mode.
+            // Check only the reporter, never a parent running another CLI.
+            if depth == 0
+                && agent_at.is_none()
+                && process
+                    .and_then(|p| p.cmd().first())
+                    .is_some_and(|exe| std::path::Path::new(exe).ends_with("copilot"))
+            {
+                return None;
+            }
         }
         lineage.push(AgentProcess {
             pid: current,
@@ -1126,7 +1146,7 @@ fn process_lineage(pid: u32) -> Vec<AgentProcess> {
     if let Some((depth, "grok")) = agent_at {
         lineage.drain(..depth);
     }
-    lineage
+    Some(lineage)
 }
 
 fn agent_of(pid: u32, process: &sysinfo::Process) -> Option<&'static str> {
@@ -1511,7 +1531,10 @@ fn infer_agent_event(event: &str, notification_type: Option<&str>) -> Option<Age
                 let value = value.to_ascii_lowercase();
                 matches!(
                     value.as_str(),
-                    "permission_prompt" | "approval_request" | "approval_required"
+                    "permission_prompt"
+                        | "elicitation_dialog"
+                        | "approval_request"
+                        | "approval_required"
                 )
             }) =>
         {
@@ -2159,7 +2182,7 @@ mod pane_notification_tests {
             .unwrap();
         let mut headers = HeaderMap::new();
         headers.insert("x-oodi-agent-pid", child.id().to_string().parse().unwrap());
-        let lineage = hook_lineage(&headers);
+        let lineage = hook_lineage(&headers).unwrap();
         assert!(child.try_wait().unwrap().is_none(), "child exited early");
         child.kill().unwrap();
         child.wait().unwrap();
@@ -2167,6 +2190,65 @@ mod pane_notification_tests {
         assert!(lineage[1..]
             .iter()
             .any(|process| process.pid == std::process::id()));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn headless_copilot_hooks_do_not_create_a_pane_agent() {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let (exit_tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let (meta_tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut manager = crate::session::manager::SessionManager::new(
+            "/bin/sh".into(),
+            crate::config::FileConfig::default(),
+            exit_tx,
+            meta_tx,
+            8004,
+            None,
+        );
+        let session = manager.create_session(None).await;
+        let pane = manager.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+        let state = Arc::new(tokio::sync::RwLock::new(manager));
+        let reporter = |mode| {
+            let child = Command::new("/bin/sh")
+                .arg0("copilot")
+                .args(["-c", "read line", mode, "hello"])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut headers = HeaderMap::new();
+            headers.insert("x-oodi-agent-pid", child.id().to_string().parse().unwrap());
+            (child, headers)
+        };
+        let (mut child, headers) = reporter("-p");
+        for event in [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PostToolUse",
+            "Stop",
+            "SessionEnd",
+        ] {
+            let payload = serde_json::from_value(serde_json::json!({
+                "hook_event_name": event, "session_id": "script"
+            }))
+            .unwrap();
+            let response = api_pane_notify(
+                State(state.clone()),
+                Path(pane),
+                headers.clone(),
+                Json(payload),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            assert!(state.read().await.agent_status(pane).is_none(), "{event}");
+        }
+        child.wait().unwrap();
+
+        let (mut tui, headers) = reporter("-i");
+        let lineage = hook_lineage(&headers).unwrap();
+        tui.wait().unwrap();
+        assert_eq!(lineage[0].pid, tui.id());
     }
 
     #[tokio::test]
@@ -3171,6 +3253,44 @@ mod pane_notification_tests {
     }
 
     #[test]
+    fn resolves_copilot_payloads() {
+        // Copilot CLI 1.0.125, with paths, timestamps and session IDs shortened.
+        for (payload, expected) in [
+            (
+                serde_json::json!({"hook_event_name":"SessionStart","session_id":"s","source":"new","initial_prompt":"Write a file"}),
+                AgentEvent::SessionStart,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"s","prompt":"Write a file"}),
+                AgentEvent::TurnStart,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"Notification","sessionId":"s","message":"Run command: echo hello > test66.txt","title":"Permission needed","notification_type":"permission_prompt"}),
+                AgentEvent::PermissionRequest,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"PostToolUse","session_id":"s","tool_use_id":"call_1","tool_name":"Bash","tool_input":{"command":"echo hello > test66.txt","description":"Write file"},"tool_result":{"result_type":"success"}}),
+                AgentEvent::ToolFinished,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"Stop","session_id":"s","stop_reason":"end_turn","stop_hook_active":false}),
+                AgentEvent::TurnFinished,
+            ),
+            (
+                serde_json::json!({"hook_event_name":"SessionEnd","session_id":"s","reason":"user_exit"}),
+                AgentEvent::SessionEnd,
+            ),
+        ] {
+            let req: PaneNotifyRequest = serde_json::from_value(payload).unwrap();
+            let report = req
+                .agent_report(&req.resolve_event(), None, Vec::new())
+                .unwrap();
+            assert_eq!(report.event, expected);
+            assert_eq!(report.session_id.as_deref(), Some("s"));
+        }
+    }
+
+    #[test]
     fn resolves_grok_payloads() {
         // Grok Build sends each name twice; the camel-case one in snake case.
         let start: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
@@ -3261,6 +3381,11 @@ mod pane_notification_tests {
         );
         assert_eq!(
             infer_agent_event("Notification", Some("permission_prompt")),
+            Some(AgentEvent::PermissionRequest)
+        );
+        // Claude Code forwards MCP elicitation through Notification.
+        assert_eq!(
+            infer_agent_event("Notification", Some("elicitation_dialog")),
             Some(AgentEvent::PermissionRequest)
         );
         assert_eq!(infer_agent_event("Notification", Some("Progress")), None);

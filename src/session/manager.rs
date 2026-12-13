@@ -656,6 +656,10 @@ impl SessionManager {
             return Some(true);
         }
         let was_active = self.agent_status(pane_id).is_some();
+        // Tool completions have no lineage and can come from headless runs.
+        if !was_active && report.event == AgentEvent::ToolFinished {
+            return None;
+        }
         let new = !self.agents.contains_key(&pane_id);
         let agent = self
             .agents

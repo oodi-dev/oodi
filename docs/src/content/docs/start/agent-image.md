@@ -30,9 +30,10 @@ in QEMU, UTM, Multipass, Proxmox, and other hypervisors that read qcow2.
 
 The first boot installs Claude Code, Antigravity CLI (`agy`), and Grok Build
 with their official installers, since their licenses may not allow
-redistributing them, and Codex and Rust (through rustup, for the `ubuntu`
-user, with rust-analyzer), which would make the image too large for a
-release file. The image holds no logins, tokens, or SSH keys.
+redistributing them. It also installs Codex and GitHub Copilot CLI with npm
+and Rust with rust-analyzer through rustup for the `ubuntu` user. Installing
+these at first boot keeps the image small enough for a release file.
+The image holds no logins, tokens, or SSH keys.
 
 ## Download it
 

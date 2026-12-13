@@ -260,6 +260,84 @@ fn grok_is_tui(args: &[String]) -> bool {
     true
 }
 
+// Copilot CLI 1.0.125. A prompt passed to -i still opens the TUI.
+fn copilot_is_tui(args: &[String]) -> bool {
+    let mut args = args.iter().map(String::as_str).peekable();
+    while let Some(arg) = args.next() {
+        match arg.split('=').next().unwrap_or_default() {
+            "--prompt" | "--acp" | "--headless" | "--server" | "--stdio" | "--help"
+            | "--version" | "--trust-folder" => return false,
+            // -s (silent) can precede another short option, e.g. -sp.
+            short
+                if short.strip_prefix('-').is_some_and(|flags| {
+                    flags.trim_start_matches('s').starts_with(['p', 'h', 'v'])
+                }) =>
+            {
+                return false
+            }
+            "--" => break,
+            "--allow-tool" | "--allow-url" | "--available-tools" | "--deny-tool" | "--deny-url"
+            | "--excluded-tools" | "--secret-env-vars"
+                if !arg.contains('=') =>
+            {
+                while args.next_if(|value| !value.starts_with('-')).is_some() {}
+            }
+            "-i"
+            | "-si"
+            | "-sr"
+            | "-sC"
+            | "-sn"
+            | "--output-format"
+            | "--interactive"
+            | "-r"
+            | "--resume"
+            | "-C"
+            | "--model"
+            | "--agent"
+            | "-n"
+            | "--name"
+            | "--add-dir"
+            | "--session-id"
+            | "--add-github-mcp-tool"
+            | "--add-github-mcp-toolset"
+            | "--additional-mcp-config"
+            | "--attachment"
+            | "--auto-tier"
+            | "--bash-env"
+            | "--choice"
+            | "--connect"
+            | "--context"
+            | "--decision"
+            | "--disable-mcp-server"
+            | "--dynamic-retrieval"
+            | "--enable-mcp-server"
+            | "--extension-preload"
+            | "--extension-sdk-path"
+            | "--log-dir"
+            | "--log-level"
+            | "--max-ai-credits"
+            | "--max-autopilot-continues"
+            | "--mcp-github-auth"
+            | "--mode"
+            | "--mouse"
+            | "--plugin-dir"
+            | "--reasoning-effort"
+            | "--share"
+            | "--stream"
+            | "--usage-output-file"
+                if !arg.contains('=') =>
+            {
+                args.next_if(|value| !value.starts_with('-'));
+            }
+            "app" | "login" | "logout" | "help" | "init" | "config" | "update" | "version"
+            | "workflow" | "sessions" | "memories" | "plugin" | "mcp" | "skill" | "instruction"
+            | "lsp" | "sandbox" | "completion" | "acp" => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
 pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
     let executable = process
         .command
@@ -278,6 +356,8 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
         let script = process.command.get(1)?;
         let script_name = basename(script);
         let agent = match script_name.as_str() {
+            "copilot" => "copilot",
+            "npm-loader.js" | "index.js" if script.contains("/@github/copilot/") => "copilot",
             "codex" | "codex.js" => "codex",
             "claude" | "claude.js" => "claude",
             "cli.js" | "index.js" if script.contains("/@anthropic-ai/claude-code/") => "claude",
@@ -323,6 +403,7 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
         {
             Some("agy")
         }
+        "copilot" if copilot_is_tui(args) => Some("copilot"),
         // Grok Build's TUI; its subcommands and headless runs aren't agents
         // in the pane (chats run `grok agent stdio`).
         "grok" if grok_is_tui(args) => Some("grok"),
@@ -1488,6 +1569,53 @@ mod tests {
         assert_eq!(agent_name(&processes[3]), None);
         let detected = detect_pane_agents(&processes, &[(pane, 10, Some(12))]);
         assert_eq!(detected[0].1.pid, 12);
+    }
+
+    #[test]
+    fn copilot_tui_only() {
+        let detect = |line: &str| {
+            agent_name(&PaneProcess {
+                pid: 2,
+                parent: Some(1),
+                start_time: 2,
+                name: "copilot".into(),
+                command: line.split_whitespace().map(str::to_owned).collect(),
+                process_group: None,
+            })
+        };
+        for line in [
+            "copilot",
+            "/bin/copilot -i login",
+            "copilot --output-format text -i hello",
+            "copilot --output-format=json",
+            "copilot -si login",
+            "copilot --plugin-dir plugin",
+            "copilot --log-dir sessions",
+            "copilot --disable-mcp-server mcp",
+            "copilot --allow-tool bash mcp",
+            "node /bin/copilot --resume",
+            "node /lib/@github/copilot/npm-loader.js --model x",
+        ] {
+            assert_eq!(detect(line), Some("copilot"), "{line}");
+        }
+        for line in [
+            "copilot -p ask",
+            "copilot -pask",
+            "copilot -sp hello",
+            "copilot -sphello",
+            "copilot --output-format text -p hello",
+            "copilot --prompt=ask",
+            "copilot --acp --stdio",
+            "copilot --headless",
+            "copilot workflow run",
+            "copilot --log-dir sessions skill list",
+            "copilot --allow-tool mcp --acp",
+            "copilot --version",
+            "node /bin/copilot --model x --prompt ask",
+            "copilot --no-color skill list",
+        ] {
+            assert_eq!(detect(line), None, "{line}");
+        }
     }
 
     #[test]

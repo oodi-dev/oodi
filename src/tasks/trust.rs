@@ -9,7 +9,7 @@
 //! agents trust nothing at first. A worktree there is trusted when the
 //! member's agent or the server's account trusts its repository
 //! (`for_member`): Codex for the session (`-c`), agy likewise (with the
-//! account's list), and Claude Code and Grok Build, which have no
+//! account's list), and Claude Code, Copilot CLI and Grok Build, which have no
 //! session-only way, by recording the worktree in the member's own file.
 
 use std::path::{Path, PathBuf};
@@ -30,10 +30,14 @@ fn same(a: &Path, b: &Path) -> bool {
 
 /// Paths agy trusts, from its settings file's contents.
 fn trusted_paths(settings: &str) -> Vec<PathBuf> {
-    serde_json::from_str::<serde_json::Value>(settings)
+    folder_list(serde_json::from_str(settings), "trustedWorkspaces")
+}
+
+fn folder_list(settings: serde_json::Result<serde_json::Value>, key: &str) -> Vec<PathBuf> {
+    settings
         .ok()
         .and_then(|v| {
-            v.get("trustedWorkspaces")?.as_array().map(|list| {
+            v.get(key)?.as_array().map(|list| {
                 list.iter()
                     .filter_map(|p| p.as_str().map(PathBuf::from))
                     .collect()
@@ -103,7 +107,7 @@ fn worktrees_of(worktree: &Path) -> Option<Vec<PathBuf>> {
 }
 
 /// Whether `trusted` covers one of `worktrees`: names it, or, with
-/// `inherits` (Claude Code, Grok Build), a folder holding it.
+/// `inherits` (Claude Code, Copilot CLI, Grok Build), a folder holding it.
 fn covers(trusted: &[PathBuf], worktrees: &[PathBuf], inherits: bool) -> bool {
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let trusted: Vec<PathBuf> = trusted.iter().map(|t| canonical(t)).collect();
@@ -189,6 +193,11 @@ fn trust_file(cli: AgentCli, home: &Path, account: bool) -> Option<TrustFile> {
             codex_trusted,
             false,
         ),
+        AgentCli::Copilot => (
+            tool_dir(home, account, "COPILOT_HOME", ".copilot").join("config.json"),
+            |contents| folder_list(crate::jsonc::parse(contents), "trustedFolders"),
+            true,
+        ),
         AgentCli::Grok => (
             tool_dir(home, account, "GROK_HOME", ".grok").join("trusted_folders.toml"),
             grok_trusted,
@@ -202,7 +211,7 @@ fn trust_file(cli: AgentCli, home: &Path, account: bool) -> Option<TrustFile> {
 }
 
 /// Whether `cli` in `home` trusts one of `worktrees`: itself, or (Claude
-/// Code, Grok Build) a folder holding it.
+/// Code, Copilot CLI, Grok Build) a folder holding it.
 fn trusts(cli: AgentCli, home: &Path, account: bool, worktrees: &[PathBuf]) -> bool {
     let Some((file, read, inherits)) = trust_file(cli, home, account) else {
         return false;
@@ -324,6 +333,32 @@ fn record_claude(home: &Path, folder: &Path) -> Result<(), String> {
     })
 }
 
+fn record_copilot(home: &Path, folder: &Path) -> Result<(), String> {
+    let file = home.join(".copilot/config.json");
+    update(home, &file, |contents| {
+        let contents = contents.unwrap_or("{}");
+        let header: String = contents
+            .split_inclusive('\n')
+            .take_while(|line| line.trim_start().starts_with("//"))
+            .collect();
+        let mut config =
+            crate::jsonc::parse::<serde_json::Value>(contents).map_err(|e| e.to_string())?;
+        let folders = config
+            .as_object_mut()
+            .ok_or_else(|| format!("{} isn't a JSON object", file.display()))?
+            .entry("trustedFolders")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+            .ok_or_else(|| format!("{}'s trustedFolders isn't an array", file.display()))?;
+        let path = serde_json::json!(folder);
+        if !folders.contains(&path) {
+            folders.push(path);
+        }
+        let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+        Ok(format!("{header}{json}\n"))
+    })
+}
+
 /// Records `folder` as trusted in Grok Build's `trusted_folders.toml` in
 /// `home`, keeping the rest.
 fn record_grok(home: &Path, folder: &Path) -> Result<(), String> {
@@ -356,7 +391,7 @@ fn record_grok(home: &Path, folder: &Path) -> Result<(), String> {
 /// For `cli` run as a task's agent in member home `home`: trusts
 /// `worktree` when the server's account (`account`, its home) trusts its
 /// repository and the member's agent doesn't. Returns arguments for the
-/// session (Codex); records it in the member's file for Claude Code and
+/// session (Codex); records it in the member's file for Claude Code, Copilot CLI and
 /// Grok Build. agy: see `agy_settings_in`. Blocking: reads files and runs
 /// `git`.
 pub fn for_member(
@@ -390,6 +425,7 @@ fn grant(
     let real = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
     match cli {
         AgentCli::Claude => record_claude(home, &real).map(|()| Vec::new()),
+        AgentCli::Copilot => record_copilot(home, &real).map(|()| Vec::new()),
         AgentCli::Grok => record_grok(home, &real).map(|()| Vec::new()),
         AgentCli::Codex => {
             // Codex keys trust by the repository's main worktree.
@@ -569,6 +605,7 @@ mod tests {
             AgentCli::Claude,
             AgentCli::Codex,
             AgentCli::Grok,
+            AgentCli::Copilot,
             AgentCli::Agy,
         ] {
             assert!(grant(cli).is_empty());
@@ -592,6 +629,33 @@ mod tests {
         write(
             account.path().join(".grok/trusted_folders.toml"),
             format!("[folders.{}]\ntrusted = true\n", key(&main)),
+        );
+        let header =
+            "// User settings belong in settings.json.\n// This file is managed automatically.\n";
+        let copilot = member.path().join(".copilot/config.json");
+        assert!(!copilot.exists());
+        write(
+            account.path().join(".copilot/config.json"),
+            format!(
+                "{header}{}",
+                serde_json::json!({"trustedFolders":[repos.path()]})
+            ),
+        );
+        write(
+            copilot.clone(),
+            format!(
+                "{header}{}",
+                serde_json::json!({"theme":"dark","trustedFolders":["/other"]})
+            ),
+        );
+        assert!(grant(AgentCli::Copilot).is_empty());
+        assert!(grant(AgentCli::Copilot).is_empty());
+        let contents = std::fs::read_to_string(copilot).unwrap();
+        assert!(contents.starts_with(header));
+        let settings = crate::jsonc::parse::<serde_json::Value>(&contents).unwrap();
+        assert_eq!(
+            settings,
+            serde_json::json!({"theme":"dark","trustedFolders":["/other",real]})
         );
         // The member's own config is kept.
         write(
@@ -698,7 +762,7 @@ mod tests {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
         let real = |p: &Path| std::fs::canonicalize(p).unwrap();
-        for cli in [AgentCli::Claude, AgentCli::Grok] {
+        for cli in [AgentCli::Claude, AgentCli::Grok, AgentCli::Copilot] {
             granted(cli, member.path(), &first).unwrap();
             granted(cli, member.path(), &second).unwrap();
         }
@@ -711,6 +775,12 @@ mod tests {
         for worktree in [&first, &second] {
             let key = real(worktree).to_string_lossy().into_owned();
             assert_eq!(claude["projects"][&key]["hasTrustDialogAccepted"], true);
+            assert!(trusts(
+                AgentCli::Copilot,
+                member.path(),
+                false,
+                &[real(worktree)]
+            ));
             assert!(grok_trusted(&grok).contains(&real(worktree)));
         }
         // The main worktree's trust covers its worktrees for Claude Code.

@@ -328,7 +328,7 @@ echo "$banner"
 # hooks, after oodi is up since their downloads can take long; retried at
 # each boot until all succeed.
 if [[ ! -e "$state/agents.done" ]]; then
-    say "installing Rust and the agents (Claude Code, Codex, Antigravity, Grok Build)"
+    say "installing Rust and the agents (Claude Code, Codex, Antigravity, Grok Build, GitHub Copilot CLI)"
     ok=1
     bash "$lib/provision.sh" || { ok=''; say "installing Rust failed"; }
     bash "$lib/install-agents.sh" || { ok=''; say "some agents failed to install"; }

@@ -106,7 +106,7 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
         AgentCli::Claude => read_claude(program, path, &run_as).await,
         AgentCli::Codex => read_codex(program, path, &run_as).await,
         AgentCli::Agy => read_agy(path, &run_as).await,
-        AgentCli::Opencode => Ok(AgentModels::default()),
+        AgentCli::Opencode | AgentCli::Copilot => Ok(AgentModels::default()),
         AgentCli::Grok => read_grok(program, path, &run_as).await,
     };
     let models = read.unwrap_or_else(|error| {
