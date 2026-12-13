@@ -632,6 +632,11 @@ mod tests {
         assert_eq!(id, 1);
         epics.update(id, |e| {
             e.by_reference.insert("spec.md".into());
+            e.planner_agent = Some(crate::tasks::AgentSpec {
+                cli: crate::tasks::AgentCli::Codex,
+                model: Some("custom".into()),
+                effort: Some("high".into()),
+            });
         });
         let again = Epics::new(events);
         again.load(path);
