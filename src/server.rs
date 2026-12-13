@@ -1087,14 +1087,18 @@ pub(crate) async fn api_notify(
     StatusCode::NO_CONTENT.into_response()
 }
 
-/// The reporter and its ancestors. None skips a known headless reporter.
+/// The reporter and its ancestors. None skips the hook.
 fn hook_lineage(headers: &HeaderMap) -> Option<Vec<AgentProcess>> {
-    let pid = headers
-        .get("x-oodi-agent-pid")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u32>().ok())
-        .filter(|pid| *pid > 1);
-    pid.map_or_else(|| Some(Vec::new()), process_lineage)
+    let Some(pid) = headers.get("x-oodi-agent-pid") else {
+        return Some(Vec::new());
+    };
+    let copilot = headers
+        .get("x-oodi-agent")
+        .is_some_and(|agent| agent == "copilot");
+    match pid.to_str().ok().and_then(|pid| pid.parse::<u32>().ok()) {
+        Some(pid) if pid > 1 => process_lineage(pid, copilot),
+        _ => (!copilot).then(Vec::new),
+    }
 }
 
 /// Hooks report their parent, which for Grok Build is a helper of the agent
@@ -1103,9 +1107,9 @@ fn hook_lineage(headers: &HeaderMap) -> Option<Vec<AgentProcess>> {
 /// report themselves, and an agent above a headless one is its parent.
 const HOOK_HELPER_DEPTH: usize = 4;
 
-fn process_lineage(pid: u32) -> Option<Vec<AgentProcess>> {
+fn process_lineage(pid: u32, copilot_hook: bool) -> Option<Vec<AgentProcess>> {
     let Ok(mut system) = System::new() else {
-        return Some(Vec::new());
+        return (!copilot_hook).then(Vec::new);
     };
     let mut lineage = Vec::new();
     let mut agent_at = None;
@@ -1120,19 +1124,16 @@ fn process_lineage(pid: u32) -> Option<Vec<AgentProcess>> {
         system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, refresh);
         let process = system.process(id);
         if depth < HOOK_HELPER_DEPTH && agent_at.is_none() {
-            agent_at = process
-                .and_then(|process| agent_of(current, process))
-                .map(|agent| (depth, agent));
-            // Copilot's native binary runs hooks even in prompt mode.
-            // Check only the reporter, never a parent running another CLI.
+            let agent = process.and_then(|process| agent_of(current, process));
+            // Copilot runs hooks in prompt mode too. Only its own command
+            // line can confirm the TUI, even if a parent is interactive.
             if depth == 0
-                && agent_at.is_none()
-                && process
-                    .and_then(|p| p.cmd().first())
-                    .is_some_and(|exe| std::path::Path::new(exe).ends_with("copilot"))
+                && agent != Some("copilot")
+                && (copilot_hook || process.is_some_and(is_native_copilot))
             {
                 return None;
             }
+            agent_at = agent.map(|agent| (depth, agent));
         }
         lineage.push(AgentProcess {
             pid: current,
@@ -1147,6 +1148,14 @@ fn process_lineage(pid: u32) -> Option<Vec<AgentProcess>> {
         lineage.drain(..depth);
     }
     Some(lineage)
+}
+
+fn is_native_copilot(process: &sysinfo::Process) -> bool {
+    process.name() == "copilot"
+        || process
+            .cmd()
+            .first()
+            .is_some_and(|exe| std::path::Path::new(exe).ends_with("copilot"))
 }
 
 fn agent_of(pid: u32, process: &sysinfo::Process) -> Option<&'static str> {
@@ -2210,18 +2219,42 @@ mod pane_notification_tests {
         let session = manager.create_session(None).await;
         let pane = manager.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
         let state = Arc::new(tokio::sync::RwLock::new(manager));
-        let reporter = |mode| {
-            let child = Command::new("/bin/sh")
-                .arg0("copilot")
-                .args(["-c", "read line", mode, "hello"])
+        let reporter = async |mode: &str| {
+            let argv = ["copilot", "-c", "read line", mode, "hello"];
+            let mut child = Command::new("/bin/sh")
+                .arg0(argv[0])
+                .args(&argv[1..])
                 .stdin(Stdio::piped())
                 .spawn()
                 .unwrap();
+            // Linux can still expose the parent's argv or an empty cmdline after spawn.
+            let pid = Pid::from_u32(child.id());
+            let mut system = System::new().unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    system.refresh_processes_specifics(
+                        ProcessesToUpdate::Some(&[pid]),
+                        true,
+                        ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::Always),
+                    );
+                    if system.process(pid).is_some_and(|p| p.cmd() == argv) {
+                        break;
+                    }
+                    assert!(child.try_wait().unwrap().is_none(), "reporter exited early");
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("Copilot reporter command line never became visible");
             let mut headers = HeaderMap::new();
+            headers.insert("x-oodi-agent", "copilot".parse().unwrap());
             headers.insert("x-oodi-agent-pid", child.id().to_string().parse().unwrap());
             (child, headers)
         };
-        let (mut child, headers) = reporter("-p");
+        let (mut child, headers) = reporter("-p").await;
+        let mut pid_only = headers.clone();
+        pid_only.remove("x-oodi-agent");
+        assert!(hook_lineage(&pid_only).is_none());
         for event in [
             "SessionStart",
             "UserPromptSubmit",
@@ -2245,10 +2278,22 @@ mod pane_notification_tests {
         }
         child.wait().unwrap();
 
-        let (mut tui, headers) = reporter("-i");
+        let (mut tui, headers) = reporter("-i").await;
         let lineage = hook_lineage(&headers).unwrap();
         tui.wait().unwrap();
         assert_eq!(lineage[0].pid, tui.id());
+    }
+
+    #[test]
+    fn local_copilot_hooks_require_a_matching_reporter() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-oodi-agent", "copilot".parse().unwrap());
+        // Guests have no host PID.
+        assert_eq!(hook_lineage(&headers), Some(Vec::new()));
+        for pid in [0, i32::MAX as u32, std::process::id()] {
+            headers.insert("x-oodi-agent-pid", pid.to_string().parse().unwrap());
+            assert!(hook_lineage(&headers).is_none());
+        }
     }
 
     #[tokio::test]

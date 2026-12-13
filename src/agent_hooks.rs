@@ -549,6 +549,16 @@ mod tests {
     }
 
     #[test]
+    fn copilot_hooks_identify_the_reporter() {
+        let config = AgentCli::Copilot.generated_hooks().unwrap();
+        for (event, hooks) in config["hooks"].as_object().unwrap() {
+            let command = hooks[0]["bash"].as_str().unwrap();
+            assert!(command.contains("X-Oodi-Agent: copilot"), "{event}");
+            assert!(command.contains("X-Oodi-Agent-Pid: ${PPID}"), "{event}");
+        }
+    }
+
+    #[test]
     fn antigravity_hooks_are_named_and_report_to_the_pane() {
         let parsed: Value = serde_json::from_str(AgentCli::Agy.hook_snippet()).unwrap();
         let hook = parsed["oodi"].as_object().unwrap();

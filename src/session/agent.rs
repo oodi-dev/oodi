@@ -403,7 +403,7 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
         {
             Some("agy")
         }
-        "copilot" if copilot_is_tui(args) => Some("copilot"),
+        "copilot" if !process.command.is_empty() && copilot_is_tui(args) => Some("copilot"),
         // Grok Build's TUI; its subcommands and headless runs aren't agents
         // in the pane (chats run `grok agent stdio`).
         "grok" if grok_is_tui(args) => Some("grok"),
@@ -1599,6 +1599,7 @@ mod tests {
             assert_eq!(detect(line), Some("copilot"), "{line}");
         }
         for line in [
+            "", // The process name alone cannot distinguish prompt mode.
             "copilot -p ask",
             "copilot -pask",
             "copilot -sp hello",

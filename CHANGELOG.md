@@ -38,6 +38,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Headless GitHub Copilot CLI runs no longer appear as pane agents when
+  oodi can't read the local process's command line. Update existing hooks
+  with `oodi skill setup --agent copilot`
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A76-headless-copilot-hooks)).
 - The collapsed side nav shows matching compact counts on **Agents** and
   **Needs you**. A thin ring separates each count from its icon
   ([#414](https://github.com/oodi-dev/oodi/pull/414)).

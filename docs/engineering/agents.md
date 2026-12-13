@@ -122,10 +122,13 @@ children, caches the `oodi skill context` promise per root session until
 `experimental.chat.system.transform` rebuilds the prompt.
 
 Copilot CLI 1.0.125 reports OSC 7501 with `app=copilot`. It also runs
-hooks in prompt mode. `process_lineage` ignores a direct Copilot reporter
-whose arguments identify a noninteractive command. Guest requests have
-no host PID. A tool completion carries no lineage and cannot start an
-agent on its own. Copilot's
+hooks in prompt mode. Copilot status hooks send `X-Oodi-Agent: copilot`
+alongside `X-Oodi-Agent-Pid`. For local hooks that can start an agent,
+`process_lineage` requires the reporter's command line to identify a
+Copilot TUI. A missing process, unreadable command line or unrelated PID
+cannot establish that. The process scan also skips Copilot when it has
+only a process name. Guest requests have no host PID. A tool completion
+carries no lineage and cannot start an agent on its own. Copilot's
 [user hooks](https://docs.github.com/en/copilot/reference/hooks-reference)
 in `~/.copilot/hooks/oodi.json` are flat arrays of Bash commands.
 Only marked commands belong to oodi here. The historical unmarked
