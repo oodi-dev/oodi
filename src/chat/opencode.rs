@@ -75,6 +75,20 @@ fn normalize(inherited: &str) -> Option<String> {
     }
 }
 
+// Permission names themselves can be patterns. Adding a later exact rule
+// would take precedence even over a matching denial.
+fn matches_wildcard(rules: &Value, action: &str) -> bool {
+    rules.as_mapping().is_some_and(|rules| {
+        rules.keys().filter_map(Value::as_str).any(|key| {
+            if !key.contains(['*', '?']) {
+                return false;
+            }
+            let pattern = regex::escape(key).replace(r"\*", ".*").replace(r"\?", ".");
+            regex::Regex::new(&format!("^{pattern}$")).map_or(true, |re| re.is_match(action))
+        })
+    })
+}
+
 fn defaults(permissions: Permissions, config: &Value, inherited: &str) -> Result<String, String> {
     let mut inline: Value = if inherited.trim().is_empty() {
         Value::Mapping(Default::default())
@@ -94,8 +108,8 @@ fn defaults(permissions: Permissions, config: &Value, inherited: &str) -> Result
                 continue;
             }
             if !local[action].is_null()
-                || !local["*"].is_null()
-                || !config["permission"]["*"].is_null()
+                || matches_wildcard(local, action)
+                || matches_wildcard(&config["permission"], action)
             {
                 continue;
             }
@@ -150,6 +164,23 @@ mod tests {
             }
             assert!(config["permission"].is_null());
         }
+    }
+
+    #[test]
+    fn wildcard_tool_denials_survive_defaults() {
+        let config = serde_json::from_str(
+            r#"{
+            "permission":{"b*":"deny", "web*":"ask"},
+            "agent":{"build":{"permission":{"ed?t":"deny"}}}
+        }"#,
+        )
+        .unwrap();
+        let content = defaults(Permissions::Ask, &config, "").unwrap();
+        let inline: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(
+            inline,
+            json!({"agent":{"general":{"permission":{"edit":"ask"}}}})
+        );
     }
 
     #[test]

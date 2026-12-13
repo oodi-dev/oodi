@@ -114,7 +114,8 @@ It adds defaults to `OPENCODE_CONFIG_CONTENT` for the ACP child. Set
 `bash` to ask for build, general, plan and explore. In `ask`, set `edit`
 only for build and general. A global edit rule would override the built-in
 plan and explore restrictions. In `accept-edits`, approve edit requests in
-the driver. Leave explicit policies and custom agents alone. OpenCode
+the driver. Leave explicit policies, including wildcard tool names such as `b*`,
+and custom agents alone. OpenCode
 1.19.6 uses the last matching rule. Where a global tool has only specific
 patterns, put the fallback first in the agent's rules, then copy the
 patterns in their original order. Merging a wildcard into the global
