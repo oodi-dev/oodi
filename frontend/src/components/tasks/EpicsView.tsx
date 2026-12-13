@@ -223,7 +223,11 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const { epic, tab } = shownPage.current;
     if (!started || epic !== id || tab !== 'docs') return;
     const active = document.activeElement;
-    const from = active && active !== document.body ? sectionOf(active)?.getAttribute('data-agent-section') : 'docs';
+    // Nowhere, or still in the confirmation that started it (it gives focus back a frame after closing), counts as the docs.
+    const from =
+      active && active !== document.body && !active.closest(DIALOGS)
+        ? sectionOf(active)?.getAttribute('data-agent-section')
+        : 'docs';
     if (from === 'docs' || from === 'detail') showSection('compaction');
   };
   /** The compaction section shows a compaction in review. */
