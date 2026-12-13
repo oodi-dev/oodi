@@ -18,9 +18,19 @@ export function BadgedIcon({
           variant="warning"
           label={count}
           {...data}
-          className="pointer-events-none absolute -end-2.5 -top-2"
-          // Badge caps its width at its container's, here the icon, which clips the count.
-          style={{ maxWidth: 'none' }}
+          className="pointer-events-none absolute -end-[7px] -top-[7px] tabular-nums"
+          style={{
+            height: 14,
+            minWidth: 14,
+            maxWidth: 'none',
+            width: 'max-content',
+            paddingInline: 3,
+            fontSize: 10,
+            lineHeight: 1,
+            fontWeight: 600,
+            // Separate the opaque warning fill from a warning-colored icon.
+            boxShadow: '0 0 0 1px var(--color-background-body)',
+          }}
         />
       )}
     </span>
