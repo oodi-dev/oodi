@@ -250,6 +250,34 @@ login`). The login stays in their home. Agents installed for the account,
 in its `~/.local/bin`, are found by everyone; a member can install their
 own in theirs.
 
+**Work outside panes.** What oodi runs for a member outside their panes runs
+in their home, with the same variables:
+
+- Plan limits in the Agents view's Usage tab, the new task form's model
+  menus, and the Health tab start the agent CLIs as the member viewing them,
+  so each member sees the limits and models of their own logins. Each
+  member's are read and kept apart; the access token gets the server's own.
+- The file browser's Git mode (fetch, pull, push, branches, stashes, and
+  worktrees) runs `git` as the member who asked, so a push uses their
+  credentials, Git config, and hooks.
+
+The native editor's language servers stay shared and run as the server.
+
+**Forge status uses a service account.** The pull request and CI badges on
+panes are polled once for everyone, in the server's own environment, so they
+use the account's `gh`, `glab`, or `gt` login, not any member's. Log one in
+for the account as a service account, outside members' panes (in a shell of
+the account itself, such as over SSH, or a pane without an owner):
+
+```sh
+gh auth login --hostname github.com     # GitHub
+glab auth login --hostname gitlab.com   # GitLab
+gt auth login                           # Gitea
+```
+
+A read-only token is enough: status only reads pull requests and checks.
+Health's forge CLI rows say they run as the server.
+
 **`~` means two things.** In a member's shell, `~` is their home. Server
 settings, such as `[tasks] clone-dir` and repositories given as `~/…`, keep
 meaning the account's home, so everyone's tasks share checkouts.

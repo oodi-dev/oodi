@@ -3,6 +3,7 @@
 //! `initialize` control request, Codex's `model/list`, `agy models`, and
 //! `grok models`.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ use axum::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 use crate::agent_launch::Agent;
 use crate::agent_limits::{
@@ -22,6 +24,7 @@ use crate::agent_limits::{
     CLAUDE_ARGS, CODEX_ARGS, READ_TIMEOUT,
 };
 use crate::tasks::AgentCli;
+use crate::team::RunAs;
 use crate::AppState;
 
 /// Models change with CLI updates, so a list is kept a while.
@@ -54,8 +57,20 @@ struct Cached {
     models: AgentModels,
 }
 
-/// Per CLI, held across a read so concurrent menus share it.
-static CACHE: LazyLock<[Mutex<Option<Cached>>; 4]> = LazyLock::new(Default::default);
+type Caches = [Mutex<Option<Cached>>; 4];
+
+/// Per member (`RunAs::key`, `None` for the server), whose logins may offer
+/// different models, then per CLI, held across a read so concurrent menus
+/// share it. Members are few, so theirs are kept.
+static CACHE: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, &'static Caches>>> =
+    LazyLock::new(Default::default);
+
+fn caches(key: Option<Uuid>) -> &'static Caches {
+    let mut caches = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    caches
+        .entry(key)
+        .or_insert_with(|| Box::leak(Box::default()))
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/agent-models/{cli}", get(models))
@@ -68,7 +83,16 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
         AgentCli::Agy => 2,
         AgentCli::Grok => 3,
     };
-    let mut cached = CACHE[index].lock().await;
+    let run_as = match RunAs::actor().await {
+        Ok(run_as) => run_as,
+        Err(error) => {
+            return Json(AgentModels {
+                error: Some(error),
+                ..Default::default()
+            })
+        }
+    };
+    let mut cached = caches(run_as.key())[index].lock().await;
     if let Some(cached) = cached.as_ref() {
         let keep = if cached.models.error.is_some() {
             KEEP_FAILURE
@@ -86,12 +110,12 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
         AgentCli::Agy => AGY_PROGRAM.into(),
         AgentCli::Grok => agent_program(Agent::Grok),
     };
-    let [path] = programs_paths(&shell, [program.clone()], AskShell::Retry).await;
+    let [path] = programs_paths(&shell, [program.clone()], AskShell::Retry, &run_as).await;
     let read = match cli {
-        AgentCli::Claude => read_claude(program, path).await,
-        AgentCli::Codex => read_codex(program, path).await,
-        AgentCli::Agy => read_agy(path).await,
-        AgentCli::Grok => read_grok(program, path).await,
+        AgentCli::Claude => read_claude(program, path, &run_as).await,
+        AgentCli::Codex => read_codex(program, path, &run_as).await,
+        AgentCli::Agy => read_agy(path, &run_as).await,
+        AgentCli::Grok => read_grok(program, path, &run_as).await,
     };
     let models = read.unwrap_or_else(|error| {
         tracing::warn!("agent models: {error}");
@@ -107,10 +131,15 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
     Json(models)
 }
 
-async fn read_claude(program: OsString, path: Option<OsString>) -> Result<AgentModels, String> {
+async fn read_claude(
+    program: OsString,
+    path: Option<OsString>,
+    run_as: &RunAs,
+) -> Result<AgentModels, String> {
     let reply = exchange(
         program,
         path,
+        run_as,
         CLAUDE_ARGS,
         &[json!({
             "type": "control_request",
@@ -168,10 +197,15 @@ fn parse_claude(models: &Value) -> Result<AgentModels, String> {
     })
 }
 
-async fn read_codex(program: OsString, path: Option<OsString>) -> Result<AgentModels, String> {
+async fn read_codex(
+    program: OsString,
+    path: Option<OsString>,
+    run_as: &RunAs,
+) -> Result<AgentModels, String> {
     let reply = exchange(
         program,
         path,
+        run_as,
         CODEX_ARGS,
         &[
             json!({
@@ -222,18 +256,18 @@ fn parse_codex(data: &Value) -> Result<AgentModels, String> {
     })
 }
 
-async fn read_agy(path: Option<OsString>) -> Result<AgentModels, String> {
-    let search = path.clone().or_else(|| std::env::var_os("PATH"));
-    let program = search
+async fn read_agy(path: Option<OsString>, run_as: &RunAs) -> Result<AgentModels, String> {
+    let program = run_as
+        .search_path(path.as_deref())
         .and_then(|search| find_in(OsStr::new(AGY_PROGRAM), &search))
         .ok_or_else(|| format!("{AGY_PROGRAM}: not found"))?;
     // An agy without the command would take "models" as a prompt.
-    let help = run_to_end(&program, path.clone(), &["--help"], READ_TIMEOUT).await?;
+    let help = run_to_end(&program, path.clone(), run_as, &["--help"], READ_TIMEOUT).await?;
     let help = [help.stdout, help.stderr].concat();
     if !has_models_command(&String::from_utf8_lossy(&help)) {
         return Err(format!("{AGY_PROGRAM} has no models command"));
     }
-    let output = run_to_end(&program, path, &["models"], READ_TIMEOUT).await?;
+    let output = run_to_end(&program, path, run_as, &["models"], READ_TIMEOUT).await?;
     if !output.status.success() {
         return Err(format!("{AGY_PROGRAM} models failed: {}", output.status));
     }
@@ -266,12 +300,16 @@ fn parse_agy(output: &str) -> Vec<AgentModel> {
         .collect()
 }
 
-async fn read_grok(program: OsString, path: Option<OsString>) -> Result<AgentModels, String> {
-    let search = path.clone().or_else(|| std::env::var_os("PATH"));
-    let program = search
+async fn read_grok(
+    program: OsString,
+    path: Option<OsString>,
+    run_as: &RunAs,
+) -> Result<AgentModels, String> {
+    let program = run_as
+        .search_path(path.as_deref())
         .and_then(|search| find_in(&program, &search))
         .ok_or_else(|| format!("{}: not found", program.to_string_lossy()))?;
-    let output = run_to_end(&program, path, &["models"], READ_TIMEOUT).await?;
+    let output = run_to_end(&program, path, run_as, &["models"], READ_TIMEOUT).await?;
     if !output.status.success() {
         return Err(format!("grok models failed: {}", output.status));
     }

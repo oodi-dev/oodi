@@ -10,7 +10,10 @@
 
 pub mod api;
 pub mod homes;
+mod run_as;
 pub mod users;
+
+pub use run_as::RunAs;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

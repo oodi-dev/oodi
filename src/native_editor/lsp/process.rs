@@ -155,6 +155,8 @@ pub async fn locate(
             shell,
             [program.clone()],
             crate::agent_limits::AskShell::Retry,
+            // Language servers are shared, run as the server.
+            &crate::team::RunAs::server(),
         )
         .await;
         let found = shell_path

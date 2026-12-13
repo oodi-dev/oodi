@@ -15,6 +15,12 @@ actions, saved state, and API types can change in any release.
   their Git identity and oodi's agent hooks. Their panes start with it as
   `HOME`, so agent, Git, and forge logins are per member. **Settings →
   Account** shows the home and the agents' setup.
+- In team mode, plan limits, the new task form's model menus, and the Health
+  tab run the agent CLIs in the home of the member viewing them, so each
+  member sees their own logins' limits and models, and Git mode's fetch,
+  pull, push, branch, stash, and worktree actions run as the member who
+  asked. Forge status keeps using the server's own login; the Access docs
+  say how to log it in as a service account.
 - The Agents view works from the keyboard. Each page takes keys without the
   prefix, the same key meaning the same on every page (`n` new, `/` filter,
   `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes, `r` retry;

@@ -24,7 +24,11 @@ type Report = { groups: Group[]; path: string[] };
 /** `/api/health/stream`'s events, as each check finishes. */
 async function streamHealth(signal: AbortSignal, onEvent: (event: HealthEvent) => void) {
   const response = await fetch('/api/health/stream', { signal, cache: 'no-store' });
-  if (!response.ok || !response.body) throw new Error(`Could not check the server (${response.status}).`);
+  if (!response.ok || !response.body) {
+    // A member whose home can't be made gets the reason.
+    const reason = response.ok ? '' : (await response.text()).trim();
+    throw new Error(reason || `Could not check the server (${response.status}).`);
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffered = '';
   for (;;) {

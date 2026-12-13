@@ -59,7 +59,19 @@ async fn pass(state: &AppState) -> Option<u64> {
     for (pane, chat, seq, agent) in look_up {
         let state = state.clone();
         tokio::spawn(async move {
-            let at = crate::agent_limits::exhausted_reset(&state, agent).await;
+            // As the pane's owner, whose logins its agent uses.
+            let owner = state
+                .read()
+                .await
+                .find_pane(pane)
+                .and_then(|pane| pane.owner);
+            let at = match crate::team::RunAs::member(owner).await {
+                Ok(run_as) => crate::agent_limits::exhausted_reset(&state, agent, run_as).await,
+                Err(error) => {
+                    tracing::warn!("plan limits for pane {pane}: {error}");
+                    None
+                }
+            };
             let mut mgr = state.write().await;
             // Saved with the pane, so a restart keeps it.
             if let Some(info) = mgr.chats.lookup_done(pane, chat, seq, at) {

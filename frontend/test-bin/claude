@@ -26,7 +26,7 @@ if [ "${1:-}" = --version ]; then
   fi
   exit 0
 fi
-# Model lists for the new task form, plan limits (no answer), and chats.
+# Model lists for the new task form, plan limits (see get_usage), and chats.
 # Codex takes `-c` options (telemetry) before its subcommand.
 sub=("$@")
 while [ "${sub[0]:-}" = -c ]; do sub=("${sub[@]:2}"); done
@@ -45,6 +45,13 @@ fi
 if [ "${1:-}" = -p ] && [ "${2:-}" = --safe-mode ]; then
   IFS= read -r line || exit 2
   case "$line" in
+    # Plan limits, only with ~/.fake-limits, named after the home it runs in.
+    *'"get_usage"'*)
+      [ -e "$HOME/.fake-limits" ] || exit 2
+      plan="$(basename "$HOME")"
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"subscription_type":"'"$plan"'","rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session","percent":10,"severity":"normal"}]}}}}'
+      exit 0
+      ;;
     *'"initialize"'*)
       if [ -n "$dir" ] && [ -e "$dir/no-models" ]; then
         echo '{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[]}}}'

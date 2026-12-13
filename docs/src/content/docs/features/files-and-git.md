@@ -72,6 +72,8 @@ uppercase letter.
 
 As in Magit, one key opens a popup and a second runs an action. In the fetch,
 pull, push, and stash popups, `-` followed by a letter toggles a flag first.
+In [team mode](../configuration/access.md#homes), `git` runs in the home of
+the member who asked, with their credentials and Git config.
 
 | Key | Popup    | Actions                                                                 | Flags |
 | --- | -------- | ----------------------------------------------------------------------- | ----- |
@@ -123,6 +125,10 @@ the one you need and log in:
 | GitHub | [`gh`](https://cli.github.com)              | `gh auth login`   |
 | GitLab | [`glab`](https://gitlab.com/gitlab-org/cli) | `glab auth login` |
 | Gitea  | [`gt`](https://gitea.com/gitea/cli)         | `gt auth login`   |
+
+In [team mode](../configuration/access.md#homes), status is polled with the
+server's own login, not a member's: log the CLI in for the server's account,
+as a service account.
 
 Only github.com, gitlab.com, gitea.com, and the hosts you list are asked, so a
 remote can't send a CLI's credentials elsewhere. List self-hosted instances,

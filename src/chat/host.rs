@@ -738,6 +738,8 @@ async fn check_version(agent: AgentCli) -> Result<(), String> {
     let output = crate::agent_limits::run_to_end(
         std::path::Path::new(&program),
         None,
+        // The host runs in its pane, with its owner's environment.
+        &crate::team::RunAs::server(),
         &["--version"],
         VERSION_TIMEOUT,
     )

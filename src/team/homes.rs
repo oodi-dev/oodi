@@ -77,6 +77,11 @@ impl Homes {
     }
 }
 
+/// The Unix account's own home, whose toolchains members share.
+pub fn real_home() -> Option<&'static Path> {
+    homes().real_home.as_deref()
+}
+
 /// The home of the member with `handle`; `None` where members get no homes.
 pub fn home_of(handle: &str) -> Option<PathBuf> {
     if cfg!(not(unix)) {

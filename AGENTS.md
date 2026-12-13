@@ -2001,6 +2001,18 @@ the account's `CARGO_HOME`/`RUSTUP_HOME`, minus variables naming the account's
 own config) goes over any caller's (`oodi popup`, command panes). Settings →
 Account runs `oodi skill status`/`setup` in the home
 (`/api/team/account/agents`).
+Work outside panes runs as a `team::RunAs`: `RunAs::actor()` (the
+request's member, home made or an error, else the server), whose `apply`
+puts the member environment on a `Command` with `PATH` continuing from what
+the server would use. Plan limits, model lists (caches and shell `PATH`s
+keyed by `RunAs::key`, so per member, `None` for the server), Health (agents
+and Git), `file_git_ops::run_git` from the files socket, and `worktree.rs`
+(its `git` reads `RunAs::thread()`, set by `as_actor`'s blocking work) run
+this way. Forge status, the native editor's language servers and blame, and
+chat hosts' version checks use `RunAs::server()`; Health notes forge CLIs
+run as the server's login. Team test stacks give the server an empty `HOME`
+(`account`), as members' `PATH`s put the account's `~/.local/bin` before the
+fake CLIs.
 
 Only one running server may own a persistence profile (held OS file lock).
 

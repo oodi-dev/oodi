@@ -324,7 +324,14 @@ pub async fn blame(
         rel,
     ];
     // Untracked files have nothing to blame.
-    let Ok(out) = crate::file_git_ops::run_git(&file.workdir, &args, Some(contents)).await else {
+    let Ok(out) = crate::file_git_ops::run_git(
+        &file.workdir,
+        &args,
+        Some(contents),
+        &crate::team::RunAs::server(),
+    )
+    .await
+    else {
         return Ok(None);
     };
     let Some(mut blame) = parse_porcelain(&out) else {
@@ -339,7 +346,13 @@ pub async fn blame(
                 "--format=%B".into(),
                 commit.clone(),
             ];
-            let message = crate::file_git_ops::run_git(&file.workdir, &args, None).await?;
+            let message = crate::file_git_ops::run_git(
+                &file.workdir,
+                &args,
+                None,
+                &crate::team::RunAs::server(),
+            )
+            .await?;
             blame.message = Some(message);
         }
     }

@@ -60,7 +60,8 @@ server, Usage shows the percentage used and reset time for each subscription
 limit, including use outside oodi. Antigravity's limits are shared by groups
 of models, so each is named by its window and group. Grok Build reports one
 limit for its plan, through `grok usage --json`. Agents using an API key, or not logged in,
-aren't listed.
+aren't listed. In [team mode](../configuration/access.md#homes), each member
+sees the limits of their own logins, read in their home.
 
 oodi reads limits through the CLI without sending a prompt or reading
 credentials. For Antigravity it first checks the CLI's version and reads only
