@@ -158,12 +158,14 @@ impl AgentCli {
                 generated,
                 is_ours: agent_hooks::is_oodi_hook,
             },
-            AgentCli::Claude | AgentCli::Codex | AgentCli::Grok | AgentCli::Copilot => {
-                Hooks::Merged {
-                    generated,
-                    is_ours: agent_hooks::is_oodi_hook,
-                }
-            }
+            AgentCli::Copilot => Hooks::Merged {
+                generated,
+                is_ours: agent_hooks::is_copilot_hook,
+            },
+            AgentCli::Claude | AgentCli::Codex | AgentCli::Grok => Hooks::Merged {
+                generated,
+                is_ours: agent_hooks::is_oodi_hook,
+            },
         }
     }
 
@@ -978,15 +980,23 @@ mod tests {
     #[test]
     fn copilot_flat_hooks_preserve_user_commands() {
         let path = temp();
-        let original =
-            json!({"version":1,"hooks":{"SessionStart":[{"type":"command","bash":"echo user"}]}});
+        let template = AgentCli::Copilot.generated_hooks();
+        let unmarked = template["hooks"]["Stop"][0]["bash"]
+            .as_str()
+            .unwrap()
+            .strip_suffix(" # oodi-notify")
+            .unwrap();
+        let original = json!({"version": 1, "hooks": {
+            "SessionStart": [{"type": "command", "bash": "echo user"}],
+            "Stop": [{"type": "command", "bash": unmarked, "powershell": "echo custom"}]
+        }});
         let status = AgentCli::Copilot.status_hooks();
         let context = AgentCli::Copilot.context_hook().unwrap();
         let install = |config| {
             let config = status.merged(&path, Some(config)).unwrap();
             context.merged(&path, Some(config)).unwrap()
         };
-        let installed = install(original);
+        let installed = install(original.clone());
         assert_eq!(installed, install(installed.clone()));
         assert_eq!(
             installed["hooks"]["SessionStart"].as_array().unwrap().len(),
@@ -995,11 +1005,7 @@ mod tests {
         let left = context
             .without(&status.without(&installed).unwrap())
             .unwrap();
-        assert_eq!(
-            left["hooks"]["SessionStart"],
-            json!([{"type":"command","bash":"echo user"}])
-        );
-        assert_eq!(left["hooks"].as_object().unwrap().len(), 1);
+        assert_eq!(left, original);
         assert_eq!(
             context_output(Some(AgentCli::Copilot), "here".into()),
             json!({"additionalContext":"here"})

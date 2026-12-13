@@ -112,11 +112,18 @@ fn commands(config: &Value) -> Vec<String> {
 pub fn is_oodi_hook(handler: &Value) -> bool {
     handler
         .get("command")
-        .or_else(|| handler.get("bash"))
         .and_then(Value::as_str)
         .is_some_and(|command| {
             command.ends_with(NOTIFY_MARKER) || UNMARKED.iter().any(|old| old == command)
         })
+}
+
+/// Copilot has never had unmarked oodi hooks.
+pub fn is_copilot_hook(handler: &Value) -> bool {
+    handler
+        .get("bash")
+        .and_then(Value::as_str)
+        .is_some_and(|command| command.ends_with(NOTIFY_MARKER))
 }
 
 /// The JSON config at `path`; `None` if there is none.

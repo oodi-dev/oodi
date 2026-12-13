@@ -93,6 +93,8 @@ no host PID. A tool completion carries no lineage and cannot start an
 agent on its own. Copilot's
 [user hooks](https://docs.github.com/en/copilot/reference/hooks-reference)
 in `~/.copilot/hooks/oodi.json` are flat arrays of Bash commands.
+Only marked commands belong to oodi here. The historical unmarked
+commands predate Copilot support.
 Use Claude-compatible event names for status so stdin includes
 `hook_event_name`. `Stop` corresponds to `agentStop`. The native
 `notification` event includes that field and uses `sessionId`. Match
