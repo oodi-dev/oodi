@@ -424,8 +424,9 @@ export function TasksView({
   // The task whose description shows whole, until another shows, and whether its toggle shows.
   const [descriptionOpen, setDescriptionOpen] = useState<number | null>(null);
   // The detail's step reports: those showing all, and those with a Show more, by step index.
-  const [reportsOpen, setReportsOpen] = useState<{ task: number; steps: number[] } | null>(null);
-  const [reportToggles, setReportToggles] = useState<{ task: number; steps: number[] } | null>(null);
+  // Reports are named by `reportId`, so a report that went, or one replacing it, starts collapsed.
+  const [reportsOpen, setReportsOpen] = useState<{ task: number; ids: string[] } | null>(null);
+  const [reportToggles, setReportToggles] = useState<{ task: number; ids: string[] } | null>(null);
   const [descriptionToggle, setDescriptionToggle] = useState(false);
   const chatHidden = useStore((s) => s.chatHidden);
   // The detail's timeline row's scale.
@@ -676,21 +677,32 @@ export function TasksView({
           },
           timeline: taskSegments(detailTask, now).length > 0,
           reports: {
-            toggles: reportToggles?.task === detailTask.id ? reportToggles.steps : [],
-            open: reportsOpen?.task === detailTask.id ? reportsOpen.steps : [],
+            toggles: reportSteps(detailTask, reportToggles),
+            open: reportSteps(detailTask, reportsOpen),
           },
         }
       : null;
   useEffect(() => {
     if (descriptionOpen !== null && descriptionOpen !== detailTask?.id) setDescriptionOpen(null);
-    if (reportsOpen && reportsOpen.task !== detailTask?.id) setReportsOpen(null);
-  }, [descriptionOpen, reportsOpen, detailTask?.id]);
+  }, [descriptionOpen, detailTask?.id]);
+  // Reports that went (a restarted step's) leave both sets, so one replacing them starts afresh.
+  const shownReports = detailTask ? reportIds(detailTask).join('\n') : '';
+  useEffect(() => {
+    const ids = shownReports.split('\n');
+    const prune = (was: { task: number; ids: string[] } | null) => {
+      if (!was || was.task !== detailTask?.id) return null;
+      const kept = was.ids.filter((id) => ids.includes(id));
+      return kept.length === was.ids.length ? was : { task: was.task, ids: kept };
+    };
+    setReportsOpen(prune);
+    setReportToggles(prune);
+  }, [shownReports, detailTask?.id]);
   /** Records whether a report of the shown task has a Show more. */
-  const onReportToggleShown = useCallback((task: number, step: number, shown: boolean) => {
+  const onReportToggleShown = useCallback((task: number, id: string, shown: boolean) => {
     setReportToggles((was) => {
-      const steps = was?.task === task ? was.steps : [];
-      if (steps.includes(step) === shown) return was;
-      return { task, steps: shown ? [...steps, step] : steps.filter((s) => s !== step) };
+      const ids = was?.task === task ? was.ids : [];
+      if (ids.includes(id) === shown) return was;
+      return { task, ids: shown ? [...ids, id] : ids.filter((i) => i !== id) };
     });
   }, []);
   /** Gives the keyboard back to the detail, from its agent. */
@@ -1177,7 +1189,8 @@ export function TasksView({
             : allReportsOpen(ctx.detail!)
               ? []
               : [...new Set([...reports.open, ...reports.toggles])];
-        setReportsOpen({ task: task.id, steps });
+        const ids = reportIds(task);
+        setReportsOpen({ task: task.id, ids: steps.flatMap((step) => ids[step] ?? []) });
       },
     },
   ];
@@ -1402,7 +1415,7 @@ export function TasksView({
               agentInput={agentInput}
               onAgentEscape={focusDetail}
               descriptionOpen={descriptionOpen === selected.id}
-              reportsOpen={reportsOpen?.task === selected.id ? reportsOpen.steps : NO_STEPS}
+              reportsOpen={reportSteps(selected, reportsOpen)}
               onReportToggleShown={onReportToggleShown}
               onDescriptionToggleShown={setDescriptionToggle}
               timeMode={rowTimeMode}
@@ -1577,7 +1590,7 @@ interface DetailProps {
   onDescriptionToggleShown: (shown: boolean) => void;
   /** Its step reports showing all, by step index, and what reports whether each has a Show more. */
   reportsOpen: number[];
-  onReportToggleShown: (task: number, step: number, shown: boolean) => void;
+  onReportToggleShown: (task: number, id: string, shown: boolean) => void;
   /** Its timeline's scale. */
   timeMode: TimeMode;
   onTimeModeChange: (mode: TimeMode) => void;
@@ -1876,7 +1889,10 @@ function TaskDetail({
           reports={{
             open: reportsOpen,
             toggle: (step) => run('task-reports', { reportTo: step }),
-            onToggleShown: (step, shown) => onReportToggleShown(task.id, step, shown),
+            onToggleShown: (step, shown) => {
+              const id = reportIds(task)[step];
+              if (id) onReportToggleShown(task.id, id, shown);
+            },
           }}
           onRemoveStage={
             canChangeStages(task) && !isBusy('remove_stage')
@@ -2233,7 +2249,14 @@ interface StepReports {
   onToggleShown: (step: number, shown: boolean) => void;
 }
 
-const NO_STEPS: number[] = [];
+/** Names each step's report, by its index and summary; null for steps without one. */
+const reportIds = (task: Task) => task.steps.map((step, i) => (step.report ? `${i}:${step.report.summary}` : null));
+
+/** The steps of `task` whose report `set` names. */
+const reportSteps = (task: Task, set: { task: number; ids: string[] } | null) => {
+  if (set?.task !== task.id) return [];
+  return reportIds(task).flatMap((id, i) => (id && set.ids.includes(id) ? [i] : []));
+};
 
 /** Whether every report with a Show more shows all. */
 const allReportsOpen = (detail: DetailKeys) =>

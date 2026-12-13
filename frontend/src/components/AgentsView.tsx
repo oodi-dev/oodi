@@ -766,13 +766,19 @@ export function AgentsView({ route, send, request }: Props) {
         setSelectedId(entry.paneId);
       },
     },
+    { action: 'agent-go-to-pane', keys: ['enter'], label: 'go to pane', when: someSelected, run: press(false) },
     {
-      action: 'agent-go-to-pane',
-      keys: ['enter', 'g'],
-      hintKeys: ['enter'],
+      // As Enter, from anywhere: g isn't a focused control's key. A focused row goes to its own pane.
+      // Its own action: buttons run entries by action, and Enter's leaves focused controls alone.
+      action: 'agent-go',
+      keys: ['g'],
       label: 'go to pane',
+      hidden: true,
       when: someSelected,
-      run: press(false),
+      run: (ctx, e) => {
+        const row = (e?.target as Element | undefined)?.closest('[data-agent-row]');
+        select(ordered.find((entry) => entry.paneId === row?.getAttribute('data-agent-row')) ?? ctx.selected);
+      },
     },
     { action: 'agent-show', keys: ['space'], label: 'show/hide', when: someSelected, run: press(true) },
     { action: 'agent-only', keys: ['o'], label: 'only', when: someSelected, run: (ctx) => toggleOnly(ctx.selected!) },
