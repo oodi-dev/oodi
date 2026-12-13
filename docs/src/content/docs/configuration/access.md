@@ -134,6 +134,9 @@ removed; those `oodi invite` printed with the access token stay.
 **Settings → Account** shows your name, email, and passkeys:
 
 - Change your name and email.
+- **Home** shows your home and, for each agent, whether oodi's hooks and
+  skill are set up in it. **Set up agents** sets them up again, for agents
+  installed since (see [Homes](#homes)).
 - **Add a passkey**, for another device or a security key, and rename or
   remove passkeys. Your last passkey can't be removed. Removing one signs
   out the browsers that signed in with it.
@@ -203,6 +206,76 @@ Panes nobody created as a member, such as the session oodi starts with, those
 the task runner opens, and those created with the access token, have no
 owner. Their shells get the access token, as outside team mode. Shells in a
 sandboxed session's VM get the guest token, as always.
+
+### Homes
+
+Member homes separate settings, not access. They are directories of the same Unix
+account, so every member can read and change every home (see
+[Trust model](#trust-model)). A member's agent logins are safe from mistakes,
+not from other members.
+
+Each member gets a home of their own, so their agent logins, Git identity,
+forge logins, and dotfiles are theirs. Git, `gh`, Claude Code, Codex, and
+most other tools keep these under `HOME`.
+
+A member's home is `~/members/<handle>`, where the handle comes from their
+email or name (`ada`, `ada-2`) and never changes, even when they rename
+themselves. A removed member's handle is never given to anyone else, so a
+new member never gets an old one's home. oodi makes the home, readable only
+by the account, when they first sign in:
+
+- It copies the skeleton, `/etc/skel` by default, keeping symbolic links as
+  links rather than following them.
+- It writes their name and email as `user.name` and `user.email` to
+  `~/.gitconfig`, unless the skeleton has one. Later changes to their name
+  or email don't change it.
+- It runs `oodi skill setup` there for the agents found, so their agents
+  report their state to oodi. Setup never writes through a link that leads
+  out of the home; **Settings → Account** says what it refused or what
+  failed.
+
+If the home can't be made (its parent isn't writable, or something other
+than a directory is in its place), the member's panes don't start and say
+why, as does **Settings → Account**. They start once an admin fixes it.
+
+```toml
+[team]
+url = "https://oodi.example.com"
+homes = "/srv/oodi/members"   # default ~/members
+skeleton = "/srv/oodi/skel"   # default /etc/skel
+```
+
+Both are read when oodi starts, and must be absolute or start with `~/`.
+Member homes need Linux or macOS; on Windows, members' panes keep the
+server's environment.
+
+A member's panes and their popups start with these variables:
+
+| Variable | Value |
+| --- | --- |
+| `HOME` | Their home |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | `.config`, `.local/share`, `.local/state`, `.cache` in their home |
+| `PATH` | Their `~/.local/bin`, then the account's `~/.local/bin` and `~/.cargo/bin`, then the server's `PATH` |
+| `CARGO_HOME`, `RUSTUP_HOME` | The account's, when they exist, so toolchains are shared rather than installed per member |
+| `USER`, `LOGNAME` | The account's, unchanged |
+
+Variables that point at the account's own config (`CLAUDE_CONFIG_DIR`,
+`CODEX_HOME`, `GROK_HOME`, `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `ZDOTDIR`,
+and a few others) and its SSH agent (`SSH_AUTH_SOCK`) are removed. Commands
+and popups a member's pane runs get these too, even when whoever started
+them (`oodi popup`, `oodi new-window`) had another `HOME`; their other
+variables are kept, and their `PATH` follows the member's directories. Panes
+without an owner keep the server's environment, as outside team mode.
+
+**Logging in to agents.** Each member logs in to each agent CLI once, in
+one of their own panes (`claude`, then `/login`; `codex login`; `gh auth
+login`). The login stays in their home. Agents installed for the account,
+in its `~/.local/bin`, are found by everyone; a member can install their
+own in theirs.
+
+**`~` means two things.** In a member's shell, `~` is their home. Server
+settings, such as `[tasks] clone-dir` and repositories given as `~/…`, keep
+meaning the account's home, so everyone's tasks share checkouts.
 
 Members, their passkeys, and pending invites are kept in `state.users`
 beside `state.json`, readable only by the server's account.

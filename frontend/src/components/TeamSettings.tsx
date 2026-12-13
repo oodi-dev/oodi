@@ -19,6 +19,8 @@ import { Timestamp } from '@astryxdesign/core/Timestamp';
 import type {
   Account,
   AccountPasskey,
+  AgentSetup,
+  AgentSkill,
   CreatedInvite,
   InviteView,
   MemberView,
@@ -469,7 +471,82 @@ function PasskeyRow({
   );
 }
 
-/** Settings → Account (members): name, email, passkeys, and signing out. */
+const AGENT_LABELS: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+  agy: 'Antigravity CLI',
+  grok: 'Grok Build',
+};
+
+/** One agent's setup, summed up: set up, needs setup, or not found. */
+function agentState(agent: AgentSkill): { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' } {
+  const parts = [agent.skill, agent.context_hook, agent.status_hooks].filter((part) => part !== null);
+  if (parts.some((part) => part.state === 'error')) return { label: 'Error', variant: 'error' };
+  if (parts.every((part) => part.state === 'current')) return { label: 'Set up', variant: 'success' };
+  if (!agent.found) return { label: 'Not found', variant: 'neutral' };
+  if (parts.some((part) => part.state === 'foreign')) return { label: 'Not oodi’s', variant: 'warning' };
+  return { label: 'Needs setup', variant: 'warning' };
+}
+
+/** The member's home and oodi's setup for their agents in it. */
+function HomeSection({ home }: { home: string }) {
+  const { busy, error, run } = useActions();
+  const [setup, setSetup] = useState<AgentSetup | null>(null);
+  useEffect(() => {
+    void run('load', async () => setSetup(await call<AgentSetup>('/api/team/account/agents')));
+  }, [run]);
+  const rerun = () =>
+    run('setup', async () => setSetup(await call<AgentSetup>('/api/team/account/agents/setup', 'POST')));
+  return (
+    <VStack gap={3} data-account-home>
+      <HStack gap={1} vAlign="center">
+        <Heading level={3}>Home</Heading>
+        <InfoTip
+          label="About your home"
+          content="Your panes start with this as HOME, so agents, Git, and other tools keep your logins and settings here. Members share one Unix account, so others can still read it."
+        />
+      </HStack>
+      {error && <Banner status="error" title={error} />}
+      <Text className="btm-mono" data-home-path>
+        {setup?.home ?? home}
+      </Text>
+      {setup && (
+        <List hasDividers edge="flush" aria-label="Agent setup">
+          {setup.agents.map((agent) => {
+            const state = agentState(agent);
+            return (
+              <ListItem
+                key={agent.agent}
+                data-agent={agent.agent}
+                label={
+                  <HStack gap={2} vAlign="center">
+                    <Text>{AGENT_LABELS[agent.agent] ?? agent.agent}</Text>
+                    <Badge label={state.label} variant={state.variant} />
+                  </HStack>
+                }
+              />
+            );
+          })}
+        </List>
+      )}
+      <HStack gap={1} vAlign="center">
+        <Button
+          label="Set up agents"
+          isLoading={busy === 'setup'}
+          isDisabled={!!busy && busy !== 'setup'}
+          onClick={() => void rerun()}
+        />
+        <InfoTip
+          label="About agent setup"
+          content="Runs oodi skill setup in your home: the hooks that report your agents' state to oodi and the oodi skill, for the agents found. Restart running agents afterward."
+        />
+      </HStack>
+    </VStack>
+  );
+}
+
+/** Settings → Account (members): name, email, home, passkeys, and signing out. */
 export function AccountSettings() {
   const alertWidth = useAlertWidth();
   const { busy, error, run } = useActions();
@@ -562,6 +639,9 @@ export function AccountSettings() {
           />
         </HStack>
       </VStack>
+
+      {/* Members get no homes on Windows. */}
+      {account.home !== null && <HomeSection home={account.home} />}
 
       <VStack gap={3}>
         <HStack gap={1} vAlign="center">

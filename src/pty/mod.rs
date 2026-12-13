@@ -374,6 +374,9 @@ pub struct PtyHandle {
     /// `OODI_AUTH_TOKEN` in place of the access token: a team member's
     /// pane token.
     auth_token: Option<String>,
+    /// A team member's home, which the program starts with
+    /// (`team::homes::prepare`).
+    member_home: Option<(PathBuf, crate::team::homes::Profile)>,
     /// The shell's exit status once reaped; 128 + the signal if killed.
     exit_status: Arc<Mutex<Option<i32>>>,
     /// The pane stays, with its output, once its program exits.
@@ -467,6 +470,7 @@ impl PtyHandle {
             command: None,
             env_pane: pane_id,
             auth_token: None,
+            member_home: None,
             exit_status: Arc::default(),
             keep_open: false,
             runs_command: false,
@@ -484,8 +488,11 @@ impl PtyHandle {
         self
     }
 
-    pub fn set_auth_token(&mut self, token: Option<String>) {
-        self.auth_token = token;
+    /// Acts as `owner` of `pane`: in team mode, an owned pane's shell (and
+    /// its popups') gets a pane token and the member's environment.
+    pub fn set_owner(&mut self, pane: Uuid, owner: Option<Uuid>) {
+        self.auth_token = crate::team::shell_token_for(pane, owner);
+        self.member_home = owner.and_then(crate::team::homes::member_home);
     }
 
     fn is_popup(&self) -> bool {
@@ -818,6 +825,24 @@ impl PtyHandle {
             }
         }
 
+        // Before anything is taken, so a pane whose home can't be made yet
+        // can start once an admin fixes it.
+        let member_env = match (&self.guest, &self.member_home) {
+            (None, Some((home, profile))) => {
+                let base_path = self
+                    .command
+                    .as_ref()
+                    .and_then(|command| command.env.as_ref())
+                    .and_then(|env| env.iter().find(|(key, _)| key == "PATH"))
+                    .map(|(_, value)| std::ffi::OsString::from(value));
+                Some(crate::team::homes::prepare(
+                    home,
+                    profile,
+                    base_path.as_ref(),
+                )?)
+            }
+            _ => None,
+        };
         // Not kept: a popup's environment can be large. A popup that fails to
         // start is closed.
         let popup = self.command.take();
@@ -845,6 +870,17 @@ impl PtyHandle {
             cmd.env_clear();
             for (key, value) in env {
                 cmd.env(key, value);
+            }
+        }
+        // A member's, over any caller's (an admin's popup over their pane):
+        // the program acts as the member, so it gets their home, keeping the
+        // caller's other variables and `PATH` after the member's.
+        if let Some(env) = member_env {
+            for (key, value) in env {
+                match value {
+                    Some(value) => cmd.env(key, value),
+                    None => cmd.env_remove(key),
+                }
             }
         }
         cmd.env("TERM", "xterm-256color");

@@ -12,6 +12,11 @@ actions, saved state, and API types can change in any release.
 
 - Team mode names each pane's owner in its title bar or corner, and the
   owners of a window's panes in the session switcher.
+- Team mode gives each member a home of their own (`~/members/<handle>`,
+  `[team] homes`), made from `[team] skeleton` when they first sign in, with
+  their Git identity and oodi's agent hooks. Their panes start with it as
+  `HOME`, so agent, Git, and forge logins are per member. **Settings →
+  Account** shows the home and the agents' setup.
 - The Agents view works from the keyboard. Each page takes keys without the
   prefix, the same key meaning the same on every page (`n` new, `/` filter,
   `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes, `r` retry;

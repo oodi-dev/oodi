@@ -1992,6 +1992,20 @@ server's environment (`auth::env_token`). `team::while_valid` ends what a
 pane token keeps open (its handler and streamed body in `protect_team`, and
 each WebSocket handler) once the pane closes or its owner is disabled.
 `oodi upgrade` in a pane uses the pane's URL and token, as other commands do.
+Members have a `handle` (`users.rs`: from the email or name, unique, assigned
+by `Store::add` and on load, never changed, and kept in `retired_handles` once
+removed, so never reused) naming their home, `<[team] homes>/<handle>`
+(`team/homes.rs`, Unix only), made on sign-in before the reply (`make_home`),
+or when first needed: built beside it (0700, the skeleton copied with links
+kept as links, `.gitconfig` from the member) and renamed into place, then
+`oodi skill setup` runs in it in the background, refused if a step's path
+resolves outside the home (`stays_inside`). `PtyHandle::set_owner` keeps an
+owned pane's home; at spawn (guests aside) `homes::prepare` makes or checks it,
+failing the spawn if it can't, and its environment (`HOME`, `XDG_*`, `PATH`,
+the account's `CARGO_HOME`/`RUSTUP_HOME`, minus variables naming the account's
+own config) goes over any caller's (`oodi popup`, command panes). Settings →
+Account runs `oodi skill status`/`setup` in the home
+(`/api/team/account/agents`).
 
 Only one running server may own a persistence profile (held OS file lock).
 

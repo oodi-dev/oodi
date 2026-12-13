@@ -9,6 +9,7 @@
 //! (`bootstrap_*`) while no admin can sign in.
 
 pub mod api;
+pub mod homes;
 pub mod users;
 
 use std::collections::HashMap;
@@ -238,7 +239,10 @@ impl Team {
             .and_then(|builder| builder.rp_name("oodi").build())
             .map_err(|e| format!("passkeys for {host}: {e}"))?;
         let path = users::path(state_file);
-        let store = Store::load(&path, &host)?;
+        let mut store = Store::load(&path, &host)?;
+        if store.assign_handles() {
+            store.save(&path)?;
+        }
         let announced = Mutex::new(Self::directory_of(&store));
         let mut salt = [0u8; 16];
         aws_lc_rs::rand::fill(&mut salt).map_err(|_| "no system randomness".to_owned())?;
@@ -429,6 +433,19 @@ impl Team {
             return Err(Refusal(StatusCode::INTERNAL_SERVER_ERROR, error));
         }
         Ok(self.keys.sign(id, now))
+    }
+
+    /// A member's home, and what its Git identity is made from.
+    pub fn home_profile(&self, member: Uuid) -> Option<(PathBuf, homes::Profile)> {
+        let store = self.store.lock().unwrap();
+        let member = store.member(member)?;
+        Some((
+            homes::home_of(&member.handle)?,
+            homes::Profile {
+                name: member.name.clone(),
+                email: member.email.clone(),
+            },
+        ))
     }
 
     /// Lets pane tokens find their panes, and member name changes reach tabs.
@@ -677,7 +694,7 @@ impl Team {
         &self,
         sealed: &str,
         credential: &PublicKeyCredential,
-    ) -> Result<String, Refusal> {
+    ) -> Result<(Uuid, String), Refusal> {
         let expired = || Refusal::unauthorized("This sign-in expired. Try again.");
         let unknown = || Refusal::unauthorized("This passkey isn't enrolled for a member here.");
         let ceremony: SignIn = self.open_for(Purpose::SignIn, sealed).ok_or_else(expired)?;
@@ -726,7 +743,7 @@ impl Team {
         let cookie = self.new_session(&mut store, member, &credential_id, now)?;
         drop(store);
         tracing::info!(%member, "team: signed in");
-        Ok(cookie)
+        Ok((member, cookie))
     }
 
     /// A setup link for the first admin, to open at the team URL. Only the
@@ -821,7 +838,7 @@ impl Team {
         sealed: &str,
         credential: &RegisterPublicKeyCredential,
         label: String,
-    ) -> Result<String, Refusal> {
+    ) -> Result<(Uuid, String), Refusal> {
         let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
         let enrollment: Enrollment = self
             .open_for(Purpose::Bootstrap, sealed)
@@ -856,7 +873,8 @@ impl Team {
             if store.enrolled(&id) {
                 return Err(Refusal::unauthorized("This passkey is already enrolled."));
             }
-            store.members.push(Member {
+            store.add(Member {
+                handle: String::new(),
                 id: enrollment.member,
                 name: enrollment.name.clone(),
                 email: enrollment.email,
@@ -881,7 +899,7 @@ impl Team {
             saved?
         };
         tracing::info!(name = enrollment.name, "team: first admin enrolled");
-        Ok(cookie)
+        Ok((enrollment.member, cookie))
     }
 
     /// Starts an invited member's enrollment. The invite is checked here and
@@ -927,7 +945,7 @@ impl Team {
         sealed: &str,
         credential: &RegisterPublicKeyCredential,
         label: String,
-    ) -> Result<String, Refusal> {
+    ) -> Result<(Uuid, String), Refusal> {
         let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
         let enrollment: Enrollment = self.open_for(Purpose::Join, sealed).ok_or_else(expired)?;
         if enrollment.expires <= session::now() {
@@ -949,7 +967,8 @@ impl Team {
         }
         let mut next = store.clone();
         let invite = next.take_invite(&invite, now).ok_or_else(invite_gone)?;
-        next.members.push(Member {
+        next.add(Member {
+            handle: String::new(),
             id: enrollment.member,
             name: enrollment.name.clone(),
             email: enrollment.email,
@@ -972,7 +991,7 @@ impl Team {
         *store = next;
         drop(store);
         tracing::info!(name = enrollment.name, role = ?invite.role, "team: member joined");
-        Ok(cookie)
+        Ok((enrollment.member, cookie))
     }
 
     /// Starts adding a passkey for a signed-in member.
@@ -1148,7 +1167,8 @@ impl Team {
     pub(crate) fn add_test_member(&self, role: Role) -> (Uuid, String) {
         let id = Uuid::new_v4();
         let credential = id.as_bytes();
-        self.store.lock().unwrap().members.push(Member {
+        self.store.lock().unwrap().add(Member {
+            handle: String::new(),
             id,
             name: "Test".into(),
             email: None,
@@ -1311,6 +1331,18 @@ struct LoginFinish {
     credential: PublicKeyCredential,
 }
 
+/// Makes a signed-in member's home on their first sign-in, before the
+/// reply, so the panes they open next start in it.
+async fn make_home(member: Uuid) {
+    let Some((home, profile)) = get().and_then(|team| team.home_profile(member)) else {
+        return;
+    };
+    let made = tokio::task::spawn_blocking(move || homes::ensure(&home, &profile)).await;
+    if let Ok(Err(error)) = made {
+        tracing::warn!(%member, "team: {error}");
+    }
+}
+
 pub fn routes() -> Router {
     let ceremonies = Router::new()
         .route(
@@ -1325,7 +1357,8 @@ pub fn routes() -> Router {
         .route(
             "/team/login/finish",
             post(|Json(body): Json<LoginFinish>| async move {
-                let cookie = team()?.login_finish(&body.ceremony, &body.credential)?;
+                let (member, cookie) = team()?.login_finish(&body.ceremony, &body.credential)?;
+                make_home(member).await;
                 Ok::<_, Refusal>(signed_in(cookie))
             }),
         )
@@ -1357,7 +1390,9 @@ pub fn routes() -> Router {
             post(
                 |headers: HeaderMap, Json(body): Json<BootstrapFinish>| async move {
                     let label = crate::connect::passkeys::device_label(&headers);
-                    let cookie = team()?.join_finish(&body.ceremony, &body.credential, label)?;
+                    let (member, cookie) =
+                        team()?.join_finish(&body.ceremony, &body.credential, label)?;
+                    make_home(member).await;
                     Ok::<_, Refusal>(signed_in(cookie))
                 },
             ),
@@ -1367,8 +1402,9 @@ pub fn routes() -> Router {
             post(
                 |headers: HeaderMap, Json(body): Json<BootstrapFinish>| async move {
                     let label = crate::connect::passkeys::device_label(&headers);
-                    let cookie =
+                    let (member, cookie) =
                         team()?.bootstrap_finish(&body.ceremony, &body.credential, label)?;
+                    make_home(member).await;
                     Ok::<_, Refusal>(signed_in(cookie))
                 },
             ),
@@ -1492,6 +1528,8 @@ pub struct SeedArgs {
 struct SeedMember {
     id: Uuid,
     name: String,
+    #[serde(default)]
+    email: Option<String>,
     role: Role,
     /// base64url, as are the P-256 public key's coordinates.
     credential_id: String,
@@ -1516,16 +1554,18 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let mut store = Store::load(&path, &host)?;
+        store.assign_handles();
         let decode = |text: &str| b64().decode(text).map_err(|e| e.to_string());
         let now = session::now();
         for seed in seeds {
             let credential_id = decode(&seed.credential_id)?;
             let passkey =
                 users::passkey_from_p256(&credential_id, &decode(&seed.x)?, &decode(&seed.y)?)?;
-            store.members.push(Member {
+            store.add(Member {
+                handle: String::new(),
                 id: seed.id,
                 name: seed.name,
-                email: None,
+                email: seed.email,
                 role: seed.role,
                 created: now,
                 invited_by: None,

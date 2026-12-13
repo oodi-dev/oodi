@@ -1,10 +1,10 @@
 // browser-test-stack: team
 /**
  * Team mode's pane owners and pane tokens: a member's new pane is theirs,
- * and its shell's `oodi` acts as them, not as an admin.
+ * and its shell's `oodi` acts as them, not as an admin, in their own home.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -114,6 +114,63 @@ try {
     assert.match(out, /rc=0/);
   });
 
+  await step('its shell has his home, made from the skeleton, with his Git identity', async () => {
+    const configHome = process.env.OODI_TEST_CONFIG_HOME;
+    assert(configHome, 'OODI_TEST_CONFIG_HOME is required');
+    const home = path.join(path.dirname(configHome), 'homes', 'bob');
+    const out = await inShell(
+      bob,
+      pane,
+      'home',
+      `echo "home=$HOME"; echo "config=$XDG_CONFIG_HOME"; cat ~/.skel-marker; ` +
+        `ls -ld ~ | cut -c1-10; git config --global user.name; git config --global user.email`,
+    );
+    assert.match(out, new RegExp(`^home=${home}$`, 'm'), out);
+    assert.match(out, new RegExp(`^config=${home}/\\.config$`, 'm'), out);
+    assert.match(out, /^from the skeleton$/m, out);
+    assert.match(out, /^drwx------$/m, out);
+    assert.match(out, /^Bob$/m, out);
+    assert.match(out, /^bob@example\.com$/m, out);
+    assert.match(out, /rc=0$/m, out);
+    // oodi's hooks for the agents found (the stack's fake claude), set up in his home.
+    await poll(() => {
+      const settings = path.join(home, '.claude', 'settings.json');
+      return existsSync(settings) && readFileSync(settings, 'utf8').includes('oodi-notify');
+    });
+  });
+
+  await step('Settings → Account shows his home and agent setup', async () => {
+    await bob.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    const dialog = bob.getByRole('dialog', { name: 'Settings' });
+    await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
+    await dialog.locator('[data-home-path]', { hasText: /homes\/bob$/ }).waitFor();
+    const claude = dialog.locator('[data-agent="claude"]');
+    await claude.getByText('Set up', { exact: true }).waitFor();
+    // Setting up again restores a removed hook.
+    const settings = path.join(process.env.OODI_TEST_CONFIG_HOME!, '..', 'homes', 'bob', '.claude', 'settings.json');
+    rmSync(settings);
+    const setUp = bob.waitForResponse((r) => r.url().endsWith('/api/team/account/agents/setup'));
+    await dialog.getByRole('button', { name: 'Set up agents' }).click();
+    const response = await setUp;
+    assert(response.ok(), await response.text());
+    assert(readFileSync(settings, 'utf8').includes('oodi-notify'));
+    await claude.getByText('Set up', { exact: true }).waitFor();
+    // Never through a link out of his home: refused, with the reason shown.
+    const codex = path.join(path.dirname(settings), '..', '.codex');
+    const external = mkdtempSync(path.join(tmpdir(), 'oodi-team-external-'));
+    rmSync(codex, { recursive: true, force: true });
+    symlinkSync(external, codex);
+    const refused = bob.waitForResponse((r) => r.url().endsWith('/api/team/account/agents/setup'));
+    await dialog.getByRole('button', { name: 'Set up agents' }).click();
+    assert.equal((await refused).status(), 500);
+    await dialog.getByText(/outside your home/).waitFor();
+    assert.deepEqual(readdirSync(external), []);
+    rmSync(codex);
+    rmSync(external, { recursive: true });
+    await bob.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
   await step('it can do what the member can, not what only admins can', async () => {
     const agents = await inShell(bob, pane, 'agents', `"$OODI_BIN" agents`);
     assert.match(agents, /rc=0$/m, agents);
@@ -193,6 +250,21 @@ try {
     );
     assert.match(out, /rc=0$/m, out);
     assert.match(readFileSync(seen, 'utf8'), new RegExp(`^p1\\.${pane}\\.`));
+  });
+
+  await step("a command or popup from another HOME still runs in the member's", async () => {
+    const home = path.join(path.dirname(process.env.OODI_TEST_CONFIG_HOME!), 'homes', 'bob');
+    const seen = (name: string) => path.join(scratch, name);
+    const script = (name: string) => `echo "$HOME $XDG_CONFIG_HOME $KEPT" > ${seen(name)}.tmp; mv ${seen(name)}.tmp ${seen(name)}`;
+    const elsewhere = 'HOME=/tmp/elsewhere XDG_CONFIG_HOME=/tmp/elsewhere/.config KEPT=kept';
+    const window = await inShell(bob, pane, 'other-home-window', `${elsewhere} "$OODI_BIN" new-window -- sh -c '${script('window-home')}'`);
+    assert.match(window, /rc=0$/m, window);
+    const popup = await inShell(bob, pane, 'other-home-popup', `${elsewhere} "$OODI_BIN" popup '${script('popup-home')}'`);
+    assert.match(popup, /rc=0$/m, popup);
+    for (const name of ['window-home', 'popup-home']) {
+      await poll(() => existsSync(seen(name)), { timeout: 15_000 });
+      assert.equal(readFileSync(seen(name), 'utf8').trim(), `${home} ${home}/.config kept`, name);
+    }
   });
 
   await step('a widget from its shell shows to the member', async () => {

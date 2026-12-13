@@ -7068,6 +7068,140 @@
         ]
       }
     },
+    "/api/team/account/agents": {
+      "get": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Show oodi's setup for your agents",
+        "description": "What `oodi skill status` reports in the signed-in member's home: for each agent, whether it was found and the state of oodi's skill, context hook, and status hooks.",
+        "operationId": "agent-setup-status",
+        "responses": {
+          "200": {
+            "description": "The setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSetup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode is off, or members get no homes on this system",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The home couldn't be made, or oodi skill failed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
+    "/api/team/account/agents/setup": {
+      "post": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Set up oodi for your agents",
+        "description": "Runs `oodi skill setup` in the signed-in member's home, for the agents found, and returns the setup after it. Refused when something it would write resolves outside the home through a link; fails with the steps that failed.",
+        "operationId": "set-up-agents",
+        "responses": {
+          "200": {
+            "description": "The setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSetup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode is off, or members get no homes on this system",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The home couldn't be made, or oodi skill failed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
     "/api/server/upgrade": {
       "post": {
         "tags": [
@@ -7251,6 +7385,7 @@
           "id",
           "name",
           "role",
+          "handle",
           "passkeys"
         ],
         "properties": {
@@ -7269,6 +7404,17 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "handle": {
+            "type": "string",
+            "description": "Names their home; never changes."
+          },
+          "home": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their home, which their panes start with as `HOME`."
           },
           "passkeys": {
             "type": "array",
@@ -7460,6 +7606,66 @@
           },
           "status": {
             "$ref": "#/components/schemas/AgentStatus"
+          }
+        }
+      },
+      "AgentSetup": {
+        "type": "object",
+        "description": "oodi's skill and hooks for each agent, in the member's home.",
+        "required": [
+          "home",
+          "agents"
+        ],
+        "properties": {
+          "home": {
+            "type": "string"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentSkill"
+            }
+          }
+        }
+      },
+      "AgentSkill": {
+        "type": "object",
+        "description": "What `oodi skill status` reports for one agent.",
+        "required": [
+          "agent",
+          "found",
+          "status_hooks"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean",
+            "description": "Its CLI is on `PATH`, or it left config in the home."
+          },
+          "skill": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context_hook": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkillPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_hooks": {
+            "$ref": "#/components/schemas/SkillPart"
           }
         }
       },
@@ -13826,6 +14032,29 @@
               {
                 "type": "null"
               }
+            ]
+          }
+        }
+      },
+      "SkillPart": {
+        "type": "object",
+        "description": "One part `oodi skill` installs for an agent.",
+        "required": [
+          "path",
+          "state"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "`current`, `outdated`, `missing`, `foreign`, or `error`."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         }

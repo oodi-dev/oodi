@@ -20,6 +20,10 @@ pub enum Role {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Member {
     pub id: Uuid,
+    /// Names their home (`homes.rs`): unique, set when they are added
+    /// (`Store::add`), never changed.
+    #[serde(default)]
+    pub handle: String,
     pub name: String,
     pub email: Option<String>,
     pub role: Role,
@@ -91,6 +95,10 @@ pub struct Store {
     pub members: Vec<Member>,
     #[serde(default)]
     pub invites: Vec<Invite>,
+    /// Handles of removed members, never given out again, so a new member
+    /// never gets an old one's home.
+    #[serde(default)]
+    pub retired_handles: Vec<String>,
 }
 
 pub fn path(state_file: &Path) -> PathBuf {
@@ -121,6 +129,7 @@ impl Store {
             rp_id: rp_id.to_owned(),
             members: Vec::new(),
             invites: Vec::new(),
+            retired_handles: Vec::new(),
         }
     }
 
@@ -148,6 +157,59 @@ impl Store {
             }
         }
         Ok(store)
+    }
+
+    /// Removes a member, retiring their handle.
+    pub fn remove(&mut self, id: Uuid) -> Option<Member> {
+        let index = self.members.iter().position(|m| m.id == id)?;
+        let member = self.members.remove(index);
+        if !member.handle.is_empty() {
+            self.retired_handles.push(member.handle.clone());
+        }
+        Some(member)
+    }
+
+    /// Adds a member, with a new handle.
+    pub fn add(&mut self, mut member: Member) {
+        member.handle = self.new_handle(member.email.as_deref(), &member.name);
+        self.members.push(member);
+    }
+
+    /// Gives members without a handle one (stores from before handles).
+    /// Returns whether any changed.
+    pub fn assign_handles(&mut self) -> bool {
+        let mut changed = false;
+        for index in 0..self.members.len() {
+            if self.members[index].handle.is_empty() {
+                let member = &self.members[index];
+                let handle = self.new_handle(member.email.as_deref(), &member.name);
+                self.members[index].handle = handle;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// A handle no member has: from the email's local part, else the name.
+    fn new_handle(&self, email: Option<&str>, name: &str) -> String {
+        let local = email.and_then(|email| email.split('@').next());
+        let base = [local, Some(name)]
+            .into_iter()
+            .flatten()
+            .map(handle_base)
+            .find(|base| !base.is_empty())
+            .unwrap_or_else(|| "member".to_owned());
+        let taken = |handle: &str| {
+            self.members.iter().any(|m| m.handle == handle)
+                || self.retired_handles.iter().any(|h| h == handle)
+        };
+        if !taken(&base) {
+            return base;
+        }
+        (2..)
+            .map(|n| format!("{base}-{n}"))
+            .find(|handle| !taken(handle))
+            .unwrap()
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -297,6 +359,36 @@ impl Store {
     }
 }
 
+/// The longest handle: a base and a number to tell it apart.
+const MAX_HANDLE: usize = 48;
+
+/// Whether `handle` is one `Store` could have given out: lowercase
+/// `[a-z0-9-]`, not starting or ending with `-`, at most 48 long. Bases are
+/// at most 32 long, leaving room for a number.
+pub fn is_handle(handle: &str) -> bool {
+    !handle.is_empty()
+        && handle.len() <= MAX_HANDLE
+        && !handle.starts_with('-')
+        && !handle.ends_with('-')
+        && handle
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Lowercase `[a-z0-9-]`, other characters as one `-`, at most 32 long.
+pub fn handle_base(text: &str) -> String {
+    let mut handle = String::new();
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            handle.push(c);
+        } else if !handle.is_empty() && !handle.ends_with('-') {
+            handle.push('-');
+        }
+    }
+    handle.truncate(32);
+    handle.trim_end_matches('-').to_owned()
+}
+
 /// What the store keeps of an invite code: SHA-256, base64url.
 pub fn code_hash(code: &str) -> String {
     b64().encode(aws_lc_rs::digest::digest(
@@ -336,6 +428,7 @@ mod tests {
     fn member(role: Role, passkey: bool) -> Member {
         Member {
             id: Uuid::new_v4(),
+            handle: String::new(),
             name: "Ada".into(),
             email: None,
             role,
@@ -355,6 +448,70 @@ mod tests {
                 Vec::new()
             },
             sessions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn handles_are_unique_and_kept() {
+        let mut store = Store::empty("oodi.example.com");
+        let mut ada = member(Role::Admin, false);
+        ada.email = Some("Ada.Lovelace@example.com".into());
+        store.add(ada);
+        store.add(member(Role::Member, false));
+        let mut again = member(Role::Member, false);
+        again.name = "  Ada!! ".into();
+        store.add(again);
+        let mut nameless = member(Role::Member, false);
+        nameless.name = "Ünï".into();
+        store.add(nameless);
+        let handles: Vec<_> = store.members.iter().map(|m| m.handle.as_str()).collect();
+        assert_eq!(handles, ["ada-lovelace", "ada", "ada-2", "n"]);
+        assert_eq!(handle_base("Ελένη"), "");
+        let mut greek = member(Role::Member, false);
+        greek.name = "Ελένη".into();
+        store.add(greek);
+        assert_eq!(store.members[4].handle, "member");
+        // Renaming keeps it; a store from before handles gets them.
+        store.members[0].name = "Grace".into();
+        assert!(!store.assign_handles());
+        assert_eq!(store.members[0].handle, "ada-lovelace");
+        store.members[1].handle.clear();
+        assert!(store.assign_handles());
+        assert_eq!(store.members[1].handle, "ada");
+        // Long names collide with room for the number, and name homes.
+        let long = "a".repeat(40);
+        for _ in 0..3 {
+            let mut m = member(Role::Member, false);
+            m.name = long.clone();
+            store.add(m);
+        }
+        let handles: Vec<_> = store.members[5..]
+            .iter()
+            .map(|m| m.handle.clone())
+            .collect();
+        assert_eq!(
+            handles,
+            [
+                "a".repeat(32),
+                format!("{}-2", "a".repeat(32)),
+                format!("{}-3", "a".repeat(32))
+            ]
+        );
+        assert!(handles.iter().all(|h| is_handle(h)));
+        // A removed member's handle isn't given out again.
+        let id = store.members[1].id;
+        assert_eq!(store.remove(id).unwrap().handle, "ada");
+        let mut again = member(Role::Member, false);
+        again.name = "Ada".into();
+        store.add(again);
+        assert_eq!(store.members.last().unwrap().handle, "ada-3");
+        let file = std::env::temp_dir().join(format!("oodi-users-{}.users", Uuid::new_v4()));
+        store.save(&file).unwrap();
+        let loaded = Store::load(&file, "oodi.example.com").unwrap();
+        assert_eq!(loaded.retired_handles, ["ada"]);
+        std::fs::remove_file(file).unwrap();
+        for bad in ["", "-a", "a-", "A", "a/b", ".."] {
+            assert!(!is_handle(bad), "{bad}");
         }
     }
 

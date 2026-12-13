@@ -17,6 +17,7 @@
  * two members, Ada (admin) and Bob (member), whose passkeys tests put in
  * Chromium's virtual authenticator (`signInAs` in `browser-test-utils.ts`);
  * `team bootstrap` makes both plain members, so no admin can sign in yet.
+ * Members' homes are made in the stack's `homes` directory from its `skel`.
  * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
  * `openvscode-server`, and Chrome/Chromium first on the server's `PATH`, each
  * appending its name and arguments to `OODI_TEST_SURFACES` (a file) and
@@ -192,7 +193,16 @@ function teamMembers(url: string, team: 'admin' | 'bootstrap') {
     const jwk = publicKey.export({ format: 'jwk' });
     const credentialId = randomBytes(16);
     return {
-      seed: { id, name, role, credential_id: credentialId.toString('base64url'), x: jwk.x, y: jwk.y },
+      seed: {
+        id,
+        name,
+        // Bob's home gets both Git identity fields.
+        email: name === 'Bob' ? 'bob@example.com' : null,
+        role,
+        credential_id: credentialId.toString('base64url'),
+        x: jwk.x,
+        y: jwk.y,
+      },
       // CDP's WebAuthn.addCredential, which takes standard base64.
       test: {
         name,
@@ -286,7 +296,15 @@ async function withPorts(
     serverPath = `${stubs}${path.delimiter}${serverPath}`;
   }
   mkdirSync(path.join(xdg.XDG_CONFIG_HOME, 'oodi'));
-  const teamConfig = team ? `[team]\nurl = "${url}"\n` : '';
+  // Members' homes under the stack, made from a skeleton with one file.
+  const skeleton = path.join(dir, 'skel');
+  if (team) {
+    mkdirSync(skeleton);
+    writeFileSync(path.join(skeleton, '.skel-marker'), 'from the skeleton\n');
+  }
+  const teamConfig = team
+    ? `[team]\nurl = "${url}"\nhomes = "${path.join(dir, 'homes')}"\nskeleton = "${skeleton}"\n`
+    : '';
   writeFileSync(
     path.join(xdg.XDG_CONFIG_HOME, 'oodi', 'config.toml'),
     (chatTest ? `${baseConfig}[chat]\ndefault-agent = "codex"\n` : baseConfig) + teamConfig,
