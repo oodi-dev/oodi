@@ -43,6 +43,14 @@ const REMOVED: &[&str] = &[
     "COPILOT_PROVIDER_BEARER_TOKEN",
     "COPILOT_PROVIDER_HEADERS",
     "COPILOT_PROVIDERS_CONFIG",
+    // Antigravity plugin CLI shims and sidecars.
+    "ANTIGRAVITY_GEMINI_DIR",
+    "ANTIGRAVITY_CONFIG_REL_DIR",
+    "JETSKI_APP_DATA_DIR",
+    "ANTIGRAVITY_SIDECAR_APP_DATA_DIR",
+    "ANTIGRAVITY_EXECUTABLE_DATA_DIR",
+    // Antigravity can also use Google Cloud credentials.
+    "GOOGLE_APPLICATION_CREDENTIALS",
     "GH_CONFIG_DIR",
     "GLAB_CONFIG_DIR",
     "GIT_CONFIG_GLOBAL",
@@ -175,6 +183,11 @@ pub fn env_for(home: &Path, real_home: Option<&Path>, base_path: Option<&OsStrin
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     let mut env: Env = vec![
         ("HOME".into(), Some(home.into())),
+        // Avoid a fixed login key in a shared keyring.
+        (
+            "AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(),
+            Some("true".into()),
+        ),
         ("XDG_CONFIG_HOME".into(), Some(home.join(".config").into())),
         (
             "XDG_DATA_HOME".into(),
@@ -749,6 +762,20 @@ mod tests {
             assert_eq!(get("RUSTUP_HOME"), Some(real.join(".rustup").into()));
         }
         assert_eq!(get("CLAUDE_CONFIG_DIR"), None);
+        assert_eq!(get("COPILOT_HOME"), None);
+        assert_eq!(get("COPILOT_GITHUB_TOKEN"), None);
+        assert_eq!(get("COPILOT_PROVIDER_API_KEY"), None);
+        assert_eq!(get("COPILOT_PROVIDER_API_KEY_COMMAND"), None);
+        assert_eq!(get("COPILOT_PROVIDER_BEARER_TOKEN"), None);
+        assert_eq!(get("COPILOT_PROVIDER_HEADERS"), None);
+        assert_eq!(get("COPILOT_PROVIDERS_CONFIG"), None);
+        assert_eq!(get("ANTIGRAVITY_GEMINI_DIR"), None);
+        assert_eq!(get("ANTIGRAVITY_CONFIG_REL_DIR"), None);
+        assert_eq!(get("JETSKI_APP_DATA_DIR"), None);
+        assert_eq!(get("ANTIGRAVITY_SIDECAR_APP_DATA_DIR"), None);
+        assert_eq!(get("ANTIGRAVITY_EXECUTABLE_DATA_DIR"), None);
+        assert_eq!(get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"), Some("true".into()));
+        assert_eq!(get("GOOGLE_APPLICATION_CREDENTIALS"), None);
         assert_eq!(get("GIT_CONFIG_GLOBAL"), None);
         assert!(!env.iter().any(|(n, _)| n == "USER" || n == "LOGNAME"));
         std::fs::remove_dir_all(dir).unwrap();

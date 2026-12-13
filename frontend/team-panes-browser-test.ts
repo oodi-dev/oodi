@@ -255,15 +255,19 @@ try {
   await step("a command or popup from another HOME still runs in the member's", async () => {
     const home = path.join(path.dirname(process.env.OODI_TEST_CONFIG_HOME!), 'homes', 'bob');
     const seen = (name: string) => path.join(scratch, name);
-    const script = (name: string) => `echo "$HOME $XDG_CONFIG_HOME $KEPT" > ${seen(name)}.tmp; mv ${seen(name)}.tmp ${seen(name)}`;
-    const elsewhere = 'HOME=/tmp/elsewhere XDG_CONFIG_HOME=/tmp/elsewhere/.config KEPT=kept';
+    const agy = '$AGY_CLI_FORCE_FILE_TOKEN_STORAGE ${GOOGLE_APPLICATION_CREDENTIALS-unset} ${ANTIGRAVITY_GEMINI_DIR-unset}';
+    const script = (name: string) =>
+      `echo "$HOME $XDG_CONFIG_HOME $KEPT ${agy}" > ${seen(name)}.tmp; mv ${seen(name)}.tmp ${seen(name)}`;
+    const elsewhere =
+      'HOME=/tmp/elsewhere XDG_CONFIG_HOME=/tmp/elsewhere/.config KEPT=kept ' +
+      'AGY_CLI_FORCE_FILE_TOKEN_STORAGE=false GOOGLE_APPLICATION_CREDENTIALS=/tmp/elsewhere/adc.json ANTIGRAVITY_GEMINI_DIR=/tmp/elsewhere';
     const window = await inShell(bob, pane, 'other-home-window', `${elsewhere} "$OODI_BIN" new-window -- sh -c '${script('window-home')}'`);
     assert.match(window, /rc=0$/m, window);
     const popup = await inShell(bob, pane, 'other-home-popup', `${elsewhere} "$OODI_BIN" popup '${script('popup-home')}'`);
     assert.match(popup, /rc=0$/m, popup);
     for (const name of ['window-home', 'popup-home']) {
       await poll(() => existsSync(seen(name)), { timeout: 15_000 });
-      assert.equal(readFileSync(seen(name), 'utf8').trim(), `${home} ${home}/.config kept`, name);
+      assert.equal(readFileSync(seen(name), 'utf8').trim(), `${home} ${home}/.config kept true unset unset`, name);
     }
   });
 
