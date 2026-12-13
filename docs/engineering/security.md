@@ -240,6 +240,15 @@ the account's `CARGO_HOME`/`RUSTUP_HOME`, minus variables naming the account's
 own config) goes over any caller's (`oodi popup`, command panes). Settings →
 Account runs `oodi skill status`/`setup` in the home
 (`/api/team/account/agents`).
+
+For Antigravity, `env_for` clears plugin command paths
+(`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`, and
+`JETSKI_APP_DATA_DIR`). It sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`
+so agy 1.5.30 uses the member's `~/.gemini/antigravity-cli` for OAuth
+tokens. Otherwise agy can reuse the Unix account's OS keyring even with a
+different `HOME`. This separates default logins. Members still share the
+Unix account and its filesystem permissions.
+
 Work outside panes runs as a `team::RunAs`: `RunAs::actor()` (the
 request's member, home made or an error, else the server; a member gone,
 disabled, or without a valid handle is an error, `Team::work_home`), whose `apply`

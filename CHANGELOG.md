@@ -16,6 +16,12 @@ actions, saved state, and API types can change in any release.
   Keep Antigravity CLI's hooks in `~/.gemini/config/hooks.json`
   ([#406](https://github.com/oodi-dev/oodi/pull/406)).
 
+### Fixed
+
+- Team members now sign in to Antigravity CLI separately, even on systems
+  with a shared OS keyring. You may need to run `agy login` again
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A72-antigravity-paths)).
+
 ## [0.0.250] - 2026-12-13
 
 ### Added

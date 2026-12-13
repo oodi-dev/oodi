@@ -201,3 +201,25 @@ fn incomplete_panes_and_missing_executables_fail_clearly() {
         .unwrap()
         .contains("cannot run codex"));
 }
+
+#[test]
+fn agy_installs_global_customizations_under_home_even_with_plugin_paths() {
+    let fixture = Fixture::new();
+    let home = fixture.0.join("home");
+    std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+    let output = fixture
+        .command("skill")
+        .arg("setup")
+        .env("ANTIGRAVITY_GEMINI_DIR", fixture.0.join("gemini"))
+        .env("ANTIGRAVITY_CONFIG_REL_DIR", "alternate")
+        .env("ANTIGRAVITY_APP_DATA_DIR", fixture.0.join("data"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let config = home.join(".gemini/config");
+    assert!(config.join("hooks.json").is_file());
+    assert!(config.join("skills/oodi/SKILL.md").is_file());
+    assert!(!fixture.0.join("gemini").exists());
+    assert!(!fixture.0.join("data").exists());
+    assert!(!home.join(".gemini/alternate").exists());
+}
