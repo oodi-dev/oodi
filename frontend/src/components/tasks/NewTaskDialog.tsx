@@ -1021,6 +1021,15 @@ export function NewTaskForm({
                   isInForm
                 />
               )}
+              {(spec.interface ?? defaultInterface) === 'tui' &&
+                ['ask', 'auto'].includes(spec.permissions ?? defaultPermissions) &&
+                agents.includes('copilot') && (
+                  <Banner
+                    status="info"
+                    title="Copilot uses its interactive approval settings"
+                    description="Ask and Auto both keep Copilot's configured default and saved permissions in terminals. For assisted review, choose Chats and Auto."
+                  />
+                )}
               {(spec.permissions ?? defaultPermissions) === 'auto' && agents.includes('opencode') && (
                 <Banner
                   status="warning"

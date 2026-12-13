@@ -253,6 +253,15 @@ try {
   assert(await implementerEffort.isDisabled(), 'OpenCode has no TUI effort flag');
   await implementerAgent.click();
   await page.getByRole('option', { name: 'GitHub Copilot CLI', exact: true }).click();
+  const copilotApproval = form.getByText('Copilot uses its interactive approval settings');
+  const agentInterface = form.getByRole('combobox', { name: 'Agents run as' });
+  await copilotApproval.waitFor();
+  await agentInterface.click();
+  await page.getByRole('option', { name: 'Chats', exact: true }).click();
+  await copilotApproval.waitFor({ state: 'hidden' });
+  await agentInterface.click();
+  await page.getByRole('option', { name: 'Terminals', exact: true }).click();
+  await copilotApproval.waitFor();
   assert(await implementerEffort.isDisabled(), 'Copilot has no known default model');
   await implementerModel.click();
   await page.getByRole('option', { name: 'Copilot basic', exact: true }).click();
