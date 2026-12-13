@@ -594,6 +594,17 @@ Options:
           Print version
 ```
 
+### `oodi agy`
+
+Run Antigravity CLI with telemetry collection in this pane. All arguments go to agy
+
+```text
+Usage: oodi agy [ARGS]...
+
+Arguments:
+  [ARGS]...
+```
+
 ### `oodi grok`
 
 Grok Build TUI

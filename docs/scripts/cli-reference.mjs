@@ -12,14 +12,15 @@ const out = join(
   "../src/content/docs/configuration/commands.md",
 );
 const help = (...args) =>
-  execFileSync(bin, [...args, "--help"], { encoding: "utf8" })
+  // agy --help writes its own help to stderr. Ask clap for the wrapper's help.
+  execFileSync(bin, args[0] === "agy" ? ["help", ...args] : [...args, "--help"], { encoding: "utf8" })
     .replace(/[ \t]+$/gm, "")
     .trimEnd();
 
 // Sections in reading order; a command not listed here fails the run.
 const groups = {
   "Service and upgrades": ["install", "uninstall", "restart", "upgrade", "connect", "team-setup", "invite", "version"],
-  "Agents": ["claude", "codex", "grok", "chat", "skill", "agents", "wait", "prompt", "task", "workspace", "epic", "events"],
+  "Agents": ["claude", "codex", "agy", "grok", "chat", "skill", "agents", "wait", "prompt", "task", "workspace", "epic", "events"],
   "From a pane": ["open-editor", "popup", "pick", "fzf", "confirm", "input", "send-notification"],
   "Sessions, windows, and panes": [
     "list-sessions", "list-windows", "list-panes", "new-session", "new-window",

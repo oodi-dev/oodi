@@ -138,6 +138,27 @@ fn command(
                         ),
                     ]);
             }
+            AgentCli::Agy => {
+                command
+                    .env("ANTIGRAVITY_OTEL_ENABLED", "true")
+                    .env("ANTIGRAVITY_OTEL_LOGS_EXPORTER", "otlp")
+                    .env("ANTIGRAVITY_OTEL_TRACES_EXPORTER", "none")
+                    .env(
+                        "ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+                        format!("{}/v1/logs", telemetry.endpoint),
+                    )
+                    .env(
+                        "ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_PROTOCOL",
+                        "http/protobuf",
+                    )
+                    .env(
+                        "ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+                        format!(
+                            "Authorization={}",
+                            telemetry.authorization.replace(' ', "%20")
+                        ),
+                    );
+            }
             AgentCli::Grok => {
                 // Logs carry each request's tokens, so metrics would count them twice.
                 // Grok reads headers only from the shared variable.
@@ -159,7 +180,6 @@ fn command(
                         ),
                     );
             }
-            AgentCli::Agy => {}
         }
     }
     command.args(args);
@@ -227,7 +247,7 @@ mod tests {
 
     #[test]
     fn forwards_agent_flags_and_positionals() {
-        for agent in ["claude", "codex", "grok"] {
+        for agent in ["claude", "codex", "agy", "grok"] {
             for args in [
                 vec!["--help"],
                 vec!["-h"],
@@ -250,6 +270,7 @@ mod tests {
                 let forwarded = match parsed.command.unwrap() {
                     crate::config::SubCommand::Claude { args }
                     | crate::config::SubCommand::Codex { args }
+                    | crate::config::SubCommand::Agy { args }
                     | crate::config::SubCommand::Grok { args } => args,
                     _ => panic!("wrong command"),
                 };
@@ -306,7 +327,7 @@ mod tests {
             .into_iter()
             .map(Into::into)
             .collect();
-        for agent in [AgentCli::Claude, AgentCli::Codex, AgentCli::Grok] {
+        for agent in AgentCli::ALL {
             let command = command(agent, &args, |_| None).unwrap();
             assert_eq!(command.get_program(), agent.program());
             assert_eq!(command.get_args().collect::<Vec<_>>(), args);
@@ -375,6 +396,28 @@ mod tests {
             settings(&command)["OTEL_EXPORTER_OTLP_LOGS_HEADERS"],
             "Authorization=Bearer%20test-token"
         );
+    }
+
+    #[test]
+    fn agy_exports_logs_only() {
+        let command = command(AgentCli::Agy, &["--continue".into()], env).unwrap();
+        let settings = settings(&command);
+        assert_eq!(settings["ANTIGRAVITY_OTEL_ENABLED"], "true");
+        assert_eq!(settings["ANTIGRAVITY_OTEL_LOGS_EXPORTER"], "otlp");
+        assert_eq!(settings["ANTIGRAVITY_OTEL_TRACES_EXPORTER"], "none");
+        assert_eq!(
+            settings["ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"],
+            "http/protobuf"
+        );
+        assert_eq!(
+            settings["ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"],
+            "http://127.0.0.1:8044/api/panes/test/telemetry/v1/logs"
+        );
+        assert_eq!(
+            settings["ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_HEADERS"],
+            "Authorization=Bearer%20test-token"
+        );
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["--continue"]);
     }
 
     #[test]

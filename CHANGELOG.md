@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Run `oodi agy` to track Antigravity CLI requests, tokens, tool calls and
+  reported costs in **Agents → Usage**
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A64-antigravity-telemetry)).
+
 ### Changed
 
 - Removed Gemini CLI support, including `generate-gemini-cli-hooks` and
