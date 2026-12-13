@@ -941,6 +941,25 @@ impl Acp {
             Some("in_progress") => ToolStatus::Running,
             _ => ToolStatus::Pending,
         };
+        // OpenCode's apply_patch reports per-file diffs only on completion.
+        if self.flavor == Flavor::Opencode && status == ToolStatus::Completed && edits.is_empty() {
+            for file in update["rawOutput"]["metadata"]["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if let (Some(path), Some(diff)) =
+                    (file["filePath"].as_str(), file["patch"].as_str())
+                {
+                    edits.push(FileEdit {
+                        path: path.into(),
+                        old_text: None,
+                        new_text: None,
+                        diff: Some(diff.into()),
+                    });
+                }
+            }
+        }
         if self.flavor.approves_edits(self.options.permissions) {
             if let Some(kind) = update["kind"].as_str() {
                 self.tool_kinds.insert(id.clone(), kind.into());
@@ -1838,7 +1857,8 @@ mod tests {
 
     #[test]
     fn opencode_patch_permission_shows_each_file() {
-        let (_, request) = fixtures::load("opencode-patch.jsonl").pop().unwrap();
+        let mut lines = fixtures::load("opencode-patch.jsonl").into_iter();
+        let (_, request) = lines.next().unwrap();
         let mut tool = request["params"]["toolCall"].clone();
         tool["rawInput"]["diff"] = Value::Null;
         for _ in 0..2 {
@@ -1848,6 +1868,24 @@ mod tests {
             }
             tool["rawInput"] = Value::Null;
         }
+        let mut acp = Acp::new(Flavor::Opencode, Options::default());
+        let mut out = Out::default();
+        for (_, line) in lines {
+            acp.receive(line, &mut out);
+        }
+        let Some(ChatEvent::ToolUpdate {
+            status: ToolStatus::Completed,
+            edits,
+            ..
+        }) = out.events.last()
+        else {
+            panic!("missing patch completion");
+        };
+        assert_eq!(edits.len(), 2);
+        assert_eq!(edits[0].path, "/work/a.txt");
+        assert!(edits[0].diff.as_deref().unwrap().contains("-old\n+new"));
+        assert_eq!(edits[1].path, "/work/b.txt");
+        assert!(edits[1].diff.as_deref().unwrap().contains("+second"));
     }
 
     #[test]
