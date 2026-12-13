@@ -10,6 +10,20 @@ use super::drivers::Permissions;
 // Preserve JSON object order when forwarding inline config and pattern rules.
 use serde_yaml::Value;
 
+/// --cwd belongs to ACP. A terminal starts in the pane's worktree.
+pub(crate) fn terminal_args(configured: &[String]) -> Vec<String> {
+    let mut args = configured.iter().peekable();
+    let mut terminal = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--cwd" {
+            args.next_if(|next| !next.starts_with('-'));
+        } else if !arg.starts_with("--cwd=") {
+            terminal.push(arg.clone());
+        }
+    }
+    terminal
+}
+
 pub(crate) async fn configure(
     command: &mut Command,
     permissions: Permissions,
@@ -21,21 +35,9 @@ pub(crate) async fn configure(
         .env("OODI_CHAT_HOST", "1")
         .stdin(Stdio::null())
         .kill_on_drop(true);
-    // Resolve project config in the same directory as ACP.
-    let mut args = command.as_std().get_args();
-    while let Some(arg) = args.next() {
-        if arg == "--prompt" || arg.to_str().is_some_and(|a| a.starts_with("--prompt=")) {
-            break;
-        }
-        if arg == "--pure" {
-            probe.arg(arg);
-        } else if arg == "--cwd" {
-            if let Some(dir) = args.next() {
-                probe.current_dir(dir);
-            }
-        } else if let Some(dir) = arg.to_str().and_then(|s| s.strip_prefix("--cwd=")) {
-            probe.current_dir(dir);
-        }
+    // ACP uses session/new's pane directory even when its server gets --cwd.
+    if command.as_std().get_args().any(|arg| arg == "--pure") {
+        probe.arg("--pure");
     }
     if let Ok(inherited) = std::env::var("OPENCODE_PERMISSION") {
         let normalized = normalize(&inherited);

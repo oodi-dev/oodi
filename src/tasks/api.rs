@@ -551,7 +551,7 @@ pub fn launch_args(
         }
         AgentCli::Opencode => {
             agent.check_terminal_effort()?;
-            let mut args = opencode_args.to_vec();
+            let mut args = crate::chat::opencode::terminal_args(opencode_args);
             args.extend(mode);
             if let Some(model) = model {
                 args.push(format!("--model={model}"));
@@ -837,7 +837,12 @@ mod tests {
         ] {
             let args = launch_args(
                 &TasksConfig::default(),
-                &["--pure".into()],
+                &[
+                    "--cwd".into(),
+                    "/elsewhere".into(),
+                    "--pure".into(),
+                    "--cwd=/other".into(),
+                ],
                 &agent,
                 permissions,
                 "- First\n- Second".into(),

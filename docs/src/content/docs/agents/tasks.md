@@ -359,6 +359,7 @@ Choose a `provider/model` ID from `opencode models`. For example, use
 `--implementer opencode,model=opencode/big-pickle`. Terminal tasks reject
 `effort`. You can change effort in a running chat if the model supports it.
 Set shared arguments in `[chat] opencode-args` for chats, tasks, and workspaces.
+Only the ACP server accepts `--cwd`. Terminal agents start in their worktree.
 When promoting a workspace, oodi starts a fresh OpenCode agent because an
 existing chat can't confirm its approval mode.
 

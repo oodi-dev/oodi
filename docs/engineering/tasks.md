@@ -129,7 +129,9 @@ OpenCode tasks and workspaces take `[chat] opencode-args`, `--model` and
 use `--auto`. For ask and accept-edits the pane launcher applies the same
 defaults as [chat](chat.md#opencode) in the member's environment.
 Pass `--prompt=TEXT` as one argument because yargs parses a leading dash
-as a flag. Reject terminal efforts. Pass `add_dirs` in `AgentLaunch` for
+as a flag. Drop ACP's `--cwd` from terminal arguments. Probe permissions in
+the pane directory, which ACP uses for the session even with `--cwd`.
+Reject terminal efforts. Pass `add_dirs` in `AgentLaunch` for
 terminals and in the chat launch for ACP. OpenCode 1.19.6 lacks ACP
 `additionalDirectories`. Add `external_directory` defaults for the epic
 folder before specific user rules. Promotion starts fresh because the ACP
