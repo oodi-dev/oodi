@@ -683,6 +683,14 @@ pub fn check_command(command: &HostCommand) -> Result<(), String> {
                     .answers
                     .iter()
                     .map(|(k, v)| k.len() + v.len())
+                    .sum::<usize>()
+                + answer
+                    .selections
+                    .iter()
+                    .flatten()
+                    .map(|(id, labels)| {
+                        id.len() + labels.iter().map(|s| s.len() + 2).sum::<usize>()
+                    })
                     .sum::<usize>();
             if size > MAX_PROMPT {
                 return Err("the answer exceeds 256 KiB".into());
@@ -846,6 +854,14 @@ mod tests {
         assert!(check_command(&prompt("hi".into(), vec![])).is_ok());
         assert!(check_command(&prompt(" ".into(), vec![])).is_err());
         assert!(check_command(&prompt("x".repeat(MAX_PROMPT + 1), vec![])).is_err());
+        let oversized = HostCommand::Answer {
+            request_id: "r".into(),
+            answer: super::super::event::Answer {
+                selections: Some([("q".into(), vec!["x".repeat(MAX_PROMPT)])].into()),
+                ..Default::default()
+            },
+        };
+        assert!(check_command(&oversized).is_err());
         let image = |mime: &str| super::super::event::ChatImage {
             mime: mime.into(),
             data: "AA==".into(),

@@ -57,6 +57,10 @@ actions, saved state, and API types can change in any release.
 - Live panes skips OpenCode commands such as `opencode stats`,
   `opencode providers login`, and `opencode --pure acp`
   ([#427](https://github.com/oodi-dev/oodi/pull/427)).
+- Answer mid-turn questions in Codex, Antigravity, and Grok chats.
+  Pending questions mark the pane as blocked and alert you on tasks.
+  Codex chats also show when the agent sleeps
+  ([#426](https://github.com/oodi-dev/oodi/pull/426)).
 - Headless GitHub Copilot CLI runs no longer appear as pane agents when
   oodi can't read the local process's command line. Update existing hooks
   with `oodi skill setup --agent copilot`

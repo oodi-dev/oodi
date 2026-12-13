@@ -1,7 +1,6 @@
 //! The Agent Client Protocol (v1) over stdio, as `copilot --acp --stdio`, `agy acp`, `opencode acp`, and `grok agent
-//! stdio` speak it. This client advertises no capabilities, so agents keep
-//! files and terminals to themselves; `Flavor` holds what is particular to an
-//! agent.
+//! stdio` speak it. Agents manage their files and terminals. `Flavor` holds
+//! agent-specific settings.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Component, Path};
@@ -13,8 +12,8 @@ use super::{headline, kind_from, text_of, Driver, Options, Out, Permissions};
 use crate::agent_models::AgentModel;
 use crate::chat::event::{
     Answer, BackgroundKind, BackgroundTask, ChatEvent, Delivery, FileEdit, HostCommand, Location,
-    ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus, SessionInfo, SlashCommand,
-    ToolStatus, TurnEnd, TurnUsage,
+    ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus, Question, QuestionOption,
+    SessionInfo, SlashCommand, ToolStatus, TurnEnd, TurnUsage,
 };
 
 const MAX_OUTPUT: usize = crate::chat::transcript::MAX_OUTPUT;
@@ -162,6 +161,128 @@ enum Phase {
     Ready,
 }
 
+enum Request {
+    Permission,
+    GrokQuestions,
+    AgyForm(Value),
+}
+
+impl Request {
+    fn reply(self, answer: Answer) -> (Value, String) {
+        let cancelled = "cancelled".to_string();
+        match self {
+            Self::Permission => {
+                let outcome = match &answer.option_id {
+                    Some(option) => json!({ "outcome": "selected", "optionId": option }),
+                    None => json!({ "outcome": "cancelled" }),
+                };
+                (
+                    json!({"outcome":outcome}),
+                    answer.option_id.unwrap_or(cancelled),
+                )
+            }
+            Self::GrokQuestions if answer.answers.is_empty() => {
+                (json!({"outcome":"cancelled"}), cancelled)
+            }
+            Self::GrokQuestions => (
+                json!({"outcome":"accepted","answers":answer.answers}),
+                "answered".into(),
+            ),
+            Self::AgyForm(fields) => {
+                let mut content = serde_json::Map::new();
+                for (id, field) in fields.as_object().into_iter().flatten() {
+                    let text = answer.answers.get(id).map_or("", String::as_str);
+                    let Some(choices) = agy_choices(field) else {
+                        continue;
+                    };
+                    let multi = field["type"] == "array";
+                    let mut selected = Vec::new();
+                    let mut other = Vec::new();
+                    let labels = if let Some(picks) =
+                        answer.selections.as_ref().and_then(|map| map.get(id))
+                    {
+                        if !text.is_empty() {
+                            other.push(text);
+                        }
+                        picks.iter().map(String::as_str).collect()
+                    } else if text.is_empty() {
+                        continue;
+                    } else if multi && !choices.iter().any(|o| o["title"] == text) {
+                        text.split(", ").collect()
+                    } else {
+                        vec![text]
+                    };
+                    for label in labels {
+                        if let Some(option) = choices.iter().find(|o| o["title"] == label) {
+                            selected.push(&option["const"]);
+                        } else {
+                            other.push(label);
+                        }
+                    }
+                    if !other.is_empty() {
+                        content.insert(format!("{id}_other"), json!(other.join(", ")));
+                    }
+                    if !selected.is_empty() {
+                        content.insert(
+                            id.clone(),
+                            if multi {
+                                json!(selected)
+                            } else {
+                                selected[0].clone()
+                            },
+                        );
+                    }
+                }
+                if content.is_empty() {
+                    (json!({"action":"cancel"}), cancelled)
+                } else {
+                    (
+                        json!({"action":"accept","content":content}),
+                        "answered".into(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+fn agy_choices(field: &Value) -> Option<&Vec<Value>> {
+    if field["type"] == "array" {
+        field["items"]["anyOf"].as_array()
+    } else {
+        field["oneOf"].as_array()
+    }
+}
+
+fn agy_questions(params: &Value) -> Vec<Question> {
+    let Some(fields) = params["requestedSchema"]["properties"].as_object() else {
+        return Vec::new();
+    };
+    fields
+        .iter()
+        .filter_map(|(id, field)| {
+            if !fields.contains_key(&format!("{id}_other")) {
+                return None;
+            }
+            Some(Question {
+                id: id.clone(),
+                question: field["title"].as_str()?.into(),
+                header: None,
+                options: agy_choices(field)?
+                    .iter()
+                    .filter_map(|choice| {
+                        Some(QuestionOption {
+                            label: choice["title"].as_str()?.into(),
+                            description: None,
+                        })
+                    })
+                    .collect(),
+                multi_select: field["type"] == "array",
+            })
+        })
+        .collect()
+}
+
 pub struct Acp {
     flavor: Flavor,
     /// When the usage limit ending this turn resets, for `end_turn`.
@@ -184,8 +305,8 @@ pub struct Acp {
     now_queued: usize,
     /// The running turn is cancelled for a prompt sent now.
     superseding: bool,
-    /// ACP request IDs keyed by the approval IDs sent to clients.
-    pending: HashMap<String, Value>,
+    /// ACP requests keyed by the IDs sent to clients.
+    pending: HashMap<String, (Value, Request)>,
     /// The streamed message and thought, and how many came before.
     message: Option<(String, String)>,
     thought: Option<(String, String)>,
@@ -1273,6 +1394,37 @@ impl Acp {
             out.write(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
             return;
         }
+        let questions = match (self.flavor, method) {
+            (Flavor::Grok, "_x.ai/ask_user_question") => super::ask_user_questions(params),
+            (Flavor::Agy, "elicitation/create") if params["mode"] == "form" => {
+                let questions = agy_questions(params);
+                let fields = params["requestedSchema"]["properties"]
+                    .as_object()
+                    .map_or(0, |fields| fields.len());
+                // Only accept complete ask_question forms, including each write-in field.
+                if questions.is_empty() || fields != 2 * questions.len() {
+                    out.write(json!({"jsonrpc":"2.0","id":id,"result":{"action":"decline"}}));
+                    return;
+                }
+                questions
+            }
+            _ => Vec::new(),
+        };
+        if !questions.is_empty() {
+            self.flush(out);
+            let request_id = uuid::Uuid::new_v4().to_string();
+            let request = if self.flavor == Flavor::Agy {
+                Request::AgyForm(params["requestedSchema"]["properties"].clone())
+            } else {
+                Request::GrokQuestions
+            };
+            self.pending.insert(request_id.clone(), (id, request));
+            out.event(ChatEvent::Question {
+                request_id,
+                questions,
+            });
+            return;
+        }
         if method != "session/request_permission" {
             // No fs or terminal capability was advertised.
             out.write(json!({
@@ -1323,7 +1475,7 @@ impl Acp {
         } else {
             permission_diff(tool)
         };
-        self.pending.insert(key.clone(), id);
+        self.pending.insert(key.clone(), (id, Request::Permission));
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
@@ -1509,14 +1661,18 @@ impl Driver for Acp {
     }
 
     fn start(&mut self, out: &mut Out) {
+        let mut capabilities = json!({
+            "fs": { "readTextFile": false, "writeTextFile": false },
+            "terminal": false,
+        });
+        if self.flavor == Flavor::Agy {
+            capabilities["elicitation"] = json!({"form":{}});
+        }
         self.request(
             "initialize",
             json!({
                 "protocolVersion": 1,
-                "clientCapabilities": {
-                    "fs": { "readTextFile": false, "writeTextFile": false },
-                    "terminal": false,
-                },
+                "clientCapabilities": capabilities,
                 "clientInfo": { "name": "oodi", "version": env!("CARGO_PKG_VERSION") },
             }),
             out,
@@ -1537,7 +1693,12 @@ impl Driver for Acp {
         }
     }
 
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String> {
         match command {
             HostCommand::Prompt {
                 text,
@@ -1559,7 +1720,7 @@ impl Driver for Acp {
                     images: images.len() as u32,
                     queued: busy && !now,
                     now,
-                    automated: false,
+                    automated,
                 });
                 if now {
                     // Cancelled, then sent once the cancelled prompt
@@ -1595,10 +1756,10 @@ impl Driver for Acp {
                     "jsonrpc": "2.0", "method": "session/cancel",
                     "params": { "sessionId": session },
                 }));
-                for (request_id, id) in self.pending.drain() {
+                for (request_id, (id, request)) in self.pending.drain() {
                     out.write(json!({
                         "jsonrpc": "2.0", "id": id,
-                        "result": { "outcome": { "outcome": "cancelled" } },
+                        "result": request.reply(Answer::default()).0,
                     }));
                     out.event(ChatEvent::RequestDone {
                         request_id,
@@ -1612,22 +1773,18 @@ impl Driver for Acp {
                 }
             }
             HostCommand::Answer { request_id, answer } => {
-                let Answer { option_id, .. } = answer;
-                let id = self
+                let (id, request) = self
                     .pending
                     .remove(&request_id)
                     .ok_or("that request was already answered")?;
                 if self.quiet_until.is_some() {
                     self.quiet_until = Some(Instant::now() + QUIET);
                 }
-                let outcome = match &option_id {
-                    Some(option) => json!({ "outcome": "selected", "optionId": option }),
-                    None => json!({ "outcome": "cancelled" }),
-                };
-                out.write(json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": outcome } }));
+                let (result, outcome) = request.reply(answer);
+                out.write(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
                 out.event(ChatEvent::RequestDone {
                     request_id,
-                    outcome: option_id.or(Some("cancelled".into())),
+                    outcome: Some(outcome),
                 });
             }
             HostCommand::SetModel { model } => {
@@ -1712,6 +1869,107 @@ mod tests {
     use crate::chat::drivers::fixtures;
 
     #[test]
+    fn agy_preserves_commas_in_choices_and_write_ins() {
+        let request = Request::AgyForm(json!({"q1":{
+            "type":"array","items":{"anyOf":[
+                {"title":"Red, white","const":"1"},
+                {"title":"Blue","const":"2"}
+            ]}
+        }}));
+        let (result, _) = request.reply(Answer {
+            answers: [("q1".into(), "Other, Blue".into())].into(),
+            selections: Some([("q1".into(), vec!["Red, white".into(), "Blue".into()])].into()),
+            ..Answer::default()
+        });
+        assert_eq!(
+            result["content"],
+            json!({"q1":["1","2"],"q1_other":"Other, Blue"})
+        );
+    }
+
+    #[test]
+    fn agy_declines_unrecognized_forms() {
+        let mut acp = Acp::new(Flavor::Agy, Options::default());
+        let mut out = Out::default();
+        acp.on_request(
+            json!(9),
+            "elicitation/create",
+            &json!({"mode":"form","requestedSchema":{"properties":{"name":{"type":"string"}}}}),
+            &mut out,
+        );
+        assert_eq!(
+            out.writes,
+            [json!({"jsonrpc":"2.0","id":9,"result":{"action":"decline"}})]
+        );
+        assert!(out.events.is_empty() && acp.pending.is_empty());
+    }
+
+    #[test]
+    fn native_questions_use_the_agents_answer_format() {
+        for (flavor, recording, answers, expected) in [
+            (
+                Flavor::Agy,
+                "agy-question.jsonl",
+                vec![("q1", "Red, Blue"), ("q2", "Other name")],
+                json!({"action":"accept","content":{"q1":["1","2"],"q2_other":"Other name"}}),
+            ),
+            (
+                Flavor::Grok,
+                "grok-question.jsonl",
+                vec![("Which color?", "Blue")],
+                json!({"outcome":"accepted","answers":{"Which color?":"Blue"}}),
+            ),
+        ] {
+            let mut acp = Acp::new(flavor, Options::default());
+            let mut out = Out::default();
+            acp.start(&mut out);
+            assert_eq!(
+                out.writes[0]["params"]["clientCapabilities"]["elicitation"]["form"].is_object(),
+                flavor == Flavor::Agy
+            );
+            let events = fixtures::replay(&mut acp, recording);
+            let [ChatEvent::Question {
+                request_id,
+                questions,
+            }] = events.as_slice()
+            else {
+                panic!("{events:?}")
+            };
+            assert_eq!(questions[0].options[1].label, "Blue");
+            assert_eq!(questions[0].multi_select, flavor == Flavor::Agy);
+            let answer = Answer {
+                answers: answers
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v.into()))
+                    .collect(),
+                ..Answer::default()
+            };
+            acp.command(
+                HostCommand::Answer {
+                    request_id: request_id.clone(),
+                    answer,
+                },
+                &mut out,
+            )
+            .unwrap();
+            assert_eq!(out.writes[1]["result"], expected);
+            assert_eq!(out.writes[1]["id"], fixtures::load(recording)[0].1["id"]);
+            assert!(acp.pending.is_empty());
+
+            fixtures::replay(&mut acp, recording);
+            acp.session = Some("s".into());
+            acp.prompt = Some(3);
+            acp.command(HostCommand::Interrupt, &mut out).unwrap();
+            let cancel = if flavor == Flavor::Agy {
+                json!({"action":"cancel"})
+            } else {
+                json!({"outcome":"cancelled"})
+            };
+            assert_eq!(out.writes.last().unwrap()["result"], cancel);
+        }
+    }
+
+    #[test]
     fn prompts_queued_while_opening_are_delivered_in_order() {
         let mut acp = Acp::new(Flavor::Agy, Options::default());
         let mut out = Out::default();
@@ -1792,7 +2050,7 @@ mod tests {
                 let request_id = acp
                     .pending
                     .iter()
-                    .find(|(_, id)| **id == line["id"])
+                    .find(|(_, (id, _))| *id == line["id"])
                     .expect("recorded answer matches a pending request")
                     .0
                     .clone();

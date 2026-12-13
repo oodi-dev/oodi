@@ -99,6 +99,40 @@ the host's agent is outside the pane's foreground group. The fake agents
 (`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
 
+## Questions during a turn
+
+Emit `ChatEvent::Question` for a structured request. While a request is
+pending, `Shown` reports the pane as blocked even if the agent keeps working.
+The task runner uses that status for attention and notifications. Answer
+once, then emit `RequestDone`. Drivers explicitly cancel turn-scoped
+questions at turn end. The transcript and browser keep unanswered questions
+on normal completion and clear them on interruption or failure.
+
+- Codex 0.177.4 can send `item/tool/requestUserInput` (reply by JSON-RPC
+  request ID) or call `request_user_input_async`. The latter returns
+  immediately. Its completed `agentMessage` has `delivery: "async"` and
+  `questions` with titles and optional string choices. Use that array.
+  A `call_` ID also occurs on `send_message_to_user_async` updates with
+  null questions. In default mode the model from task 70 advertised only
+  the async question tool even with `default_mode_request_user_input`
+  enabled. A typed prompt resolves all pending async questions. Automated
+  prompts leave them open. A card answer resolves just that card. Replies
+  steer a running turn, waking `clock.sleep` (its `sleep` items carry
+  `durationMs`), or start a new turn if Codex already finished.
+- Claude Code sends `AskUserQuestion` through `can_use_tool`. Grok Build
+  2.0.21 sends `_x.ai/ask_user_question`. Both key answers by question
+  text. Grok accepts an answer map keyed by ID but treats it as a decline.
+- Antigravity 1.5.30 needs `clientCapabilities.elicitation.form` for
+  `elicitation/create`. Without it the agent prints the choices and ends
+  the prompt. Map titles back to schema constants for single and multiple
+  choices and send free text in the matching `qN_other` field. The browser
+  sends multi-select labels separately in `Answer.selections` so commas
+  in labels and write-ins survive. Other drivers get joined text. Decline
+  unrecognized forms without submitting partial answers.
+- OpenCode 1.19.6 and Copilot 1.0.125 omit `question` and `ask_user`
+  respectively from their ACP model tools. Forced calls failed in local
+  provider tests. Ordinary text stays in the conversation.
+
 ## OpenCode
 
 OpenCode 1.19.6 sends `configOptions` on `session/new` and `session/resume`.

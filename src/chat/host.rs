@@ -390,16 +390,8 @@ impl Host {
 
     fn command(&mut self, command: HostCommand, automated: bool) {
         let mut out = Out::default();
-        if let Err(message) = self.driver.command(command, &mut out) {
+        if let Err(message) = self.driver.host_command(command, automated, &mut out) {
             out.event(ChatEvent::Error { message });
-        }
-        for event in &mut out.events {
-            if let ChatEvent::UserMessage {
-                automated: value, ..
-            } = event
-            {
-                *value = automated;
-            }
         }
         self.apply(out);
     }
@@ -1066,6 +1058,23 @@ mod tests {
             }
         }
         (host, seen)
+    }
+
+    #[test]
+    fn automated_prompts_leave_codex_questions_open() {
+        let (mut host, _) = codex_states("codex-question.jsonl");
+        assert_eq!(host.transcript.state().pending.len(), 1);
+        host.command(HostCommand::prompt("Continue the task"), true);
+        assert_eq!(host.transcript.state().pending.len(), 1);
+        assert!(matches!(
+            host.transcript.since(0).last().unwrap().event,
+            ChatEvent::UserMessage {
+                automated: true,
+                ..
+            }
+        ));
+        host.command(HostCommand::prompt("Blue"), false);
+        assert!(host.transcript.state().pending.is_empty());
     }
 
     #[test]

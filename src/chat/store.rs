@@ -1013,8 +1013,11 @@ impl Chats {
                 ChatEvent::RequestDone { request_id, .. } => {
                     chat.answered.remove(request_id);
                 }
-                ChatEvent::TurnEnded { .. } => {
-                    chat.answered.clear();
+                ChatEvent::TurnEnded { reason, .. } => {
+                    // A reply to an async question may still be in flight.
+                    if *reason != TurnEnd::Done {
+                        chat.answered.clear();
+                    }
                     self.wake.notify_one();
                 }
                 ChatEvent::UserMessage {
@@ -1091,7 +1094,12 @@ impl Chats {
     }
 
     /// Forwards the first answer. A failed send leaves the request pending.
-    pub fn answer(&self, pane: Uuid, request_id: String, answer: Answer) -> Result<bool, String> {
+    pub fn answer(
+        &self,
+        pane: Uuid,
+        request_id: String,
+        mut answer: Answer,
+    ) -> Result<bool, String> {
         let mut chats = self.chats.lock().unwrap();
         let chat = chats.get_mut(&pane).ok_or("this pane has no chat")?;
         let Some(pending) = chat
@@ -1105,6 +1113,20 @@ impl Chats {
         };
         if chat.answered.contains(&request_id) {
             return Ok(false);
+        }
+        if let ChatEvent::Question { questions, .. } = &pending.event {
+            if let ([question], Some(text)) = (questions.as_slice(), answer.text.take()) {
+                answer.answers.entry(question.id.clone()).or_insert(text);
+            }
+            // Only Antigravity takes separate choices and write-ins.
+            if chat.info.agent != AgentCli::Agy {
+                for (id, mut labels) in answer.selections.take().into_iter().flatten() {
+                    if let Some(other) = answer.answers.remove(&id).filter(|s| !s.is_empty()) {
+                        labels.push(other);
+                    }
+                    answer.answers.insert(id, labels.join(", "));
+                }
+            }
         }
         if let ChatEvent::Permission { options, .. } = &pending.event {
             if !options
@@ -1471,6 +1493,38 @@ mod tests {
             session_id: None,
             limit: None,
         }
+    }
+
+    #[test]
+    fn single_question_text_reaches_the_driver_by_id() {
+        let chats = Chats::default();
+        let pane = Uuid::new_v4();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_, conn, _) = chats.attach(pane, info(), true, tx);
+        let question = ChatEvent::Question {
+            request_id: "r".into(),
+            questions: vec![crate::chat::event::Question {
+                id: "color".into(),
+                header: None,
+                question: "Which color?".into(),
+                options: vec![],
+                multi_select: false,
+            }],
+        };
+        chats.host_events(pane, conn, vec![at(1, question)]);
+        let reply = Answer {
+            text: Some("Green".into()),
+            ..Answer::default()
+        };
+        assert!(chats.answer(pane, "r".into(), reply).unwrap());
+        let ServerToHost::Command {
+            command: HostCommand::Answer { answer, .. },
+            ..
+        } = rx.try_recv().unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(answer.answers["color"], "Green");
     }
 
     #[test]

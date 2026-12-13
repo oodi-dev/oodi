@@ -9,7 +9,33 @@ pub mod codex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::event::{AgentCli, ChatEvent, ContextUsage, HostCommand, ToolKind};
+use super::event::{
+    AgentCli, ChatEvent, ContextUsage, HostCommand, Question, QuestionOption, ToolKind,
+};
+
+/// Claude and Grok both key answers by question text.
+fn ask_user_questions(input: &Value) -> Vec<Question> {
+    input["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| Question {
+            id: q["question"].as_str().unwrap_or_default().into(),
+            header: q["header"].as_str().map(str::to_owned),
+            question: q["question"].as_str().unwrap_or_default().into(),
+            options: q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|o| QuestionOption {
+                    label: o["label"].as_str().unwrap_or_default().into(),
+                    description: o["description"].as_str().map(str::to_owned),
+                })
+                .collect(),
+            multi_select: q["multiSelect"] == true,
+        })
+        .collect()
+}
 
 /// How freely the agent may act, mapped onto each protocol.
 #[derive(
@@ -93,7 +119,15 @@ pub trait Driver: Send {
     /// What to write once the agent runs.
     fn start(&mut self, out: &mut Out);
     fn receive(&mut self, message: Value, out: &mut Out);
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String>;
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String>;
+    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+        self.host_command(command, false, out)
+    }
     fn running(&self) -> bool;
     /// When the driver wants `wake` called, if ever.
     fn deadline(&self) -> Option<std::time::Instant> {

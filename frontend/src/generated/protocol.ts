@@ -332,7 +332,11 @@ text: string | null,
 /**
  * Answers keyed by question id.
  */
-answers: { [key in string]: string }, };
+answers: { [key in string]: string },
+/**
+ * Multi-select labels, separate from the write-in answer.
+ */
+selections?: { [key in string]: Array<string> }, };
 
 // prettier-ignore
 export type Delivery = "steer" | "now";
@@ -354,7 +358,11 @@ text: string | null,
 /**
  * Answers keyed by question id.
  */
-answers: { [key in string]: string }, } | { "type": "set_model", model: string, } | { "type": "set_mode", mode: string, } | { "type": "set_effort", effort: string, } | { "type": "stop" } | { "type": "continue_in_tui" };
+answers: { [key in string]: string },
+/**
+ * Multi-select labels, separate from the write-in answer.
+ */
+selections?: { [key in string]: Array<string> }, } | { "type": "set_model", model: string, } | { "type": "set_mode", mode: string, } | { "type": "set_effort", effort: string, } | { "type": "stop" } | { "type": "continue_in_tui" };
 
 // prettier-ignore
 export type Permissions = "ask" | "accept-edits" | "auto" | "bypass";

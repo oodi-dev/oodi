@@ -38,7 +38,7 @@ import { Token } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Check, CheckCircle2, Circle, CircleDot, Ellipsis, ImageIcon, Sigma, SquareTerminal } from 'lucide-react';
-import type { AgentCli, AgentModels, ChatImage, Delivery, PaneChat } from '../generated/protocol';
+import type { AgentCli, AgentModels, Answer, ChatImage, Delivery, PaneChat } from '../generated/protocol';
 import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatContext } from './ChatContext';
@@ -545,7 +545,7 @@ function Transcript({
   const grouped = useMemo(() => (view ? blocks(view.rows) : []), [view, view?.version]);
   // Stable, so rows that didn't change aren't rendered again.
   const answer = useCallback(
-    (requestId: string, fields: AnswerFields) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
+    (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
     [connection],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -593,8 +593,6 @@ function Transcript({
   );
 }
 
-type AnswerFields = { option_id: string | null; text: string | null; answers: Record<string, string> };
-
 const RowView = memo(function RowView({
   row,
   live,
@@ -607,7 +605,7 @@ const RowView = memo(function RowView({
   live: boolean;
   math: boolean;
   canExplainDenial: boolean;
-  answer: (requestId: string, answer: AnswerFields) => void;
+  answer: (requestId: string, answer: Answer) => void;
 }) {
   switch (row.kind) {
     case 'user':
@@ -892,7 +890,7 @@ function PermissionCard({
   row: Extract<Row, { kind: 'permission' }>;
   live: boolean;
   canExplainDenial: boolean;
-  answer: (requestId: string, answer: AnswerFields) => void;
+  answer: (requestId: string, answer: Answer) => void;
 }) {
   const [reason, setReason] = useState('');
   if (row.done)
@@ -952,7 +950,7 @@ function QuestionCard({
 }: {
   row: Extract<Row, { kind: 'question' }>;
   live: boolean;
-  answer: (requestId: string, answer: AnswerFields) => void;
+  answer: (requestId: string, answer: Answer) => void;
 }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [custom, setCustom] = useState<Record<string, string>>({});
@@ -964,12 +962,19 @@ function QuestionCard({
       </ChatSystemMessage>
     );
   const single = row.questions.length === 1 ? row.questions[0] : null;
-  const answerFor = (question: (typeof row.questions)[number]) => {
-    const other = custom[question.id]?.trim();
-    if (!question.multi_select && other) return other;
-    return [...(picked[question.id] ?? []), ...(other ? [other] : [])].join(', ');
+  const answered = (id: string) => !!custom[id]?.trim() || !!picked[id]?.length;
+  const submit = (choice?: string) => {
+    const answers = Object.fromEntries(
+      row.questions.map(({ id, multi_select }) => [
+        id,
+        choice ?? (custom[id]?.trim() || (multi_select ? '' : (picked[id]?.[0] ?? ''))),
+      ]),
+    );
+    const selections = Object.fromEntries(
+      row.questions.filter((q) => q.multi_select).map(({ id }) => [id, picked[id] ?? []]),
+    );
+    answer(row.requestId, { option_id: null, text: null, answers, selections });
   };
-  const submit = (answers: Record<string, string>) => answer(row.requestId, { option_id: null, text: null, answers });
   return (
     <ChatMessage sender="assistant" data-chat-row="question" className="min-w-0">
       <Card padding={3} variant="blue" className={REQUEST_CARD} data-chat-request={row.requestId}>
@@ -993,7 +998,7 @@ function QuestionCard({
                     isDisabled={!live}
                     onClick={() => {
                       if (single && !question.multi_select) {
-                        submit({ [question.id]: option.label });
+                        submit(option.label);
                       } else {
                         const prior = picked[question.id] ?? [];
                         const next =
@@ -1019,9 +1024,9 @@ function QuestionCard({
                   if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && single && answerFor(question)) {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && single && answered(question.id)) {
                     event.preventDefault();
-                    submit({ [question.id]: answerFor(question) });
+                    submit();
                   }
                 }}
               />
@@ -1032,10 +1037,8 @@ function QuestionCard({
               size="sm"
               label="Answer"
               variant="primary"
-              isDisabled={!live || row.questions.some((q) => !answerFor(q))}
-              onClick={() =>
-                submit(Object.fromEntries(row.questions.map((question) => [question.id, answerFor(question)])))
-              }
+              isDisabled={!live || row.questions.some((q) => !answered(q.id))}
+              onClick={() => submit()}
             />
           )}
         </VStack>

@@ -2822,6 +2822,43 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn an_open_chat_question_needs_attention_until_answered() {
+        use crate::chat::event::{ChatEvent, Question, SeqEvent};
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let at = |seq, event| SeqEvent { seq, at: 0, event };
+        let question = ChatEvent::Question {
+            request_id: "ask".into(),
+            questions: vec![Question {
+                id: "0".into(),
+                header: None,
+                question: "Which color?".into(),
+                options: vec![],
+                multi_select: false,
+            }],
+        };
+        let apply = async |events| {
+            let mut mgr = state.write().await;
+            let changes = mgr.chats.host_events(pane, conn, events).unwrap();
+            mgr.set_host_status(pane, changes.shown.unwrap().status(AgentCli::Claude), None);
+        };
+        apply(vec![at(1, ChatEvent::TurnStarted), at(2, question)]).await;
+        let (reason, message, _) = runner.observe(&state, &task, 0).await.unwrap();
+        assert_eq!(reason, AttentionReason::Blocked);
+        assert_eq!(message.as_deref(), Some("Which color?"));
+
+        apply(vec![at(
+            3,
+            ChatEvent::RequestDone {
+                request_id: "ask".into(),
+                outcome: Some("answered".into()),
+            },
+        )])
+        .await;
+        assert!(runner.observe(&state, &task, 0).await.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn chat_steps_are_reminded_with_prompts() {
         use crate::chat::event::{ChatEvent, HostCommand, SeqEvent, ServerToHost};
         let need = || Some((AttentionReason::Question, None, None));

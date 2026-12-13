@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use super::{headline, report_context, text_of, Driver, Options, Out, Permissions};
 use crate::chat::event::{
     Answer, BackgroundKind, BackgroundTask, ChatEvent, ContextUsage, Delivery, FileEdit,
-    HostCommand, Location, ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus, Question,
-    QuestionOption, ResetKind, SessionInfo, SlashCommand, ToolKind, ToolStatus, TurnEnd, TurnUsage,
+    HostCommand, Location, ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus,
+    ResetKind, SessionInfo, SlashCommand, ToolKind, ToolStatus, TurnEnd, TurnUsage,
 };
 
 const MAX_OUTPUT: usize = crate::chat::transcript::MAX_OUTPUT;
@@ -615,26 +615,7 @@ impl Claude {
         let name = request["tool_name"].as_str().unwrap_or("tool");
         let input = request["input"].clone();
         if name == "AskUserQuestion" {
-            let questions = input["questions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|q| Question {
-                    id: q["question"].as_str().unwrap_or_default().into(),
-                    header: q["header"].as_str().map(str::to_owned),
-                    question: q["question"].as_str().unwrap_or_default().into(),
-                    options: q["options"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|o| QuestionOption {
-                            label: o["label"].as_str().unwrap_or_default().into(),
-                            description: o["description"].as_str().map(str::to_owned),
-                        })
-                        .collect(),
-                    multi_select: q["multiSelect"] == true,
-                })
-                .collect();
+            let questions = super::ask_user_questions(&input);
             self.pending.insert(
                 id.into(),
                 Pending {
@@ -1162,7 +1143,12 @@ impl Driver for Claude {
         }
     }
 
-    fn command(&mut self, command: HostCommand, out: &mut Out) -> Result<(), String> {
+    fn host_command(
+        &mut self,
+        command: HostCommand,
+        automated: bool,
+        out: &mut Out,
+    ) -> Result<(), String> {
         match command {
             HostCommand::Prompt {
                 text,
@@ -1179,7 +1165,7 @@ impl Driver for Claude {
                     images: images.len() as u32,
                     queued: during && !now,
                     now,
-                    automated: false,
+                    automated,
                 });
                 if during {
                     self.unread.push_back(text.clone());
