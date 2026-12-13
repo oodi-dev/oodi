@@ -243,31 +243,45 @@ function checkProcess(child: ChildProcess, name: string, log: string, token: str
   throw new Error(message);
 }
 
+async function checkClient(origin: string, signal: AbortSignal) {
+  const url = `${origin}/@vite/client`;
+  let detail = url;
+  try {
+    const response = await fetch(url, { signal, redirect: 'manual' });
+    detail += ` ${response.status}`;
+    const matched = (await response.text()).includes('[vite]');
+    return { ok: response.ok && matched, detail: `${detail} [vite]=${matched}` };
+  } catch (error) {
+    return { ok: null, detail: `${detail} ${error}` };
+  }
+}
+
 // Check both routes to Vite before sending the token to its IPv4 proxy.
 async function checkStack(viteUrl: string, pageUrl: string, token: string, signal: AbortSignal) {
-  let check = '';
+  const direct = await checkClient(viteUrl, signal);
+  if (!direct.ok) return `${direct.detail}, /api/sessions skipped`;
+
+  const page = await checkClient(pageUrl, signal);
+  const clients = `${direct.detail}, ${page.detail}`;
+  if (!page.ok) {
+    const detail = `${clients}, /api/sessions skipped`;
+    if (page.ok === false) throw new PortConflict(detail);
+    // A listener that stalls or drops the connection never returns a status.
+    const port = Number(new URL(pageUrl).port);
+    if (!(await probePort('::1', port))) throw new PortConflict(`${detail}, [::1]:${port} is busy`);
+    return detail;
+  }
+
+  const api = `${viteUrl}/api/sessions`;
   try {
-    for (const origin of [viteUrl, pageUrl]) {
-      check += `${origin}/@vite/client`;
-      const client = await fetch(`${origin}/@vite/client`, { signal, redirect: 'error' });
-      check += ` ${client.status}`;
-      const matched = (await client.text()).includes('[vite]');
-      check += ` [vite]=${matched}, `;
-      if (!client.ok || !matched) {
-        if (origin === pageUrl) throw new PortConflict(`${check}/api/sessions skipped`);
-        return `${check}/api/sessions skipped`;
-      }
-    }
-    check += `${viteUrl}/api/sessions`;
-    const response = await fetch(`${viteUrl}/api/sessions`, {
+    const response = await fetch(api, {
       signal,
       redirect: 'error',
       headers: { Authorization: `Bearer ${token}` },
     });
-    return response.ok ? null : `${check} ${response.status}`;
+    return response.ok ? null : `${clients}, ${api} ${response.status}`;
   } catch (error) {
-    if (error instanceof PortConflict) throw error;
-    return `${check} ${error}`;
+    return `${clients}, ${api} ${error}`;
   }
 }
 
