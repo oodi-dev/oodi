@@ -260,6 +260,27 @@ fn grok_is_tui(args: &[String]) -> bool {
     true
 }
 
+// OpenCode 1.19.6. A project path, attach and pr all open the TUI.
+fn opencode_is_tui(args: &[String]) -> bool {
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--" => break,
+            "--log-level" | "--port" | "--hostname" | "--mdns-domain" | "--cors" | "-m"
+            | "--model" | "-s" | "--session" | "--prompt" | "--agent" | "--replay-limit" => {
+                args.next();
+            }
+            "-h" | "--help" | "-v" | "--version" | "completion" | "acp" | "mcp" | "run"
+            | "debug" | "providers" | "auth" | "agent" | "upgrade" | "uninstall" | "serve"
+            | "web" | "models" | "stats" | "export" | "import" | "github" | "session"
+            | "plugin" | "plug" | "db" => return false,
+            _ if arg.starts_with('-') => {}
+            _ => break,
+        }
+    }
+    true
+}
+
 // Copilot CLI 1.0.125. A prompt passed to -i still opens the TUI.
 fn copilot_is_tui(args: &[String]) -> bool {
     let mut args = args.iter().map(String::as_str).peekable();
@@ -386,24 +407,7 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
         {
             Some("claude")
         }
-        "opencode"
-            if !args.first().is_some_and(|arg| {
-                matches!(
-                    arg.as_str(),
-                    "run"
-                        | "serve"
-                        | "web"
-                        | "acp"
-                        | "mcp"
-                        | "models"
-                        | "debug"
-                        | "auth"
-                        | "upgrade"
-                )
-            }) =>
-        {
-            Some("opencode")
-        }
+        "opencode" if opencode_is_tui(args) => Some("opencode"),
         "agy"
             if !args
                 .iter()
@@ -1575,14 +1579,28 @@ mod tests {
         assert_eq!(agent_name(&processes[1]), Some("codex"));
         assert_eq!(agent_name(&processes[2]), None);
         assert_eq!(agent_name(&processes[3]), None);
-        assert_eq!(
-            agent_name(&make(15, &["opencode", "debug", "config"], 15)),
-            None
-        );
-        assert_eq!(
-            agent_name(&make(16, &["opencode", "--prompt", "task"], 16)),
-            Some("opencode")
-        );
+        for args in [
+            &["opencode", "stats"][..],
+            &["opencode", "debug", "config"],
+            &["opencode", "providers", "login"],
+            &["opencode", "auth", "login"],
+            &["opencode", "--pure", "acp"],
+            &["opencode", "--log-level", "INFO", "models"],
+        ] {
+            assert_eq!(agent_name(&make(15, args, 15)), None, "{args:?}");
+        }
+        for args in [
+            &["opencode", "--prompt", "stats"][..],
+            &["opencode", "--agent", "agent"],
+            &["opencode", "--pure", "./models"],
+            &["opencode", "attach", "http://localhost:4096"],
+        ] {
+            assert_eq!(
+                agent_name(&make(16, args, 16)),
+                Some("opencode"),
+                "{args:?}"
+            );
+        }
         let detected = detect_pane_agents(&processes, &[(pane, 10, Some(12))]);
         assert_eq!(detected[0].1.pid, 12);
     }

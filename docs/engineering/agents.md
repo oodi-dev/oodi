@@ -121,6 +121,9 @@ daemon (`grok` → supervisor `sh` → `node`), so `process_lineage` starts at t
 nearest agent process within a few ancestors. Grok also reports its state over
 OSC 7501, so it has no screen manifest.
 
+OpenCode 1.19.6 accepts global flags before subcommands. In
+`session/agent.rs`, skip option values before checking the command so
+`--pure acp` stays out of Live panes and `--prompt stats` stays in.
 OpenCode loads the two marked JavaScript files in `extras/opencode/` from
 its global `plugins/` directory. Separate files let setup skip context on a
 skill conflict. Team homes clear `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`,
