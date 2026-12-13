@@ -93,9 +93,11 @@ and [skills](https://antigravity.google/docs/skills/), and
 `~/.gemini/antigravity-cli` for detection. In agy 1.5.30, none of
 `ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`, or
 `ANTIGRAVITY_APP_DATA_DIR` moves those paths or the CLI's file-based
-credentials, alone or together. Plugin commands use the first as their
-Gemini directory and the second as the config path relative to it. The CLI
-exports the third to child processes such as context providers.
+credentials, alone or together. `agy plugin install` also uses
+`~/.gemini/config/plugins`. The plugin CLI shims in
+`~/.gemini/antigravity-cli/plugin_cli_shims` read `ANTIGRAVITY_GEMINI_DIR`
+as their root and `ANTIGRAVITY_CONFIG_REL_DIR` relative to it. The CLI
+exports `ANTIGRAVITY_APP_DATA_DIR` to children such as context providers.
 See [Team mode](security.md#team-mode) for sign-in.
 
 ## Plan limits

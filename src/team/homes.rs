@@ -32,14 +32,16 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// a service may export, which forge CLIs (also as Git credential helpers)
 /// and askpass programs would use over the member's own logins, and Git
 /// identity overrides, which would name the account rather than them.
-const REMOVED: [&str; 28] = [
+const REMOVED: [&str; 30] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
-    // Antigravity plugin commands resolve their own directories.
+    // Antigravity plugin CLI shims and sidecars.
     "ANTIGRAVITY_GEMINI_DIR",
     "ANTIGRAVITY_CONFIG_REL_DIR",
     "JETSKI_APP_DATA_DIR",
+    "ANTIGRAVITY_SIDECAR_APP_DATA_DIR",
+    "ANTIGRAVITY_EXECUTABLE_DATA_DIR",
     "GH_CONFIG_DIR",
     "GLAB_CONFIG_DIR",
     "GIT_CONFIG_GLOBAL",
@@ -172,7 +174,7 @@ pub fn env_for(home: &Path, real_home: Option<&Path>, base_path: Option<&OsStrin
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     let mut env: Env = vec![
         ("HOME".into(), Some(home.into())),
-        // The OS keyring belongs to the shared Unix account.
+        // Avoid a fixed login key in a shared keyring.
         (
             "AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(),
             Some("true".into()),
@@ -754,6 +756,8 @@ mod tests {
         assert_eq!(get("ANTIGRAVITY_GEMINI_DIR"), None);
         assert_eq!(get("ANTIGRAVITY_CONFIG_REL_DIR"), None);
         assert_eq!(get("JETSKI_APP_DATA_DIR"), None);
+        assert_eq!(get("ANTIGRAVITY_SIDECAR_APP_DATA_DIR"), None);
+        assert_eq!(get("ANTIGRAVITY_EXECUTABLE_DATA_DIR"), None);
         assert_eq!(get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"), Some("true".into()));
         assert_eq!(get("GIT_CONFIG_GLOBAL"), None);
         assert!(!env.iter().any(|(n, _)| n == "USER" || n == "LOGNAME"));

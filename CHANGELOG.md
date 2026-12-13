@@ -20,7 +20,7 @@ actions, saved state, and API types can change in any release.
 
 - Team members now sign in to Antigravity CLI separately, even on systems
   with a shared OS keyring. You may need to run `agy login` again
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A72-antigravity-paths)).
+  ([#413](https://github.com/oodi-dev/oodi/pull/413)).
 
 ## [0.0.250] - 2026-12-13
 
