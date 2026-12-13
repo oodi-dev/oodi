@@ -139,6 +139,9 @@ pub struct Team {
     /// Runs between a request's sign-in check and its registration.
     #[cfg(test)]
     between: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Runs once after `members_message` reads the directory.
+    #[cfg(test)]
+    after_snapshot: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Sessions, to find a pane token's pane and owner.
     state: OnceLock<crate::AppState>,
     /// Control sockets' broadcast, for `ServerMessage::Members`.
@@ -236,6 +239,7 @@ impl Team {
             .map_err(|e| format!("passkeys for {host}: {e}"))?;
         let path = users::path(state_file);
         let store = Store::load(&path, &host)?;
+        let announced = Mutex::new(Self::directory_of(&store));
         let mut salt = [0u8; 16];
         aws_lc_rs::rand::fill(&mut salt).map_err(|_| "no system randomness".to_owned())?;
         // Its own label, so no connect session or ceremony is valid here.
@@ -254,9 +258,11 @@ impl Team {
             connections: Mutex::default(),
             #[cfg(test)]
             between: Mutex::default(),
+            #[cfg(test)]
+            after_snapshot: Mutex::default(),
             state: OnceLock::new(),
             events: OnceLock::new(),
-            announced: Mutex::default(),
+            announced,
         })
     }
 
@@ -451,14 +457,20 @@ impl Team {
             .collect()
     }
 
-    /// `ServerMessage::Members` with the directory, for a socket that connects.
+    /// `ServerMessage::Members` with the directory, for a socket that
+    /// connects. Read-only: `announced` changes only under the store lock,
+    /// in `save`, so a snapshot can't roll it back.
     pub fn members_message(&self) -> String {
         let members = self.directory();
-        *self.announced.lock().unwrap() = members.clone();
+        #[cfg(test)]
+        if let Some(hook) = self.after_snapshot.lock().unwrap().take() {
+            hook();
+        }
         serde_json::to_string(&crate::ws::control::ServerMessage::Members { members }).unwrap()
     }
 
     /// Broadcasts the directory once it differs from what tabs were sent.
+    /// Runs under the store lock, so broadcasts follow the store's order.
     fn announce(&self, store: &Store) {
         let members = Self::directory_of(store);
         let mut announced = self.announced.lock().unwrap();
@@ -1752,6 +1764,41 @@ mod tests {
                 [0]["name"],
             "Ada"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A socket's snapshot, read before a rename, doesn't make renaming
+    /// back look like no change.
+    #[test]
+    fn a_stale_snapshot_keeps_renames_broadcast() {
+        let dir = temp();
+        let team = Arc::new(team(&dir));
+        let (events, mut rx) = tokio::sync::broadcast::channel(16);
+        team.events.set(events).unwrap();
+        team.add_test_member(Role::Admin);
+        let rename = |team: &Team, name: &str| {
+            let name = name.to_owned();
+            team.change(None, move |store| {
+                store.members[0].name = name;
+                Ok(())
+            })
+            .unwrap();
+        };
+        let name = |json: &str| {
+            serde_json::from_str::<serde_json::Value>(json).unwrap()["members"][0]["name"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(name(&rx.try_recv().unwrap()), "Test");
+        let weak = Arc::downgrade(&team);
+        *team.after_snapshot.lock().unwrap() = Some(Box::new(move || {
+            rename(&weak.upgrade().unwrap(), "Robert");
+        }));
+        assert_eq!(name(&team.members_message()), "Test");
+        assert_eq!(name(&rx.try_recv().unwrap()), "Robert");
+        rename(&team, "Test");
+        assert_eq!(name(&rx.try_recv().unwrap()), "Test");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
