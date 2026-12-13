@@ -1355,7 +1355,8 @@ export function TasksView({
               act={(action) => act(selected.id, action)}
               isBusy={(type) => isBusy(selected.id, type)}
               // Its buttons act as its keys do from the detail, wherever focus is.
-              run={(action, overrides) => keys.run(action, { section: 'detail', ...overrides })}
+              // WebKit doesn't focus a clicked button, so focus may still be in the agent.
+              run={(action, overrides) => keys.run(action, { section: 'detail', inAgent: false, ...overrides })}
               step={detail?.step ?? stepAbilities(selected, taskWorkspace(selected, workspaces), paneExists)}
               onClaim={setAgentClaim}
               agentInput={agentInput}

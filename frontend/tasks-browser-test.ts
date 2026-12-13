@@ -2077,6 +2077,16 @@ try {
     await poll(async () => read().includes('typed-by-keys\x1bmore'), {
       message: `the agent read ${JSON.stringify(read())}, not one esc between`,
     });
+    // A click that leaves focus in the agent (as in WebKit) still runs the detail's button.
+    await heldDetail
+      .getByRole('button', { name: 'Add review' })
+      .evaluate((button) => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    const clickedReview = page.getByRole('dialog', { name: `Add a review stage to task #${held}` });
+    await clickedReview.waitFor();
+    await press('Escape');
+    await clickedReview.waitFor({ state: 'hidden' });
+    await heldAgent.locator('[data-pane-terminal] textarea').focus();
+    await settled(page);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await settled(page);
