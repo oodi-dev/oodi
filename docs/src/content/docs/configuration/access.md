@@ -160,9 +160,13 @@ everyone, so one client can't keep others from signing in. Clients oodi
 can't tell apart share a limit of 60: those through oodi connect's relay,
 which hides their addresses, and those from the server's own machine, which
 are usually a proxy. Behind a reverse proxy on the server's machine, list
-its address in `trusted-proxies`, and the client it names last in
-`X-Forwarded-For` counts instead; other clients' `X-Forwarded-For` is
-ignored. oodi connect's own passkey sign-in has the same limits.
+its address in `trusted-proxies`, and the last entry of the last
+`X-Forwarded-For` header counts instead, so the proxy must append the
+client's address to that header or replace it (Caddy and nginx's
+`$proxy_add_x_forwarded_for` append). An entry that isn't an address counts
+as the proxy. Other clients' `X-Forwarded-For` is ignored. Through the
+relay, one client can still keep others on the relay from signing in for a
+minute. oodi connect's own passkey sign-in has the same limits.
 
 ```toml
 [team]

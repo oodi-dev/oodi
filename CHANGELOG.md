@@ -135,8 +135,10 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Team mode and oodi connect limit passkey sign-in attempts per client
-  address, not for everyone at once, so one client can't keep members from
-  signing in. `[team] trusted-proxies` names a local reverse proxy whose
+  address, not for everyone at once, so one client reaching the server
+  directly can't keep members from signing in. Clients through oodi
+  connect's relay still share one limit, as the relay doesn't pass their
+  addresses on. `[team] trusted-proxies` names a local reverse proxy whose
   `X-Forwarded-For` gives the client.
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere.
