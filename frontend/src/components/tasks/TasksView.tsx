@@ -823,7 +823,18 @@ export function TasksView({
         (ctx.narrow || ctx.timeline || (ctx.showList && ctx.section === 'detail' && !ctx.inAgent)),
       run: (ctx) => {
         const id = selected!.id;
-        if (!ctx.narrow && !ctx.timeline) return focusTask(id);
+        // Beside the list: its row, else its folded group's header, else the list.
+        if (!ctx.narrow && !ctx.timeline) {
+          const root = rootRef.current;
+          const row = root?.querySelector<HTMLElement>(`[data-task-row="${id}"] button`);
+          const header = root?.querySelector<HTMLElement>(`[data-task-group-toggle="${groupOf.get(id)}"]`);
+          const target = row ?? header;
+          if (target) {
+            target.focus();
+            target.scrollIntoView({ block: 'nearest' });
+          } else focusMain();
+          return;
+        }
         setSelectedId(null);
         if (narrow && !timeline) setCursorId(id);
         // Back on its row.

@@ -2050,27 +2050,33 @@ try {
       'task-time-scale',
       'tasks-fold',
     ]);
-    // i: typing reaches the agent, and the hints hide.
+    // i: typing reaches the agent, which reads it, and the hints hide without resizing the terminal.
+    const agentHeight = async () => (await heldAgent.boundingBox())!.height;
+    const height = await agentHeight();
+    const input = path.join(agents, `implementer-input-${heldPane}`);
+    const read = () => (existsSync(input) ? readFileSync(input, 'utf8') : '');
     await press('i');
     assert(await focused(`[data-task-agent="${heldPane}"] *`), 'i focuses the terminal');
     assert.equal(await hints.getAttribute('data-agents-hints-hidden'), 'true');
+    assert.equal(await agentHeight(), height, 'i keeps the terminal’s size');
     await page.keyboard.type('typed-by-keys');
-    await poll(async () => (await paneOutput(heldPane)).includes('typed-by-keys'), {
-      message: 'typing never reached the agent',
-    });
-    // A double esc comes back to the detail; the first one reaches the agent, the second doesn't.
+    await settled(page);
+    await poll(async () => read().includes('typed-by-keys'), { message: 'the agent never read the typing' });
+    // A double esc comes back to the detail (the pair within 300 ms); the first one reaches the agent, the second doesn't.
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await settled(page);
     assert(await focused('[data-agent-section="detail"]'), 'a double esc returns to the detail');
     assert.equal(await hints.getAttribute('data-agents-hints-hidden'), null);
-    await poll(async () => (await paneOutput(heldPane)).includes('typed-by-keys^['), {
-      message: 'the first esc never reached the agent',
-    });
-    assert(!(await paneOutput(heldPane)).includes('typed-by-keys^[^['), 'the second esc reached the agent');
-    // Back in, Ctrl+U clears the line, so the agent never reads it; then out again.
+    assert.equal(await agentHeight(), height, 'coming back keeps the terminal’s size');
+    await expectActionKeys(page, stepActions);
+    // Back in, what's typed next follows the one esc the agent got.
     await press('i');
-    await page.keyboard.press('Control+u');
+    await page.keyboard.type('more');
+    await settled(page);
+    await poll(async () => read().includes('typed-by-keys\x1bmore'), {
+      message: `the agent read ${JSON.stringify(read())}, not one esc between`,
+    });
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await settled(page);
@@ -2097,13 +2103,28 @@ try {
       timeout: 30_000,
       message: 'y never restarted the step',
     });
+    const restartedPane = (await heldTask())!.steps[0].pane_id;
+    await heldDetail.locator(`[data-task-agent="${restartedPane}"] [data-pane-terminal]`).waitFor();
     await settled(page);
+    assert(await focused('[data-agent-section="detail"]'), 'the detail keeps focus after the restart');
+    await expectHints(['i: focus terminal', 'R: restart step'], []);
+    await expectActionKeys(page, stepActions);
     // esc clears the filter, then goes back to the task's row.
     await press('Escape');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
     await expectHints(['esc: list'], []);
     await press('Escape');
     assert(await focused(`[data-task-row="${held}"] button`), 'esc goes back to the list');
+    await expectActionKeys(page, stepActions);
+    // With its group folded, esc from the detail goes to the group's header.
+    await press('Tab');
+    assert(await focused('[data-agent-section="detail"]'), 'Tab goes to the detail');
+    await press('F');
+    await page.locator('[data-task-group="running"][data-task-group-folded]').waitFor({ state: 'attached' });
+    await press('Escape');
+    assert(await focused('[data-task-group-toggle="running"]'), 'esc goes to the folded group’s header');
+    await expectActionKeys(page, stepActions);
+    await press('U');
     rmSync(holdImplementer);
     assert.equal(cli(['cancel', String(held)]).status, 0);
   }

@@ -1214,6 +1214,11 @@ export function AgentsView({ route, send, request }: Props) {
   // Tab goes to the next page unless the page's sections take it.
   pageTakesTab.current = pageHints.some((h) => h.keys.includes('tab'));
   const hints = pageTakesTab.current ? pageHints : [TAB_HINT, ...pageHints];
+  // While a surface has focus, the hidden hints stay as they were, so the footer keeps its height and the
+  // terminal its size: the page's hints may change as focus moves in (the task detail's go).
+  const lastHints = useRef(hints);
+  if (!inSurface) lastHints.current = hints;
+  const footerHints = inSurface ? lastHints.current : hints;
 
   return (
     <Card
@@ -1402,7 +1407,7 @@ export function AgentsView({ route, send, request }: Props) {
                 data-agents-hints
                 data-agents-hints-hidden={inSurface || undefined}
               >
-                {hints.map((h) => (
+                {footerHints.map((h) => (
                   <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />
                 ))}
               </HStack>

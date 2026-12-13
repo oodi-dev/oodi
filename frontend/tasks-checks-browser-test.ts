@@ -253,22 +253,28 @@ try {
   assert.equal(task.phase, 'ready');
   const failedCheck = second.getByRole('link', { name: 'CI / test' }).first();
   assert.equal(await failedCheck.getAttribute('href'), 'https://github.com/test/repo/actions/runs/1');
-  // By keys: Tab from its row goes to the detail, whose C asks the implementer to fix them.
-  await page.locator('[data-task-row="2"] button').focus();
+  // By keys: the filter finds it, Enter opens its detail, and C asks the implementer to fix them.
+  const press = async (key: string) => {
+    await page.keyboard.press(key);
+    await settled(page);
+  };
+  await page.locator('[data-agents-view]').focus();
+  await press('/');
+  await page.keyboard.type('Say hello again');
   await settled(page);
-  await page.keyboard.press('Tab');
-  await settled(page);
+  await press('ArrowDown');
+  await press('Enter');
+  await page.waitForURL(/\/agents\/tasks\/2$/);
   assert(
     await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="detail"]')),
-    'Tab focuses the detail',
+    'Enter focuses the detail',
   );
   const hintLabels = await page
     .locator('[data-agents-view] [data-agents-hints] button')
     .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
   assert(hintLabels.includes('C: fix checks'), hintLabels.join(', '));
   assert((await expectActionKeys(page, CHECKS_EXEMPT)).includes('task-fix-checks'));
-  await page.keyboard.press('C');
-  await settled(page);
+  await press('C');
   await waitForAsync(
     page,
     async () => {
@@ -283,6 +289,11 @@ try {
     undefined,
     60_000,
   );
+  await settled(page);
+  await expectActionKeys(page, CHECKS_EXEMPT);
+  // esc from the detail clears the filter.
+  await press('Escape');
+  assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
 
   // A closed pull request can't be fixed or merged.
   await second.getByRole('button', { name: 'Merge', exact: true }).waitFor();
