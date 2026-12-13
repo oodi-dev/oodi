@@ -189,6 +189,9 @@ async fn main() {
         Some(config::SubCommand::Agy { args }) => {
             std::process::exit(agent_launch::run(AgentCli::Agy, args))
         }
+        Some(config::SubCommand::Opencode { args }) => {
+            std::process::exit(agent_launch::run(AgentCli::Opencode, args))
+        }
         Some(config::SubCommand::Grok { args }) => {
             std::process::exit(agent_launch::run(AgentCli::Grok, args))
         }

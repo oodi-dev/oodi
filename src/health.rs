@@ -625,7 +625,9 @@ async fn agent_check(
     run_as: RunAs,
 ) -> HealthCheck {
     let program_name = agent.program();
-    let purpose = if agent.supports_telemetry() {
+    let purpose = if !agent.supports_plan_limits() {
+        format!("Chats, tasks, workspaces, and usage through oodi {program_name}.")
+    } else if agent.supports_telemetry() {
         format!("Plan limits in the Agents view, and usage through oodi {program_name}.")
     } else {
         "Plan limits in the Agents view.".into()
@@ -765,7 +767,7 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
 
     let agents = crate::agents::AgentCli::ALL
         .into_iter()
-        .filter(|agent| agent.supports_plan_limits())
+        .filter(|agent| agent.supports_tasks() || agent.supports_plan_limits())
         .map(|agent| {
             planned(agent.label(), |name| {
                 agent_check(name, agent, shell.clone(), run_as.clone())

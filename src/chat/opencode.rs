@@ -1,4 +1,4 @@
-//! OpenCode ACP has no approval flag. Add defaults only where the user
+//! OpenCode has no ask or accept-edits flag. Add defaults only where the user
 //! hasn't set a policy. Later matching rules win, even over a deny.
 
 use std::process::Stdio;
@@ -10,7 +10,7 @@ use super::drivers::Permissions;
 // Preserve JSON object order when forwarding inline config and pattern rules.
 use serde_yaml::Value;
 
-pub(super) async fn configure(
+pub(crate) async fn configure(
     command: &mut Command,
     permissions: Permissions,
 ) -> Result<(), String> {
@@ -21,8 +21,11 @@ pub(super) async fn configure(
         .stdin(Stdio::null())
         .kill_on_drop(true);
     // Resolve project config in the same directory as ACP.
-    let mut args = command.as_std().get_args().skip(1);
+    let mut args = command.as_std().get_args();
     while let Some(arg) = args.next() {
+        if arg == "--prompt" {
+            break;
+        }
         if arg == "--pure" {
             probe.arg(arg);
         } else if arg == "--cwd" {
@@ -54,7 +57,14 @@ pub(super) async fn configure(
     }
     let config: Value =
         serde_json::from_slice(&output.stdout).map_err(|_| "cannot parse OpenCode config")?;
-    let inherited = std::env::var("OPENCODE_CONFIG_CONTENT").unwrap_or_default();
+    // The launcher may already have enabled telemetry for this child.
+    let inherited = command
+        .as_std()
+        .get_envs()
+        .find(|(key, _)| *key == "OPENCODE_CONFIG_CONTENT")
+        .and_then(|(_, value)| value?.to_str().map(String::from))
+        .or_else(|| std::env::var("OPENCODE_CONFIG_CONTENT").ok())
+        .unwrap_or_default();
     let content = defaults(permissions, &config, &inherited)?;
     command.env("OPENCODE_CONFIG_CONTENT", content);
     Ok(())

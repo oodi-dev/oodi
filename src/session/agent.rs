@@ -390,7 +390,15 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
             if !args.first().is_some_and(|arg| {
                 matches!(
                     arg.as_str(),
-                    "run" | "serve" | "web" | "acp" | "mcp" | "models" | "auth" | "upgrade"
+                    "run"
+                        | "serve"
+                        | "web"
+                        | "acp"
+                        | "mcp"
+                        | "models"
+                        | "debug"
+                        | "auth"
+                        | "upgrade"
                 )
             }) =>
         {
@@ -1567,6 +1575,14 @@ mod tests {
         assert_eq!(agent_name(&processes[1]), Some("codex"));
         assert_eq!(agent_name(&processes[2]), None);
         assert_eq!(agent_name(&processes[3]), None);
+        assert_eq!(
+            agent_name(&make(15, &["opencode", "debug", "config"], 15)),
+            None
+        );
+        assert_eq!(
+            agent_name(&make(16, &["opencode", "--prompt", "task"], 16)),
+            Some("opencode")
+        );
         let detected = detect_pane_agents(&processes, &[(pane, 10, Some(12))]);
         assert_eq!(detected[0].1.pid, 12);
     }

@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Choose OpenCode for tasks and workspaces, select a provider and model,
+  and track usage automatically or with `oodi opencode` in a pane
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=head%3A69-opencode-tasks)).
 - Pick OpenCode in **New chat** or run `oodi chat opencode`. Switch models
   and effort levels, resume a session, or continue in the terminal
   ([#415](https://github.com/oodi-dev/oodi/pull/415)).

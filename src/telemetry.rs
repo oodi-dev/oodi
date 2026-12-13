@@ -14,6 +14,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
+use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, KeyValue};
 use opentelemetry_proto::tonic::metrics::v1::{metric, number_data_point, AggregationTemporality};
 use prost::Message;
@@ -391,6 +392,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/telemetry", get(snapshot))
         .route("/api/panes/{pane_id}/telemetry/v1/logs", post(logs))
         .route("/api/panes/{pane_id}/telemetry/v1/metrics", post(metrics))
+        .route("/api/panes/{pane_id}/telemetry/v1/traces", post(traces))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
@@ -423,6 +425,7 @@ pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<Vec<AgentTel
 enum Signal {
     Logs,
     Metrics,
+    Traces,
 }
 
 async fn logs(
@@ -432,6 +435,15 @@ async fn logs(
     body: Bytes,
 ) -> Response {
     collect(state, id, headers, body, Signal::Logs).await
+}
+
+async fn traces(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    collect(state, id, headers, body, Signal::Traces).await
 }
 
 async fn metrics(
@@ -497,6 +509,7 @@ async fn collect(
         };
         match signal {
             Signal::Logs => parse_logs(decode(bytes, json)?),
+            Signal::Traces => parse_traces(decode(bytes, json)?),
             Signal::Metrics => parse_metrics(decode(bytes, json)?),
         }
     })
@@ -549,7 +562,7 @@ async fn collect(
             .unwrap(),
         );
     }
-    // Both OTLP export responses encode an empty success message.
+    // OTLP export responses encode an empty success message.
     (
         [(header::CONTENT_TYPE, content_type)],
         if json { b"{}".to_vec() } else { Vec::new() },
@@ -614,6 +627,72 @@ fn hash_attributes(attrs: &[KeyValue]) -> u64 {
         attr.encode_to_vec().hash(&mut hash);
     }
     hash.finish()
+}
+
+fn parse_traces(request: ExportTraceServiceRequest) -> Result<Vec<Sample>, StatusCode> {
+    let mut samples = Vec::new();
+    let mut count = 0;
+    for resource in request.resource_spans {
+        let attrs = resource.resource.unwrap_or_default().attributes;
+        if text_attr(&attrs, "service.name") != Some("opencode") {
+            continue;
+        }
+        for span in resource
+            .scope_spans
+            .into_iter()
+            .flat_map(|scope| scope.spans)
+        {
+            count += 1;
+            if count > MAX_RECORDS {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            let attrs = &span.attributes;
+            let mut usage = AgentUsage::default();
+            // The parent ai.streamText repeats the request's tokens.
+            match span.name.as_str() {
+                "ai.streamText.doStream" | "ai.generateText.doGenerate" => {
+                    usage.requests = 1.0;
+                    usage.input_tokens = number_attr(attrs, &["ai.usage.inputTokens"]);
+                    usage.output_tokens = number_attr(attrs, &["ai.usage.outputTokens"]);
+                    usage.cached_tokens = number_attr(
+                        attrs,
+                        &[
+                            "ai.usage.inputTokenDetails.cacheReadTokens",
+                            "ai.usage.cachedInputTokens",
+                        ],
+                    );
+                    usage.cache_write_tokens =
+                        number_attr(attrs, &["ai.usage.inputTokenDetails.cacheWriteTokens"]);
+                    usage.reasoning_tokens = number_attr(
+                        attrs,
+                        &[
+                            "ai.usage.outputTokenDetails.reasoningTokens",
+                            "ai.usage.reasoningTokens",
+                        ],
+                    );
+                    usage.duration_ms = span
+                        .end_time_unix_nano
+                        .saturating_sub(span.start_time_unix_nano)
+                        as f64
+                        / 1e6;
+                }
+                "ai.toolCall" => usage.tool_calls = 1.0,
+                _ => continue,
+            }
+            let timestamp = span.end_time_unix_nano;
+            samples.push(Sample {
+                agent: "opencode",
+                model: text_attr(attrs, "ai.model.id").map(|id| id.chars().take(100).collect()),
+                timestamp,
+                request_at: (usage.requests > 0.0 && timestamp != 0)
+                    .then_some(timestamp / 1_000_000),
+                identity: hash_bytes(&[span.trace_id, span.span_id].concat()),
+                delta: None,
+                usage,
+            });
+        }
+    }
+    Ok(samples)
 }
 
 fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCode> {
@@ -1141,6 +1220,27 @@ mod tests {
             attrs.push(kv("antigravity.cost.usd", json!({"stringValue": reported})));
             assert_eq!(parse(attrs.clone()).usage.cost_usd, Some(expected));
             attrs.pop();
+        }
+    }
+
+    #[test]
+    fn opencode_usage_from_traces() {
+        // OpenCode 1.19.6 against a local model. Unrelated spans and attributes removed.
+        let bytes = include_bytes!("../tests/fixtures/opencode-traces.json");
+        let mut store = TelemetryStore::default();
+        let pane = Uuid::new_v4();
+        for _ in 0..2 {
+            let samples = parse_traces(decode(bytes, true).unwrap()).unwrap();
+            assert_eq!(samples.len(), 2);
+            assert_eq!(samples[0].model.as_deref(), Some("mock"));
+            let now = samples[0].timestamp / 1_000_000_000;
+            store.ingest(pane, samples, now);
+            let totals = &store.snapshots(now)[0].totals;
+            assert_eq!(totals.requests, 1.0);
+            assert_eq!(totals.tool_calls, 1.0);
+            assert_eq!(totals.input_tokens, 123.0);
+            assert_eq!(totals.cached_tokens, 10.0);
+            assert_eq!(totals.output_tokens, 45.0);
         }
     }
 

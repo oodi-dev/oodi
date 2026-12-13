@@ -167,6 +167,7 @@ impl AgentCli {
             Self::Claude => read_claude(path, &run_as).await,
             Self::Codex => read_codex(path, &run_as).await,
             Self::Agy => read_agy(path, &run_as).await,
+            // OpenCode stats reports past use, not provider quotas.
             Self::Opencode | Self::Copilot => Ok(None),
             Self::Grok => read_grok(path, &run_as).await,
         }

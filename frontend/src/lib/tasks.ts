@@ -183,6 +183,7 @@ export const EFFORTS: Record<AgentCli, string[]> = {
   copilot: [],
   // What Grok models with an effort setting share; some have none.
   grok: ['low', 'medium', 'high'],
+  // OpenCode exposes effort only in a live ACP session.
   opencode: [],
 };
 
@@ -198,7 +199,7 @@ export const permissionsLabel = (permissions: Permissions) =>
   PERMISSION_OPTIONS.find((p) => p.value === permissions)?.label ?? permissions;
 
 export const PERMISSIONS_TIP =
-  "When the task's agents ask before acting, for every agent of the task. Ask: before edits and commands; each request is an attention notice that stalls the step until you answer. Accept edits: edits files without asking, asks before commands. Auto: the agent's own auto mode decides what needs approval. Bypass: never asks, and runs directly on this host with no sandbox (tasks never run in sandboxed sessions), so an agent can change or delete anything you can.";
+  "When the task's agents ask before acting, for every agent of the task. Ask: before edits and commands; each request is an attention notice that stalls the step until you answer. Accept edits: edits files without asking, asks before commands. Auto: the agent's own auto mode decides what needs approval. OpenCode approves everything except explicit denials. Bypass: never asks, and runs directly on this host with no sandbox (tasks never run in sandboxed sessions), so an agent can change or delete anything you can.";
 
 /** The CLI, models reported by its requests (the most used first) or the model requested, and effort. */
 export function agentLabel(agent: AgentSpec, used: string[] = [], launched = false): string {

@@ -324,6 +324,7 @@ const UNDOCUMENTED: &[&str] = &[
     // OTLP receivers.
     "/api/panes/{pane_id}/telemetry/v1/logs",
     "/api/panes/{pane_id}/telemetry/v1/metrics",
+    "/api/panes/{pane_id}/telemetry/v1/traces",
     // Signing in: pairing and oodi connect.
     "/api/pair",
     "/api/connect/enrollments",

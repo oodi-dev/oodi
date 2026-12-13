@@ -9,7 +9,7 @@ pub mod drivers;
 pub mod event;
 pub mod host;
 pub mod limit;
-mod opencode;
+pub(crate) mod opencode;
 pub mod render;
 pub mod resume;
 pub mod sockets;

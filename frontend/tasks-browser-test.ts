@@ -245,6 +245,14 @@ try {
   // Models come from each CLI, with the efforts each takes.
   const [implementerModel, reviewerModel] = [0, 1].map((i) => form.getByRole('combobox', { name: 'Model' }).nth(i));
   const implementerEffort = form.getByRole('combobox', { name: 'Effort' }).first();
+  const implementerAgent = form.getByRole('combobox', { name: 'Implementer agent' });
+  await implementerAgent.click();
+  await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
+  await implementerModel.click();
+  await page.getByRole('option', { name: 'local/mock', exact: true }).click();
+  assert(await implementerEffort.isDisabled(), 'OpenCode has no TUI effort flag');
+  await implementerAgent.click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await implementerModel.getByText('Default (Fake Opus)').waitFor();
   await implementerModel.click();
   await page.getByRole('option', { name: /^Fake Haiku/ }).click();
