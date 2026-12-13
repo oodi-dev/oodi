@@ -34,7 +34,9 @@ printed per file as it ends. Stacks put a fake
 to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
 a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
 and a fake `grok`;
-its `test-editor` is the server's `$EDITOR`. A `// browser-test-stack: surface-stubs` line
+its `test-editor` is the server's `$EDITOR`. The fakes must run under macOS's
+`/bin/bash` 3.2: no fractional `read -t`, associative arrays, `mapfile`,
+`${var,,}`, or `|&`, and guard empty arrays under `set -u`. A `// browser-test-stack: surface-stubs` line
 puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
 any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK`,
 so no stack asks GitHub for releases (tests set update status themselves). Stack shells read `shrc` in the

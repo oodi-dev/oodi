@@ -222,7 +222,8 @@ socket.onclose = () => clearTimeout(timeout);
 JS
     # Mid-turn while it exists, as if Git were slow, recording what it reads meanwhile.
     while [ -e "$dir/hold-implementer" ]; do
-      if IFS= read -r -t 0.1 -n 1 -d '' c; then
+      # Whole seconds: Bash 3.2 rejects fractional timeouts.
+      if IFS= read -r -t 1 -n 1 -d '' c; then
         printf '%s' "$c" >>"$dir/implementer-input-$OODI_PANE_ID"
       else
         sleep 0.1
