@@ -88,6 +88,10 @@ struct StartEpicPlannerParams {
     repo: Option<String>,
     /// Let the planner start the tasks it creates; unset keeps the epic's setting.
     planner_starts: Option<bool>,
+    /// Giving any of agent, model or effort replaces the saved selection.
+    agent: Option<crate::tasks::AgentCli>,
+    model: Option<String>,
+    effort: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1119,6 +1123,9 @@ impl OodiMcpServer {
             epic_id,
             repo,
             planner_starts,
+            agent,
+            model,
+            effort,
         }): Parameters<StartEpicPlannerParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let peer = parts
@@ -1129,6 +1136,9 @@ impl OodiMcpServer {
         let action = crate::epics::control::EpicAction::StartPlanner {
             repo,
             planner_starts,
+            agent,
+            model,
+            effort,
         };
         match crate::epics::control::act(&self.state, caller, epic_id, action).await {
             Ok(Some(epic)) => ok_json(epic),

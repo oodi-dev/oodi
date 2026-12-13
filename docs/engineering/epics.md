@@ -115,10 +115,19 @@ changes from the base to `conflicts_at` (`folder::range_commit`).
 
 An epic's planner (`planner.rs`) is an agent in a workspace whose `owner` is
 `Owner::Epic` (`Workspace::owner` is `Option<Owner>`, a bare number loading
-as a task); the epic keeps no workspace id, only `Planner { briefed,
-unheard }`, the latter the log entries as committed (`Heard`). `[epics]
-interface` and `agent` start it (`start`), or a standalone workspace becomes
-its (`adopt`): an agent there oodi can prompt keeps its conversation and
+as a task). The epic keeps `Planner { briefed, unheard }` (the latter the
+committed log entries, `Heard`) while it has a planner. Its separate
+`planner_agent: Option<AgentSpec>` survives closing. Creation with a planner
+and `start_planner` accept `agent`, `model`, and `effort` through REST and MCP.
+Any selection replaces the whole spec after validation by `tasks::check_agent`.
+Without a selection, starts and setup retries reuse the saved spec.
+`new_agent` takes the interface from `[epics]` and defaults the CLI to
+`[epics] agent`, then `ChatConfig::workspace_agent` (the chat default
+if it supports tasks, otherwise Claude). Model and effort default to the CLI's.
+`NewEpicForm` follows changes to the configured default until the user picks
+an agent, model, or effort.
+Adopting a standalone workspace (`adopt`) rejects overrides and
+saves the spec of the agent oodi finds. That agent keeps its conversation and
 gets the job once idle (`tend`, each runner pass, which also sends `unheard`
 entries, queued by `log.rs` through `heard_of`, rechecking the agent, its
 idleness, and typing before the paste and the Enter), else a new agent

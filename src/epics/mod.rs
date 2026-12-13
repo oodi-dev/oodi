@@ -65,6 +65,9 @@ pub struct Epic {
     /// drafts for the user.
     #[serde(default)]
     pub planner_starts: bool,
+    /// The agent to use again, even after closing and reopening.
+    #[serde(default)]
+    pub planner_agent: Option<crate::tasks::AgentSpec>,
     /// Its planner, while it has one: what it's yet to hear. Its workspace
     /// is the one the epic owns.
     #[serde(default)]
@@ -562,6 +565,7 @@ pub(crate) fn new_epic(id: EpicId, title: String, repo: Option<String>) -> Epic 
         state: EpicState::Open,
         repo,
         planner_starts: false,
+        planner_agent: None,
         planner: None,
         by_reference: BTreeSet::from([folder::LOG.to_string()]),
         created_at: now(),
@@ -628,6 +632,11 @@ mod tests {
         assert_eq!(id, 1);
         epics.update(id, |e| {
             e.by_reference.insert("spec.md".into());
+            e.planner_agent = Some(crate::tasks::AgentSpec {
+                cli: crate::tasks::AgentCli::Codex,
+                model: Some("custom".into()),
+                effort: Some("high".into()),
+            });
         });
         let again = Epics::new(events);
         again.load(path);

@@ -178,9 +178,10 @@ function DismissAll({ count }: { count: number }) {
   return createPortal(
     // The viewport stacks top toasts in reverse; order 1 puts this first.
     <HStack justify="end" className="order-1 mb-2 w-full max-w-[400px]" data-btm-dismiss-all>
+      {/* The secondary fill is a translucent tint; sit on the toasts' surface instead. */}
       <Button
         label={`Dismiss all (${count})`}
-        className="pointer-events-auto"
+        className="pointer-events-auto border border-border bg-popover"
         size="sm"
         elevation="med"
         onClick={() => {

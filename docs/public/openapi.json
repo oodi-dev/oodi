@@ -9675,6 +9675,17 @@
             "type": "boolean",
             "description": "Its planner may start the tasks it creates; else they wait as\ndrafts for the user."
           },
+          "planner_agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentSpec",
+                "description": "The agent to use again, even after closing and reopening."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "planner": {
             "oneOf": [
               {
@@ -9858,7 +9869,7 @@
           },
           {
             "type": "object",
-            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks.",
+            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
             "required": [
               "type"
             ],
@@ -9874,6 +9885,31 @@
                   "boolean",
                   "null"
                 ]
+              },
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentCli",
+                    "description": "Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Planner model, defaulting to the CLI's."
+              },
+              "effort": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Planner effort, defaulting to the CLI's."
               },
               "type": {
                 "type": "string",
@@ -11988,7 +12024,32 @@
           },
           "planner": {
             "type": "boolean",
-            "description": "Start its planner: an agent in a workspace in `repo` that splits the\ngoal into tasks and keeps the docs current. It runs as `[epics]\ninterface` and `agent` say."
+            "description": "Start its planner: an agent in a workspace in `repo` that splits the\ngoal into tasks and keeps the docs current. Only with this flag can\nyou give agent, model or effort."
+          },
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentCli",
+                "description": "Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Planner model, defaulting to the CLI's."
+          },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Planner effort, defaulting to the CLI's."
           },
           "planner_starts": {
             "type": "boolean",

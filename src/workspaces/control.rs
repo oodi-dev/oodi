@@ -646,7 +646,7 @@ pub async fn act(
     }
     match action {
         WorkspaceAction::Open => open(state, &ws).await?,
-        WorkspaceAction::Retry => retry(state, &ws).await?,
+        WorkspaceAction::Retry => retry(state, &ws, None).await?,
         WorkspaceAction::Refresh => state.read().await.workspaces.request_check(id),
         WorkspaceAction::CleanUp { force, keep_branch } => {
             // Its own task, so it finishes when it closes the caller's pane.
@@ -757,18 +757,12 @@ async fn open(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
         .map_err(ActError::conflict)
 }
 
-/// Sets workspace `id` up again after an error.
-pub(crate) async fn retry_setup(state: &AppState, id: WorkspaceId) -> Result<(), ActError> {
-    let ws = state
-        .read()
-        .await
-        .workspaces
-        .get(id)
-        .ok_or(ActError::Missing(id))?;
-    retry(state, &ws).await
-}
-
-async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
+/// Retries setup, optionally replacing the planner, or relaunches a failed agent.
+pub(crate) async fn retry(
+    state: &AppState,
+    ws: &Workspace,
+    agent: Option<WorkspaceAgent>,
+) -> Result<(), ActError> {
     let busy = |id| ActError::conflict(format!("W{id} is busy"));
     match ws.phase {
         WorkspacePhase::Error | WorkspacePhase::Setup => {
@@ -779,6 +773,9 @@ async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
             let setting_up = workspaces.update(ws.id, |w| {
                 let retried = matches!(w.phase, WorkspacePhase::Error | WorkspacePhase::Setup);
                 if retried {
+                    if let Some(agent) = agent {
+                        w.agent = Some(agent);
+                    }
                     w.phase = WorkspacePhase::Setup;
                     w.error = None;
                 }
@@ -793,7 +790,9 @@ async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
             spawn_claimed(state, ws.id, claimed);
             Ok(())
         }
-        WorkspacePhase::Active if ws.agent.as_ref().is_some_and(|a| a.error.is_some()) => {
+        WorkspacePhase::Active
+            if agent.is_none() && ws.agent.as_ref().is_some_and(|a| a.error.is_some()) =>
+        {
             launch_agent_in(state, ws.id, None).await;
             Ok(())
         }

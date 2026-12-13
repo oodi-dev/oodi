@@ -922,6 +922,10 @@ format_on_save: boolean,
  */
 vim_mode: boolean,
 /**
+ * `[epics] agent`.
+ */
+epics_agent: AgentCli | null,
+/**
  * `[chat] default-agent`.
  */
 chat_default_agent: AgentCli,
@@ -2086,6 +2090,10 @@ repo: string | null,
  */
 planner_starts: boolean,
 /**
+ * The agent to use again, even after closing and reopening.
+ */
+planner_agent: AgentSpec | null,
+/**
  * Its planner, while it has one: what it's yet to hear. Its workspace
  * is the one the epic owns.
  */
@@ -2251,6 +2259,10 @@ repo: string | null,
  */
 planner_starts: boolean,
 /**
+ * The agent to use again, even after closing and reopening.
+ */
+planner_agent: AgentSpec | null,
+/**
  * Its planner, while it has one: what it's yet to hear. Its workspace
  * is the one the epic owns.
  */
@@ -2307,10 +2319,22 @@ body?: string,
 repo?: string,
 /**
  * Start its planner: an agent in a workspace in `repo` that splits the
- * goal into tasks and keeps the docs current. It runs as `[epics]
- * interface` and `agent` say.
+ * goal into tasks and keeps the docs current. Only with this flag can
+ * you give agent, model or effort.
  */
 planner?: boolean,
+/**
+ * Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
+ */
+agent?: AgentCli,
+/**
+ * Planner model, defaulting to the CLI's.
+ */
+model?: string,
+/**
+ * Planner effort, defaulting to the CLI's.
+ */
+effort?: string,
 /**
  * Its planner may start the tasks it creates; else they wait as drafts
  * for the user.
@@ -2325,7 +2349,19 @@ planner_starts?: boolean,
 from_workspace?: number, };
 
 // prettier-ignore
-export type EpicAction = { "type": "close", cancel_tasks?: boolean, force?: boolean, } | { "type": "reopen" } | { "type": "delete" } | { "type": "start_all" } | { "type": "cancel_all" } | { "type": "include", doc: string, } | { "type": "reference", doc: string, } | { "type": "start_planner", repo?: string, planner_starts?: boolean, } | { "type": "new_doc", doc: string, } | { "type": "revert", commit: string, } | { "type": "compact", doc?: string, } | { "type": "accept", number: number, head: string, current?: string, resolutions?: { [key in string]: Resolution }, } | { "type": "discard", number: number, } | { "type": "open_doc", doc: string, };
+export type EpicAction = { "type": "close", cancel_tasks?: boolean, force?: boolean, } | { "type": "reopen" } | { "type": "delete" } | { "type": "start_all" } | { "type": "cancel_all" } | { "type": "include", doc: string, } | { "type": "reference", doc: string, } | { "type": "start_planner", repo?: string, planner_starts?: boolean,
+/**
+ * Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
+ */
+agent?: AgentCli,
+/**
+ * Planner model, defaulting to the CLI's.
+ */
+model?: string,
+/**
+ * Planner effort, defaulting to the CLI's.
+ */
+effort?: string, } | { "type": "new_doc", doc: string, } | { "type": "revert", commit: string, } | { "type": "compact", doc?: string, } | { "type": "accept", number: number, head: string, current?: string, resolutions?: { [key in string]: Resolution }, } | { "type": "discard", number: number, } | { "type": "open_doc", doc: string, };
 
 // prettier-ignore
 export type Task = { id: number, title: string, body: string,
