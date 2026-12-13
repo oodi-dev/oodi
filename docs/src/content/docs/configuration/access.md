@@ -235,10 +235,14 @@ A member's panes and their popups start with these variables:
 | `PATH` | Their `~/.local/bin`, then the account's `~/.local/bin` and `~/.cargo/bin`, then the server's `PATH` |
 | `CARGO_HOME`, `RUSTUP_HOME` | The account's, when they exist, so toolchains are shared rather than installed per member |
 | `USER`, `LOGNAME` | The account's, unchanged |
+| `GIT_SSH_COMMAND` | `ssh` with their `~/.ssh/config` (if any), `known_hosts`, and default keys (`id_ed25519` and the like) in their home |
 
 Variables that point at the account's own config (`CLAUDE_CONFIG_DIR`,
 `CODEX_HOME`, `GROK_HOME`, `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `ZDOTDIR`,
-and a few others) and its SSH agent (`SSH_AUTH_SOCK`) are removed. Commands
+and a few others), its SSH agent (`SSH_AUTH_SOCK`), and credentials a service
+may export (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`,
+`GITEA_TOKEN`, `GIT_ASKPASS`, and the like) are removed, so a member's Git and
+forge CLIs use their own logins. Commands
 and popups a member's pane runs get these too, even when whoever started
 them (`oodi popup`, `oodi new-window`) had another `HOME`; their other
 variables are kept, and their `PATH` follows the member's directories. Panes
@@ -250,6 +254,12 @@ login`). The login stays in their home. Agents installed for the account,
 in its `~/.local/bin`, are found by everyone; a member can install their
 own in theirs.
 
+**SSH keys.** OpenSSH reads `~/.ssh` from the account's home whatever `HOME`
+says, so Git gets an `ssh` command naming the member's files instead. Keep
+keys under their default names in `~/.ssh` in your home, and write absolute
+paths in your `~/.ssh/config`: its `~` still means the account's home. Plain
+`ssh` typed in a pane still reads the account's files.
+
 **Work outside panes.** What oodi runs for a member outside their panes runs
 in their home, with the same variables:
 
@@ -260,6 +270,9 @@ in their home, with the same variables:
 - The file browser's Git mode (fetch, pull, push, branches, stashes, and
   worktrees) runs `git` as the member who asked, so a push uses their
   credentials, Git config, and hooks.
+
+Work for a member who has since been removed or disabled fails rather than
+run as the server.
 
 The native editor's language servers stay shared and run as the server.
 

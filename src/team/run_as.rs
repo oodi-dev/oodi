@@ -35,14 +35,17 @@ impl RunAs {
         Self::member(super::actor()).await
     }
 
-    /// As `member`, as `actor` does.
+    /// As `member`, as `actor` does. Only no member, team mode off, and
+    /// platforms without homes give the server: a member who is gone,
+    /// disabled, or without a valid handle is an error.
     pub async fn member(member: Option<Uuid>) -> Result<Self, String> {
-        let Some(id) = member else {
+        let (Some(id), Some(team)) = (member, super::get()) else {
             return Ok(Self::server());
         };
-        let Some((home, profile)) = super::homes::member_home(id) else {
+        if cfg!(not(unix)) {
             return Ok(Self::server());
-        };
+        }
+        let (home, profile) = team.work_home(id)?;
         let checked = home.clone();
         tokio::task::spawn_blocking(move || super::homes::ensure(&checked, &profile))
             .await
@@ -170,6 +173,46 @@ mod tests {
         assert_eq!(dirs[0], Path::new("/homes/bob/.local/bin"));
         assert_eq!(dirs.last().unwrap(), Path::new("/shell/bin"));
         assert_eq!(run_as.path(Some(OsStr::new("/shell/bin"))), Some(path));
+    }
+
+    /// What a credential helper gives Git when a service exported
+    /// `GH_TOKEN`: the helper says `$HOME` without one, as `gh` would read the
+    /// login there.
+    fn credential(run_as: &RunAs) -> String {
+        use std::io::Write;
+        let mut command = std::process::Command::new("git");
+        command
+            .env("GH_TOKEN", "service-token")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        run_as.apply(&mut command, None);
+        let mut child = command
+            .args([
+                "-c",
+                r#"credential.helper=!f() { echo username=x; echo "password=${GH_TOKEN:-login-in-$HOME}"; }; f"#,
+                "credential",
+                "fill",
+            ])
+            .current_dir(std::env::temp_dir())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"protocol=https\nhost=forge.example\n\n")
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[test]
+    fn service_credentials_reach_only_the_server() {
+        assert!(credential(&RunAs::server()).contains("password=service-token\n"));
+        let member = RunAs::at(Uuid::new_v4(), PathBuf::from("/homes/bob"));
+        assert!(credential(&member).contains("password=login-in-/homes/bob\n"));
     }
 
     #[tokio::test]

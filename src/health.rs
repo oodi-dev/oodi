@@ -587,7 +587,7 @@ where
 /// A forge's CLI, for its pull requests on panes and tasks.
 fn forge_cli(name: &str, forge: Forge, shell: String) -> Planned {
     planned(name, move |name| async move {
-        let purpose = format!(
+        let mut purpose = format!(
             "{} and CI status on panes in {} repos, and tasks' {}s there.",
             match forge {
                 Forge::Gitlab => "Merge request",
@@ -596,21 +596,19 @@ fn forge_cli(name: &str, forge: Forge, shell: String) -> Planned {
             forge.name(),
             forge.change(),
         );
-        let result = program(
+        // Members see their own agents, but forge status uses the server's login.
+        if crate::team::get().is_some() {
+            purpose.push_str(
+                " Checked as the server: forge status uses whatever login the server's own \
+                 account has (a service account), not yours.",
+            );
+        }
+        program(
             &name,
             &purpose,
             forge_cli_version(&shell, forge).await,
             (HealthStatus::Missing, None),
-        );
-        // Members see their own agents, but forge status uses the server's login.
-        if crate::team::get().is_some() && result.note.is_none() {
-            return result.note(format!(
-                "Forge status runs it as the server, logged in to {} with the server's own \
-                 account (a service account), not yours.",
-                forge.name()
-            ));
-        }
-        result
+        )
     })
 }
 

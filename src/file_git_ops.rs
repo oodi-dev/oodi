@@ -112,10 +112,13 @@ pub enum GitOp {
     UnstageAll,
 }
 
-/// The refs to act on, and the worktrees if `worktrees`.
+/// The refs to act on, and the worktrees if `worktrees`, listed by `git`
+/// run as the member asking, as the actions offered on them are.
 pub async fn git_refs(root: &Path, worktrees: bool) -> Result<GitRefsResult, String> {
     let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || git_refs_sync(&root, worktrees))
+    RunAs::actor()
+        .await?
+        .spawn_blocking(move || git_refs_sync(&root, worktrees))
         .await
         .map_err(|e| e.to_string())?
 }

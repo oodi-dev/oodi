@@ -28,8 +28,10 @@ pub struct Homes {
 static HOMES: OnceLock<Homes> = OnceLock::new();
 
 /// Variables pointing at the account's own config, which a member's home
-/// replaces, and its SSH agent, which holds the account's keys.
-const REMOVED: [&str; 10] = [
+/// replaces, its SSH agent, which holds the account's keys, and credentials
+/// a service may export, which forge CLIs (also as Git credential helpers)
+/// and askpass programs would use over the member's own logins.
+const REMOVED: [&str; 22] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
@@ -40,7 +42,55 @@ const REMOVED: [&str; 10] = [
     "ZDOTDIR",
     "HISTFILE",
     "SSH_AUTH_SOCK",
+    "GIT_SSH",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GITLAB_TOKEN",
+    "GITLAB_ACCESS_TOKEN",
+    "OAUTH_TOKEN",
+    "GITEA_TOKEN",
+    "GITEA_SERVER_TOKEN",
 ];
+
+/// OpenSSH's default identities, which it looks for in the account's home
+/// (from the password database, never `HOME`).
+const SSH_IDENTITIES: [&str; 5] = [
+    "id_rsa",
+    "id_ecdsa",
+    "id_ecdsa_sk",
+    "id_ed25519",
+    "id_ed25519_sk",
+];
+
+/// A shell word: single-quoted.
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// The `ssh` Git runs for a member: OpenSSH reads `~/.ssh` from the
+/// account's home whatever `HOME` says, so this names the member's config
+/// (if any, else none), known hosts, and identities. Naming identities keeps
+/// OpenSSH from adding the account's defaults; paths in a member's
+/// `~/.ssh/config` must be absolute, as its `~` is the account's too.
+fn git_ssh_command(home: &Path) -> String {
+    let ssh = home.join(".ssh");
+    let path = |name: &str| ssh.join(name).to_string_lossy().into_owned();
+    let option = |name: &str, value: String| shell_quote(&format!("-o{name}=\"{value}\""));
+    let mut command = format!(
+        "c={}; [ -e \"$c\" ] || c=/dev/null; ssh -F \"$c\" {}",
+        shell_quote(&path("config")),
+        option("UserKnownHostsFile", path("known_hosts")),
+    );
+    for identity in SSH_IDENTITIES {
+        command.push(' ');
+        command.push_str(&option("IdentityFile", path(identity)));
+    }
+    command
+}
 
 /// Reads `[team] homes` and `skeleton`, once at startup; config parsing
 /// made them absolute.
@@ -141,6 +191,9 @@ pub fn env_for(home: &Path, real_home: Option<&Path>, base_path: Option<&OsStrin
             env.push((name.into(), Some(dir.into())));
         }
     }
+    env.push(("GIT_SSH_COMMAND".into(), Some(git_ssh_command(home).into())));
+    // Not a plain `ssh`, so Git would otherwise probe it.
+    env.push(("GIT_SSH_VARIANT".into(), Some("ssh".into())));
     env.extend(REMOVED.iter().map(|name| ((*name).to_owned(), None)));
     env
 }
@@ -632,6 +685,71 @@ mod tests {
              /h/.grok/hooks/oodi.json: failed"
         );
         assert_eq!(failures(&SetupReport { steps: Vec::new() }), None);
+    }
+
+    /// What `ssh -G host` resolves, through `GIT_SSH_COMMAND` for `home`, or
+    /// as the account's plain `ssh` without one.
+    #[cfg(unix)]
+    fn ssh_config(home: Option<&Path>, host: &str) -> String {
+        let command = match home {
+            Some(home) => format!("{} -G {host}", git_ssh_command(home)),
+            None => format!("ssh -G {host}"),
+        };
+        let out = std::process::Command::new("sh")
+            .args(["-c", &command])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_over_ssh_uses_the_members_ssh_files() {
+        if crate::vscode::find_on_path("ssh").is_none() {
+            return;
+        }
+        let dir = temp();
+        let home = dir.join("members/o'brien");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        let lines = |config: &str, key: &str| -> Vec<String> {
+            config
+                .lines()
+                .filter_map(|line| line.strip_prefix(&format!("{key} ")))
+                .map(str::to_owned)
+                .collect()
+        };
+        // No config of their own: still only their identities, never the account's.
+        let config = ssh_config(Some(&home), "forge.example");
+        assert_eq!(lines(&config, "hostname"), ["forge.example"]);
+        let identities = lines(&config, "identityfile");
+        assert_eq!(identities.len(), SSH_IDENTITIES.len(), "{config}");
+        assert!(identities
+            .iter()
+            .all(|file| file.starts_with(home.join(".ssh").to_str().unwrap())));
+        assert_eq!(
+            lines(&config, "userknownhostsfile"),
+            [home.join(".ssh/known_hosts").to_str().unwrap()]
+        );
+        // Their config applies; the account's own ssh never reads it.
+        std::fs::write(
+            home.join(".ssh/config"),
+            "Host oodi-test-forge\n  Hostname member.example\n",
+        )
+        .unwrap();
+        let config = ssh_config(Some(&home), "oodi-test-forge");
+        assert_eq!(lines(&config, "hostname"), ["member.example"]);
+        let account = ssh_config(None, "oodi-test-forge");
+        assert_eq!(lines(&account, "hostname"), ["oodi-test-forge"]);
+        assert!(!lines(&account, "identityfile")
+            .iter()
+            .any(|file| file.starts_with(home.to_str().unwrap())));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

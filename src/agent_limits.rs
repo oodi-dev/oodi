@@ -9,7 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
@@ -193,10 +193,13 @@ type Readers = [Reader; 4];
 /// Per member (`RunAs::key`), `None` for the server: each has their own logins.
 static READERS: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, &'static Readers>>> =
     LazyLock::new(Default::default);
-/// Per member, as their shells' startup files differ. Shared with the Health
-/// tab, so it finds the CLIs where limits run them.
-static SHELL_PATH: LazyLock<Mutex<HashMap<Option<Uuid>, ShellPath>>> =
-    LazyLock::new(Mutex::default);
+type SharedShellPath = Arc<Mutex<ShellPath>>;
+
+/// Per member, as their shells' startup files differ, each locked on its
+/// own, so one member's slow shell holds up no one else. Shared with the
+/// Health tab, so it finds the CLIs where limits run them.
+static SHELL_PATH: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, SharedShellPath>>> =
+    LazyLock::new(Default::default);
 
 /// The readers of `key`'s limits, made on first use. Members are few, so
 /// they're kept for the server's lifetime.
@@ -428,10 +431,14 @@ pub(crate) async fn programs_paths<const N: usize>(
     run_as: &RunAs,
 ) -> [Option<OsString>; N] {
     let server = run_as.search_path(None);
-    let mut shell_paths = SHELL_PATH.lock().await;
-    let shell_path = shell_paths
+    let entry = SHELL_PATH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
         .entry(run_as.key())
         .or_default()
+        .clone();
+    let mut shell_path = entry.lock().await;
+    let shell_path = shell_path
         .refresh(
             shell,
             &programs,
@@ -1883,6 +1890,41 @@ mod tests {
                 None
             );
             assert!(!on_path(OsStr::new("folder"), path));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_slow_shell_holds_up_only_its_own_member() {
+            // Ada's shell starts, then hangs; others need no shell.
+            let (dir, shell) = test_script("touch \"$0.started\"; sleep 30", 0o755);
+            let ada = RunAs::at(Uuid::new_v4(), dir.join("ada"));
+            let started = dir.join("tool.started");
+            let shell_name = shell.to_str().unwrap().to_owned();
+            let hung = tokio::spawn(async move {
+                programs_paths(
+                    &shell_name,
+                    [OsString::from("oodi-no-such-cli")],
+                    AskShell::Retry,
+                    &ada,
+                )
+                .await
+            });
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !started.exists() {
+                assert!(Instant::now() < deadline, "the shell never started");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let bob = RunAs::at(Uuid::new_v4(), dir.join("bob"));
+            for run_as in [bob, RunAs::server()] {
+                let found = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    programs_paths("sh", [OsString::from("sh")], AskShell::Retry, &run_as),
+                )
+                .await;
+                assert!(found.is_ok(), "{:?} waited for Ada's shell", run_as.key());
+            }
+            hung.abort();
+            let _ = hung.await;
             std::fs::remove_dir_all(dir).unwrap();
         }
 

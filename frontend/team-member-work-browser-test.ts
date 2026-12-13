@@ -1,12 +1,12 @@
 // browser-test-stack: team
 /**
  * Team mode: what oodi runs for a member outside panes runs in their home.
- * Plan limits come from each member's own CLI logins, and a Git mode push
- * runs with the pushing member's `HOME`.
+ * Plan limits come from each member's own CLI logins, and Git mode's push
+ * and worktree list run with the asking member's `HOME`.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -109,6 +109,30 @@ try {
       timeout: 20_000,
     });
     await waitForAsync(bob, () => !document.body.innerText.includes('To upstream'));
+  });
+
+  await step("Bob's worktree picker lists worktrees with Git in his home", async () => {
+    // A `git` only his PATH has, first in it, logging where it runs.
+    const log = path.join(scratch, 'git-calls');
+    const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim();
+    const bin = path.join(bobHome, '.local', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, 'git'),
+      `#!/bin/sh\nprintf '%s %s\\n' "$HOME" "$*" >> '${log}'\nexec '${realGit}' "$@"\n`,
+    );
+    chmodSync(path.join(bin, 'git'), 0o755);
+    await bob
+      .getByRole('button', { name: 'Close file browser' })
+      .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
+    await bob.keyboard.press('%');
+    const list = bob
+      .getByRole('dialog', { name: 'Worktrees', exact: true })
+      .getByRole('list', { name: 'Worktrees', exact: true });
+    await list.getByText('main', { exact: true }).waitFor();
+    const calls = readFileSync(log, 'utf8');
+    assert(calls.includes(`${bobHome} `) && calls.includes('worktree list'), calls);
+    await bob.keyboard.press('Escape');
   });
 } finally {
   await browser.close();

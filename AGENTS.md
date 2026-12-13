@@ -2002,7 +2002,8 @@ own config) goes over any caller's (`oodi popup`, command panes). Settings →
 Account runs `oodi skill status`/`setup` in the home
 (`/api/team/account/agents`).
 Work outside panes runs as a `team::RunAs`: `RunAs::actor()` (the
-request's member, home made or an error, else the server), whose `apply`
+request's member, home made or an error, else the server; a member gone,
+disabled, or without a valid handle is an error, `Team::work_home`), whose `apply`
 puts the member environment on a `Command` with `PATH` continuing from what
 the server would use. Plan limits, model lists (caches and shell `PATH`s
 keyed by `RunAs::key`, so per member, `None` for the server), Health (agents
@@ -2010,7 +2011,11 @@ and Git), `file_git_ops::run_git` from the files socket, and `worktree.rs`
 (its `git` reads `RunAs::thread()`, set by `as_actor`'s blocking work) run
 this way. Forge status, the native editor's language servers and blame, and
 chat hosts' version checks use `RunAs::server()`; Health notes forge CLIs
-run as the server's login. Team test stacks give the server an empty `HOME`
+run as the server's login. `env_for` gives members a `GIT_SSH_COMMAND`
+naming their `~/.ssh` files (OpenSSH reads the account's from the password
+database, not `HOME`) and removes service credential variables (`GH_TOKEN`
+and the like), which the server path keeps for forge status. Shell `PATH`s
+are locked per member. Team test stacks give the server an empty `HOME`
 (`account`), as members' `PATH`s put the account's `~/.local/bin` before the
 fake CLIs.
 
