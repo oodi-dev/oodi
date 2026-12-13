@@ -6,17 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import {
-  command,
-  expectActionKeys,
-  launchBrowser,
-  poll,
-  settled,
-  step,
-  tabToIn,
-  waitForAsync,
-  writeConfig,
-} from './browser-test-utils';
+import { command, expectActionKeys, expectAgentsHints, focusMatches, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
 import type { Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -68,22 +58,9 @@ const rest = async (method: string, route: string, body?: unknown) => {
   return { status: response.status, body: text ? JSON.parse(text) : null };
 };
 
-// Keys go to the Agents view, then settle.
-const press = async (page: Page, key: string) => {
-  await page.keyboard.press(key);
-  await settled(page);
-};
-const hinted = (page: Page) =>
-  page
-    .locator('[data-agents-view] [data-agents-hints] button')
-    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
-const expectHints = async (page: Page, want: string[], not: string[] = []) => {
-  const keys = await hinted(page);
-  for (const key of want) assert(keys.includes(key), `${key} in ${keys}`);
-  for (const key of not) assert(!keys.some((k) => k?.startsWith(key)), `no ${key} in ${keys}`);
-};
-const focused = (page: Page, selector: string) =>
-  page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
+const press = pressKey;
+const expectHints = expectAgentsHints;
+const focused = focusMatches;
 const activePane = (page: Page) =>
   page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -167,7 +144,7 @@ try {
         '/: filter',
         'g: go to window',
         't: make a task',
-        'a: open agent',
+        'o: open agent',
         'x: clean up',
         'X: clean up anyway',
         'B: keep the branch',
@@ -224,10 +201,10 @@ try {
     await expectHints(page, ['tab: next control']);
     await press(page, 'Shift+Tab');
     assert(await focused(page, '[data-workspace-row="1"] button'), 'shift+tab goes to the list');
-    await press(page, 'a');
+    await press(page, 'o');
     await page.waitForURL(/\/s\//);
     await poll(async () => (await activePane(page)).includes(ws.agent!.pane_id!), {
-      message: 'a never showed the agent’s pane',
+      message: 'o never showed the agent’s pane',
     });
     await page.goto(`${url}/agents/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();

@@ -108,7 +108,7 @@ prompt quoted when it launched; a finished task shows its last step's.
 ### Keys
 
 The Epics page works from the keyboard, as the
-[Agents view](../configuration/keybindings.md#agents-view)'s pages do: keys
+[Agents view](index.md#keys)'s pages do: keys
 without the prefix, while the page has focus rather than a text field, the
 planner's terminal or chat, or the docs editor. The footer lists the keys
 that apply right now, and deleting or canceling asks first, answered with
@@ -136,7 +136,9 @@ On the selected epic, from the list or its page:
 | `x` | Close the epic (asks first), or reopen it |
 | `d` | Delete the epic (asks first) |
 | `p` | Start its planner, after typing its repository if it needs one |
+| `r` | Retry the planner's setup, after it failed |
 | `g` | Go to the planner's pane, or its workspace's window without one |
+| `o` | Open the planner's agent in Panes, while the page shows it |
 | `h` | Show the planner's chat, when its terminal shows instead |
 | `=` | Fit the planner's terminal to this screen, when another viewer set its size |
 
@@ -184,6 +186,15 @@ In its Compaction section, each while its button is offered:
 | `Up`/`Down`, `j`/`k` | Select a conflicting doc |
 | `Left`/`Right` | Keep the current doc, or use the compacted one, for the selected conflict |
 | `o` | Open the compaction's agent in Panes |
+
+While a doc is open in the editor on the page, the editor takes the keys.
+With focus on its **Go to window** or **Close** button, these take the
+place of the epic's `Esc` and `g`:
+
+| Key | Action |
+| --- | --- |
+| `g` | Go to the docs window in Panes, with the editor over it |
+| `Esc` | Close the editor |
 
 ## The docs folder
 

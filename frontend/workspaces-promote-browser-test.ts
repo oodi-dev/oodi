@@ -5,18 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import {
-  expectActionKeys,
-  focusName,
-  hasFocus,
-  launchBrowser,
-  pickIn,
-  poll,
-  settled,
-  step,
-  tabToIn,
-  waitForAsync,
-} from './browser-test-utils';
+import { expectActionKeys, focusName, hasFocus, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn, waitForAsync } from './browser-test-utils';
 import type { TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -106,10 +95,7 @@ const prompts = () =>
     .map((name) => readFileSync(path.join(agents, name), 'utf8'));
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-const press = async (key: string) => {
-  await page.keyboard.press(key);
-  await settled(page);
-};
+const press = (key: string) => pressKey(page, key);
 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

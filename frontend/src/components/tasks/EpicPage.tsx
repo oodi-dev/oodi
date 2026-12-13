@@ -229,14 +229,16 @@ export function EpicPage({
             variant="ghost"
             tooltip="Shows the epic's docs window in the Panes view, with this editor over it"
             data-epic-docs-window={pane.id}
-            onClick={() => onGoToPane(pane.id)}
+            data-agent-action="epic-editor-window"
+            onClick={() => run('epic-editor-window', { section: 'detail', inDetail: true, inEditorBar: true })}
           />
           <Button
             label="Close"
             size="sm"
             variant="secondary"
             data-epic-editor-close
-            onClick={() => send({ type: 'editor_view', pane_id: pane.id, op: { kind: 'hide' } })}
+            data-agent-action="epic-editor-close"
+            onClick={() => run('epic-editor-close', { section: 'detail', inDetail: true, inEditorBar: true })}
           />
         </HStack>
         {/* The Agents view leaves its keys to the editor; the prefix still works. */}
@@ -272,7 +274,7 @@ export function EpicPage({
             paneId={planner.pane.id}
             send={send}
             onGoToPane={onGoToPane}
-            openAction="epic-planner-pane"
+            openAction="epic-planner-open"
             chatAction="epic-planner-chat"
             fitAction="epic-planner-fit"
             run={run}
@@ -514,8 +516,8 @@ function PlannerSection({
               }
               isDisabled={!actions.canStartPlanner}
               isLoading={busy}
-              data-agent-action="epic-start-planner"
-              onClick={() => run('epic-start-planner')}
+              data-agent-action={state === 'failed' ? 'epic-planner-retry' : 'epic-start-planner'}
+              onClick={() => run(state === 'failed' ? 'epic-planner-retry' : 'epic-start-planner')}
             />
           </HStack>
         </VStack>
