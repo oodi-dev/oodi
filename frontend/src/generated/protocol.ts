@@ -2679,4 +2679,4 @@ export type PortInfo = { pid: number | null, protocol: string, local_address: st
 export const MAX_WALLPAPER_SHADER_LAYERS = 8;
 
 // prettier-ignore
-export const AGENT_CLIS: { value: AgentCli; label: string }[] = [{"label":"Claude Code","value":"claude"},{"label":"Codex","value":"codex"},{"label":"Antigravity CLI","value":"agy"},{"label":"Grok Build","value":"grok"}];
+export const AGENT_CLIS: { value: AgentCli; label: string; chat: boolean; tasks: boolean }[] = [{"chat":true,"label":"Claude Code","tasks":true,"value":"claude"},{"chat":true,"label":"Codex","tasks":true,"value":"codex"},{"chat":true,"label":"Antigravity CLI","tasks":true,"value":"agy"},{"chat":true,"label":"Grok Build","tasks":true,"value":"grok"}];

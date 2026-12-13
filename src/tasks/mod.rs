@@ -2338,6 +2338,7 @@ pub(crate) fn trimmed(text: &str, max: usize) -> String {
 }
 
 fn check_agent(agent: &AgentSpec) -> Result<AgentSpec, String> {
+    agent.cli.require_task_support()?;
     let clean = |value: &Option<String>, what: &str| -> Result<Option<String>, String> {
         let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
             return Ok(None);

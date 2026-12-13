@@ -155,6 +155,13 @@ impl AgentCli {
         }
     }
 
+    fn limit_path_policy(self) -> AskShell {
+        match self {
+            Self::Claude | Self::Codex => AskShell::Retry,
+            Self::Agy | Self::Grok => AskShell::Once,
+        }
+    }
+
     async fn read_limits(self, path: Option<OsString>, run_as: RunAs) -> Read {
         match self {
             Self::Claude => read_claude(path, &run_as).await,
@@ -189,7 +196,18 @@ impl Reader {
     }
 }
 
-type Readers = [Reader; AgentCli::ALL.len()];
+static LIMIT_AGENTS: LazyLock<Vec<AgentCli>> = LazyLock::new(|| {
+    AgentCli::ALL
+        .into_iter()
+        .filter(|agent| agent.supports_plan_limits())
+        .collect()
+});
+
+fn limit_index(agent: AgentCli) -> Option<usize> {
+    LIMIT_AGENTS.iter().position(|&cli| cli == agent)
+}
+
+type Readers = [Reader];
 
 /// Per member (`RunAs::key`), `None` for the server: each has their own logins.
 static READERS: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, &'static Readers>>> =
@@ -206,9 +224,10 @@ static SHELL_PATH: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, SharedShellPa
 /// they're kept for the server's lifetime.
 fn readers(key: Option<Uuid>) -> &'static Readers {
     let mut readers = READERS.lock().unwrap_or_else(|e| e.into_inner());
-    readers
-        .entry(key)
-        .or_insert_with(|| Box::leak(Box::default()))
+    readers.entry(key).or_insert_with(|| {
+        let readers: Vec<_> = LIMIT_AGENTS.iter().map(|_| Reader::default()).collect();
+        readers.leak()
+    })
 }
 
 /// `key`'s readers, if any were made.
@@ -248,7 +267,7 @@ pub(crate) async fn limits(
         let finding = run_as.clone();
         let paths = async move { agent_paths(&shell, &finding).await };
         refresh_due(readers, REFRESH_WAIT, paths, move |i, paths| {
-            AgentCli::ALL[i].read_limits(paths[i].clone(), run_as.clone())
+            LIMIT_AGENTS[i].read_limits(paths[i].clone(), run_as.clone())
         })
         .await;
     }
@@ -264,7 +283,7 @@ pub(crate) async fn exhausted_reset(
     agent: AgentCli,
     run_as: RunAs,
 ) -> Option<u64> {
-    let i = agent.index();
+    let i = limit_index(agent)?;
     let reader = &readers(run_as.key())[i];
     if reader.slot().due(Instant::now()) {
         let shell = state.read().await.shell().to_owned();
@@ -282,7 +301,7 @@ pub(crate) async fn exhausted_reset(
 pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u64> {
     let readers = existing_readers(member)?;
     exhausted(
-        readers[agent.index()].slot().limits.as_ref()?,
+        readers[limit_index(agent)?].slot().limits.as_ref()?,
         now_seconds(),
     )
 }
@@ -290,7 +309,7 @@ pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u6
 /// Sets the limits last read as the server, for tests.
 #[cfg(test)]
 pub(crate) fn set_last_read(agent: AgentCli, limits: Option<AgentLimits>) {
-    readers(None)[agent.index()].slot().limits = limits;
+    readers(None)[limit_index(agent).unwrap()].slot().limits = limits;
 }
 
 /// The latest reset of the limits used up and not yet reset at `now`.
@@ -383,31 +402,22 @@ fn now_seconds() -> f64 {
         .as_secs_f64()
 }
 
-/// The `PATH` the Claude, Codex, Antigravity, and Grok CLIs run with, `None` for the
-/// server's own. Fewer have agy and grok, so their absence alone doesn't start the
-/// shell again.
-async fn agent_paths(shell: &str, run_as: &RunAs) -> [Option<OsString>; AgentCli::ALL.len()] {
-    let [claude, codex] = programs_paths(
-        shell,
-        [
-            AgentCli::Claude.probe_program(),
-            AgentCli::Codex.probe_program(),
-        ],
-        AskShell::Retry,
-        run_as,
-    )
-    .await;
-    let [agy, grok] = programs_paths(
-        shell,
-        [
-            AgentCli::Agy.probe_program(),
-            AgentCli::Grok.probe_program(),
-        ],
-        AskShell::Once,
-        run_as,
-    )
-    .await;
-    [claude, codex, agy, grok]
+/// Keep paths in reader order. A missing agy or grok alone doesn't restart the shell.
+async fn agent_paths(shell: &str, run_as: &RunAs) -> Vec<Option<OsString>> {
+    let mut paths = vec![None; LIMIT_AGENTS.len()];
+    for ask in [AskShell::Retry, AskShell::Once] {
+        let (indices, programs): (Vec<_>, Vec<_>) = LIMIT_AGENTS
+            .iter()
+            .enumerate()
+            .filter(|(_, agent)| agent.limit_path_policy() == ask)
+            .map(|(i, agent)| (i, agent.probe_program()))
+            .unzip();
+        let found = probe_paths(shell, &programs, ask, run_as).await;
+        for (i, path) in indices.into_iter().zip(found) {
+            paths[i] = path;
+        }
+    }
+    paths
 }
 
 /// When a program missing from both `PATH`s starts the shell.
@@ -427,6 +437,18 @@ pub(crate) async fn programs_paths<const N: usize>(
     ask: AskShell,
     run_as: &RunAs,
 ) -> [Option<OsString>; N] {
+    probe_paths(shell, &programs, ask, run_as)
+        .await
+        .try_into()
+        .expect("one path per program")
+}
+
+pub(crate) async fn probe_paths(
+    shell: &str,
+    programs: &[OsString],
+    ask: AskShell,
+    run_as: &RunAs,
+) -> Vec<Option<OsString>> {
     let server = run_as.search_path(None);
     let entry = SHELL_PATH
         .lock()
@@ -438,14 +460,17 @@ pub(crate) async fn programs_paths<const N: usize>(
     let shell_path = shell_path
         .refresh(
             shell,
-            &programs,
+            programs,
             server.as_deref(),
             Instant::now(),
             ask,
             run_as,
         )
         .await;
-    programs.map(|program| agent_path(&program, server.as_deref(), shell_path))
+    programs
+        .iter()
+        .map(|program| agent_path(program, server.as_deref(), shell_path))
+        .collect()
 }
 
 /// `program` in `path`, as exec would find it (on Windows, with `.exe`,

@@ -3,7 +3,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { MessagesSquare } from 'lucide-react';
 import type { AgentCli } from '../generated/protocol';
 import { chatAgents } from '../lib/chat/agents';
-import { cliLabel } from '../lib/tasks';
+import { cliLabel } from '../lib/agents';
 import { chatOver, useStore } from '../state/store';
 import type { SessionState } from '../state/types';
 import { AGENTS } from './AgentIcon';

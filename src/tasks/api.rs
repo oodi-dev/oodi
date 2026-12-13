@@ -486,6 +486,7 @@ pub fn launch_args(
     agy_trust: Option<String>,
     add_dirs: &[String],
 ) -> Result<Vec<String>, String> {
+    agent.cli.require_task_support()?;
     let model = agent.model.clone();
     let effort = agent.effort.clone();
     // Each of the four CLIs takes `--add-dir`.

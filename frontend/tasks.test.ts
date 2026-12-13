@@ -1,9 +1,9 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
-import type { Readiness, TaskView as Task, Workspace } from './src/generated/protocol';
+import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
+import { AGENT_CLIS, type Readiness, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
   agentLabel,
-  cliLabel,
   applyProfile,
   cancelEffects,
   capFinished,
@@ -41,6 +41,14 @@ import {
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
+
+test('agent choices follow the protocol capabilities in order', () => {
+  for (const [choices, capability] of [[CHAT_AGENTS, 'chat'], [TASK_AGENTS, 'tasks']] as const) {
+    expect(choices.map((agent) => agent.value)).toEqual(
+      AGENT_CLIS.flatMap((agent) => agent[capability] ? [agent.value] : []),
+    );
+  }
+});
 
 test('agent labels keep CLI names and unknown detection IDs', () => {
   expect(cliLabel('agy')).toBe('Antigravity CLI');

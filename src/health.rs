@@ -765,6 +765,7 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
 
     let agents = crate::agents::AgentCli::ALL
         .into_iter()
+        .filter(|agent| agent.supports_plan_limits())
         .map(|agent| {
             planned(agent.label(), |name| {
                 agent_check(name, agent, shell.clone(), run_as.clone())

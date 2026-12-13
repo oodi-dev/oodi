@@ -244,10 +244,14 @@ fn generated_protocol_is_current() {
     output.push_str(&format!(
         "export const MAX_WALLPAPER_SHADER_LAYERS = {MAX_WALLPAPER_SHADER_LAYERS};\n\n"
     ));
-    let agents = crate::agents::AgentCli::ALL
-        .map(|agent| serde_json::json!({ "value": agent, "label": agent.label() }));
+    let agents = crate::agents::AgentCli::ALL.map(|agent| {
+        serde_json::json!({
+            "value": agent, "label": agent.label(),
+            "chat": agent.supports_chat(), "tasks": agent.supports_tasks()
+        })
+    });
     output.push_str(&format!(
-        "// prettier-ignore\nexport const AGENT_CLIS: {{ value: AgentCli; label: string }}[] = {};\n\n",
+        "// prettier-ignore\nexport const AGENT_CLIS: {{ value: AgentCli; label: string; chat: boolean; tasks: boolean }}[] = {};\n\n",
         serde_json::to_string(&agents).unwrap()
     ));
     output.pop(); // exactly one trailing newline, matching prettier

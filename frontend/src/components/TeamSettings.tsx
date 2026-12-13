@@ -1,4 +1,3 @@
-import { cliLabel } from '../lib/agents';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -29,6 +28,7 @@ import type {
   Role,
   TeamMe,
 } from '../generated/protocol';
+import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary } from '../lib/memberRemoval';
 import { createPasskey } from '../lib/passkeys';

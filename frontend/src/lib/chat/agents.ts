@@ -1,4 +1,5 @@
-import { AGENT_CLIS, type AgentCli, type ClientConfig, type SandboxHealth } from '../../generated/protocol';
+import { CHAT_AGENTS } from '../agents';
+import type { AgentCli, ClientConfig, SandboxHealth } from '../../generated/protocol';
 import type { SessionState } from '../../state/types';
 import { useStore } from '../../state/store';
 import { startChat } from './start';
@@ -8,7 +9,7 @@ export function noChatAgents(agents: AgentCli[] | null, session: SessionState | 
   if (session?.runtime.type !== 'multipass')
     return (
       'No chat agent is installed: install ' +
-      AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')
+      CHAT_AGENTS.map(({ label }, i) => (i === CHAT_AGENTS.length - 1 ? `or ${label}` : label)).join(', ')
     );
   return agents
     ? 'No chat agent is installed in the sandbox for this shell'

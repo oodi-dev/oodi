@@ -58,6 +58,7 @@ import { searchPaths } from '../lib/nativeEditor/quickOpen';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 import { paneRectStyle } from '../state/layout';
+import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
@@ -102,10 +103,6 @@ function useChat(paneId: string): ChatConnectionState {
     });
   }, [connection]);
   return state;
-}
-
-function agentName(agent: AgentCli): string {
-  return agent === 'agy' ? 'Antigravity CLI' : (AGENTS.get(agent)?.name ?? agent);
 }
 
 /** An agent shown as a chat over its pane. */
@@ -217,9 +214,9 @@ export function ChatSurface({
       <HStack gap={2} vAlign="start" className="shrink-0 px-2 py-1" data-chat-header>
         {/* Wraps rather than truncating; the actions stay top right. */}
         <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 [&>*]:max-w-full [&>*]:shrink-0">
-          {meta && <Icon icon={meta.logo} size="sm" label={agentName(agent)} />}
+          {meta && <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} />}
           <Text weight="semibold" maxLines={1} className="@max-sm:hidden">
-            {agentName(agent)}
+            {cliLabel(agent)}
           </Text>
           {view && (
             <ModelMenu
@@ -1410,7 +1407,7 @@ function Composer({
         ? 'The agent isn’t running'
         : running
           ? `${view?.agent === 'codex' || view?.agent === 'claude' ? 'Steer the turn' : 'Queue a message'}${touch ? '' : `, or ${SEND_NOW_KEY} to send now`}…`
-          : `Message ${agentName(view?.agent ?? 'claude')}…`;
+          : `Message ${cliLabel(view?.agent ?? 'claude')}…`;
   const showStop = live && running && !hasMessage;
   return (
     <VStack

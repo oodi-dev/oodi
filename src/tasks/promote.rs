@@ -43,6 +43,9 @@ pub(super) fn idle_agent(
             return None;
         }
         let cli = <AgentCli as clap::ValueEnum>::from_str(status.agent.as_deref()?, false).ok()?;
+        if !cli.supports_tasks() {
+            return None;
+        }
         // Its model and effort, if it's the one the workspace started.
         let started = ws
             .agent

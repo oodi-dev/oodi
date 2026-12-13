@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 
-use crate::agent_limits::{find_in, programs_paths, AskShell};
+use crate::agent_limits::{find_in, probe_paths, AskShell};
 use crate::agents::AgentCli;
 use crate::AppState;
 
@@ -14,8 +14,7 @@ static SHELL_PATH: std::sync::RwLock<Option<OsString>> = std::sync::RwLock::new(
 pub fn installed() -> Vec<AgentCli> {
     let server = std::env::var_os("PATH");
     let shell = SHELL_PATH.read().unwrap().clone();
-    AgentCli::ALL
-        .into_iter()
+    AgentCli::chat_agents()
         .filter(|agent| {
             [server.as_deref(), shell.as_deref()]
                 .into_iter()
@@ -29,14 +28,17 @@ pub fn installed() -> Vec<AgentCli> {
 /// config again if that finds any.
 pub fn find_programs(state: AppState) {
     tokio::spawn(async move {
-        if installed().len() == AgentCli::ALL.len() {
+        let before = installed();
+        let programs: Vec<_> = AgentCli::chat_agents()
+            .map(|agent| OsString::from(agent.program()))
+            .collect();
+        if before.len() == programs.len() {
             return;
         }
         let shell = state.read().await.shell().to_owned();
-        let before = installed();
-        let paths = programs_paths(
+        let paths = probe_paths(
             &shell,
-            AgentCli::ALL.map(|agent| OsString::from(agent.program())),
+            &programs,
             AskShell::Once,
             &crate::team::RunAs::server(),
         )

@@ -128,6 +128,9 @@ impl Host {
             (None, None) => return Err("--agent is needed outside oodi".into()),
         };
         let agent = args.agent.unwrap_or_default();
+        if !agent.supports_chat() {
+            return Err(format!("{} cannot run chats", agent.label()));
+        }
         let chat_id = args.chat.unwrap_or_else(uuid::Uuid::new_v4);
         let (link_in_tx, mut link_in) = mpsc::unbounded_channel();
         let (link_out, link_out_rx) = mpsc::unbounded_channel();
