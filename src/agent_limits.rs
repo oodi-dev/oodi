@@ -628,11 +628,11 @@ async fn read_claude(path: Option<OsString>, run_as: &RunAs) -> Read {
         path,
         run_as,
         CLAUDE_ARGS,
-        &[json!({
+        Requests::JsonLines(&[json!({
             "type": "control_request",
             "request_id": "usage",
             "request": { "subtype": "get_usage", "skip_behaviors": true },
-        })],
+        })]),
         READ_TIMEOUT,
         |mut message| {
             (message["type"] == "control_response" && message["response"]["request_id"] == "usage")
@@ -652,7 +652,7 @@ async fn read_codex(path: Option<OsString>, run_as: &RunAs) -> Read {
         path,
         run_as,
         CODEX_ARGS,
-        &[
+        Requests::JsonLines(&[
             json!({
                 "id": 1,
                 "method": "initialize",
@@ -664,7 +664,7 @@ async fn read_codex(path: Option<OsString>, run_as: &RunAs) -> Read {
                 "method": "account/rateLimits/read",
                 "params": { "excludeResetCreditDetails": true },
             }),
-        ],
+        ]),
         READ_TIMEOUT,
         |message| (message["id"] == 2).then_some(message),
     )
@@ -848,7 +848,7 @@ pub(crate) async fn copilot_request(
         path,
         run_as,
         COPILOT_ARGS,
-        &[json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}})],
+        Requests::ContentLength(&[json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}})]),
         READ_TIMEOUT,
         |message| (message["id"] == 1).then_some(message),
     )
@@ -908,7 +908,7 @@ fn parse_copilot(result: &Value, now: f64) -> Read {
     }))
 }
 
-async fn copilot_message(reader: &mut (impl AsyncBufReadExt + Unpin)) -> Result<Value, String> {
+async fn read_frame(reader: &mut (impl AsyncBufReadExt + Unpin)) -> Result<Value, String> {
     let mut length = None;
     loop {
         let mut line = String::new();
@@ -929,13 +929,18 @@ async fn copilot_message(reader: &mut (impl AsyncBufReadExt + Unpin)) -> Result<
     }
     let length = length
         .filter(|n| *n <= 8 * 1024 * 1024)
-        .ok_or("invalid Copilot frame length")?;
+        .ok_or("invalid frame length")?;
     let mut bytes = vec![0; length];
     reader
         .read_exact(&mut bytes)
         .await
         .map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|_| "invalid Copilot response".into())
+    serde_json::from_slice(&bytes).map_err(|_| "invalid JSON frame".into())
+}
+
+pub(crate) enum Requests<'a> {
+    JsonLines(&'a [Value]),
+    ContentLength(&'a [Value]),
 }
 
 /// Write requests and return the first accepted response.
@@ -944,7 +949,7 @@ pub(crate) async fn exchange(
     path: Option<OsString>,
     run_as: &RunAs,
     args: &[&str],
-    requests: &[Value],
+    requests: Requests<'_>,
     timeout: Duration,
     mut reply: impl FnMut(Value) -> Option<Value>,
 ) -> Result<Value, String> {
@@ -970,9 +975,13 @@ pub(crate) async fn exchange(
     let mut stdin = child.stdin.take().ok_or("no stdin")?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let talk = async {
+        let (requests, framed) = match requests {
+            Requests::JsonLines(messages) => (messages, false),
+            Requests::ContentLength(messages) => (messages, true),
+        };
         let mut input = String::new();
         for request in requests {
-            if args == COPILOT_ARGS {
+            if framed {
                 let body = request.to_string();
                 input.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
             } else {
@@ -990,9 +999,9 @@ pub(crate) async fn exchange(
             _ => {}
         }
         let mut reader = BufReader::new(stdout);
-        if args == COPILOT_ARGS {
+        if framed {
             loop {
-                if let Some(value) = reply(copilot_message(&mut reader).await?) {
+                if let Some(value) = reply(read_frame(&mut reader).await?) {
                     return Ok(value);
                 }
             }
@@ -1461,14 +1470,11 @@ mod tests {
     async fn copilot_reads_one_frame_at_a_time() {
         let mut frames =
             &b"Content-Length: 8\r\n\r\n{\"id\":1}Content-Length: 8\r\n\r\n{\"id\":2}"[..];
-        assert_eq!(copilot_message(&mut frames).await.unwrap()["id"], 1);
-        assert_eq!(copilot_message(&mut frames).await.unwrap()["id"], 2);
-        assert!(copilot_message(&mut frames).await.is_err());
+        assert_eq!(read_frame(&mut frames).await.unwrap()["id"], 1);
+        assert_eq!(read_frame(&mut frames).await.unwrap()["id"], 2);
+        assert!(read_frame(&mut frames).await.is_err());
         let mut large = &b"Content-Length: 999999999\r\n\r\n"[..];
-        assert!(copilot_message(&mut large)
-            .await
-            .unwrap_err()
-            .contains("length"));
+        assert!(read_frame(&mut large).await.unwrap_err().contains("length"));
     }
 
     #[test]
@@ -1808,7 +1814,7 @@ mod tests {
                 None,
                 &RunAs::server(),
                 &args,
-                &[json!({ "ping": 1 }), json!({ "ping": 2 })],
+                Requests::JsonLines(&[json!({ "ping": 1 }), json!({ "ping": 2 })]),
                 timeout,
                 |message| (message["reply"] == true).then_some(message),
             )
@@ -1827,7 +1833,7 @@ mod tests {
                     "-c",
                     r#"read a; echo "{\"reply\":true,\"home\":\"$HOME\"}""#,
                 ],
-                &[json!({ "ping": 1 })],
+                Requests::JsonLines(&[json!({ "ping": 1 })]),
                 Duration::from_secs(10),
                 |message| (message["reply"] == true).then_some(message),
             )
@@ -1882,7 +1888,7 @@ mod tests {
                 None,
                 &RunAs::server(),
                 &["-c", script],
-                &[json!("x".repeat(1 << 20))],
+                Requests::JsonLines(&[json!("x".repeat(1 << 20))]),
                 Duration::from_secs(10),
                 |message| (message["reply"] == true).then_some(message),
             )
@@ -1904,7 +1910,7 @@ mod tests {
                 None,
                 &RunAs::server(),
                 &[],
-                &[],
+                Requests::JsonLines(&[]),
                 Duration::from_secs(5),
                 Some,
             )
@@ -1925,7 +1931,7 @@ mod tests {
                 Some(dir.clone().into()),
                 &RunAs::server(),
                 &["-c", r#"echo '{"reply":true}'"#],
-                &[],
+                Requests::JsonLines(&[]),
                 Duration::from_secs(10),
                 Some,
             )

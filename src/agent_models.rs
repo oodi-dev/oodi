@@ -19,8 +19,8 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::agent_limits::{
-    exchange, find_in, programs_paths, run_to_end, AskShell, AGY_PROGRAM, CLAUDE_ARGS, CODEX_ARGS,
-    READ_TIMEOUT,
+    exchange, find_in, programs_paths, run_to_end, AskShell, Requests, AGY_PROGRAM, CLAUDE_ARGS,
+    CODEX_ARGS, READ_TIMEOUT,
 };
 use crate::agents::AgentCli;
 use crate::team::RunAs;
@@ -135,11 +135,11 @@ async fn read_claude(
         path,
         run_as,
         CLAUDE_ARGS,
-        &[json!({
+        Requests::JsonLines(&[json!({
             "type": "control_request",
             "request_id": "models",
             "request": { "subtype": "initialize" },
-        })],
+        })]),
         READ_TIMEOUT,
         |mut message| {
             (message["type"] == "control_response" && message["response"]["request_id"] == "models")
@@ -201,7 +201,7 @@ async fn read_codex(
         path,
         run_as,
         CODEX_ARGS,
-        &[
+        Requests::JsonLines(&[
             json!({
                 "id": 1,
                 "method": "initialize",
@@ -209,7 +209,7 @@ async fn read_codex(
             }),
             json!({ "method": "initialized" }),
             json!({ "id": 2, "method": "model/list", "params": {} }),
-        ],
+        ]),
         READ_TIMEOUT,
         |message| (message["id"] == 2).then_some(message),
     )
