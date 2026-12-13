@@ -102,9 +102,11 @@ the host's agent is outside the pane's foreground group. The fake agents
 ## GitHub Copilot CLI
 
 Copilot 1.0.125 supports `session/load` with history replay. Ignore replayed
-content because oodi retains the transcript. The TUI takes `--resume ID`.
-Copilot runs hooks over ACP, so the
-host sets `OODI_CHAT_HOST=1` on the child. The status commands skip
+content because oodi retains the transcript. Copilot restarts its request
+counter at zero. Give each permission card a unique ID and keep the
+original for the ACP reply so stale answers cannot cross a resume.
+The TUI takes `--resume ID`. Copilot runs hooks over ACP, so the host
+sets `OODI_CHAT_HOST=1` on the child. The status commands skip
 `/notify` even in guests. The session context hook still runs.
 
 Set `allow_all` through `session/set_config_option` on new and loaded

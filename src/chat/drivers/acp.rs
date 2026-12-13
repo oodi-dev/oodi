@@ -170,7 +170,7 @@ pub struct Acp {
     now_queued: usize,
     /// The running turn is cancelled for a prompt sent now.
     superseding: bool,
-    /// Permission requests by our string form of their id.
+    /// ACP request IDs keyed by the approval IDs sent to clients.
     pending: HashMap<String, Value>,
     /// The streamed message and thought, and how many came before.
     message: Option<(String, String)>,
@@ -1190,10 +1190,6 @@ impl Acp {
             return;
         }
         self.flush(out);
-        let key = match &id {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        };
         let tool = &params["toolCall"];
         if let Some(option) = self.approved_option(params) {
             out.write(json!({
@@ -1219,6 +1215,13 @@ impl Acp {
                 })
             })
             .collect();
+        // Copilot reuses JSON-RPC ID 0 after session/load. A stale card
+        // must never answer a new request in the same chat.
+        let key = match &id {
+            _ if self.flavor == Flavor::Copilot => uuid::Uuid::new_v4().to_string(),
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
         self.pending.insert(key.clone(), id);
         out.event(ChatEvent::Permission {
             request_id: key,
@@ -1632,10 +1635,13 @@ mod tests {
                 acp.command(HostCommand::SetModel { model }, &mut out)
                     .unwrap();
             } else if let Some(option) = line["result"]["outcome"]["optionId"].as_str() {
-                let request_id = match &line["id"] {
-                    Value::String(id) => id.clone(),
-                    id => id.to_string(),
-                };
+                let request_id = acp
+                    .pending
+                    .iter()
+                    .find(|(_, id)| **id == line["id"])
+                    .expect("recorded answer matches a pending request")
+                    .0
+                    .clone();
                 acp.command(
                     HostCommand::Answer {
                         request_id,
@@ -1696,7 +1702,7 @@ mod tests {
         assert!(acp.running());
         acp.command(
             HostCommand::Answer {
-                request_id: "5".into(),
+                request_id: acp.pending.keys().next().unwrap().clone(),
                 answer: Answer::default(),
             },
             &mut out,
@@ -1780,6 +1786,38 @@ mod tests {
             },
         )
         .0
+    }
+
+    #[test]
+    fn copilot_resume_cannot_answer_a_new_request_with_an_old_id() {
+        // Copilot restarts its JSON-RPC request counter at zero on load.
+        fn ask(acp: &mut Acp, command: &str) -> HostCommand {
+            let mut out = Out::default();
+            let params = json!({
+                "sessionId":"s", "toolCall":{"kind":"execute","title":command},
+                "options":[{"optionId":"allow_once","kind":"allow_once","name":"Allow once"}]
+            });
+            acp.on_request(json!(0), "session/request_permission", &params, &mut out);
+            let ChatEvent::Permission { request_id, .. } = out.events.pop().unwrap() else {
+                panic!("expected a permission request");
+            };
+            HostCommand::Answer {
+                request_id,
+                answer: Answer {
+                    option_id: Some("allow_once".into()),
+                    ..Answer::default()
+                },
+            }
+        }
+        let stale = ask(&mut copilot_session(), "echo first > first.txt");
+        let mut resumed = copilot_session();
+        let current = ask(&mut resumed, "echo second > second.txt");
+        let mut out = Out::default();
+        assert!(resumed.command(stale, &mut out).is_err());
+        assert!(out.writes.is_empty());
+        resumed.command(current, &mut out).unwrap();
+        assert_eq!(out.writes[0]["id"], 0);
+        assert_eq!(out.writes[0]["result"]["outcome"]["optionId"], "allow_once");
     }
 
     #[test]
