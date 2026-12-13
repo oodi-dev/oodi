@@ -145,20 +145,31 @@ function start(command: string, args: string[], options: { cwd: string; env: Nod
 /** Ports handed to running stacks, so no two of their servers get one. */
 const claimed = new Set<number>();
 
-/** A free port no running stack holds, claimed until `withStack` ends. */
-async function claimPort() {
-  for (;;) {
-    const port = await new Promise<number>((resolve, reject) => {
-      const server = createServer();
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        const { port } = server.address() as { port: number };
-        server.close(() => resolve(port));
-      });
+function probePort(host: string, port: number) {
+  return new Promise<number | null>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EADDRINUSE') resolve(null);
+      // IPv6 may be disabled.
+      else if (host === '::1' && (error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL')) resolve(port);
+      else reject(error);
     });
-    // The OS may hand out a port again once it's closed, before its server binds it.
+    server.listen(port, host, () => {
+      const address = server.address() as { port: number };
+      server.close(() => resolve(address.port));
+    });
+  });
+}
+
+// Browsers and Bun can prefer either loopback address for localhost.
+async function claimPort(ports: number[], preferred = 0) {
+  for (let candidate = preferred; ; candidate = 0) {
+    const port = await probePort('127.0.0.1', candidate);
+    if (!port || !(await probePort('::1', port))) continue;
+    // Another stack may have claimed the same port while we probed.
     if (!claimed.has(port)) {
       claimed.add(port);
+      ports.push(port);
       return port;
     }
   }
@@ -218,6 +229,27 @@ function teamMembers(url: string, team: 'admin' | 'bootstrap') {
   });
 }
 
+// Check Vite before sending the stack token to its backend proxy.
+async function checkStack(url: string, token: string, signal: AbortSignal) {
+  let check = '/@vite/client';
+  try {
+    const client = await fetch(`${url}/@vite/client`, { signal, redirect: 'error' });
+    check += ` ${client.status}`;
+    const matched = (await client.text()).includes('[vite]');
+    check += ` [vite]=${matched}, /api/sessions`;
+    if (!client.ok || !matched) return `${check} skipped`;
+
+    const response = await fetch(`${url}/api/sessions`, {
+      signal,
+      redirect: 'error',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.ok ? null : `${check} ${response.status}`;
+  } catch (error) {
+    return `${check} ${error}`;
+  }
+}
+
 async function withStack(
   dir: string,
   run: StackRun,
@@ -228,13 +260,26 @@ async function withStack(
   team: Team,
   surfaceStubs: boolean,
 ) {
-  const backendPort = await claimPort();
-  const vitePort = await claimPort();
+  const ports: number[] = [];
   try {
-    return await withPorts(dir, run, chatTest, baseConfig, restarts, backendPort, vitePort, team, surfaceStubs);
+    const backendPort = await claimPort(ports);
+    const vitePort = await claimPort(ports, Number(process.env.OODI_TEST_VITE_PORT ?? 0));
+    // The fake release server must not get either port before its server binds.
+    const releasesPort = await claimPort(ports);
+    return await withPorts(
+      dir,
+      run,
+      chatTest,
+      baseConfig,
+      restarts,
+      backendPort,
+      vitePort,
+      releasesPort,
+      team,
+      surfaceStubs,
+    );
   } finally {
-    claimed.delete(backendPort);
-    claimed.delete(vitePort);
+    for (const port of ports) claimed.delete(port);
   }
 }
 
@@ -246,11 +291,13 @@ async function withPorts(
   restarts: boolean,
   backendPort: number,
   vitePort: number,
+  releasesPort: number,
   team: Team,
   surfaceStubs: boolean,
 ) {
   const token = randomBytes(18).toString('base64url');
   const url = `http://localhost:${vitePort}`;
+  const viteUrl = `http://127.0.0.1:${vitePort}`;
   const xdg = Object.fromEntries(
     ['CONFIG', 'STATE', 'DATA', 'CACHE'].map((name) => {
       const home = path.join(dir, name.toLowerCase());
@@ -330,7 +377,7 @@ async function withPorts(
   mkdirSync(releasesDir);
   const releases = Bun.serve({
     hostname: '127.0.0.1',
-    port: 0,
+    port: releasesPort,
     fetch(request) {
       const file = path.join(releasesDir, decodeURIComponent(new URL(request.url).pathname));
       const found = file.startsWith(releasesDir + path.sep) && existsSync(file);
@@ -358,7 +405,7 @@ async function withPorts(
         '--public-url',
         url,
         '--public-url',
-        `http://127.0.0.1:${vitePort}`,
+        viteUrl,
       ],
       {
         cwd: dir,
@@ -401,25 +448,26 @@ async function withPorts(
       }
     });
   if (restarts) restart(backend);
-  const vite = start('bunx', ['vite', '--port', String(vitePort), '--strictPort', '--bypass-lock'], {
-    cwd: frontend,
-    // `VITE_OODI_TEST` installs the page's test hook (`settled`).
-    env: { ...baseEnv(), OODI_BACKEND_PORT: String(backendPort), VITE_OODI_TEST: '1' },
-    log: path.join(dir, 'vite.log'),
-  });
+  const vite = start(
+    'bunx',
+    ['vite', '--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock'],
+    {
+      cwd: frontend,
+      // `VITE_OODI_TEST` installs the page's test hook (`settled`).
+      env: { ...baseEnv(), OODI_BACKEND_PORT: String(backendPort), VITE_OODI_TEST: '1' },
+      log: path.join(dir, 'vite.log'),
+    },
+  );
   try {
     const deadline = Date.now() + 60_000;
     for (;;) {
       if (backend.exitCode !== null || vite.exitCode !== null) throw new Error('stack exited during startup');
-      // Vite itself must answer, and proxy to this stack's backend (the token is
-      // its own): a backend on Vite's port would pass the second check alone.
-      try {
-        const client = await fetch(`${url}/@vite/client`);
-        const vited = client.ok && (await client.text()).includes('[vite]');
-        const response = await fetch(`${url}/api/sessions`, { headers: { Authorization: `Bearer ${token}` } });
-        if (vited && response.ok) break;
-      } catch {}
-      if (Date.now() > deadline) throw new Error('stack did not become ready within 60s');
+      const signal = AbortSignal.timeout(Math.min(5000, Math.max(1, deadline - Date.now())));
+      const failure = await checkStack(viteUrl, token, signal);
+      if (!failure) break;
+      if (Date.now() + 200 >= deadline) {
+        throw new Error(`stack did not become ready within 60s at ${viteUrl} (page ${url}): ${failure}`);
+      }
       if (interrupted) return 130;
       await Bun.sleep(200);
     }

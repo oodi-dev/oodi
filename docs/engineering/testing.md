@@ -12,7 +12,17 @@ run on demand, the shader wallpapers). `frontend/browser-test-stack.ts`
 gives each file a fresh stack (debug backend and Vite on free ports, a random token,
 `/bin/sh`, temporary XDG and Git config), so a running `just dev`, user config, and
 repo state don't affect it; failures keep the stack logs (CI uploads them).
-On macOS it keeps the display awake (`caffeinate`): WebKit can't click while
+The harness checks ports on both IPv4 and IPv6 loopback when available.
+The backend, Vite, and fake release server each get a distinct port. Vite,
+its backend proxy, and the readiness checks use `127.0.0.1`. Pages still
+use `localhost` so passkeys have a valid WebAuthn relying party ID.
+Readiness timeouts include the address and the last Vite client and API
+check results. To exercise a collision, run `bun scripts/test-browser-port.ts`
+from `frontend/` with IPv6 loopback and Playwright Chromium available. It
+holds the first Vite candidate on `::1` and checks that Bun and Chromium
+reach Vite on a different port.
+
+On macOS the harness keeps the display awake (`caffeinate`): WebKit can't click while
 it sleeps.
 Files run up to 4 at once by core count (`--jobs N`, 1 in CI, where the job is
 split into four `--shard I/N` jobs instead), with Vite's dependency cache built
