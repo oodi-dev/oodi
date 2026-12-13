@@ -19,15 +19,22 @@ export default async () => {
   }
 
   // OpenCode rebuilds the system prompt on every model call.
-  let session, pane
+  const panes = new Map()
+  const children = new Set()
   return {
-    async "experimental.chat.system.transform"({ sessionID }, output) {
-      if (!sessionID) return
-      if (session !== sessionID) {
-        session = sessionID
-        pane = context()
+    async event({ event: { type, properties: p } }) {
+      const id = p?.sessionID ?? p?.info?.id
+      if (type === "session.deleted") {
+        panes.delete(id)
+        children.delete(id)
+      } else if ((type === "session.created" || type === "session.updated") && p.info?.parentID) {
+        children.add(id)
       }
-      const text = await pane
+    },
+    async "experimental.chat.system.transform"({ sessionID }, output) {
+      if (!sessionID || children.has(sessionID)) return
+      if (!panes.has(sessionID)) panes.set(sessionID, context())
+      const text = await panes.get(sessionID)
       if (text) output.system.push(text)
     },
   }

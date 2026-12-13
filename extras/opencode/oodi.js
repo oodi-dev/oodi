@@ -4,7 +4,7 @@ export default async () => {
   if (!OODI_API_URL || !OODI_PANE_ID || !OODI_AUTH_TOKEN) return {}
 
   const url = OODI_API_URL + "/api/panes/" + OODI_PANE_ID + "/notify"
-  const children = new Set()
+  const parents = new Map()
   const busy = new Set()
   let pending = Promise.resolve()
 
@@ -13,15 +13,24 @@ export default async () => {
       const sessionID = p?.sessionID ?? p?.info?.id ?? p?.part?.sessionID
       if (!sessionID) return
       if (type === "session.deleted") {
-        children.delete(sessionID)
+        parents.delete(sessionID)
         busy.delete(sessionID)
         return
       }
-      if (p.info?.parentID && type.startsWith("session.")) children.add(sessionID)
-      if (children.has(sessionID)) return
+      if ((type === "session.created" || type === "session.updated") && p.info?.parentID) {
+        parents.set(sessionID, p.info.parentID)
+      }
 
       // Send only status fields, never prompts or tool output.
       const properties = { sessionID }
+      // Child prompts block the root TUI. Only the root owns the turn.
+      if (parents.has(sessionID)) {
+        if (!["permission.asked", "question.asked", "message.part.updated"].includes(type)) return
+        for (let depth = 0; parents.has(properties.sessionID); depth++) {
+          if (depth >= parents.size) return
+          properties.sessionID = parents.get(properties.sessionID)
+        }
+      }
       switch (type) {
         case "session.created":
           break
@@ -31,8 +40,12 @@ export default async () => {
           properties.status = p.status
           break
         case "permission.asked":
-          properties.permission = p.permission
-          properties.tool = p.tool
+        case "question.asked":
+          if (type === "permission.asked") {
+            properties.permission = p.permission
+            properties.patterns = p.patterns
+          }
+          if (p.tool?.callID) properties.tool = { callID: p.tool.callID }
           break
         case "message.part.updated": {
           const part = p.part

@@ -92,12 +92,17 @@ skill conflict. Team homes clear `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`
 and `OPENCODE_CONFIG_CONTENT`. OpenCode 1.19.6 loads global plugins without
 project trust. Its TUI runs the plugins in process, so the PID header is
 `process.pid`. The event plugin serializes authenticated posts of selected
-fields to the pane's `/notify`. It skips child sessions and repeated busy
-events and suppresses idle after errors. `normalize_opencode` translates
-`session.created`, busy `session.status`, `permission.asked`, terminal tool
-parts in `message.part.updated`, `session.error` and `session.idle`. A tool's
-`callID` links permission and completion. The context plugin reads
-`oodi skill context` on the first model call and adds the text whenever
+fields to the pane's `/notify`. It suppresses repeated busy events and idle
+after errors. Only root sessions report turn state through `session.created`,
+busy `session.status`, `session.error` and `session.idle`. OpenCode shows child
+prompts in the parent TUI, so the plugin follows `info.parentID` from
+`session.created` and `session.updated` to report `permission.asked`,
+`question.asked` and terminal tool parts in `message.part.updated` under the
+root session ID. `normalize_opencode` links each prompt to its completion
+by `callID`. Permission alerts include the requested patterns. Question
+text and tool output stay out of reports. The context plugin skips known
+children, caches the `oodi skill context` promise per root session until
+`session.deleted` and adds the text whenever
 `experimental.chat.system.transform` rebuilds the prompt.
 
 ## Plan limits

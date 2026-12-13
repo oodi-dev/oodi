@@ -597,8 +597,20 @@ impl PaneNotifyRequest {
         let event = match kind {
             "session.created" if p["info"]["parentID"].is_null() => "SessionStart",
             "session.status" if p["status"]["type"] == "busy" => "UserPromptSubmit",
-            "permission.asked" => {
-                self.tool_name = p["permission"].as_str().map(str::to_owned);
+            "permission.asked" | "question.asked" => {
+                if kind == "question.asked" {
+                    self.tool_name = Some("question".into());
+                } else {
+                    self.tool_name = p["permission"].as_str().map(str::to_owned);
+                    if let Some(patterns) = p["patterns"].as_array() {
+                        let command = patterns
+                            .iter()
+                            .filter_map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        self.tool_input = Some(serde_json::json!({"command": command}));
+                    }
+                }
                 self.tool_use_id = p["tool"]["callID"].as_str().map(str::to_owned);
                 "PermissionRequest"
             }
@@ -2964,6 +2976,70 @@ mod pane_notification_tests {
         assert_eq!(truncate_msg("🙂", 4), "🙂");
     }
 
+    #[tokio::test]
+    async fn opencode_child_prompts_block_the_root_until_the_matching_tool_finishes() {
+        use axum::http::Request;
+        use serde_json::json;
+        use tower::ServiceExt;
+
+        let mut manager = crate::tasks::tests::manager();
+        let session = manager.create_session(None).await;
+        let pane = manager.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+        let state = Arc::new(tokio::sync::RwLock::new(manager));
+        let app = create_app(state.clone());
+        // The plugin supplies the root session ID and the child's call ID.
+        let send = async |kind: &str, mut properties: serde_json::Value| {
+            properties["sessionID"] = json!("root");
+            let payload = json!({"type": kind, "properties": properties});
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::post(format!("/api/panes/{pane}/notify"))
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            state.read().await.agent_status(pane).unwrap().state
+        };
+        send("session.created", json!({})).await;
+        send("session.status", json!({"status":{"type":"busy"}})).await;
+        for (kind, name, result, body) in [
+            ("permission.asked", "bash", "completed", Some("git status")),
+            ("question.asked", "question", "error", None),
+        ] {
+            let mut request = json!({"tool":{"callID":"child_call"}});
+            if kind == "permission.asked" {
+                request["permission"] = json!("bash");
+                request["patterns"] = json!(["git", "status"]);
+            }
+            assert_eq!(send(kind, request).await, AgentState::Blocked);
+            let alert = state
+                .read()
+                .await
+                .find_pane(pane)
+                .unwrap()
+                .unread
+                .clone()
+                .unwrap();
+            assert_eq!(alert.title, Some(format!("Permission: {name}")));
+            assert_eq!(alert.body.as_deref(), body);
+            state.write().await.acknowledge_pane(pane);
+            let finish =
+                |call| json!({"part":{"type":"tool","callID":call,"state":{"status":result}}});
+            assert_eq!(
+                send("message.part.updated", finish("other")).await,
+                AgentState::Blocked
+            );
+            assert_eq!(
+                send("message.part.updated", finish("child_call")).await,
+                AgentState::Working
+            );
+        }
+    }
+
     #[test]
     fn resolves_opencode_payloads() {
         // OpenCode 1.19.6 with a local model requesting bash.
@@ -3010,8 +3086,11 @@ mod pane_notification_tests {
             ("error", "PostToolUseFailure"),
         ] {
             let done = report("message.part.updated", part(state), event);
-            assert_eq!(permission.tool, done.tool);
-            assert!(done.tool.is_some());
+            assert!(permission
+                .tool
+                .as_ref()
+                .unwrap()
+                .matches(&done.tool.unwrap()));
         }
         assert!(request("message.part.updated", part("running")).is_none());
         assert!(request(

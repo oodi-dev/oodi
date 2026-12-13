@@ -13,7 +13,7 @@ actions, saved state, and API types can change in any release.
 - Run `oodi skill setup --agent opencode` to give OpenCode the oodi skill,
   pane context, and status notifications. Check any agent with
   `oodi skill status --agent NAME`
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A65-opencode-hooks)).
+  ([#411](https://github.com/oodi-dev/oodi/pull/411)).
 
 ### Changed
 
