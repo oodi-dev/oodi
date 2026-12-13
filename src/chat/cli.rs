@@ -10,11 +10,15 @@ use reqwest::Method;
 
 use super::event::AgentCli;
 
+fn chat_agents() -> impl TypedValueParser<Value = AgentCli> {
+    PossibleValuesParser::new(AgentCli::chat_agents().map(AgentCli::program))
+        .try_map(|name| AgentCli::from_str(&name, false))
+}
+
 #[derive(clap::Args, Clone, Debug)]
 pub struct ChatArgs {
     /// The agent to run. Defaults to `[chat] default-agent`.
-    #[arg(value_parser = PossibleValuesParser::new(AgentCli::chat_agents().map(AgentCli::program))
-        .try_map(|name| AgentCli::from_str(&name, false)))]
+    #[arg(value_parser = chat_agents())]
     pub agent: Option<AgentCli>,
     /// The model, as the agent names it; default the agent's.
     #[arg(long)]

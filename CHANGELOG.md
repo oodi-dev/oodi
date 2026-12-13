@@ -13,6 +13,10 @@ actions, saved state, and API types can change in any release.
 - Track GitHub Copilot CLI in panes and install its hooks and skill with
   `oodi skill setup --agent copilot`
   ([#412](https://github.com/oodi-dev/oodi/pull/412)).
+- Run `oodi skill setup --agent opencode` to give OpenCode the oodi skill,
+  pane context, and status notifications. Check any agent with
+  `oodi skill status --agent NAME`
+  ([#411](https://github.com/oodi-dev/oodi/pull/411)).
 - **Agents → Usage** now tracks Antigravity CLI requests, tokens, tool calls,
   and reported costs automatically for chats, tasks, and workspaces. Run
   `oodi agy` to track usage in a terminal pane
@@ -31,6 +35,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The collapsed side nav shows matching compact counts on **Agents** and
+  **Needs you**. A thin ring separates each count from its icon
+  ([#414](https://github.com/oodi-dev/oodi/pull/414)).
 - The toasts' **Dismiss all** button has an opaque background, so content
   beneath it no longer shows through its label.
 - Team members now sign in to Antigravity CLI separately, even on systems

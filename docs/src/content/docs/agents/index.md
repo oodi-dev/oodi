@@ -21,7 +21,7 @@ also run them for you:
 ## Setup
 
 Run this once to set up every agent oodi finds (Claude Code, Codex,
-Antigravity CLI, Grok Build, and GitHub Copilot CLI):
+Antigravity CLI, Grok Build, OpenCode, and GitHub Copilot CLI):
 
 ```sh
 oodi skill setup
@@ -37,7 +37,7 @@ It installs, for each agent:
   coordinate other agents. It goes in `~/.claude/skills/oodi` for Claude
   Code (under `CLAUDE_CONFIG_DIR` if set), `~/.gemini/config/skills/oodi`
   for Antigravity CLI, and `~/.agents/skills/oodi` for Codex, Grok Build,
-  GitHub Copilot CLI, and other agents, and tells the agent to read the guide `oodi skill show`
+  OpenCode, GitHub Copilot CLI, and other agents, and tells the agent to read the guide `oodi skill show`
   prints.
 - **A context hook** for all except Grok Build that tells the agent
   at the start of each session which oodi session, window, and pane it runs
@@ -55,8 +55,9 @@ setup again is safe and updates what an older oodi installed.
 | `oodi skill remove`  | Remove it, leaving your other hooks alone    |
 | `oodi skill show`    | Print the guide                              |
 
-`setup` and `remove` take `--agent claude`, `codex`, `agy`, `grok`, or `copilot`
-(repeatable), `--dry-run` to report what would change, and `--json`. With no
+`setup`, `status`, and `remove` take `--agent claude`, `codex`, `agy`, `grok`,
+`opencode`, or `copilot` (repeatable), and `--json`. Use `--dry-run` with `setup` or
+`remove` to see what would change. With no
 agent found, setup puts the skill alone in `~/.agents/skills`. Removing one
 agent keeps a skill in `~/.agents/skills` while another agent set up for
 oodi reads it. An `oodi` skill
@@ -86,7 +87,17 @@ finishes. Use `/oodi` to load the skill. If you set `COPILOT_HOME` to
 another directory, setup puts both `hooks/oodi.json` and `skills/oodi`
 there because Copilot stops reading shared skills.
 
-To paste the status hooks yourself instead, print them with
+For OpenCode alone, run `oodi skill setup --agent opencode`. It installs two
+[plugins](https://opencode.ai/docs/plugins/) in `~/.config/opencode/plugins/`.
+`oodi.js` reports status and `oodi-context.js` adds pane context to the
+system prompt. Setup uses `$XDG_CONFIG_HOME/opencode/plugins/` if you set
+`XDG_CONFIG_HOME`. If you set `OPENCODE_CONFIG_DIR`, setup writes to
+`$OPENCODE_CONFIG_DIR/plugins/`. OpenCode loads both directories, so
+remove the old setup before changing this variable. Setup leaves files
+of yours with the same names alone and reports a conflict. Run `oodi skill status --agent opencode`
+to check the paths. Restart OpenCode without `--pure` to load the plugins.
+
+For the other agents, you can print the status hooks to paste yourself with
 `oodi generate-claude-code-hooks`, `generate-codex-hooks`,
 `generate-antigravity-hooks`, `generate-grok-hooks`, or `generate-copilot-hooks`.
 

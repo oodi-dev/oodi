@@ -499,6 +499,19 @@ try {
   // And in a badge on its icon, not clipped to the icon's width.
   const railCount = page.locator('a[data-agents-page="needs-you"] [data-page-count="needs-you"]');
   assert.equal(await railCount.innerText(), '1');
+  const badges = await page.locator('[data-needs-you], [data-page-count="needs-you"]').evaluateAll((elements) =>
+    elements.map((badge) => {
+      const { width, height } = badge.getBoundingClientRect();
+      const { backgroundColor, opacity } = getComputedStyle(badge);
+      return { width, height, backgroundColor, opacity };
+    }),
+  );
+  assert.equal(badges.length, 2);
+  assert.deepEqual(badges[0], badges[1], 'Agents and Needs you share the same rail badge');
+  const { width, height, backgroundColor, opacity } = badges[0];
+  assert(height >= 14 && height <= 16 && width === height, 'a single digit fits in a small circle');
+  assert.match(backgroundColor, /^rgb\(/, 'the rail badge has an opaque fill');
+  assert.equal(opacity, '1');
   assert((await railCount.locator('> *').boundingBox())!.width > 0, 'the rail badge shows its count');
   // It isn't cut off by the nav, and stays within its item, clear of the item above.
   const cut = await railCount.evaluate((badge) => {

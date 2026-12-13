@@ -43,6 +43,12 @@ const REMOVED: &[&str] = &[
     "COPILOT_PROVIDER_BEARER_TOKEN",
     "COPILOT_PROVIDER_HEADERS",
     "COPILOT_PROVIDERS_CONFIG",
+    "OPENCODE_CONFIG_DIR",
+    "OPENCODE_CONFIG",
+    "OPENCODE_CONFIG_CONTENT",
+    "OPENCODE_TUI_CONFIG",
+    "OPENCODE_AUTH_CONTENT",
+    "OPENCODE_TEST_HOME",
     // Antigravity plugin CLI shims and sidecars.
     "ANTIGRAVITY_GEMINI_DIR",
     "ANTIGRAVITY_CONFIG_REL_DIR",
@@ -769,6 +775,16 @@ mod tests {
         assert_eq!(get("COPILOT_PROVIDER_BEARER_TOKEN"), None);
         assert_eq!(get("COPILOT_PROVIDER_HEADERS"), None);
         assert_eq!(get("COPILOT_PROVIDERS_CONFIG"), None);
+        for key in [
+            "OPENCODE_CONFIG_DIR",
+            "OPENCODE_CONFIG",
+            "OPENCODE_CONFIG_CONTENT",
+            "OPENCODE_TUI_CONFIG",
+            "OPENCODE_AUTH_CONTENT",
+            "OPENCODE_TEST_HOME",
+        ] {
+            assert_eq!(get(key), None, "{key}");
+        }
         assert_eq!(get("ANTIGRAVITY_GEMINI_DIR"), None);
         assert_eq!(get("ANTIGRAVITY_CONFIG_REL_DIR"), None);
         assert_eq!(get("JETSKI_APP_DATA_DIR"), None);

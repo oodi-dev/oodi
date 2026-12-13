@@ -12,15 +12,17 @@ impl AgentCli {
             Self::Claude => include_str!("../extras/claude-code/hooks.json"),
             Self::Codex => include_str!("../extras/codex/hooks.json"),
             Self::Agy => include_str!("../extras/antigravity/hooks.json"),
+            Self::Opencode => include_str!("../extras/opencode/oodi.js"),
             Self::Copilot => include_str!("../extras/copilot/hooks.json"),
             // Match Claude Code's commands so Grok runs each only once.
             Self::Grok => include_str!("../extras/grok/hooks.json"),
         }
     }
 
-    /// The status hooks, parsed.
-    pub fn generated_hooks(self) -> Value {
-        serde_json::from_str(self.hook_snippet()).expect("embedded hooks are JSON")
+    /// The parsed JSON config, absent for standalone plugins.
+    pub fn generated_hooks(self) -> Option<Value> {
+        (self != Self::Opencode)
+            .then(|| serde_json::from_str(self.hook_snippet()).expect("embedded hooks are JSON"))
     }
 
     pub fn hook_path(self) -> Result<PathBuf, String> {
@@ -29,11 +31,25 @@ impl AgentCli {
             Self::Claude => claude_dir(&home).join("settings.json"),
             Self::Codex => codex_dir(&home).join("hooks.json"),
             Self::Agy => antigravity_dir(&home).join("hooks.json"),
+            Self::Opencode => opencode_dir(&home).join("plugins/oodi.js"),
             Self::Copilot => copilot_dir(&home).join("hooks/oodi.json"),
             // Grok reads every file there; this one is oodi's.
             Self::Grok => grok_dir(&home).join("hooks").join("oodi.json"),
         })
     }
+}
+
+pub fn opencode_dir(home: &Path) -> PathBuf {
+    std::env::var_os("OPENCODE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".config"))
+                .join("opencode")
+        })
 }
 
 /// Claude Code's config directory: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -78,7 +94,8 @@ const NOTIFY_MARKER: &str = " # oodi-notify";
 static UNMARKED: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
     [AgentCli::Claude, AgentCli::Codex]
         .into_iter()
-        .flat_map(|agent| commands(&agent.generated_hooks()))
+        .filter_map(AgentCli::generated_hooks)
+        .flat_map(|hooks| commands(&hooks))
         .filter_map(|command| command.strip_suffix(NOTIFY_MARKER).map(str::to_owned))
         .chain(EARLIER.iter().map(|command| command.to_string()))
         .collect()
@@ -426,7 +443,7 @@ fn merge_event_hooks(
     Ok(())
 }
 
-fn write_config(path: &Path, contents: &str) -> Result<(), String> {
+pub fn write_config(path: &Path, contents: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;

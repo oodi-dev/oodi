@@ -519,6 +519,10 @@ pub(crate) async fn api_create_window(
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub(crate) struct PaneNotifyRequest {
+    /// OpenCode plugin event type and properties.
+    #[serde(rename = "type")]
+    opencode_type: Option<String>,
+    properties: Option<serde_json::Value>,
     /// Agent harness hook event name (e.g. "Stop", "Notification").
     hook_event_name: Option<String>,
     /// Antigravity's event name. Grok Build sends both, this one in snake
@@ -587,6 +591,69 @@ pub(crate) struct AgyToolCall {
 }
 
 impl PaneNotifyRequest {
+    /// Translate the OpenCode bus envelope before resolving alerts and status.
+    fn normalize_opencode(&mut self) -> bool {
+        let (Some(kind), Some(p)) = (self.opencode_type.as_deref(), &self.properties) else {
+            return true;
+        };
+        let part = &p["part"];
+        let event = match kind {
+            "session.created" if p["info"]["parentID"].is_null() => "SessionStart",
+            "session.status" if p["status"]["type"] == "busy" => "UserPromptSubmit",
+            "permission.asked" | "question.asked" => {
+                if kind == "question.asked" {
+                    self.tool_name = Some("question".into());
+                } else {
+                    self.tool_name = p["permission"].as_str().map(str::to_owned);
+                    if let Some(patterns) = p["patterns"].as_array() {
+                        let command = patterns
+                            .iter()
+                            .filter_map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        self.tool_input = Some(serde_json::json!({"command": command}));
+                    }
+                }
+                // Requests outside a tool only have a matching reply.
+                self.tool_use_id = p["tool"]["callID"]
+                    .as_str()
+                    .or_else(|| p["id"].as_str())
+                    .map(str::to_owned);
+                "PermissionRequest"
+            }
+            "permission.replied" | "question.replied" | "question.rejected" => {
+                let Some(request) = p["requestID"].as_str() else {
+                    return false;
+                };
+                self.tool_use_id = Some(request.to_owned());
+                "PostToolUse"
+            }
+            "message.part.updated" if part["type"] == "tool" => {
+                self.tool_use_id = part["callID"].as_str().map(str::to_owned);
+                match part["state"]["status"].as_str() {
+                    Some("completed") => "PostToolUse",
+                    Some("error") => "PostToolUseFailure",
+                    _ => return false,
+                }
+            }
+            "session.idle" => "Stop",
+            "session.error" if p["error"]["name"] == "MessageAbortedError" => "Interrupt",
+            "session.error" => {
+                self.error = p["error"]["name"].as_str().map(str::to_owned);
+                "StopFailure"
+            }
+            _ => return false,
+        };
+        self.session_id = p["sessionID"]
+            .as_str()
+            .or_else(|| p["info"]["id"].as_str())
+            .or_else(|| part["sessionID"].as_str())
+            .map(str::to_owned);
+        self.agent = Some("opencode".into());
+        self.hook_event_name = Some(event.into());
+        self.session_id.is_some()
+    }
+
     fn reported_event(&self) -> &str {
         self.hook_event_name
             .as_deref()
@@ -827,7 +894,7 @@ fn truncate_msg(s: &str, max: usize) -> String {
     tag = "Notifications",
     operation_id = "notify-pane",
     summary = "Report an agent event",
-    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, GitHub Copilot CLI), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
     params(
         ("pane_id", description = "Pane ID"),
     ),
@@ -840,9 +907,9 @@ pub(crate) async fn api_pane_notify(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
     headers: HeaderMap,
-    Json(body): Json<PaneNotifyRequest>,
+    Json(mut body): Json<PaneNotifyRequest>,
 ) -> Response {
-    if body.awaits_background_work() {
+    if !body.normalize_opencode() || body.awaits_background_work() {
         return StatusCode::NO_CONTENT.into_response();
     }
     let event = body.resolve_event();
@@ -3000,6 +3067,189 @@ mod pane_notification_tests {
         assert_eq!(truncate_msg(&text, 200), format!("{}…", "a".repeat(199)));
         assert_eq!(truncate_msg("你好世界", 5), "你…");
         assert_eq!(truncate_msg("🙂", 4), "🙂");
+    }
+
+    #[tokio::test]
+    async fn opencode_child_prompts_block_the_root_until_the_matching_tool_finishes() {
+        use axum::http::Request;
+        use serde_json::json;
+        use tower::ServiceExt;
+
+        let mut manager = crate::tasks::tests::manager();
+        let session = manager.create_session(None).await;
+        let pane = manager.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+        let state = Arc::new(tokio::sync::RwLock::new(manager));
+        let app = create_app(state.clone());
+        // The plugin supplies the root session ID and the child's call ID.
+        let send = async |kind: &str, mut properties: serde_json::Value| {
+            properties["sessionID"] = json!("root");
+            let payload = json!({"type": kind, "properties": properties});
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::post(format!("/api/panes/{pane}/notify"))
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            state.read().await.agent_status(pane).unwrap().state
+        };
+        send("session.created", json!({})).await;
+        send("session.status", json!({"status":{"type":"busy"}})).await;
+        for (kind, name, result, body) in [
+            ("permission.asked", "bash", "completed", Some("git status")),
+            ("question.asked", "question", "error", None),
+        ] {
+            let mut request = json!({"tool":{"callID":"child_call"}});
+            if kind == "permission.asked" {
+                request["permission"] = json!("bash");
+                request["patterns"] = json!(["git", "status"]);
+            }
+            assert_eq!(send(kind, request).await, AgentState::Blocked);
+            let alert = state
+                .read()
+                .await
+                .find_pane(pane)
+                .unwrap()
+                .unread
+                .clone()
+                .unwrap();
+            assert_eq!(alert.title, Some(format!("Permission: {name}")));
+            assert_eq!(alert.body.as_deref(), body);
+            state.write().await.acknowledge_pane(pane);
+            let finish =
+                |call| json!({"part":{"type":"tool","callID":call,"state":{"status":result}}});
+            assert_eq!(
+                send("message.part.updated", finish("other")).await,
+                AgentState::Blocked
+            );
+            assert_eq!(
+                send("message.part.updated", finish("child_call")).await,
+                AgentState::Working
+            );
+        }
+        // OpenCode can ask for several parallel tool calls before either finishes.
+        for (id, command) in [("call_65", "pwd"), ("call_second", "ls")] {
+            send(
+                "permission.asked",
+                json!({"permission":"bash","patterns":[command],"tool":{"callID":id}}),
+            )
+            .await;
+        }
+        let finished =
+            |id| json!({"part":{"type":"tool","callID":id,"state":{"status":"completed"}}});
+        assert_eq!(
+            send("message.part.updated", finished("call_second")).await,
+            AgentState::Blocked
+        );
+        assert_eq!(
+            state
+                .read()
+                .await
+                .agent_status(pane)
+                .unwrap()
+                .message
+                .as_deref(),
+            Some("pwd")
+        );
+        assert_eq!(
+            send("message.part.updated", finished("call_65")).await,
+            AgentState::Working
+        );
+
+        for (ask, reply) in [
+            ("permission.asked", "permission.replied"),
+            ("question.asked", "question.replied"),
+            ("question.asked", "question.rejected"),
+        ] {
+            assert_eq!(
+                send(ask, json!({"id":"pending"})).await,
+                AgentState::Blocked
+            );
+            assert_eq!(
+                send(reply, json!({"requestID":"unrelated"})).await,
+                AgentState::Blocked
+            );
+            assert_eq!(
+                send(reply, json!({"requestID":"pending"})).await,
+                AgentState::Working
+            );
+        }
+    }
+
+    #[test]
+    fn resolves_opencode_payloads() {
+        // OpenCode 1.19.6 with a local model requesting bash.
+        let session = "ses_d907b118fffeCeiCoQ9EFxlwDj";
+        let request = |kind: &str, properties: serde_json::Value| {
+            let mut body: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
+                "type":kind, "properties":properties
+            }))
+            .unwrap();
+            body.normalize_opencode().then_some(body)
+        };
+        let report = |kind, properties, expected| {
+            let body = request(kind, properties).unwrap();
+            let event = body.resolve_event();
+            assert_eq!(event, expected);
+            let report = body.agent_report(&event, None, vec![]).unwrap();
+            assert_eq!(report.session_id.as_deref(), Some(session));
+            assert_eq!(report.agent.as_deref(), Some("opencode"));
+            report
+        };
+        use serde_json::json;
+        report(
+            "session.created",
+            json!({"sessionID":session,"info":{"id":session,"version":"1.19.6"}}),
+            "SessionStart",
+        );
+        report(
+            "session.status",
+            json!({"sessionID":session,"status":{"type":"busy"}}),
+            "UserPromptSubmit",
+        );
+        let permission = report(
+            "permission.asked",
+            json!({
+                "id":"per_26f84f435001Yp92dd1Z0u2vCJ", "sessionID":session,
+                "permission":"bash","patterns":["pwd"],"metadata":{"command":"pwd"},"always":["pwd *"],
+                "tool":{"messageID":"msg_26f84f1b4001UjjUPwhmsJr7f7","callID":"call_65"}
+            }),
+            "PermissionRequest",
+        );
+        let part = |status| json!({"sessionID":session,"part":{"type":"tool","tool":"bash","callID":"call_65","state":{"status":status,"input":{"command":"pwd","description":"Print directory"}}}});
+        for (state, event) in [
+            ("completed", "PostToolUse"),
+            ("error", "PostToolUseFailure"),
+        ] {
+            let done = report("message.part.updated", part(state), event);
+            assert!(permission
+                .tool
+                .as_ref()
+                .unwrap()
+                .matches(&done.tool.unwrap()));
+        }
+        assert!(request("message.part.updated", part("running")).is_none());
+        assert!(request(
+            "session.created",
+            json!({"info":{"id":"sub","parentID":session}})
+        )
+        .is_none());
+        report("session.idle", json!({"sessionID":session}), "Stop");
+        let error = report(
+            "session.error",
+            json!({"sessionID":session,"error":{"name":"UnknownError","data":{"message":"Model not found: invalid/foo."}}}),
+            "StopFailure",
+        );
+        assert_eq!(error.failure.as_deref(), Some("UnknownError"));
+        report(
+            "session.error",
+            json!({"sessionID":session,"error":{"name":"MessageAbortedError"}}),
+            "Interrupt",
+        );
     }
 
     #[test]

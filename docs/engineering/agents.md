@@ -66,13 +66,13 @@ does, and exits once stdout's reader goes away (`poll` for `POLLOUT`, which
 macOS needs to report it).
 
 `skill.rs` implements `oodi skill setup|status|remove|show`: Claude Code,
-Codex, Antigravity CLI, Grok Build, and GitHub Copilot CLI each get status hooks
-(`extras/*/hooks.json`) and a skill. All except Grok Build get a context
+Codex, Antigravity CLI, Grok Build, OpenCode, and GitHub Copilot CLI each get status hooks
+(`extras/*/hooks.json` or OpenCode plugins) and a skill. All except Grok Build get a context
 hook because Grok Build's SessionStart hooks can't add context. The guide is `skills/oodi/SKILL.md` (also what `npx
 skills add` copies), which `show` prints without its frontmatter; the skill
 is a marked stub telling the agent to run `oodi skill show`, in
 `$CLAUDE_CONFIG_DIR/skills/oodi` (`~/.claude`), `~/.agents/skills/oodi`
-(Codex, Grok Build, Copilot), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
+(Codex, Grok Build, OpenCode, Copilot), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
 and its agent's context hook is skipped. The context hook runs the hidden
 `oodi skill context --agent NAME`, which prints
 `hookSpecificOutput.additionalContext` naming the pane. Hooks merge and remove
@@ -96,6 +96,30 @@ separate fields; `StopCancelled` is an interrupt. It runs hooks from its node
 daemon (`grok` → supervisor `sh` → `node`), so `process_lineage` starts at the
 nearest agent process within a few ancestors. Grok also reports its state over
 OSC 7501, so it has no screen manifest.
+
+OpenCode loads the two marked JavaScript files in `extras/opencode/` from
+its global `plugins/` directory. Separate files let setup skip context on a
+skill conflict. Team homes clear `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`,
+`OPENCODE_CONFIG_CONTENT` and `OPENCODE_TUI_CONFIG`. They also clear
+`OPENCODE_AUTH_CONTENT` (inline credentials) and `OPENCODE_TEST_HOME`
+(which redirects skill discovery). OpenCode 1.19.6 loads global plugins without
+project trust. Its TUI runs the plugins in process, so the PID header is
+`process.pid`. The event plugin serializes authenticated posts of selected
+fields to the pane's `/notify`. It suppresses repeated busy events and idle
+after errors. Only root sessions report turn state through `session.created`,
+busy `session.status`, `session.error` and `session.idle`. OpenCode shows child
+prompts in the parent TUI, so the plugin follows `info.parentID` from
+`session.created` and `session.updated` to report `permission.asked`,
+`question.asked` and terminal tool parts in `message.part.updated` under the
+root session ID. `normalize_opencode` links each prompt to its completion
+by `callID`. OpenCode can ask for several tools at once. `AgentLifecycle`
+keeps the pane blocked and shows the newest pending prompt until the
+last tool finishes. Without a tool, it matches the prompt's `id` to `requestID` in
+`permission.replied`, `question.replied` or `question.rejected`. Permission alerts include the requested patterns. Question
+text and tool output stay out of reports. The context plugin skips known
+children, caches the `oodi skill context` promise per root session until
+`session.deleted` and adds the text whenever
+`experimental.chat.system.transform` rebuilds the prompt.
 
 Copilot CLI 1.0.125 reports OSC 7501 with `app=copilot`. It also runs
 hooks in prompt mode. `process_lineage` ignores a direct Copilot reporter
