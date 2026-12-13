@@ -1,7 +1,7 @@
 //! The models each agent CLI offers, for the new task form's menus. As with
 //! plan limits, each read starts the CLI without a prompt: Claude Code's
-//! `initialize` control request, Codex's `model/list`, `agy models`, and
-//! `grok models`.
+//! `initialize` control request, Codex's `model/list`, `agy models`, `grok models`,
+//! and `opencode models`.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -106,8 +106,8 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
         AgentCli::Claude => read_claude(program, path, &run_as).await,
         AgentCli::Codex => read_codex(program, path, &run_as).await,
         AgentCli::Agy => read_agy(path, &run_as).await,
-        AgentCli::Opencode | AgentCli::Copilot => Ok(AgentModels::default()),
-        AgentCli::Grok => read_grok(program, path, &run_as).await,
+        AgentCli::Copilot => Ok(AgentModels::default()),
+        AgentCli::Grok | AgentCli::Opencode => read_models(cli, program, path, &run_as).await,
     };
     let models = read.unwrap_or_else(|error| {
         tracing::warn!("agent models: {error}");
@@ -292,7 +292,8 @@ fn parse_agy(output: &str) -> Vec<AgentModel> {
         .collect()
 }
 
-async fn read_grok(
+async fn read_models(
+    cli: AgentCli,
     program: OsString,
     path: Option<OsString>,
     run_as: &RunAs,
@@ -303,9 +304,41 @@ async fn read_grok(
         .ok_or_else(|| format!("{}: not found", program.to_string_lossy()))?;
     let output = run_to_end(&program, path, run_as, &["models"], READ_TIMEOUT).await?;
     if !output.status.success() {
-        return Err(format!("grok models failed: {}", output.status));
+        return Err(format!(
+            "{} models failed: {}",
+            cli.program(),
+            output.status
+        ));
     }
-    Ok(parse_grok(&String::from_utf8_lossy(&output.stdout)))
+    let output = String::from_utf8_lossy(&output.stdout);
+    Ok(if cli == AgentCli::Opencode {
+        parse_opencode(&output)
+    } else {
+        parse_grok(&output)
+    })
+}
+
+fn parse_opencode(output: &str) -> AgentModels {
+    let models = output
+        .lines()
+        .map(str::trim)
+        .filter(|id| {
+            !id.contains(char::is_whitespace)
+                && id
+                    .split_once('/')
+                    .is_some_and(|(provider, model)| !provider.is_empty() && !model.is_empty())
+        })
+        .map(|id| AgentModel {
+            id: id.into(),
+            label: id.into(),
+            description: None,
+            efforts: None,
+        })
+        .collect();
+    AgentModels {
+        models,
+        ..Default::default()
+    }
 }
 
 /// `Default model: ID`, then an indented line per model under `Available
@@ -402,6 +435,16 @@ mod tests {
             parsed.default.unwrap().efforts,
             Some(vec!["low".into(), "high".into()])
         );
+    }
+
+    #[test]
+    fn opencode_provider_models() {
+        let list = parse_opencode(
+            "opencode/big-pickle\nrouter/vendor/model\r\nwarning: see a/b\n/model\nx/\n",
+        );
+        assert_eq!(list.models.len(), 2);
+        assert_eq!(list.models[0].id, "opencode/big-pickle");
+        assert_eq!(list.models[1].label, "router/vendor/model");
     }
 
     #[test]

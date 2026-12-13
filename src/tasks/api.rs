@@ -326,6 +326,10 @@ pub(crate) async fn delete_profile(
 pub struct AgentLaunch {
     pub cli: AgentCli,
     pub args: Vec<String>,
+    #[serde(default)]
+    pub permissions: Permissions,
+    #[serde(default)]
+    pub add_dirs: Vec<String>,
     /// A chat to host instead, with `interface: chat`.
     #[serde(default)]
     pub chat: Option<crate::chat::store::Launch>,
@@ -334,6 +338,7 @@ pub struct AgentLaunch {
 /// The flags for an approval mode in each CLI's TUI.
 fn permission_args(cli: AgentCli, permissions: Permissions) -> &'static [&'static str] {
     match (cli, permissions) {
+        (AgentCli::Opencode, Permissions::Auto | Permissions::Bypass) => &["--auto"],
         (AgentCli::Opencode | AgentCli::Copilot, _) => &[],
         // The CLI lists `manual` for Ask; `default` is what Claude reports.
         (AgentCli::Claude, Permissions::Ask) => &["--permission-mode", "default"],
@@ -407,7 +412,8 @@ pub(crate) fn approval_flag(cli: AgentCli, args: &[String]) -> Option<&str> {
                 }
             }
             AgentCli::Agy => named(arg, &["--mode", "--dangerously-skip-permissions"]),
-            AgentCli::Opencode | AgentCli::Copilot => false,
+            AgentCli::Opencode => named(arg, &["--auto", "--no-auto"]),
+            AgentCli::Copilot => false,
             AgentCli::Grok => named(
                 arg,
                 &[
@@ -482,6 +488,7 @@ fn agy_session(
 /// value for agy (see `trust.rs`).
 pub fn launch_args(
     config: &TasksConfig,
+    opencode_args: &[String],
     agent: &AgentSpec,
     permissions: Permissions,
     prompt: String,
@@ -491,7 +498,12 @@ pub fn launch_args(
     agent.cli.require_task_support()?;
     let model = agent.model.clone();
     let effort = agent.effort.clone();
-    // Each of the four CLIs takes `--add-dir`.
+    // OpenCode has no --add-dir.
+    let add_dirs = if agent.cli == AgentCli::Opencode {
+        &[]
+    } else {
+        add_dirs
+    };
     let mode = permission_args(agent.cli, permissions)
         .iter()
         .map(|a| a.to_string())
@@ -537,7 +549,18 @@ pub fn launch_args(
             args.extend(["--".into(), prompt]);
             Ok(args)
         }
-        AgentCli::Opencode | AgentCli::Copilot => unreachable!("task support checked above"),
+        AgentCli::Opencode => {
+            agent.check_terminal_effort()?;
+            let mut args = crate::chat::opencode::terminal_args(opencode_args);
+            args.extend(mode);
+            if let Some(model) = model {
+                args.push(format!("--model={model}"));
+            }
+            // yargs treats a separate leading dash as another option.
+            args.push(format!("--prompt={prompt}"));
+            Ok(args)
+        }
+        AgentCli::Copilot => unreachable!("task support checked above"),
         AgentCli::Grok => {
             let mut args = config.grok_args.clone();
             args.extend(mode);
@@ -555,7 +578,7 @@ pub fn launch_args(
 }
 
 async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Response {
-    let (task, index, mut config, owner) = {
+    let (task, index, mut config, opencode_args, owner) = {
         let mgr = state.read().await;
         let Some((task, index)) = mgr
             .tasks
@@ -569,7 +592,13 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
                 .into_response();
         };
         let owner = mgr.find_pane(pane_id).and_then(|pane| pane.owner);
-        (task, index, mgr.tasks_config().clone(), owner)
+        (
+            task,
+            index,
+            mgr.tasks_config().clone(),
+            mgr.file_config().chat.opencode_args.clone(),
+            owner,
+        )
     };
     let step = &task.steps[index];
     // The pane's owner's home in team mode, else the server's.
@@ -642,7 +671,9 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
             .and_then(|chat| Some((chat.id, chat.session_id.clone()?)));
         return Json(AgentLaunch {
             cli: step.agent.cli,
+            permissions: task.permissions,
             args: Vec::new(),
+            add_dirs: Vec::new(),
             chat: Some(crate::chat::store::Launch {
                 agent: step.agent.cli,
                 model: step.agent.model.clone(),
@@ -672,6 +703,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
     }
     match launch_args(
         &config,
+        &opencode_args,
         &step.agent,
         task.permissions,
         prompt,
@@ -680,7 +712,9 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
     ) {
         Ok(args) => Json(AgentLaunch {
             cli: step.agent.cli,
+            permissions: task.permissions,
             args,
+            add_dirs,
             chat: None,
         })
         .into_response(),
@@ -785,7 +819,44 @@ mod tests {
         prompt: String,
         trust: Option<String>,
     ) -> Vec<String> {
-        launch_args(config, agent, permissions, prompt, trust, &[]).unwrap()
+        launch_args(config, &[], agent, permissions, prompt, trust, &[]).unwrap()
+    }
+
+    #[test]
+    fn opencode_terminal_modes() {
+        let agent = AgentSpec {
+            cli: AgentCli::Opencode,
+            model: Some("local/mock".into()),
+            effort: None,
+        };
+        for permissions in [
+            Permissions::Ask,
+            Permissions::AcceptEdits,
+            Permissions::Auto,
+            Permissions::Bypass,
+        ] {
+            let args = launch_args(
+                &TasksConfig::default(),
+                &[
+                    "--cwd".into(),
+                    "/elsewhere".into(),
+                    "--pure".into(),
+                    "--cwd=/other".into(),
+                ],
+                &agent,
+                permissions,
+                "- First\n- Second".into(),
+                None,
+                &["/epic".into()],
+            )
+            .unwrap();
+            let mut expected = vec!["--pure"];
+            if matches!(permissions, Permissions::Auto | Permissions::Bypass) {
+                expected.push("--auto");
+            }
+            expected.extend(["--model=local/mock", "--prompt=- First\n- Second"]);
+            assert_eq!(args, expected);
+        }
     }
 
     #[test]
@@ -967,11 +1038,17 @@ mod tests {
         );
         // Ask is a setting, in the one `--settings` agy reads: with the trust,
         // or in the user's own JSON. A settings file can't take it.
-        assert!(
-            launch_args(&config, &agy, Permissions::Ask, "p".into(), trust(), &[])
-                .unwrap_err()
-                .contains("JSON object")
-        );
+        assert!(launch_args(
+            &config,
+            &[],
+            &agy,
+            Permissions::Ask,
+            "p".into(),
+            trust(),
+            &[]
+        )
+        .unwrap_err()
+        .contains("JSON object"));
         config.agy_args = vec![];
         let settings = |args: Vec<String>| -> serde_json::Value {
             let at = args

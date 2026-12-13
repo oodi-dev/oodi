@@ -208,12 +208,13 @@ place of the epic's `Esc` and `g`:
 
 Add any other Markdown files, in subfolders too. You and the tasks' agents
 edit them freely, and agents are told to record their decisions there.
-Agents get access to the folder when they start: Claude Code, Codex, and
-Antigravity, and Grok Build in a terminal, as an added directory. A Grok
-Build chat can't be given one, so it reaches the folder as its
-[approval mode](tasks.md#approval-mode) allows: in `ask`, it asks you
-first. If a task joins or changes epics while an agent works on it, the
-next step that would go to that agent starts a new one with access instead.
+Claude Code, Codex, Antigravity, and terminal sessions of Grok Build get
+the folder as an added directory. For OpenCode chats and terminals, oodi
+allows access to the folder and its subfolders while respecting explicit
+permission rules. Edits still follow the edit policy. Grok Build chats
+access the folder according to their [approval mode](tasks.md#approval-mode).
+If a task joins or changes epics while an agent works on it, the next step
+that would go to that agent starts a new one with access instead.
 
 The folder is a Git repository. oodi commits edits after 10 seconds without
 changes, and when a step starts, as `oodi`, so each step's agent sees a
@@ -494,7 +495,7 @@ epic's number. Epics, as tabs and `GET /api/epics` get them, carry
 `planner_pane`, the pane their planner's agent runs in while it runs, and
 `planner_agent`, the saved selection. Both creation with `planner: true`
 and `start_planner` (MCP `start_epic_planner`) accept three optional strings.
-Set `agent` to `claude`, `codex`, `agy`, or `grok` and pass `model` and
+Set `agent` to `claude`, `codex`, `agy`, `grok`, or `opencode` and pass `model` and
 `effort` as separate fields. On start, giving any of the three replaces
 the saved selection. Omit all three to reuse it. Blank model and effort
 values count as omitted.

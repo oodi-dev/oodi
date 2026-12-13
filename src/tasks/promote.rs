@@ -24,7 +24,7 @@ pub(super) struct Adopted {
 }
 
 /// The workspace's agent, if it's one a task runs (claude, codex, agy,
-/// grok) and waiting for a prompt: the one it started with, else one in its
+/// grok, opencode) and waiting for a prompt: the one it started with, else one in its
 /// shell's pane.
 pub(super) fn idle_agent(
     mgr: &SessionManager,
@@ -72,7 +72,8 @@ const MODE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Whether the agent's chat is in approval mode `permissions`, switching it
 /// if not: Claude confirms the switch, and Codex sends it with the step's
 /// own turn, so it can't run in another. A terminal's mode is unknown, as
-/// is agy's and Grok's in a chat, so those agents aren't borrowed.
+/// are agy's and Grok's in a chat. OpenCode's mode selects an agent,
+/// so it can't confirm permissions either.
 async fn agrees(state: &AppState, adopted: &Adopted, permissions: Permissions) -> bool {
     let cli = adopted.agent.cli;
     let Some(mode) = crate::chat::drivers::mode_id(cli, permissions) else {

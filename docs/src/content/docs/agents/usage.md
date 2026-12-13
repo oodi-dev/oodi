@@ -10,7 +10,7 @@ and per-model totals for tokens, completed requests, tool calls, and reported co
 ## Collecting usage
 
 oodi automatically tracks usage for Claude Code, Codex, Antigravity CLI,
-and Grok Build in chats, tasks, and workspaces. To track usage when starting
+Grok Build, and OpenCode in chats, tasks, and workspaces. To track usage when starting
 an agent yourself in a pane, use its oodi wrapper.
 
 ```sh
@@ -19,10 +19,16 @@ oodi codex
 oodi codex exec "Explain this project"
 oodi agy
 oodi grok
+oodi opencode
 ```
 
 The wrappers forward arguments and set telemetry options for that run.
 Outside an oodi pane they run the agent unchanged.
+
+For OpenCode, oodi enables `experimental.openTelemetry` for that run.
+OpenCode sends traces and logs to the oodi server. These can include prompts,
+responses, and tool arguments. oodi keeps only usage statistics. A short run
+can exit before OpenCode sends its last batch.
 
 ## Reading the charts
 
@@ -31,12 +37,12 @@ Outside an oodi pane they run the agent unchanged.
   **By pane** table and a model in **By model**; **All agents** and **All
   models** go back.
 - Usage is broken down by model, including helper models an agent picks
-  itself. Usage reported without a model, such as tool calls from Claude Code or Antigravity, is
+  itself. Usage reported without a model, such as tool calls from Claude Code, Antigravity, or OpenCode, is
   listed as Unattributed.
 - Cached input is included in input and also shown on its own. For Codex and Antigravity,
   reasoning tokens are part of output.
 - Cost is the agent's own estimate, not a subscription bill. oodi does not
-  infer prices, so Codex and Grok Build show none. Antigravity shows a cost only
+  infer prices, so Codex, Grok Build, and OpenCode show none. Antigravity shows a cost only
   when it reports a USD amount or list price estimate.
 
 History covers 24 hours, including panes that have since closed. It is kept in
@@ -58,6 +64,10 @@ The page takes these keys without the prefix, as the footer lists them:
 | `Left`/`Right` on a chart | Move through time |
 
 ## Plan limits
+
+OpenCode uses your providers. `opencode stats` reports past usage and
+costs. The CLI has no command to read remaining provider quotas, so
+OpenCode has no plan meter.
 
 For Claude Code, Codex, Antigravity, and Grok Build accounts logged in on the
 server, Usage shows the percentage used and reset time for each subscription
@@ -83,7 +93,7 @@ an agent disappear from this list.
 ## What is kept
 
 Only numbers, the agent name, and model names. Prompts, tool arguments and
-results, and raw log records are discarded. `GET /api/telemetry` returns the
+results, raw logs, and traces are discarded. `GET /api/telemetry` returns the
 stored summaries.
 
 ## Manual setup
@@ -95,9 +105,11 @@ receiver. Each pane has `OODI_OTEL_ENDPOINT`:
 $OODI_API_URL/api/panes/$OODI_PANE_ID/telemetry
 ```
 
-It accepts OTLP/HTTP (not gRPC): `POST .../v1/logs` and `POST .../v1/metrics`,
-as `application/x-protobuf` or `application/json`, optionally gzipped, up to
-8 MiB after decompression. Requests need `Authorization: Bearer
+It accepts OTLP/HTTP posts to `/v1/logs`, `/v1/metrics`, and `/v1/traces`
+as `application/x-protobuf` or `application/json`, optionally gzipped.
+After decompression, the limit is **32 MiB for traces** and **8 MiB for
+logs or metrics**. Larger batches are rejected and their usage is missing
+from the charts. Requests need `Authorization: Bearer
 $OODI_AUTH_TOKEN`, like other APIs.
 
 ### Claude Code
@@ -169,3 +181,17 @@ unchanged. It controls data collection by Google.
   injected config.
 - Inside a pane with missing or invalid telemetry settings, they print an
   error and exit with 1.
+
+### OpenCode
+
+Enable `experimental.openTelemetry` in your OpenCode settings. Then run
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT="$OODI_OTEL_ENDPOINT" \
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $OODI_AUTH_TOKEN" \
+opencode
+```
+
+OpenCode 1.19.6 expects a literal space after `Bearer`. oodi counts the
+completed model requests and tool calls in its traces. Failed requests and
+outer spans that repeat token totals are ignored.

@@ -125,8 +125,24 @@ The new task form's model menus come from `GET /api/agent-models/{cli}`
 (`agent_models.rs`), which, like plan limits, asks each CLI without a prompt:
 Claude Code's `initialize` control request, Codex's `model/list`, `agy
 models` (only if `agy --help` lists it, as older ones would take it as a
-prompt), and `grok models` (text: `Default model:` and an indented list);
-lists are kept 10 minutes.
+prompt), `grok models` (text with a default and an indented list), and
+`opencode models` (one provider/model ID per line). Lists are kept 10 minutes.
+
+OpenCode tasks and workspaces take `[chat] opencode-args`, `--model` and
+`--prompt`. The TUI has no effort or extra directory flag. Auto and bypass
+use `--auto`. For ask and accept-edits the pane launcher applies the same
+defaults as [chat](chat.md#opencode) in the member's environment.
+Pass `--prompt=TEXT` as one argument because yargs parses a leading dash
+as a flag. Drop ACP's `--cwd` from terminal arguments. Probe permissions in
+the pane directory, which ACP uses for the session even with `--cwd`.
+Reject terminal efforts before workspace setup, planner launch, or adding
+reviews. Check profiles with a fixed interface on save and inherited ones
+when applied. Pass `add_dirs` in `AgentLaunch` for
+terminals and in the chat launch for ACP. OpenCode 1.19.6 lacks ACP
+`additionalDirectories`. Add `external_directory` defaults for the epic
+folder before specific user rules. Promotion starts fresh because the ACP
+mode selects an agent and cannot confirm the approval policy.
+
 A task's detail shows the pane `focusPane` picks, unless the task is finished
 (`TaskAgent.tsx`): its chat if it has one, else a terminal through
 `usePaneTerminal`, an ordinary viewer of the pane (no automatic claim), which

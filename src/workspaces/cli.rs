@@ -91,7 +91,7 @@ pub struct NewArgs {
     #[arg(long)]
     branch: Option<String>,
     /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
-    /// agy, or grok. Uses `[chat] default-agent` if it supports tasks, else claude.
+    /// agy, grok, or opencode. Uses `[chat] default-agent` if it supports tasks, else claude.
     #[arg(long, value_name = "AGENT", value_parser = parse_agent)]
     agent: Option<AgentSpec>,
     /// Run the agent as a chat, in a terminal, or not at all; by default
@@ -331,7 +331,7 @@ async fn run_agent(profile: Option<&str>) -> i32 {
         Err(error) => return fail(&error),
     };
     let args: Vec<OsString> = launch.args.into_iter().map(OsString::from).collect();
-    crate::agent_launch::exec(launch.cli, &args)
+    crate::agent_launch::terminal(launch.cli, &args, launch.permissions, &launch.add_dirs).await
 }
 
 #[cfg(test)]

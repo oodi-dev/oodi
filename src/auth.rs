@@ -855,7 +855,11 @@ pub fn guest_route(method: &Method, path: &str) -> Option<Option<uuid::Uuid>> {
         "agent-status" => matches!(*method, Method::GET | Method::POST | Method::DELETE),
         "task-agent" | "chat-launch" => method == Method::GET,
         "task-report" => method == Method::POST,
-        "telemetry/v1/logs" | "telemetry/v1/metrics" | "widget" | "popup" => method == Method::POST,
+        "telemetry/v1/logs"
+        | "telemetry/v1/metrics"
+        | "telemetry/v1/traces"
+        | "widget"
+        | "popup" => method == Method::POST,
         // Popups of guest panes run in the guest.
         route => {
             method == Method::GET
@@ -1745,6 +1749,7 @@ mod middleware_tests {
             "notify",
             "telemetry/v1/logs",
             "telemetry/v1/metrics",
+            "telemetry/v1/traces",
             "widget",
             "popup",
         ] {

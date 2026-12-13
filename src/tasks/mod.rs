@@ -2337,6 +2337,23 @@ pub(crate) fn trimmed(text: &str, max: usize) -> String {
     format!("{}…", &text[..end])
 }
 
+impl AgentSpec {
+    pub(crate) fn check_terminal_effort(&self) -> Result<(), String> {
+        self.cli.check_terminal_effort(self.effort.as_deref())
+    }
+}
+
+impl AgentCli {
+    pub(crate) fn check_terminal_effort(self, effort: Option<&str>) -> Result<(), String> {
+        if self == AgentCli::Opencode && effort.is_some() {
+            return Err(
+                "OpenCode's terminal has no effort setting. Omit effort or use chat.".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn check_agent(agent: &AgentSpec) -> Result<AgentSpec, String> {
     agent.cli.require_task_support()?;
     let clean = |value: &Option<String>, what: &str| -> Result<Option<String>, String> {
@@ -2421,7 +2438,15 @@ fn check_plan(plan: &PlanStage) -> Result<PlanStage, String> {
 /// The agents and stages, checked; the implementer is `None` when the planner implements.
 type Agents = (Option<PlanStage>, Option<AgentSpec>, Vec<ReviewStage>);
 
+fn check_terminal_reviewers(stages: &[ReviewStage]) -> Result<(), String> {
+    stages
+        .iter()
+        .filter_map(|s| s.reviewer.as_ref())
+        .try_for_each(AgentSpec::check_terminal_effort)
+}
+
 fn check_agents(
+    interface: Option<Interface>,
     plan: Option<&PlanStage>,
     implementer: Option<&AgentSpec>,
     stages: &[ReviewStage],
@@ -2438,6 +2463,18 @@ fn check_agents(
         .iter()
         .map(check_stage)
         .collect::<Result<Vec<_>, String>>()?;
+    if interface == Some(Interface::Tui) {
+        if let Some(agent) = &implementer {
+            agent.check_terminal_effort()?;
+        }
+        if let Some(plan) = &plan {
+            plan.planner.check_terminal_effort()?;
+            if let Some(review) = &plan.review {
+                review.reviewer.check_terminal_effort()?;
+            }
+        }
+        check_terminal_reviewers(&stages)?;
+    }
     Ok((plan, implementer, stages))
 }
 
@@ -2460,8 +2497,13 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
     }
     let repo = check_repo(&spec.repo)?;
     let base = check_base(spec.base.as_deref())?;
-    let (plan, implementer, stages) =
-        check_agents(spec.plan.as_ref(), spec.implementer.as_ref(), &spec.stages)?;
+    let interface = spec.interface.unwrap_or(config.interface);
+    let (plan, implementer, stages) = check_agents(
+        Some(interface),
+        spec.plan.as_ref(),
+        spec.implementer.as_ref(),
+        &spec.stages,
+    )?;
     let planner_implements = implementer.is_none();
     let Some(implementer) = implementer.or_else(|| plan.as_ref().map(|p| p.planner.clone())) else {
         return Err("The task needs an implementer".into());
@@ -2480,7 +2522,7 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         planner_questions: spec.planner_questions,
         implementer_questions: spec.implementer_questions,
         reviewer_questions: spec.reviewer_questions,
-        interface: spec.interface.unwrap_or(config.interface),
+        interface,
         permissions: spec.permissions.unwrap_or(config.permissions),
         created_at: now(),
         finished_at: None,
@@ -3148,6 +3190,9 @@ async fn act_inner(
                 changing_stages(task)?;
                 if task.stages.len() + stages.len() > MAX_STAGES {
                     return Err(format!("At most {MAX_STAGES} review stages"));
+                }
+                if task.interface == Interface::Tui {
+                    check_terminal_reviewers(&stages)?;
                 }
                 task.stages.extend(stages);
                 // The runner turns off auto-merge and drafts the pull request first.
@@ -4231,6 +4276,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn opencode_effort_requires_chat() {
+        let mgr = manager();
+        let mut spec = spec();
+        spec.implementer = Some(AgentSpec {
+            cli: AgentCli::Opencode,
+            model: None,
+            effort: Some("high".into()),
+        });
+        spec.interface = Some(Interface::Tui);
+        assert!(create(&mgr, spec.clone()).unwrap_err().contains("effort"));
+        spec.interface = Some(Interface::Chat);
+        create(&mgr, spec).unwrap();
+    }
+
+    #[test]
     fn planners_can_implement_their_plans() {
         let mgr = manager();
         let mut spec = spec();
@@ -5115,6 +5175,29 @@ esac
             }),
             fixer: Fixer::Reviewer,
         }
+    }
+
+    #[tokio::test]
+    async fn adding_opencode_reviews_checks_the_running_tasks_interface() {
+        let mgr = manager();
+        let id = create(&mgr, spec()).unwrap();
+        mgr.tasks.update(id, |task| {
+            task.phase = Phase::Running;
+            task.interface = Interface::Tui;
+        });
+        let state: crate::AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        let mut stage = reviewer(AgentCli::Opencode);
+        stage.reviewer.as_mut().unwrap().effort = Some("high".into());
+        let add = || TaskAction::AddStages {
+            stages: vec![stage.clone()],
+        };
+        assert!(act(&state, id, add()).await.unwrap_err().contains("effort"));
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |task| task.interface = Interface::Chat);
+        act(&state, id, add()).await.unwrap();
     }
 
     #[tokio::test]

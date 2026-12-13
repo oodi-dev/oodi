@@ -12,7 +12,7 @@ const out = join(
   "../src/content/docs/configuration/commands.md",
 );
 // Wrappers forward --help to the agent. Ask clap for oodi's help instead.
-const wrappers = new Set(["claude", "codex", "agy", "grok"]);
+const wrappers = new Set(["claude", "codex", "agy", "grok", "opencode"]);
 const help = (...args) =>
   execFileSync(bin, wrappers.has(args[0]) ? ["help", ...args] : [...args, "--help"], { encoding: "utf8" })
     .replace(/[ \t]+$/gm, "")

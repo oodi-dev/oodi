@@ -355,8 +355,8 @@ export function AgentFields({
       <Selector
         label="Effort"
         width={140}
-        isDisabled={isSame}
-        disabledMessage={same?.message}
+        isDisabled={isSame || (agent.cli === 'opencode' && !agent.effort)}
+        disabledMessage={isSame ? same?.message : 'OpenCode offers effort choices in a running chat only.'}
         options={[
           { value: DEFAULT_EFFORT, label: 'Default' },
           ...efforts.map((value) => ({ value, label: value })),
@@ -669,12 +669,13 @@ export function NewTaskForm({
   // The planner's agent when it implements.
   const implementer = spec.implementer ?? spec.plan?.planner ?? defaultAgent();
   // Each CLI's models, asked for once per opening.
-  const models = useAgentModels(isOpen && isActive, [
+  const agents = [
     implementer.cli,
     ...(spec.plan ? [spec.plan.planner.cli] : []),
     ...(spec.plan?.review ? [spec.plan.review.reviewer.cli] : []),
     ...spec.stages.map((stage) => (stage.reviewer ?? implementer).cli),
-  ]);
+  ];
+  const models = useAgentModels(isOpen && isActive, agents);
 
   const wasOpen = useRef(false);
   // Before paint, so the dialog never shows the last form's values.
@@ -1005,6 +1006,13 @@ export function NewTaskForm({
                   tasks={tasks}
                   self={draft?.id ?? null}
                   isInForm
+                />
+              )}
+              {(spec.permissions ?? defaultPermissions) === 'auto' && agents.includes('opencode') && (
+                <Banner
+                  status="warning"
+                  title="OpenCode approves requests automatically"
+                  description="In Auto, OpenCode approves every request unless a rule explicitly denies it. Choose Ask to review edits and commands."
                 />
               )}
               {(spec.permissions ?? defaultPermissions) === 'bypass' && (

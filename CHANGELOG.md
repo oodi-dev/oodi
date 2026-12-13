@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Choose OpenCode for tasks and workspaces, select a provider and model,
+  and track usage automatically or with `oodi opencode` in a pane
+  ([#417](https://github.com/oodi-dev/oodi/pull/417)).
 - Start GitHub Copilot CLI with `oodi chat copilot` or **New chat**,
   choose a model and reasoning effort, and continue in the terminal
   ([#416](https://github.com/oodi-dev/oodi/pull/416)).

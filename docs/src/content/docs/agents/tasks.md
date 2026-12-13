@@ -61,7 +61,7 @@ steps use too:
 | Agents run as | [Chats](#agents-as-chats), or terminals; by default `interface`                               |
 | Approval mode | When every agent of the task asks before acting; by default `permissions`. See [Approval mode](#approval-mode) |
 | Plan          | Optional. A planner, and optionally a plan reviewer and who revises the plan                  |
-| Implementer   | Claude Code, Codex, Antigravity CLI, or Grok Build, with a model and effort, or their defaults; or the planner |
+| Implementer   | Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode, with a model and effort, or their defaults; or the planner |
 | Review stages | Up to 8 reviews, each by an agent or the implementer itself, and who fixes what it finds      |
 | Questions     | Whether the planner, the implementer, and the reviewers ask you or decide themselves          |
 | Merging       | By you, or automatically once checks pass                                                     |
@@ -346,6 +346,23 @@ show it. Each CLI gets its own flags for the mode:
 | Bypass       | `--permission-mode bypassPermissions`  | `--dangerously-bypass-approvals-and-sandbox`  | `--dangerously-skip-permissions` |
 
 Grok Build takes Claude Code's `--permission-mode` values.
+
+OpenCode uses `--auto` for both Auto and Bypass. It approves every request
+except explicit denials. Ask requests approval for edits in build and general
+and for shell commands in build, general, plan, and explore. Accept edits
+keeps the shell prompts and leaves edits to OpenCode. Your permission rules
+take precedence. Other tools and custom agents follow your OpenCode settings.
+For epic tasks, oodi allows access to the shared folder and its subfolders
+unless your OpenCode settings restrict it. Edits still follow the edit policy.
+
+Choose a `provider/model` ID from `opencode models`. For example, use
+`--implementer opencode,model=opencode/big-pickle`. Terminal tasks, workspaces,
+and epic planners reject `effort`. In a chat, you can change effort if the
+model supports it.
+Set shared arguments in `[chat] opencode-args` for chats, tasks, and workspaces.
+Only the ACP server accepts `--cwd`. Terminal agents start in their worktree.
+When promoting a workspace, oodi starts a fresh OpenCode agent because an
+existing chat can't confirm its approval mode.
 
 Codex's terminal interface no longer takes `untrusted` approvals, so its Ask
 is its read-only sandbox, which asks before edits and before commands that
@@ -672,7 +689,7 @@ profile's mode.
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `--plan AGENT[,model=M][,effort=E]`             | Plan first, with this planner                                                                                  |
 | `--plan-review AGENT[,model=M][,effort=E][,reviser=R]` | A review of the plan. `reviser` is `reviewer` (the default) or `planner`                               |
-| `--implementer AGENT[,model=M][,effort=E]`      | The implementer: `claude` (the default), `codex`, `agy`, or `grok`; or `planner`, for the planner to implement its plan |
+| `--implementer AGENT[,model=M][,effort=E]`      | The implementer: `claude` (the default), `codex`, `agy`, `grok`, or `opencode`; or `planner`, for the planner to implement its plan |
 | `--review AGENT[,model=M][,effort=E][,fixer=F]` | A review stage; repeat it for more. `fixer` is `reviewer` (the default) or `implementer`. No stages by default |
 | `--review self`                                 | A stage where the implementer reviews its own work                                                             |
 
@@ -808,7 +825,7 @@ come before the approval mode's flags, the model, effort, and prompt, and
 can't set the approval mode themselves.
 
 oodi automatically tracks [usage](usage.md) for tasks that run Claude Code,
-Codex, Antigravity CLI, or Grok Build. It launches each agent with the same
+Codex, Antigravity CLI, Grok Build, or OpenCode. It launches each agent with the same
 telemetry settings as its `oodi <agent>` wrapper.
 
 For GitLab, `merge-method = "rebase"` requires a project that allows

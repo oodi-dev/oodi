@@ -293,7 +293,7 @@ claude-args = []           # more arguments for each agent
 codex-args = []            # only "-c", "KEY=VALUE" and "--enable", "FEATURE" pairs
 agy-args = []
 grok-args = []             # for `grok agent`, before `stdio`
-opencode-args = []         # for `opencode acp`
+opencode-args = []         # for OpenCode chats, tasks and workspaces
 copilot-args = []          # for `copilot --acp --stdio`
 prompt-suggestions = true  # show the agent's guess at your next prompt (Claude Code)
 resume-after-limit = true  # continue a minute after a usage limit resets

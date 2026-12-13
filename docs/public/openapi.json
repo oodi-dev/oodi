@@ -12400,7 +12400,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AgentCli",
-                "description": "claude, codex, agy, or grok. Uses `[chat] default-agent` if it supports tasks, else claude."
+                "description": "claude, codex, agy, grok, or opencode. Uses `[chat] default-agent` if it supports tasks, else claude."
               },
               {
                 "type": "null"

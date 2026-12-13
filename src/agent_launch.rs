@@ -180,7 +180,40 @@ fn command(
                         ),
                     );
             }
-            AgentCli::Opencode | AgentCli::Copilot => {}
+            AgentCli::Opencode => {
+                // OpenCode splits headers on "=" without URL decoding.
+                let inline = env("OPENCODE_CONFIG_CONTENT").unwrap_or_default();
+                let inline = inline
+                    .to_str()
+                    .ok_or("OPENCODE_CONFIG_CONTENT must be UTF-8")?;
+                let mut config: serde_yaml::Value = if inline.trim().is_empty() {
+                    serde_yaml::Value::Mapping(Default::default())
+                } else {
+                    crate::jsonc::parse(inline)
+                        .map_err(|_| "cannot parse OPENCODE_CONFIG_CONTENT")?
+                };
+                if !config.is_mapping()
+                    || !(config["experimental"].is_null() || config["experimental"].is_mapping())
+                {
+                    return Err("invalid experimental settings in OPENCODE_CONFIG_CONTENT".into());
+                }
+                config["experimental"]["openTelemetry"] = true.into();
+                command
+                    .env(
+                        "OPENCODE_CONFIG_CONTENT",
+                        serde_json::to_string(&config)
+                            .map_err(|_| "cannot encode OpenCode config")?,
+                    )
+                    .env("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.endpoint)
+                    .env(
+                        "OTEL_EXPORTER_OTLP_HEADERS",
+                        format!("Authorization={}", telemetry.authorization),
+                    );
+                for signal in ["TRACES", "LOGS", "METRICS"] {
+                    command.env_remove(format!("OTEL_EXPORTER_OTLP_{signal}_ENDPOINT"));
+                }
+            }
+            AgentCli::Copilot => {}
         }
     }
     command.args(args);
@@ -210,7 +243,34 @@ pub fn run(agent: AgentCli, args: &[OsString]) -> i32 {
 
 /// Runs the agent with exactly `args`, as `run` does.
 pub fn exec(agent: AgentCli, args: &[OsString]) -> i32 {
-    let mut command = match command(agent, args, |name| std::env::var_os(name)) {
+    execute(agent, command(agent, args, |name| std::env::var_os(name)))
+}
+
+/// Apply OpenCode defaults inside the pane, in the member's environment.
+pub async fn terminal(
+    agent: AgentCli,
+    args: &[OsString],
+    permissions: crate::tasks::Permissions,
+    add_dirs: &[String],
+) -> i32 {
+    use crate::tasks::Permissions;
+    if agent != AgentCli::Opencode
+        || !matches!(permissions, Permissions::Ask | Permissions::AcceptEdits)
+    {
+        return exec(agent, args);
+    }
+    let prepared = async {
+        let mut child =
+            tokio::process::Command::from(command(agent, args, |key| std::env::var_os(key))?);
+        crate::chat::opencode::configure(&mut child, permissions, add_dirs).await?;
+        Ok(child.into_std())
+    }
+    .await;
+    execute(agent, prepared)
+}
+
+fn execute(agent: AgentCli, prepared: Result<Command, String>) -> i32 {
+    let mut command = match prepared {
         Ok(command) => command,
         Err(error) => {
             eprintln!("oodi: {error}");
@@ -248,7 +308,7 @@ mod tests {
 
     #[test]
     fn forwards_agent_flags_and_positionals() {
-        for agent in ["claude", "codex", "agy", "grok"] {
+        for agent in ["claude", "codex", "agy", "grok", "opencode"] {
             for args in [
                 vec!["--help"],
                 vec!["-h"],
@@ -272,7 +332,8 @@ mod tests {
                     crate::config::SubCommand::Claude { args }
                     | crate::config::SubCommand::Codex { args }
                     | crate::config::SubCommand::Agy { args }
-                    | crate::config::SubCommand::Grok { args } => args,
+                    | crate::config::SubCommand::Grok { args }
+                    | crate::config::SubCommand::Opencode { args } => args,
                     _ => panic!("wrong command"),
                 };
                 assert_eq!(forwarded_args(&argv, &forwarded), args, "{agent}");
@@ -419,6 +480,28 @@ mod tests {
             "Authorization=Bearer%20test-token"
         );
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--continue"]);
+    }
+
+    #[test]
+    fn opencode_preserves_inline_settings() {
+        let command = command(AgentCli::Opencode, &["--auto".into()], |key| match key {
+            "OPENCODE_CONFIG_CONTENT" => Some(r#"{"experimental":{"batch_tool":true},"permission":{"bash":{"*":"ask","ls":"deny"}},}"#.into()),
+            _ => env(key),
+        }).unwrap();
+        let settings = settings(&command);
+        assert_eq!(
+            settings["OTEL_EXPORTER_OTLP_ENDPOINT"],
+            "http://127.0.0.1:8044/api/panes/test/telemetry"
+        );
+        assert_eq!(
+            settings["OTEL_EXPORTER_OTLP_HEADERS"],
+            "Authorization=Bearer test-token"
+        );
+        let inline = &settings["OPENCODE_CONFIG_CONTENT"];
+        assert!(inline.contains(r#""openTelemetry":true"#));
+        assert!(inline.contains(r#""batch_tool":true"#));
+        assert!(inline.contains(r#""*":"ask","ls":"deny""#));
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["--auto"]);
     }
 
     #[test]

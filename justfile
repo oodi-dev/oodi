@@ -370,6 +370,10 @@ test-fish-browser:
 test-nvim-browser:
     cd frontend && bunx playwright install chromium && bun browser-test-stack.ts nvim-browser-test.ts
 
+# Exercise a browser stack port collision (requires IPv6 loopback).
+test-browser-port:
+    cd frontend && bunx playwright install chromium && bun scripts/test-browser-port.ts
+
 # Browser surface regressions against a fresh, isolated stack (requires Chrome or Chromium).
 test-browser-surface:
     cd frontend && bunx playwright install chromium && bun browser-test-stack.ts browser-surface-test.ts browser-surface-input-test.ts

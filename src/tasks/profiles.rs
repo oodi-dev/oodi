@@ -78,8 +78,12 @@ impl TaskProfile {
             .filter(|r| !r.trim().is_empty())
             .map(check_repo)
             .transpose()?;
-        let (plan, implementer, stages) =
-            check_agents(self.plan.as_ref(), self.implementer.as_ref(), &self.stages)?;
+        let (plan, implementer, stages) = check_agents(
+            self.interface,
+            self.plan.as_ref(),
+            self.implementer.as_ref(),
+            &self.stages,
+        )?;
         Ok(Self {
             name,
             repo,
@@ -268,7 +272,7 @@ impl Profiles {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{manager, spec};
-    use super::super::{create, AgentCli, Fixer, TaskRequest};
+    use super::super::{create, AgentCli, Fixer, Interface, TaskRequest};
     use super::*;
 
     fn profile() -> TaskProfile {
@@ -313,6 +317,16 @@ mod tests {
             base: None,
             permissions: None,
         }
+    }
+
+    #[test]
+    fn opencode_effort_in_profiles_requires_chat() {
+        let mut profile = profile();
+        profile.stages[0].reviewer.as_mut().unwrap().cli = AgentCli::Opencode;
+        profile.interface = Some(Interface::Tui);
+        assert!(profile.checked().unwrap_err().contains("effort"));
+        profile.interface = Some(Interface::Chat);
+        profile.checked().unwrap();
     }
 
     #[test]

@@ -122,8 +122,8 @@ If the workspace's agent is an idle Claude Code or Codex chat and the task's
 agents run as chats, it takes the task's first step (planning or
 implementing) as a follow-up, keeping what it knows. It's switched to the
 task's [approval mode](tasks.md#approval-mode) first. oodi can't tell or set
-the mode of an agent in a terminal, or of Antigravity CLI and Grok Build in a
-chat, so those stay as they are and a new agent takes the step, as it does
+the mode of an agent in a terminal, or of Antigravity CLI, Grok Build, and OpenCode
+in a chat, so those stay as they are and a new agent takes the step, as it does
 when the agent is busy. Uncommitted changes are committed with the first
 step's work, even a plan's. The task closes the workspace's agent only when
 it cleans up the workspace: when the plan goes to another implementer, or a

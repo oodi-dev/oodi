@@ -597,6 +597,12 @@ pub enum SubCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
         args: Vec<std::ffi::OsString>,
     },
+    /// Run OpenCode with telemetry collection in this pane. All arguments go to OpenCode.
+    #[command(disable_help_flag = true)]
+    Opencode {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Run Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI headless as a
     /// chat, shown in the browser over this pane (or, with --split or --window, a new one).
     /// Its transcript shows in the pane too, where a number answers a request.
@@ -1324,7 +1330,8 @@ pub struct ChatConfig {
     pub agy_args: Vec<String>,
     /// Arguments a chat's `grok agent stdio` gets.
     pub grok_args: Vec<String>,
-    /// Arguments a chat's `opencode acp` gets.
+    /// Arguments for OpenCode chats, tasks and workspaces.
+    #[serde(deserialize_with = "opencode_args")]
     pub opencode_args: Vec<String>,
     /// Arguments a chat's `copilot --acp --stdio` gets.
     pub copilot_args: Vec<String>,
@@ -1412,6 +1419,16 @@ fn codex_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String
 
 fn agy_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
     task_args(de, AgentCli::Agy)
+}
+
+fn opencode_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    let args = Vec::<String>::deserialize(de)?;
+    if let Some(flag) = crate::tasks::api::approval_flag(AgentCli::Opencode, &args) {
+        return Err(serde::de::Error::custom(format!(
+            "{flag:?} conflicts with permissions; remove it from opencode-args"
+        )));
+    }
+    Ok(args)
 }
 
 fn grok_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
@@ -3198,7 +3215,7 @@ pub fn generate_config_toml() -> String {
 # codex-args = []   # only "-c", "KEY=VALUE" and "--enable", "FEATURE" pairs
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
-# opencode-args = []   # for `opencode acp`
+# opencode-args = []   # for OpenCode chats, tasks and workspaces
 # copilot-args = []   # for `copilot --acp --stdio`
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
 # resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
@@ -4766,7 +4783,12 @@ opencode-args = ["--pure"]"#,
         )
         .unwrap();
         assert_eq!(file.chat.args(file.chat.default_agent), ["--pure"]);
-        assert_eq!(file.chat.workspace_agent(), AgentCli::Claude);
+        assert_eq!(file.chat.workspace_agent(), AgentCli::Opencode);
+        assert!(toml::from_str::<FileConfig>(
+            r#"[chat]
+opencode-args = ["--auto"]"#
+        )
+        .is_err());
         // Tasks default to the agents' auto modes too.
         let tasks = example
             .lines()

@@ -500,8 +500,8 @@ export function AgentUsageView() {
           title="No usage received yet"
           actions={
             <Text color="secondary">
-              To track usage in a pane, run <Code>oodi claude</Code>, <Code>oodi codex</Code>, <Code>oodi agy</Code>, or{' '}
-              <Code>oodi grok</Code>.
+              To track usage in a pane, run <Code>oodi claude</Code>, <Code>oodi codex</Code>, <Code>oodi agy</Code>,{' '}
+              <Code>oodi grok</Code>, or <Code>oodi opencode</Code>.
             </Text>
           }
         />

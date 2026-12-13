@@ -245,6 +245,14 @@ try {
   // Models come from each CLI, with the efforts each takes.
   const [implementerModel, reviewerModel] = [0, 1].map((i) => form.getByRole('combobox', { name: 'Model' }).nth(i));
   const implementerEffort = form.getByRole('combobox', { name: 'Effort' }).first();
+  const implementerAgent = form.getByRole('combobox', { name: 'Implementer agent' });
+  await implementerAgent.click();
+  await page.getByRole('option', { name: 'OpenCode', exact: true }).click();
+  await implementerModel.click();
+  await page.getByRole('option', { name: 'local/mock', exact: true }).click();
+  assert(await implementerEffort.isDisabled(), 'OpenCode has no TUI effort flag');
+  await implementerAgent.click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await implementerModel.getByText('Default (Fake Opus)').waitFor();
   await implementerModel.click();
   await page.getByRole('option', { name: /^Fake Haiku/ }).click();
@@ -1156,11 +1164,21 @@ try {
   await page.locator('[data-task-row="3"]').click();
 
   // Profiles: saved with the CLI, applied and saved again in the form, deleted there.
+  const chatProfile = cli(['profile', 'save', 'OpenCode chat', '--interface=chat', '--implementer=opencode,effort=high']);
+  assert.equal(chatProfile.status, 0, chatProfile.stderr);
   const savedProfile = cli(['profile', 'save', 'Quick', '--repo', repo, '--review=self', '--auto-merge']);
   assert.equal(savedProfile.status, 0, savedProfile.stderr);
   await newTask();
   // A task's own mode isn't the next one's: the form starts from [tasks] permissions.
   await approval.getByText('Auto', { exact: true }).waitFor();
+  // A saved chat effort must be clearable before switching to terminals.
+  await form.getByRole('combobox', { name: 'Profile' }).click();
+  await page.getByRole('option', { name: /^OpenCode chat/ }).click();
+  await implementerEffort.getByText('high', { exact: true }).waitFor();
+  await implementerEffort.click();
+  await page.getByRole('option', { name: 'Default', exact: true }).click();
+  assert(await implementerEffort.isDisabled());
+  assert.equal(cli(['profile', 'delete', 'OpenCode chat']).status, 0);
   await form.getByRole('textbox', { name: 'Repository' }).fill('');
   const base = form.getByRole('textbox', { name: 'Base branch' });
   await base.fill('old-branch');

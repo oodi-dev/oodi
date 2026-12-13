@@ -131,7 +131,34 @@ pub(super) fn selection(
         model,
         effort,
     })?;
+    check_effort(mgr.file_config(), Some(&spec))?;
     Ok((cli.is_some() || spec.model.is_some() || spec.effort.is_some()).then_some(spec))
+}
+
+fn check_effort(
+    config: &crate::config::FileConfig,
+    spec: Option<&AgentSpec>,
+) -> Result<(), String> {
+    if config.epics.interface(&config.tasks) == WorkspaceInterface::Terminal {
+        if let Some(spec) = spec {
+            spec.check_terminal_effort()?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_opencode_effort_requires_a_chat_planner() {
+    let mut config = crate::config::FileConfig::default();
+    let spec = AgentSpec {
+        cli: AgentCli::Opencode,
+        model: None,
+        effort: Some("high".into()),
+    };
+    config.epics.interface = Some(WorkspaceInterface::Terminal);
+    assert!(check_effort(&config, Some(&spec)).is_err());
+    config.epics.interface = Some(WorkspaceInterface::Chat);
+    assert!(check_effort(&config, Some(&spec)).is_ok());
 }
 
 fn new_agent(config: &crate::config::FileConfig, spec: Option<&AgentSpec>) -> WorkspaceAgent {
@@ -205,6 +232,10 @@ async fn start_as_owner(
     let (epic, existing) = {
         let mgr = state.read().await;
         let epic = mgr.epics.get(id).ok_or_else(|| format!("No epic E{id}"))?;
+        check_effort(
+            mgr.file_config(),
+            spec.as_ref().or(epic.planner_agent.as_ref()),
+        )?;
         let existing = workspace(&mgr, id);
         (epic, existing)
     };

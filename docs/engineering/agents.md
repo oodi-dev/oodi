@@ -33,7 +33,7 @@
 
 ## Agent telemetry
 
-`telemetry.rs` receives OTLP/HTTP at `/api/panes/{id}/telemetry/v1/{logs,metrics}` (JSON or protobuf, optional gzip), behind `auth.rs`, and keeps per-minute numeric usage per agent and model (agents run helpers on other models; `model` is `None` for usage reported without one, like Claude's tool calls) for 24 hours in `SessionManager`. Raw log content is discarded. Closed panes keep their usage, so totals don't shrink, and the last 1024 closed can still take an agent's last export, even its first. The store is in the handoff file, so upgrades keep it; restarts clear it. Tabs get all of it as `ServerMessage::AgentTelemetry` with `replace` on connect or lag, then only changed minutes, whole values they merge by timestamp (`mergeTelemetry`), since resending a day of history on every export is too much traffic. `GET /api/telemetry` returns it too; `AgentUsageView.tsx` graphs running totals per model in the Agents view's Usage tab, in 5-minute points at the 8- and 24-hour ranges. Models keep a color by first use (`modelSlots`), so filtering never repaints one; past the five slots they fold into "Other" in charts, never in the By model table. `chartColor` in `lib/astryx-theme.ts` sets those colors' lightness and chroma from the terminal palette's hues, in an order and at shades checked for colorblind separation. Claude tokens and cost come from metrics, and its requests and tool calls from logs, so nothing counts twice; Codex, Antigravity CLI and Grok Build use only logs. Metrics must be delta, which `oodi claude` requests; cumulative points are ignored with a warning, since they would need per-series state. Delta points and log records are deduplicated individually through `seen`, so late retries count once. `agent_launch.rs` implements `oodi claude`/`codex`/`agy`/`grok`, which set exporter settings for one invocation from the pane's `OODI_OTEL_ENDPOINT` and exec the agent, with Codex's credential in `OTEL_EXPORTER_OTLP_LOGS_HEADERS` because it doesn't expand `${VAR}` in a `-c` header, and Grok's (`GROK_EXTERNAL_OTEL=1`, logs only) in `OTEL_EXPORTER_OTLP_HEADERS`, the only header variable it reads (on Windows, they spawn it, looking for `.exe`, `.cmd`, and `.bat` on `PATH`).
+`telemetry.rs` receives OTLP/HTTP at `/api/panes/{id}/telemetry/v1/{logs,metrics,traces}` (JSON or protobuf, optional gzip), behind `auth.rs`, and keeps per-minute numeric usage per agent and model (agents run helpers on other models; `model` is `None` for usage reported without one, like Claude's tool calls) for 24 hours in `SessionManager`. Raw log content is discarded. Closed panes keep their usage, so totals don't shrink, and the last 1024 closed can still take an agent's last export, even its first. The store is in the handoff file, so upgrades keep it; restarts clear it. Tabs get all of it as `ServerMessage::AgentTelemetry` with `replace` on connect or lag, then only changed minutes, whole values they merge by timestamp (`mergeTelemetry`), since resending a day of history on every export is too much traffic. `GET /api/telemetry` returns it too; `AgentUsageView.tsx` graphs running totals per model in the Agents view's Usage tab, in 5-minute points at the 8- and 24-hour ranges. Models keep a color by first use (`modelSlots`), so filtering never repaints one; past the five slots they fold into "Other" in charts, never in the By model table. `chartColor` in `lib/astryx-theme.ts` sets those colors' lightness and chroma from the terminal palette's hues, in an order and at shades checked for colorblind separation. Claude tokens and cost come from metrics, and its requests and tool calls from logs, so nothing counts twice; Codex, Antigravity CLI and Grok Build use only logs. OpenCode usage comes from traces. Metrics must be delta, which `oodi claude` requests; cumulative points are ignored with a warning, since they would need per-series state. Delta points and log records are deduplicated individually through `seen`, so late retries count once. `agent_launch.rs` implements `oodi claude`/`codex`/`agy`/`grok`/`opencode`, which set exporter settings for one invocation from the pane's `OODI_OTEL_ENDPOINT` and exec the agent, with Codex's credential in `OTEL_EXPORTER_OTLP_LOGS_HEADERS` because it doesn't expand `${VAR}` in a `-c` header, and Grok's (`GROK_EXTERNAL_OTEL=1`, logs only) in `OTEL_EXPORTER_OTLP_HEADERS`, the only header variable it reads (on Windows, they spawn it, looking for `.exe`, `.cmd`, and `.bat` on `PATH`).
 
 `oodi agy` sets `ANTIGRAVITY_OTEL_ENABLED=true`, exports logs only, and keeps
 the encoded bearer header in `ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_HEADERS`.
@@ -45,6 +45,20 @@ Use the first valid amount from `antigravity.cost.usd` and
 `antigravity.cost.estimated_list_usd`.
 The captured run in `tests/fixtures/agy-logs.json` had neither. Count only
 `antigravity.tool.execution` for tools. These records can omit the model.
+
+OpenCode 1.19.6 sends JSON to `OTEL_EXPORTER_OTLP_ENDPOINT` with
+`OTEL_EXPORTER_OTLP_HEADERS` split literally (keep the space after Bearer).
+`oodi opencode` enables `experimental.openTelemetry` in the child's
+`OPENCODE_CONFIG_CONTENT`. Preserve JSONC permission rule order when merging.
+Count request spans (`ai.streamText.doStream`, `ai.generateText.doGenerate`)
+and `ai.toolCall` for service `opencode`. Ignore failed request spans and
+OpenCode logs. Parent spans repeat token totals. Long prompts can push
+a trace batch past 8 MiB, so traces alone allow 32 MiB after decompression.
+Deduplicate by trace and span IDs. Discard raw content, which can include
+prompts and tool data. The CLI can exit before its last export. The fixture
+in `tests/fixtures/opencode-traces.json` retains usage fields from a local mock session.
+Health probes OpenCode even though it has no plan meter. `opencode stats`
+reports historical use, and no command reads remaining provider limits.
 
 ## Events and the agent skill
 
