@@ -131,3 +131,5 @@ Copilot 1.0.125 ignores `--add-dir` over ACP. Keep passing it and approve
 its specific path-access request once when every path resolves inside a
 directory the host added. For a new file, resolve the closest existing
 ancestor. The edit itself remains subject to the chat's permissions.
+Copilot shortens paths in tool titles. Show the full paths on approval
+cards and use `rawOutput.message` for failures without content blocks.

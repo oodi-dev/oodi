@@ -1045,7 +1045,13 @@ impl Acp {
         }
         let mut output = (!texts.is_empty()).then(|| texts.join("\n"));
         if output.is_none() && status.ended() {
-            output = update["rawOutput"]["output"].as_str().map(str::to_owned);
+            let raw = &update["rawOutput"];
+            output = match self.flavor {
+                Flavor::Copilot => raw["message"].as_str().or_else(|| raw["content"].as_str()),
+                _ => None,
+            }
+            .or_else(|| raw["output"].as_str())
+            .map(str::to_owned);
         }
         if let Some(output) = &mut output {
             crate::chat::event::truncate(output, MAX_OUTPUT);
@@ -1233,11 +1239,20 @@ impl Acp {
             Value::String(text) => text.clone(),
             other => other.to_string(),
         };
+        let detail = if self.flavor == Flavor::Copilot {
+            // Copilot shortens long paths in the tool title.
+            let mut paths: Vec<_> = copilot_paths(tool).filter_map(Value::as_str).collect();
+            paths.sort_unstable();
+            paths.dedup();
+            (!paths.is_empty()).then(|| paths.join("\n"))
+        } else {
+            None
+        };
         self.pending.insert(key.clone(), id);
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
-            detail: None,
+            detail,
             tool_call_id: tool["toolCallId"].as_str().map(str::to_owned),
             options,
         });
@@ -1254,17 +1269,7 @@ impl Acp {
         {
             return false;
         }
-        let mut paths = tool["rawInput"]
-            .get("path")
-            .into_iter()
-            .chain(
-                tool["locations"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|loc| &loc["path"]),
-            )
-            .peekable();
+        let mut paths = copilot_paths(tool).peekable();
         paths.peek().is_some()
             && paths.all(|path| {
                 path.as_str()
@@ -1317,6 +1322,20 @@ fn within_added_dirs(path: &Path, dirs: &[String]) -> bool {
         }
     }
     false
+}
+
+fn copilot_paths(tool: &Value) -> impl Iterator<Item = &Value> {
+    tool["rawInput"]
+        .get("path")
+        .into_iter()
+        .chain(tool["rawInput"].get("fileName"))
+        .chain(
+            tool["locations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|loc| &loc["path"]),
+        )
 }
 
 fn locations(update: &Value) -> Vec<Location> {
@@ -1766,6 +1785,24 @@ mod tests {
         acp.wake(&mut out);
         assert_eq!(outline(&out.events), ["start", "end Done", "start"]);
         assert_eq!(out.writes[0]["method"], "session/prompt");
+    }
+
+    #[test]
+    fn copilot_shows_the_requested_path_and_tool_failure() {
+        let (_, events, writes) = replay_as(
+            Flavor::Copilot,
+            "copilot-denied.jsonl",
+            Options {
+                permissions: Permissions::AcceptEdits,
+                ..Options::default()
+            },
+        );
+        assert!(events.iter().any(|e| matches!(e,
+            ChatEvent::Permission { detail: Some(path), .. } if path == "/outside/probe68.txt")));
+        assert_eq!(writes[4]["result"]["outcome"]["optionId"], "reject_once");
+        assert!(events.iter().any(|e| matches!(e,
+            ChatEvent::ToolUpdate { status: ToolStatus::Failed, output: Some(reason), .. }
+            if reason == "The user rejected this tool call.")));
     }
 
     #[test]

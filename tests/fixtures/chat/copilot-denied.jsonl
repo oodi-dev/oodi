@@ -1,0 +1,11 @@
+# Copilot CLI 1.0.125 --acp --stdio, local provider. Denied access outside cwd. IDs, paths and config shortened.
+<< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}
+<< {"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}
+<< {"jsonrpc":"2.0","id":3,"result":{"configOptions":[{"id":"allow_all","currentValue":"off"}]}}
+>> {"id":4,"method":"session/prompt","params":{"sessionId":"s","prompt":[{"type":"text","text":"create file"}]}}
+<< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"call_test","title":"Creating /outside/probe68.txt","kind":"edit","status":"pending","rawInput":{"path":"/outside/probe68.txt","file_text":"Hello"},"locations":[{"path":"/outside/probe68.txt"}],"content":[{"type":"diff","path":"/outside/probe68.txt","oldText":"","newText":"Hello"}]}}}
+<< {"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"call_test","title":"Access paths outside trusted directories","kind":"read","status":"pending","rawInput":{"path":"/outside/probe68.txt"},"locations":[{"path":"/outside/probe68.txt"}]},"options":[{"optionId":"allow_once","kind":"allow_once","name":"Allow once"},{"optionId":"allow_always","kind":"allow_always","name":"Always allow"},{"optionId":"reject_once","kind":"reject_once","name":"Deny"}]}}
+>> {"id":0,"result":{"outcome":{"outcome":"selected","optionId":"reject_once"}}}
+<< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_test","status":"failed","rawOutput":{"message":"The user rejected this tool call.","code":"rejected"}}}}
+<< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Info: Operation cancelled by user"}}}}
+<< {"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}
