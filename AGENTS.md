@@ -1895,7 +1895,10 @@ fragment), and the server's own pages (`/connect/login`, `/connect/enroll`,
 sign-in state is sealed (AES-GCM, under a key that also takes a per-process
 salt, so a restart can't revive a finished sign-in) into the response rather
 than stored, so unauthenticated starts can't crowd out the owner's, and starts
-are rate-limited. A machine holds at most 10 passkeys, which keeps that state
+are rate-limited per client (`sign_in_limit.rs`: the peer address, IPv6 by
+/64, or the last `X-Forwarded-For` entry from a `[team] trusted-proxies`
+peer; relayed and loopback clients share one bucket; a global ceiling over
+all). A machine holds at most 10 passkeys, which keeps that state
 within the 64 KiB request limit. Relayed connections are served by
 `connect::serve`, whose I/O can be cut: a signed-in request registers its
 connection with `Passkeys::track`, and removing its passkey, signing out
@@ -1928,7 +1931,7 @@ stops startup, so a typo can't turn it off) signs members in with discoverable p
 URL (RP ID its host): `/connect/login` serves its page, `signin.js` reads the
 endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (state
 sealed with its purpose, `seal_for`, so one ceremony's can't finish another;
-the start rate limit), and the session is `__Host-oodi_member` under
+the per-client start rate limit), and the session is `__Host-oodi_member` under
 `state.session-key` with the label `team:<host>`, naming a random session ID
 that `state.users` (`users.rs`: members, roles, a list of sign-in methods,
 their sessions, invites) maps to an enabled member whose passkey is still
@@ -1969,7 +1972,9 @@ sends passkey 401s to `/connect/login?then=<path>` (`lib/signIn.ts`), which
 Vite proxies with `/team/`; `signin.js` follows `then` only to its own
 origin, judged from the parsed URL.
 Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed
-off): the member a request or command acts as (`Principal::member`) is
+off; tabs name them from `ServerMessage::Members`, every member's id and
+name, sent on connect and when `Team::save` changes them, in the title bar
+or corner and the switcher's window rows): the member a request or command acts as (`Principal::member`) is
 scoped onto its future with `team::acting` (a task-local: `protect_team`
 for HTTP, the control and files sockets for their commands, MCP's
 `call_tool`, since rmcp runs tools on the session's task), and `Pane::new`

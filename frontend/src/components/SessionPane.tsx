@@ -358,6 +358,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 cwd={pane.cwd}
                 agentStatus={pane.agent_status}
                 forgeKey={pane.git?.branch ? forgeKey(pane.git.repo_id, pane.git.branch) : undefined}
+                owner={pane.owner}
                 onShowChat={
                   pane.chat && chatHidden.has(pane.id) ? () => useStore.getState().toggleChat(pane.id, true) : undefined
                 }

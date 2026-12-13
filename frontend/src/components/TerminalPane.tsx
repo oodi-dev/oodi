@@ -45,6 +45,8 @@ interface Props {
   agentStatus?: AgentStatus;
   /** `forgeKey` of the pane's repo and branch, if on one. */
   forgeKey?: string;
+  /** The member who owns the pane, by id (team mode). */
+  owner?: string;
   /** The pane's chat is hidden in this tab: shows it again. */
   onShowChat?: () => void;
   /** 0-based pane index within its window (layout order), shown as the badge. */
@@ -123,6 +125,7 @@ export function TerminalPane({
   cwd,
   agentStatus,
   forgeKey,
+  owner,
   onShowChat,
   paneIndex,
   visible,
@@ -181,6 +184,7 @@ export function TerminalPane({
   latexPokeRef.current = latexPoke;
   const latexOpen = useStore((s) => s.latexPanes.has(paneId));
   const forge = useStore((s) => (forgeKey ? s.forges.get(forgeKey) : undefined));
+  const ownerName = useStore((s) => (owner ? s.memberNames.get(owner) : undefined));
   const searchOpen = useStore((s) => s.searchPaneId === paneId);
   const widget = useStore((s) => s.widgets.find((widget) => widget.pane_id === paneId));
   const widgetId = widget?.id ?? null;
@@ -408,6 +412,7 @@ export function TerminalPane({
           latexOpen={latexOpen}
           onToggleLatex={toggleLatex}
           onShowChat={onShowChat}
+          owner={ownerName}
         />
       )}
       {!showTitle && (
@@ -419,6 +424,7 @@ export function TerminalPane({
           latexCount={latexOpen ? 0 : latexMatches.length}
           onToggleLatex={toggleLatex}
           onShowChat={onShowChat}
+          owner={ownerName}
         />
       )}
       {/* Focus ring — only rendered on the active/zoomed pane so mounting it

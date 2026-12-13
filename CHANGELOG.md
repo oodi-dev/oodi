@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Team mode names each pane's owner in its title bar or corner, and the
+  owners of a window's panes in the session switcher.
 - Team mode gives each member a home of their own (`~/members/<handle>`,
   `[team] homes`), made from `[team] skeleton` when they first sign in, with
   their Git identity and oodi's agent hooks. Their panes start with it as
@@ -156,6 +158,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Team mode and oodi connect limit passkey sign-in attempts per client
+  address, not for everyone at once, so one client reaching the server
+  directly can't keep members from signing in. Clients through oodi
+  connect's relay still share one limit, as the relay doesn't pass their
+  addresses on. `[team] trusted-proxies` names a local reverse proxy whose
+  `X-Forwarded-For` gives the client.
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
   elsewhere
   ([#382](https://github.com/oodi-dev/oodi/pull/382)).

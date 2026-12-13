@@ -1779,6 +1779,9 @@ pub struct TeamConfig {
     /// or from `~/`.
     #[serde(deserialize_with = "absolute_path")]
     pub skeleton: Option<String>,
+    /// Addresses of local reverse proxies whose `X-Forwarded-For` names the
+    /// client, for the per-client sign-in limit. Others' headers are ignored.
+    pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
 /// A path that is absolute once `~/` is expanded: a relative one would mean
@@ -3201,11 +3204,15 @@ pub fn generate_config_toml() -> String {
 # again. Read when oodi starts. Members share one Unix account, so they can
 # read each other's files and processes.
 # Each member gets a home of their own, made from the skeleton when they
-# first sign in; their panes start with it as HOME.
+# first sign in; their panes start with it as HOME. Sign-in attempts are
+# limited per client address; behind a reverse proxy on this machine, list
+# its address in trusted-proxies, so the client it names in X-Forwarded-For
+# counts instead.
 # [team]
 # url = "https://oodi.example.com"   # https://, or http://localhost for testing
 # homes = "~/members"   # one directory per member
 # skeleton = "/etc/skel"   # what new homes start as a copy of
+# trusted-proxies = ["127.0.0.1", "::1"]
 
 # Wallpaper shader layers, bottom first (at most {MAX_WALLPAPER_SHADER_LAYERS}). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >
@@ -4582,6 +4589,7 @@ palette:
             .join("\n");
         let file: FileConfig = toml::from_str(&table).unwrap();
         assert!(file.team.url.is_some());
+        assert_eq!(file.team.trusted_proxies.len(), 2);
     }
 
     #[test]

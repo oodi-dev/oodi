@@ -68,6 +68,39 @@ try {
     return created[0].id;
   });
 
+  await step("the pane, and its window in the switcher, name its owner", async () => {
+    await bob.locator('[data-pane-owner="Bob"]').first().waitFor();
+    // Renaming the member renames the owner shown.
+    const rename = (name: string) =>
+      bob.request.post(`${url}/api/team/account`, { data: { name } }).then(async (r) => assert(r.ok(), await r.text()));
+    await rename('Robert');
+    await bob.locator('[data-pane-owner="Robert"]').first().waitFor();
+    await rename('Bob');
+    await bob.locator('[data-pane-owner="Bob"]').first().waitFor();
+    await bob.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setSwitcherOpen(true);
+    });
+    const switcher = bob.getByRole('dialog');
+    await switcher.waitFor();
+    await bob.keyboard.press('ArrowRight');
+    await switcher.locator('[data-pane-owner="Bob"]').first().waitFor();
+    // A long name is cut short, leaving the row's pane count in view.
+    const long = 'B'.repeat(100);
+    await rename(long);
+    const token = switcher.locator(`[data-pane-owner="${long}"]`).first();
+    await token.waitFor();
+    const dialog = await switcher.boundingBox();
+    const tokenBox = await token.boundingBox();
+    assert(dialog && tokenBox && tokenBox.width <= 200, `owner token is ${tokenBox?.width}px wide`);
+    const count = await switcher.getByText(/^\d+ panes?$/).first().boundingBox();
+    assert(count && count.x + count.width <= dialog.x + dialog.width, 'the pane count is cut off');
+    await rename('Bob');
+    await switcher.locator('[data-pane-owner="Bob"]').first().waitFor();
+    await bob.keyboard.press('Escape');
+    await switcher.waitFor({ state: 'hidden' });
+  });
+
   await step("its shell's token is a pane token acting as the member", async () => {
     const out = await inShell(
       bob,

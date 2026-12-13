@@ -52,6 +52,7 @@ mod server;
 mod service;
 mod session;
 mod shell;
+mod sign_in_limit;
 mod skill;
 mod smart_case;
 mod surfaces;
@@ -570,7 +571,8 @@ async fn main() {
             std::process::exit(2);
         });
         if let Some(team) = team::get() {
-            team.set_state(state.clone());
+            let events = state.read().await.events().clone();
+            team.set_state(state.clone(), events);
         }
         tracing::info!("team mode at {url}");
         if team::get().is_some_and(|team| team.needs_bootstrap()) {

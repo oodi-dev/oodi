@@ -157,6 +157,26 @@ When a session ends (signing out, a removed passkey, a disabled or removed
 member, or expiry), oodi closes the connections it opened, so its terminals
 stop at once rather than when the tab reloads.
 
+Sign-in and enrollment attempts are limited per client address (20 a
+minute; an IPv6 client by its /64), with a ceiling of 600 a minute for
+everyone, so one client can't keep others from signing in. Clients oodi
+can't tell apart share a limit of 60: those through oodi connect's relay,
+which hides their addresses, and those from the server's own machine, which
+are usually a proxy. Behind a reverse proxy on the server's machine, list
+its address in `trusted-proxies`, and the last entry of the last
+`X-Forwarded-For` header counts instead, so the proxy must append the
+client's address to that header or replace it (Caddy and nginx's
+`$proxy_add_x_forwarded_for` append). An entry that isn't an address counts
+as the proxy. Other clients' `X-Forwarded-For` is ignored. Through the
+relay, one client can still keep others on the relay from signing in for a
+minute. oodi connect's own passkey sign-in has the same limits.
+
+```toml
+[team]
+url = "https://oodi.example.com"
+trusted-proxies = ["127.0.0.1", "::1"]
+```
+
 ### What changes
 
 | | Outside team mode | Team mode |
@@ -178,6 +198,9 @@ it act as that member: they can do what the member can, but not what only
 admins can. A pane token works only while its pane exists and its owner
 isn't disabled; connections it opened, such as `oodi events`, end then too. It is sent only as `Authorization: Bearer`, from the server's
 machine, never through oodi connect.
+
+The pane's title bar (or its corner, with `show-pane-titles` off) names its
+owner, and the session switcher names the owners of each window's panes.
 
 Panes nobody created as a member, such as the session oodi starts with, those
 the task runner opens, and those created with the access token, have no

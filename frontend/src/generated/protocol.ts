@@ -1312,6 +1312,9 @@ export type TeamMe = {
 id: string | null, name: string, email: string | null, role: Role, };
 
 // prettier-ignore
+export type MemberName = { id: string, name: string, };
+
+// prettier-ignore
 export type MemberView = { id: string, name: string, email: string | null, role: Role,
 /**
  * Unix seconds.
@@ -2617,7 +2620,7 @@ os_client: number | null,
 /**
  * The task it is about, which a click shows.
  */
-task_id: number | null, } | { "type": "client", id: number, } | { "type": "open_file_browser", pane_id: string, path: string, mode: FileBrowserMode, focus_file: string | null, } | { "type": "focus_pane", pane_id: string, } | { "type": "editor_reveal", pane_id: string, path: string, line: number, } | { "type": "open_nvim", pane_id: string, } | { "type": "open_vscode", pane_id: string, path: string | null, line: number | null, explicit: boolean, } | { "type": "editor_shut_down", editor: Editor, id: string | null, replay: boolean, } | { "type": "tailscale", status: TailscaleStatus, } | { "type": "update", status: UpdateStatus | null, } | { "type": "connect", status: ConnectStatus, } | { "type": "chat_contexts", contexts: Array<PaneContext>, replace: boolean, } | { "type": "widgets", widgets: Array<WidgetSummary>, } | { "type": "popups", popups: Array<PopupSummary>, } | { "type": "sandbox", health: SandboxHealth | null, } | { "type": "forge", statuses: Array<ForgeStatus>, } | { "type": "tasks", tasks: Array<TaskView>, } | { "type": "workspaces", workspaces: Array<Workspace>, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, };
+task_id: number | null, } | { "type": "client", id: number, } | { "type": "open_file_browser", pane_id: string, path: string, mode: FileBrowserMode, focus_file: string | null, } | { "type": "focus_pane", pane_id: string, } | { "type": "editor_reveal", pane_id: string, path: string, line: number, } | { "type": "open_nvim", pane_id: string, } | { "type": "open_vscode", pane_id: string, path: string | null, line: number | null, explicit: boolean, } | { "type": "editor_shut_down", editor: Editor, id: string | null, replay: boolean, } | { "type": "tailscale", status: TailscaleStatus, } | { "type": "update", status: UpdateStatus | null, } | { "type": "connect", status: ConnectStatus, } | { "type": "chat_contexts", contexts: Array<PaneContext>, replace: boolean, } | { "type": "widgets", widgets: Array<WidgetSummary>, } | { "type": "popups", popups: Array<PopupSummary>, } | { "type": "sandbox", health: SandboxHealth | null, } | { "type": "forge", statuses: Array<ForgeStatus>, } | { "type": "tasks", tasks: Array<TaskView>, } | { "type": "workspaces", workspaces: Array<Workspace>, } | { "type": "epics", epics: Array<EpicView>, } | { "type": "task_profiles", profiles: Array<TaskProfile>, } | { "type": "members", members: Array<MemberName>, };
 
 // prettier-ignore
 export type FileBrowserMode = "files" | "git" | "process";

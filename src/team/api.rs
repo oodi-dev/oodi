@@ -954,11 +954,14 @@ mod tests {
         assert_eq!(created.invite.created_by.as_deref(), Some("Test"));
         assert_eq!(team.invites().len(), 1);
         let start = |code: &str, email: &str| {
-            team.join_start(crate::team::JoinStart {
-                code: code.into(),
-                name: "Cy".into(),
-                email: email.into(),
-            })
+            team.join_start(
+                crate::team::JoinStart {
+                    code: code.into(),
+                    name: "Cy".into(),
+                    email: email.into(),
+                },
+                crate::sign_in_limit::Client::Unknown,
+            )
         };
         assert_eq!(
             start("guess", "cy@example.com").err().unwrap().0,

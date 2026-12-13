@@ -155,6 +155,15 @@ fn initial_messages(mgr: &crate::session::manager::SessionManager) -> Vec<String
     messages.push(mgr.workspaces.message());
     messages.push(mgr.epics.message());
     messages.push(mgr.tasks.profiles.message());
+    // Sent outside team mode too (empty), replacing names a tab kept from a
+    // server that had it on.
+    messages.push(match crate::team::get() {
+        Some(team) => team.members_message(),
+        None => serde_json::to_string(&ServerMessage::Members {
+            members: Vec::new(),
+        })
+        .unwrap(),
+    });
     messages
 }
 
@@ -1514,6 +1523,11 @@ pub enum ServerMessage {
     TaskProfiles {
         profiles: Vec<crate::tasks::profiles::TaskProfile>,
     },
+    /// Every team member's id and name, to name pane owners; sent on connect
+    /// (empty outside team mode) and on change.
+    Members {
+        members: Vec<crate::team::MemberName>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -1666,11 +1680,16 @@ mod tests {
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_))
         ));
         let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        let [config, snapshot, update, sandbox, github, popups, widgets, contexts, tasks, workspaces, epics, profiles] =
+        let [config, snapshot, update, sandbox, github, popups, widgets, contexts, tasks, workspaces, epics, profiles, members] =
             &resynchronize(&mut events, &state).await[..]
         else {
-            panic!("expected config, state, update, sandbox, github, popups, widgets, chat contexts, tasks, workspaces, epics, and task profiles");
+            panic!("expected config, state, update, sandbox, github, popups, widgets, chat contexts, tasks, workspaces, epics, task profiles, and members");
         };
+        // Outside team mode, empty, so tabs drop names they kept.
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(members).unwrap(),
+            serde_json::json!({"type": "members", "members": []})
+        );
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(contexts).unwrap(),
             serde_json::json!({"type": "chat_contexts", "contexts": [], "replace": true})
