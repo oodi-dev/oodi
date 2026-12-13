@@ -693,7 +693,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "List panes running a coding agent (Claude Code, Codex, Gemini CLI, ...) across all sessions, with each agent's state: working, waiting (its turn ended, but background shells or monitors will resume it), blocked (waiting for approval or input), done (finished a turn nobody has looked at yet), idle, or unknown."
+        description = "List panes running a coding agent (Claude Code, Codex, Antigravity CLI, ...) across all sessions, with each agent's state: working, waiting (its turn ended, but background shells or monitors will resume it), blocked (waiting for approval or input), done (finished a turn nobody has looked at yet), idle, or unknown."
     )]
     async fn list_agents(&self) -> Result<CallToolResult, ErrorData> {
         ok_json(self.state.read().await.agent_panes())

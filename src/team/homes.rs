@@ -32,11 +32,10 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// a service may export, which forge CLIs (also as Git credential helpers)
 /// and askpass programs would use over the member's own logins, and Git
 /// identity overrides, which would name the account rather than them.
-const REMOVED: [&str; 26] = [
+const REMOVED: [&str; 25] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
-    "GEMINI_CLI_HOME",
     "GH_CONFIG_DIR",
     "GLAB_CONFIG_DIR",
     "GIT_CONFIG_GLOBAL",
@@ -482,7 +481,7 @@ pub struct AgentSkill {
     pub agent: String,
     /// Its CLI is on `PATH`, or it left config in the home.
     pub found: bool,
-    pub skill: Option<SkillPart>,
+    pub skill: SkillPart,
     pub context_hook: Option<SkillPart>,
     pub status_hooks: SkillPart,
 }

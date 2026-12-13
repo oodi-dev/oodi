@@ -78,8 +78,8 @@ agent's last reply.
   running turn, or the one background work resumes, would finish first.
 - **A dialog is visible, or the state is unknown.** For agents tracked by
   their screen, oodi checks the screen again right before pasting and before
-  Enter. Gemini CLI and OpenCode are exempt from the unknown-state rule, since
-  their idle prompt can't be recognized.
+  Enter. OpenCode is exempt from the unknown-state rule because oodi can't
+  recognize its idle prompt.
 
 If the check before Enter fails, or the agent was replaced meanwhile, the error
 says the prompt was pasted but not submitted. The text stays in the agent's

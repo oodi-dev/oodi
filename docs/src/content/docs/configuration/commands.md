@@ -763,7 +763,7 @@ Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build) to use oo
 Usage: oodi skill <COMMAND>
 
 Commands:
-  setup   Set up the agents found here (Claude Code, Codex, Gemini CLI, Antigravity CLI, Grok Build), or those given with --agent: hooks that report their state to oodi, for all but Gemini CLI the oodi skill, and for all but Gemini CLI and Grok Build a hook telling them their pane. With no agent found, the skill alone goes into ~/.agents/skills, which most agents read. Safe to run again; it updates what an older oodi installed
+  setup   Set up Claude Code, Codex, Antigravity CLI, and Grok Build when found, or select agents with --agent. Each gets status hooks and the oodi skill. All except Grok Build also get a hook that tells them their pane. With no agent found, install only the skill in ~/.agents/skills. Run again to update what an older oodi installed
   status  Report what is installed for each agent
   remove  Remove what setup installed, leaving a skill oodi didn't install and every other hook alone
   show    Print the guide the skill gives agents
@@ -772,13 +772,13 @@ Commands:
 
 #### `oodi skill setup`
 
-Set up the agents found here (Claude Code, Codex, Gemini CLI, Antigravity CLI, Grok Build), or those given with --agent: hooks that report their state to oodi, for all but Gemini CLI the oodi skill, and for all but Gemini CLI and Grok Build a hook telling them their pane. With no agent found, the skill alone goes into ~/.agents/skills, which most agents read. Safe to run again; it updates what an older oodi installed
+Set up Claude Code, Codex, Antigravity CLI, and Grok Build when found, or select agents with --agent. Each gets status hooks and the oodi skill. All except Grok Build also get a hook that tells them their pane. With no agent found, install only the skill in ~/.agents/skills. Run again to update what an older oodi installed
 
 ```text
 Usage: oodi skill setup [OPTIONS]
 
 Options:
-      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, gemini, agy, grok]
+      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok]
       --dry-run        Report what would change without changing anything
       --force          Replace a skill named oodi that oodi didn't install (moved to the trash)
       --json           Print the result as JSON
@@ -803,7 +803,7 @@ Remove what setup installed, leaving a skill oodi didn't install and every other
 Usage: oodi skill remove [OPTIONS]
 
 Options:
-      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, gemini, agy, grok]
+      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok]
       --dry-run        Report what would change without changing anything
       --json           Print the result as JSON
 ```
@@ -2607,14 +2607,6 @@ Print a Codex hooks.json snippet for oodi pane notifications
 
 ```text
 Usage: oodi generate-codex-hooks
-```
-
-### `oodi generate-gemini-cli-hooks`
-
-Print a Gemini CLI settings.json hooks snippet for oodi pane notifications
-
-```text
-Usage: oodi generate-gemini-cli-hooks
 ```
 
 ### `oodi generate-antigravity-hooks`

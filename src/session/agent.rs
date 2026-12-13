@@ -280,9 +280,7 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
         let agent = match script_name.as_str() {
             "codex" | "codex.js" => "codex",
             "claude" | "claude.js" => "claude",
-            "gemini" | "gemini.js" => "gemini",
             "cli.js" | "index.js" if script.contains("/@anthropic-ai/claude-code/") => "claude",
-            "cli.js" | "index.js" if script.contains("/@google/gemini-cli/") => "gemini",
             "cli.js" | "index.js" if script.contains("/@openai/codex/") => "codex",
             _ => return None,
         };
@@ -324,13 +322,6 @@ pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
                 .any(|arg| matches!(arg.as_str(), "--print" | "--prompt" | "-p")) =>
         {
             Some("agy")
-        }
-        "gemini"
-            if !args
-                .iter()
-                .any(|arg| matches!(arg.as_str(), "--prompt" | "-p")) =>
-        {
-            Some("gemini")
         }
         // Grok Build's TUI; its subcommands and headless runs aren't agents
         // in the pane (chats run `grok agent stdio`).
@@ -1477,12 +1468,12 @@ mod tests {
         };
         let processes = [
             make(11, &["node", "/npm/@anthropic-ai/claude-code/cli.js"], 11),
-            make(12, &["node", "/npm/@google/gemini-cli/dist/index.js"], 12),
+            make(12, &["node", "/npm/@openai/codex/dist/index.js"], 12),
             make(13, &["bun", "/bin/codex", "app-server"], 13),
             make(14, &["node", "/tmp/cli.js"], 14),
         ];
         assert_eq!(agent_name(&processes[0]), Some("claude"));
-        assert_eq!(agent_name(&processes[1]), Some("gemini"));
+        assert_eq!(agent_name(&processes[1]), Some("codex"));
         assert_eq!(agent_name(&processes[2]), None);
         assert_eq!(agent_name(&processes[3]), None);
         let detected = detect_pane_agents(&processes, &[(pane, 10, Some(12))]);

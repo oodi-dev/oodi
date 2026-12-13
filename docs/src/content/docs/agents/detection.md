@@ -11,7 +11,7 @@ screen rules oodi uses to detect it.
 
 oodi combines four kinds of evidence:
 
-- **Processes.** It detects interactive Codex, Claude Code, Gemini CLI,
+- **Processes.** It detects interactive Codex, Claude Code,
   Antigravity CLI, Grok Build, and OpenCode processes under each pane's shell, including known Node/Bun entry points,
   about once a second. The foreground job selects the agent whose screen it
   reads. A confirmed process exit clears the status even when Ctrl+C skips the
@@ -51,7 +51,7 @@ oodi uses these rules to resolve conflicting reports.
   for 700 ms, to avoid redraw flicker.
 - A permission `Notification` that repeats a pending `PermissionRequest`, and
   an `idle_prompt` after the turn already finished, are not shown again.
-- A `Stop` (or `AfterAgent`) while the screen lists background work is held:
+- A `Stop` while the screen lists background work is held:
   for up to 2 s until the agent shows `waiting`, then while it waits (at most
   10 minutes) and through the turn that resumes it. That turn's start drops
   it, as its own `Stop` notifies; without one, it is shown once that turn
@@ -179,7 +179,8 @@ A local file replaces an agent's bundled rules:
 ```text
 ~/.config/oodi/agent-detection/claude.toml
 ~/.config/oodi/agent-detection/codex.toml
-~/.config/oodi/agent-detection/gemini.toml
+~/.config/oodi/agent-detection/agy.toml
+~/.config/oodi/agent-detection/opencode.toml
 ```
 
 The directory follows `$XDG_CONFIG_HOME`, like `config.toml`. Edits are picked

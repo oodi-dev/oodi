@@ -504,7 +504,6 @@ function PasskeyRow({
 const AGENT_LABELS: Record<string, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
-  gemini: 'Gemini CLI',
   agy: 'Antigravity CLI',
   grok: 'Grok Build',
 };

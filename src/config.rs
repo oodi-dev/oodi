@@ -741,8 +741,6 @@ pub enum SubCommand {
     GenerateClaudeCodeHooks,
     /// Print a Codex hooks.json snippet for oodi pane notifications.
     GenerateCodexHooks,
-    /// Print a Gemini CLI settings.json hooks snippet for oodi pane notifications.
-    GenerateGeminiCliHooks,
     /// Print an Antigravity CLI hooks.json for oodi pane notifications.
     GenerateAntigravityHooks,
     /// Print a Grok Build hooks file (~/.grok/hooks/oodi.json) for oodi pane notifications.

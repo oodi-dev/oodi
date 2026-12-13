@@ -5715,7 +5715,7 @@
           "Notifications"
         ],
         "summary": "Report an agent event",
-        "description": "Takes an agent hook's JSON payload as is (Claude Code, Codex, Gemini CLI, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+        "description": "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
         "operationId": "notify-pane",
         "parameters": [
           {
@@ -7753,6 +7753,7 @@
         "required": [
           "agent",
           "found",
+          "skill",
           "status_hooks"
         ],
         "properties": {
@@ -7764,14 +7765,7 @@
             "description": "Its CLI is on `PATH`, or it left config in the home."
           },
           "skill": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SkillPart"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SkillPart"
           },
           "context_hook": {
             "oneOf": [
@@ -12810,7 +12804,7 @@
               "string",
               "null"
             ],
-            "description": "Agent harness hook event name (e.g. \"Stop\", \"AfterAgent\")."
+            "description": "Agent harness hook event name (e.g. \"Stop\", \"Notification\")."
           },
           "hookEventName": {
             "type": [
@@ -12885,13 +12879,6 @@
             ],
             "description": "Claude Code/Codex Stop and SubagentStop: last assistant message."
           },
-          "prompt_response": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Gemini CLI AfterAgent: final response."
-          },
           "message": {
             "type": [
               "string",
@@ -12904,7 +12891,7 @@
               "string",
               "null"
             ],
-            "description": "Gemini CLI Notification category."
+            "description": "Claude Code notification category."
           },
           "task_subject": {
             "type": [

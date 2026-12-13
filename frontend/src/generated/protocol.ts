@@ -1425,7 +1425,7 @@ export type AgentSkill = { agent: string,
 /**
  * Its CLI is on `PATH`, or it left config in the home.
  */
-found: boolean, skill: SkillPart | null, context_hook: SkillPart | null, status_hooks: SkillPart, };
+found: boolean, skill: SkillPart, context_hook: SkillPart | null, status_hooks: SkillPart, };
 
 // prettier-ignore
 export type SkillPart = { path: string,

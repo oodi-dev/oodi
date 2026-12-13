@@ -70,10 +70,4 @@ send "Notification" '{
   "message": "The agent is waiting for your response to continue."
 }'
 
-# Gemini CLI completion event (level: attention)
-send "AfterAgent" '{
-  "hook_event_name": "AfterAgent",
-  "prompt_response": "Gemini finished the requested turn."
-}'
-
-echo "done: 7 notifications sent to pane $PANE_ID"
+echo "done: 6 notifications sent to pane $PANE_ID"

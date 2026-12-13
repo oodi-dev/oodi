@@ -1002,8 +1002,8 @@ mod tests {
         detected(&state, pane_id, "claude").await;
         let error = send_prompt(&state, pane_id, "true", false, DEFAULT_WAIT).await;
         assert!(matches!(error, Err(Error::Conflict(message)) if message.contains("unknown")));
-        // gemini has no idle rule, so unknown is all it shows at its prompt.
-        detected(&state, pane_id, "gemini").await;
+        // OpenCode has no idle rule, so unknown is all it shows at its prompt.
+        detected(&state, pane_id, "opencode").await;
         assert!(send_prompt(&state, pane_id, "true", false, DEFAULT_WAIT)
             .await
             .ok()
@@ -1015,7 +1015,7 @@ mod tests {
     #[tokio::test]
     async fn a_stalled_detector_blocks_prompts() {
         let (state, pane_id) = pane().await;
-        detected(&state, pane_id, "gemini").await;
+        detected(&state, pane_id, "opencode").await;
         let mgr = state.read().await;
         let now = std::time::Instant::now();
         assert_eq!(mgr.prompt_conflict(pane_id, now), None);

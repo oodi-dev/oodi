@@ -863,7 +863,7 @@ mod tests {
         assert_eq!(agent.cli, AgentCli::Codex);
         assert_eq!(agent.model.as_deref(), Some("gpt"));
         assert_eq!(agent.effort.as_deref(), Some("high"));
-        for bad in ["gemini", "", "claude,fixer=reviewer", "claude,opus"] {
+        for bad in ["unknown", "", "claude,fixer=reviewer", "claude,opus"] {
             assert!(parse_agent(bad).is_err(), "{bad}");
         }
 

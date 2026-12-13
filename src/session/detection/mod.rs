@@ -13,7 +13,6 @@ const ENGINE_VERSION: u32 = 4;
 const BUNDLED: &[(&str, &str)] = &[
     ("claude", include_str!("manifests/claude.toml")),
     ("codex", include_str!("manifests/codex.toml")),
-    ("gemini", include_str!("manifests/gemini.toml")),
     ("agy", include_str!("manifests/agy.toml")),
     ("opencode", include_str!("manifests/opencode.toml")),
 ];
@@ -512,20 +511,6 @@ mod tests {
                 Some("osc_title_working"),
             ),
             (
-                "gemini",
-                "│ Allow execution\n❯ Yes",
-                "",
-                AgentState::Blocked,
-                Some("apply_or_allow_change"),
-            ),
-            (
-                "gemini",
-                "esc to cancel",
-                "",
-                AgentState::Working,
-                Some("esc_cancel_working"),
-            ),
-            (
                 "agy",
                 "requesting permission for: ls\ndo you want to proceed?",
                 "",
@@ -604,7 +589,6 @@ mod tests {
             ("claude", true),
             ("codex", true),
             ("agy", true),
-            ("gemini", false),
             ("opencode", false),
             ("custom", false),
         ] {

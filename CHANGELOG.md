@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Removed Gemini CLI support. Antigravity CLI remains supported
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A62-remove-gemini-cli)).
+
 ## [0.0.250] - 2026-12-13
 
 ### Added

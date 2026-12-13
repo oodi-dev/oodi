@@ -1338,7 +1338,7 @@ export function AgentsView({ route, send, request }: Props) {
                     <EmptyState
                       icon={<Icon icon={Bot} size="lg" color="secondary" />}
                       title="No agents detected"
-                      description="Start Claude Code, Codex, Gemini, Antigravity, Grok, or OpenCode in a pane."
+                      description="Start Claude Code, Codex, Antigravity, Grok, or OpenCode in a pane."
                     />
                   </VStack>
                 ) : (

@@ -368,11 +368,6 @@ async fn main() {
         return;
     }
 
-    if let Some(config::SubCommand::GenerateGeminiCliHooks) = args.command {
-        print!("{}", agent_hooks::gemini_cli());
-        return;
-    }
-
     if let Some(config::SubCommand::GenerateAntigravityHooks) = args.command {
         print!("{}", agent_hooks::antigravity());
         return;

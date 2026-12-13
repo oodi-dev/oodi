@@ -5,7 +5,7 @@ sidebar:
   label: "Overview"
 ---
 
-oodi tracks Claude Code, Codex, Gemini CLI, Antigravity CLI, Grok Build, and
+oodi tracks Claude Code, Codex, Antigravity CLI, Grok Build, and
 OpenCode in your panes so you can see which agents need attention. It can
 also run them for you:
 
@@ -20,8 +20,8 @@ also run them for you:
 
 ## Setup
 
-Run this once to set up every agent oodi finds (Claude Code, Codex, Gemini
-CLI, Antigravity CLI, and Grok Build):
+Run this once to set up every agent oodi finds (Claude Code, Codex,
+Antigravity CLI, and Grok Build):
 
 ```sh
 oodi skill setup
@@ -32,15 +32,14 @@ It installs, for each agent:
 - **Status hooks**, which report the agent's state to oodi for more reliable
   status, notifications, and completion messages than detection by process
   and screen alone.
-- **A skill**, for Claude Code, Codex, Antigravity CLI, and Grok Build, that teaches the
-  agent to use oodi: to open windows and panes, run commands there and read
-  their output, ask you with [widgets](../automation/widgets.md), and
+- **A skill** that teaches the agent to open windows and panes, run commands
+  there and read their output, ask you with [widgets](../automation/widgets.md), and
   coordinate other agents. It goes in `~/.claude/skills/oodi` for Claude
   Code (under `CLAUDE_CONFIG_DIR` if set), `~/.gemini/config/skills/oodi`
   for Antigravity CLI, and `~/.agents/skills/oodi` for Codex, Grok Build,
   and other agents, and tells the agent to read the guide `oodi skill show`
   prints.
-- **A context hook**, for the same agents but Grok Build, that tells the agent
+- **A context hook** for all except Grok Build that tells the agent
   at the start of each session which oodi session, window, and pane it runs
   in. Grok Build's session start hooks can't add to its context.
 
@@ -56,7 +55,7 @@ setup again is safe and updates what an older oodi installed.
 | `oodi skill remove`  | Remove it, leaving your other hooks alone    |
 | `oodi skill show`    | Print the guide                              |
 
-`setup` and `remove` take `--agent claude`, `codex`, `gemini`, `agy`, or `grok`
+`setup` and `remove` take `--agent claude`, `codex`, `agy`, or `grok`
 (repeatable), `--dry-run` to report what would change, and `--json`. With no
 agent found, setup puts the skill alone in `~/.agents/skills`. Removing one
 agent keeps a skill in `~/.agents/skills` while another agent set up for
@@ -82,8 +81,7 @@ Build also reports its state itself, through the
 
 To paste the status hooks yourself instead, print them with
 `oodi generate-claude-code-hooks`, `generate-codex-hooks`,
-`generate-gemini-cli-hooks`, `generate-antigravity-hooks`, or
-`generate-grok-hooks`.
+`generate-antigravity-hooks`, or `generate-grok-hooks`.
 
 :::note
 Codex runs hooks in a shared background daemon, which reports every turn to the

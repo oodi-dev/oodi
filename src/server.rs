@@ -519,7 +519,7 @@ pub(crate) async fn api_create_window(
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub(crate) struct PaneNotifyRequest {
-    /// Agent harness hook event name (e.g. "Stop", "AfterAgent").
+    /// Agent harness hook event name (e.g. "Stop", "Notification").
     hook_event_name: Option<String>,
     /// Antigravity's event name. Grok Build sends both, this one in snake
     /// case, so `hook_event_name` wins.
@@ -543,11 +543,9 @@ pub(crate) struct PaneNotifyRequest {
     body: Option<String>,
     /// Claude Code/Codex Stop and SubagentStop: last assistant message.
     last_assistant_message: Option<String>,
-    /// Gemini CLI AfterAgent: final response.
-    prompt_response: Option<String>,
     /// Notification event message.
     message: Option<String>,
-    /// Gemini CLI Notification category.
+    /// Claude Code notification category.
     notification_type: Option<String>,
     /// CC TaskCompleted: task subject line.
     task_subject: Option<String>,
@@ -651,10 +649,6 @@ impl PaneNotifyRequest {
                 self.last_assistant_message
                     .as_ref()
                     .map(|m| truncate_msg(m, 200)),
-            ),
-            "AfterAgent" => (
-                Some("Done".to_string()),
-                self.prompt_response.as_ref().map(|m| truncate_msg(m, 200)),
             ),
             "SubagentStop" => {
                 let agent = self.agent_type.as_deref().unwrap_or("agent");
@@ -825,7 +819,7 @@ fn truncate_msg(s: &str, max: usize) -> String {
     tag = "Notifications",
     operation_id = "notify-pane",
     summary = "Report an agent event",
-    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Gemini CLI, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
     params(
         ("pane_id", description = "Pane ID"),
     ),
@@ -848,7 +842,7 @@ pub(crate) async fn api_pane_notify(
     let (title, notif_body) = body.resolve_title_body(&event);
     let lineage = if matches!(
         event.as_str(),
-        "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" | "AfterTool" | "SessionEnd"
+        "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" | "SessionEnd"
     ) {
         Vec::new()
     } else {
@@ -885,13 +879,10 @@ pub(crate) async fn api_pane_notify(
         "SessionStart"
             | "SessionEnd"
             | "UserPromptSubmit"
-            | "BeforeAgent"
-            | "BeforeModel"
             | "PreInvocation"
             | "PostToolUse"
             | "PostToolUseFailure"
             | "PermissionDenied"
-            | "AfterTool"
             | "Interrupt"
     ) || repeated
         || (idle_prompt && waiting)
@@ -917,7 +908,7 @@ pub(crate) async fn api_pane_notify(
         title,
         body: notif_body,
     };
-    let finished = matches!(event.as_str(), "Stop" | "AfterAgent");
+    let finished = event == "Stop";
     let alert = if finished {
         let held_event = event.clone();
         let alert = mgr.hold_alert(pane_id, event, alert, Instant::now());
@@ -1443,24 +1434,17 @@ fn infer_agent_event(event: &str, notification_type: Option<&str>) -> Option<Age
     match event {
         "SessionStart" => Some(AgentEvent::SessionStart),
         "SessionEnd" => Some(AgentEvent::SessionEnd),
-        "UserPromptSubmit" | "BeforeAgent" | "BeforeModel" | "PreInvocation" => {
-            Some(AgentEvent::TurnStart)
-        }
+        "UserPromptSubmit" | "PreInvocation" => Some(AgentEvent::TurnStart),
         "PermissionRequest" => Some(AgentEvent::PermissionRequest),
-        "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" | "AfterTool" => {
-            Some(AgentEvent::ToolFinished)
-        }
-        "Stop" | "AfterAgent" | "StopFailure" => Some(AgentEvent::TurnFinished),
+        "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => Some(AgentEvent::ToolFinished),
+        "Stop" | "StopFailure" => Some(AgentEvent::TurnFinished),
         "Interrupt" => Some(AgentEvent::Interrupt),
         "Notification"
             if notification_type.is_some_and(|value| {
                 let value = value.to_ascii_lowercase();
                 matches!(
                     value.as_str(),
-                    "toolpermission"
-                        | "permission_prompt"
-                        | "approval_request"
-                        | "approval_required"
+                    "permission_prompt" | "approval_request" | "approval_required"
                 )
             }) =>
         {
@@ -1473,7 +1457,7 @@ fn infer_agent_event(event: &str, notification_type: Option<&str>) -> Option<Age
 /// Map well-known agent-harness hook events to notification severity.
 fn infer_level(event: &str) -> ws::control::NotificationLevel {
     match event {
-        "Stop" | "AfterAgent" => ws::control::NotificationLevel::Attention,
+        "Stop" => ws::control::NotificationLevel::Attention,
         // SubagentStop is intermediate progress during a working run (agent
         // harnesses may spawn many subagents) — not a "come back" signal. It
         // updates the StatusBar dot but no longer pops an OS/toast notification.
@@ -2937,27 +2921,6 @@ mod pane_notification_tests {
     }
 
     #[test]
-    fn resolves_gemini_after_agent_payload() {
-        let request: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
-            "hook_event_name": "AfterAgent",
-            "prompt_response": "Finished the requested refactor.\nMore detail"
-        }))
-        .unwrap();
-
-        assert_eq!(
-            request.resolve_title_body("AfterAgent"),
-            (
-                Some("Done".to_string()),
-                Some("Finished the requested refactor.".to_string())
-            )
-        );
-        assert!(matches!(
-            infer_level("AfterAgent"),
-            ws::control::NotificationLevel::Attention
-        ));
-    }
-
-    #[test]
     fn resolves_grok_payloads() {
         // Grok Build sends each name twice; the camel-case one in snake case.
         let start: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
@@ -3033,24 +2996,6 @@ mod pane_notification_tests {
     }
 
     #[test]
-    fn resolves_gemini_notification_payload() {
-        let request: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
-            "hook_event_name": "Notification",
-            "notification_type": "ToolPermission",
-            "message": "Approval required"
-        }))
-        .unwrap();
-
-        assert_eq!(
-            request.resolve_title_body("Notification"),
-            (
-                Some("ToolPermission".to_string()),
-                Some("Approval required".to_string())
-            )
-        );
-    }
-
-    #[test]
     fn infers_agent_lifecycle_events_from_hooks() {
         assert_eq!(
             infer_agent_event("UserPromptSubmit", None),
@@ -3065,7 +3010,7 @@ mod pane_notification_tests {
             Some(AgentEvent::TurnFinished)
         );
         assert_eq!(
-            infer_agent_event("Notification", Some("ToolPermission")),
+            infer_agent_event("Notification", Some("permission_prompt")),
             Some(AgentEvent::PermissionRequest)
         );
         assert_eq!(infer_agent_event("Notification", Some("Progress")), None);

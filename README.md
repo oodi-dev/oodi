@@ -61,7 +61,6 @@ from scripts and agents with the CLI, REST API, MCP server, and events.
 - Antigravity CLI
 - Claude Code
 - Codex
-- Gemini CLI
 - Grok Build
 - OpenCode
 

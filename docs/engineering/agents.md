@@ -23,10 +23,10 @@ drop (by the session ID `ready` named), fails at once if the first connection
 does, and exits once stdout's reader goes away (`poll` for `POLLOUT`, which
 macOS needs to report it).
 
-`skill.rs` implements `oodi skill setup|status|remove|show`: per agent, the
-status hooks (`extras/*/hooks.json`), and for Claude Code, Codex,
-Antigravity CLI, and Grok Build a skill and, but for Grok Build (whose
-SessionStart hooks can't add context), a context hook. The guide is `skills/oodi/SKILL.md` (also what `npx
+`skill.rs` implements `oodi skill setup|status|remove|show`: Claude Code,
+Codex, Antigravity CLI, and Grok Build each get status hooks
+(`extras/*/hooks.json`) and a skill. All except Grok Build get a context
+hook because Grok Build's SessionStart hooks can't add context. The guide is `skills/oodi/SKILL.md` (also what `npx
 skills add` copies), which `show` prints without its frontmatter; the skill
 is a marked stub telling the agent to run `oodi skill show`, in
 `$CLAUDE_CONFIG_DIR/skills/oodi` (`~/.claude`), `~/.agents/skills/oodi`

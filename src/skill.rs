@@ -1,10 +1,7 @@
-//! `oodi skill`: sets agents up to use oodi. Each agent gets the status
-//! hooks that report its state, and Claude Code, Codex, Antigravity, and Grok
-//! Build also a skill teaching them the oodi CLI, and all but Grok Build (whose
-//! SessionStart hooks can't add context) a SessionStart hook telling them
-//! which pane they run in. The skill is a stub that runs `oodi skill show`, and
-//! the hook runs `oodi skill context`, so both take their text from the
-//! installed oodi when they run.
+//! Each agent gets status hooks and a skill teaching it the oodi CLI.
+//! A SessionStart hook names its pane, except for Grok Build, whose
+//! hooks cannot add context. The skill runs `oodi skill show` and the
+//! hook runs `oodi skill context` to read from the installed oodi.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,12 +28,11 @@ const STUB_VERSION: &str = "1";
 
 #[derive(clap::Subcommand, Clone)]
 pub enum SkillCommand {
-    /// Set up the agents found here (Claude Code, Codex, Gemini CLI,
-    /// Antigravity CLI, Grok Build), or those given with --agent: hooks that
-    /// report their state to oodi, for all but Gemini CLI the oodi skill, and
-    /// for all but Gemini CLI and Grok Build a hook telling them their pane. With no agent found, the skill alone goes into ~/.agents/skills,
-    /// which most agents read. Safe to run again; it updates what an older
-    /// oodi installed.
+    /// Set up Claude Code, Codex, Antigravity CLI, and Grok Build when found,
+    /// or select agents with --agent. Each gets status hooks and the oodi
+    /// skill. All except Grok Build also get a hook that tells them their pane.
+    /// With no agent found, install only the skill in ~/.agents/skills.
+    /// Run again to update what an older oodi installed.
     Setup {
         /// Only this agent. Repeatable.
         #[arg(long = "agent", value_enum, value_name = "AGENT")]
@@ -85,25 +81,17 @@ pub enum SkillCommand {
 pub enum Agent {
     Claude,
     Codex,
-    Gemini,
     Agy,
     Grok,
 }
 
-const AGENTS: [Agent; 5] = [
-    Agent::Claude,
-    Agent::Codex,
-    Agent::Gemini,
-    Agent::Agy,
-    Agent::Grok,
-];
+const AGENTS: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Agy, Agent::Grok];
 
 impl Agent {
     fn label(self) -> &'static str {
         match self {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
-            Agent::Gemini => "Gemini CLI",
             Agent::Agy => "Antigravity CLI",
             Agent::Grok => "Grok Build",
         }
@@ -113,7 +101,6 @@ impl Agent {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
-            Agent::Gemini => "gemini",
             Agent::Agy => "agy",
             Agent::Grok => "grok",
         }
@@ -123,7 +110,6 @@ impl Agent {
         match self {
             Agent::Claude => Target::ClaudeCode,
             Agent::Codex => Target::Codex,
-            Agent::Gemini => Target::GeminiCli,
             Agent::Agy => Target::Antigravity,
             Agent::Grok => Target::Grok,
         }
@@ -133,22 +119,19 @@ impl Agent {
     fn invocation(self) -> &'static str {
         match self {
             Agent::Claude | Agent::Agy | Agent::Grok => "/oodi",
-            _ => "$oodi",
+            Agent::Codex => "$oodi",
         }
     }
 
-    /// Where it reads the skill; `None` if oodi installs none for it.
-    fn skill_dir(self, home: &Path) -> Option<PathBuf> {
+    /// Where it reads the skill.
+    fn skill_dir(self, home: &Path) -> PathBuf {
         match self {
-            Agent::Claude => Some(agent_hooks::claude_dir(home).join("skills").join("oodi")),
+            Agent::Claude => agent_hooks::claude_dir(home).join("skills").join("oodi"),
             // Codex and Grok Build read the shared directory.
-            Agent::Codex | Agent::Grok => Some(shared_dir(home)),
-            Agent::Gemini => None,
-            Agent::Agy => Some(
-                agent_hooks::antigravity_dir(home)
-                    .join("skills")
-                    .join("oodi"),
-            ),
+            Agent::Codex | Agent::Grok => shared_dir(home),
+            Agent::Agy => agent_hooks::antigravity_dir(home)
+                .join("skills")
+                .join("oodi"),
         }
     }
 
@@ -158,22 +141,16 @@ impl Agent {
     }
 
     fn configured(self, home: &Path) -> bool {
-        let gemini = home.join(".gemini");
         match self {
             Agent::Claude => agent_hooks::claude_dir(home).is_dir(),
             Agent::Codex => agent_hooks::codex_dir(home).is_dir(),
-            // Antigravity uses `~/.gemini` too, and setup writes its
-            // `settings.json`, so only files Gemini CLI writes itself count.
-            Agent::Gemini => GEMINI_FILES.iter().any(|file| gemini.join(file).is_file()),
-            Agent::Agy => gemini.join("antigravity-cli").is_dir(),
+            Agent::Agy => home.join(".gemini/antigravity-cli").is_dir(),
             Agent::Grok => agent_hooks::grok_dir(home).is_dir(),
         }
     }
 
-    /// The SessionStart hook naming the pane; `None` without a skill, and for
-    /// Grok Build, whose SessionStart hooks can't add context.
+    /// The SessionStart hook naming the pane. Grok Build cannot add context.
     fn context_hook(self) -> Option<Hooks> {
-        self.skill_dir(Path::new("")).as_ref()?;
         if self == Agent::Grok {
             return None;
         }
@@ -271,13 +248,6 @@ impl Hooks {
         }
     }
 }
-
-/// Files in `~/.gemini` that Gemini CLI writes and Antigravity doesn't.
-const GEMINI_FILES: &[&str] = &[
-    "installation_id",
-    "oauth_creds.json",
-    "google_accounts.json",
-];
 
 fn shared_dir(home: &Path) -> PathBuf {
     home.join(".agents").join("skills").join("oodi")
@@ -489,9 +459,7 @@ fn home() -> Result<PathBuf, String> {
 fn skill_dirs(agents: &[Agent], home: &Path) -> Vec<(PathBuf, Vec<Agent>)> {
     let mut dirs: Vec<(PathBuf, Vec<Agent>)> = Vec::new();
     for &agent in agents {
-        let Some(dir) = agent.skill_dir(home) else {
-            continue;
-        };
+        let dir = agent.skill_dir(home);
         match dirs.iter_mut().find(|(path, _)| *path == dir) {
             Some((_, readers)) => readers.push(agent),
             None => dirs.push((dir, vec![agent])),
@@ -549,7 +517,8 @@ fn setup(agents: &[Agent], dry_run: bool, force: bool) -> Result<Vec<Step>, Stri
     }
     for agent in agents {
         let path = agent.target().config_path()?;
-        if let (Some(hook), Some(dir)) = (agent.context_hook(), agent.skill_dir(&home)) {
+        if let Some(hook) = agent.context_hook() {
+            let dir = agent.skill_dir(&home);
             // The hook points at the skill, so it waits for one.
             let skill_ok = steps.iter().any(|s| {
                 s.part == Part::Skill
@@ -622,7 +591,7 @@ fn other_readers(
     AGENTS
         .into_iter()
         .filter(|agent| !removing.contains(agent))
-        .filter(|agent| agent.skill_dir(home).as_deref() == Some(dir))
+        .filter(|agent| agent.skill_dir(home) == dir)
         .filter(|agent| set_up(*agent))
         .collect()
 }
@@ -745,9 +714,8 @@ fn status(json: bool) -> i32 {
         .into_iter()
         .map(|agent| {
             let path = agent.target().config_path().unwrap_or_default();
-            let skill = agent
-                .skill_dir(&home)
-                .map(|dir| state(Ok(skill_state(&dir)), dir));
+            let dir = agent.skill_dir(&home);
+            let skill = state(Ok(skill_state(&dir)), dir);
             let context = agent
                 .context_hook()
                 .map(|hook| state(hooks_state(&path, &hook), path.clone()));
@@ -803,12 +771,12 @@ fn incomplete(agent: Agent) -> bool {
         return false;
     };
     let stale = |state: Installed| matches!(state, Installed::Missing | Installed::Outdated);
-    let skill = agent.skill_dir(&home).map(|dir| skill_state(&dir));
+    let skill = skill_state(&agent.skill_dir(&home));
     let context = agent
         .context_hook()
         .and_then(|hook| hooks_state(&path, &hook).ok());
     let status = hooks_state(&path, &agent.status_hooks()).ok();
-    [skill, context, status].into_iter().flatten().any(stale)
+    stale(skill) || context.is_some_and(stale) || status.is_some_and(stale)
 }
 
 /// The hook's text: where the agent runs, as JSON the agent reads.
@@ -1005,7 +973,7 @@ mod tests {
         assert!(other_readers(&shared, &[Agent::Grok, Agent::Codex], home, |_| true).is_empty());
         assert!(other_readers(&shared, &[Agent::Grok], home, |_| false).is_empty());
         // Claude Code's skill is its own.
-        let claude = Agent::Claude.skill_dir(home).unwrap();
+        let claude = Agent::Claude.skill_dir(home);
         assert!(other_readers(&claude, &[Agent::Claude], home, |_| true).is_empty());
     }
 
@@ -1125,17 +1093,13 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_alone_is_not_gemini_cli() {
+    fn antigravity_detection_requires_its_own_directory() {
         let home = temp();
         let gemini = home.join(".gemini");
-        fs::create_dir_all(gemini.join("antigravity-cli")).unwrap();
         fs::create_dir_all(gemini.join("config")).unwrap();
-        // What setup writes for Gemini CLI doesn't count either.
-        fs::write(gemini.join("settings.json"), "{}").unwrap();
+        assert!(!Agent::Agy.configured(&home));
+        fs::create_dir_all(gemini.join("antigravity-cli")).unwrap();
         assert!(Agent::Agy.configured(&home));
-        assert!(!Agent::Gemini.configured(&home));
-        fs::write(gemini.join("installation_id"), "id").unwrap();
-        assert!(Agent::Gemini.configured(&home));
         fs::remove_dir_all(home).unwrap();
     }
 

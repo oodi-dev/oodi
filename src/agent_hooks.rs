@@ -13,10 +13,6 @@ pub fn codex() -> &'static str {
     include_str!("../extras/codex/hooks.json")
 }
 
-pub fn gemini_cli() -> &'static str {
-    include_str!("../extras/gemini-cli/hooks.json")
-}
-
 /// Unlike the others, hooks named at the top level of `hooks.json`.
 pub fn antigravity() -> &'static str {
     include_str!("../extras/antigravity/hooks.json")
@@ -32,7 +28,6 @@ pub fn grok() -> &'static str {
 pub enum Target {
     ClaudeCode,
     Codex,
-    GeminiCli,
     Antigravity,
     Grok,
 }
@@ -42,7 +37,6 @@ impl Target {
         match self {
             Self::ClaudeCode => claude_code(),
             Self::Codex => codex(),
-            Self::GeminiCli => gemini_cli(),
             Self::Antigravity => antigravity(),
             Self::Grok => grok(),
         }
@@ -58,7 +52,6 @@ impl Target {
         Ok(match self {
             Self::ClaudeCode => claude_dir(&home).join("settings.json"),
             Self::Codex => codex_dir(&home).join("hooks.json"),
-            Self::GeminiCli => home.join(".gemini").join("settings.json"),
             Self::Antigravity => antigravity_dir(&home).join("hooks.json"),
             // Grok reads every file there; this one is oodi's.
             Self::Grok => grok_dir(&home).join("hooks").join("oodi.json"),
@@ -99,7 +92,7 @@ const NOTIFY_MARKER: &str = " # oodi-notify";
 /// Status hook commands from before they were marked: today's without the
 /// marker, and every earlier release's.
 static UNMARKED: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-    [Target::ClaudeCode, Target::Codex, Target::GeminiCli]
+    [Target::ClaudeCode, Target::Codex]
         .into_iter()
         .flat_map(|target| commands(&target.generated()))
         .filter_map(|command| command.strip_suffix(NOTIFY_MARKER).map(str::to_owned))
@@ -466,7 +459,7 @@ mod tests {
 
     #[test]
     fn generated_hook_snippets_are_valid_json() {
-        for snippet in [claude_code(), codex(), gemini_cli(), grok()] {
+        for snippet in [claude_code(), codex(), grok()] {
             let parsed: serde_json::Value = serde_json::from_str(snippet).unwrap();
             let hooks = parsed["hooks"].as_object().unwrap();
             for event in ["SessionStart", "SessionEnd"] {
