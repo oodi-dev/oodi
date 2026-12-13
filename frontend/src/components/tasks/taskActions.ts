@@ -1,7 +1,16 @@
-import type { TaskView as Task, Workspace } from '../../generated/protocol';
+import type { Step, TaskView as Task, Workspace } from '../../generated/protocol';
 import type { ConfirmSpec } from '../../lib/agentKeys';
-import { cancelEffects, taskRefs } from '../../lib/tasks';
+import {
+  canChangeStages,
+  cancelEffects,
+  focusPane,
+  followsUp,
+  stagesStarted,
+  stepLabel,
+  taskRefs,
+} from '../../lib/tasks';
 import { FORGES, changeRef } from '../ForgeBadge';
+import { MAX_STAGES } from './NewTaskDialog';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
 export interface TaskAbilities {
@@ -127,5 +136,73 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
       (task.phase === 'ready' && task.pr?.status !== 'merged' ? dependentsNote(task, tasks) : ''),
     actionLabel: 'Remove worktree',
     subject: subject(task),
+  };
+}
+
+/** What the task detail's step actions offer, as the task's state allows. */
+export interface StepAbilities {
+  /** The step it's on, while running. */
+  current: Step | undefined;
+  /** The pane the detail shows its agent of, if it does. */
+  agentPane: string | null;
+  /** The pane Go to pane shows, while the detail shows no agent. */
+  goToPane: string | null;
+  remind: boolean;
+  markDone: boolean;
+  restart: boolean;
+  fixChecks: boolean;
+  resolveConflicts: boolean;
+  addReview: boolean;
+  /** The last review stage not yet started, which can be removed. */
+  removableStage: number | null;
+}
+
+export function stepAbilities(
+  task: Task,
+  workspace: Workspace | null,
+  paneExists: (paneId: string | null) => boolean,
+): StepAbilities {
+  const draft = task.phase === 'draft';
+  const current = currentStep(task);
+  const pane = focusPane(task, workspace);
+  // A finished task's agents are done; the pane may stay until cleanup.
+  const agentPane = !isFinished(task) && paneExists(pane) ? pane : null;
+  const asking = task.attention?.reason === 'question' || task.attention?.reason === 'agent_error';
+  const readyOpen = task.phase === 'ready' && prOpen(task);
+  const changeable = canChangeStages(task);
+  const last = task.stages.length - 1;
+  return {
+    current,
+    agentPane,
+    goToPane: !draft && !agentPane && paneExists(pane) ? pane : null,
+    remind: asking && !!current?.launched,
+    markDone: !!current && !current.report,
+    restart: !!current,
+    fixChecks: readyOpen && (task.pr?.checks === 'failure' || !!task.pr?.failed.length),
+    resolveConflicts: readyOpen && !!task.pr?.conflicts,
+    addReview: !draft && changeable && task.stages.length < MAX_STAGES,
+    removableStage: changeable && last >= 0 && last >= stagesStarted(task) ? last : null,
+  };
+}
+
+// What a step that follows up in a running session sends, and to whom.
+const FOLLOW_UPS: Partial<Record<Step['kind'], [string, string]>> = {
+  revise: ["plan review's findings", 'planner'],
+  implement: ['request to implement the plan', 'planner'],
+  self_review: ['review request', 'implementer'],
+  fix: ['findings', 'implementer'],
+  fix_checks: ['failed checks', 'implementer'],
+  resolve_conflicts: ['request to resolve conflicts', 'implementer'],
+};
+
+export function confirmRestart(task: Task, step: Step): ConfirmSpec {
+  const followUp = followsUp(task, step.kind) && FOLLOW_UPS[step.kind];
+  return {
+    title: `Restart ${stepLabel(step)}?`,
+    description: followUp
+      ? `Sends the ${followUp[0]} to the ${followUp[1]} again, or starts a new ${followUp[1]} if it stopped or its pane was closed.`
+      : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.',
+    actionLabel: 'Restart step',
+    subject: `${subject(task)}-step-${task.steps.indexOf(step)}`,
   };
 }

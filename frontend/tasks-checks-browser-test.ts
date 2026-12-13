@@ -5,7 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, waitForAsync, writeConfig } from './browser-test-utils';
+import { expectActionKeys, launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+
+// Step reports' Show more and the timeline's segments have no key yet (task 51).
+const CHECKS_EXEMPT = { exempt: ['[data-task-report] button', '[data-timeline-segment]'] };
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -250,7 +253,28 @@ try {
   assert.equal(task.phase, 'ready');
   const failedCheck = second.getByRole('link', { name: 'CI / test' }).first();
   assert.equal(await failedCheck.getAttribute('href'), 'https://github.com/test/repo/actions/runs/1');
-  await second.getByRole('button', { name: 'Fix checks', exact: true }).click();
+  // By keys: the filter finds it, Enter opens its detail, and C asks the implementer to fix them.
+  const press = async (key: string) => {
+    await page.keyboard.press(key);
+    await settled(page);
+  };
+  await page.locator('[data-agents-view]').focus();
+  await press('/');
+  await page.keyboard.type('Say hello again');
+  await settled(page);
+  await press('ArrowDown');
+  await press('Enter');
+  await page.waitForURL(/\/agents\/tasks\/2$/);
+  assert(
+    await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="detail"]')),
+    'Enter focuses the detail',
+  );
+  const hintLabels = await page
+    .locator('[data-agents-view] [data-agents-hints] button')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
+  assert(hintLabels.includes('C: fix checks'), hintLabels.join(', '));
+  assert((await expectActionKeys(page, CHECKS_EXEMPT)).includes('task-fix-checks'));
+  await press('C');
   await waitForAsync(
     page,
     async () => {
@@ -265,6 +289,11 @@ try {
     undefined,
     60_000,
   );
+  await settled(page);
+  await expectActionKeys(page, CHECKS_EXEMPT);
+  // esc from the detail clears the filter.
+  await press('Escape');
+  assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
 
   // A closed pull request can't be fixed or merged.
   await second.getByRole('button', { name: 'Merge', exact: true }).waitFor();

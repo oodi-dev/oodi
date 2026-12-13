@@ -5,7 +5,7 @@
 # with `oodi task report`, and then, as an interactive agent, takes pasted
 # prompts. A reviewer waits while $OODI_FAKE_AGENTS/ask exists, as if for the
 # user's answer, and an implementer while $OODI_FAKE_AGENTS/hold-implementer
-# does, before it changes anything. One that fixes stops without reporting, until reminded, if
+# does, before it changes anything, appending what it reads to implementer-input-<pane>. One that fixes stops without reporting, until reminded, if
 # $OODI_FAKE_AGENTS/stall exists. Asked to fix failed checks, it adds ci-fixed.txt, which the
 # fake `gh` passes, unless $OODI_FAKE_AGENTS/flaky exists. Asked to resolve
 # conflicts, it runs the prompt's fetch and merge and keeps both sides. A planner
@@ -211,8 +211,14 @@ socket.onmessage = ({ data }) => {
 };
 socket.onclose = () => clearTimeout(timeout);
 JS
-    # Mid-turn while it exists, as if Git were slow.
-    while [ -e "$dir/hold-implementer" ]; do sleep 0.1; done
+    # Mid-turn while it exists, as if Git were slow, recording what it reads meanwhile.
+    while [ -e "$dir/hold-implementer" ]; do
+      if IFS= read -r -t 0.1 -n 1 -d '' c; then
+        printf '%s' "$c" >>"$dir/implementer-input-$OODI_PANE_ID"
+      else
+        sleep 0.1
+      fi
+    done
     git branch -m "$task-hello"
     echo "Hello." >hello.txt
     git add hello.txt

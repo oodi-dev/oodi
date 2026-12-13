@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
@@ -14,6 +14,7 @@ import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
 import { workspaceFolder } from '../../lib/vscodeFolder';
 import { terminalTransparency, useTerminalOptions } from '../TerminalPane';
 import { ChatSurface } from '../ChatSurface';
+import { DOUBLE_ESC_MS } from '../NvimSurface';
 
 /** Session › window › pane, the pane numbered as its badge is. */
 function panePlace(sessions: SessionState[], paneId: string) {
@@ -45,6 +46,10 @@ interface Props {
   run?: (action: string) => void;
   /** Tells the page whether Fit to this screen is offered, and how to fit. */
   onClaim?: (claim: { fit: () => void } | null) => void;
+  /** Set to what focuses the agent's terminal or chat, while it shows. */
+  focusRef?: MutableRefObject<(() => void) | null>;
+  /** A quick second Esc in the agent calls it; the first still reaches the agent. */
+  onDoubleEscape?: () => void;
 }
 
 /**
@@ -63,6 +68,8 @@ export function TaskAgent({
   fitAction,
   run,
   onClaim,
+  focusRef,
+  onDoubleEscape,
 }: Props) {
   const sessions = useStore((s) => s.allSessions);
   const place = panePlace(sessions, paneId);
@@ -79,6 +86,16 @@ export function TaskAgent({
   }, [claim]);
   const boxRef = useRef<HTMLDivElement>(null);
   useFocusInView(boxRef);
+  const focusTerminal = useRef<(() => void) | null>(null);
+  const focusChat = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!focusRef) return;
+    focusRef.current = () => (showChat ? focusChat : focusTerminal).current?.();
+    return () => {
+      focusRef.current = null;
+    };
+  }, [focusRef, showChat]);
+  const lastEsc = useRef(-Infinity);
   // Gone with focus (another step's pane, a finished task), it hands the keys to the view, not <body>.
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -157,6 +174,23 @@ export function TaskAgent({
         // Beside the details (see AgentSplit), the rest of the view's height.
         className="rounded-card-inset-2 relative isolate h-[calc(100cqh-4.5rem)] min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
         style={{ background }}
+        onKeyDownCapture={(e) => {
+          if (!onDoubleEscape) return;
+          if (e.key !== 'Escape' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) {
+            lastEsc.current = -Infinity;
+            return;
+          }
+          if (e.repeat) return;
+          if (e.timeStamp - lastEsc.current < DOUBLE_ESC_MS) {
+            // The second leaves; the first went on to the agent.
+            lastEsc.current = -Infinity;
+            e.preventDefault();
+            e.stopPropagation();
+            onDoubleEscape();
+            return;
+          }
+          lastEsc.current = e.timeStamp;
+        }}
       >
         {showChat ? (
           <TaskChat
@@ -166,9 +200,10 @@ export function TaskAgent({
             send={send}
             // The editor opens over the pane, in the Panes view.
             onOpenFile={() => onGoToPane(paneId)}
+            focusRef={focusChat}
           />
         ) : (
-          <TaskTerminal paneId={paneId} onClaim={setClaim} />
+          <TaskTerminal paneId={paneId} onClaim={setClaim} focusRef={focusTerminal} />
         )}
       </div>
     </VStack>
@@ -256,10 +291,12 @@ const taskFontSize = (size: number) => Math.min(size, Math.max(10, Math.round(si
 function TaskTerminal({
   paneId,
   onClaim,
+  focusRef,
 }: {
   paneId: string;
   /** Offers a claim while another viewer has the size, else null. */
   onClaim: (claim: { fit: () => void } | null) => void;
+  focusRef: MutableRefObject<(() => void) | null>;
 }) {
   const config = useStore((s) => s.config);
   const paneOptions = useTerminalOptions(config);
@@ -297,6 +334,13 @@ function TaskTerminal({
     const timer = window.setTimeout(() => setSlow(true), 1000);
     return () => window.clearTimeout(timer);
   }, [connection]);
+
+  useEffect(() => {
+    focusRef.current = () => termRef.current?.focus();
+    return () => {
+      focusRef.current = null;
+    };
+  }, [focusRef, termRef]);
 
   const offer = connection === 'connected' && !owns;
   useEffect(() => {
@@ -343,16 +387,32 @@ function TaskChat({
   root,
   send,
   onOpenFile,
+  focusRef,
 }: {
   paneId: string;
   chat: NonNullable<PaneState['chat']>;
   root: string | null;
   send: (msg: ClientMessage) => void;
   onOpenFile: () => void;
+  focusRef: MutableRefObject<(() => void) | null>;
 }) {
   const config = useStore((s) => s.config);
   const [focused, setFocused] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    focusRef.current = () => {
+      setFocused(true);
+      // Already focused, the chat focuses its composer only once activated again.
+      window.setTimeout(() => {
+        const box = ref.current;
+        if (box && !box.contains(document.activeElement))
+          box.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
+      }, 0);
+    };
+    return () => {
+      focusRef.current = null;
+    };
+  }, [focusRef]);
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   useWheelToDetails(ref, () => focusedRef.current || !!ref.current?.contains(document.activeElement));

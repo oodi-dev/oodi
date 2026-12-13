@@ -56,8 +56,6 @@ import {
   dependencyLinks,
   dependents,
   draftView,
-  focusPane,
-  followsUp,
   formatDuration,
   formatStepUsage,
   formatTimeSpent,
@@ -89,27 +87,26 @@ import {
   type TaskRow,
   type TaskStage,
 } from '../../lib/tasks';
-import { MAX_STAGES, NewTaskDialog } from './NewTaskDialog';
+import { NewTaskDialog } from './NewTaskDialog';
 import type { NewRequest } from '../../lib/newItem';
 import { AddReviewDialog } from './AddReviewDialog';
 import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
 import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type TimelineNav } from './TaskTimeline';
-import { ConfirmDialog } from '../ConfirmDialog';
 import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type ConfirmSpec, type PageKeyTable } from '../../lib/agentKeys';
+import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/agentKeys';
 import {
   confirmCancel,
   confirmCleanUp,
   confirmDelete,
   confirmMerge,
-  currentStep,
-  isFinished,
-  prOpen,
+  confirmRestart,
+  stepAbilities,
   taskAbilities,
+  type StepAbilities,
   type TaskAbilities,
 } from './taskActions';
-import type { Segment } from '../../lib/taskTimeline';
+import { taskSegments, type Segment, type TimeMode } from '../../lib/taskTimeline';
 import { FORGES, changeRef } from '../ForgeBadge';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
@@ -141,16 +138,6 @@ interface Props {
   /** Lists only the tasks that need the user (the Needs you page). */
   needsYou?: boolean;
 }
-
-// What a step that follows up in a running session sends, and to whom.
-const FOLLOW_UPS: Partial<Record<Step['kind'], [string, string]>> = {
-  revise: ["plan review's findings", 'planner'],
-  implement: ['request to implement the plan', 'planner'],
-  self_review: ['review request', 'implementer'],
-  fix: ['findings', 'implementer'],
-  fix_checks: ['failed checks', 'implementer'],
-  resolve_conflicts: ['request to resolve conflicts', 'implementer'],
-};
 
 export type TasksLayout = 'list' | 'timeline';
 const LAYOUT_KEY = 'oodi.tasks.layout';
@@ -291,6 +278,8 @@ interface TasksCtx {
   isBusy: (id: number, type: TaskAction['type']) => boolean;
   /** The section with focus. */
   section: string | null;
+  /** The detail's agent (terminal or chat) has focus: its keys and their hints stay out, keeping the footer's size. */
+  inAgent: boolean;
   /** The filter field has focus. */
   inFilter: boolean;
   filtering: boolean;
@@ -305,7 +294,33 @@ interface TasksCtx {
   headerAt: TaskGroup | null;
   /** Set by the Show more button. */
   showMore?: boolean;
+  /** The shown task detail's own keys, while it shows a task. */
+  detail: DetailKeys | null;
+  /** Set by a review stage's Remove button. */
+  stageTo?: number;
 }
+
+/** What the task detail's own keys act on. */
+interface DetailKeys {
+  task: Task;
+  step: StepAbilities;
+  /** The agent's chat, shown or hidden, if it has one. */
+  chat: 'shown' | 'hidden' | null;
+  /** Fit to this screen, while offered. */
+  fit: { fit: () => void } | null;
+  /** Whether the description's Show more shows, and whether it shows all. */
+  description: { shown: boolean; open: boolean };
+  /** Whether it shows a timeline. */
+  timeline: boolean;
+}
+
+/** Whether the detail has focus and its task allows `ability` and isn't already doing `type`. */
+const inDetail = (ok: (detail: DetailKeys, ctx: TasksCtx) => boolean, type?: TaskAction['type']) => (ctx: TasksCtx) =>
+  ctx.section === 'detail' &&
+  !ctx.inAgent &&
+  !!ctx.detail &&
+  ok(ctx.detail, ctx) &&
+  !(type && ctx.isBusy(ctx.detail.task.id, type));
 
 /** The selected task's abilities, or none. */
 function canOf(ctx: TasksCtx): TaskAbilities | null {
@@ -399,8 +414,15 @@ export function TasksView({
   }, [editingId, editing]);
   // The task a review stage is being added to.
   const [addingTo, setAddingTo] = useState<number | null>(null);
-  // The step restart being confirmed (the task detail's own step actions).
-  const [restarting, setRestarting] = useState<{ id: number; spec: Omit<ConfirmSpec, 'subject'> } | null>(null);
+  // The detail's agent: Fit to this screen while offered, and what focuses its terminal or chat.
+  const [agentClaim, setAgentClaim] = useState<{ fit: () => void } | null>(null);
+  const agentInput = useRef<(() => void) | null>(null);
+  // The task whose description shows whole, until another shows, and whether its toggle shows.
+  const [descriptionOpen, setDescriptionOpen] = useState<number | null>(null);
+  const [descriptionToggle, setDescriptionToggle] = useState(false);
+  const chatHidden = useStore((s) => s.chatHidden);
+  // The detail's timeline row's scale.
+  const [rowTimeMode, setRowTimeMode] = useTimeMode('task', 'wall');
   // Narrow screens show the list or one task, full width.
   const narrow = useMediaQuery(NARROW_QUERY);
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
@@ -429,6 +451,7 @@ export function TasksView({
   // The section with focus, and whether the filter (in the panel or the view's header) has it.
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
+  const [inAgent, setInAgent] = useState(false);
   // The task whose list or timeline row has focus, and the group whose header has it.
   const [rowAt, setRowAt] = useState<number | null>(null);
   const [headerAt, setHeaderAt] = useState<TaskGroup | null>(null);
@@ -440,7 +463,10 @@ export function TasksView({
     const update = (el: Element | null) => {
       const root = rootRef.current;
       const inside = !!el && !!root?.contains(el);
+      // A dialog over the page (a confirmation, Add review) keeps the section, so its confirmation stays open.
+      if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
       setSection(inside ? (el.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null) : null);
+      setInAgent(inside && !!el.closest('[data-task-agent]'));
       setInFilter(!!el?.closest('[data-agents-view] [data-agent-filter]'));
       const row = inside ? el.closest('[data-task-row]') : null;
       rowFocus.current = row ? Number(row.getAttribute('data-task-row')) : null;
@@ -455,6 +481,7 @@ export function TasksView({
       if (e.relatedTarget) return;
       setSection(null);
       setInFilter(false);
+      setInAgent(false);
       setRowAt(null);
       setHeaderAt(null);
       // Left for nothing, rather than removed.
@@ -618,6 +645,43 @@ export function TasksView({
   /** Runs an action on the selected task. */
   const actOn = (action: TaskAction) => (ctx: TasksCtx) => void act(ctx.selected!.id, action);
 
+  const paneExists = (paneId: string | null) =>
+    !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
+  const detailTask = showDetail ? selected : undefined;
+  const detailStep = detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists);
+  const agentPane = detailStep?.agentPane ?? null;
+  const agentChat =
+    agentPane && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === agentPane && p.chat)))
+      ? chatHidden.has(agentPane)
+        ? 'hidden'
+        : 'shown'
+      : null;
+  const detail: DetailKeys | null =
+    detailTask && detailStep
+      ? {
+          task: detailTask,
+          step: detailStep,
+          chat: agentChat,
+          fit: agentPane && agentChat !== 'shown' ? agentClaim : null,
+          description: {
+            shown: !!detailTask.body && descriptionToggle,
+            open: descriptionOpen === detailTask.id,
+          },
+          timeline: taskSegments(detailTask, now).length > 0,
+        }
+      : null;
+  useEffect(() => {
+    if (descriptionOpen !== null && descriptionOpen !== detailTask?.id) setDescriptionOpen(null);
+  }, [descriptionOpen, detailTask?.id]);
+  /** Gives the keyboard back to the detail, from its agent. */
+  const focusDetail = () => {
+    const section = sectionNamed('detail');
+    if (section) focusSection(section);
+    else host?.focusView();
+  };
+  /** Runs a step action on the detail's task. */
+  const actOnDetail = (action: TaskAction) => (ctx: TasksCtx) => void act(ctx.detail!.task.id, action);
+
   const ctx: TasksCtx = {
     selected: current,
     tasks,
@@ -626,6 +690,7 @@ export function TasksView({
     isBusy,
     section,
     inFilter,
+    inAgent,
     filtering,
     narrow,
     timeline,
@@ -634,6 +699,7 @@ export function TasksView({
     showDetail,
     rowAt,
     headerAt,
+    detail,
   };
   const entries: PageKeyTable<TasksCtx> = [
     {
@@ -749,11 +815,26 @@ export function TasksView({
     {
       action: 'tasks-back',
       keys: ['esc'],
-      label: (ctx) => (ctx.timeline ? 'timeline' : 'all tasks'),
-      // The filter clears first.
-      when: (ctx) => (ctx.narrow || ctx.timeline) && !!selected && !ctx.filtering,
-      run: () => {
+      label: (ctx) => (ctx.timeline ? 'timeline' : ctx.narrow ? 'all tasks' : 'list'),
+      // The filter clears first. Beside the list, from the detail, back to its row.
+      when: (ctx) =>
+        !!selected &&
+        !ctx.filtering &&
+        (ctx.narrow || ctx.timeline || (ctx.showList && ctx.section === 'detail' && !ctx.inAgent)),
+      run: (ctx) => {
         const id = selected!.id;
+        // Beside the list: its row, else its folded group's header, else the list.
+        if (!ctx.narrow && !ctx.timeline) {
+          const root = rootRef.current;
+          const row = root?.querySelector<HTMLElement>(`[data-task-row="${id}"] button`);
+          const header = root?.querySelector<HTMLElement>(`[data-task-group-toggle="${groupOf.get(id)}"]`);
+          const target = row ?? header;
+          if (target) {
+            target.focus();
+            target.scrollIntoView({ block: 'nearest' });
+          } else focusMain();
+          return;
+        }
         setSelectedId(null);
         if (narrow && !timeline) setCursorId(id);
         // Back on its row.
@@ -941,6 +1022,124 @@ export function TasksView({
       when: can('dismiss', 'dismiss'),
       run: actOn({ type: 'dismiss' }),
     },
+    {
+      action: 'task-agent-focus',
+      keys: ['i'],
+      label: (ctx) => (ctx.detail?.chat === 'shown' ? 'focus chat' : 'focus terminal'),
+      when: inDetail((detail) => !!detail.step.agentPane),
+      run: () => {
+        if (!agentInput.current) return false;
+        agentInput.current();
+      },
+    },
+    {
+      action: 'task-restart-step',
+      keys: ['R'],
+      label: 'restart step',
+      when: inDetail((detail) => detail.step.restart, 'restart_step'),
+      confirm: (ctx) => confirmRestart(ctx.detail!.task, ctx.detail!.step.current!),
+      run: actOnDetail({ type: 'restart_step' }),
+    },
+    {
+      action: 'task-mark-done',
+      keys: ['f'],
+      label: 'mark step done',
+      when: inDetail((detail) => detail.step.markDone, 'mark_done'),
+      run: actOnDetail({ type: 'mark_done', summary: null }),
+    },
+    {
+      action: 'task-remind',
+      keys: ['p'],
+      label: 'remind to report',
+      when: inDetail((detail) => detail.step.remind, 'nudge'),
+      run: actOnDetail({ type: 'nudge' }),
+    },
+    {
+      action: 'task-fix-checks',
+      keys: ['C'],
+      label: 'fix checks',
+      when: inDetail((detail) => detail.step.fixChecks, 'fix_checks'),
+      run: actOnDetail({ type: 'fix_checks' }),
+    },
+    {
+      action: 'task-resolve-conflicts',
+      keys: ['M'],
+      label: 'resolve conflicts',
+      when: inDetail((detail) => detail.step.resolveConflicts, 'resolve_conflicts'),
+      run: actOnDetail({ type: 'resolve_conflicts' }),
+    },
+    {
+      action: 'task-add-review',
+      keys: ['a'],
+      label: 'add review',
+      when: inDetail((detail) => detail.step.addReview),
+      run: (ctx) => setAddingTo(ctx.detail!.task.id),
+    },
+    {
+      action: 'task-remove-stage',
+      keys: ['D'],
+      label: 'remove last review',
+      when: inDetail((detail, ctx) => ctx.stageTo != null || detail.step.removableStage != null, 'remove_stage'),
+      run: (ctx) => {
+        const task = ctx.detail!.task;
+        void act(task.id, {
+          type: 'remove_stage',
+          index: ctx.stageTo ?? ctx.detail!.step.removableStage!,
+          expected_stages: task.stages,
+        });
+      },
+    },
+    {
+      action: 'task-go-to-pane',
+      keys: ['g'],
+      label: 'go to pane',
+      when: inDetail((detail) => !!detail.step.goToPane),
+      run: (ctx) => onGoToPane(ctx.detail!.step.goToPane!),
+    },
+    {
+      action: 'task-open-pane',
+      keys: ['o'],
+      label: 'open in Panes',
+      when: inDetail((detail) => !!detail.step.agentPane),
+      run: (ctx) => onGoToPane(ctx.detail!.step.agentPane!),
+    },
+    {
+      action: 'task-agent-chat',
+      keys: ['h'],
+      label: (ctx) => (ctx.detail?.chat === 'shown' ? 'show terminal' : 'show chat'),
+      when: inDetail((detail) => detail.chat !== null),
+      run: (ctx) => useStore.getState().toggleChat(ctx.detail!.step.agentPane!, ctx.detail!.chat === 'hidden'),
+    },
+    {
+      action: 'task-agent-fit',
+      keys: ['='],
+      label: 'fit to this screen',
+      when: inDetail((detail) => !!detail.fit),
+      run: (ctx) => ctx.detail!.fit!.fit(),
+    },
+    {
+      action: 'task-time-scale',
+      keys: ['+', '-'],
+      label: 'time scale',
+      when: inDetail((detail) => detail.timeline),
+      // + spreads time out to the wall clock; - collapses idle spans.
+      run: (_ctx, e) => {
+        setRowTimeMode(e?.key === '-' ? 'active' : 'wall');
+        // A focused scale moves its focus to the checked option, which alone takes Tab.
+        requestAnimationFrame(() => {
+          const scale = rootRef.current?.querySelector('[data-task-detail] [data-agent-action="task-time-scale"]');
+          if (!scale?.contains(document.activeElement)) return;
+          scale.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+        });
+      },
+    },
+    {
+      action: 'task-description',
+      keys: ['v'],
+      label: (ctx) => (ctx.detail?.description.open ? 'show less' : 'show more'),
+      when: inDetail((detail) => detail.description.shown),
+      run: (ctx) => setDescriptionOpen(ctx.detail!.description.open ? null : ctx.detail!.task.id),
+    },
   ];
   // Keys other than the filter's own don't run from it, so they show no hints there.
   const table: PageKeyTable<TasksCtx> = entries.map((entry) =>
@@ -999,9 +1198,6 @@ export function TasksView({
     gone.current = null;
     seen.current = current ? { id: current.id, ids: ordered.map((task) => task.id) } : null;
   });
-
-  const paneExists = (paneId: string | null) =>
-    !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
 
   const noMatch = shown.length === 0 && !nothing && (
     <Text type="supporting" color="secondary">
@@ -1085,14 +1281,6 @@ export function TasksView({
   return (
     <HStack ref={rootRef} gap={4} className="h-full min-h-0" vAlign="stretch" data-task-view>
       {keys.confirm}
-      <ConfirmDialog
-        spec={restarting?.spec ?? null}
-        onClose={() => setRestarting(null)}
-        onConfirm={() => {
-          if (restarting) void act(restarting.id, { type: 'restart_step' });
-          setRestarting(null);
-        }}
-      />
       <NewTaskDialog
         isOpen={!!editing}
         draft={editing}
@@ -1166,11 +1354,18 @@ export function TasksView({
               now={now}
               act={(action) => act(selected.id, action)}
               isBusy={(type) => isBusy(selected.id, type)}
-              run={keys.run}
-              confirmRestart={(spec) => setRestarting({ id: selected.id, spec })}
-              onAddReview={() => setAddingTo(selected.id)}
+              // Its buttons act as its keys do from the detail, wherever focus is.
+              // WebKit doesn't focus a clicked button, so focus may still be in the agent.
+              run={(action, overrides) => keys.run(action, { section: 'detail', inAgent: false, ...overrides })}
+              step={detail?.step ?? stepAbilities(selected, taskWorkspace(selected, workspaces), paneExists)}
+              onClaim={setAgentClaim}
+              agentInput={agentInput}
+              onAgentEscape={focusDetail}
+              descriptionOpen={descriptionOpen === selected.id}
+              onDescriptionToggleShown={setDescriptionToggle}
+              timeMode={rowTimeMode}
+              onTimeModeChange={setRowTimeMode}
               onGoToPane={onGoToPane}
-              paneExists={paneExists}
               send={send}
               back={
                 (narrow || timeline) && (
@@ -1326,12 +1521,22 @@ interface DetailProps {
   act: (action: TaskAction) => Promise<void>;
   isBusy: (type: TaskAction['type']) => boolean;
   /** Runs a page key's action (`TasksView`'s table), confirming as its key does. */
-  run: (action: string) => void;
-  /** Confirms restarting the step, then restarts it. */
-  confirmRestart: (spec: Omit<ConfirmSpec, 'subject'>) => void;
-  onAddReview: () => void;
+  run: (action: string, overrides?: { stageTo?: number }) => void;
+  /** Its step actions, as the task's state allows. */
+  step: StepAbilities;
+  /** Tells the page whether its agent offers Fit to this screen. */
+  onClaim: (claim: { fit: () => void } | null) => void;
+  /** Set to what focuses its agent's terminal or chat. */
+  agentInput: React.MutableRefObject<(() => void) | null>;
+  /** A double Esc in its agent. */
+  onAgentEscape: () => void;
+  /** Whether its description shows whole, and whether its toggle shows. */
+  descriptionOpen: boolean;
+  onDescriptionToggleShown: (shown: boolean) => void;
+  /** Its timeline's scale. */
+  timeMode: TimeMode;
+  onTimeModeChange: (mode: TimeMode) => void;
   onGoToPane: (paneId: string) => void;
-  paneExists: (paneId: string | null) => boolean;
   send: (msg: ClientMessage) => void;
   /** Leads back to the list or timeline, where they don't show beside it. */
   back: ReactNode;
@@ -1344,30 +1549,30 @@ function TaskDetail({
   act,
   isBusy,
   run,
-  confirmRestart,
-  onAddReview,
+  step,
+  onClaim,
+  agentInput,
+  onAgentEscape,
+  descriptionOpen,
+  onDescriptionToggleShown,
+  timeMode,
+  onTimeModeChange,
   onGoToPane,
-  paneExists,
   send,
   back,
 }: DetailProps) {
   const animate = useAnimate(task);
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
-  const finished = isFinished(task);
-  const current = currentStep(task);
   const workspace = useTaskWorkspace(task);
-  const pane = focusPane(task, workspace);
-  // A finished task's agents are done; the pane may stay until cleanup.
-  const agentPane = !finished && paneExists(pane) ? pane : null;
+  const { agentPane } = step;
   const attention = task.attention;
   const epicClosed = useStore(
     (s) => task.epic != null && s.epics.some((e) => e.id === task.epic && e.state === 'closed'),
   );
   const can = taskAbilities(task, workspace, epicClosed);
-  const asking = attention?.reason === 'question' || attention?.reason === 'agent_error';
 
-  // The task's own actions run through the page's keys; its step's (`data-task-step-action`) are the detail's.
+  // Every button runs the page's key table, so a click confirms as its key does.
   const actions = (
     <HStack gap={2} wrap="wrap">
       {can.start && (
@@ -1390,23 +1595,23 @@ function TaskDetail({
           onClick={() => run('task-edit')}
         />
       )}
-      {!isDraft && !agentPane && paneExists(pane) && (
+      {step.goToPane && (
         <Button
           label="Go to pane"
           variant={attention ? 'primary' : 'secondary'}
           size="sm"
-          data-task-step-action
-          onClick={() => pane && onGoToPane(pane)}
+          data-agent-action="task-go-to-pane"
+          onClick={() => run('task-go-to-pane')}
         />
       )}
-      {asking && current?.launched && (
+      {step.remind && (
         <Button
           label="Remind to report"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('nudge')}
-          data-task-step-action
-          onClick={() => void act({ type: 'nudge' })}
+          data-agent-action="task-remind"
+          onClick={() => run('task-remind')}
         />
       )}
       {can.dismiss && (
@@ -1420,35 +1625,24 @@ function TaskDetail({
           onClick={() => run('task-dismiss')}
         />
       )}
-      {current && !current.report && (
+      {step.markDone && (
         <Button
           label="Mark step done"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('mark_done')}
-          data-task-step-action
-          onClick={() => void act({ type: 'mark_done', summary: null })}
+          data-agent-action="task-mark-done"
+          onClick={() => run('task-mark-done')}
         />
       )}
-      {current && (
+      {step.restart && (
         <Button
           label="Restart step"
           size="sm"
           variant="secondary"
           isDisabled={isBusy('restart_step')}
-          data-task-step-action
-          onClick={() =>
-            confirmRestart({
-              title: `Restart ${stepLabel(current)}?`,
-              description: (() => {
-                const followUp = followsUp(task, current.kind) && FOLLOW_UPS[current.kind];
-                return followUp
-                  ? `Sends the ${followUp[0]} to the ${followUp[1]} again, or starts a new ${followUp[1]} if it stopped or its pane was closed.`
-                  : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.';
-              })(),
-              actionLabel: 'Restart step',
-            })
-          }
+          data-agent-action="task-restart-step"
+          onClick={() => run('task-restart-step')}
         />
       )}
       {can.retry && (
@@ -1461,24 +1655,24 @@ function TaskDetail({
           onClick={() => run('task-retry')}
         />
       )}
-      {task.phase === 'ready' && prOpen(task) && (task.pr?.checks === 'failure' || !!task.pr?.failed.length) && (
+      {step.fixChecks && (
         <Button
           label="Fix checks"
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
           isDisabled={isBusy('fix_checks')}
-          data-task-step-action
-          onClick={() => void act({ type: 'fix_checks' })}
+          data-agent-action="task-fix-checks"
+          onClick={() => run('task-fix-checks')}
         />
       )}
-      {task.phase === 'ready' && prOpen(task) && task.pr?.conflicts && (
+      {step.resolveConflicts && (
         <Button
           label="Resolve conflicts"
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
           isDisabled={isBusy('resolve_conflicts')}
-          data-task-step-action
-          onClick={() => void act({ type: 'resolve_conflicts' })}
+          data-agent-action="task-resolve-conflicts"
+          onClick={() => run('task-resolve-conflicts')}
         />
       )}
       {can.merge && (
@@ -1491,14 +1685,14 @@ function TaskDetail({
           onClick={() => run('task-merge')}
         />
       )}
-      {!isDraft && canChangeStages(task) && task.stages.length < MAX_STAGES && (
+      {step.addReview && (
         <Button
           label="Add review"
           icon={<Plus />}
           size="sm"
           variant="secondary"
-          data-task-step-action
-          onClick={onAddReview}
+          data-agent-action="task-add-review"
+          onClick={() => run('task-add-review')}
         />
       )}
       {can.backToDraft && (
@@ -1569,6 +1763,13 @@ function TaskDetail({
             paneId={agentPane}
             send={send}
             onGoToPane={onGoToPane}
+            openAction="task-open-pane"
+            chatAction="task-agent-chat"
+            fitAction="task-agent-fit"
+            run={run}
+            onClaim={onClaim}
+            focusRef={agentInput}
+            onDoubleEscape={onAgentEscape}
           />
         )
       }
@@ -1591,7 +1792,14 @@ function TaskDetail({
       </VStack>
       {task.body && (
         // TaskDetail is keyed by task, so another task starts collapsed.
-        <CollapsibleText text={task.body} data-task-description />
+        <CollapsibleText
+          text={task.body}
+          open={descriptionOpen}
+          onOpenChange={() => run('task-description')}
+          onToggleShown={onDescriptionToggleShown}
+          action="task-description"
+          data-task-description
+        />
       )}
       {attention && (
         <Banner
@@ -1607,13 +1815,20 @@ function TaskDetail({
       <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <TaskFacts task={task} now={now} act={act} isBusy={isBusy} />
         <TaskDependencies task={task} tasks={tasks} act={act} isBusy={isBusy} />
-        <TaskTimelineRow task={task} now={now} onSegment={(segment) => revealRow(task, segment, animations)} />
+        <TaskTimelineRow
+          task={task}
+          now={now}
+          onSegment={(segment) => revealRow(task, segment, animations)}
+          mode={timeMode}
+          onModeChange={onTimeModeChange}
+          action="task-time-scale"
+        />
         <TaskSteps
           task={task}
           animate={animate}
           onRemoveStage={
             canChangeStages(task) && !isBusy('remove_stage')
-              ? (index) => void act({ type: 'remove_stage', index, expected_stages: task.stages })
+              ? (index) => run('task-remove-stage', { stageTo: index })
               : undefined
           }
         />
@@ -1915,7 +2130,12 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress) {
         details: real && (real.launched || real.attempts.length > 0 || real.report) && (
           <VStack gap={0.5}>
             <StepStats task={task} step={real} />
-            {real.report && <StepReport report={real.report} step={label} />}
+            {real.report && (
+              // Its Show more has no page key yet, as the timeline row's segments have none (task 51).
+              <div data-task-report>
+                <StepReport report={real.report} step={label} />
+              </div>
+            )}
           </VStack>
         ),
       };
@@ -2139,6 +2359,7 @@ function TaskSteps({
                         stage != null ? (
                           <IconButton
                             label={`Remove ${view.label.toLowerCase()}`}
+                            data-agent-action="task-remove-stage"
                             icon={<X />}
                             variant="ghost"
                             size="sm"
