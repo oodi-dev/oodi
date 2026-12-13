@@ -140,6 +140,10 @@ fn summary(task: &Placed) -> Option<String> {
 const CRITERIA: &str = "whether it does what the task asks, correctness, edge cases, error \
 handling, tests, and code quality. Verify your findings rather than guessing.";
 
+const VERIFY: &str = "If you change code, batch the fixes for this step and run the project's \
+local checks, lint, tests, and relevant browser tests before reporting. oodi pushes the \
+commits together after your report.";
+
 const TAIL: &str = "Stay on the task's branch: don't create or switch to another. Write the task number without `#` in commits and reports (\"task 12\", not \
 \"#12\"): forges link `#12` to issue or pull request 12. Run `oodi` as `\"$OODI_BIN\"` if \
 it isn't on PATH. The report is how oodi knows you're finished, so always end with it, then \
@@ -300,6 +304,7 @@ If the change caused it, fix it, commit with clear messages, and leave the worki
 Don't push: oodi does, and the checks run again. If the failure isn't caused by the change, \
 such as a flaky test, an outage, or missing secrets, don't change anything, and say so in \
 your summary. {ask}\n\n\
+{VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n",
         task.id,
     )
@@ -333,6 +338,7 @@ so that both the task's changes and those made on `{base}` keep working. Run the
 project has them, commit the merge, and leave the working tree clean. Don't rebase or amend \
 commits already pushed: oodi pushes without force. Don't push either: oodi does, and the \
 checks run again. {ask}\n\n\
+{VERIFY}\n\n\
 When you're finished, report how you resolved the conflicts:\n\n{done}\n\n{TAIL}\n",
         task.id,
     )
@@ -393,6 +399,7 @@ number, for example `git branch -m {}-fix-login-timeout`.",
 Implement the task completely, with tests where the project has them. Commit your work with \
 clear messages and leave the working tree clean. Don't push or open a pull request: oodi \
 does that, using your summary as the pull request's description.\n\n{ask}\n\n\
+{VERIFY}\n\n\
 When you're finished, report a summary of what you changed and why, written as a pull \
 request description:\n\n{done}\n\n{TAIL}{next}\n"
     )
@@ -531,6 +538,7 @@ If you found nothing worth fixing, report done instead, saying what you checked:
         text.push_str(&format!(
             "Then fix what you found. Commit each fix with a clear message and leave the \
 working tree clean. Don't push.\n\n{ask}\n\n\
+{VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n"
         ));
     }
@@ -546,6 +554,7 @@ fn self_review(task: &Placed, step: &Step) -> String {
 Look at it afresh, carefully and critically: {CRITERIA}\n\n\
 Then fix what you found. Commit each fix with a clear message and leave the working tree \
 clean. Don't push.\n\n{ask}\n\n\
+{VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n",
         task.id,
         step.stage.unwrap_or(0) + 1,
@@ -577,6 +586,7 @@ pub fn fix(task: &Placed, step: &Step) -> String {
 Fix the ones you agree with, commit with clear messages, and leave the working tree clean. \
 Don't push. If you disagree with a finding, don't change it, and say why in your summary.\
 {settle} {ask}\n\n\
+{VERIFY}\n\n\
 When you're finished, report what you fixed and what you declined:\n\n{done}\n\n{TAIL}\n",
         stage + 1,
         task.id,
@@ -728,6 +738,7 @@ mod tests {
         let text = start(&task, &step);
         assert!(text.contains("task 12: Fix login"));
         assert!(text.contains("Logins time out."));
+        assert!(text.contains(VERIFY));
         assert!(text.contains("git branch -m 12-"));
         assert!(text.contains("oodi task report done"));
     }
@@ -796,8 +807,10 @@ mod tests {
         );
         let own = start(&task(Fixer::Reviewer), &step);
         assert!(own.contains("fix what you found") && !own.contains("report findings"));
+        assert!(own.contains(VERIFY));
         assert!(own.contains("git diff 0123456789ab...HEAD"));
         let theirs = start(&task(Fixer::Implementer), &step);
+        assert!(!theirs.contains(VERIFY));
         assert!(theirs.contains("Don't change any files") && theirs.contains("report findings"));
     }
 
@@ -835,6 +848,7 @@ mod tests {
         });
         let step = Step::new(StepKind::FixChecks, None, task.implementer.clone());
         let text = follow_up(&task, &step);
+        assert!(text.contains(VERIFY));
         assert!(text.contains("- CI / test: https://x/1"));
         assert!(text.contains("gh pr checks https://github.com/a/b/pull/7"));
         assert!(text.contains("--repo github.com/a/b --log-failed"));
@@ -1043,6 +1057,7 @@ mod tests {
         let text = start(&task, &step);
         assert!(text.contains("Follow the recorded plan"));
         assert!(text.contains("<plan>\n1. Raise the timeout.\n</plan>"));
+        assert!(text.contains(VERIFY));
         assert!(text.contains("git branch -m 12-"));
 
         // Both entry points use the recorded plan, including revisions.

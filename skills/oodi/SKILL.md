@@ -281,6 +281,10 @@ oodi task delete "$id"             # drops a finished task from the list
 
 Cancel, merge, clean up, delete, start, and mark done only when the user asked.
 
+When changing code on a task, finish the step's fixes together. Run the
+repository's local checks, lint, tests, and relevant browser tests before
+reporting. Leave pushing to oodi so the commits start one CI run per step.
+
 If you work on a task yourself (your first prompt says so), you can't create
 or start tasks: do the work in yours, create a draft for the user to start, or
 suggest others in your report. Drafts join your task's epic, if it has one,

@@ -17,6 +17,10 @@ The `justfile` is the source of truth. Run `just` to list recipes.
 - Use `just test` for Rust, `just test-frontend` for frontend units, and
   `just test-browser` for browser regressions. Read the testing guide for
   specialized suites. Browser tests wait on conditions and use isolated stacks.
+- Before pushing or reporting a task step with changes, run `just check`,
+  `just lint`, `just test`, and `just test-browser-files <files...>` for the
+  affected flows. Batch fixes into one push. On tasks, let oodi push after
+  your report.
 - **Always run `just fmt` before committing.**
 
 ## Shared rules

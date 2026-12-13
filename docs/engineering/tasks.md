@@ -85,7 +85,11 @@ until the resume time; `resume_interrupted` leaves paused chats to
 notifies when a poll finds a manual-merge task `mergeable`, once per PR
 head (`Task::ready_notified` keeps every head announced), and once a task
 is merged (`merged_notified`), before its cleanup; tabs keep a ready toast
-while the task is in the `ready` group. After each step oodi
+while the task is in the `ready` group.
+
+Prompts for steps that edit code ask agents to batch fixes and run the
+project's local checks and relevant browser tests before reporting.
+After each step oodi
 commits leftovers and pushes; after the implementation it opens a draft PR
 through the forge of `origin` (`git.rs` dispatches to `forge/{github,gitlab,
 gitea}.rs`: `gh`, `glab` merge requests, `gt`; `TaskPr::forge` says which),
