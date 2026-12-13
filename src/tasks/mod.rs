@@ -2369,7 +2369,7 @@ pub(crate) fn trimmed(text: &str, max: usize) -> String {
     format!("{}…", &text[..end])
 }
 
-fn check_agent(agent: &AgentSpec) -> Result<AgentSpec, String> {
+pub(crate) fn check_agent(agent: &AgentSpec) -> Result<AgentSpec, String> {
     let clean = |value: &Option<String>, what: &str| -> Result<Option<String>, String> {
         let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
             return Ok(None);

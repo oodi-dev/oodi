@@ -2408,6 +2408,8 @@ pub struct ClientConfig {
     pub format_on_save: bool,
     /// `[native-editor] vim`.
     pub vim_mode: bool,
+    /// `[epics] agent`.
+    pub epics_agent: Option<crate::tasks::AgentCli>,
     /// `[chat] default-agent`.
     pub chat_default_agent: crate::tasks::AgentCli,
     /// The chat agents whose CLI the server found, for the chat menus.
@@ -3631,6 +3633,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         editor: off.fallback(file.editor.unwrap_or(Editor::Native)),
         format_on_save: file.native_editor.format_on_save,
         vim_mode: file.native_editor.vim,
+        epics_agent: file.epics.agent,
         chat_default_agent: file.chat.default_agent,
         chat_agents: crate::chat::agents::installed(),
         task_interface: file.tasks.interface,

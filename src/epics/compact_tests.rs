@@ -30,10 +30,7 @@ async fn app() -> (AppState, Scratch, EpicId) {
     let new = NewEpic {
         title: "Storage".into(),
         body: "Move the docs to [the design](design.md).".into(),
-        repo: None,
-        planner: false,
-        planner_starts: false,
-        from_workspace: None,
+        ..Default::default()
     };
     let id = control::create(&state, TaskCaller::default(), new)
         .await

@@ -7,7 +7,8 @@ use reqwest::Method;
 use super::control::EpicAction;
 use super::EpicId;
 use crate::api_client::request;
-use crate::tasks::cli::{fail, text_or_stdin};
+use crate::tasks::cli::{fail, parse_agent, text_or_stdin};
+use crate::tasks::AgentSpec;
 
 /// `E3` or `3`.
 pub fn parse_epic(text: &str) -> Result<EpicId, String> {
@@ -35,6 +36,15 @@ pub enum EpicCommand {
         /// splits the goal into draft tasks and keeps the docs current.
         #[arg(long, requires = "repo", conflicts_with = "from_workspace")]
         planner: bool,
+        /// Planner CLI, optionally AGENT[,model=MODEL][,effort=EFFORT].
+        #[arg(long, value_parser = parse_agent, requires = "planner")]
+        agent: Option<AgentSpec>,
+        /// Planner model (default: the CLI's).
+        #[arg(long, requires = "planner")]
+        model: Option<String>,
+        /// Planner effort (default: the CLI's).
+        #[arg(long, requires = "planner")]
+        effort: Option<String>,
         /// Let its planner start the tasks it creates, rather than leave them
         /// drafts for you to start.
         #[arg(long)]
@@ -165,6 +175,15 @@ pub enum PlannerCommand {
         /// The primary repository, if the epic has none or to change it.
         #[arg(long)]
         repo: Option<String>,
+        /// Planner CLI, optionally AGENT[,model=MODEL][,effort=EFFORT].
+        #[arg(long, value_parser = parse_agent)]
+        agent: Option<AgentSpec>,
+        /// Planner model (default: the CLI's).
+        #[arg(long)]
+        model: Option<String>,
+        /// Planner effort (default: the CLI's).
+        #[arg(long)]
+        effort: Option<String>,
         /// Let the planner start the tasks it creates.
         #[arg(long, conflicts_with = "no_planner_starts")]
         planner_starts: bool,
@@ -180,6 +199,9 @@ struct New<'a> {
     body: Option<&'a String>,
     repo: Option<&'a str>,
     planner: bool,
+    agent: Option<crate::tasks::AgentCli>,
+    model: Option<String>,
+    effort: Option<String>,
     planner_starts: bool,
     from_workspace: Option<crate::workspaces::WorkspaceId>,
 }
@@ -193,6 +215,9 @@ pub async fn run(profile: Option<&str>, command: &EpicCommand) -> i32 {
             repo,
             planner,
             planner_starts,
+            agent,
+            model,
+            effort,
             from_workspace,
         } => {
             let new = New {
@@ -200,6 +225,9 @@ pub async fn run(profile: Option<&str>, command: &EpicCommand) -> i32 {
                 body: body.as_ref().or(body_flag.as_ref()),
                 repo: repo.as_deref(),
                 planner: *planner,
+                agent: agent.as_ref().map(|a| a.cli),
+                model: model.clone().or_else(|| agent.as_ref()?.model.clone()),
+                effort: effort.clone().or_else(|| agent.as_ref()?.effort.clone()),
                 planner_starts: *planner_starts,
                 from_workspace: *from_workspace,
             };
@@ -277,6 +305,9 @@ pub async fn run(profile: Option<&str>, command: &EpicCommand) -> i32 {
                     repo,
                     planner_starts,
                     no_planner_starts,
+                    agent,
+                    model,
+                    effort,
                 },
         } => {
             let repo = match repo.as_deref().map(crate::tasks::cli::absolute_repo) {
@@ -293,6 +324,9 @@ pub async fn run(profile: Option<&str>, command: &EpicCommand) -> i32 {
                 EpicAction::StartPlanner {
                     repo,
                     planner_starts: starts,
+                    agent: agent.as_ref().map(|a| a.cli),
+                    model: model.clone().or_else(|| agent.as_ref()?.model.clone()),
+                    effort: effort.clone().or_else(|| agent.as_ref()?.effort.clone()),
                 },
             )
         }
@@ -358,6 +392,9 @@ async fn create(profile: Option<&str>, new: New<'_>) -> i32 {
         repo,
         planner,
         planner_starts,
+        agent,
+        model,
+        effort,
         from_workspace,
     } = new;
     let body = match body {
@@ -376,6 +413,9 @@ async fn create(profile: Option<&str>, new: New<'_>) -> i32 {
         "body": body,
         "repo": repo,
         "planner": planner,
+        "agent": agent,
+        "model": model,
+        "effort": effort,
         "planner_starts": planner_starts,
         "from_workspace": from_workspace,
     });
@@ -481,6 +521,9 @@ mod tests {
                 body_flag: None,
                 repo: Some("/r".into()),
                 planner: false,
+                agent: None,
+                model: None,
+                effort: None,
                 planner_starts: false,
                 from_workspace: None,
             }
@@ -493,6 +536,9 @@ mod tests {
                 body_flag: Some("The goal".into()),
                 repo: None,
                 planner: false,
+                agent: None,
+                model: None,
+                effort: None,
                 planner_starts: false,
                 from_workspace: None,
             }
@@ -533,9 +579,17 @@ mod tests {
                     repo: None,
                     planner_starts: true,
                     no_planner_starts: false,
+                    agent: None,
+                    model: None,
+                    effort: None,
                 },
             }
         );
+        for flag in ["--agent", "--model", "--effort"] {
+            assert!(parse(&["create", "T", "--repo", "/r", flag, "codex"]).is_err());
+            assert!(parse(&["create", "T", "--repo", "/r", "--planner", flag, "codex"]).is_ok());
+            assert!(parse(&["planner", "E3", "start", flag, "codex"]).is_ok());
+        }
         assert!(parse(&["planner", "E3"]).is_err());
         assert_eq!(
             parse(&[

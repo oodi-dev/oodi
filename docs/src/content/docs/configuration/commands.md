@@ -1784,6 +1784,9 @@ Options:
       --body <TEXT>                 The goal, as the second argument gives it
       --repo <REPO>                 The primary repository (a directory or a URL to clone), where its planner works
       --planner                     Start its planner: an agent in a new workspace in `--repo` that splits the goal into draft tasks and keeps the docs current
+      --agent <AGENT>               Planner CLI, optionally AGENT[,model=MODEL][,effort=EFFORT]
+      --model <MODEL>               Planner model (default: the CLI's)
+      --effort <EFFORT>             Planner effort (default: the CLI's)
       --planner-starts              Let its planner start the tasks it creates, rather than leave them drafts for you to start
       --from-workspace <WORKSPACE>  Make this standalone workspace (`W12` or `12`) its planner's: its agent becomes the planner, keeping its conversation, and its repository the epic's
 ```
@@ -1942,6 +1945,22 @@ Commands:
 
 Arguments:
   <ID>
+```
+
+##### `oodi epic planner <ID> start`
+
+Start the epic's planner in a new workspace in its primary repository, or a new planner agent in its workspace if the last one is gone
+
+```text
+Usage: oodi epic planner <ID> start [OPTIONS]
+
+Options:
+      --repo <REPO>        The primary repository, if the epic has none or to change it
+      --agent <AGENT>      Planner CLI, optionally AGENT[,model=MODEL][,effort=EFFORT]
+      --model <MODEL>      Planner model (default: the CLI's)
+      --effort <EFFORT>    Planner effort (default: the CLI's)
+      --planner-starts     Let the planner start the tasks it creates
+      --no-planner-starts  Leave the tasks it creates drafts for you to start (the default)
 ```
 
 #### `oodi epic reopen`
