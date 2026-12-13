@@ -117,7 +117,10 @@ pub fn epic_of_agent(mgr: &SessionManager, pane: Uuid) -> Option<EpicId> {
 fn new_agent(config: &crate::config::FileConfig) -> WorkspaceAgent {
     WorkspaceAgent {
         interface: config.epics.interface(&config.tasks),
-        cli: config.epics.agent.unwrap_or(config.chat.default_agent),
+        cli: config
+            .epics
+            .agent
+            .unwrap_or_else(|| config.chat.workspace_agent()),
         model: None,
         effort: None,
         prompt: None,
@@ -364,6 +367,9 @@ pub(super) fn found_agent(
             let program = found.pty.foreground_program()?;
             <AgentCli as clap::ValueEnum>::from_str(&program, false).ok()
         })?;
+        if !cli.supports_tasks() {
+            return None;
+        }
         if let Some(agent) = ws
             .agent
             .clone()

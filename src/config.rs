@@ -1247,6 +1247,7 @@ pub struct EpicsConfig {
     #[serde(deserialize_with = "planner_interface")]
     pub interface: Option<crate::workspaces::WorkspaceInterface>,
     /// The planner's agent; unset, `[chat] default-agent`.
+    #[serde(deserialize_with = "planner_agent")]
     pub agent: Option<AgentCli>,
     /// Tell an epic's planner when one of its tasks finishes.
     pub notify_planner: bool,
@@ -1276,6 +1277,12 @@ impl EpicsConfig {
             crate::tasks::Interface::Tui => crate::workspaces::WorkspaceInterface::Terminal,
         })
     }
+}
+
+fn planner_agent<'de, D: Deserializer<'de>>(de: D) -> Result<Option<AgentCli>, D::Error> {
+    let agent = AgentCli::deserialize(de)?;
+    agent.require_task_support().map_err(D::Error::custom)?;
+    Ok(Some(agent))
 }
 
 /// A planner is an agent: "none" isn't an interface for one.
@@ -1343,6 +1350,15 @@ impl Default for ChatConfig {
 }
 
 impl ChatConfig {
+    /// Workspaces and epic planners also need terminal launch support.
+    pub fn workspace_agent(&self) -> AgentCli {
+        if self.default_agent.supports_tasks() {
+            self.default_agent
+        } else {
+            AgentCli::default()
+        }
+    }
+
     pub fn args(&self, agent: AgentCli) -> &[String] {
         match agent {
             AgentCli::Claude => &self.claude_args,
@@ -4630,6 +4646,26 @@ palette:
             .join("\n");
         let file: FileConfig = toml::from_str(&table).unwrap();
         assert!(file.browser.search_url.is_some());
+    }
+
+    #[test]
+    fn planner_and_workspace_defaults_require_task_support() {
+        assert!(AgentCli::default().supports_tasks());
+        for agent in AgentCli::ALL {
+            let text = format!("[epics]\nagent = '{}'", agent.program());
+            assert_eq!(
+                toml::from_str::<FileConfig>(&text).is_ok(),
+                agent.supports_tasks(),
+                "{text}"
+            );
+            let chat = ChatConfig {
+                default_agent: agent,
+                ..Default::default()
+            };
+            let preferred = chat.workspace_agent();
+            assert!(preferred.supports_tasks());
+            assert_eq!(preferred == agent, agent.supports_tasks());
+        }
     }
 
     #[test]

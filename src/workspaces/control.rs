@@ -319,14 +319,7 @@ fn checked(
     let interface = new
         .interface
         .unwrap_or_else(|| config.workspaces.interface(&config.tasks));
-    let cli = new.agent.unwrap_or_else(|| {
-        let preferred = config.chat.default_agent;
-        if preferred.supports_tasks() {
-            preferred
-        } else {
-            AgentCli::default()
-        }
-    });
+    let cli = new.agent.unwrap_or_else(|| config.chat.workspace_agent());
     if interface != WorkspaceInterface::None {
         cli.require_task_support()?;
     }

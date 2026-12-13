@@ -17,7 +17,9 @@
   `Flavor` in `acp.rs`. Exercise
   `frontend/test-bin/lib/fake-chat.ts` in `frontend/chat-browser-test.ts`.
 - **Tasks** — Check `launch_args` in `src/tasks/api.rs`, `src/tasks/promote.rs`,
-  `src/tasks/trust.rs` and `src/workspaces/`. Enable chat before tasks.
+  `src/tasks/trust.rs`, `src/workspaces/` and `src/epics/planner.rs`. Enable
+  chat before tasks. Workspace and planner defaults use the chat default
+  if it supports tasks, otherwise `AgentCli::default()` (`claude`).
 - **Usage** — Check `src/{agent_models,agent_limits,agent_launch,telemetry,health}.rs`
   and launcher subcommands in `src/main.rs`.
 - **Team and VM** — Check `src/team/homes.rs`, `extras/image/install-agents.sh`
