@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { expectActionKeys, launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { agentsHints, expectActionKeys, expectAgentsHints, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -682,6 +682,17 @@ try {
   const showLess = review.getByRole('button', { name: 'Show less for Review 1', exact: true });
   assert.equal(await showLess.getAttribute('aria-expanded'), 'true');
   await showLess.click();
+  await findings.waitFor({ state: 'detached' });
+  // V shows every report whole, and hides them again.
+  await page.locator('[data-agents-view] [data-agent-section="detail"]').focus();
+  await settled(page);
+  await expectAgentsHints(page, ['V: show reports']);
+  await pressKey(page, 'V');
+  await findings.waitFor();
+  assert.equal(await review.getByRole('button', { name: 'Show less for Review 1', exact: true }).count(), 1);
+  await expectAgentsHints(page, ['V: hide reports']);
+  assert((await expectActionKeys(page)).includes('task-reports'));
+  await pressKey(page, 'V');
   await findings.waitFor({ state: 'detached' });
   await detail.getByText('Decided and noted it.').waitFor();
   // Every step taken shows how long it took.
@@ -1641,23 +1652,12 @@ try {
 
   // Keyboard alone: the Tasks page's keys act on the selected task as its state allows, and the footer says which.
   {
-    const press = async (key: string) => {
-      await page.keyboard.press(key);
-      await settled(page);
-    };
+    const press = (key: string) => pressKey(page, key);
     const hints = page.locator('[data-agents-view] [data-agents-hints]');
-    const hinted = () =>
-      hints.locator('button').evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
-    const expectHints = async (want: string[], not: string[]) => {
-      const keys = await hinted();
-      for (const key of want) assert(keys.includes(key), `${key} in ${keys}`);
-      for (const key of not) assert(!keys.some((k) => k.startsWith(key)), `no ${key} in ${keys}`);
-    };
-    const focused = (selector: string) =>
-      page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
+    const hinted = () => agentsHints(page);
+    const expectHints = (want: string[], not: string[]) => expectAgentsHints(page, want, not);
+    const focused = (selector: string) => focusMatches(page, selector);
     const phaseOf = async (id: number) => (await tasks(page)).find((t) => t.id === id)?.phase;
-    // Step reports' Show more and the timeline's segments have no key yet (task 51).
-    const stepActions = { exempt: ['[data-task-report] button', '[data-timeline-segment]'] };
     const confirm = page.getByRole('alertdialog');
     const holdImplementer = path.join(agents, 'hold-implementer');
     writeFileSync(holdImplementer, '');
@@ -1692,7 +1692,7 @@ try {
     await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${second}"] button`), 'focus goes to the shown neighbor');
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
 
     // Down goes into what matches, keeping the selection.
     await press('/');
@@ -1702,7 +1702,7 @@ try {
     assert.equal(await page.locator('[data-task-row]').count(), 2, 'the filter stays');
     // A draft starts, is edited, or deleted.
     await expectHints(['s: start', 'e: edit draft', 'd: delete', 'n: new task', '/: filter', 't: timeline'], ['c:']);
-    assert.deepEqual((await expectActionKeys(page, stepActions)).sort(), [
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
       'task-delete',
       'task-edit',
       'task-open',
@@ -1722,7 +1722,7 @@ try {
     await settled(page);
     assert(await focused(`[data-task-row="${second}"] button`), 'focus follows its row into Running');
     await expectHints(['c: cancel'], ['s:', 'e:', 'd:', 'y:']);
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     // c asks first; n refuses, y cancels.
     await press('c');
     await confirm.getByText(`Cancel task #${second}?`).waitFor();
@@ -1740,7 +1740,7 @@ try {
     rmSync(holdImplementer);
     // Canceled: duplicate, clean up, delete.
     await expectHints(['y: duplicate', 'x: clean up', 'd: delete'], ['c:', 's:']);
-    assert.deepEqual((await expectActionKeys(page, stepActions)).sort(), [
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
       'task-clean-up',
       'task-delete',
       'task-duplicate',
@@ -1765,7 +1765,7 @@ try {
     await page.locator('[data-task-group="finished"][data-task-group-folded]').waitFor({ state: 'attached' });
     assert(await focused('[data-task-group-toggle="finished"]'), 'the folded group’s header takes focus');
     await expectHints(['space: unfold group', 'U: unfold all'], []);
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     await press(' ');
     await page.locator(`[data-task-row="${second}"]`).waitFor();
     await press('F');
@@ -1785,7 +1785,7 @@ try {
     await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${first}"] button`), 'focus goes to the neighbor');
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     // Enter opens the focused row's task, not the selected one.
     const copy = (await tasks(page)).find((t) => t.title === 'Keys second' && t.phase === 'draft')!.id;
     await page.locator(`[data-task-row="${copy}"] button`).focus();
@@ -1820,7 +1820,7 @@ try {
     assert.match(page.url(), new RegExp(`/needs-you/${needing[1]}$`));
     assert(await focused(`[data-task-row="${needing[1]}"] button`));
     await expectHints(['c: cancel', 'r: retry'], ['d:']);
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     await press('c');
     await confirm.getByText(`Cancel task #${needing[1]}?`).waitFor();
     await press('y');
@@ -1828,7 +1828,7 @@ try {
     await page.waitForURL(new RegExp(`/needs-you/${needing[0]}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${needing[0]}"] button`), 'focus goes to the neighbor in Needs you');
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     assert.equal(cli(['cancel', String(needing[0])]).status, 0);
 
     // The timeline: t switches to it, left and right page by day, . goes to the latest, + and - set the scale.
@@ -1904,7 +1904,7 @@ try {
     await press('Enter');
     await page.waitForURL(/\/agents\/tasks\/\d+$/);
     await expectHints(['esc: timeline'], []);
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     await press('Escape');
     await timelineAll.waitFor();
     // Filtered, esc clears the filter before going back; a deleted task's neighbor takes the detail.
@@ -1924,7 +1924,7 @@ try {
       await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'),
       'focus stays in the detail',
     );
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     await press('Escape');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
     assert.match(page.url(), new RegExp(`/agents/tasks/${needing[0]}$`), 'esc cleared the filter first');
@@ -1989,7 +1989,7 @@ try {
     });
     const showMore = page.locator('[data-task-show-more] button');
     await showMore.waitFor();
-    assert((await expectActionKeys(page, stepActions)).includes('tasks-show-more'));
+    assert((await expectActionKeys(page)).includes('tasks-show-more'));
     const finishedRows = page.locator('[data-task-group="finished"] [data-task-row]');
     const lastShown = await finishedRows.last().getAttribute('data-task-row');
     const shownBefore = await finishedRows.count();
@@ -2040,7 +2040,7 @@ try {
       ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'o: open in Panes', 'c: cancel'],
       ['g:', 'C:', 'M:', 'p:'],
     );
-    assert.deepEqual((await expectActionKeys(page, stepActions)).sort(), [
+    assert.deepEqual((await expectActionKeys(page)).sort(), [
       'task-add-review',
       'task-cancel',
       'task-mark-done',
@@ -2069,7 +2069,7 @@ try {
     assert(await focused('[data-agent-section="detail"]'), 'a double esc returns to the detail');
     assert.equal(await hints.getAttribute('data-agents-hints-hidden'), null);
     assert.equal(await agentHeight(), height, 'coming back keeps the terminal’s size');
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     // Back in, what's typed next follows the one esc the agent got.
     await press('i');
     await page.keyboard.type('more');
@@ -2118,14 +2118,14 @@ try {
     await settled(page);
     assert(await focused('[data-agent-section="detail"]'), 'the detail keeps focus after the restart');
     await expectHints(['i: focus terminal', 'R: restart step'], []);
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     // esc clears the filter, then goes back to the task's row.
     await press('Escape');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
     await expectHints(['esc: list'], []);
     await press('Escape');
     assert(await focused(`[data-task-row="${held}"] button`), 'esc goes back to the list');
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     // With its group folded, esc from the detail goes to the group's header.
     await press('Tab');
     assert(await focused('[data-agent-section="detail"]'), 'Tab goes to the detail');
@@ -2133,7 +2133,7 @@ try {
     await page.locator('[data-task-group="running"][data-task-group-folded]').waitFor({ state: 'attached' });
     await press('Escape');
     assert(await focused('[data-task-group-toggle="running"]'), 'esc goes to the folded group’s header');
-    await expectActionKeys(page, stepActions);
+    await expectActionKeys(page);
     await press('U');
     rmSync(holdImplementer);
     assert.equal(cli(['cancel', String(held)]).status, 0);

@@ -1335,8 +1335,7 @@ try {
   );
   for (const action of ['agent-go-to-pane', 'agent-show', 'agent-only', 'agent-kill', 'agent-reset'])
     assert(table.includes(action), `${action} in ${table}`);
-  // Opening a chat has no key on Live.
-  await expectActionKeys(page, { exempt: ['[aria-label="Open chat"]'] });
+  await expectActionKeys(page);
   const footerBox = (await hints.boundingBox())!;
   const navRight = (await nav.boundingBox())!;
   assert(footerBox.x >= navRight.x + navRight.width - 1, 'the hints are beside the nav');

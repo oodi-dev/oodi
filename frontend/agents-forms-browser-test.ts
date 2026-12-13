@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { command, launchBrowser, pickIn, poll, settled, step, tabToIn } from './browser-test-utils';
+import { command, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -42,11 +42,7 @@ const store = <K extends 'tasks' | 'epics' | 'workspaces'>(key: K) =>
     return useStore.getState()[key];
   }, key) as Promise<{ tasks: TaskView[]; epics: EpicView[]; workspaces: Workspace[] }[K]>;
 
-/** Presses a key, then waits for the page to settle. */
-const press = async (key: string) => {
-  await page.keyboard.press(key);
-  await settled(page);
-};
+const press = (key: string) => pressKey(page, key);
 const type = async (text: string) => {
   await page.keyboard.type(text);
   await settled(page);

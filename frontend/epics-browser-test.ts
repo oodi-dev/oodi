@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { expectActionKeys, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { agentsHints, expectActionKeys, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -64,16 +64,8 @@ const go = (page: Page, route: string) =>
     useStore.getState().navigateFn(route);
   }, route);
 
-/** Presses a key and waits for what it did to show. */
-const pressOn = async (page: Page, key: string) => {
-  await page.keyboard.press(key);
-  await settled(page);
-};
-/** The Agents view's footer hints, as `key: label`. */
-const hintsOn = (page: Page) =>
-  page
-    .locator('[data-agents-view] [data-agents-hints] button')
-    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+const pressOn = pressKey;
+const hintsOn = agentsHints;
 /** Whether the focused element is in the epic page's section `name`. */
 const focusIn = (page: Page, name: string, selector = '*') =>
   page.evaluate(
@@ -115,9 +107,14 @@ try {
     const killed = await fetch(`${url}/api/panes/${pane}`, { method: 'DELETE', headers });
     assert.equal(killed.status, 204, await killed.text());
   };
-  /** Closes the editor on the epic's page. */
+  /** Closes the editor on the epic's page, by its Close button's key. */
   const closeEditor = async () => {
-    await page1.locator('[data-epic-editor-close]').click();
+    await page1.locator('[data-epic-editor-close]').focus();
+    await settled(page);
+    const keys = await hintsOn(page);
+    assert(keys.includes('esc: close editor') && keys.includes('g: docs window'), `${keys}`);
+    await expectActionKeys(page);
+    await pressOn(page, 'Escape');
     await page1.locator('[data-page-editor]').waitFor({ state: 'detached' });
   };
 
@@ -333,8 +330,9 @@ try {
     const after = (await docsWindow())!;
     assert.notEqual(after.id, before.id);
     assert.equal(await page1.locator('[data-page-editor]').getAttribute('data-page-editor'), after.panes[0].id);
-    // Shown over the docs window in the Panes view, with the same files.
-    await page1.locator('[data-epic-docs-window]').click();
+    // Shown over the docs window in the Panes view, with the same files: g from its button.
+    await page1.locator('[data-epic-docs-window]').focus();
+    await pressOn(page, 'g');
     await page.waitForURL(/\/s\//);
     const editor = page.locator(`[data-editor-pane="${after.panes[0].id}"] .cm-content[data-native-editor]`);
     await editor.getByText('# Storage').waitFor();

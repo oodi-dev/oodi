@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { expectActionKeys, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+import { agentsHints, expectActionKeys, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -107,10 +107,7 @@ const holdLimits = () => {
   limitsHeld = new Promise((resolve) => (release = resolve));
   return release;
 };
-const hintsOf = (page: Page) =>
-  page
-    .locator('[data-agents-view] [data-agents-hints] button')
-    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
+const hintsOf = agentsHints;
 // Only the first page logs in; later pages share its cookie.
 let loggedIn = false;
 const prepare = async (page: Page) => {
@@ -384,10 +381,7 @@ try {
   await page.getByRole('button', { name: 'All agents', exact: true }).click();
   await step('keys', async () => {
     const view = page.locator('[data-agents-view]');
-    const press = async (key: string) => {
-      await page.keyboard.press(key);
-      await settled(page);
-    };
+    const press = (key: string) => pressKey(page, key);
     const hinted = () => hintsOf(page);
     const focusName = () =>
       page.evaluate(() => {
