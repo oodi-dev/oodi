@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Run GitHub Copilot CLI in tasks and workspaces, choose models and reasoning
   effort, and track usage and monthly limits with `oodi copilot`
-  ([task 70](https://github.com/oodi-dev/oodi/pulls?q=head%3A70-copilot-tasks)).
+  ([#425](https://github.com/oodi-dev/oodi/pull/425)).
 - Choose OpenCode for tasks and workspaces, select a provider and model,
   and track usage automatically or with `oodi opencode` in a pane
   ([#417](https://github.com/oodi-dev/oodi/pull/417)).

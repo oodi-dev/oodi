@@ -366,15 +366,23 @@ existing chat can't confirm its approval mode.
 
 For GitHub Copilot CLI, choose `copilot` and a model to see its reasoning
 efforts. oodi asks the signed-in CLI for the list without using a prompt.
+The form offers effort only for models that list supported levels. Copilot
+can forward an unsupported effort to the provider, which may reject the request.
+
 Set extra arguments for chats, terminal tasks, and workspaces with
-`copilot-args` under `[chat]`.
+`copilot-args` under `[chat]`. You can include specific rules such as
+`--allow-tool=shell(git:*)`, `--deny-tool=write(.env)`, and
+`--allow-url=github.com`. Blanket grants for tools, paths, or URLs conflict
+with the approval mode.
 
 In a terminal, **Ask** and **Auto** keep Copilot's configured interactive
 default, usually manual approval. **Accept edits**
 adds `--allow-tool=write` and **Bypass** passes `--allow-all`. Copilot
 1.0.125 accepts `--assisted-approval` only outside the TUI. Use the chat
 interface for assisted review. Check Copilot's `defaultPermissionMode`
-and saved grants before relying on manual approval.
+and saved grants before relying on manual approval. Terminal tasks and
+workspaces ignore `COPILOT_ASSISTED_APPROVAL`. They also ignore
+`COPILOT_ALLOW_ALL` unless you choose **Bypass**.
 
 Codex's terminal interface no longer takes `untrusted` approvals, so its Ask
 is its read-only sandbox, which asks before edits and before commands that

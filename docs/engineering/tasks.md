@@ -170,5 +170,9 @@ The TUI takes `--interactive=TEXT` (omit for a workspace without a prompt),
 trust from the main checkout. Promotion starts fresh because the ACP mode
 selects Agent, Plan or Autopilot independently of tool permissions.
 Ask and Auto leave the TUI's interactive permission default in effect.
-Copilot rejects `--assisted-approval` in interactive sessions.
+Copilot rejects `--assisted-approval` in interactive sessions. For terminal
+tasks and workspaces, clear `COPILOT_ASSISTED_APPROVAL` in the pane and
+clear `COPILOT_ALLOW_ALL` outside Bypass. Keep specific tool and URL rules.
+The form offers only efforts listed by the chosen model. Copilot forwards
+unsupported effort values to the provider, even with the default model.
 See [agent integrations](agents.md) for model and quota probes.
