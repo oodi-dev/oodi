@@ -13,7 +13,7 @@ use crate::session::manager::SessionManager;
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct MemberRemoval {
     /// Their panes, which close with the popups over them; running task
-    /// steps among them stop, and restart as the new owner.
+    /// steps among them stop, and run as the new owner once restarted.
     pub panes: usize,
     pub tasks: usize,
     pub epics: usize,

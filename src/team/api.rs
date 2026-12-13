@@ -647,7 +647,7 @@ pub(crate) async fn preview_removal(
     operation_id = "remove-a-member",
     security(("token" = []), ("member" = [])),
     summary = "Remove a member",
-    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes, and restart as the new owner. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
+    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
     responses(
         (status = 200, description = "Removed: what was affected", body = MemberRemoval),

@@ -1337,7 +1337,7 @@ passkeys: number, };
 export type MemberRemoval = {
 /**
  * Their panes, which close with the popups over them; running task
- * steps among them stop, and restart as the new owner.
+ * steps among them stop, and run as the new owner once restarted.
  */
 panes: number, tasks: number, epics: number,
 /**

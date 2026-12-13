@@ -6163,7 +6163,7 @@
           "Team"
         ],
         "summary": "Remove a member",
-        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes, and restart as the new owner. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
+        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
         "operationId": "remove-a-member",
         "parameters": [
           {
@@ -11699,7 +11699,7 @@
         "properties": {
           "panes": {
             "type": "integer",
-            "description": "Their panes, which close with the popups over them; running task\nsteps among them stop, and restart as the new owner.",
+            "description": "Their panes, which close with the popups over them; running task\nsteps among them stop, and run as the new owner once restarted.",
             "minimum": 0
           },
           "tasks": {
