@@ -51,6 +51,14 @@ impl AgentCli {
         }
     }
 
+    pub fn require_chat_support(self) -> Result<(), String> {
+        if self.supports_chat() {
+            Ok(())
+        } else {
+            Err(format!("{} cannot run chats", self.label()))
+        }
+    }
+
     pub fn chat_agents() -> impl Iterator<Item = Self> {
         Self::ALL.into_iter().filter(|agent| agent.supports_chat())
     }

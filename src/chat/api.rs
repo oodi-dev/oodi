@@ -93,12 +93,7 @@ pub async fn create(state: &AppState, chat: NewChat) -> Result<CreatedChat, Erro
     let (pane_id, agent) = {
         let mut mgr = state.write().await;
         let agent = chat.agent.unwrap_or(mgr.file_config().chat.default_agent);
-        if !agent.supports_chat() {
-            return Err(Error::Invalid(format!(
-                "{} cannot run chats",
-                agent.label()
-            )));
-        }
+        agent.require_chat_support().map_err(Error::Invalid)?;
         let session = match (chat.pane_id, chat.session_id) {
             (_, Some(session)) => Some(session),
             (Some(pane), None) if chat.window => {
