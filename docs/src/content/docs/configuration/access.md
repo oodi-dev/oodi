@@ -179,10 +179,12 @@ admins can. A pane token works only while its pane exists and its owner
 isn't disabled; connections it opened, such as `oodi events`, end then too. It is sent only as `Authorization: Bearer`, from the server's
 machine, never through oodi connect.
 
-Panes nobody created as a member, such as the session oodi starts with, those
-the task runner opens, and those created with the access token, have no
-owner. Their shells get the access token, as outside team mode. Shells in a
-sandboxed session's VM get the guest token, as always.
+Panes nobody created as a member, such as the session oodi starts with,
+those created with the access token, and those of tasks and epics without an
+owner, have no owner. Their shells get the access token, as outside team
+mode. Shells in a sandboxed session's VM get the guest token, as always.
+Panes a task's or epic's work opens belong to its owner (see
+[Tasks and epics](#tasks-and-epics)).
 
 ### Homes
 
@@ -253,6 +255,39 @@ own in theirs.
 **`~` means two things.** In a member's shell, `~` is their home. Server
 settings, such as `[tasks] clone-dir` and repositories given as `~/…`, keep
 meaning the account's home, so everyone's tasks share checkouts.
+
+### Tasks and epics
+
+A task or epic belongs to the member who creates it. A draft that a task's
+agent or an epic's planner creates belongs to the owner of the pane it came
+from, so to that task's or epic's owner. Tasks and epics created with the
+access token, or before team mode was on, have no owner and run as the
+server, as outside team mode. A duplicate belongs to whoever duplicates it;
+a task made from a standalone workspace, to whoever created the workspace.
+Tasks and epics carry their owner's ID as `owner`.
+
+Their work runs as their owner:
+
+- The panes a task's steps, an epic's planner, and a compaction run in
+  belong to the owner, so their agents start in the owner's home, on the
+  owner's logins, with a pane token acting as them.
+- A task's commits use the owner's Git identity. Its pushes and the forge
+  CLI (`gh`, `glab`, `gt`) use the owner's credentials, so its pull request
+  is opened, marked ready, and merged on the owner's account. Each member
+  logs in to the forge CLI in their own pane once.
+- Actions on a task, such as **Merge** or **Cancel**, run as its owner too,
+  whoever chooses them.
+- Git commands for a standalone workspace run as the member who created it.
+- Epic docs are still committed as `oodi`.
+
+A new home trusts no repositories, so agents would ask again in every
+member's home. A member's task agent trusts a task's worktree when their own
+agent trusts the repository, or when the account's does: Codex and
+Antigravity CLI for that session, Claude Code and Grok Build by recording
+the worktree in the member's own config (`~/.claude.json`,
+`~/.grok/trusted_folders.toml`), since they have no way to trust a folder
+for one session. A repository neither trusts still asks, as it would
+anywhere. `[tasks] trust-worktrees = false` turns this off.
 
 Members, their passkeys, and pending invites are kept in `state.users`
 beside `state.json`, readable only by the server's account.

@@ -644,7 +644,9 @@ worktree; oodi trusts the worktree for that session when Antigravity trusts
 the repository or another of its worktrees, without saving it. Grok Build
 trusts a repository's worktrees itself. oodi never
 answers for you: a repository no agent has been told to trust, such as a new
-clone, still asks once.
+clone, still asks once. In [team mode](../configuration/access.md#tasks-and-epics),
+a member's task agents also trust a worktree whose repository the server's
+account trusts.
 
 ## Automation
 

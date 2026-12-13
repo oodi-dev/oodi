@@ -317,7 +317,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # codex-args = []
 # agy-args = []
 # grok-args = []
-# trust-worktrees = true   # agy: trust a worktree of a repository it trusts, for the session
+# trust-worktrees = true   # agy: trust a worktree of a repository it trusts; members' agents: one the account trusts
 # fix-checks = 3   # times the implementer may fix failed checks before asking you; 0 is off
 # interface = "chat"   # "chat" runs agents as chats over their panes, "tui" in terminals
 

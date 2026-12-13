@@ -1019,6 +1019,11 @@ pub struct Task {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number | null"))]
     pub epic_logged: Option<EpicId>,
+    /// The team member who created it, whom its work runs as (team mode);
+    /// `None` runs as the server.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub owner: Option<Uuid>,
 }
 
 impl Task {
@@ -2499,6 +2504,7 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         promoted: false,
         epic: None,
         epic_logged: None,
+        owner: None,
         ready_notified: Vec::new(),
         merged_notified: false,
     })
@@ -2661,16 +2667,17 @@ pub fn submit(
     dependencies: &[Dependency],
     draft: bool,
 ) -> Result<TaskId, String> {
-    submit_in(state, request, dependencies, draft, None)
+    submit_in(state, request, dependencies, draft, None, None)
 }
 
-/// `submit`, in `epic`, which must be open.
+/// `submit`, in `epic`, which must be open, owned by `owner`.
 pub fn submit_in(
     state: &crate::session::manager::SessionManager,
     request: TaskRequest,
     dependencies: &[Dependency],
     draft: bool,
     epic: Option<EpicId>,
+    owner: Option<Uuid>,
 ) -> Result<TaskId, String> {
     let profiles = &state.tasks.profiles;
     let config = state.tasks_config();
@@ -2688,6 +2695,7 @@ pub fn submit_in(
             id,
             dependencies,
             epic,
+            owner,
             ..task
         };
         if !draft {
@@ -2797,16 +2805,24 @@ pub async fn act_within(
     }
     // A disconnected client must not interrupt a task mutation halfway through.
     let state = state.clone();
-    tokio::spawn(async move { act_inner(&state, id, action, within).await })
-        .await
-        .map_err(|error| format!("Task action failed: {error}"))?
+    let actor = crate::team::actor();
+    tokio::spawn(async move {
+        // As the task's owner, as the runner works: its merges, pushes,
+        // and panes are theirs.
+        let owner = state.read().await.tasks.get(id).and_then(|t| t.owner);
+        crate::team::acting(owner, act_inner(&state, id, action, within, actor)).await
+    })
+    .await
+    .map_err(|error| format!("Task action failed: {error}"))?
 }
 
+/// `actor` asked for it, and owns a task it creates.
 async fn act_inner(
     state: &AppState,
     id: TaskId,
     action: TaskAction,
     within: Option<Within>,
+    actor: Option<Uuid>,
 ) -> Result<Option<TaskId>, String> {
     let allows = |epics: &crate::epics::Epics, task: &Task, starts: bool| {
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
@@ -3365,7 +3381,7 @@ async fn act_inner(
         }
         TaskAction::Duplicate => {
             let mgr = state.read().await;
-            return duplicate(&mgr, id).map(Some);
+            return duplicate(&mgr, id, actor).map(Some);
         }
         TaskAction::SetEpic { epic } => {
             let mgr = state.read().await;
@@ -3377,7 +3393,11 @@ async fn act_inner(
 
 /// Saves a draft like finished task `id`, as it ran, depending on what it
 /// did but for links that would cancel it.
-fn duplicate(mgr: &crate::session::manager::SessionManager, id: TaskId) -> Result<TaskId, String> {
+fn duplicate(
+    mgr: &crate::session::manager::SessionManager,
+    id: TaskId,
+    owner: Option<Uuid>,
+) -> Result<TaskId, String> {
     let profiles = &mgr.tasks.profiles;
     let config = mgr.tasks_config();
     mgr.tasks.insert(|new, tasks| {
@@ -3407,6 +3427,7 @@ fn duplicate(mgr: &crate::session::manager::SessionManager, id: TaskId) -> Resul
             epic: task
                 .epic
                 .filter(|epic| mgr.epics.check_joinable(*epic).is_ok()),
+            owner,
             ..draft
         })
     })

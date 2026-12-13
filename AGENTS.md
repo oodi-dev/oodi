@@ -369,7 +369,9 @@ environment; it fetches its argv (`[tasks] *-args`, model, effort, the prompt
 from `prompts.rs`) from `GET /api/panes/{id}/task-agent` and execs through
 `agent_launch`; agy gets session-only trust in a worktree of a repository it
 trusts (`trust.rs`), as Claude Code and Codex carry trust to worktrees
-themselves. Agents end a step with `oodi task report` (`POST
+themselves; in a member's home, a repository the account trusts is trusted
+too (`trust::for_member`: Codex by `-c`, Claude Code and Grok recorded in the
+member's file). Agents end a step with `oodi task report` (`POST
 .../task-report`, a guest route); `planner_questions`, `implementer_questions`, and
 `reviewer_questions` pick what prompts say about questions (`prompts::questions`),
 and with `Decide` an agent that stops without a report is reminded once
@@ -1974,9 +1976,16 @@ scoped onto its future with `team::acting` (a task-local: `protect_team`
 for HTTP, the control and files sockets for their commands, MCP's
 `call_tool`, since rmcp runs tools on the session's task), and `Pane::new`
 takes `team::actor()` (`launch_pty` too, before a command spawns); spawned
-tasks act as nobody (the task runner, startup) unless they carry it over
-(epic actions; standalone workspaces through `Workspace::created_by`, also
-after a restart). In team mode an owned pane's shell, and its popups, get the pane token
+tasks act as nobody (startup) unless they carry it over (epic actions;
+standalone workspaces through `Workspace::created_by`, also after a
+restart). Tasks and epics have owners (`Task::owner`, `Epic::owner`, from
+`team::actor()`; a draft from a task's or planner's pane takes the pane's
+owner, `control::create`), and the runner (`advance`), task actions
+(`act_within`), planners (`planner::start`/`adopt`/`tend`), and compactions
+act as them. `homes::apply_actor` gives the commands oodi runs for the actor
+its member environment: `workspaces::git` (so `tasks/git.rs`) and the forge
+CLIs (`forge::run`), so a task's commits, pushes, and pull requests are its
+owner's; forge status polling acts as nobody. In team mode an owned pane's shell, and its popups, get the pane token
 `p1.<pane>.<HMAC>` (`Keys::pane_token`, under `state.session-key`, derived,
 never stored) as `OODI_AUTH_TOKEN`; `protect_team` takes it only as Bearer,
 never relayed, as `Principal::Pane { pane, owner }` while the pane exists and

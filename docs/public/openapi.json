@@ -9611,6 +9611,14 @@
             "format": "int64",
             "description": "Compactions started, which number their branches (`compact-N`).",
             "minimum": 0
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it, whom its planner and compactions\nrun as (team mode); `None` runs as the server."
           }
         }
       },
@@ -14858,6 +14866,14 @@
                 "type": "null"
               }
             ]
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The team member who created it, whom its work runs as (team mode);\n`None` runs as the server."
           }
         }
       },

@@ -321,7 +321,9 @@ impl Runner {
                 }
                 continue;
             }
-            if let Err(error) = self.advance(state, &task).await {
+            // As its owner: its panes, commits, and pull requests are theirs.
+            let advanced = crate::team::acting(task.owner, self.advance(state, &task)).await;
+            if let Err(error) = advanced {
                 tracing::warn!("task #{}: {error}", task.id);
                 attend(
                     state,
@@ -2104,6 +2106,7 @@ mod tests {
             promoted: false,
             epic: None,
             epic_logged: None,
+            owner: None,
             ready_notified: Vec::new(),
             merged_notified: false,
         }

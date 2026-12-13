@@ -220,10 +220,12 @@ pub async fn promote(
     if spec.title.trim().is_empty() {
         spec.title = ws.title.clone();
     }
-    let (task, adopted) = {
+    let (mut task, adopted) = {
         let mgr = state.read().await;
         (checked(spec, mgr.tasks_config())?, idle_agent(&mgr, &ws))
     };
+    // Its creator's, whose panes already work there, else whoever promotes.
+    task.owner = ws.created_by.or_else(crate::team::actor);
     // Only as the task's agents run, and in its approval mode.
     let adopted = match adopted {
         Some(adopted)

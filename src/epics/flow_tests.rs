@@ -46,6 +46,7 @@ async fn task_in(state: &AppState, epic: Option<EpicId>) -> TaskId {
         &[],
         true,
         epic,
+        None,
     )
     .unwrap()
 }
@@ -572,6 +573,7 @@ async fn lifecycle_refusals() {
             &[],
             true,
             None,
+            None,
         )
         .unwrap();
         let refused = mgr.tasks.set_epic(other, Some(id), &mgr.epics);
@@ -582,6 +584,7 @@ async fn lifecycle_refusals() {
             &[],
             true,
             Some(id),
+            None,
         )
     };
     assert!(joined.is_err());
@@ -744,6 +747,7 @@ async fn drafts_keep_their_epic_when_edited_or_started() {
             &[after],
             true,
             Some(id),
+            None,
         )
         .unwrap()
     };
@@ -844,6 +848,7 @@ async fn deleting_claims_the_epic_and_creating_lists_it_once_ready() {
             &[],
             true,
             Some(id),
+            None,
         );
         assert!(joined.unwrap_err().contains("being deleted"));
     }

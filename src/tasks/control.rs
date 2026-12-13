@@ -350,7 +350,14 @@ pub async fn create(
     draft: bool,
     epic: Option<crate::epics::EpicId>,
 ) -> Result<TaskSummary, CreateError> {
-    let role = role_of(state, caller).await;
+    let found = role_and_pane(state, caller).await;
+    // A task's agent or a planner drafts for its pane's owner, as whoever
+    // it acts as.
+    let owner = match found {
+        Some((_, pane)) => state.read().await.find_pane(pane).and_then(|p| p.owner),
+        None => crate::team::actor(),
+    };
+    let role = found.map(|(role, _)| role);
     let epic = match role {
         Some(Role::Task(id)) if !draft => {
             return Err(CreateError::TaskPane(task_refusal(id)));
@@ -378,8 +385,8 @@ E{epic}. Suggest the task to the user instead."
         None => epic,
     };
     let mgr = state.write().await;
-    let id =
-        super::submit_in(&mgr, request, dependencies, draft, epic).map_err(CreateError::Invalid)?;
+    let id = super::submit_in(&mgr, request, dependencies, draft, epic, owner)
+        .map_err(CreateError::Invalid)?;
     let task = mgr
         .tasks
         .placed(id)
@@ -640,13 +647,21 @@ pub(crate) async fn refuse_task_agents(
 /// one the process at the other end of a local connection runs in, for MCP
 /// clients and `curl`.
 pub(crate) async fn role_of(state: &AppState, caller: TaskCaller) -> Option<Role> {
+    role_and_pane(state, caller).await.map(|(role, _)| role)
+}
+
+/// `role_of`, with the pane that has it.
+async fn role_and_pane(state: &AppState, caller: TaskCaller) -> Option<(Role, Uuid)> {
     let (shells, port) = {
         let mgr = state.read().await;
         if !unfinished(&mgr.tasks) && !planners(&mgr) {
             return None;
         }
-        if let Some(role) = caller.pane.and_then(|pane| role_of_pane(&mgr, pane)) {
-            return Some(role);
+        if let Some(found) = caller
+            .pane
+            .and_then(|pane| Some((role_of_pane(&mgr, pane)?, pane)))
+        {
+            return Some(found);
         }
         let shells: HashMap<u32, Uuid> = mgr
             .shell_pids()
@@ -663,7 +678,8 @@ pub(crate) async fn role_of(state: &AppState, caller: TaskCaller) -> Option<Role
             None
         }
     };
-    role_of_pane(&*state.read().await, pane?)
+    let pane = pane?;
+    Some((role_of_pane(&*state.read().await, pane)?, pane))
 }
 
 #[cfg(test)]
@@ -951,6 +967,70 @@ mod tests {
             .await
             .unwrap();
         assert!(state.read().await.tasks.get(other.id).is_none());
+    }
+
+    #[tokio::test]
+    async fn tasks_belong_to_whoever_acts_or_to_their_agents_pane() {
+        let (state, id, pane) = app().await;
+        let (ada, bob) = (Uuid::new_v4(), Uuid::new_v4());
+        let anyone = TaskCaller::default();
+        let made = crate::team::acting(
+            Some(ada),
+            create(&state, anyone, request(), &[], true, None),
+        )
+        .await
+        .ok()
+        .unwrap();
+        assert_eq!(
+            state.read().await.tasks.get(made.id).unwrap().owner,
+            Some(ada)
+        );
+        let made = create(&state, anyone, request(), &[], true, None)
+            .await
+            .ok()
+            .unwrap();
+        assert_eq!(state.read().await.tasks.get(made.id).unwrap().owner, None);
+
+        // A task's agent drafts for its pane's owner, whoever it acts as.
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |t| t.implementer_pane = Some(pane));
+        state.write().await.find_pane_mut(pane).unwrap().owner = Some(bob);
+        let caller = TaskCaller {
+            pane: Some(pane),
+            peer: None,
+        };
+        let draft = crate::team::acting(
+            Some(ada),
+            create(&state, caller, request(), &[], true, None),
+        )
+        .await
+        .ok()
+        .unwrap();
+        assert_eq!(
+            state.read().await.tasks.get(draft.id).unwrap().owner,
+            Some(bob)
+        );
+
+        // A duplicate is whoever asks for it's.
+        state
+            .read()
+            .await
+            .tasks
+            .update(draft.id, |t| t.phase = Phase::Canceled);
+        let copy = crate::team::acting(
+            Some(ada),
+            act(&state, anyone, draft.id, TaskAction::Duplicate),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            state.read().await.tasks.get(copy.id).unwrap().owner,
+            Some(ada)
+        );
     }
 
     #[tokio::test]

@@ -297,8 +297,12 @@ async function withPorts(
   }
   mkdirSync(path.join(xdg.XDG_CONFIG_HOME, 'oodi'));
   // Members' homes under the stack, made from a skeleton with one file.
+  // The account's home is the stack's too, so members' `PATH` (which starts
+  // with its `~/.local/bin`) finds the fake agents, not the real ones.
   const skeleton = path.join(dir, 'skel');
+  const accountHome = path.join(dir, 'account');
   if (team) {
+    mkdirSync(accountHome);
     mkdirSync(skeleton);
     writeFileSync(path.join(skeleton, '.skel-marker'), 'from the skeleton\n');
   }
@@ -370,6 +374,7 @@ async function withPorts(
           ENV: shrc,
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
+          ...(team ? { HOME: accountHome } : {}),
         },
         log: path.join(dir, 'backend.log'),
       },

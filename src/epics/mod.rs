@@ -87,6 +87,11 @@ pub struct Epic {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number"))]
     pub compactions: u64,
+    /// The team member who created it, whom its planner and compactions
+    /// run as (team mode); `None` runs as the server.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub owner: Option<uuid::Uuid>,
 }
 
 /// What an epic's planner is yet to hear.
@@ -519,6 +524,7 @@ pub(crate) fn new_epic(id: EpicId, title: String, repo: Option<String>) -> Epic 
         closed_at: None,
         compaction: None,
         compactions: 0,
+        owner: crate::team::actor(),
     }
 }
 

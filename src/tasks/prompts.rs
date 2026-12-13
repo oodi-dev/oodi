@@ -697,6 +697,7 @@ mod tests {
             promoted: false,
             epic: None,
             epic_logged: None,
+            owner: None,
             ready_notified: Vec::new(),
             merged_notified: false,
         };

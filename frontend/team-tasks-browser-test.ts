@@ -1,0 +1,134 @@
+// browser-test-stack: team
+/**
+ * Team mode's task owners: a task Bob creates is his, and runs as him. Its
+ * agent works in a pane he owns, in his home, its commits are his, and the
+ * forge CLI opens its pull request in his home, so on his account.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Page } from 'playwright';
+import { launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const agents = process.env.OODI_TEST_AGENTS;
+const gh = process.env.OODI_TEST_GH;
+const configHome = process.env.OODI_TEST_CONFIG_HOME;
+assert(agents && gh && configHome, 'run through browser-test-stack.ts');
+const home = path.join(path.dirname(configHome), 'homes', 'bob');
+const { Bob } = teamMembers();
+
+// A repository whose origin is on GitHub, rewritten to a local bare one, so
+// the fake `gh` opens the pull request.
+const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-team-tasks-')));
+const origin = path.join(parent, 'hello.git');
+const originUrl = 'https://github.com/test/hello.git';
+const repo = path.join(parent, 'hello');
+const git = (dir: string, ...args: string[]) =>
+  execFileSync('git', ['-C', dir, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  }).trim();
+mkdirSync(origin, { recursive: true });
+git(origin, 'init', '-q', '--bare', '-b', 'main');
+mkdirSync(repo);
+git(repo, 'init', '-q', '-b', 'main');
+git(repo, 'config', 'user.name', 'Test');
+git(repo, 'config', 'user.email', 'test@example.com');
+writeFileSync(path.join(repo, 'README.md'), '# Hello\n');
+git(repo, 'add', '.');
+git(repo, 'commit', '-qm', 'Initial');
+git(repo, 'remote', 'add', 'origin', originUrl);
+git(repo, 'config', `url.${origin}.insteadOf`, originUrl);
+git(repo, 'push', '-q', 'origin', 'main');
+// Commits name whoever's Git identity makes them: the repository's own
+// would hide Bob's.
+git(repo, 'config', '--unset', 'user.name');
+git(repo, 'config', '--unset', 'user.email');
+mkdirSync(path.join(gh, 'pr'), { recursive: true });
+mkdirSync(agents, { recursive: true });
+
+type Pane = { id: string; owner?: string };
+const panes = (page: Page) =>
+  page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return (
+      useStore.getState().allSessions as { windows: { panes: { id: string; owner?: string }[] }[] }[]
+    ).flatMap((s) => s.windows.flatMap((w) => w.panes.map(({ id, owner }) => ({ id, owner }))));
+  }) as Promise<Pane[]>;
+
+type Task = {
+  id: number;
+  owner: string | null;
+  phase: string;
+  attention: { reason: string; message: string | null } | null;
+  steps: { kind: string; pane_id: string | null }[];
+  pr: { url: string } | null;
+};
+
+const browser = await launchBrowser();
+try {
+  const bob = await signInAs(browser, url, Bob);
+  const { id: bobId } = (await bob.evaluate(() =>
+    fetch('/api/team/me', { cache: 'no-store' }).then((r) => r.json()),
+  )) as { id: string };
+
+  const task = await step('a task Bob creates is his', async () => {
+    const response = await bob.request.post(`${url}/api/tasks`, {
+      data: {
+        title: 'Say hello',
+        repo,
+        implementer: { cli: 'claude' },
+        stages: [],
+        merge: 'manual',
+        interface: 'tui',
+      },
+    });
+    assert(response.ok(), await response.text());
+    const created = (await response.json()) as { id: number };
+    const detail = (await (await bob.request.get(`${url}/api/tasks/${created.id}`)).json()) as Task;
+    assert.equal(detail.owner, bobId);
+    return created.id;
+  });
+
+  const done = await step('its pull request opens', async () => {
+    let last: Task | undefined;
+    return poll(
+      async () => {
+        last = (await (await bob.request.get(`${url}/api/tasks/${task}`)).json()) as Task;
+        assert(!last.attention || last.attention.reason !== 'error', JSON.stringify(last.attention));
+        return last.pr ? last : undefined;
+      },
+      { timeout: 90_000, interval: 250, message: 'no pull request' },
+    ).catch((error) => {
+      throw new Error(`${error.message}: ${JSON.stringify(last)}`);
+    }) as Promise<Task>;
+  });
+
+  await step('its agent ran in a pane Bob owns, in his home', async () => {
+    const pane = done.steps[0].pane_id;
+    assert(pane, JSON.stringify(done.steps));
+    await poll(async () => (await panes(bob)).some((p) => p.id === pane && p.owner === bobId), {
+      timeout: 10_000,
+    });
+    const homes = readdirSync(agents)
+      .filter((name) => name.endsWith('.home'))
+      .map((name) => readFileSync(path.join(agents, name), 'utf8').trim());
+    assert.deepEqual(homes, [home]);
+  });
+
+  await step('its commit is his, and the fake gh opened the pull request in his home', async () => {
+    const branch = git(origin, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/').split('\n');
+    const head = branch.find((name) => name !== 'main');
+    assert(head, branch.join(','));
+    assert.equal(git(origin, 'log', '-1', '--format=%an <%ae>', head), 'Bob <bob@example.com>');
+    const created = path.join(gh, 'pr', 'create-home');
+    assert(existsSync(created));
+    assert.equal(readFileSync(created, 'utf8').trim(), home);
+  });
+} finally {
+  await browser.close();
+  rmSync(parent, { recursive: true, force: true });
+}

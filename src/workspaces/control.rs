@@ -671,10 +671,13 @@ starts a task outside the epic. Suggest it to the user instead."
             // Its own task, so it finishes when the caller goes.
             let state = state.clone();
             let task = *task;
-            tokio::spawn(async move { crate::tasks::promote(&state, id, task).await })
-                .await
-                .map_err(|e| ActError::conflict(format!("W{id}'s promotion failed: {e}")))?
-                .map_err(ActError::conflict)?;
+            let actor = crate::team::actor();
+            tokio::spawn(crate::team::acting(actor, async move {
+                crate::tasks::promote(&state, id, task).await
+            }))
+            .await
+            .map_err(|e| ActError::conflict(format!("W{id}'s promotion failed: {e}")))?
+            .map_err(ActError::conflict)?;
         }
         WorkspaceAction::Delete => {
             state

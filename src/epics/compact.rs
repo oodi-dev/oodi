@@ -668,12 +668,15 @@ impl Runner {
             let _compacting = epics.compacting.lock().await;
             // As it is now, under the lock.
             let Ok(c) = current(&epics, id) else { continue };
+            // As the epic's owner, whose pane its agent runs in.
+            let owner = super::planner::owner(state, id).await;
             if c.phase == CompactionPhase::Closing {
                 // Its error says why, until it's gone.
-                let _ = close(state, &epics, id, &c).await;
+                let _ = crate::team::acting(owner, close(state, &epics, id, &c)).await;
                 continue;
             }
-            if let Err(error) = self.advance(state, &epics, id, &c).await {
+            let advanced = crate::team::acting(owner, self.advance(state, &epics, id, &c)).await;
+            if let Err(error) = advanced {
                 tracing::warn!("epic E{id}: compaction: {error}");
                 // What it did so far, with why it stopped.
                 if to_review(&epics, id, &c, Some(error.clone()))

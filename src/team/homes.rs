@@ -159,6 +159,42 @@ pub fn prepare(
     Ok(env_for(home, homes().real_home.as_deref(), base_path))
 }
 
+/// The environment of a process run for the member the current work acts
+/// as (`team::actor`, as the task runner does for a task's owner): `None`
+/// for none, or where members get no homes, which runs it as the server.
+/// `base_path` as in `env_for`.
+pub fn actor_env(base_path: Option<&OsString>) -> Result<Option<Env>, String> {
+    let Some((home, profile)) = super::actor().and_then(member_home) else {
+        return Ok(None);
+    };
+    prepare(&home, &profile, base_path).map(Some)
+}
+
+/// Runs `command` as the member the current work acts as, if any
+/// (`actor_env`), its `PATH` continuing with the one it sets, else the
+/// server's.
+pub fn apply_actor(command: &mut tokio::process::Command) -> Result<(), String> {
+    let base_path = command
+        .as_std()
+        .get_envs()
+        .find(|(name, _)| *name == "PATH")
+        .and_then(|(_, value)| value.map(OsString::from));
+    if let Some(env) = actor_env(base_path.as_ref())? {
+        apply(command.as_std_mut(), &env);
+    }
+    Ok(())
+}
+
+/// Sets and removes `env`'s variables on `command`.
+pub fn apply(command: &mut std::process::Command, env: &Env) {
+    for (name, value) in env {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
+
 /// What a new home's Git identity is made from.
 #[derive(Clone, Debug)]
 pub struct Profile {

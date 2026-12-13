@@ -15,6 +15,11 @@ actions, saved state, and API types can change in any release.
   their Git identity and oodi's agent hooks. Their panes start with it as
   `HOME`, so agent, Git, and forge logins are per member. **Settings →
   Account** shows the home and the agents' setup.
+- In team mode, tasks and epics belong to the member who creates them, and
+  their work runs as that member: agents in panes they own, in their home,
+  and commits, pushes, and pull requests on their Git identity and forge
+  account. Their agents trust a task's worktree when the server's account
+  trusts the repository.
 - The Agents view works from the keyboard. Each page takes keys without the
   prefix, the same key meaning the same on every page (`n` new, `/` filter,
   `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes, `r` retry;

@@ -388,9 +388,13 @@ instead.",
     }
     // A disconnected client mustn't leave it halfway.
     let state = state.clone();
-    tokio::spawn(async move { create_inner(&state, new).await })
-        .await
-        .map_err(|error| format!("Creating the epic failed: {error}"))?
+    // As whoever asked, who owns it.
+    let actor = crate::team::actor();
+    tokio::spawn(crate::team::acting(actor, async move {
+        create_inner(&state, new).await
+    }))
+    .await
+    .map_err(|error| format!("Creating the epic failed: {error}"))?
 }
 
 fn describe_role(role: Role) -> String {

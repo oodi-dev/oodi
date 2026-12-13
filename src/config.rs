@@ -1173,7 +1173,8 @@ pub struct TasksConfig {
     #[serde(deserialize_with = "grok_task_args")]
     pub grok_args: Vec<String>,
     /// Trust a task's worktree for Antigravity CLI when it trusts the
-    /// repository, as Claude Code and Codex do themselves.
+    /// repository, as Claude Code and Codex do themselves; in team mode,
+    /// also a member's agents' when the server's account trusts it.
     pub trust_worktrees: bool,
     /// How many times the implementer may fix the pull request's failed
     /// checks before the task waits for the user; 0 turns it off.
@@ -3121,7 +3122,7 @@ pub fn generate_config_toml() -> String {
 # codex-args = []
 # agy-args = []
 # grok-args = []
-# trust-worktrees = true   # agy: trust a worktree of a repository it trusts, for the session
+# trust-worktrees = true   # agy: trust a worktree of a repository it trusts; members' agents: one the account trusts
 # fix-checks = 3   # times the implementer may fix failed checks before asking you; 0 is off
 # interface = "chat"   # "chat" runs agents as chats over their panes, "tui" in terminals
 

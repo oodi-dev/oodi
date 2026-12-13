@@ -2076,7 +2076,12 @@ compaction: Compaction | null,
 /**
  * Compactions started, which number their branches (`compact-N`).
  */
-compactions: number, };
+compactions: number,
+/**
+ * The team member who created it, whom its planner and compactions
+ * run as (team mode); `None` runs as the server.
+ */
+owner: string | null, };
 
 // prettier-ignore
 export type CompactionPhase = "starting" | "running" | "review" | "closing";
@@ -2236,7 +2241,12 @@ compaction: Compaction | null,
 /**
  * Compactions started, which number their branches (`compact-N`).
  */
-compactions: number, };
+compactions: number,
+/**
+ * The team member who created it, whom its planner and compactions
+ * run as (team mode); `None` runs as the server.
+ */
+owner: string | null, };
 
 // prettier-ignore
 export type Quoted = { epic: number, commit: string, by_reference: Array<string>,
@@ -2400,7 +2410,12 @@ epic: number | null,
 /**
  * The epic whose log has its entry, once it finished in one.
  */
-epic_logged: number | null, };
+epic_logged: number | null,
+/**
+ * The team member who created it, whom its work runs as (team mode);
+ * `None` runs as the server.
+ */
+owner: string | null, };
 
 // prettier-ignore
 export type TaskView = {
@@ -2525,7 +2540,12 @@ epic: number | null,
 /**
  * The epic whose log has its entry, once it finished in one.
  */
-epic_logged: number | null, };
+epic_logged: number | null,
+/**
+ * The team member who created it, whom its work runs as (team mode);
+ * `None` runs as the server.
+ */
+owner: string | null, };
 
 // prettier-ignore
 export type TaskAction = { "type": "cancel", keep_workspace?: boolean, } | { "type": "retry" } | { "type": "restart_step" } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
