@@ -25,10 +25,7 @@ async fn epic(state: &AppState, body: &str) -> EpicId {
     let new = NewEpic {
         title: "Ship it".into(),
         body: body.into(),
-        repo: None,
-        planner: false,
-        planner_starts: false,
-        from_workspace: None,
+        ..Default::default()
     };
     control::create(state, TaskCaller::default(), new)
         .await
@@ -885,10 +882,7 @@ async fn deleting_claims_the_epic_and_creating_lists_it_once_ready() {
     let new = NewEpic {
         title: "Blocked".into(),
         body: String::new(),
-        repo: None,
-        planner: false,
-        planner_starts: false,
-        from_workspace: None,
+        ..Default::default()
     };
     assert!(control::create(&state, TaskCaller::default(), new)
         .await
@@ -921,10 +915,7 @@ async fn titles_are_one_line() {
     let new = |title: &str| NewEpic {
         title: title.into(),
         body: String::new(),
-        repo: None,
-        planner: false,
-        planner_starts: false,
-        from_workspace: None,
+        ..Default::default()
     };
     let made = control::create(&state, TaskCaller::default(), new(" Ship\n  it\t"))
         .await

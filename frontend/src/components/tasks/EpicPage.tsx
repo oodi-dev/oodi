@@ -50,7 +50,7 @@ import type { ConfirmSpec } from '../../lib/agentKeys';
 import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
 import { TaskGroups } from './TaskGroups';
-import { groupTasks } from '../../lib/tasks';
+import { agentLabel, groupTasks } from '../../lib/tasks';
 
 /** The page's sections, in key and Tab order; `compaction` shows while one is under way. */
 export type EpicTab = 'tasks' | 'docs' | 'history' | 'compaction';
@@ -456,6 +456,9 @@ function PlannerSection({
         ['May start tasks', <Text key="starts">{epic.planner_starts ? 'Yes' : 'No'}</Text>],
       ]
     : [['Repository', epic.repo && <Text className="btm-mono min-w-0 break-all">{epic.repo}</Text>]];
+  if (!ws && epic.planner_agent) {
+    facts.push(['Agent', <Text className="min-w-0 break-all">{agentLabel(epic.planner_agent)}</Text>]);
+  }
   const problem = ws?.phase === 'error' ? ws.error : state === 'stopped' ? ws?.agent?.error : null;
   return (
     <VStack gap={2} data-epic-planner={state}>

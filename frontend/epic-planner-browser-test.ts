@@ -16,7 +16,7 @@ import {
   writeConfig,
 } from './browser-test-utils';
 import type { Locator, Page } from 'playwright';
-import type { TaskView, Workspace } from './src/generated/protocol';
+import type { NewEpic, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -42,7 +42,9 @@ git('add', '.');
 git('commit', '-qm', 'Initial');
 
 // The planner runs the fake agent in a terminal. The workspaces setting tells the reload.
-writeConfig('[epics]\ninterface = "terminal"\nagent = "claude"\n\n[workspaces]\nstale-after-days = 30.5\n');
+writeConfig(
+  '[chat]\ndefault-agent = "codex"\n\n[epics]\ninterface = "terminal"\nagent = "claude"\n\n[workspaces]\nstale-after-days = 30.5\n',
+);
 
 const rest = async (method: string, route: string, body?: unknown) => {
   const response = await fetch(`${url}${route}`, {
@@ -193,10 +195,31 @@ try {
     assert.equal(await form.getByRole('switch', { name: 'Planner may start tasks' }).count(), 0);
     await planner.click();
     await form.getByRole('switch', { name: 'Planner may start tasks' }).waitFor();
+    const agent = form.getByRole('combobox', { name: 'Planner agent' });
+    await agent.getByText('Claude Code').waitFor();
+    // Removing the epic default while the form is open exposes the chat default.
+    writeConfig('[chat]\ndefault-agent = "codex"\n\n[epics]\ninterface = "terminal"\n');
+    await waitForAsync(page, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().config?.epics_agent === null;
+    });
+    await settled(page);
+    assert.match(await agent.innerText(), /Codex/);
+    await agent.click();
+    await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+    const model = form.getByRole('combobox', { name: 'Model' });
+    await model.getByText('Default (Fake Opus)').waitFor();
+    await model.click();
+    await page.getByRole('option', { name: /^Fake Opus/ }).click();
+    await form.getByRole('combobox', { name: 'Effort' }).click();
+    await page.getByRole('option', { name: 'max', exact: true }).click();
     // The create request starts it, so it starts even if the tab goes away before the reply.
     const request = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/epics');
     await form.getByRole('button', { name: 'Create epic' }).click();
-    const sent = (await request).postDataJSON() as { planner?: boolean; planner_starts?: boolean };
+    const sent = (await request).postDataJSON() as NewEpic;
+    assert.equal(sent.agent, 'claude');
+    assert.equal(sent.model, 'fake-opus');
+    assert.equal(sent.effort, 'max');
     assert.equal(sent.planner, true);
     assert.equal(sent.planner_starts, false);
     await form.waitFor({ state: 'hidden' });
@@ -208,6 +231,7 @@ try {
     assert.equal(ws.repo_root, repo);
     await section.locator(`[data-epic-planner-workspace="${ws.id}"]`).waitFor();
     await section.locator(`[data-epic-planner-pane="${ws.agent?.pane_id}"]`).waitFor();
+    await section.getByText(/Claude Code · fake-opus · max effort/).waitFor();
     await section.getByText('May start tasks').waitFor();
     const epic = (await rest('GET', '/api/epics/4')).body as { planner_starts: boolean };
     assert.equal(epic.planner_starts, false);
@@ -269,7 +293,10 @@ try {
       },
       { timeout: 30_000, message: 'no new planner agent' },
     );
-    assert.equal((await planner4())!.id, ws.id);
+    const restarted = (await planner4())!;
+    assert.equal(restarted.id, ws.id);
+    assert.equal(restarted.agent?.model, 'fake-opus');
+    assert.equal(restarted.agent?.effort, 'max');
     await page.locator('[data-epic-page="4"] [data-epic-planner="running"]').waitFor({ timeout: 30_000 });
     await plannerPanel(page, 4, (await planner4())!.agent!.pane_id!);
   });

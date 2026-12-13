@@ -162,6 +162,16 @@ try {
     const stack = await toasts(active).first().boundingBox();
     const box = await button.boundingBox();
     assert(stack && box && box.y >= 0 && box.y + box.height <= stack.y, 'Dismiss all is misplaced');
+    // Opaque, on the cards' popover surface, so what lies beneath can't show through.
+    const [fill, popover] = await button.evaluate((el) => {
+      const probe = el.parentElement!.appendChild(document.createElement('div'));
+      probe.style.background = 'var(--color-background-popover)';
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [getComputedStyle(el).backgroundColor, color];
+    });
+    assert.match(fill, /^rgb\(/, `Dismiss all is translucent: ${fill}`);
+    assert.equal(fill, popover, 'Dismiss all is not on the toast surface');
     await button.click();
     await toasts(active).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(active);

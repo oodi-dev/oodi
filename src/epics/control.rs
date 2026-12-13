@@ -162,11 +162,23 @@ pub struct NewEpic {
     #[cfg_attr(test, ts(optional))]
     pub repo: Option<String>,
     /// Start its planner: an agent in a workspace in `repo` that splits the
-    /// goal into tasks and keeps the docs current. It runs as `[epics]
-    /// interface` and `agent` say.
+    /// goal into tasks and keeps the docs current. Only with this flag can
+    /// you give agent, model or effort.
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub planner: bool,
+    /// Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub agent: Option<crate::tasks::AgentCli>,
+    /// Planner model, defaulting to the CLI's.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub model: Option<String>,
+    /// Planner effort, defaulting to the CLI's.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub effort: Option<String>,
     /// Its planner may start the tasks it creates; else they wait as drafts
     /// for the user.
     #[serde(default)]
@@ -218,7 +230,8 @@ pub enum EpicAction {
     /// Start its planner in a new workspace in `repo`, which becomes its
     /// primary repository (by default the epic's), or a new planner agent
     /// in its workspace if the last one is gone. `planner_starts` sets
-    /// whether it may start tasks.
+    /// whether it may start tasks. Giving agent, model or effort replaces
+    /// the saved selection. Omit all three to reuse it.
     StartPlanner {
         #[serde(default)]
         #[cfg_attr(test, ts(optional))]
@@ -226,6 +239,18 @@ pub enum EpicAction {
         #[serde(default)]
         #[cfg_attr(test, ts(optional))]
         planner_starts: Option<bool>,
+        /// Planner CLI, defaulting to `[epics] agent`, then `[chat] default-agent`.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        agent: Option<crate::tasks::AgentCli>,
+        /// Planner model, defaulting to the CLI's.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        model: Option<String>,
+        /// Planner effort, defaulting to the CLI's.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        effort: Option<String>,
     },
     /// Create a doc, headed by its name, and commit it.
     NewDoc { doc: String },
@@ -430,6 +455,12 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
         .filter(|r| !r.trim().is_empty())
         .map(crate::tasks::check_repo)
         .transpose()?;
+    let planner_agent = planner::selection(&*state.read().await, new.agent, new.model, new.effort)?;
+    if planner_agent.is_some() && (!new.planner || new.from_workspace.is_some()) {
+        return Err(
+            "Choose agent, model or effort only for a new planner without from_workspace".into(),
+        );
+    }
     if let Some(ws) = new.from_workspace {
         if new.repo.is_some() {
             return Err("A planner from a workspace works in its repository: give no repo".into());
@@ -461,13 +492,14 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
         crate::team::check_owner(crate::team::actor())
             .map_err(|error| format!("E{id} wasn't created: {error}"))?;
         epics.add(super::Epic {
+            planner_agent,
             planner_starts: new.planner_starts,
             ..super::new_epic(id, title, repo)
         });
     }
     let started = match new.from_workspace {
         Some(ws) => planner::adopt(state, id, ws).await,
-        None if new.planner => planner::start(state, id, None, None).await.map(drop),
+        None if new.planner => planner::start(state, id, None, None, None).await.map(drop),
         None => Ok(()),
     };
     if let Err(error) = started {
@@ -684,8 +716,12 @@ async fn act_inner(
         EpicAction::StartPlanner {
             repo,
             planner_starts,
+            agent,
+            model,
+            effort,
         } => {
-            planner::start(state, id, repo, planner_starts).await?;
+            let spec = planner::selection(&*state.read().await, agent, model, effort)?;
+            planner::start(state, id, repo, planner_starts, spec).await?;
         }
         EpicAction::OpenDoc { doc } => open_doc(state, &epics, id, &doc).await?,
     }
