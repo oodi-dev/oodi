@@ -462,6 +462,10 @@ pub struct Answer {
     /// Answers keyed by question id.
     #[serde(default)]
     pub answers: std::collections::BTreeMap<String, String>,
+    /// Multi-select labels, separate from the write-in answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub selections: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 /// What the server asks of a host.

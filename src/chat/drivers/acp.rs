@@ -190,18 +190,27 @@ impl Request {
             ),
             Self::AgyForm(fields) => {
                 let mut content = serde_json::Map::new();
-                for (id, text) in answer.answers {
-                    let field = &fields[&id];
+                for (id, field) in fields.as_object().into_iter().flatten() {
+                    let text = answer.answers.get(id).map_or("", String::as_str);
                     let Some(choices) = agy_choices(field) else {
                         continue;
                     };
                     let multi = field["type"] == "array";
                     let mut selected = Vec::new();
                     let mut other = Vec::new();
-                    let labels = if multi && !choices.iter().any(|o| o["title"] == text) {
+                    let labels = if let Some(picks) =
+                        answer.selections.as_ref().and_then(|map| map.get(id))
+                    {
+                        if !text.is_empty() {
+                            other.push(text);
+                        }
+                        picks.iter().map(String::as_str).collect()
+                    } else if text.is_empty() {
+                        continue;
+                    } else if multi && !choices.iter().any(|o| o["title"] == text) {
                         text.split(", ").collect()
                     } else {
-                        vec![text.as_str()]
+                        vec![text]
                     };
                     for label in labels {
                         if let Some(option) = choices.iter().find(|o| o["title"] == label) {
@@ -215,7 +224,7 @@ impl Request {
                     }
                     if !selected.is_empty() {
                         content.insert(
-                            id,
+                            id.clone(),
                             if multi {
                                 json!(selected)
                             } else {
@@ -1858,6 +1867,25 @@ impl Driver for Acp {
 mod tests {
     use super::*;
     use crate::chat::drivers::fixtures;
+
+    #[test]
+    fn agy_preserves_commas_in_choices_and_write_ins() {
+        let request = Request::AgyForm(json!({"q1":{
+            "type":"array","items":{"anyOf":[
+                {"title":"Red, white","const":"1"},
+                {"title":"Blue","const":"2"}
+            ]}
+        }}));
+        let (result, _) = request.reply(Answer {
+            answers: [("q1".into(), "Other, Blue".into())].into(),
+            selections: Some([("q1".into(), vec!["Red, white".into(), "Blue".into()])].into()),
+            ..Answer::default()
+        });
+        assert_eq!(
+            result["content"],
+            json!({"q1":["1","2"],"q1_other":"Other, Blue"})
+        );
+    }
 
     #[test]
     fn agy_declines_unrecognized_forms() {

@@ -1016,6 +1016,13 @@ try {
   await waitState(page, agy, 'blocked');
   await surface(page, agy).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, agy, 'You picked Blue.');
+  await say(page, agy, 'multiple question');
+  const agyCard = surface(page, agy).locator('[data-chat-row="question"]');
+  await agyCard.getByRole('button', { name: 'Red, white', exact: true }).click();
+  await agyCard.getByRole('button', { name: 'Blue', exact: true }).click();
+  await agyCard.getByPlaceholder('Other…').fill('Other, Blue');
+  await agyCard.getByRole('button', { name: 'Answer', exact: true }).click();
+  await shows(page, agy, 'You picked 1,2 with Other, Blue.');
   await surface(page, agy).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'End the chat and close the pane', exact: true }).click();
   await surface(page, agy).waitFor({ state: 'detached', timeout: 20_000 });
@@ -1031,6 +1038,13 @@ try {
   await waitState(page, grok, 'blocked');
   await surface(page, grok).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, grok, 'You picked Blue.');
+  await say(page, grok, 'multiple question');
+  const grokCard = surface(page, grok).locator('[data-chat-row="question"]');
+  await grokCard.getByRole('button', { name: 'Red, white', exact: true }).click();
+  await grokCard.getByRole('button', { name: 'Blue', exact: true }).click();
+  await grokCard.getByPlaceholder('Other…').fill('Other, Blue');
+  await grokCard.getByRole('button', { name: 'Answer', exact: true }).click();
+  await shows(page, grok, 'You picked Red, white, Blue, Other, Blue.');
   await surface(page, grok).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'End the chat', exact: true }).click();
   await surface(page, grok).waitFor({ state: 'detached', timeout: 20_000 });

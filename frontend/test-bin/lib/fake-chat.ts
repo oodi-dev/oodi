@@ -776,12 +776,20 @@ async function acp(flavor: 'agy' | 'grok' | 'opencode' | 'copilot') {
           }
           const requestId = ++serverId;
           const method = flavor === 'agy' ? 'elicitation/create' : '_x.ai/ask_user_question';
+          const multi = text.includes('multiple');
+          const options = multi ? ['Red, white', 'Blue'] : step.options;
+          const choices = options.map((title, i) => ({ title, const: String(i + 1) }));
+          const q1 = multi
+            ? { type: 'array', title: step.question, items: { anyOf: choices } }
+            : { type: 'string', title: step.question, oneOf: choices };
           const params = flavor === 'agy'
-            ? { mode: 'form', requestedSchema: { properties: { q1: { type: 'string', title: step.question, oneOf: step.options.map((title, i) => ({ title, const: String(i + 1) })) }, q1_other: { type: 'string' } } } }
-            : { questions: [{ question: step.question, options: step.options.map((label) => ({ label })) }] };
+            ? { mode: 'form', requestedSchema: { properties: { q1, q1_other: { type: 'string' } } } }
+            : { questions: [{ question: step.question, multiSelect: multi, options: options.map((label) => ({ label })) }] };
           send({ jsonrpc: '2.0', id: requestId, method, params: { sessionId: session, ...params } });
-          const reply = await ask(String(requestId)) as { action?: string; content?: { q1: string }; outcome?: string; answers?: Record<string, string> };
-          const picked = reply.action === 'accept' ? step.options[Number(reply.content?.q1) - 1] : reply.outcome === 'accepted' ? reply.answers?.[step.question] : 'nothing';
+          const reply = await ask(String(requestId)) as { action?: string; content?: { q1: string | string[]; q1_other?: string }; outcome?: string; answers?: Record<string, string> };
+          const picked = reply.action === 'accept'
+            ? multi ? `${reply.content?.q1} with ${reply.content?.q1_other}` : options[Number(reply.content?.q1) - 1]
+            : reply.outcome === 'accepted' ? reply.answers?.[step.question] : 'nothing';
           await chunk('agent_message_chunk', `You picked ${picked}.`);
           break;
         }

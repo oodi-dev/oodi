@@ -1118,6 +1118,15 @@ impl Chats {
             if let ([question], Some(text)) = (questions.as_slice(), answer.text.take()) {
                 answer.answers.entry(question.id.clone()).or_insert(text);
             }
+            // Only Antigravity takes separate choices and write-ins.
+            if chat.info.agent != AgentCli::Agy {
+                for (id, mut labels) in answer.selections.take().into_iter().flatten() {
+                    if let Some(other) = answer.answers.remove(&id).filter(|s| !s.is_empty()) {
+                        labels.push(other);
+                    }
+                    answer.answers.insert(id, labels.join(", "));
+                }
+            }
         }
         if let ChatEvent::Permission { options, .. } = &pending.event {
             if !options

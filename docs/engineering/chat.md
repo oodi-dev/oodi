@@ -125,7 +125,9 @@ on normal completion and clear them on interruption or failure.
 - Antigravity 1.5.30 needs `clientCapabilities.elicitation.form` for
   `elicitation/create`. Without it the agent prints the choices and ends
   the prompt. Map titles back to schema constants for single and multiple
-  choices and send free text in the matching `qN_other` field. Decline
+  choices and send free text in the matching `qN_other` field. The browser
+  sends multi-select labels separately in `Answer.selections` so commas
+  in labels and write-ins survive. Other drivers get joined text. Decline
   unrecognized forms without submitting partial answers.
 - OpenCode 1.19.6 and Copilot 1.0.125 omit `question` and `ask_user`
   respectively from their ACP model tools. Forced calls failed in local
