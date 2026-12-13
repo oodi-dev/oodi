@@ -101,7 +101,9 @@ prompts in the parent TUI, so the plugin follows `info.parentID` from
 `session.created` and `session.updated` to report `permission.asked`,
 `question.asked` and terminal tool parts in `message.part.updated` under the
 root session ID. `normalize_opencode` links each prompt to its completion
-by `callID`. Without a tool, it matches the prompt's `id` to `requestID` in
+by `callID`. OpenCode can ask for several tools at once. `AgentLifecycle`
+keeps the pane blocked and shows the newest pending prompt until the
+last tool finishes. Without a tool, it matches the prompt's `id` to `requestID` in
 `permission.replied`, `question.replied` or `question.rejected`. Permission alerts include the requested patterns. Question
 text and tool output stay out of reports. The context plugin skips known
 children, caches the `oodi skill context` promise per root session until

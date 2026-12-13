@@ -388,7 +388,8 @@ pub struct AgentLifecycle {
     session_id: Option<String>,
     turn_id: Option<String>,
     turn_complete: bool,
-    blocked_tool: Option<ToolCall>,
+    /// OpenCode can show multiple pending prompts in one pane.
+    blocked_tools: Vec<(ToolCall, Option<String>)>,
     /// The state hooks last announced, whatever owns the state.
     hook_state: Option<AgentState>,
     hook_failure: Option<String>,
@@ -548,7 +549,7 @@ impl AgentLifecycle {
             session_id: None,
             turn_id: None,
             turn_complete: false,
-            blocked_tool: None,
+            blocked_tools: Vec::new(),
             hook_state: None,
             hook_failure: None,
             program_failure: None,
@@ -669,7 +670,7 @@ impl AgentLifecycle {
             };
             if !keeps {
                 self.hook_state = None;
-                self.blocked_tool = None;
+                self.blocked_tools.clear();
             }
         }
         self.status.state = state;
@@ -795,7 +796,12 @@ impl AgentLifecycle {
             }
             _ => false,
         };
-        shown.then(|| (announced, self.blocked_tool.clone()))
+        shown.then(|| {
+            (
+                announced,
+                self.blocked_tools.last().map(|(tool, _)| tool.clone()),
+            )
+        })
     }
 
     /// What the agent's last turn failed with, while it is done or idle.
@@ -1213,7 +1219,7 @@ impl AgentLifecycle {
             self.handed = None;
             self.turn_id = None;
             self.turn_complete = false;
-            self.blocked_tool = None;
+            self.blocked_tools.clear();
             self.hook_state = None;
             self.hook_failure = None;
             self.program_failure = None;
@@ -1255,45 +1261,49 @@ impl AgentLifecycle {
                 self.retire_turn();
                 self.turn_id = report.turn_id;
                 self.turn_complete = false;
-                self.blocked_tool = None;
+                self.blocked_tools.clear();
                 Some((AgentState::Working, None))
             }
             AgentEvent::PermissionRequest => {
                 // A notification naming no tool repeats the dialog's request.
-                if report.tool.is_some() || self.hook_state != Some(AgentState::Blocked) {
-                    self.blocked_tool = report.tool;
+                if let Some(tool) = report.tool {
+                    if self.status.agent.as_deref() == Some("opencode") && tool.id.is_some() {
+                        self.blocked_tools.retain(|(old, _)| !old.matches(&tool));
+                    } else {
+                        self.blocked_tools.clear();
+                    }
+                    self.blocked_tools.push((tool, report.message.clone()));
+                } else if self.hook_state != Some(AgentState::Blocked) {
+                    self.blocked_tools.clear();
                 }
                 Some((AgentState::Blocked, report.message))
             }
             AgentEvent::ToolFinished => {
-                let matches_tool = self.blocked_tool.as_ref().is_none_or(|blocked| {
-                    report
-                        .tool
-                        .as_ref()
-                        .is_some_and(|tool| blocked.matches(tool))
-                });
-                // The dialog hooks announced was answered, though the
-                // program's records own the state.
-                if matches_tool
-                    && self.hook_state == Some(AgentState::Blocked)
-                    && self.authority != Authority::Hook
-                {
-                    self.blocked_tool = None;
-                    self.hook_state = Some(AgentState::Working);
+                let before = self.blocked_tools.len();
+                if let Some(tool) = report.tool {
+                    self.blocked_tools
+                        .retain(|(blocked, _)| !blocked.matches(&tool));
                 }
-                // A finished tool says nothing about a dialog only the screen saw.
-                (self.status.state == AgentState::Blocked
-                    && self.authority == Authority::Hook
-                    && matches_tool)
-                    .then(|| {
-                        self.blocked_tool = None;
-                        (AgentState::Working, None)
-                    })
+                if let Some((_, message)) = self.blocked_tools.last() {
+                    if before != self.blocked_tools.len() && self.authority == Authority::Hook {
+                        self.status.message.clone_from(message);
+                    }
+                    None
+                } else if self.authority != Authority::Hook {
+                    // Program records still own the visible state.
+                    if self.hook_state == Some(AgentState::Blocked) {
+                        self.hook_state = Some(AgentState::Working);
+                    }
+                    None
+                } else {
+                    (self.status.state == AgentState::Blocked)
+                        .then_some((AgentState::Working, None))
+                }
             }
             AgentEvent::TurnFinished => {
                 self.retire_turn();
                 self.turn_complete = true;
-                self.blocked_tool = None;
+                self.blocked_tools.clear();
                 // Kept even where the program's records own the state.
                 self.hook_failure = report.failure;
                 Some((AgentState::Done, report.message))
@@ -1301,7 +1311,7 @@ impl AgentLifecycle {
             AgentEvent::Interrupt => {
                 self.retire_turn();
                 self.turn_complete = true;
-                self.blocked_tool = None;
+                self.blocked_tools.clear();
                 Some((AgentState::Idle, None))
             }
             AgentEvent::SessionEnd => unreachable!("session end is handled by the manager"),
@@ -1360,7 +1370,7 @@ impl AgentLifecycle {
         self.program_suspended = false;
         self.turn_id = None;
         self.turn_complete = true;
-        self.blocked_tool = None;
+        self.blocked_tools.clear();
         self.hook_state = None;
         self.hook_failure = None;
         self.program_failure = None;

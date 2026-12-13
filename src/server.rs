@@ -3049,6 +3049,35 @@ mod pane_notification_tests {
                 AgentState::Working
             );
         }
+        // OpenCode can ask for several parallel tool calls before either finishes.
+        for (id, command) in [("call_65", "pwd"), ("call_second", "ls")] {
+            send(
+                "permission.asked",
+                json!({"permission":"bash","patterns":[command],"tool":{"callID":id}}),
+            )
+            .await;
+        }
+        let finished =
+            |id| json!({"part":{"type":"tool","callID":id,"state":{"status":"completed"}}});
+        assert_eq!(
+            send("message.part.updated", finished("call_second")).await,
+            AgentState::Blocked
+        );
+        assert_eq!(
+            state
+                .read()
+                .await
+                .agent_status(pane)
+                .unwrap()
+                .message
+                .as_deref(),
+            Some("pwd")
+        );
+        assert_eq!(
+            send("message.part.updated", finished("call_65")).await,
+            AgentState::Working
+        );
+
         for (ask, reply) in [
             ("permission.asked", "permission.replied"),
             ("question.asked", "question.replied"),
