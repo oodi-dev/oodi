@@ -253,6 +253,10 @@ try {
   assert(await implementerEffort.isDisabled(), 'OpenCode has no TUI effort flag');
   await implementerAgent.click();
   await page.getByRole('option', { name: 'GitHub Copilot CLI', exact: true }).click();
+  assert(await implementerEffort.isDisabled(), 'Copilot has no known default model');
+  await implementerModel.click();
+  await page.getByRole('option', { name: 'Copilot basic', exact: true }).click();
+  assert(await implementerEffort.isDisabled(), 'Copilot basic advertises no efforts');
   await implementerModel.click();
   await page.getByRole('option', { name: 'Copilot test', exact: true }).click();
   await implementerEffort.click();

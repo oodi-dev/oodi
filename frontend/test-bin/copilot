@@ -8,7 +8,7 @@ case "${1:-}" in
     read -r blank
     IFS= read -r -n "${length%$'\r'}" body
     case "$body" in
-      *models.list*) result='{"models":[{"id":"test","name":"Copilot test","supportedReasoningEfforts":["low","high"]}]}' ;;
+      *models.list*) result='{"models":[{"id":"basic","name":"Copilot basic"},{"id":"test","name":"Copilot test","supportedReasoningEfforts":["low","high"]}]}' ;;
       *account.getQuota*) result='{"quotaSnapshots":{}}' ;;
       *) exit 2 ;;
     esac
