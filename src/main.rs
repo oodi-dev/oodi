@@ -3,6 +3,7 @@ mod agent_hooks;
 mod agent_launch;
 mod agent_limits;
 mod agent_models;
+mod agents;
 mod api;
 mod api_client;
 mod auth;
@@ -71,6 +72,7 @@ mod workspaces;
 mod worktree;
 mod ws;
 
+use crate::agents::AgentCli;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -178,13 +180,13 @@ async fn main() {
 
     match args.command.as_ref() {
         Some(config::SubCommand::Claude { args }) => {
-            std::process::exit(agent_launch::run(agent_launch::Agent::Claude, args))
+            std::process::exit(agent_launch::run(AgentCli::Claude, args))
         }
         Some(config::SubCommand::Codex { args }) => {
-            std::process::exit(agent_launch::run(agent_launch::Agent::Codex, args))
+            std::process::exit(agent_launch::run(AgentCli::Codex, args))
         }
         Some(config::SubCommand::Grok { args }) => {
-            std::process::exit(agent_launch::run(agent_launch::Agent::Grok, args))
+            std::process::exit(agent_launch::run(AgentCli::Grok, args))
         }
         Some(config::SubCommand::Chat(chat)) => {
             std::process::exit(chat::cli::run(args.profile.as_deref(), chat.clone()).await)
@@ -359,22 +361,22 @@ async fn main() {
     }
 
     if let Some(config::SubCommand::GenerateClaudeCodeHooks) = args.command {
-        print!("{}", agent_hooks::claude_code());
+        print!("{}", AgentCli::Claude.hook_snippet());
         return;
     }
 
     if let Some(config::SubCommand::GenerateCodexHooks) = args.command {
-        print!("{}", agent_hooks::codex());
+        print!("{}", AgentCli::Codex.hook_snippet());
         return;
     }
 
     if let Some(config::SubCommand::GenerateAntigravityHooks) = args.command {
-        print!("{}", agent_hooks::antigravity());
+        print!("{}", AgentCli::Agy.hook_snippet());
         return;
     }
 
     if let Some(config::SubCommand::GenerateGrokHooks) = args.command {
-        print!("{}", agent_hooks::grok());
+        print!("{}", AgentCli::Grok.hook_snippet());
         return;
     }
 

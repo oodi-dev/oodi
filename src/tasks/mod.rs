@@ -34,6 +34,7 @@ use crate::telemetry::{Accepted, AgentUsage};
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase, Workspaces};
 use crate::AppState;
 
+pub use crate::agents::AgentCli;
 pub use crate::chat::drivers::Permissions;
 #[cfg(test)]
 pub(crate) use runner::clean_up;
@@ -54,39 +55,6 @@ const MAX_WAITS: usize = 64;
 /// counts for it, as it finishes its last turn.
 const WIND_DOWN_MS: u64 = 60_000;
 const MARKED_DONE: &str = "Marked done by the user.";
-
-#[derive(
-    Serialize,
-    Deserialize,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Debug,
-    Default,
-    clap::ValueEnum,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
-pub enum AgentCli {
-    #[default]
-    Claude,
-    Codex,
-    Agy,
-    Grok,
-}
-
-impl AgentCli {
-    pub fn program(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Agy => "agy",
-            Self::Grok => "grok",
-        }
-    }
-}
 
 /// Which agent CLI runs a step, with which model and effort (each `None`
 /// for the CLI's default).

@@ -18,12 +18,11 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::agent_launch::Agent;
 use crate::agent_limits::{
-    agent_program, exchange, find_in, programs_paths, run_to_end, AskShell, AGY_PROGRAM,
-    CLAUDE_ARGS, CODEX_ARGS, READ_TIMEOUT,
+    exchange, find_in, programs_paths, run_to_end, AskShell, AGY_PROGRAM, CLAUDE_ARGS, CODEX_ARGS,
+    READ_TIMEOUT,
 };
-use crate::tasks::AgentCli;
+use crate::agents::AgentCli;
 use crate::team::RunAs;
 use crate::AppState;
 
@@ -57,7 +56,7 @@ struct Cached {
     models: AgentModels,
 }
 
-type Caches = [Mutex<Option<Cached>>; 4];
+type Caches = [Mutex<Option<Cached>>; AgentCli::ALL.len()];
 
 /// Per member (`RunAs::key`, `None` for the server), whose logins may offer
 /// different models, then per CLI, held across a read so concurrent menus
@@ -77,12 +76,6 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Json<AgentModels> {
-    let index = match cli {
-        AgentCli::Claude => 0,
-        AgentCli::Codex => 1,
-        AgentCli::Agy => 2,
-        AgentCli::Grok => 3,
-    };
     let run_as = match RunAs::actor().await {
         Ok(run_as) => run_as,
         Err(error) => {
@@ -92,7 +85,7 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
             })
         }
     };
-    let mut cached = caches(run_as.key())[index].lock().await;
+    let mut cached = caches(run_as.key())[cli.index()].lock().await;
     if let Some(cached) = cached.as_ref() {
         let keep = if cached.models.error.is_some() {
             KEEP_FAILURE
@@ -104,12 +97,7 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
         }
     }
     let shell = state.read().await.shell().to_owned();
-    let program: OsString = match cli {
-        AgentCli::Claude => agent_program(Agent::Claude),
-        AgentCli::Codex => agent_program(Agent::Codex),
-        AgentCli::Agy => AGY_PROGRAM.into(),
-        AgentCli::Grok => agent_program(Agent::Grok),
-    };
+    let program = cli.probe_program();
     let [path] = programs_paths(&shell, [program.clone()], AskShell::Retry, &run_as).await;
     let read = match cli {
         AgentCli::Claude => read_claude(program, path, &run_as).await,

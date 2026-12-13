@@ -2677,3 +2677,6 @@ export type FileBrowserMode = "files" | "git" | "process";
 export type PortInfo = { pid: number | null, protocol: string, local_address: string, local_port: number, remote_address: string | null, state: string, };
 
 export const MAX_WALLPAPER_SHADER_LAYERS = 8;
+
+// prettier-ignore
+export const AGENT_CLIS: { value: AgentCli; label: string }[] = [{"label":"Claude Code","value":"claude"},{"label":"Codex","value":"codex"},{"label":"Antigravity CLI","value":"agy"},{"label":"Grok Build","value":"grok"}];

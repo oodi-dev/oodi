@@ -21,7 +21,8 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::agent_launch::{self, Agent};
+use crate::agent_launch;
+use crate::agents::AgentCli;
 use crate::team::RunAs;
 use crate::AppState;
 
@@ -59,7 +60,7 @@ pub(crate) const CLAUDE_ARGS: &[&str] = &[
 pub(crate) const CODEX_ARGS: &[&str] = &["app-server"];
 /// Answered locally, without a model turn.
 const AGY_ARGS: &[&str] = &["-p", "/usage", "--output-format", "json"];
-pub(crate) const AGY_PROGRAM: &str = "agy";
+pub(crate) const AGY_PROGRAM: &str = AgentCli::Agy.program();
 /// agy's exit status when there is no account quota, as with an API key.
 const AGY_NO_QUOTA: i32 = 2;
 /// Asks Grok's background service, without a model turn.
@@ -143,23 +144,23 @@ impl Slot {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Source {
-    Claude,
-    Codex,
-    Agy,
-    Grok,
-}
-
-const SOURCES: [Source; 4] = [Source::Claude, Source::Codex, Source::Agy, Source::Grok];
-
-impl Source {
-    async fn read(self, path: Option<OsString>, run_as: RunAs) -> Read {
+impl AgentCli {
+    pub(crate) fn probe_program(self) -> OsString {
         match self {
-            Source::Claude => read_claude(path, &run_as).await,
-            Source::Codex => read_codex(path, &run_as).await,
-            Source::Agy => read_agy(path, &run_as).await,
-            Source::Grok => read_grok(path, &run_as).await,
+            // Resolve agy on the selected PATH before checking its version.
+            Self::Agy => self.program().into(),
+            Self::Claude | Self::Codex | Self::Grok => {
+                agent_launch::program(self, &|key| std::env::var_os(key))
+            }
+        }
+    }
+
+    async fn read_limits(self, path: Option<OsString>, run_as: RunAs) -> Read {
+        match self {
+            Self::Claude => read_claude(path, &run_as).await,
+            Self::Codex => read_codex(path, &run_as).await,
+            Self::Agy => read_agy(path, &run_as).await,
+            Self::Grok => read_grok(path, &run_as).await,
         }
     }
 }
@@ -188,7 +189,7 @@ impl Reader {
     }
 }
 
-type Readers = [Reader; 4];
+type Readers = [Reader; AgentCli::ALL.len()];
 
 /// Per member (`RunAs::key`), `None` for the server: each has their own logins.
 static READERS: LazyLock<std::sync::Mutex<HashMap<Option<Uuid>, &'static Readers>>> =
@@ -247,7 +248,7 @@ pub(crate) async fn limits(
         let finding = run_as.clone();
         let paths = async move { agent_paths(&shell, &finding).await };
         refresh_due(readers, REFRESH_WAIT, paths, move |i, paths| {
-            SOURCES[i].read(paths[i].clone(), run_as.clone())
+            AgentCli::ALL[i].read_limits(paths[i].clone(), run_as.clone())
         })
         .await;
     }
@@ -260,46 +261,36 @@ pub(crate) async fn limits(
 /// limits first if they're due.
 pub(crate) async fn exhausted_reset(
     state: &AppState,
-    agent: crate::tasks::AgentCli,
+    agent: AgentCli,
     run_as: RunAs,
 ) -> Option<u64> {
-    let reader = &readers(run_as.key())[index_of(agent)];
+    let i = agent.index();
+    let reader = &readers(run_as.key())[i];
     if reader.slot().due(Instant::now()) {
-        let i = index_of(agent);
         let shell = state.read().await.shell().to_owned();
         let paths = agent_paths(&shell, &run_as).await;
         reader
-            .refresh(SOURCES[i].read(paths[i].clone(), run_as))
+            .refresh(agent.read_limits(paths[i].clone(), run_as))
             .await;
     }
     exhausted(reader.slot().limits.as_ref()?, now_seconds())
 }
 
-fn index_of(agent: crate::tasks::AgentCli) -> usize {
-    use crate::tasks::AgentCli;
-    match agent {
-        AgentCli::Claude => 0,
-        AgentCli::Codex => 1,
-        AgentCli::Agy => 2,
-        AgentCli::Grok => 3,
-    }
-}
-
 /// As `exhausted_reset`, from the limits last read as `member` (`None`: the
 /// server), without reading them: for the task runner, which holds launches
 /// of an agent until then.
-pub(crate) fn last_exhausted(agent: crate::tasks::AgentCli, member: Option<Uuid>) -> Option<u64> {
+pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u64> {
     let readers = existing_readers(member)?;
     exhausted(
-        readers[index_of(agent)].slot().limits.as_ref()?,
+        readers[agent.index()].slot().limits.as_ref()?,
         now_seconds(),
     )
 }
 
 /// Sets the limits last read as the server, for tests.
 #[cfg(test)]
-pub(crate) fn set_last_read(agent: crate::tasks::AgentCli, limits: Option<AgentLimits>) {
-    readers(None)[index_of(agent)].slot().limits = limits;
+pub(crate) fn set_last_read(agent: AgentCli, limits: Option<AgentLimits>) {
+    readers(None)[agent.index()].slot().limits = limits;
 }
 
 /// The latest reset of the limits used up and not yet reset at `now`.
@@ -395,17 +386,23 @@ fn now_seconds() -> f64 {
 /// The `PATH` the Claude, Codex, Antigravity, and Grok CLIs run with, `None` for the
 /// server's own. Fewer have agy and grok, so their absence alone doesn't start the
 /// shell again.
-async fn agent_paths(shell: &str, run_as: &RunAs) -> [Option<OsString>; 4] {
+async fn agent_paths(shell: &str, run_as: &RunAs) -> [Option<OsString>; AgentCli::ALL.len()] {
     let [claude, codex] = programs_paths(
         shell,
-        [agent_program(Agent::Claude), agent_program(Agent::Codex)],
+        [
+            AgentCli::Claude.probe_program(),
+            AgentCli::Codex.probe_program(),
+        ],
         AskShell::Retry,
         run_as,
     )
     .await;
     let [agy, grok] = programs_paths(
         shell,
-        [AGY_PROGRAM.into(), agent_program(Agent::Grok)],
+        [
+            AgentCli::Agy.probe_program(),
+            AgentCli::Grok.probe_program(),
+        ],
         AskShell::Once,
         run_as,
     )
@@ -461,10 +458,6 @@ pub(crate) fn find_in(program: &OsStr, path: &OsStr) -> Option<std::path::PathBu
     std::env::split_paths(path)
         .map(|dir| dir.join(program))
         .find(|file| is_executable(file))
-}
-
-pub(crate) fn agent_program(agent: Agent) -> OsString {
-    agent_launch::program(agent, &|key| std::env::var_os(key))
 }
 
 fn on_path(program: &OsStr, path: &OsStr) -> bool {
@@ -598,7 +591,7 @@ fn parse_shell_path(output: &[u8]) -> Option<OsString> {
 
 async fn read_claude(path: Option<OsString>, run_as: &RunAs) -> Read {
     let reply = exchange(
-        agent_program(Agent::Claude),
+        AgentCli::Claude.probe_program(),
         path,
         run_as,
         CLAUDE_ARGS,
@@ -622,7 +615,7 @@ async fn read_claude(path: Option<OsString>, run_as: &RunAs) -> Read {
 
 async fn read_codex(path: Option<OsString>, run_as: &RunAs) -> Read {
     let reply = exchange(
-        agent_program(Agent::Codex),
+        AgentCli::Codex.probe_program(),
         path,
         run_as,
         CODEX_ARGS,
@@ -703,7 +696,7 @@ async fn read_agy_at(
 }
 
 async fn read_grok(path: Option<OsString>, run_as: &RunAs) -> Read {
-    let name = agent_program(Agent::Grok);
+    let name = AgentCli::Grok.probe_program();
     let program = run_as
         .search_path(path.as_deref())
         .and_then(|search| find_in(&name, &search))
@@ -1670,7 +1663,7 @@ mod tests {
             assert!(!std::ptr::eq(readers(Some(ada)), readers(Some(bob))));
             assert!(std::ptr::eq(readers(Some(ada)), readers(Some(ada))));
             assert!(!std::ptr::eq(readers(None), readers(Some(ada))));
-            assert!(last_exhausted(crate::tasks::AgentCli::Claude, Some(Uuid::new_v4())).is_none());
+            assert!(last_exhausted(AgentCli::Claude, Some(Uuid::new_v4())).is_none());
         }
 
         #[tokio::test]

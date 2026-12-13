@@ -1,5 +1,25 @@
 # Agent integrations
 
+## Adding an agent
+
+- Add a variant to `AgentCli` and `AgentCli::ALL` in `src/agents.rs` in
+  declaration order. Fill in the exhaustive matches. Run `just protocol`
+  to regenerate the wire type and ordered `AGENT_CLIS` choices.
+- Check process lineage in `src/session/agent.rs` and register a screen
+  manifest in `src/session/detection/` unless the CLI sends OSC 7501.
+  Test real hook payloads in `src/server.rs`. Add templates in `extras/`,
+  hook paths in `src/agent_hooks.rs`, and skill paths, shared readers and
+  context in `src/skill.rs`.
+- Wire up chat discovery, driver, API, CLI and config arguments. Exercise
+  the fake CLI with `frontend/test-bin/lib/fake-chat.ts` and
+  `frontend/chat-browser-test.ts`. Check task launch flags, promotion,
+  trust and workspaces.
+- Verify models, plan limits, telemetry, launcher subcommands and health
+  checks. Check team home overrides and VM install and first-boot scripts.
+- Add the icon and attribution, check effort choices and the Agents, Team
+  and Config views. Update the skill guide, engineering and user docs,
+  CLI and config references, and changelog.
+
 ## Agent telemetry
 
 `telemetry.rs` receives OTLP/HTTP at `/api/panes/{id}/telemetry/v1/{logs,metrics}` (JSON or protobuf, optional gzip), behind `auth.rs`, and keeps per-minute numeric usage per agent and model (agents run helpers on other models; `model` is `None` for usage reported without one, like Claude's tool calls) for 24 hours in `SessionManager`. Raw log content is discarded. Closed panes keep their usage, so totals don't shrink, and the last 1024 closed can still take an agent's last export, even its first. The store is in the handoff file, so upgrades keep it; restarts clear it. Tabs get all of it as `ServerMessage::AgentTelemetry` with `replace` on connect or lag, then only changed minutes, whole values they merge by timestamp (`mergeTelemetry`), since resending a day of history on every export is too much traffic. `GET /api/telemetry` returns it too; `AgentUsageView.tsx` graphs running totals per model in the Agents view's Usage tab, in 5-minute points at the 8- and 24-hour ranges. Models keep a color by first use (`modelSlots`), so filtering never repaints one; past the five slots they fold into "Other" in charts, never in the By model table. `chartColor` in `lib/astryx-theme.ts` sets those colors' lightness and chroma from the terminal palette's hues, in an order and at shades checked for colorblind separation. Claude tokens and cost come from metrics, and its requests and tool calls from logs, so nothing counts twice; Codex and Grok Build use only logs. Metrics must be delta, which `oodi claude` requests; cumulative points are ignored with a warning, since they would need per-series state. Delta points and log records are deduplicated individually through `seen`, so late retries count once. `agent_launch.rs` implements `oodi claude`/`codex`/`grok`, which set exporter settings for one invocation from the pane's `OODI_OTEL_ENDPOINT` and exec the agent, with Codex's credential in `OTEL_EXPORTER_OTLP_LOGS_HEADERS` because it doesn't expand `${VAR}` in a `-c` header, and Grok's (`GROK_EXTERNAL_OTEL=1`, logs only) in `OTEL_EXPORTER_OTLP_HEADERS`, the only header variable it reads (on Windows, they spawn it, looking for `.exe`, `.cmd`, and `.bat` on `PATH`).

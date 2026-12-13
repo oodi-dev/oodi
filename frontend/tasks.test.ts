@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import type { Readiness, TaskView as Task, Workspace } from './src/generated/protocol';
 import {
   agentLabel,
+  cliLabel,
   applyProfile,
   cancelEffects,
   capFinished,
@@ -40,6 +41,12 @@ import {
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
+
+test('agent labels keep CLI names and unknown detection IDs', () => {
+  expect(cliLabel('agy')).toBe('Antigravity CLI');
+  expect(cliLabel('grok')).toBe('Grok Build');
+  expect(cliLabel('other')).toBe('other');
+});
 
 function task(id: number, change: Partial<Task> = {}): Task {
   const spec = emptySpec();

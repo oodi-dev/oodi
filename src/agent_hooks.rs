@@ -3,56 +3,31 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-/// Ready-to-paste hook configurations for agent harnesses that can run a
-/// command with the lifecycle event JSON on stdin.
-pub fn claude_code() -> &'static str {
-    include_str!("../extras/claude-code/hooks.json")
-}
+use crate::agents::AgentCli;
 
-pub fn codex() -> &'static str {
-    include_str!("../extras/codex/hooks.json")
-}
-
-/// Unlike the others, hooks named at the top level of `hooks.json`.
-pub fn antigravity() -> &'static str {
-    include_str!("../extras/antigravity/hooks.json")
-}
-
-/// Claude Code's commands, so Grok Build, which also runs Claude Code's
-/// hooks, runs each once.
-pub fn grok() -> &'static str {
-    include_str!("../extras/grok/hooks.json")
-}
-
-#[derive(Clone, Copy)]
-pub enum Target {
-    ClaudeCode,
-    Codex,
-    Antigravity,
-    Grok,
-}
-
-impl Target {
-    fn snippet(self) -> &'static str {
+impl AgentCli {
+    /// Ready-to-paste status hooks.
+    pub fn hook_snippet(self) -> &'static str {
         match self {
-            Self::ClaudeCode => claude_code(),
-            Self::Codex => codex(),
-            Self::Antigravity => antigravity(),
-            Self::Grok => grok(),
+            Self::Claude => include_str!("../extras/claude-code/hooks.json"),
+            Self::Codex => include_str!("../extras/codex/hooks.json"),
+            Self::Agy => include_str!("../extras/antigravity/hooks.json"),
+            // Match Claude Code's commands so Grok runs each only once.
+            Self::Grok => include_str!("../extras/grok/hooks.json"),
         }
     }
 
     /// The status hooks, parsed.
-    pub fn generated(self) -> Value {
-        serde_json::from_str(self.snippet()).expect("embedded hooks are JSON")
+    pub fn generated_hooks(self) -> Value {
+        serde_json::from_str(self.hook_snippet()).expect("embedded hooks are JSON")
     }
 
-    pub fn config_path(self) -> Result<PathBuf, String> {
+    pub fn hook_path(self) -> Result<PathBuf, String> {
         let home = dirs::home_dir().ok_or("cannot resolve the home directory")?;
         Ok(match self {
-            Self::ClaudeCode => claude_dir(&home).join("settings.json"),
+            Self::Claude => claude_dir(&home).join("settings.json"),
             Self::Codex => codex_dir(&home).join("hooks.json"),
-            Self::Antigravity => antigravity_dir(&home).join("hooks.json"),
+            Self::Agy => antigravity_dir(&home).join("hooks.json"),
             // Grok reads every file there; this one is oodi's.
             Self::Grok => grok_dir(&home).join("hooks").join("oodi.json"),
         })
@@ -92,9 +67,9 @@ const NOTIFY_MARKER: &str = " # oodi-notify";
 /// Status hook commands from before they were marked: today's without the
 /// marker, and every earlier release's.
 static UNMARKED: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-    [Target::ClaudeCode, Target::Codex]
+    [AgentCli::Claude, AgentCli::Codex]
         .into_iter()
-        .flat_map(|target| commands(&target.generated()))
+        .flat_map(|agent| commands(&agent.generated_hooks()))
         .filter_map(|command| command.strip_suffix(NOTIFY_MARKER).map(str::to_owned))
         .chain(EARLIER.iter().map(|command| command.to_string()))
         .collect()
@@ -459,7 +434,11 @@ mod tests {
 
     #[test]
     fn generated_hook_snippets_are_valid_json() {
-        for snippet in [claude_code(), codex(), grok()] {
+        for snippet in [
+            AgentCli::Claude.hook_snippet(),
+            AgentCli::Codex.hook_snippet(),
+            AgentCli::Grok.hook_snippet(),
+        ] {
             let parsed: serde_json::Value = serde_json::from_str(snippet).unwrap();
             let hooks = parsed["hooks"].as_object().unwrap();
             for event in ["SessionStart", "SessionEnd"] {
@@ -478,7 +457,8 @@ mod tests {
                 }
             }
         }
-        let codex: serde_json::Value = serde_json::from_str(codex()).unwrap();
+        let codex: serde_json::Value =
+            serde_json::from_str(AgentCli::Codex.hook_snippet()).unwrap();
         for event in [
             "SessionStart",
             "UserPromptSubmit",
@@ -489,12 +469,13 @@ mod tests {
         }
         assert!(codex["hooks"].get("PostToolUse").is_some());
         assert!(codex["hooks"].get("Interrupt").is_some());
-        let claude: serde_json::Value = serde_json::from_str(claude_code()).unwrap();
+        let claude: serde_json::Value =
+            serde_json::from_str(AgentCli::Claude.hook_snippet()).unwrap();
         for event in ["PostToolUse", "PostToolUseFailure", "PermissionDenied"] {
             assert!(claude["hooks"].get(event).is_some());
         }
         // Grok runs a command once however many files name it.
-        let grok: serde_json::Value = serde_json::from_str(grok()).unwrap();
+        let grok: serde_json::Value = serde_json::from_str(AgentCli::Grok.hook_snippet()).unwrap();
         for (event, groups) in grok["hooks"].as_object().unwrap() {
             if let Some(same) = claude["hooks"].get(event) {
                 assert_eq!(groups, same, "{event}");
@@ -507,7 +488,7 @@ mod tests {
 
     #[test]
     fn antigravity_hooks_are_named_and_report_to_the_pane() {
-        let parsed: Value = serde_json::from_str(antigravity()).unwrap();
+        let parsed: Value = serde_json::from_str(AgentCli::Agy.hook_snippet()).unwrap();
         let hook = parsed["oodi"].as_object().unwrap();
         let events: Vec<&str> = hook.keys().map(String::as_str).collect();
         for event in ["SessionStart", "PreInvocation", "PostToolUse", "Stop"] {
@@ -569,7 +550,7 @@ mod tests {
     /// An earlier release's hook is replaced, not joined by a second one.
     #[test]
     fn earlier_releases_hooks_are_replaced() {
-        let generated: Value = serde_json::from_str(claude_code()).unwrap();
+        let generated: Value = serde_json::from_str(AgentCli::Claude.hook_snippet()).unwrap();
         for command in EARLIER {
             assert!(is_oodi_hook(&serde_json::json!({ "command": command })));
             let installed = serde_json::json!({ "hooks": { "Stop": [

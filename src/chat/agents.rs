@@ -4,15 +4,8 @@
 use std::ffi::OsString;
 
 use crate::agent_limits::{find_in, programs_paths, AskShell};
-use crate::tasks::AgentCli;
+use crate::agents::AgentCli;
 use crate::AppState;
-
-pub(crate) const ALL: [AgentCli; 4] = [
-    AgentCli::Claude,
-    AgentCli::Codex,
-    AgentCli::Agy,
-    AgentCli::Grok,
-];
 
 /// The pane shell's `PATH`, once asked at startup.
 static SHELL_PATH: std::sync::RwLock<Option<OsString>> = std::sync::RwLock::new(None);
@@ -21,7 +14,8 @@ static SHELL_PATH: std::sync::RwLock<Option<OsString>> = std::sync::RwLock::new(
 pub fn installed() -> Vec<AgentCli> {
     let server = std::env::var_os("PATH");
     let shell = SHELL_PATH.read().unwrap().clone();
-    ALL.into_iter()
+    AgentCli::ALL
+        .into_iter()
         .filter(|agent| {
             [server.as_deref(), shell.as_deref()]
                 .into_iter()
@@ -35,14 +29,14 @@ pub fn installed() -> Vec<AgentCli> {
 /// config again if that finds any.
 pub fn find_programs(state: AppState) {
     tokio::spawn(async move {
-        if installed().len() == ALL.len() {
+        if installed().len() == AgentCli::ALL.len() {
             return;
         }
         let shell = state.read().await.shell().to_owned();
         let before = installed();
         let paths = programs_paths(
             &shell,
-            ALL.map(|agent| OsString::from(agent.program())),
+            AgentCli::ALL.map(|agent| OsString::from(agent.program())),
             AskShell::Once,
             &crate::team::RunAs::server(),
         )

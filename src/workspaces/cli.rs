@@ -331,7 +331,7 @@ async fn run_agent(profile: Option<&str>) -> i32 {
         Err(error) => return fail(&error),
     };
     let args: Vec<OsString> = launch.args.into_iter().map(OsString::from).collect();
-    crate::agent_launch::exec(launch.cli.into(), &args)
+    crate::agent_launch::exec(launch.cli, &args)
 }
 
 #[cfg(test)]

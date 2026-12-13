@@ -3,25 +3,7 @@
 use std::ffi::OsString;
 use std::process::Command;
 
-#[derive(Clone, Copy)]
-pub enum Agent {
-    Claude,
-    Codex,
-    /// Antigravity CLI, which reports no telemetry to oodi.
-    Agy,
-    Grok,
-}
-
-impl Agent {
-    fn program(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Agy => "agy",
-            Self::Grok => "grok",
-        }
-    }
-}
+use crate::agents::AgentCli;
 
 struct Telemetry {
     endpoint: String,
@@ -83,7 +65,7 @@ pub(crate) fn windows_program(name: &str, path: &std::ffi::OsStr) -> Option<std:
         .find(|candidate| candidate.is_file())
 }
 
-pub fn program(agent: Agent, env: &impl Fn(&str) -> Option<OsString>) -> OsString {
+pub fn program(agent: AgentCli, env: &impl Fn(&str) -> Option<OsString>) -> OsString {
     #[cfg(windows)]
     if let Some(path) = env("PATH").and_then(|path| windows_program(agent.program(), &path)) {
         return path.into();
@@ -94,18 +76,19 @@ pub fn program(agent: Agent, env: &impl Fn(&str) -> Option<OsString>) -> OsStrin
 }
 
 fn command(
-    agent: Agent,
+    agent: AgentCli,
     args: &[OsString],
     env: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Command, String> {
     let mut command = Command::new(program(agent, &env));
-    let telemetry = match agent {
-        Agent::Agy => None,
-        _ => Telemetry::from_env(&env)?,
+    let telemetry = if agent.supports_telemetry() {
+        Telemetry::from_env(&env)?
+    } else {
+        None
     };
     if let Some(telemetry) = telemetry {
         match agent {
-            Agent::Claude => {
+            AgentCli::Claude => {
                 command
                     .env("CLAUDE_CODE_ENABLE_TELEMETRY", "1")
                     .env("OTEL_SDK_DISABLED", "false")
@@ -136,7 +119,7 @@ fn command(
                     }
                 }
             }
-            Agent::Codex => {
+            AgentCli::Codex => {
                 // A whole exporter replaces an existing gRPC exporter. The secret stays in env,
                 // since Codex doesn't expand `${VAR}` in a `-c` header.
                 let endpoint = toml::Value::String(format!("{}/v1/logs", telemetry.endpoint));
@@ -155,7 +138,7 @@ fn command(
                         ),
                     ]);
             }
-            Agent::Grok => {
+            AgentCli::Grok => {
                 // Logs carry each request's tokens, so metrics would count them twice.
                 // Grok reads headers only from the shared variable.
                 command
@@ -176,27 +159,16 @@ fn command(
                         ),
                     );
             }
-            Agent::Agy => {}
+            AgentCli::Agy => {}
         }
     }
     command.args(args);
     Ok(command)
 }
 
-impl From<crate::tasks::AgentCli> for Agent {
-    fn from(cli: crate::tasks::AgentCli) -> Self {
-        match cli {
-            crate::tasks::AgentCli::Claude => Self::Claude,
-            crate::tasks::AgentCli::Codex => Self::Codex,
-            crate::tasks::AgentCli::Agy => Self::Agy,
-            crate::tasks::AgentCli::Grok => Self::Grok,
-        }
-    }
-}
-
 /// The agent with telemetry set up, on pipes, in its own process group (so a
 /// Ctrl-C in the pane reaches only the caller), killed when dropped.
-pub fn piped(agent: Agent, args: &[OsString]) -> Result<tokio::process::Command, String> {
+pub fn piped(agent: AgentCli, args: &[OsString]) -> Result<tokio::process::Command, String> {
     let mut command = command(agent, args, |name| std::env::var_os(name))?;
     command
         .stdin(std::process::Stdio::piped())
@@ -210,13 +182,13 @@ pub fn piped(agent: Agent, args: &[OsString]) -> Result<tokio::process::Command,
 }
 
 /// Unix replaces the wrapper so PTY process detection and signals see the agent.
-pub fn run(agent: Agent, args: &[OsString]) -> i32 {
+pub fn run(agent: AgentCli, args: &[OsString]) -> i32 {
     let argv: Vec<_> = std::env::args_os().collect();
     exec(agent, forwarded_args(&argv, args))
 }
 
 /// Runs the agent with exactly `args`, as `run` does.
-pub fn exec(agent: Agent, args: &[OsString]) -> i32 {
+pub fn exec(agent: AgentCli, args: &[OsString]) -> i32 {
     let mut command = match command(agent, args, |name| std::env::var_os(name)) {
         Ok(command) => command,
         Err(error) => {
@@ -334,7 +306,7 @@ mod tests {
             .into_iter()
             .map(Into::into)
             .collect();
-        for agent in [Agent::Claude, Agent::Codex, Agent::Grok] {
+        for agent in [AgentCli::Claude, AgentCli::Codex, AgentCli::Grok] {
             let command = command(agent, &args, |_| None).unwrap();
             assert_eq!(command.get_program(), agent.program());
             assert_eq!(command.get_args().collect::<Vec<_>>(), args);
@@ -344,7 +316,7 @@ mod tests {
 
     #[test]
     fn claude_sets_both_signal_destinations_and_keeps_custom_intervals() {
-        let command = command(Agent::Claude, &["--resume".into()], |name| {
+        let command = command(AgentCli::Claude, &["--resume".into()], |name| {
             if name == "OTEL_METRIC_EXPORT_INTERVAL" {
                 Some("2000".into())
             } else {
@@ -382,7 +354,7 @@ mod tests {
     #[test]
     fn codex_replaces_the_exporter_without_putting_credentials_in_args() {
         let command = command(
-            Agent::Codex,
+            AgentCli::Codex,
             &["exec".into(), "--json".into(), "prompt".into()],
             env,
         )
@@ -407,7 +379,7 @@ mod tests {
 
     #[test]
     fn grok_exports_logs_only() {
-        let command = command(Agent::Grok, &["--resume".into()], env).unwrap();
+        let command = command(AgentCli::Grok, &["--resume".into()], env).unwrap();
         let settings = settings(&command);
         assert_eq!(settings["GROK_EXTERNAL_OTEL"], "1");
         assert_eq!(settings["OTEL_LOGS_EXPORTER"], "otlp");

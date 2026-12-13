@@ -11,7 +11,8 @@ use reqwest::Method;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::agent_hooks::{self, Owner, Target};
+use crate::agent_hooks::{self, Owner};
+use crate::agents::AgentCli;
 
 /// The guide, also the skill `npx skills add oodi-dev/oodi` installs.
 const SKILL_SOURCE: &str = include_str!("../skills/oodi/SKILL.md");
@@ -36,7 +37,7 @@ pub enum SkillCommand {
     Setup {
         /// Only this agent. Repeatable.
         #[arg(long = "agent", value_enum, value_name = "AGENT")]
-        agents: Vec<Agent>,
+        agents: Vec<AgentCli>,
         /// Report what would change without changing anything.
         #[arg(long)]
         dry_run: bool,
@@ -58,7 +59,7 @@ pub enum SkillCommand {
     Remove {
         /// Only this agent. Repeatable.
         #[arg(long = "agent", value_enum, value_name = "AGENT")]
-        agents: Vec<Agent>,
+        agents: Vec<AgentCli>,
         /// Report what would change without changing anything.
         #[arg(long)]
         dry_run: bool,
@@ -72,64 +73,26 @@ pub enum SkillCommand {
     #[command(hide = true)]
     Context {
         #[arg(long, value_enum)]
-        agent: Option<Agent>,
+        agent: Option<AgentCli>,
     },
 }
 
-#[derive(clap::ValueEnum, Clone, Copy, PartialEq, Eq, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Agent {
-    Claude,
-    Codex,
-    Agy,
-    Grok,
-}
-
-const AGENTS: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Agy, Agent::Grok];
-
-impl Agent {
-    fn label(self) -> &'static str {
-        match self {
-            Agent::Claude => "Claude Code",
-            Agent::Codex => "Codex",
-            Agent::Agy => "Antigravity CLI",
-            Agent::Grok => "Grok Build",
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            Agent::Agy => "agy",
-            Agent::Grok => "grok",
-        }
-    }
-
-    fn target(self) -> Target {
-        match self {
-            Agent::Claude => Target::ClaudeCode,
-            Agent::Codex => Target::Codex,
-            Agent::Agy => Target::Antigravity,
-            Agent::Grok => Target::Grok,
-        }
-    }
-
+impl AgentCli {
     /// How the user invokes the skill by name.
     fn invocation(self) -> &'static str {
         match self {
-            Agent::Claude | Agent::Agy | Agent::Grok => "/oodi",
-            Agent::Codex => "$oodi",
+            AgentCli::Claude | AgentCli::Agy | AgentCli::Grok => "/oodi",
+            AgentCli::Codex => "$oodi",
         }
     }
 
     /// Where it reads the skill.
     fn skill_dir(self, home: &Path) -> PathBuf {
         match self {
-            Agent::Claude => agent_hooks::claude_dir(home).join("skills").join("oodi"),
+            AgentCli::Claude => agent_hooks::claude_dir(home).join("skills").join("oodi"),
             // Codex and Grok Build read the shared directory.
-            Agent::Codex | Agent::Grok => shared_dir(home),
-            Agent::Agy => agent_hooks::antigravity_dir(home)
+            AgentCli::Codex | AgentCli::Grok => shared_dir(home),
+            AgentCli::Agy => agent_hooks::antigravity_dir(home)
                 .join("skills")
                 .join("oodi"),
         }
@@ -137,39 +100,37 @@ impl Agent {
 
     /// It left its config behind, or it is on `PATH`.
     fn found(self, home: &Path) -> bool {
-        self.configured(home) || crate::vscode::find_on_path(self.name()).is_some()
+        self.configured(home) || crate::vscode::find_on_path(self.program()).is_some()
     }
 
     fn configured(self, home: &Path) -> bool {
         match self {
-            Agent::Claude => agent_hooks::claude_dir(home).is_dir(),
-            Agent::Codex => agent_hooks::codex_dir(home).is_dir(),
-            Agent::Agy => home.join(".gemini/antigravity-cli").is_dir(),
-            Agent::Grok => agent_hooks::grok_dir(home).is_dir(),
+            AgentCli::Claude => agent_hooks::claude_dir(home).is_dir(),
+            AgentCli::Codex => agent_hooks::codex_dir(home).is_dir(),
+            AgentCli::Agy => home.join(".gemini/antigravity-cli").is_dir(),
+            AgentCli::Grok => agent_hooks::grok_dir(home).is_dir(),
         }
     }
 
     /// The SessionStart hook naming the pane. Grok Build cannot add context.
     fn context_hook(self) -> Option<Hooks> {
-        if self == Agent::Grok {
-            return None;
-        }
         // Antigravity wants a JSON object even when there is nothing to say.
         let fallback = match self {
-            Agent::Agy => "printf '{}'",
-            _ => "true",
+            AgentCli::Agy => "printf '{}'",
+            AgentCli::Claude | AgentCli::Codex => "true",
+            AgentCli::Grok => return None,
         };
         let command = format!(
             "\"${{OODI_BIN:-oodi}}\" skill context --agent {} 2>/dev/null || {fallback}{CONTEXT_MARKER}",
-            self.name()
+            self.program()
         );
         let handler = json!({ "type": "command", "command": command, "timeout": 5 });
         Some(match self {
-            Agent::Agy => Hooks::Named {
+            AgentCli::Agy => Hooks::Named {
                 generated: json!({ "oodi-context": { "SessionStart": [handler] } }),
                 is_ours: is_context_hook,
             },
-            _ => Hooks::Merged {
+            AgentCli::Claude | AgentCli::Codex | AgentCli::Grok => Hooks::Merged {
                 generated: json!({ "hooks": { "SessionStart": [{ "hooks": [handler] }] } }),
                 is_ours: is_context_hook,
             },
@@ -178,17 +139,45 @@ impl Agent {
 
     /// The hooks reporting its state.
     fn status_hooks(self) -> Hooks {
-        let generated = self.target().generated();
+        let generated = self.generated_hooks();
         match self {
-            Agent::Agy => Hooks::Named {
+            AgentCli::Agy => Hooks::Named {
                 generated,
                 is_ours: agent_hooks::is_oodi_hook,
             },
-            _ => Hooks::Merged {
+            AgentCli::Claude | AgentCli::Codex | AgentCli::Grok => Hooks::Merged {
                 generated,
                 is_ours: agent_hooks::is_oodi_hook,
             },
         }
+    }
+
+    /// Its status hooks are installed.
+    fn has_oodi_hooks(self) -> bool {
+        self.hook_path().is_ok_and(|path| {
+            matches!(
+                hooks_state(&path, &self.status_hooks()),
+                Ok(Installed::Current | Installed::Outdated)
+            )
+        })
+    }
+
+    /// Whether anything setup installs for this agent is missing or from another
+    /// oodi version.
+    fn incomplete(self) -> bool {
+        let Ok(home) = home() else {
+            return false;
+        };
+        let Ok(path) = self.hook_path() else {
+            return false;
+        };
+        let stale = |state: Installed| matches!(state, Installed::Missing | Installed::Outdated);
+        let skill = skill_state(&self.skill_dir(&home));
+        let context = self
+            .context_hook()
+            .and_then(|hook| hooks_state(&path, &hook).ok());
+        let status = hooks_state(&path, &self.status_hooks()).ok();
+        stale(skill) || context.is_some_and(stale) || status.is_some_and(stale)
     }
 }
 
@@ -335,7 +324,7 @@ enum Change {
 
 #[derive(Serialize)]
 struct Step {
-    agents: Vec<Agent>,
+    agents: Vec<AgentCli>,
     part: Part,
     path: PathBuf,
     change: Change,
@@ -343,7 +332,7 @@ struct Step {
     error: Option<String>,
 }
 
-fn step(agents: Vec<Agent>, part: Part, path: PathBuf, result: Result<Change, String>) -> Step {
+fn step(agents: Vec<AgentCli>, part: Part, path: PathBuf, result: Result<Change, String>) -> Step {
     let (change, error) = match result {
         Ok(change) => (change, None),
         Err(error) => (Change::Failed, Some(error)),
@@ -456,8 +445,8 @@ fn home() -> Result<PathBuf, String> {
 }
 
 /// Skill directories with the agents reading each, in order.
-fn skill_dirs(agents: &[Agent], home: &Path) -> Vec<(PathBuf, Vec<Agent>)> {
-    let mut dirs: Vec<(PathBuf, Vec<Agent>)> = Vec::new();
+fn skill_dirs(agents: &[AgentCli], home: &Path) -> Vec<(PathBuf, Vec<AgentCli>)> {
+    let mut dirs: Vec<(PathBuf, Vec<AgentCli>)> = Vec::new();
     for &agent in agents {
         let dir = agent.skill_dir(home);
         match dirs.iter_mut().find(|(path, _)| *path == dir) {
@@ -486,10 +475,13 @@ fn remove_skill(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn setup(agents: &[Agent], dry_run: bool, force: bool) -> Result<Vec<Step>, String> {
+fn setup(agents: &[AgentCli], dry_run: bool, force: bool) -> Result<Vec<Step>, String> {
     let home = home()?;
-    let agents: Vec<Agent> = if agents.is_empty() {
-        AGENTS.into_iter().filter(|a| a.found(&home)).collect()
+    let agents: Vec<AgentCli> = if agents.is_empty() {
+        AgentCli::ALL
+            .into_iter()
+            .filter(|a| a.found(&home))
+            .collect()
     } else {
         agents.to_vec()
     };
@@ -516,7 +508,7 @@ fn setup(agents: &[Agent], dry_run: bool, force: bool) -> Result<Vec<Step>, Stri
         steps.push(step(readers, Part::Skill, dir, result));
     }
     for agent in agents {
-        let path = agent.target().config_path()?;
+        let path = agent.hook_path()?;
         if let Some(hook) = agent.context_hook() {
             let dir = agent.skill_dir(&home);
             // The hook points at the skill, so it waits for one.
@@ -541,11 +533,11 @@ fn setup(agents: &[Agent], dry_run: bool, force: bool) -> Result<Vec<Step>, Stri
     Ok(steps)
 }
 
-fn remove(agents: &[Agent], dry_run: bool) -> Result<Vec<Step>, String> {
+fn remove(agents: &[AgentCli], dry_run: bool) -> Result<Vec<Step>, String> {
     let home = home()?;
     let all = agents.is_empty();
     let agents = if all {
-        AGENTS.to_vec()
+        AgentCli::ALL.to_vec()
     } else {
         agents.to_vec()
     };
@@ -556,7 +548,8 @@ fn remove(agents: &[Agent], dry_run: bool) -> Result<Vec<Step>, String> {
         dirs.push((shared, Vec::new()));
     }
     for (dir, readers) in dirs {
-        let in_use = !all && !other_readers(&dir, &agents, &home, has_oodi_hooks).is_empty();
+        let in_use =
+            !all && !other_readers(&dir, &agents, &home, AgentCli::has_oodi_hooks).is_empty();
         let result = match skill_state(&dir) {
             Installed::Missing => Ok(Change::Absent),
             Installed::Foreign => Ok(Change::Kept),
@@ -569,7 +562,7 @@ fn remove(agents: &[Agent], dry_run: bool) -> Result<Vec<Step>, String> {
         steps.push(step(readers, Part::Skill, dir, result));
     }
     for agent in agents {
-        let path = agent.target().config_path()?;
+        let path = agent.hook_path()?;
         if let Some(hook) = agent.context_hook() {
             let result = remove_hooks(&path, &hook, dry_run);
             steps.push(step(vec![agent], Part::ContextHook, path.clone(), result));
@@ -584,26 +577,16 @@ fn remove(agents: &[Agent], dry_run: bool) -> Result<Vec<Step>, String> {
 /// `set_up`, are set up for oodi.
 fn other_readers(
     dir: &Path,
-    removing: &[Agent],
+    removing: &[AgentCli],
     home: &Path,
-    set_up: impl Fn(Agent) -> bool,
-) -> Vec<Agent> {
-    AGENTS
+    set_up: impl Fn(AgentCli) -> bool,
+) -> Vec<AgentCli> {
+    AgentCli::ALL
         .into_iter()
         .filter(|agent| !removing.contains(agent))
         .filter(|agent| agent.skill_dir(home) == dir)
         .filter(|agent| set_up(*agent))
         .collect()
-}
-
-/// Its status hooks are installed.
-fn has_oodi_hooks(agent: Agent) -> bool {
-    agent.target().config_path().is_ok_and(|path| {
-        matches!(
-            hooks_state(&path, &agent.status_hooks()),
-            Ok(Installed::Current | Installed::Outdated)
-        )
-    })
 }
 
 /// `path` with the home directory as `~`.
@@ -678,7 +661,7 @@ fn print_steps(action: &str, steps: &[Step], dry_run: bool, json: bool) -> i32 {
              left alone. Rename it and run setup again."
         );
     }
-    let hook_changed = |agent: Option<Agent>| {
+    let hook_changed = |agent: Option<AgentCli>| {
         steps.iter().any(|s| {
             s.part != Part::Skill
                 && agent.is_none_or(|agent| s.agents.contains(&agent))
@@ -692,7 +675,7 @@ fn print_steps(action: &str, steps: &[Step], dry_run: bool, json: bool) -> i32 {
         let verb = if dry_run { "would need" } else { "need" };
         println!("\nRunning agents {verb} a restart to load the change.");
     }
-    if action == "setup" && hook_changed(Some(Agent::Codex)) {
+    if action == "setup" && hook_changed(Some(AgentCli::Codex)) {
         println!(
             "Codex skips new and changed hooks until you trust them: run /hooks in \
              Codex and trust oodi's."
@@ -710,10 +693,10 @@ fn status(json: bool) -> i32 {
         Ok(state) => json!({ "path": path, "state": state }),
         Err(error) => json!({ "path": path, "state": "error", "error": error }),
     };
-    let rows: Vec<Value> = AGENTS
+    let rows: Vec<Value> = AgentCli::ALL
         .into_iter()
         .map(|agent| {
-            let path = agent.target().config_path().unwrap_or_default();
+            let path = agent.hook_path().unwrap_or_default();
             let dir = agent.skill_dir(&home);
             let skill = state(Ok(skill_state(&dir)), dir);
             let context = agent
@@ -734,7 +717,7 @@ fn status(json: bool) -> i32 {
         return 0;
     }
     let mut stale = false;
-    for (agent, row) in AGENTS.into_iter().zip(&rows) {
+    for (agent, row) in AgentCli::ALL.into_iter().zip(&rows) {
         let found = if row["found"] == true {
             "found"
         } else {
@@ -761,31 +744,13 @@ fn status(json: bool) -> i32 {
     0
 }
 
-/// Whether anything setup installs for `agent` is missing or from another
-/// oodi version.
-fn incomplete(agent: Agent) -> bool {
-    let Ok(home) = home() else {
-        return false;
-    };
-    let Ok(path) = agent.target().config_path() else {
-        return false;
-    };
-    let stale = |state: Installed| matches!(state, Installed::Missing | Installed::Outdated);
-    let skill = skill_state(&agent.skill_dir(&home));
-    let context = agent
-        .context_hook()
-        .and_then(|hook| hooks_state(&path, &hook).ok());
-    let status = hooks_state(&path, &agent.status_hooks()).ok();
-    stale(skill) || context.is_some_and(stale) || status.is_some_and(stale)
-}
-
 /// The hook's text: where the agent runs, as JSON the agent reads.
-async fn context(profile: Option<&str>, agent: Option<Agent>) -> i32 {
+async fn context(profile: Option<&str>, agent: Option<AgentCli>) -> i32 {
     let Some(pane) = std::env::var("OODI_PANE_ID")
         .ok()
         .and_then(|id| uuid::Uuid::parse_str(&id).ok())
     else {
-        if agent == Some(Agent::Agy) {
+        if agent == Some(AgentCli::Agy) {
             println!("{{}}");
         }
         return 0;
@@ -813,8 +778,8 @@ async fn context(profile: Option<&str>, agent: Option<Agent>) -> i32 {
     .await
     .ok()
     .and_then(|body| serde_json::from_str::<Value>(&body).ok());
-    let outdated = agent.is_some_and(incomplete);
-    let mut text = context_text(pane, place, agent.map(Agent::invocation), outdated);
+    let outdated = agent.is_some_and(AgentCli::incomplete);
+    let mut text = context_text(pane, place, agent.map(AgentCli::invocation), outdated);
     if let Some(workspace) = &workspace {
         text.push_str(&workspace_text(workspace));
     }
@@ -823,9 +788,9 @@ async fn context(profile: Option<&str>, agent: Option<Agent>) -> i32 {
 }
 
 /// Claude Code and Codex read `additionalContext`; Antigravity injects steps.
-fn context_output(agent: Option<Agent>, text: String) -> Value {
+fn context_output(agent: Option<AgentCli>, text: String) -> Value {
     match agent {
-        Some(Agent::Agy) => json!({ "injectSteps": [
+        Some(AgentCli::Agy) => json!({ "injectSteps": [
             { "systemMessage": { "systemMessage": text } }
         ] }),
         _ => json!({ "hookSpecificOutput": {
@@ -960,21 +925,24 @@ mod tests {
     fn shared_skill_stays_while_another_reader_is_set_up() {
         let home = Path::new("/home/u");
         let shared = shared_dir(home);
-        let codex_set_up = |agent| agent == Agent::Codex;
+        let codex_set_up = |agent| agent == AgentCli::Codex;
         assert_eq!(
-            other_readers(&shared, &[Agent::Grok], home, codex_set_up),
-            [Agent::Codex]
+            other_readers(&shared, &[AgentCli::Grok], home, codex_set_up),
+            [AgentCli::Codex]
         );
         assert_eq!(
-            other_readers(&shared, &[Agent::Codex], home, |agent| agent == Agent::Grok),
-            [Agent::Grok]
+            other_readers(&shared, &[AgentCli::Codex], home, |agent| agent
+                == AgentCli::Grok),
+            [AgentCli::Grok]
         );
         // Removing both, or with the other not set up, removes it.
-        assert!(other_readers(&shared, &[Agent::Grok, Agent::Codex], home, |_| true).is_empty());
-        assert!(other_readers(&shared, &[Agent::Grok], home, |_| false).is_empty());
+        assert!(
+            other_readers(&shared, &[AgentCli::Grok, AgentCli::Codex], home, |_| true).is_empty()
+        );
+        assert!(other_readers(&shared, &[AgentCli::Grok], home, |_| false).is_empty());
         // Claude Code's skill is its own.
-        let claude = Agent::Claude.skill_dir(home);
-        assert!(other_readers(&claude, &[Agent::Claude], home, |_| true).is_empty());
+        let claude = AgentCli::Claude.skill_dir(home);
+        assert!(other_readers(&claude, &[AgentCli::Claude], home, |_| true).is_empty());
     }
 
     #[test]
@@ -989,8 +957,8 @@ mod tests {
     #[test]
     fn hooks_merge_once_beside_others_and_remove_only_ours() {
         let path = Path::new("settings.json");
-        let hook = Agent::Claude.context_hook().unwrap();
-        let status = Agent::Claude.status_hooks();
+        let hook = AgentCli::Claude.context_hook().unwrap();
+        let status = AgentCli::Claude.status_hooks();
         // The user's own hooks that mention the same words.
         let own = json!({ "hooks": {
             "SessionStart": [{ "hooks": [{ "type": "command", "command": "oodi skill context --agent claude" }] }],
@@ -1022,8 +990,8 @@ mod tests {
         let own = json!({ "mine": { "Stop": [{ "command": "echo done" }] } });
         fs::write(&path, own.to_string()).unwrap();
         let (context, status) = (
-            Agent::Agy.context_hook().unwrap(),
-            Agent::Agy.status_hooks(),
+            AgentCli::Agy.context_hook().unwrap(),
+            AgentCli::Agy.status_hooks(),
         );
         assert_eq!(hooks_state(&path, &status), Ok(Installed::Missing));
         assert_eq!(install_hooks(&path, &context, false), Ok(Change::Created));
@@ -1064,8 +1032,8 @@ mod tests {
         });
         fs::write(&path, theirs.to_string()).unwrap();
         let (context, status) = (
-            Agent::Agy.context_hook().unwrap(),
-            Agent::Agy.status_hooks(),
+            AgentCli::Agy.context_hook().unwrap(),
+            AgentCli::Agy.status_hooks(),
         );
         assert_eq!(hooks_state(&path, &status), Ok(Installed::Foreign));
         assert_eq!(install_hooks(&path, &status, false), Ok(Change::Conflict));
@@ -1097,20 +1065,20 @@ mod tests {
         let home = temp();
         let gemini = home.join(".gemini");
         fs::create_dir_all(gemini.join("config")).unwrap();
-        assert!(!Agent::Agy.configured(&home));
+        assert!(!AgentCli::Agy.configured(&home));
         fs::create_dir_all(gemini.join("antigravity-cli")).unwrap();
-        assert!(Agent::Agy.configured(&home));
+        assert!(AgentCli::Agy.configured(&home));
         fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn antigravity_context_is_an_injected_step() {
-        let output = context_output(Some(Agent::Agy), "here".into());
+        let output = context_output(Some(AgentCli::Agy), "here".into());
         assert_eq!(
             output["injectSteps"][0]["systemMessage"]["systemMessage"],
             "here"
         );
-        let output = context_output(Some(Agent::Claude), "here".into());
+        let output = context_output(Some(AgentCli::Claude), "here".into());
         assert_eq!(output["hookSpecificOutput"]["additionalContext"], "here");
     }
 
@@ -1163,7 +1131,7 @@ mod tests {
         let (target, link) = (dir.join("managed.json"), dir.join("settings.json"));
         fs::write(&target, "{}").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        let hook = Agent::Claude.context_hook().unwrap();
+        let hook = AgentCli::Claude.context_hook().unwrap();
         assert_eq!(install_hooks(&link, &hook, false), Ok(Change::Created));
         assert_eq!(remove_hooks(&link, &hook, false), Ok(Change::Removed));
         assert!(fs::symlink_metadata(&link)

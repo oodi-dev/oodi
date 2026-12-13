@@ -1,4 +1,4 @@
-import type { AgentCli, ClientConfig, SandboxHealth } from '../../generated/protocol';
+import { AGENT_CLIS, type AgentCli, type ClientConfig, type SandboxHealth } from '../../generated/protocol';
 import type { SessionState } from '../../state/types';
 import { useStore } from '../../state/store';
 import { startChat } from './start';
@@ -6,7 +6,10 @@ import { startChat } from './start';
 /** Why New chat offers nothing: `agents` from `chatAgents`. */
 export function noChatAgents(agents: AgentCli[] | null, session: SessionState | null | undefined): string {
   if (session?.runtime.type !== 'multipass')
-    return 'No chat agent is installed: install Claude Code, Codex, Antigravity CLI, or Grok Build';
+    return (
+      'No chat agent is installed: install ' +
+      AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')
+    );
   return agents
     ? 'No chat agent is installed in the sandbox for this shell'
     : 'The sandbox hasn’t reported its chat agents yet: start it, or try again shortly';
