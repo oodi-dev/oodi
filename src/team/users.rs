@@ -95,6 +95,10 @@ pub struct Store {
     pub members: Vec<Member>,
     #[serde(default)]
     pub invites: Vec<Invite>,
+    /// Handles of removed members, never given out again, so a new member
+    /// never gets an old one's home.
+    #[serde(default)]
+    pub retired_handles: Vec<String>,
 }
 
 pub fn path(state_file: &Path) -> PathBuf {
@@ -125,6 +129,7 @@ impl Store {
             rp_id: rp_id.to_owned(),
             members: Vec::new(),
             invites: Vec::new(),
+            retired_handles: Vec::new(),
         }
     }
 
@@ -152,6 +157,16 @@ impl Store {
             }
         }
         Ok(store)
+    }
+
+    /// Removes a member, retiring their handle.
+    pub fn remove(&mut self, id: Uuid) -> Option<Member> {
+        let index = self.members.iter().position(|m| m.id == id)?;
+        let member = self.members.remove(index);
+        if !member.handle.is_empty() {
+            self.retired_handles.push(member.handle.clone());
+        }
+        Some(member)
     }
 
     /// Adds a member, with a new handle.
@@ -184,7 +199,10 @@ impl Store {
             .map(handle_base)
             .find(|base| !base.is_empty())
             .unwrap_or_else(|| "member".to_owned());
-        let taken = |handle: &str| self.members.iter().any(|m| m.handle == handle);
+        let taken = |handle: &str| {
+            self.members.iter().any(|m| m.handle == handle)
+                || self.retired_handles.iter().any(|h| h == handle)
+        };
         if !taken(&base) {
             return base;
         }
@@ -341,6 +359,22 @@ impl Store {
     }
 }
 
+/// The longest handle: a base and a number to tell it apart.
+const MAX_HANDLE: usize = 48;
+
+/// Whether `handle` is one `Store` could have given out: lowercase
+/// `[a-z0-9-]`, not starting or ending with `-`, at most 48 long. Bases are
+/// at most 32 long, leaving room for a number.
+pub fn is_handle(handle: &str) -> bool {
+    !handle.is_empty()
+        && handle.len() <= MAX_HANDLE
+        && !handle.starts_with('-')
+        && !handle.ends_with('-')
+        && handle
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// Lowercase `[a-z0-9-]`, other characters as one `-`, at most 32 long.
 pub fn handle_base(text: &str) -> String {
     let mut handle = String::new();
@@ -444,6 +478,41 @@ mod tests {
         store.members[1].handle.clear();
         assert!(store.assign_handles());
         assert_eq!(store.members[1].handle, "ada");
+        // Long names collide with room for the number, and name homes.
+        let long = "a".repeat(40);
+        for _ in 0..3 {
+            let mut m = member(Role::Member, false);
+            m.name = long.clone();
+            store.add(m);
+        }
+        let handles: Vec<_> = store.members[5..]
+            .iter()
+            .map(|m| m.handle.clone())
+            .collect();
+        assert_eq!(
+            handles,
+            [
+                "a".repeat(32),
+                format!("{}-2", "a".repeat(32)),
+                format!("{}-3", "a".repeat(32))
+            ]
+        );
+        assert!(handles.iter().all(|h| is_handle(h)));
+        // A removed member's handle isn't given out again.
+        let id = store.members[1].id;
+        assert_eq!(store.remove(id).unwrap().handle, "ada");
+        let mut again = member(Role::Member, false);
+        again.name = "Ada".into();
+        store.add(again);
+        assert_eq!(store.members.last().unwrap().handle, "ada-3");
+        let file = std::env::temp_dir().join(format!("oodi-users-{}.users", Uuid::new_v4()));
+        store.save(&file).unwrap();
+        let loaded = Store::load(&file, "oodi.example.com").unwrap();
+        assert_eq!(loaded.retired_handles, ["ada"]);
+        std::fs::remove_file(file).unwrap();
+        for bad in ["", "-a", "a-", "A", "a/b", ".."] {
+            assert!(!is_handle(bad), "{bad}");
+        }
     }
 
     #[test]

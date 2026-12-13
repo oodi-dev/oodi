@@ -490,7 +490,7 @@ function agentState(agent: AgentSkill): { label: string; variant: 'success' | 'w
 }
 
 /** The member's home and oodi's setup for their agents in it. */
-function HomeSection({ home }: { home: string | null }) {
+function HomeSection({ home }: { home: string }) {
   const { busy, error, run } = useActions();
   const [setup, setSetup] = useState<AgentSetup | null>(null);
   useEffect(() => {
@@ -509,7 +509,7 @@ function HomeSection({ home }: { home: string | null }) {
       </HStack>
       {error && <Banner status="error" title={error} />}
       <Text className="btm-mono" data-home-path>
-        {setup?.home ?? home ?? ''}
+        {setup?.home ?? home}
       </Text>
       {setup && (
         <List hasDividers edge="flush" aria-label="Agent setup">
@@ -640,7 +640,8 @@ export function AccountSettings() {
         </HStack>
       </VStack>
 
-      <HomeSection home={account.home} />
+      {/* Members get no homes on Windows. */}
+      {account.home !== null && <HomeSection home={account.home} />}
 
       <VStack gap={3}>
         <HStack gap={1} vAlign="center">

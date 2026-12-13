@@ -7108,7 +7108,7 @@
             }
           },
           "404": {
-            "description": "Team mode is off",
+            "description": "Team mode is off, or members get no homes on this system",
             "content": {
               "text/plain": {
                 "schema": {
@@ -7118,7 +7118,7 @@
             }
           },
           "500": {
-            "description": "oodi skill failed",
+            "description": "The home couldn't be made, or oodi skill failed",
             "content": {
               "text/plain": {
                 "schema": {
@@ -7141,7 +7141,7 @@
           "Team"
         ],
         "summary": "Set up oodi for your agents",
-        "description": "Runs `oodi skill setup` in the signed-in member's home, for the agents found, and returns the setup after it.",
+        "description": "Runs `oodi skill setup` in the signed-in member's home, for the agents found, and returns the setup after it. Refused when something it would write resolves outside the home through a link; fails with the steps that failed.",
         "operationId": "set-up-agents",
         "responses": {
           "200": {
@@ -7175,7 +7175,7 @@
             }
           },
           "404": {
-            "description": "Team mode is off",
+            "description": "Team mode is off, or members get no homes on this system",
             "content": {
               "text/plain": {
                 "schema": {
@@ -7185,7 +7185,7 @@
             }
           },
           "500": {
-            "description": "oodi skill failed",
+            "description": "The home couldn't be made, or oodi skill failed",
             "content": {
               "text/plain": {
                 "schema": {

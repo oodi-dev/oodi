@@ -1456,6 +1456,8 @@ pub struct SeedArgs {
 struct SeedMember {
     id: Uuid,
     name: String,
+    #[serde(default)]
+    email: Option<String>,
     role: Role,
     /// base64url, as are the P-256 public key's coordinates.
     credential_id: String,
@@ -1491,7 +1493,7 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
                 handle: String::new(),
                 id: seed.id,
                 name: seed.name,
-                email: None,
+                email: seed.email,
                 role: seed.role,
                 created: now,
                 invited_by: None,

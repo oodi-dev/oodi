@@ -3,7 +3,8 @@
 //! and the environment their panes start with (`member_env`).
 //!
 //! Homes separate logins and settings, not access: every member runs as the
-//! same Unix account and can read every home.
+//! same Unix account and can read every home. Unix only: on Windows, the
+//! profile folder doesn't follow `HOME`, so members keep the server's.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -41,7 +42,8 @@ const REMOVED: [&str; 10] = [
     "SSH_AUTH_SOCK",
 ];
 
-/// Reads `[team] homes` and `skeleton`, once at startup.
+/// Reads `[team] homes` and `skeleton`, once at startup; config parsing
+/// made them absolute.
 pub fn configure(config: &crate::config::TeamConfig) {
     let real_home = dirs::home_dir();
     let parent = match &config.homes {
@@ -71,21 +73,24 @@ impl Homes {
     /// The home of the member with `handle`; `None` for a handle that isn't
     /// one (a hand-edited store).
     pub fn home_of(&self, handle: &str) -> Option<PathBuf> {
-        (!handle.is_empty() && super::users::handle_base(handle) == handle)
-            .then(|| self.parent.join(handle))
+        super::users::is_handle(handle).then(|| self.parent.join(handle))
     }
 }
 
-/// The home of the member with `handle`.
+/// The home of the member with `handle`; `None` where members get no homes.
 pub fn home_of(handle: &str) -> Option<PathBuf> {
+    if cfg!(not(unix)) {
+        return None;
+    }
     homes().home_of(handle)
 }
 
 /// The variables a member's processes run with: their `HOME` and XDG
 /// directories, their `~/.local/bin` first on `PATH`, then the account's
 /// own, and the account's toolchain homes, so toolchains aren't installed
-/// per member. `USER` and `LOGNAME` stay the account's.
-pub fn env_for(home: &Path, real_home: Option<&Path>) -> Env {
+/// per member. `USER` and `LOGNAME` stay the account's. `base_path` is
+/// what `PATH` continues with: the server's unless given.
+pub fn env_for(home: &Path, real_home: Option<&Path>, base_path: Option<&OsString>) -> Env {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     let mut env: Env = vec![
         ("HOME".into(), Some(home.into())),
@@ -119,7 +124,8 @@ pub fn env_for(home: &Path, real_home: Option<&Path>) -> Env {
             .unwrap_or_else(|| real_home.unwrap_or(home).join(".cargo"))
             .join("bin"),
     );
-    path.extend(var("PATH").iter().flat_map(std::env::split_paths));
+    let base_path = base_path.cloned().or_else(|| var("PATH"));
+    path.extend(base_path.iter().flat_map(std::env::split_paths));
     let mut seen = std::collections::HashSet::new();
     path.retain(|dir| seen.insert(dir.clone()));
     if let Ok(path) = std::env::join_paths(path) {
@@ -134,19 +140,27 @@ pub fn env_for(home: &Path, real_home: Option<&Path>) -> Env {
     env
 }
 
-/// A member's environment, their home made first if it's missing; `None`
-/// outside team mode and for unknown members.
-pub fn member_env(member: Uuid) -> Option<Env> {
-    let team = super::get()?;
-    let (home, profile) = team.home_profile(member)?;
-    if let Err(error) = ensure(&home, &profile) {
-        tracing::warn!(%member, "team: {error}");
-    }
-    Some(env_for(&home, homes().real_home.as_deref()))
+/// A member's home and profile, for `prepare`; `None` outside team mode,
+/// for unknown members, and where members get no homes.
+pub fn member_home(member: Uuid) -> Option<(PathBuf, Profile)> {
+    super::get()?.home_profile(member)
+}
+
+/// The environment of a process run for the member with `home`: the home
+/// made first if it's missing. An error when it can't be, so nothing runs
+/// with a home that isn't there. Call it as late as possible, as an admin
+/// may fix the home meanwhile.
+pub fn prepare(
+    home: &Path,
+    profile: &Profile,
+    base_path: Option<&OsString>,
+) -> Result<Env, String> {
+    ensure(home, profile)?;
+    Ok(env_for(home, homes().real_home.as_deref(), base_path))
 }
 
 /// What a new home's Git identity is made from.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Profile {
     pub name: String,
     pub email: Option<String>,
@@ -156,14 +170,30 @@ pub struct Profile {
 static MAKING: Mutex<()> = Mutex::new(());
 
 /// Makes `home` if it's missing, then sets up oodi's agent skill and hooks
-/// in it in the background. Returns whether it made it.
+/// in it in the background. Returns whether it made it; an error if it
+/// can't, or if what is there isn't a directory.
 pub fn ensure(home: &Path, profile: &Profile) -> Result<bool, String> {
+    ensure_from(home, &homes().skeleton, profile)
+}
+
+fn ensure_from(home: &Path, skeleton: &Path, profile: &Profile) -> Result<bool, String> {
     let made = {
         let _making = MAKING.lock().unwrap();
-        if std::fs::symlink_metadata(home).is_ok() {
-            return Ok(false);
+        match std::fs::symlink_metadata(home) {
+            Ok(meta) if meta.is_dir() => return Ok(false),
+            Ok(_) => {
+                return Err(format!(
+                    "your home {} isn't a directory; ask an admin to fix it",
+                    home.display()
+                ))
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("cannot read your home {}: {error}", home.display()))
+            }
+            Err(_) => {}
         }
-        create(home, &homes().skeleton, profile)?
+        create(home, skeleton, profile)
+            .map_err(|error| format!("cannot make your home: {error}; ask an admin to fix it"))?
     };
     if made {
         let home = home.to_owned();
@@ -320,11 +350,41 @@ pub struct AgentSkill {
     pub status_hooks: SkillPart,
 }
 
+/// One step `oodi skill setup --json` reports.
+#[derive(Deserialize)]
+struct SetupStep {
+    path: PathBuf,
+    change: String,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SetupReport {
+    steps: Vec<SetupStep>,
+}
+
+/// Whether `path`, which needn't exist, stays inside `home` once links are
+/// resolved: its deepest existing ancestor (or itself) must resolve there.
+fn stays_inside(home: &Path, path: &Path) -> bool {
+    let Ok(home) = std::fs::canonicalize(home) else {
+        return false;
+    };
+    for ancestor in path.ancestors() {
+        if std::fs::symlink_metadata(ancestor).is_ok() {
+            return std::fs::canonicalize(ancestor).is_ok_and(|real| real.starts_with(&home));
+        }
+    }
+    false
+}
+
 /// Runs `oodi skill setup` (if `setup`), then `oodi skill status`, in
-/// `home`'s environment, and returns the status.
+/// `home`'s environment, and returns the status. Setup is refused if
+/// anything it would write resolves outside the home (a link from the
+/// skeleton), and fails with the steps that failed.
 pub fn skill(home: &Path, setup: bool) -> Result<Vec<AgentSkill>, String> {
     let exe = crate::pty::server_exe().ok_or("cannot find the oodi executable")?;
-    let env = env_for(home, homes().real_home.as_deref());
+    let env = env_for(home, homes().real_home.as_deref(), None);
     let run = |args: &[&str]| {
         let mut command = std::process::Command::new(exe);
         command.args(args).stdin(std::process::Stdio::null());
@@ -342,10 +402,50 @@ pub fn skill(home: &Path, setup: bool) -> Result<Vec<AgentSkill>, String> {
             .output()
             .map_err(|e| format!("cannot run oodi skill: {e}"))
     };
+    let report = |args: &[&str]| -> Result<SetupReport, String> {
+        let out = run(args)?;
+        serde_json::from_slice(&out.stdout).map_err(|_| {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            if stderr.is_empty() {
+                format!("oodi skill setup failed ({})", out.status)
+            } else {
+                stderr
+            }
+        })
+    };
     if setup {
-        let out = run(&["skill", "setup", "--json"])?;
-        if !out.status.success() && out.stdout.is_empty() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        let planned = report(&["skill", "setup", "--dry-run", "--json"])?;
+        let outside: Vec<String> = planned
+            .steps
+            .iter()
+            .filter(|step| !stays_inside(home, &step.path))
+            .map(|step| step.path.display().to_string())
+            .collect();
+        if !outside.is_empty() {
+            return Err(format!(
+                "not set up: {} would be written outside your home, through a link",
+                outside.join(", ")
+            ));
+        }
+        let failed: Vec<String> = report(&["skill", "setup", "--json"])?
+            .steps
+            .into_iter()
+            .filter(|step| matches!(step.change.as_str(), "failed" | "conflict"))
+            .map(|step| match step.error {
+                Some(error) => format!("{}: {error}", step.path.display()),
+                None => format!(
+                    "{}: {} oodi didn't write is in the way",
+                    step.path.display(),
+                    if step.change == "conflict" {
+                        "something"
+                    } else {
+                        "it failed;"
+                    }
+                ),
+            })
+            .collect();
+        if !failed.is_empty() {
+            return Err(format!("setup failed for {}", failed.join("; ")));
         }
     }
     let out = run(&["skill", "status", "--json"])?;
@@ -365,6 +465,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         std::fs::symlink_metadata(path)
@@ -435,7 +536,7 @@ mod tests {
         let real = dir.join("real");
         std::fs::create_dir_all(real.join(".rustup")).unwrap();
         let home = dir.join("members/ada");
-        let env = env_for(&home, Some(&real));
+        let env = env_for(&home, Some(&real), None);
         let get = |name: &str| {
             env.iter()
                 .find(|(n, _)| n == name)
@@ -456,6 +557,59 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_home_that_cant_be_made_is_an_error_until_fixed() {
+        let dir = temp();
+        let skeleton = dir.join("none");
+        let profile = Profile {
+            name: "Ada".into(),
+            email: None,
+        };
+        // Its parent is a file: an error, and nothing is accepted as the home.
+        std::fs::write(dir.join("members"), "").unwrap();
+        let home = dir.join("members/ada");
+        assert!(ensure_from(&home, &skeleton, &profile).is_err());
+        assert!(ensure_from(&home, &skeleton, &profile).is_err());
+        // Fixed, the next try makes it.
+        std::fs::remove_file(dir.join("members")).unwrap();
+        assert_eq!(ensure_from(&home, &skeleton, &profile), Ok(true));
+        assert_eq!(ensure_from(&home, &skeleton, &profile), Ok(false));
+        // A file or a link where the home should be isn't one.
+        let file = dir.join("members/bob");
+        std::fs::write(&file, "").unwrap();
+        assert!(ensure_from(&file, &skeleton, &profile).is_err());
+        let link = dir.join("members/eve");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        assert!(ensure_from(&link, &skeleton, &profile).is_err());
+        let dangling = dir.join("members/fay");
+        std::os::unix::fs::symlink(dir.join("gone"), &dangling).unwrap();
+        assert!(ensure_from(&dangling, &skeleton, &profile).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn setup_stays_inside_the_home() {
+        let dir = temp();
+        let home = dir.join("home");
+        let outside = dir.join("outside");
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        assert!(stays_inside(&home, &home.join(".codex/hooks.json")));
+        assert!(stays_inside(&home, &home.join(".agents/skills/oodi")));
+        // A linked directory, or a linked file, leads out.
+        std::os::unix::fs::symlink(&outside, home.join(".claude")).unwrap();
+        assert!(!stays_inside(&home, &home.join(".claude/settings.json")));
+        std::os::unix::fs::symlink(outside.join("x.json"), home.join(".codex/hooks.json")).unwrap();
+        assert!(!stays_inside(&home, &home.join(".codex/hooks.json")));
+        // A link that stays inside is fine.
+        std::os::unix::fs::symlink(home.join(".codex"), home.join(".grok")).unwrap();
+        assert!(stays_inside(&home, &home.join(".grok/hooks/oodi.json")));
+        assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn only_handles_name_homes() {
         let homes = Homes {
@@ -464,6 +618,7 @@ mod tests {
             real_home: None,
         };
         assert_eq!(homes.home_of("ada-2"), Some(PathBuf::from("/h/ada-2")));
+        assert!(homes.home_of(&format!("{}-2", "a".repeat(32))).is_some());
         for bad in ["", "..", "a/b", "Ada", "-a"] {
             assert_eq!(homes.home_of(bad), None, "{bad}");
         }

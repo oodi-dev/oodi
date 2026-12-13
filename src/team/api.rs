@@ -281,13 +281,7 @@ impl Team {
 
     pub(crate) fn remove_member(&self, id: Uuid, keep: Option<&Connection>) -> Result<(), Refusal> {
         self.change(keep, |store| {
-            let index = store
-                .members
-                .iter()
-                .position(|m| m.id == id)
-                .ok_or_else(no_member)?;
-            store.members.remove(index);
-            Ok(())
+            store.remove(id).map(drop).ok_or_else(no_member)
         })?;
         tracing::info!(member = %id, "team: member removed");
         Ok(())
@@ -788,7 +782,12 @@ pub struct AgentSetup {
 async fn agent_setup(principal: P, setup: bool) -> Result<Json<AgentSetup>, Refusal> {
     let team = team()?;
     let member = member(principal.as_deref())?;
-    let (home, profile) = team.home_profile(member).ok_or_else(not_a_member)?;
+    let (home, profile) = team.home_profile(member).ok_or_else(|| {
+        Refusal(
+            StatusCode::NOT_FOUND,
+            "This server keeps no member homes: they need Linux or macOS.".into(),
+        )
+    })?;
     let failed = |error: String| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error);
     let agents = tokio::task::spawn_blocking({
         let home = home.clone();
@@ -818,8 +817,8 @@ async fn agent_setup(principal: P, setup: bool) -> Result<Json<AgentSetup>, Refu
     responses(
         (status = 200, description = "The setup", body = AgentSetup),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
-        (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
-        (status = 500, description = "oodi skill failed", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode is off, or members get no homes on this system", body = String, content_type = "text/plain"),
+        (status = 500, description = "The home couldn't be made, or oodi skill failed", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn agent_status(principal: P) -> Result<Json<AgentSetup>, Refusal> {
@@ -833,12 +832,12 @@ pub(crate) async fn agent_status(principal: P) -> Result<Json<AgentSetup>, Refus
     operation_id = "set-up-agents",
     security(("member" = [])),
     summary = "Set up oodi for your agents",
-    description = "Runs `oodi skill setup` in the signed-in member's home, for the agents found, and returns the setup after it.",
+    description = "Runs `oodi skill setup` in the signed-in member's home, for the agents found, and returns the setup after it. Refused when something it would write resolves outside the home through a link; fails with the steps that failed.",
     responses(
         (status = 200, description = "The setup", body = AgentSetup),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
-        (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
-        (status = 500, description = "oodi skill failed", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode is off, or members get no homes on this system", body = String, content_type = "text/plain"),
+        (status = 500, description = "The home couldn't be made, or oodi skill failed", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn set_up_agents(principal: P) -> Result<Json<AgentSetup>, Refusal> {

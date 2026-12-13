@@ -193,7 +193,16 @@ function teamMembers(url: string, team: 'admin' | 'bootstrap') {
     const jwk = publicKey.export({ format: 'jwk' });
     const credentialId = randomBytes(16);
     return {
-      seed: { id, name, role, credential_id: credentialId.toString('base64url'), x: jwk.x, y: jwk.y },
+      seed: {
+        id,
+        name,
+        // Bob's home gets both Git identity fields.
+        email: name === 'Bob' ? 'bob@example.com' : null,
+        role,
+        credential_id: credentialId.toString('base64url'),
+        x: jwk.x,
+        y: jwk.y,
+      },
       // CDP's WebAuthn.addCredential, which takes standard base64.
       test: {
         name,

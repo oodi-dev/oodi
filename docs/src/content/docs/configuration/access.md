@@ -197,8 +197,9 @@ most other tools keep these under `HOME`.
 
 A member's home is `~/members/<handle>`, where the handle comes from their
 email or name (`ada`, `ada-2`) and never changes, even when they rename
-themselves. oodi makes it, readable only by the account, when they first
-sign in:
+themselves. A removed member's handle is never given to anyone else, so a
+new member never gets an old one's home. oodi makes the home, readable only
+by the account, when they first sign in:
 
 - It copies the skeleton, `/etc/skel` by default, keeping symbolic links as
   links rather than following them.
@@ -206,7 +207,13 @@ sign in:
   `~/.gitconfig`, unless the skeleton has one. Later changes to their name
   or email don't change it.
 - It runs `oodi skill setup` there for the agents found, so their agents
-  report their state to oodi.
+  report their state to oodi. Setup never writes through a link that leads
+  out of the home; **Settings → Account** says what it refused or what
+  failed.
+
+If the home can't be made (its parent isn't writable, or something other
+than a directory is in its place), the member's panes don't start and say
+why, as does **Settings → Account**. They start once an admin fixes it.
 
 ```toml
 [team]
@@ -215,7 +222,9 @@ homes = "/srv/oodi/members"   # default ~/members
 skeleton = "/srv/oodi/skel"   # default /etc/skel
 ```
 
-Both are read when oodi starts.
+Both are read when oodi starts, and must be absolute or start with `~/`.
+Member homes need Linux or macOS; on Windows, members' panes keep the
+server's environment.
 
 A member's panes and their popups start with these variables:
 
@@ -229,7 +238,10 @@ A member's panes and their popups start with these variables:
 
 Variables that point at the account's own config (`CLAUDE_CONFIG_DIR`,
 `CODEX_HOME`, `GROK_HOME`, `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `ZDOTDIR`,
-and a few others) and its SSH agent (`SSH_AUTH_SOCK`) are removed. Panes
+and a few others) and its SSH agent (`SSH_AUTH_SOCK`) are removed. Commands
+and popups a member's pane runs get these too, even when whoever started
+them (`oodi popup`, `oodi new-window`) had another `HOME`; their other
+variables are kept, and their `PATH` follows the member's directories. Panes
 without an owner keep the server's environment, as outside team mode.
 
 **Logging in to agents.** Each member logs in to each agent CLI once, in
