@@ -1,14 +1,16 @@
-//! The Agent Client Protocol (v1) over stdio, as `agy acp`, `opencode acp`, and `grok agent
+//! The Agent Client Protocol (v1) over stdio, as `copilot --acp --stdio`, `agy acp`, `opencode acp`, and `grok agent
 //! stdio` speak it. This client advertises no capabilities, so agents keep
 //! files and terminals to themselves; `Flavor` holds what is particular to an
 //! agent.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Component, Path};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::{headline, kind_from, text_of, Driver, Options, Out, Permissions};
+use crate::agent_models::AgentModel;
 use crate::chat::event::{
     Answer, BackgroundKind, BackgroundTask, ChatEvent, Delivery, FileEdit, HostCommand, Location,
     ModeInfo, OptionKind, PermissionOption, PlanEntry, PlanStatus, SessionInfo, SlashCommand,
@@ -16,8 +18,7 @@ use crate::chat::event::{
 };
 
 const MAX_OUTPUT: usize = crate::chat::transcript::MAX_OUTPUT;
-/// How long agy's reply to a daemon task's end may go without updates
-/// before it counts as finished: agy marks neither its start nor its end.
+/// Silence that ends a reply with no completion signal.
 const QUIET: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -26,11 +27,27 @@ pub enum Flavor {
     Grok,
     // OpenCode reports no background work over ACP.
     Opencode,
+    // Scheduled prompts stream replies without an end marker.
+    Copilot,
 }
 
 impl Flavor {
+    /// Session options control model, mode and effort, and confirm changes.
+    fn session_options(self) -> bool {
+        matches!(self, Self::Opencode | Self::Copilot)
+    }
+
     fn args(self, options: &Options) -> Vec<String> {
         match self {
+            Self::Copilot => {
+                // 1.0.125 ignores --add-dir over ACP. See copilot_path_access.
+                let mut args = vec!["--acp".into(), "--stdio".into()];
+                for dir in &options.add_dirs {
+                    args.extend(["--add-dir".into(), dir.clone()]);
+                }
+                args.extend(options.extra_args.iter().cloned());
+                args
+            }
             Self::Opencode => {
                 let mut args = vec!["acp".into()];
                 args.extend(options.extra_args.iter().cloned());
@@ -74,7 +91,7 @@ impl Flavor {
             // Grok's modes are Agent, Plan, and Ask (questions only); its
             // approval mode is set apart, in `session_meta`.
             (Self::Grok, _) => &["default"],
-            (Self::Opencode, _) => &[],
+            (Self::Opencode | Self::Copilot, _) => &[],
         }
     }
 
@@ -91,20 +108,21 @@ impl Flavor {
     /// Whether the driver answers edit permission requests itself, for an
     /// accept-edits mode the agent lacks.
     fn approves_edits(self, permissions: Permissions) -> bool {
-        matches!(self, Self::Grok | Self::Opencode) && permissions == Permissions::AcceptEdits
+        matches!(self, Self::Grok | Self::Opencode | Self::Copilot)
+            && permissions == Permissions::AcceptEdits
     }
 
     /// The session config option that sets the effort.
     fn effort_option(self) -> &'static str {
         match self {
             Self::Agy => "thought_level",
-            Self::Grok => "reasoning_effort",
+            Self::Grok | Self::Copilot => "reasoning_effort",
             Self::Opencode => "effort",
         }
     }
 
-    /// Why `effort` can't be set on the session `opened` describes. Grok and OpenCode
-    /// list the efforts of the session's model, and some models take none.
+    /// Why `effort` can't be set on the session `opened` describes.
+    /// Grok, OpenCode and Copilot list efforts per model. Some take none.
     fn effort_refused(self, opened: &Value, effort: &str) -> Option<String> {
         let options = opened["configOptions"].as_array()?;
         if self == Self::Agy {
@@ -155,7 +173,8 @@ pub struct Acp {
     can_resume: bool,
     can_load: bool,
     next_id: u64,
-    requests: HashMap<u64, &'static str>,
+    /// ACP method and optional session configuration key.
+    requests: HashMap<u64, (&'static str, Option<String>)>,
     /// The running prompt's request id.
     prompt: Option<u64>,
     cancelling: bool,
@@ -165,7 +184,7 @@ pub struct Acp {
     now_queued: usize,
     /// The running turn is cancelled for a prompt sent now.
     superseding: bool,
-    /// Permission requests by our string form of their id.
+    /// ACP request IDs keyed by the approval IDs sent to clients.
     pending: HashMap<String, Value>,
     /// The streamed message and thought, and how many came before.
     message: Option<(String, String)>,
@@ -181,6 +200,8 @@ pub struct Acp {
     /// The switch to the model asked for, which lists that model's
     /// efforts: the effort and prompts wait for it.
     switching_model: Option<u64>,
+    /// Copilot must confirm this setting before the first prompt.
+    setting_permissions: Option<(u64, &'static str)>,
     /// Effort changes by request id: the effort asked for.
     effort_requests: HashMap<u64, String>,
     /// Running tool calls' kinds, while the driver approves edits.
@@ -189,10 +210,11 @@ pub struct Acp {
     pending_calls: HashMap<String, (String, String)>,
     context: Option<crate::chat::event::ContextUsage>,
     /// A turn the agent started by itself, with no prompt to answer: Grok's
-    /// wake turns, which `turn_completed` ends, and agy's replies once a
-    /// daemon task ends, which end after `QUIET` (`quiet_until`).
+    /// wake turns, agy's daemon replies or Copilot's scheduled prompts.
     own_turn: bool,
     quiet_until: Option<Instant>,
+    /// A scheduled tool can stay silent longer than QUIET.
+    scheduled_tools: HashSet<String>,
     /// The prompt Grok runs, from `_x.ai/queue/changed`, and the first it
     /// reported running while ours ran, which is ours.
     queue_running: Option<String>,
@@ -255,12 +277,14 @@ impl Acp {
             failed: None,
             mode_requests: HashMap::new(),
             switching_model: None,
+            setting_permissions: None,
             effort_requests: HashMap::new(),
             tool_kinds: HashMap::new(),
             pending_calls: HashMap::new(),
             context: None,
             own_turn: false,
             quiet_until: None,
+            scheduled_tools: HashSet::new(),
             queue_running: None,
             prompt_queue_id: None,
             work: Vec::new(),
@@ -271,7 +295,8 @@ impl Acp {
 
     fn request(&mut self, method: &'static str, params: Value, out: &mut Out) -> u64 {
         self.next_id += 1;
-        self.requests.insert(self.next_id, method);
+        let config = params["configId"].as_str().map(str::to_owned);
+        self.requests.insert(self.next_id, (method, config));
         out.write(
             json!({ "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params }),
         );
@@ -302,8 +327,8 @@ impl Acp {
                 .collect(),
         );
         let mut changed = self.info.effort != effort || self.info.efforts != efforts;
-        // OpenCode sends only configOptions, including on resume.
-        if self.flavor == Flavor::Opencode {
+        // These agents list models and modes in configOptions, including on resume.
+        if self.flavor.session_options() {
             for option in options {
                 let current = option["currentValue"].as_str().map(str::to_owned);
                 let choices = option["options"].as_array().into_iter().flatten();
@@ -311,7 +336,31 @@ impl Acp {
                     Some("model") => {
                         let models = Some(
                             choices
-                                .filter_map(|o| o["value"].as_str().map(str::to_owned))
+                                .filter_map(|o| {
+                                    let id = o["value"].as_str()?;
+                                    if self.flavor == Flavor::Copilot
+                                        && o["_meta"]["copilotEnablement"]
+                                            .as_str()
+                                            .is_some_and(|v| v != "enabled")
+                                    {
+                                        return None;
+                                    }
+                                    Some(AgentModel {
+                                        id: id.into(),
+                                        // OpenCode names can repeat across providers.
+                                        label: if self.flavor == Flavor::Opencode {
+                                            id
+                                        } else {
+                                            o["name"].as_str().unwrap_or(id)
+                                        }
+                                        .into(),
+                                        description: o["description"]
+                                            .as_str()
+                                            .filter(|d| *d != id)
+                                            .map(str::to_owned),
+                                        efforts: None,
+                                    })
+                                })
                                 .collect(),
                         );
                         changed |= self.info.model != current || self.info.models != models;
@@ -407,7 +456,10 @@ impl Acp {
         let mut switching = false;
         if let Some(model) = self.options.model.clone() {
             if self.info.model.as_deref() != Some(model.as_str()) {
-                if matches!(self.flavor, Flavor::Grok | Flavor::Opencode) {
+                if matches!(
+                    self.flavor,
+                    Flavor::Grok | Flavor::Opencode | Flavor::Copilot
+                ) {
                     // Its reply lists the new model's options, efforts among them.
                     let id = self.request(
                         "session/set_config_option",
@@ -468,7 +520,7 @@ impl Acp {
             }),
             out,
         );
-        if self.flavor == Flavor::Opencode {
+        if self.flavor.session_options() {
             self.effort_requests.insert(id, effort);
         }
     }
@@ -497,7 +549,7 @@ impl Acp {
     }
 
     fn on_response(&mut self, id: u64, message: &Value, out: &mut Out) {
-        let Some(method) = self.requests.remove(&id) else {
+        let Some((method, config)) = self.requests.remove(&id) else {
             return;
         };
         let error = message.get("error").map(|error| {
@@ -508,17 +560,44 @@ impl Acp {
                 _ => text.to_string(),
             }
         });
-        // A rejected model or mode could send the prompt to another
-        // provider or run a planning request in build mode.
-        let error = if self.flavor == Flavor::Opencode
+        let result = &message["result"];
+        if let Some((_, expected)) = self
+            .setting_permissions
+            .filter(|(request, _)| *request == id)
+        {
+            self.setting_permissions = None;
+            let confirmed = result["configOptions"].as_array().is_some_and(|options| {
+                options
+                    .iter()
+                    .any(|o| o["id"] == "allow_all" && o["currentValue"] == expected)
+            });
+            match error {
+                Some(error) => self.fail(format!("Copilot couldn't set permissions: {error}"), out),
+                None if !confirmed => self.fail(
+                    "Copilot didn't confirm the requested permissions".into(),
+                    out,
+                ),
+                None => self.opened(result, out),
+            }
+            return;
+        }
+        // Never send queued prompts under the wrong model or mode.
+        let error = if self.flavor.session_options()
             && method == "session/set_config_option"
             && !self.effort_requests.contains_key(&id)
         {
-            error.map(|message| self.discard_queued(message))
+            error.map(|message| {
+                let message = self.discard_queued(message);
+                match config.as_deref() {
+                    Some(key @ ("model" | "mode")) if self.switching_model != Some(id) => {
+                        format!("The {key} wasn't changed: {message}")
+                    }
+                    _ => message,
+                }
+            })
         } else {
             error
         };
-        let result = &message["result"];
         match method {
             "initialize" => {
                 let capabilities = &result["agentCapabilities"];
@@ -561,6 +640,24 @@ impl Acp {
                 Some(error) => {
                     self.loading = false;
                     self.fail(format!("The agent couldn't open the session: {error}"), out);
+                }
+                None if self.flavor == Flavor::Copilot => {
+                    self.session = result["sessionId"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| self.options.resume.clone());
+                    // Permissions are independent of Agent, Plan and Autopilot.
+                    let value = match self.options.permissions {
+                        Permissions::Ask | Permissions::AcceptEdits => "off",
+                        Permissions::Auto => "auto",
+                        Permissions::Bypass => "on",
+                    };
+                    let id = self.request(
+                        "session/set_config_option",
+                        json!({"sessionId": self.session, "configId": "allow_all", "value": value}),
+                        out,
+                    );
+                    self.setting_permissions = Some((id, value));
                 }
                 None => self.opened(result, out),
             },
@@ -623,7 +720,7 @@ impl Acp {
                         }
                     }
                 }
-                if self.flavor == Flavor::Opencode && method == "session/set_config_option" {
+                if self.flavor.session_options() && method == "session/set_config_option" {
                     self.next_prompt(out);
                 }
             }
@@ -659,6 +756,7 @@ impl Acp {
             });
         }
         self.own_turn = false;
+        self.scheduled_tools.clear();
         self.quiet_until = None;
         self.cancelling = false;
         let reason = match reason {
@@ -689,14 +787,14 @@ impl Acp {
         out.event(ChatEvent::TurnStarted);
     }
 
-    /// Let OpenCode apply the selected model, effort and mode before prompting.
+    /// Let the agent apply the selected model, effort and mode before prompting.
     fn ready(&self) -> bool {
         self.phase == Phase::Ready
-            && !(self.flavor == Flavor::Opencode
+            && !(self.flavor.session_options()
                 && self
                     .requests
                     .values()
-                    .any(|method| *method == "session/set_config_option"))
+                    .any(|(method, _)| *method == "session/set_config_option"))
     }
 
     /// Sends the next queued prompt, if no turn runs.
@@ -894,7 +992,7 @@ impl Acp {
 
     /// Asks for `mode`, shown once the agent accepts it.
     fn set_mode(&mut self, session: String, mode: String, out: &mut Out) {
-        if self.flavor == Flavor::Opencode {
+        if self.flavor.session_options() {
             self.request(
                 "session/set_config_option",
                 json!({"sessionId": session, "configId": "mode", "value": mode}),
@@ -946,6 +1044,13 @@ impl Acp {
             Some("in_progress") => ToolStatus::Running,
             _ => ToolStatus::Pending,
         };
+        if self.flavor == Flavor::Copilot && self.own_turn {
+            if status.ended() {
+                self.scheduled_tools.remove(&id);
+            } else if start {
+                self.scheduled_tools.insert(id.clone());
+            }
+        }
         // OpenCode's apply_patch reports per-file diffs only on completion.
         if self.flavor == Flavor::Opencode && status == ToolStatus::Completed && edits.is_empty() {
             for file in update["rawOutput"]["metadata"]["files"]
@@ -1009,7 +1114,13 @@ impl Acp {
         }
         let mut output = (!texts.is_empty()).then(|| texts.join("\n"));
         if output.is_none() && status.ended() {
-            output = update["rawOutput"]["output"].as_str().map(str::to_owned);
+            let raw = &update["rawOutput"];
+            output = match self.flavor {
+                Flavor::Copilot => raw["message"].as_str().or_else(|| raw["content"].as_str()),
+                _ => None,
+            }
+            .or_else(|| raw["output"].as_str())
+            .map(str::to_owned);
         }
         if let Some(output) = &mut output {
             crate::chat::event::truncate(output, MAX_OUTPUT);
@@ -1025,10 +1136,13 @@ impl Acp {
         });
     }
 
-    /// agy answers a daemon task's end after its prompt's turn, with no
-    /// start or end: updates other than usage and commands begin a turn,
-    /// which ends after `QUIET` without updates, or at the next prompt.
-    fn agy_reply(&mut self, kind: &str, out: &mut Out) {
+    /// agy's daemon replies and Copilot's scheduled prompts have no end marker.
+    fn unsolicited_reply(&mut self, kind: &str, update: &Value, out: &mut Out) {
+        let scheduled = self.flavor == Flavor::Copilot
+            && kind == "session_info_update"
+            && update["title"]
+                .as_str()
+                .is_some_and(|title| title.starts_with("[Scheduled prompt"));
         let content = matches!(
             kind,
             "agent_message_chunk"
@@ -1037,7 +1151,7 @@ impl Acp {
                 | "tool_call_update"
                 | "plan"
         );
-        if content && !self.own_turn {
+        if (scheduled || content) && !self.own_turn {
             self.start_own_turn(out);
         }
         if self.own_turn {
@@ -1060,8 +1174,11 @@ impl Acp {
         {
             return;
         }
-        if self.flavor == Flavor::Agy && self.prompt.is_none() && self.phase == Phase::Ready {
-            self.agy_reply(kind, out);
+        if matches!(self.flavor, Flavor::Agy | Flavor::Copilot)
+            && self.prompt.is_none()
+            && self.phase == Phase::Ready
+        {
+            self.unsolicited_reply(kind, update, out);
         }
         match kind {
             "agent_message_chunk" | "agent_thought_chunk" => {
@@ -1165,12 +1282,8 @@ impl Acp {
             return;
         }
         self.flush(out);
-        let key = match &id {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        };
         let tool = &params["toolCall"];
-        if let Some(option) = self.approval(params) {
+        if let Some(option) = self.approved_option(params) {
             out.write(json!({
                 "jsonrpc": "2.0", "id": id,
                 "result": { "outcome": { "outcome": "selected", "optionId": option } },
@@ -1194,11 +1307,27 @@ impl Acp {
                 })
             })
             .collect();
+        // Copilot reuses JSON-RPC ID 0 after session/load. A stale card
+        // must never answer a new request in the same chat.
+        let key = match &id {
+            _ if self.flavor == Flavor::Copilot => uuid::Uuid::new_v4().to_string(),
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let detail = if self.flavor == Flavor::Copilot {
+            // Copilot shortens long paths in the tool title.
+            let mut paths: Vec<_> = copilot_paths(tool).filter_map(Value::as_str).collect();
+            paths.sort_unstable();
+            paths.dedup();
+            (!paths.is_empty()).then(|| paths.join("\n"))
+        } else {
+            permission_diff(tool)
+        };
         self.pending.insert(key.clone(), id);
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
-            detail: permission_diff(tool),
+            detail,
             tool_call_id: tool["toolCallId"].as_str().map(str::to_owned),
             options,
         });
@@ -1206,9 +1335,24 @@ impl Acp {
 }
 
 impl Acp {
-    /// OpenCode's TUI --auto approves every request that reaches it.
-    /// Explicit denials never reach ACP.
-    fn approval(&self, params: &Value) -> Option<String> {
+    fn copilot_path_access(&self, tool: &Value) -> bool {
+        if self.flavor != Flavor::Copilot
+            || self.options.add_dirs.is_empty()
+            || self.options.permissions == Permissions::Bypass
+            || tool["kind"] != "read"
+            || tool["title"] != "Access paths outside trusted directories"
+        {
+            return false;
+        }
+        let mut paths = copilot_paths(tool).peekable();
+        paths.peek().is_some()
+            && paths.all(|path| {
+                path.as_str()
+                    .is_some_and(|path| within_added_dirs(Path::new(path), &self.options.add_dirs))
+            })
+    }
+
+    fn approved_option(&self, params: &Value) -> Option<String> {
         let approve_all = self.flavor == Flavor::Opencode
             && matches!(
                 self.options.permissions,
@@ -1219,18 +1363,59 @@ impl Acp {
             let id = tool["toolCallId"].as_str()?;
             self.tool_kinds.get(id).map(String::as_str)
         });
-        if !(approve_all
-            || self.flavor.approves_edits(self.options.permissions) && kind == Some("edit"))
-        {
+        let edit = kind == Some("edit") && self.flavor.approves_edits(self.options.permissions);
+        if !approve_all && !edit && !self.copilot_path_access(tool) {
             return None;
         }
         let options = params["options"].as_array()?;
-        ["allow_once", "allow_always"].iter().find_map(|wanted| {
+        let kinds: &[&str] = match self.flavor {
+            Flavor::Copilot => &["allow_once"],
+            _ => &["allow_once", "allow_always"],
+        };
+        kinds.iter().find_map(|wanted| {
             options.iter().find(|option| option["kind"] == *wanted)?["optionId"]
                 .as_str()
                 .map(str::to_owned)
         })
     }
+}
+
+/// A create may name a missing file. Resolve its nearest existing ancestor,
+/// refusing dangling symlinks and traversal through a missing component.
+fn within_added_dirs(path: &Path, dirs: &[String]) -> bool {
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    for ancestor in path.ancestors() {
+        match ancestor.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return false,
+            Ok(_) => {
+                return ancestor.canonicalize().is_ok_and(|resolved| {
+                    dirs.iter().any(|dir| {
+                        Path::new(dir)
+                            .canonicalize()
+                            .is_ok_and(|root| root.is_dir() && resolved.starts_with(root))
+                    })
+                })
+            }
+        }
+    }
+    false
+}
+
+fn copilot_paths(tool: &Value) -> impl Iterator<Item = &Value> {
+    tool["rawInput"]
+        .get("path")
+        .into_iter()
+        .chain(tool["rawInput"].get("fileName"))
+        .chain(
+            tool["locations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|loc| &loc["path"]),
+        )
 }
 
 fn permission_diff(tool: &Value) -> Option<String> {
@@ -1362,9 +1547,8 @@ impl Driver for Acp {
                 if let Some(error) = &self.failed {
                     return Err(super::refused(error));
                 }
-                // agy's reply without a turn ends at the next prompt; Grok's
-                // own turns end on their own.
-                if self.quiet_until.is_some() && self.prompt.is_none() {
+                // Finish an unsolicited reply before sending the next prompt.
+                if self.deadline().is_some() && self.queue.is_empty() {
                     self.end_turn(TurnEnd::Done, None, None, out);
                 }
                 let busy = self.running();
@@ -1411,12 +1595,6 @@ impl Driver for Acp {
                     "jsonrpc": "2.0", "method": "session/cancel",
                     "params": { "sessionId": session },
                 }));
-                // Nothing will say agy's reply without a turn ended.
-                if self.quiet_until.is_some() && self.prompt.is_none() {
-                    self.end_turn(TurnEnd::Interrupted, None, None, out);
-                    self.next_prompt(out);
-                    return Ok(());
-                }
                 for (request_id, id) in self.pending.drain() {
                     out.write(json!({
                         "jsonrpc": "2.0", "id": id,
@@ -1427,6 +1605,11 @@ impl Driver for Acp {
                         outcome: Some("cancelled".into()),
                     });
                 }
+                // No prompt response will close an unsolicited reply.
+                if self.quiet_until.is_some() && self.prompt.is_none() {
+                    self.end_turn(TurnEnd::Interrupted, None, None, out);
+                    self.next_prompt(out);
+                }
             }
             HostCommand::Answer { request_id, answer } => {
                 let Answer { option_id, .. } = answer;
@@ -1434,6 +1617,9 @@ impl Driver for Acp {
                     .pending
                     .remove(&request_id)
                     .ok_or("that request was already answered")?;
+                if self.quiet_until.is_some() {
+                    self.quiet_until = Some(Instant::now() + QUIET);
+                }
                 let outcome = match &option_id {
                     Some(option) => json!({ "outcome": "selected", "optionId": option }),
                     None => json!({ "outcome": "cancelled" }),
@@ -1446,7 +1632,10 @@ impl Driver for Acp {
             }
             HostCommand::SetModel { model } => {
                 let session = self.session.clone().ok_or("no session yet")?;
-                if matches!(self.flavor, Flavor::Grok | Flavor::Opencode) {
+                if matches!(
+                    self.flavor,
+                    Flavor::Grok | Flavor::Opencode | Flavor::Copilot
+                ) {
                     // Its reply lists the new model's options, efforts among them.
                     self.request(
                         "session/set_config_option",
@@ -1460,7 +1649,7 @@ impl Driver for Acp {
                         out,
                     );
                 }
-                if self.flavor != Flavor::Opencode {
+                if !self.flavor.session_options() {
                     self.info.model = Some(model);
                     self.info_changed(out);
                 }
@@ -1502,10 +1691,11 @@ impl Driver for Acp {
 
     fn deadline(&self) -> Option<Instant> {
         self.quiet_until
+            .filter(|_| self.pending.is_empty() && self.scheduled_tools.is_empty())
     }
 
     fn wake(&mut self, out: &mut Out) {
-        if self.quiet_until.is_some_and(|at| at <= Instant::now()) {
+        if self.deadline().is_some_and(|at| at <= Instant::now()) {
             self.end_turn(TurnEnd::Done, None, None, out);
             self.next_prompt(out);
         }
@@ -1599,10 +1789,13 @@ mod tests {
                 acp.command(HostCommand::SetModel { model }, &mut out)
                     .unwrap();
             } else if let Some(option) = line["result"]["outcome"]["optionId"].as_str() {
-                let request_id = match &line["id"] {
-                    Value::String(id) => id.clone(),
-                    id => id.to_string(),
-                };
+                let request_id = acp
+                    .pending
+                    .iter()
+                    .find(|(_, id)| **id == line["id"])
+                    .expect("recorded answer matches a pending request")
+                    .0
+                    .clone();
                 acp.command(
                     HostCommand::Answer {
                         request_id,
@@ -1619,6 +1812,407 @@ mod tests {
             writes.extend(out.writes);
         }
         (acp, events, writes)
+    }
+
+    #[test]
+    fn copilot_scheduled_prompt_runs_until_quiet() {
+        let (mut acp, events, _) = replay_as(
+            Flavor::Copilot,
+            "copilot-scheduled.jsonl",
+            Options {
+                permissions: Permissions::Ask,
+                ..Options::default()
+            },
+        );
+        assert_eq!(outline(&events), ["start", "end Done", "start"]);
+        let models = acp.info.models.as_ref().unwrap();
+        assert_eq!(models[0].label, "Auto");
+        assert_eq!(
+            models[0].description.as_deref(),
+            Some("Let Copilot pick the best model")
+        );
+        let mut out = Out::default();
+        assert!(acp.running() && acp.deadline().is_some());
+        acp.quiet_until = Some(Instant::now());
+        acp.wake(&mut out);
+        assert_eq!(outline(&out.events), ["end Done"]);
+        assert!(said(&out.events).last().unwrap().ends_with("Hello"));
+        assert!(!acp.running());
+
+        // Content alone can start the next run, even without a new title.
+        acp.on_update(
+            &json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Again"}}),
+            &mut out,
+        );
+        acp.on_request(
+            json!(5),
+            "session/request_permission",
+            &json!({"toolCall":{"kind":"execute"}}),
+            &mut out,
+        );
+        acp.quiet_until = Some(Instant::now());
+        assert!(acp.deadline().is_none());
+        acp.wake(&mut out);
+        assert!(acp.running());
+        acp.command(
+            HostCommand::Answer {
+                request_id: acp.pending.keys().next().unwrap().clone(),
+                answer: Answer::default(),
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert!(acp.deadline().unwrap() > Instant::now());
+        acp.on_request(
+            json!(6),
+            "session/request_permission",
+            &json!({"toolCall":{"kind":"execute"}}),
+            &mut out,
+        );
+        acp.command(HostCommand::Interrupt, &mut out).unwrap();
+        assert!(!acp.running());
+        assert!(out
+            .writes
+            .iter()
+            .any(|w| w["id"] == 6 && w["result"]["outcome"]["outcome"] == "cancelled"));
+    }
+
+    #[test]
+    fn copilot_scheduled_shell_keeps_the_turn_open_during_silence() {
+        let mut acp = copilot_session();
+        let mut out = Out::default();
+        acp.on_update(
+            &json!({"sessionUpdate":"session_info_update",
+            "title":"[Scheduled prompt #1]\nsay hi"}),
+            &mut out,
+        );
+        assert!(acp.running());
+        // Copilot 1.0.125 sent no updates for 12 seconds between these calls.
+        acp.on_update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"call_test",
+            "title":"sleep 12","kind":"execute","status":"pending"}),
+            &mut out,
+        );
+        acp.quiet_until = Some(Instant::now());
+        acp.wake(&mut out);
+        assert!(acp.running() && acp.deadline().is_none());
+        acp.command(prompt(), &mut out).unwrap();
+        assert!(out.writes.is_empty());
+        acp.on_update(
+            &json!({"sessionUpdate":"tool_call_update",
+            "toolCallId":"call_test","status":"completed"}),
+            &mut out,
+        );
+        assert!(acp.deadline().unwrap() > Instant::now());
+        acp.quiet_until = Some(Instant::now());
+        acp.wake(&mut out);
+        assert_eq!(outline(&out.events), ["start", "end Done", "start"]);
+        assert_eq!(out.writes[0]["method"], "session/prompt");
+    }
+
+    #[test]
+    fn copilot_shows_the_requested_path_and_tool_failure() {
+        let (_, events, writes) = replay_as(
+            Flavor::Copilot,
+            "copilot-denied.jsonl",
+            Options {
+                permissions: Permissions::AcceptEdits,
+                ..Options::default()
+            },
+        );
+        assert!(events.iter().any(|e| matches!(e,
+            ChatEvent::Permission { detail: Some(path), .. } if path == "/outside/probe68.txt")));
+        assert_eq!(writes[4]["result"]["outcome"]["optionId"], "reject_once");
+        assert!(events.iter().any(|e| matches!(e,
+            ChatEvent::ToolUpdate { status: ToolStatus::Failed, output: Some(reason), .. }
+            if reason == "The user rejected this tool call.")));
+    }
+
+    #[test]
+    fn copilot_grants_only_path_access_inside_added_directories() {
+        let base = std::env::temp_dir().join(format!("oodi-acp-{}", uuid::Uuid::new_v4()));
+        let dir = base.join("docs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("new.md");
+        let mut params = json!({
+            "toolCall":{"kind":"read","title":"Access paths outside trusted directories",
+                "rawInput":{"path":path},"locations":[{"path":path}]},
+            "options":[{"optionId":"always","kind":"allow_always"},{"optionId":"once","kind":"allow_once"}]
+        });
+        let mut acp = Acp::new(
+            Flavor::Copilot,
+            Options {
+                add_dirs: vec![dir.to_string_lossy().into_owned()],
+                ..Options::default()
+            },
+        );
+        for permissions in [
+            Permissions::Ask,
+            Permissions::AcceptEdits,
+            Permissions::Auto,
+        ] {
+            acp.options.permissions = permissions;
+            assert_eq!(acp.approved_option(&params).as_deref(), Some("once"));
+        }
+        params["toolCall"]["rawInput"] = json!({});
+        assert!(acp.approved_option(&params).is_some());
+        params["toolCall"]["locations"] = json!([]);
+        assert!(acp.approved_option(&params).is_none());
+        params["toolCall"]["rawInput"] = json!({"path":path});
+        assert!(acp.approved_option(&params).is_some());
+        for outside in [
+            base.join("docs-other"),
+            dir.join("../other"),
+            dir.join("missing/../../other"),
+        ] {
+            params["toolCall"]["locations"] = json!([{"path":outside}]);
+            assert!(acp.approved_option(&params).is_none());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&base, dir.join("link")).unwrap();
+            params["toolCall"]["locations"] = json!([{"path":dir.join("link/new.md")}]);
+            assert!(acp.approved_option(&params).is_none());
+        }
+        params["toolCall"]["locations"] = json!([]);
+        params["toolCall"]["title"] = json!("Read file");
+        assert!(acp.approved_option(&params).is_none());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    fn copilot_session() -> Acp {
+        replay_as(
+            Flavor::Copilot,
+            "copilot-resumed.jsonl",
+            Options {
+                resume: Some("s".into()),
+                permissions: Permissions::Ask,
+                ..Options::default()
+            },
+        )
+        .0
+    }
+
+    #[test]
+    fn copilot_resume_cannot_answer_a_new_request_with_an_old_id() {
+        // Copilot restarts its JSON-RPC request counter at zero on load.
+        fn ask(acp: &mut Acp, command: &str) -> HostCommand {
+            let mut out = Out::default();
+            let params = json!({
+                "sessionId":"s", "toolCall":{"kind":"execute","title":command},
+                "options":[{"optionId":"allow_once","kind":"allow_once","name":"Allow once"}]
+            });
+            acp.on_request(json!(0), "session/request_permission", &params, &mut out);
+            let ChatEvent::Permission { request_id, .. } = out.events.pop().unwrap() else {
+                panic!("expected a permission request");
+            };
+            HostCommand::Answer {
+                request_id,
+                answer: Answer {
+                    option_id: Some("allow_once".into()),
+                    ..Answer::default()
+                },
+            }
+        }
+        let stale = ask(&mut copilot_session(), "echo first > first.txt");
+        let mut resumed = copilot_session();
+        let current = ask(&mut resumed, "echo second > second.txt");
+        let mut out = Out::default();
+        assert!(resumed.command(stale, &mut out).is_err());
+        assert!(out.writes.is_empty());
+        resumed.command(current, &mut out).unwrap();
+        assert_eq!(out.writes[0]["id"], 0);
+        assert_eq!(out.writes[0]["result"]["outcome"]["optionId"], "allow_once");
+    }
+
+    #[test]
+    fn copilot_prompts_wait_for_configuration_and_use_confirmed_choices() {
+        for (command, key, value) in [
+            (
+                HostCommand::SetModel {
+                    model: "auto".into(),
+                },
+                "model",
+                "auto",
+            ),
+            (
+                HostCommand::SetMode {
+                    mode: "plan".into(),
+                },
+                "mode",
+                "plan",
+            ),
+            (
+                HostCommand::SetEffort {
+                    effort: "high".into(),
+                },
+                "reasoning_effort",
+                "high",
+            ),
+        ] {
+            let mut acp = copilot_session();
+            let mut out = Out::default();
+            acp.command(command, &mut out).unwrap();
+            acp.command(prompt(), &mut out).unwrap();
+            assert_eq!(acp.info.model.as_deref(), Some("gpt-5.4"));
+            assert_eq!(out.writes.len(), 1);
+            assert_eq!(out.writes[0]["method"], "session/set_config_option");
+            assert_eq!(out.writes[0]["params"]["configId"], key);
+            assert_eq!(out.writes[0]["params"]["value"], value);
+            acp.receive(
+                json!({"id":out.writes[0]["id"], "result":{"configOptions":[
+                    {"id":key,"currentValue":value,"options":[{"value":value,"name":"Choice"},
+                    {"value":"disabled","_meta":{"copilotEnablement":"disabled"}}]}
+                ]}}),
+                &mut out,
+            );
+            assert_eq!(out.writes[1]["method"], "session/prompt");
+            match key {
+                "model" => {
+                    assert_eq!(acp.info.model.as_deref(), Some(value));
+                    let models = acp.info.models.unwrap();
+                    assert_eq!(models.len(), 1);
+                    assert_eq!(models[0].label, "Choice");
+                }
+                "mode" => assert_eq!(acp.info.mode.as_deref(), Some(value)),
+                _ => assert_eq!(acp.info.effort.as_deref(), Some(value)),
+            }
+        }
+    }
+
+    #[test]
+    fn copilot_discards_prompts_on_rejected_model_or_mode() {
+        for (command, key) in [
+            (
+                HostCommand::SetModel {
+                    model: "bad".into(),
+                },
+                "model",
+            ),
+            (HostCommand::SetMode { mode: "bad".into() }, "mode"),
+        ] {
+            let mut acp = copilot_session();
+            let mut out = Out::default();
+            let before = acp.info.clone();
+            acp.command(command, &mut out).unwrap();
+            acp.command(prompt(), &mut out).unwrap();
+            acp.receive(
+                json!({"id":out.writes[0]["id"], "error":{"message":"Rejected"}}),
+                &mut out,
+            );
+            assert_eq!(acp.info, before);
+            assert!(acp.queue.is_empty() && out.writes.len() == 1);
+            assert!(out.events.iter().any(|e| matches!(e, ChatEvent::Error {message}
+                if message == &format!("The {key} wasn't changed: Rejected. A message wasn't sent."))));
+        }
+    }
+
+    #[test]
+    fn copilot_approves_only_requested_edits_and_reports_usage() {
+        let (acp, events, writes) = replay_as(
+            Flavor::Copilot,
+            "copilot-edit.jsonl",
+            Options {
+                permissions: Permissions::AcceptEdits,
+                extra_args: vec!["--no-color".into()],
+                add_dirs: vec!["/docs".into()],
+                ..Options::default()
+            },
+        );
+        assert_eq!(
+            acp.args(),
+            ["--acp", "--stdio", "--add-dir", "/docs", "--no-color"]
+        );
+        assert_eq!(writes[2]["params"]["value"], "off");
+        assert_eq!(writes[3]["method"], "session/prompt");
+        assert_eq!(writes[4]["id"], 0);
+        assert_eq!(writes[4]["result"]["outcome"]["optionId"], "allow_once");
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, ChatEvent::Permission { .. })));
+        assert!(events.iter().any(|e| matches!(e, ChatEvent::ToolUpdate { edits, .. } if edits.iter().any(|e| e.path == "/work/test2.txt"))));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            ChatEvent::Context {
+                used: 13016,
+                size: Some(64000)
+            }
+        )));
+        let (_, events, _) = replay_as(
+            Flavor::Copilot,
+            "copilot-edit.jsonl",
+            Options {
+                permissions: Permissions::Ask,
+                ..Options::default()
+            },
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, ChatEvent::Permission { .. })));
+    }
+
+    #[test]
+    fn copilot_loads_without_replaying_history_and_lists_model_efforts() {
+        let (acp, events, writes) = replay_as(
+            Flavor::Copilot,
+            "copilot-resumed.jsonl",
+            Options {
+                resume: Some("s".into()),
+                permissions: Permissions::Ask,
+                effort: Some("high".into()),
+                ..Options::default()
+            },
+        );
+        assert_eq!(writes[1]["method"], "session/load");
+        assert_eq!(writes[1]["params"]["sessionId"], "s");
+        assert_eq!(writes[2]["params"]["configId"], "allow_all");
+        assert_eq!(writes[3]["params"]["configId"], "reasoning_effort");
+        assert_eq!(writes[3]["params"]["value"], "high");
+        assert_eq!(acp.info.model.as_deref(), Some("gpt-5.4"));
+        assert_eq!(
+            acp.info
+                .models
+                .unwrap()
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ["auto", "gpt-5.4"]
+        );
+        assert_eq!(
+            acp.info.efforts.unwrap(),
+            ["low", "medium", "high", "xhigh"]
+        );
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            ChatEvent::AssistantDelta { .. } | ChatEvent::ToolUpdate { .. }
+        )));
+    }
+
+    #[test]
+    fn copilot_waits_for_permissions_and_stops_on_refusal() {
+        for (permissions, value) in [(Permissions::Auto, "auto"), (Permissions::Bypass, "on")] {
+            let mut acp = Acp::new(
+                Flavor::Copilot,
+                Options {
+                    permissions,
+                    ..Options::default()
+                },
+            );
+            let mut out = Out::default();
+            acp.start(&mut out);
+            acp.command(prompt(), &mut out).unwrap();
+            acp.receive(json!({"id":1,"result":{}}), &mut out);
+            acp.receive(json!({"id":2,"result":{"sessionId":"s"}}), &mut out);
+            assert_eq!(out.writes[2]["params"]["value"], value);
+            let response = if permissions == Permissions::Auto {
+                json!({"id":3,"error":{"message":"denied"}})
+            } else {
+                json!({"id":3,"result":{"configOptions":[{"id":"allow_all","currentValue":"off"}]}})
+            };
+            acp.receive(response, &mut out);
+            assert_eq!(out.writes.len(), 3);
+            assert!(acp.command(prompt(), &mut out).is_err());
+        }
     }
 
     #[test]
@@ -2026,8 +2620,14 @@ mod tests {
             .contains("local/test"));
         assert_eq!(acp.info.model.as_deref(), Some("local/test"));
         assert_eq!(
-            acp.info.models.as_ref().unwrap(),
-            &["local/other", "local/test"]
+            acp.info
+                .models
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|model| (model.id.as_str(), model.label.as_str()))
+                .collect::<Vec<_>>(),
+            [("local/other", "local/other"), ("local/test", "local/test")]
         );
         assert_eq!(acp.info.mode.as_deref(), Some("build"));
         assert_eq!(
@@ -2983,7 +3583,7 @@ mod tests {
         // Older Grok lacks the methods.
         let mut fresh = Acp::new(Flavor::Grok, Options::default());
         let mut out = Out::default();
-        fresh.requests.insert(9, "_x.ai/task/list");
+        fresh.requests.insert(9, ("_x.ai/task/list", None));
         fresh.receive(
             json!({"jsonrpc": "2.0", "id": 9, "error": {"code": -32601, "message": "Method not found"}}),
             &mut out,

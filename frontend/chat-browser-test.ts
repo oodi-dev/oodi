@@ -1035,6 +1035,31 @@ try {
   assert((await page.request.delete(`${url}/api/panes/${oc}`)).ok());
   await paneOf(oc).waitFor({ state: 'detached' });
 
+  const copilot = await createChat(page, {
+    pane_id: first,
+    agent: 'copilot',
+    prompt: 'hello copilot',
+    model: 'fake-copilot-fast',
+    effort: 'high',
+  });
+  await shows(page, copilot, 'You said: hello copilot');
+  const settings = chatLog('copilot').flatMap((entry) => entry['session/set_config_option'] ?? []) as Record<string, string>[];
+  assert.deepEqual(settings.map(({ configId, value }) => [configId, value]), [
+    ['allow_all', 'auto'], ['model', 'fake-copilot-fast'], ['reasoning_effort', 'high'],
+  ]);
+  await surface(page, copilot).getByRole('button', { name: 'high effort', exact: true }).waitFor();
+  await surface(page, copilot).getByRole('button', { name: 'Copilot Fast', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Copilot Standard', exact: true }).click();
+  await surface(page, copilot).getByRole('button', { name: 'Copilot Standard', exact: true }).waitFor();
+  await surface(page, copilot).getByRole('button', { name: 'Chat actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
+  await surface(page, copilot).waitFor({ state: 'detached', timeout: 20_000 });
+  await until('the Copilot TUI', async () =>
+    (await (await page.request.get(`${url}/api/panes/${copilot}/capture`)).text()).includes(`Resumed copilot session ${settings[0].sessionId}`),
+  );
+  assert((await page.request.delete(`${url}/api/panes/${copilot}`)).ok());
+  await page.locator(`[data-pane-id="${copilot}"]`).first().waitFor({ state: 'detached' });
+
   // New chat (prefix + A) lists the installed agents, the default first; Enter starts one beside the active pane.
   const started = (agent: string) => chatLog(agent).filter((entry) => entry.args).length;
   const picker = page.getByRole('dialog', { name: 'New chat', exact: true });
@@ -1053,7 +1078,7 @@ try {
     await choices.evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()),
     ),
-    ['Codex', 'Claude Code', 'Antigravity CLI', 'Grok Build', 'OpenCode'],
+    ['Codex', 'Claude Code', 'Antigravity CLI', 'Grok Build', 'OpenCode', 'GitHub Copilot CLI'],
   );
   await picker.getByRole('button', { name: 'Codex', exact: true }).and(picker.locator(':focus')).waitFor();
   // The selection shows focus, without a ring as well.

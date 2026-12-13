@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Start GitHub Copilot CLI with `oodi chat copilot` or **New chat**,
+  choose a model and reasoning effort, and continue in the terminal
+  ([#416](https://github.com/oodi-dev/oodi/pull/416)).
 - Pick OpenCode in **New chat** or run `oodi chat opencode`. Switch models
   and effort levels, resume a session, or continue in the terminal
   ([#415](https://github.com/oodi-dev/oodi/pull/415)).
@@ -41,7 +44,7 @@ actions, saved state, and API types can change in any release.
 - Headless GitHub Copilot CLI runs no longer appear as pane agents when
   oodi can't read the local process's command line. Update existing hooks
   with `oodi skill setup --agent copilot`
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A76-headless-copilot-hooks)).
+  ([#419](https://github.com/oodi-dev/oodi/pull/419)).
 - The collapsed side nav shows matching compact counts on **Agents** and
   **Needs you**. A thin ring separates each count from its icon
   ([#414](https://github.com/oodi-dev/oodi/pull/414)).

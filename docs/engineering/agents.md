@@ -122,8 +122,10 @@ children, caches the `oodi skill context` promise per root session until
 `experimental.chat.system.transform` rebuilds the prompt.
 
 Copilot CLI 1.0.125 reports OSC 7501 with `app=copilot`. It also runs
-hooks in prompt mode. Copilot status hooks send `X-Oodi-Agent: copilot`
-alongside `X-Oodi-Agent-Pid`. For local hooks that can start an agent,
+hooks in prompt and ACP modes. The [chat host](chat.md) sets
+`OODI_CHAT_HOST=1` on its ACP child so status hooks skip posts, even
+in guests. Other runs send `X-Oodi-Agent: copilot` alongside
+`X-Oodi-Agent-Pid`. For local hooks that can start an agent,
 `process_lineage` requires the reporter's command line to identify a
 Copilot TUI. A missing process, unreadable command line or unrelated PID
 cannot establish that. The process scan also skips Copilot when it has

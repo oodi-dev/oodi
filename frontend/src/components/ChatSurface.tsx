@@ -394,24 +394,29 @@ function modeLabel(view: ChatView): string {
 
 function ModelMenu({ view, canSend, onPick }: { view: ChatView; canSend: boolean; onPick: (model: string) => void }) {
   const [list, setList] = useState<AgentModels | null>(null);
+  const choices = view.info.models ?? list?.models;
+  const current = view.info.models?.find((model) => model.id === view.info.model);
   return (
     <DropdownMenu
-      button={{ label: view.info.model ?? 'Default model', size: 'sm', variant: 'ghost', isDisabled: !canSend }}
+      button={{
+        label: current?.label ?? view.info.model ?? 'Default model',
+        size: 'sm',
+        variant: 'ghost',
+        isDisabled: !canSend,
+      }}
       onOpenChange={(open) => {
         if (open && !view.info.models) void agentModels(view.agent).then(setList);
       }}
       items={
-        view.info.models
-          ? view.info.models.map((model) => ({ label: model, onClick: () => onPick(model) }))
-          : list === null
-            ? [{ label: 'Loading…', isDisabled: true }]
-            : list.models.length === 0
-              ? [{ label: list.error ? 'Models unavailable' : 'No models', isDisabled: true }]
-              : list.models.map((model) => ({
-                  label: model.label,
-                  description: model.description ?? undefined,
-                  onClick: () => onPick(model.id),
-                }))
+        !choices
+          ? [{ label: 'Loading…', isDisabled: true }]
+          : choices.length === 0
+            ? [{ label: list?.error ? 'Models unavailable' : 'No models', isDisabled: true }]
+            : choices.map((model) => ({
+                label: model.label,
+                description: model.description ?? undefined,
+                onClick: () => onPick(model.id),
+              }))
       }
     />
   );

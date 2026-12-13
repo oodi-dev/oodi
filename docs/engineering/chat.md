@@ -1,9 +1,9 @@
 # Chat
 
-`src/chat/` runs Claude Code, Codex, agy, Grok Build, or OpenCode headless in a pane and shows it
+`src/chat/` runs Claude Code, Codex, agy, Grok Build, OpenCode, or GitHub Copilot CLI headless in a pane and shows it
 over the pane as a chat (`ChatSurface.tsx`). The pane runs the hidden `oodi
 agent-host`, which spawns the agent (`claude -p --input-format stream-json`,
-`codex app-server`, `agy acp`, `opencode acp`, `grok agent stdio`; the last three speak ACP,
+`codex app-server`, `agy acp`, `grok agent stdio`, `opencode acp`, `copilot --acp --stdio`; the last four speak ACP,
 `drivers/acp.rs` with a `Flavor` each: Grok's approval mode is `_meta`
 `autoMode`/`yoloMode` when a session opens, its model `grok agent -m`, so
 the session lists that model's efforts, and its effort the
@@ -96,7 +96,7 @@ no turn running start one, which ends after `QUIET` without updates
 ACP driver ignores notifications naming another session (a Grok subagent's
 child session). Prompts sent during a Grok wake turn wait for it. Host lifecycles skip screen scans and `observe_background`, as
 the host's agent is outside the pane's foreground group. The fake agents
-(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`) run
+(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
 
 ## OpenCode
@@ -134,3 +134,38 @@ Completed `apply_patch` calls carry per-file diffs in `rawOutput.metadata.files`
 OpenCode also sends `fs/write_text_file` with client filesystem support
 disabled. Acknowledge it without touching the filesystem. OpenCode writes
 the file and prints a stack trace if the client rejects the request.
+
+## GitHub Copilot CLI
+
+Copilot 1.0.125 supports `session/load` with history replay. Ignore replayed
+content because oodi retains the transcript. Copilot restarts its request
+counter at zero. Give each permission card a unique ID and keep the
+original for the ACP reply so stale answers cannot cross a resume.
+The TUI takes `--resume ID`. Copilot runs hooks over ACP, so the host
+sets `OODI_CHAT_HOST=1` on the child. The status commands skip
+`/notify` even in guests. The session context hook still runs.
+
+Set `allow_all` through `session/set_config_option` on new and loaded
+sessions before sending prompts. Ask and accept-edits use `off`, with
+the driver selecting `allow_once` for edits in accept-edits. Auto uses
+`auto` (assisted) and bypass uses `on`. A refusal stops the chat from
+sending prompts. The reply's `configOptions` supply `mode`, `model`, and,
+for models that support it, `reasoning_effort`. Wait for the model's
+reply before setting effort. The model menu uses `AgentModel` entries from
+the session options, skipping models explicitly marked unavailable.
+Queued prompts wait for configuration replies. A rejected model or mode
+change discards them to avoid using the previous setting.
+
+Copilot reports `usage_update`. Scheduled prompts (`/after`, `/every`)
+return immediately. A later `session_info_update` titled `[Scheduled prompt…`
+or content outside a prompt starts a turn. As with agy's daemon replies,
+there is no end marker. End it after `QUIET` without updates or at the
+next prompt. Suspend the timer while an approval is pending or a scheduled
+Copilot tool is still running. The recorded tests use a local model provider.
+
+Copilot 1.0.125 ignores `--add-dir` over ACP. Keep passing it and approve
+its specific path-access request once when every path resolves inside a
+directory the host added. For a new file, resolve the closest existing
+ancestor. The edit itself remains subject to the chat's permissions.
+Copilot shortens paths in tool titles. Show the full paths on approval
+cards and use `rawOutput.message` for failures without content blocks.

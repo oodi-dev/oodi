@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  --version) echo "GitHub Copilot CLI 1.0.125." ;;
+  --acp)
+    [ "${2:-}" = --stdio ] || exit 2
+    shift 2
+    exec bun "$(dirname "$0")/lib/fake-chat.ts" copilot "$@"
+    ;;
+  --resume)
+    echo "Resumed copilot session ${2:-}"
+    exec cat >/dev/null
+    ;;
+  *) exit 2 ;;
+esac

@@ -334,18 +334,19 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # interface = "chat"   # the planner: "chat" or "terminal"; unset, as [tasks] interface says
 # agent = "claude"   # the planner's agent; unset, [chat] default-agent
 # notify-planner = true   # tell the planner when one of its epic's tasks finishes
-# compact-agent = "claude"   # the chat agent that compacts docs: "claude", "codex", "agy", "grok", or "opencode"; unset, [chat] default-agent
+# compact-agent = "claude"   # the chat agent that compacts docs: "claude", "codex", "agy", "grok", "opencode", or "copilot"; unset, [chat] default-agent
 
-# Chats: Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode run headless in a pane and shown
+# Chats: Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI run headless in a pane and shown
 # as a chat over it (`oodi chat`, the chat button, or the new-chat key binding).
 # [chat]
-# default-agent = "claude"   # "claude", "codex", "agy", "grok", or "opencode"; first in New chat menus
+# default-agent = "claude"   # "claude", "codex", "agy", "grok", "opencode", or "copilot"; first in New chat menus
 # permissions = "auto"   # "ask", "accept-edits" (edits without asking), "auto" (the agent decides), or "bypass" (never asks)
 # claude-args = []
 # codex-args = []   # only "-c", "KEY=VALUE" and "--enable", "FEATURE" pairs
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
 # opencode-args = []   # for `opencode acp`
+# copilot-args = []   # for `copilot --acp --stdio`
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
 # resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
 

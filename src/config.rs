@@ -597,7 +597,7 @@ pub enum SubCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
         args: Vec<std::ffi::OsString>,
     },
-    /// Run Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode headless as a
+    /// Run Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI headless as a
     /// chat, shown in the browser over this pane (or, with --split or --window, a new one).
     /// Its transcript shows in the pane too, where a number answers a request.
     Chat(crate::chat::cli::ChatArgs),
@@ -1326,6 +1326,8 @@ pub struct ChatConfig {
     pub grok_args: Vec<String>,
     /// Arguments a chat's `opencode acp` gets.
     pub opencode_args: Vec<String>,
+    /// Arguments a chat's `copilot --acp --stdio` gets.
+    pub copilot_args: Vec<String>,
     /// Show the agent's guess at your next prompt in the composer, where
     /// the agent makes one (Claude Code). Off, the agent isn't asked.
     pub prompt_suggestions: bool,
@@ -1354,6 +1356,7 @@ impl Default for ChatConfig {
             agy_args: Vec::new(),
             grok_args: Vec::new(),
             opencode_args: Vec::new(),
+            copilot_args: Vec::new(),
             prompt_suggestions: true,
             resume_after_limit: true,
         }
@@ -1377,7 +1380,7 @@ impl ChatConfig {
             AgentCli::Agy => &self.agy_args,
             AgentCli::Grok => &self.grok_args,
             AgentCli::Opencode => &self.opencode_args,
-            AgentCli::Copilot => &[],
+            AgentCli::Copilot => &self.copilot_args,
         }
     }
 }
@@ -3184,18 +3187,19 @@ pub fn generate_config_toml() -> String {
 # interface = "chat"   # the planner: "chat" or "terminal"; unset, as [tasks] interface says
 # agent = "claude"   # the planner's agent; unset, [chat] default-agent
 # notify-planner = true   # tell the planner when one of its epic's tasks finishes
-# compact-agent = "claude"   # the chat agent that compacts docs: "claude", "codex", "agy", "grok", or "opencode"; unset, [chat] default-agent
+# compact-agent = "claude"   # the chat agent that compacts docs: "claude", "codex", "agy", "grok", "opencode", or "copilot"; unset, [chat] default-agent
 
-# Chats: Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode run headless in a pane and shown
+# Chats: Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI run headless in a pane and shown
 # as a chat over it (`oodi chat`, the chat button, or the new-chat key binding).
 # [chat]
-# default-agent = "claude"   # "claude", "codex", "agy", "grok", or "opencode"; first in New chat menus
+# default-agent = "claude"   # "claude", "codex", "agy", "grok", "opencode", or "copilot"; first in New chat menus
 # permissions = "auto"   # "ask", "accept-edits" (edits without asking), "auto" (the agent decides), or "bypass" (never asks)
 # claude-args = []
 # codex-args = []   # only "-c", "KEY=VALUE" and "--enable", "FEATURE" pairs
 # agy-args = []
 # grok-args = []   # for `grok agent`, before `stdio`
 # opencode-args = []   # for `opencode acp`
+# copilot-args = []   # for `copilot --acp --stdio`
 # prompt-suggestions = true   # show the agent's guess at your next prompt (Claude Code); off, it isn't asked
 # resume-after-limit = true   # a chat stopped by a usage limit continues a minute after it resets
 
@@ -4708,6 +4712,20 @@ palette:
             };
             assert_eq!(update.validate().is_ok(), agent.supports_chat(), "{name}");
         }
+    }
+
+    #[test]
+    fn copilot_chat_arguments_stay_with_copilot() {
+        let file: FileConfig = toml::from_str(
+            r#"
+            [chat]
+            default-agent = "copilot"
+            copilot-args = ["--no-color"]
+        "#,
+        )
+        .unwrap();
+        assert_eq!(file.chat.args(file.chat.default_agent), ["--no-color"]);
+        assert!(file.chat.args(AgentCli::Grok).is_empty());
     }
 
     #[test]

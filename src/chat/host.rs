@@ -195,11 +195,13 @@ impl Host {
         );
         let argv: Vec<OsString> = driver.args().into_iter().map(OsString::from).collect();
         let mut command = crate::agent_launch::piped(agent, &argv)?;
-        if agent == AgentCli::Opencode {
+        if matches!(agent, AgentCli::Opencode | AgentCli::Copilot) {
             command.env("OODI_CHAT_HOST", "1");
-            if matches!(permissions, Permissions::Ask | Permissions::AcceptEdits) {
-                super::opencode::configure(&mut command, permissions).await?;
-            }
+        }
+        if agent == AgentCli::Opencode
+            && matches!(permissions, Permissions::Ask | Permissions::AcceptEdits)
+        {
+            super::opencode::configure(&mut command, permissions).await?;
         }
         let mut child = command
             .spawn()

@@ -170,13 +170,13 @@ Arguments:
 
 ### `oodi chat`
 
-Run Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode headless as a chat, shown in the browser over this pane (or, with --split or --window, a new one). Its transcript shows in the pane too, where a number answers a request
+Run Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI headless as a chat, shown in the browser over this pane (or, with --split or --window, a new one). Its transcript shows in the pane too, where a number answers a request
 
 ```text
 Usage: oodi chat [OPTIONS] [AGENT] [-- <PROMPT>...]
 
 Arguments:
-  [AGENT]      The agent to run. Defaults to `[chat] default-agent` [possible values: claude, codex, agy, grok, opencode]
+  [AGENT]      The agent to run. Defaults to `[chat] default-agent` [possible values: claude, codex, agy, grok, opencode, copilot]
   [PROMPT]...  The first message
 
 Options:
