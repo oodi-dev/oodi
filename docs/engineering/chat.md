@@ -124,8 +124,8 @@ Copilot reports `usage_update`. Scheduled prompts (`/after`, `/every`)
 return immediately. A later `session_info_update` titled `[Scheduled prompt…`
 or content outside a prompt starts a turn. As with agy's daemon replies,
 there is no end marker. End it after `QUIET` without updates or at the
-next prompt, keeping it open while approval is pending. The recorded
-tests use a local model provider.
+next prompt. Suspend the timer while an approval is pending or a scheduled
+Copilot tool is still running. The recorded tests use a local model provider.
 
 Copilot 1.0.125 ignores `--add-dir` over ACP. Keep passing it and approve
 its specific path-access request once when every path resolves inside a

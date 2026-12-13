@@ -197,6 +197,8 @@ pub struct Acp {
     /// wake turns, agy's daemon replies or Copilot's scheduled prompts.
     own_turn: bool,
     quiet_until: Option<Instant>,
+    /// A scheduled tool can stay silent longer than QUIET.
+    scheduled_tools: HashSet<String>,
     /// The prompt Grok runs, from `_x.ai/queue/changed`, and the first it
     /// reported running while ours ran, which is ours.
     queue_running: Option<String>,
@@ -265,6 +267,7 @@ impl Acp {
             context: None,
             own_turn: false,
             quiet_until: None,
+            scheduled_tools: HashSet::new(),
             queue_running: None,
             prompt_queue_id: None,
             work: Vec::new(),
@@ -724,6 +727,7 @@ impl Acp {
             });
         }
         self.own_turn = false;
+        self.scheduled_tools.clear();
         self.quiet_until = None;
         self.cancelling = false;
         let reason = match reason {
@@ -1011,6 +1015,13 @@ impl Acp {
             Some("in_progress") => ToolStatus::Running,
             _ => ToolStatus::Pending,
         };
+        if self.flavor == Flavor::Copilot && self.own_turn {
+            if status.ended() {
+                self.scheduled_tools.remove(&id);
+            } else if start {
+                self.scheduled_tools.insert(id.clone());
+            }
+        }
         if self.flavor.approves_edits(self.options.permissions) {
             if let Some(kind) = update["kind"].as_str() {
                 self.tool_kinds.insert(id.clone(), kind.into());
@@ -1398,7 +1409,7 @@ impl Driver for Acp {
                     return Err(super::refused(error));
                 }
                 // Finish an unsolicited reply before sending the next prompt.
-                if self.quiet_until.is_some() && self.pending.is_empty() && self.queue.is_empty() {
+                if self.deadline().is_some() && self.queue.is_empty() {
                     self.end_turn(TurnEnd::Done, None, None, out);
                 }
                 let busy = self.running();
@@ -1537,7 +1548,8 @@ impl Driver for Acp {
     }
 
     fn deadline(&self) -> Option<Instant> {
-        self.quiet_until.filter(|_| self.pending.is_empty())
+        self.quiet_until
+            .filter(|_| self.pending.is_empty() && self.scheduled_tools.is_empty())
     }
 
     fn wake(&mut self, out: &mut Out) {
@@ -1687,7 +1699,7 @@ mod tests {
 
         // Content alone can start the next run, even without a new title.
         acp.on_update(
-            &json!({"sessionUpdate":"tool_call","toolCallId":"t","kind":"execute"}),
+            &json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Again"}}),
             &mut out,
         );
         acp.on_request(
@@ -1721,6 +1733,39 @@ mod tests {
             .writes
             .iter()
             .any(|w| w["id"] == 6 && w["result"]["outcome"]["outcome"] == "cancelled"));
+    }
+
+    #[test]
+    fn copilot_scheduled_shell_keeps_the_turn_open_during_silence() {
+        let mut acp = copilot_session();
+        let mut out = Out::default();
+        acp.on_update(
+            &json!({"sessionUpdate":"session_info_update",
+            "title":"[Scheduled prompt #1]\nsay hi"}),
+            &mut out,
+        );
+        assert!(acp.running());
+        // Copilot 1.0.125 sent no updates for 12 seconds between these calls.
+        acp.on_update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"call_test",
+            "title":"sleep 12","kind":"execute","status":"pending"}),
+            &mut out,
+        );
+        acp.quiet_until = Some(Instant::now());
+        acp.wake(&mut out);
+        assert!(acp.running() && acp.deadline().is_none());
+        acp.command(prompt(), &mut out).unwrap();
+        assert!(out.writes.is_empty());
+        acp.on_update(
+            &json!({"sessionUpdate":"tool_call_update",
+            "toolCallId":"call_test","status":"completed"}),
+            &mut out,
+        );
+        assert!(acp.deadline().unwrap() > Instant::now());
+        acp.quiet_until = Some(Instant::now());
+        acp.wake(&mut out);
+        assert_eq!(outline(&out.events), ["start", "end Done", "start"]);
+        assert_eq!(out.writes[0]["method"], "session/prompt");
     }
 
     #[test]

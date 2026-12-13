@@ -40,7 +40,8 @@ with the same session ID. Copilot reports context use. With
 `/after` or `/every`, the chat can be idle between scheduled runs.
 Each run starts a new turn when Copilot announces it or sends content.
 Copilot sends no completion signal for these runs, so oodi ends the turn
-after eight seconds without updates. A pending approval keeps it open.
+after eight seconds without updates. The turn stays open while a tool
+runs or waits for approval.
 
 ## Using a chat
 
