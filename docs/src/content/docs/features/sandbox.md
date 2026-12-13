@@ -55,7 +55,9 @@ reaches the server on the Multipass network with a token that can only report
 for sandboxed panes: it can't type into panes, read their output, or create
 sessions.
 
-Log in to each agent once in the VM. Sandboxed sessions share
+If you install an agent later, run [`oodi skill setup`](../agents/index.md#setup)
+inside the VM to install its hooks and skill. Automatic setup runs once per
+oodi version. Log in to each agent once in the VM. Sandboxed sessions share
 that login.
 
 The status bar's box button shows the instance's state, CPUs, memory, and

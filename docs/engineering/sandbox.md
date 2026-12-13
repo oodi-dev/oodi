@@ -27,8 +27,11 @@ pane, then execs `multipass exec … <shell> -l`, which reads the guest token
 from a guest file (`GUEST_TOKEN`), never arguments, which process lists show.
 `hooks_script` adds `~/.local/bin` to the guest's non-login PATH so
 `oodi skill setup` finds the user-installed agents alongside the npm CLIs.
-The guest binary discovers the agents it supports. Older binaries without
-`skill` use the Claude Code and Codex hook commands.
+The guest binary discovers the agents it supports. After successful setup,
+`HOOKS_FOR` records the host oodi version, so opening another pane skips
+discovery until that version changes. Run `oodi skill setup` in the guest
+after installing another agent there. Older binaries without `skill` use
+the Claude Code and Codex hook commands.
 
 Until the first OSC 133 mark the pane counts as running a program. On failure
 it waits for Enter. A shell that exits nonzero while the instance no longer
