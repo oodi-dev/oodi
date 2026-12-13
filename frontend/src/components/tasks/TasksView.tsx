@@ -2199,7 +2199,8 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
           <VStack gap={0.5}>
             <StepStats task={task} step={real} />
             {real.report && (
-              <div data-task-report>
+              // Keyed by its id, so a new report reports its Show more again.
+              <div data-task-report key={reportIds(task)[task.steps.indexOf(real)]}>
                 <StepReport report={real.report} step={label} index={task.steps.indexOf(real)} reports={reports} />
               </div>
             )}

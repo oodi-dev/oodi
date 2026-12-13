@@ -719,6 +719,26 @@ try {
   await pressKey(page, 'V');
   await findings.waitFor();
   await pressKey(page, 'V');
+  // Reports replaced in place (new summaries) still offer V: each new one says it has a Show more.
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const tasks = useStore.getState().tasks as Task[];
+    useStore.setState({
+      tasks: tasks.map((t) =>
+        t.id !== 1
+          ? t
+          : {
+              ...t,
+              steps: t.steps.map((s) => {
+                const report = s.report as { summary: string } | null | undefined;
+                return report ? { ...s, report: { ...report, summary: `${report.summary} (again)` } } : s;
+              }),
+            },
+      ),
+    });
+  });
+  await settled(page);
+  await expectAgentsHints(page, ['V: show reports']);
   await findings.waitFor({ state: 'detached' });
   await detail.getByText('Decided and noted it.').waitFor();
   // Every step taken shows how long it took.
