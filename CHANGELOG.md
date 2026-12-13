@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Choose an epic planner's agent, model, and effort in the New epic dialog,
   CLI, REST API, or MCP. The epic remembers them for restarts
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A73-planner-options)).
+  ([#409](https://github.com/oodi-dev/oodi/pull/409)).
 
 ### Changed
 
