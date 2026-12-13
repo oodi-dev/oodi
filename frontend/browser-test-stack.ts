@@ -397,15 +397,21 @@ async function withPorts(
   // `releases` exist; other paths 404. So no stack asks GitHub.
   const releasesDir = path.join(dir, 'releases');
   mkdirSync(releasesDir);
-  const releases = Bun.serve({
-    hostname: '127.0.0.1',
-    port: releasesPort,
-    fetch(request) {
-      const file = path.join(releasesDir, decodeURIComponent(new URL(request.url).pathname));
-      const found = file.startsWith(releasesDir + path.sep) && existsSync(file);
-      return new Response(null, { status: found ? 200 : 404 });
-    },
-  });
+  let releases;
+  try {
+    releases = Bun.serve({
+      hostname: '127.0.0.1',
+      port: releasesPort,
+      fetch(request) {
+        const file = path.join(releasesDir, decodeURIComponent(new URL(request.url).pathname));
+        const found = file.startsWith(releasesDir + path.sep) && existsSync(file);
+        return new Response(null, { status: found ? 200 : 404 });
+      },
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    throw new PortConflict(`Release server could not bind 127.0.0.1:${releasesPort}: ${error}`);
+  }
   const serverAccount = {
     GH_TOKEN: 'server-token',
     GIT_AUTHOR_NAME: 'Server',
@@ -451,7 +457,7 @@ async function withPorts(
           OODI_NO_UPDATE_CHECK: '1',
           // A chat paused on a usage limit resumes a second after the reset.
           OODI_LIMIT_RESUME_DELAY: '1',
-          OODI_AGENT_IMAGE_RELEASES: `http://127.0.0.1:${releases.port}`,
+          OODI_AGENT_IMAGE_RELEASES: `http://127.0.0.1:${releasesPort}`,
           ENV: shrc,
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
