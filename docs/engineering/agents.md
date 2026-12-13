@@ -41,7 +41,8 @@ Verified with agy 1.5.30. Each `antigravity.gen_ai.usage` reports one request.
 Prefer `gen_ai.response.model` over `gen_ai.request.model`. Ignore blank
 names and internal `MODEL_PLACEHOLDER_*` IDs.
 Add cache reads and writes to input. Output already includes thinking.
-Use `antigravity.cost.usd` or, if absent, `antigravity.cost.estimated_list_usd`.
+Use the first valid amount from `antigravity.cost.usd` and
+`antigravity.cost.estimated_list_usd`.
 The captured run in `tests/fixtures/agy-logs.json` had neither. Count only
 `antigravity.tool.execution` for tools. These records can omit the model.
 

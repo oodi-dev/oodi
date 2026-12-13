@@ -591,13 +591,13 @@ fn number_attr(attrs: &[KeyValue], keys: &[&str]) -> f64 {
 
 fn optional_number_attr(attrs: &[KeyValue], keys: &[&str]) -> Option<f64> {
     keys.iter()
-        .find_map(|key| match attr(attrs, key)? {
+        .filter_map(|key| match attr(attrs, key)? {
             any_value::Value::IntValue(n) => Some(*n as f64),
             any_value::Value::DoubleValue(n) => Some(*n),
             any_value::Value::StringValue(n) => n.parse().ok(),
             _ => None,
         })
-        .filter(|n| n.is_finite() && (0.0..=MAX_VALUE).contains(n))
+        .find(|n| n.is_finite() && (0.0..=MAX_VALUE).contains(n))
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -1137,8 +1137,11 @@ mod tests {
         assert_eq!(sample.usage.input_tokens, 20.0);
         assert_eq!(sample.usage.cache_write_tokens, 20.0);
         assert_eq!(sample.usage.cost_usd, Some(0.04));
-        attrs.push(kv("antigravity.cost.usd", json!({"doubleValue": 0.01})));
-        assert_eq!(parse(attrs).usage.cost_usd, Some(0.01));
+        for (reported, expected) in [("0.01", 0.01), ("0", 0.0), ("NaN", 0.04), ("-1", 0.04)] {
+            attrs.push(kv("antigravity.cost.usd", json!({"stringValue": reported})));
+            assert_eq!(parse(attrs.clone()).usage.cost_usd, Some(expected));
+            attrs.pop();
+        }
     }
 
     #[test]
