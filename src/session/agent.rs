@@ -265,8 +265,16 @@ fn copilot_is_tui(args: &[String]) -> bool {
     let mut args = args.iter().map(String::as_str).peekable();
     while let Some(arg) = args.next() {
         match arg.split('=').next().unwrap_or_default() {
-            "-p" | "--prompt" | "--acp" | "--headless" | "--server" | "--stdio" | "--help"
-            | "-h" | "--version" | "-v" | "--output-format" | "--trust-folder" => return false,
+            "--prompt" | "--acp" | "--headless" | "--server" | "--stdio" | "--help"
+            | "--version" | "--trust-folder" => return false,
+            // -s (silent) can precede another short option, e.g. -sp.
+            short
+                if short.strip_prefix('-').is_some_and(|flags| {
+                    flags.trim_start_matches('s').starts_with(['p', 'h', 'v'])
+                }) =>
+            {
+                return false
+            }
             "--" => break,
             "--allow-tool" | "--allow-url" | "--available-tools" | "--deny-tool" | "--deny-url"
             | "--excluded-tools" | "--secret-env-vars"
@@ -275,6 +283,11 @@ fn copilot_is_tui(args: &[String]) -> bool {
                 while args.next_if(|value| !value.starts_with('-')).is_some() {}
             }
             "-i"
+            | "-si"
+            | "-sr"
+            | "-sC"
+            | "-sn"
+            | "--output-format"
             | "--interactive"
             | "-r"
             | "--resume"
@@ -316,7 +329,6 @@ fn copilot_is_tui(args: &[String]) -> bool {
             {
                 args.next_if(|value| !value.starts_with('-'));
             }
-            _ if arg.starts_with("-p") => return false,
             "app" | "login" | "logout" | "help" | "init" | "config" | "update" | "version"
             | "workflow" | "sessions" | "memories" | "plugin" | "mcp" | "skill" | "instruction"
             | "lsp" | "sandbox" | "completion" | "acp" => return false,
@@ -1564,6 +1576,9 @@ mod tests {
         for line in [
             "copilot",
             "/bin/copilot -i login",
+            "copilot --output-format text -i hello",
+            "copilot --output-format=json",
+            "copilot -si login",
             "copilot --plugin-dir plugin",
             "copilot --log-dir sessions",
             "copilot --disable-mcp-server mcp",
@@ -1576,6 +1591,9 @@ mod tests {
         for line in [
             "copilot -p ask",
             "copilot -pask",
+            "copilot -sp hello",
+            "copilot -sphello",
+            "copilot --output-format text -p hello",
             "copilot --prompt=ask",
             "copilot --acp --stdio",
             "copilot --headless",
