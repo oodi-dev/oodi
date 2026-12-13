@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  --version) echo 1.19.6 ;;
+  acp)
+    shift
+    exec bun "$(dirname "$0")/lib/fake-chat.ts" opencode "$@"
+    ;;
+  --session) echo "Resumed opencode session ${2:-}" ;;
+  *) exit 2 ;;
+esac

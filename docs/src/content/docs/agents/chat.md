@@ -4,7 +4,7 @@ sidebar:
   order: 2
 ---
 
-A chat runs Claude Code, Codex, Antigravity CLI, or Grok Build without its terminal
+A chat runs Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode without its terminal
 interface and shows it over its pane as a conversation: formatted replies,
 the agent's thinking, its tool calls with their diffs, its plan, and cards
 for the permissions and questions it asks you. The agent still runs in the
@@ -27,10 +27,10 @@ the palette does. On narrow windows, use the Tools menu. On a phone, use
 the chat button in the dock. In a [sandboxed session](../features/sandbox.md),
 the menus list the agents installed in the VM for the session's shell.
 
-`oodi chat` takes the agent (`claude`, `codex`, `agy`, or `grok`; the
+`oodi chat` takes the agent (`claude`, `codex`, `agy`, `grok`, or `opencode`; the
 default agent without one), `--model`, `--effort`, `--resume` with a session
 ID to continue, and `--window` for a new window. Chats require Claude Code
-2.1.336, Codex 0.173.0, Antigravity CLI 1.5.24, or Grok Build 2.0.9 or newer, installed where
+2.1.336, Codex 0.173.0, Antigravity CLI 1.5.24, Grok Build 2.0.9, or OpenCode 1.19.6 or newer, installed where
 the pane runs. oodi finds an agent on its own `PATH` or the one your shell
 sets up, as panes get it.
 
@@ -48,8 +48,8 @@ message can go to it two ways:
 
 - A steering message reaches Claude Code or Codex after the tool call it's
   running, or, if it was too late for the turn, the agent answers it in a
-  turn of its own right after. A message sent to Antigravity CLI or Grok
-  Build waits for the turn to end. The message box says which (**Steer the
+  turn of its own right after. A message sent to Antigravity CLI, Grok Build,
+  or OpenCode waits for the turn to end. The message box says which (**Steer the
   turn** or **Queue a message**). A Codex model or effort change takes
   effect on the next turn.
 - A message sent now ends the turn, which shows **Stopped for the next
@@ -77,6 +77,8 @@ experimental `wake_on_agent_messages` feature. Interrupting a Codex turn
 stops the wait. Antigravity CLI keeps its turn running until background
 commands end. Its daemon tasks, such as dev servers, don't make the chat
 wait, as they may never end; when one does, agy's reply shows as a turn.
+OpenCode reports no background work over ACP, so its chat stops waiting
+when the turn ends.
 
 ### Usage limits
 
@@ -100,7 +102,7 @@ pause.
 Claude Code says when the limit resets. Codex does through its rate limit
 updates. When the agent doesn't say, oodi uses the reset of the used-up
 limit in the [Usage tab's plan limits](usage.md#plan-limits), else tries again every
-30 minutes. Antigravity CLI and Grok Build don't mark the error; oodi
+30 minutes. Antigravity CLI, Grok Build, and OpenCode don't mark the error; oodi
 pauses only when the error's text names a usage limit. A pause outlasts
 restarts and upgrades: after a restart, oodi resumes the chat's agent first.
 Set `resume-after-limit = false` and the turn ends on the error, as any
@@ -203,6 +205,19 @@ Where Claude Code's auto mode isn't available to the account or model, it
 falls back to asking, and the chat's mode menu shows the mode in effect. An
 Antigravity CLI without an `auto` mode uses `accept-edits`.
 
+OpenCode normally allows edits and shell commands. With `ask`, oodi sets
+OpenCode to ask for both. With `accept-edits`, it sets shell commands to
+ask and approves edit requests. These settings override OpenCode rules for
+the actions set to ask. With `auto` and `bypass`, oodi approves every request
+OpenCode sends. OpenCode still blocks actions it explicitly denies.
+
+OpenCode's mode menu selects an agent such as **build** or **plan**.
+The model menu lists the models available in that session. For example,
+start a chat with `oodi chat opencode --model provider/model --effort high`
+if your model offers that level. Use `oodi chat opencode --resume SESSION_ID`
+to reopen a session or **Continue in the TUI** to run
+`opencode --session SESSION_ID`.
+
 Grok Build sets its approval mode when the chat opens, so its mode menu
 switches only between Agent, Plan, and Ask (questions only). Its chats have
 no mode that edits without asking, so with `accept-edits` oodi approves its
@@ -230,7 +245,7 @@ at any time. Codex has no plan mode.
 
 The effort menu beside the model shows the chat's reasoning effort and
 changes it, listing the levels its model takes; in narrow panes, the chat's
-`⋯` menu has it. Claude Code, Antigravity CLI, and Grok Build change it at
+`⋯` menu has it. Claude Code, Antigravity CLI, Grok Build, and OpenCode change it at
 once, Codex from the next message. A level the agent doesn't apply is
 reported in the chat. Changing the model keeps the effort if the new model
 takes it, else the chat uses that model's default.
@@ -249,12 +264,13 @@ agents as chats.
 
 ```toml
 [chat]
-default-agent = "claude"   # "claude", "codex", "agy", or "grok"; first in New chat menus
+default-agent = "claude"   # "claude", "codex", "agy", "grok", or "opencode"; first in New chat menus
 permissions = "auto"       # "ask", "accept-edits", "auto", or "bypass"
 claude-args = []           # more arguments for each agent
 codex-args = []            # only "-c", "KEY=VALUE" and "--enable", "FEATURE" pairs
 agy-args = []
 grok-args = []             # for `grok agent`, before `stdio`
+opencode-args = []         # for `opencode acp`
 prompt-suggestions = true  # show the agent's guess at your next prompt (Claude Code)
 resume-after-limit = true  # continue a minute after a usage limit resets
 ```
@@ -265,8 +281,8 @@ The values shown are the defaults.
 
 The pane runs the hidden `oodi agent-host`, which starts the agent headless:
 Claude Code with `-p --input-format stream-json`, Codex with `codex
-app-server`, Antigravity CLI with `agy acp`, and Grok Build with `grok agent
-stdio` (both the Agent Client Protocol). It turns the agent's output
+app-server`, Antigravity CLI with `agy acp`, Grok Build with `grok agent
+stdio`, and OpenCode with `opencode acp`. The last three use the Agent Client Protocol. It turns the agent's output
 into chat events, prints them in the pane, and sends them to the server over
 `/ws/panes/<id>/agent-host`, reconnecting after drops and upgrades. Clients
 follow a chat over `/ws/chat/<pane>`. Its state counts as the agent's status,

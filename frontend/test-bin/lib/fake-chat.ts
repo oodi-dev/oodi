@@ -1,5 +1,5 @@
 // A fake headless agent for chat browser tests: `claude -p --input-format
-// stream-json`, `codex app-server`, `agy acp`, and `grok agent stdio`. Each prompt runs a script
+// stream-json`, `codex app-server`, `agy acp`, `opencode acp`, and `grok agent stdio`. Each prompt runs a script
 // picked by its words (see `script`); a task step's prompt runs the fake
 // agent's own turn (`claude` with FAKE_TURN_ONLY) and replies with its output.
 // "crash" exits, as an agent that died.
@@ -17,7 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
-type Agent = 'claude' | 'codex' | 'agy' | 'grok';
+type Agent = 'claude' | 'codex' | 'agy' | 'grok' | 'opencode';
 const agent = process.argv[2] as Agent;
 const args = process.argv.slice(3);
 const dir = process.env.OODI_FAKE_AGENTS;
@@ -638,7 +638,7 @@ async function codex() {
   }
 }
 
-// ---- Antigravity CLI and Grok Build: ACP ----
+// ---- Antigravity CLI, Grok Build and OpenCode: ACP ----
 const ACP = {
   agy: {
     models: [
@@ -650,6 +650,13 @@ const ACP = {
       { id: 'accept-edits', name: 'Accept edits' },
       { id: 'auto', name: 'Auto' },
     ],
+  },
+  opencode: {
+    models: [
+      { modelId: 'local/test', name: 'Test' },
+      { modelId: 'local/other', name: 'Other' },
+    ],
+    modes: [{ id: 'build', name: 'build' }, { id: 'plan', name: 'plan' }],
   },
   grok: {
     models: [
@@ -664,7 +671,7 @@ const ACP = {
   },
 };
 
-async function acp(flavor: 'agy' | 'grok') {
+async function acp(flavor: 'agy' | 'grok' | 'opencode') {
   const { models, modes } = ACP[flavor];
   let session = `fake-${flavor}-${process.pid}`;
   let model = models[0].modelId;
@@ -672,7 +679,13 @@ async function acp(flavor: 'agy' | 'grok') {
   let cancelled = false;
   const update = (body: Record<string, unknown>) =>
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: session, update: body } });
-  const opened = () => ({
+  const values: Record<string, string> = { model, mode: modes[0].id, effort: 'low' };
+  const configOptions = () => [
+    { id: 'model', currentValue: values.model, options: models.map((m) => ({ value: m.modelId, name: m.name })) },
+    { id: 'mode', currentValue: values.mode, options: modes.map((m) => ({ value: m.id, name: m.name })) },
+    { id: 'effort', currentValue: values.effort, options: ['low', 'high'].map((value) => ({ value, name: value })) },
+  ];
+  const opened = () => flavor === 'opencode' ? { sessionId: session, configOptions: configOptions() } : ({
     sessionId: session,
     models: { currentModelId: model, availableModels: models },
     modes: { currentModeId: 'default', availableModes: modes },
@@ -785,7 +798,10 @@ async function acp(flavor: 'agy' | 'grok') {
       case 'session/set_mode':
       case 'session/set_config_option':
         log({ [message.method]: params });
-        reply({});
+        if (flavor === 'opencode') {
+          values[params.configId] = params.value;
+          reply({ configOptions: configOptions() });
+        } else reply({});
         break;
       case 'session/prompt': {
         const text = (params.prompt ?? []).filter((p: { type: string }) => p.type === 'text').map((p: { text: string }) => p.text).join('');
@@ -804,5 +820,5 @@ async function acp(flavor: 'agy' | 'grok') {
 }
 
 process.on('SIGTERM', () => process.exit(0));
-const run: Record<Agent, () => Promise<void>> = { claude, codex, agy: () => acp('agy'), grok: () => acp('grok') };
+const run: Record<Agent, () => Promise<void>> = { claude, codex, agy: () => acp('agy'), grok: () => acp('grok'), opencode: () => acp('opencode') };
 await run[agent]();

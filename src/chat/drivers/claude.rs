@@ -96,6 +96,7 @@ impl Claude {
         let info = SessionInfo {
             session_id: Some(session.clone()),
             model: options.model.clone(),
+            models: None,
             mode: Some(mode_for(options.permissions).into()),
             modes: modes(options.permissions),
             commands: Vec::new(),

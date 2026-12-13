@@ -115,6 +115,7 @@ const EMPTY_INFO: SessionInfo = {
   commands: [],
   effort: null,
   efforts: null,
+  models: null,
 };
 
 export function emptyView(snapshot: ChatSnapshot): ChatView {

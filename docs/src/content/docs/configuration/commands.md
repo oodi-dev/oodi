@@ -170,13 +170,13 @@ Arguments:
 
 ### `oodi chat`
 
-Run Claude Code, Codex, Antigravity CLI, or Grok Build headless as a chat, shown in the browser over this pane (or, with --split or --window, a new one). Its transcript shows in the pane too, where a number answers a request
+Run Claude Code, Codex, Antigravity CLI, Grok Build, or OpenCode headless as a chat, shown in the browser over this pane (or, with --split or --window, a new one). Its transcript shows in the pane too, where a number answers a request
 
 ```text
 Usage: oodi chat [OPTIONS] [AGENT] [-- <PROMPT>...]
 
 Arguments:
-  [AGENT]      The agent to run. Defaults to `[chat] default-agent` [possible values: claude, codex, agy, grok]
+  [AGENT]      The agent to run. Defaults to `[chat] default-agent` [possible values: claude, codex, agy, grok, opencode]
   [PROMPT]...  The first message
 
 Options:
@@ -1014,7 +1014,7 @@ Options:
           The branch: a local one to work on (never deleted on cleanup), else the remote's, through a local branch tracking it that oodi makes (and cleanup deletes, keeping the remote's), else a new one; by default a new `ws-N`
 
       --agent <AGENT>
-          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, or grok; by default `[chat] default-agent`
+          AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, or grok. Uses `[chat] default-agent` if it supports tasks, else claude
 
       --interface <INTERFACE>
           Run the agent as a chat, in a terminal, or not at all; by default `[workspaces] interface`, else `[tasks] interface`'s

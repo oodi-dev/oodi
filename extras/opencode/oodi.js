@@ -1,5 +1,6 @@
 // Installed by oodi skill setup.
 export default async () => {
+  if (process.env.OODI_CHAT_HOST) return {}
   const { OODI_API_URL, OODI_PANE_ID, OODI_AUTH_TOKEN } = process.env
   if (!OODI_API_URL || !OODI_PANE_ID || !OODI_AUTH_TOKEN) return {}
 

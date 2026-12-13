@@ -1016,6 +1016,25 @@ try {
   assert((await page.request.delete(`${url}/api/panes/${grok}`)).ok());
   await page.locator(`[data-pane-id="${grok}"]`).first().waitFor({ state: 'detached' });
 
+  // OpenCode lists its own models and efforts, including on resume.
+  const oc = await createChat(page, {
+    pane_id: first, agent: 'opencode', resume: 'ses_test', model: 'local/other', effort: 'high', prompt: 'hello opencode',
+  });
+  await shows(page, oc, 'You said: hello opencode');
+  const ocChat = surface(page, oc);
+  await ocChat.getByRole('button', { name: 'high effort', exact: true }).waitFor();
+  await ocChat.getByRole('button', { name: 'local/other', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'local/test', exact: true }).click();
+  await ocChat.getByRole('button', { name: 'local/test', exact: true }).waitFor();
+  await ocChat.getByRole('button', { name: 'Chat actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
+  await ocChat.waitFor({ state: 'detached', timeout: 20_000 });
+  await until('the OpenCode session in the TUI', async () =>
+    (await (await page.request.get(`${url}/api/panes/${oc}/capture`)).text()).includes('Resumed opencode session ses_test'),
+  );
+  assert((await page.request.delete(`${url}/api/panes/${oc}`)).ok());
+  await paneOf(oc).waitFor({ state: 'detached' });
+
   // New chat (prefix + A) lists the installed agents, the default first; Enter starts one beside the active pane.
   const started = (agent: string) => chatLog(agent).filter((entry) => entry.args).length;
   const picker = page.getByRole('dialog', { name: 'New chat', exact: true });
@@ -1034,7 +1053,7 @@ try {
     await choices.evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()),
     ),
-    ['Codex', 'Claude Code', 'Antigravity CLI', 'Grok Build'],
+    ['Codex', 'Claude Code', 'Antigravity CLI', 'Grok Build', 'OpenCode'],
   );
   await picker.getByRole('button', { name: 'Codex', exact: true }).and(picker.locator(':focus')).waitFor();
   // The selection shows focus, without a ring as well.

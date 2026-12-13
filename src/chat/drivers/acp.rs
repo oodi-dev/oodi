@@ -1,4 +1,4 @@
-//! The Agent Client Protocol (v1) over stdio, as `agy acp` and `grok agent
+//! The Agent Client Protocol (v1) over stdio, as `agy acp`, `opencode acp`, and `grok agent
 //! stdio` speak it. This client advertises no capabilities, so agents keep
 //! files and terminals to themselves; `Flavor` holds what is particular to an
 //! agent.
@@ -24,11 +24,18 @@ const QUIET: Duration = Duration::from_secs(8);
 pub enum Flavor {
     Agy,
     Grok,
+    // OpenCode reports no background work over ACP.
+    Opencode,
 }
 
 impl Flavor {
     fn args(self, options: &Options) -> Vec<String> {
         match self {
+            Self::Opencode => {
+                let mut args = vec!["acp".into()];
+                args.extend(options.extra_args.iter().cloned());
+                args
+            }
             Self::Agy => {
                 let mut args = vec!["acp".to_string()];
                 if options.permissions == Permissions::Bypass {
@@ -67,6 +74,7 @@ impl Flavor {
             // Grok's modes are Agent, Plan, and Ask (questions only); its
             // approval mode is set apart, in `session_meta`.
             (Self::Grok, _) => &["default"],
+            (Self::Opencode, _) => &[],
         }
     }
 
@@ -83,7 +91,7 @@ impl Flavor {
     /// Whether the driver answers edit permission requests itself, for an
     /// accept-edits mode the agent lacks.
     fn approves_edits(self, permissions: Permissions) -> bool {
-        self == Self::Grok && permissions == Permissions::AcceptEdits
+        matches!(self, Self::Grok | Self::Opencode) && permissions == Permissions::AcceptEdits
     }
 
     /// The session config option that sets the effort.
@@ -91,11 +99,12 @@ impl Flavor {
         match self {
             Self::Agy => "thought_level",
             Self::Grok => "reasoning_effort",
+            Self::Opencode => "effort",
         }
     }
 
-    /// Why `effort` can't be set on the session `opened` describes. Grok
-    /// lists the efforts of the session's model, and some models take none.
+    /// Why `effort` can't be set on the session `opened` describes. Grok and OpenCode
+    /// list the efforts of the session's model, and some models take none.
     fn effort_refused(self, opened: &Value, effort: &str) -> Option<String> {
         let options = opened["configOptions"].as_array()?;
         if self == Self::Agy {
@@ -168,7 +177,7 @@ pub struct Acp {
     failed: Option<String>,
     /// `session/set_mode` requests by id: the mode asked for, shown once accepted.
     mode_requests: HashMap<u64, String>,
-    /// Grok's switch to the model asked for, which lists that model's
+    /// The switch to the model asked for, which lists that model's
     /// efforts: the effort and prompts wait for it.
     switching_model: Option<u64>,
     /// Effort changes by request id: the effort asked for.
@@ -267,8 +276,7 @@ impl Acp {
         });
     }
 
-    /// Takes the effort and its choices from the session's config options,
-    /// if `options` lists them; returns whether the info changed.
+    /// Updates session choices and returns whether the info changed.
     fn read_configs(&mut self, options: &Value) -> bool {
         let Some(options) = options.as_array() else {
             return false;
@@ -285,7 +293,40 @@ impl Acp {
                 .filter_map(|choice| choice["value"].as_str().map(str::to_owned))
                 .collect(),
         );
-        let changed = self.info.effort != effort || self.info.efforts != efforts;
+        let mut changed = self.info.effort != effort || self.info.efforts != efforts;
+        // OpenCode sends only configOptions, including on resume.
+        if self.flavor == Flavor::Opencode {
+            for option in options {
+                let current = option["currentValue"].as_str().map(str::to_owned);
+                let choices = option["options"].as_array().into_iter().flatten();
+                match option["id"].as_str() {
+                    Some("model") => {
+                        let models = Some(
+                            choices
+                                .filter_map(|o| o["value"].as_str().map(str::to_owned))
+                                .collect(),
+                        );
+                        changed |= self.info.model != current || self.info.models != models;
+                        self.info.model = current;
+                        self.info.models = models;
+                    }
+                    Some("mode") => {
+                        let modes = choices
+                            .filter_map(|o| {
+                                Some(ModeInfo {
+                                    id: o["value"].as_str()?.into(),
+                                    name: o["name"].as_str()?.into(),
+                                })
+                            })
+                            .collect();
+                        changed |= self.info.mode != current || self.info.modes != modes;
+                        self.info.mode = current;
+                        self.info.modes = modes;
+                    }
+                    _ => {}
+                }
+            }
+        }
         self.info.effort = effort;
         self.info.efforts = efforts;
         changed
@@ -358,7 +399,7 @@ impl Acp {
         let mut switching = false;
         if let Some(model) = self.options.model.clone() {
             if self.info.model.as_deref() != Some(model.as_str()) {
-                if self.flavor == Flavor::Grok {
+                if matches!(self.flavor, Flavor::Grok | Flavor::Opencode) {
                     // Its reply lists the new model's options, efforts among them.
                     let id = self.request(
                         "session/set_config_option",
@@ -421,7 +462,7 @@ impl Acp {
         );
     }
 
-    /// Grok switched models (or refused): sets the effort against the
+    /// The agent switched models (or refused): sets the effort against the
     /// options its reply lists, then sends waiting prompts.
     fn switched_model(&mut self, result: &Value, error: Option<String>, out: &mut Out) {
         self.switching_model = None;
@@ -561,6 +602,9 @@ impl Acp {
                         }
                     }
                 }
+                if self.flavor == Flavor::Opencode && method == "session/set_config_option" {
+                    self.next_prompt(out);
+                }
             }
         }
     }
@@ -622,9 +666,19 @@ impl Acp {
         out.event(ChatEvent::TurnStarted);
     }
 
+    /// Let OpenCode apply the selected model, effort and mode before prompting.
+    fn ready(&self) -> bool {
+        self.phase == Phase::Ready
+            && !(self.flavor == Flavor::Opencode
+                && self
+                    .requests
+                    .values()
+                    .any(|method| *method == "session/set_config_option"))
+    }
+
     /// Sends the next queued prompt, if no turn runs.
     fn next_prompt(&mut self, out: &mut Out) {
-        if !self.running() && self.phase == Phase::Ready {
+        if !self.running() && self.ready() {
             if let Some((text, images)) = self.queue.pop_front() {
                 self.send_prompt(text, images, out);
             }
@@ -817,6 +871,14 @@ impl Acp {
 
     /// Asks for `mode`, shown once the agent accepts it.
     fn set_mode(&mut self, session: String, mode: String, out: &mut Out) {
+        if self.flavor == Flavor::Opencode {
+            self.request(
+                "session/set_config_option",
+                json!({"sessionId": session, "configId": "mode", "value": mode}),
+                out,
+            );
+            return;
+        }
         let id = self.request(
             "session/set_mode",
             json!({ "sessionId": session, "modeId": mode }),
@@ -1025,6 +1087,12 @@ impl Acp {
     }
 
     fn on_request(&mut self, id: Value, method: &str, params: &Value, out: &mut Out) {
+        // OpenCode 1.19.6 also sends edits to the client despite fs being
+        // disabled. It writes them itself. An error prints a stack trace.
+        if self.flavor == Flavor::Opencode && method == "fs/write_text_file" {
+            out.write(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+            return;
+        }
         if method != "session/request_permission" {
             // No fs or terminal capability was advertised.
             out.write(json!({
@@ -1039,7 +1107,7 @@ impl Acp {
             other => other.to_string(),
         };
         let tool = &params["toolCall"];
-        if let Some(option) = self.approved_edit(params) {
+        if let Some(option) = self.approval(params) {
             out.write(json!({
                 "jsonrpc": "2.0", "id": id,
                 "result": { "outcome": { "outcome": "selected", "optionId": option } },
@@ -1067,7 +1135,11 @@ impl Acp {
         out.event(ChatEvent::Permission {
             request_id: key,
             title: tool["title"].as_str().unwrap_or("Use a tool").into(),
-            detail: None,
+            detail: tool["rawInput"]["diff"].as_str().map(|diff| {
+                let mut text = diff.to_owned();
+                crate::chat::event::truncate(&mut text, MAX_OUTPUT);
+                text
+            }),
             tool_call_id: tool["toolCallId"].as_str().map(str::to_owned),
             options,
         });
@@ -1075,18 +1147,22 @@ impl Acp {
 }
 
 impl Acp {
-    /// The option approving `params`' tool call, if it edits files and the
-    /// driver approves edits.
-    fn approved_edit(&self, params: &Value) -> Option<String> {
-        if !self.flavor.approves_edits(self.options.permissions) {
-            return None;
-        }
+    /// OpenCode's TUI --auto approves every request that reaches it.
+    /// Explicit denials never reach ACP.
+    fn approval(&self, params: &Value) -> Option<String> {
+        let approve_all = self.flavor == Flavor::Opencode
+            && matches!(
+                self.options.permissions,
+                Permissions::Auto | Permissions::Bypass
+            );
         let tool = &params["toolCall"];
         let kind = tool["kind"].as_str().or_else(|| {
             let id = tool["toolCallId"].as_str()?;
             self.tool_kinds.get(id).map(String::as_str)
         });
-        if kind != Some("edit") {
+        if !(approve_all
+            || self.flavor.approves_edits(self.options.permissions) && kind == Some("edit"))
+        {
             return None;
         }
         let options = params["options"].as_array()?;
@@ -1193,7 +1269,7 @@ impl Driver for Acp {
                     self.end_turn(TurnEnd::Done, None, None, out);
                 }
                 let busy = self.running();
-                let queued = busy || self.phase != Phase::Ready;
+                let queued = busy || !self.ready();
                 let now = busy && delivery == Delivery::Now && self.session.is_some();
                 out.event(ChatEvent::UserMessage {
                     text: text.clone(),
@@ -1271,7 +1347,7 @@ impl Driver for Acp {
             }
             HostCommand::SetModel { model } => {
                 let session = self.session.clone().ok_or("no session yet")?;
-                if self.flavor == Flavor::Grok {
+                if matches!(self.flavor, Flavor::Grok | Flavor::Opencode) {
                     // Its reply lists the new model's options, efforts among them.
                     self.request(
                         "session/set_config_option",
@@ -1285,8 +1361,10 @@ impl Driver for Acp {
                         out,
                     );
                 }
-                self.info.model = Some(model);
-                self.info_changed(out);
+                if self.flavor != Flavor::Opencode {
+                    self.info.model = Some(model);
+                    self.info_changed(out);
+                }
             }
             HostCommand::SetMode { mode } => {
                 let session = self.session.clone().ok_or("no session yet")?;
@@ -1663,6 +1741,150 @@ mod tests {
             .map(|w| w["params"]["modeId"].as_str().unwrap().to_string())
             .collect();
         (acp, set)
+    }
+
+    #[test]
+    fn opencode_edit_and_context() {
+        let (acp, events, writes) = replay_as(
+            Flavor::Opencode,
+            "opencode-edit.jsonl",
+            Options {
+                permissions: Permissions::Ask,
+                extra_args: vec!["--pure".into()],
+                ..Options::default()
+            },
+        );
+        assert_eq!(acp.args(), ["acp", "--pure"]);
+        assert_eq!(
+            writes.last().unwrap(),
+            &json!({"jsonrpc": "2.0", "id": 1, "result": {}})
+        );
+        assert_eq!(acp.session_id().as_deref(), Some("ses_test"));
+        assert!(events.iter().any(
+            |event| matches!(event, ChatEvent::Permission { request_id, detail: Some(diff), .. } if request_id == "0" && diff.contains("+Hello"))
+        ));
+        assert!(writes
+            .iter()
+            .any(|write| write["result"]["outcome"]["optionId"] == "once"));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ChatEvent::Context {
+                used: 100,
+                size: Some(64000)
+            }
+        )));
+        assert!(matches!(
+            events.last(),
+            Some(ChatEvent::TurnEnded {
+                reason: TurnEnd::Done,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn opencode_auto_approves_once_and_accept_edits_excludes_commands() {
+        let (_, request) = fixtures::load("opencode-edit.jsonl")
+            .into_iter()
+            .find(|(_, line)| line["method"] == "session/request_permission")
+            .unwrap();
+        for permissions in [
+            Permissions::Ask,
+            Permissions::AcceptEdits,
+            Permissions::Auto,
+            Permissions::Bypass,
+        ] {
+            let mut acp = Acp::new(
+                Flavor::Opencode,
+                Options {
+                    permissions,
+                    ..Options::default()
+                },
+            );
+            for kind in ["edit", "execute"] {
+                let mut line = request.clone();
+                line["params"]["toolCall"]["kind"] = json!(kind);
+                let mut out = Out::default();
+                acp.receive(line, &mut out);
+                let prompt = permissions == Permissions::Ask
+                    || (permissions == Permissions::AcceptEdits && kind == "execute");
+                if prompt {
+                    assert!(matches!(
+                        out.events.as_slice(),
+                        [ChatEvent::Permission { .. }]
+                    ));
+                    assert!(out.writes.is_empty());
+                } else {
+                    assert_eq!(out.writes[0]["result"]["outcome"]["optionId"], "once");
+                    assert!(out.events.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn opencode_resume_uses_session_options() {
+        let (mut acp, _, writes) = replay_as(
+            Flavor::Opencode,
+            "opencode-resume.jsonl",
+            Options {
+                resume: Some("ses_test".into()),
+                ..Options::default()
+            },
+        );
+        assert_eq!(writes[1]["method"], "session/resume");
+        assert_eq!(writes[1]["params"]["sessionId"], "ses_test");
+        assert_eq!(acp.info.model.as_deref(), Some("local/test"));
+        assert_eq!(
+            acp.info.models.as_ref().unwrap(),
+            &["local/other", "local/test"]
+        );
+        assert_eq!(acp.info.mode.as_deref(), Some("build"));
+        assert_eq!(
+            acp.info.efforts.as_ref().unwrap(),
+            &["low", "high", "default"]
+        );
+        let mut out = Out::default();
+        acp.command(
+            HostCommand::SetEffort {
+                effort: "high".into(),
+            },
+            &mut out,
+        )
+        .unwrap();
+        acp.command(
+            HostCommand::SetModel {
+                model: "local/other".into(),
+            },
+            &mut out,
+        )
+        .unwrap();
+        acp.command(
+            HostCommand::SetMode {
+                mode: "plan".into(),
+            },
+            &mut out,
+        )
+        .unwrap();
+        acp.command(HostCommand::prompt("go"), &mut out).unwrap();
+        assert_eq!(out.writes.len(), 3);
+        for (line, (key, value)) in out.writes.iter().zip([
+            ("effort", "high"),
+            ("model", "local/other"),
+            ("mode", "plan"),
+        ]) {
+            assert_eq!(line["method"], "session/set_config_option");
+            assert_eq!(
+                line["params"],
+                json!({"sessionId":"ses_test","configId":key,"value":value})
+            );
+        }
+        let mut replies = Out::default();
+        for line in out.writes {
+            assert!(replies.writes.is_empty());
+            acp.receive(json!({"id":line["id"],"result":{}}), &mut replies);
+        }
+        assert_eq!(replies.writes[0]["method"], "session/prompt");
     }
 
     #[test]

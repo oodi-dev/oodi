@@ -91,7 +91,7 @@ pub struct NewArgs {
     #[arg(long)]
     branch: Option<String>,
     /// AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex,
-    /// agy, or grok; by default `[chat] default-agent`.
+    /// agy, or grok. Uses `[chat] default-agent` if it supports tasks, else claude.
     #[arg(long, value_name = "AGENT", value_parser = parse_agent)]
     agent: Option<AgentSpec>,
     /// Run the agent as a chat, in a terminal, or not at all; by default

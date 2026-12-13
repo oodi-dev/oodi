@@ -398,18 +398,20 @@ function ModelMenu({ view, canSend, onPick }: { view: ChatView; canSend: boolean
     <DropdownMenu
       button={{ label: view.info.model ?? 'Default model', size: 'sm', variant: 'ghost', isDisabled: !canSend }}
       onOpenChange={(open) => {
-        if (open) void agentModels(view.agent).then(setList);
+        if (open && !view.info.models) void agentModels(view.agent).then(setList);
       }}
       items={
-        list === null
-          ? [{ label: 'Loading…', isDisabled: true }]
-          : list.models.length === 0
-            ? [{ label: list.error ? 'Models unavailable' : 'No models', isDisabled: true }]
-            : list.models.map((model) => ({
-                label: model.label,
-                description: model.description ?? undefined,
-                onClick: () => onPick(model.id),
-              }))
+        view.info.models
+          ? view.info.models.map((model) => ({ label: model, onClick: () => onPick(model) }))
+          : list === null
+            ? [{ label: 'Loading…', isDisabled: true }]
+            : list.models.length === 0
+              ? [{ label: list.error ? 'Models unavailable' : 'No models', isDisabled: true }]
+              : list.models.map((model) => ({
+                  label: model.label,
+                  description: model.description ?? undefined,
+                  onClick: () => onPick(model.id),
+                }))
       }
     />
   );
@@ -424,7 +426,7 @@ function useEfforts(view: ChatView | null): { effort: string | null; efforts: st
   const agent = view?.agent;
   const known = !!view?.info.efforts;
   useEffect(() => {
-    if (!agent || known) return;
+    if (!agent || agent === 'opencode' || known) return;
     let live = true;
     void agentModels(agent).then((models) => live && setList(models));
     return () => {

@@ -231,7 +231,11 @@ export type ModeInfo = { id: string, name: string, };
 export type SlashCommand = { name: string, description: string | null, };
 
 // prettier-ignore
-export type SessionInfo = { session_id: string | null, model: string | null, mode: string | null, modes: Array<ModeInfo>,
+export type SessionInfo = { session_id: string | null, model: string | null,
+/**
+ * Model IDs offered by this session.
+ */
+models: Array<string> | null, mode: string | null, modes: Array<ModeInfo>,
 /**
  * The reasoning effort, when the agent says.
  */
@@ -2027,7 +2031,7 @@ branch?: string,
  */
 interface?: WorkspaceInterface,
 /**
- * claude, codex, agy, or grok; by default `[chat] default-agent`.
+ * claude, codex, agy, or grok. Uses `[chat] default-agent` if it supports tasks, else claude.
  */
 agent?: AgentCli,
 /**
@@ -2715,4 +2719,4 @@ export type PortInfo = { pid: number | null, protocol: string, local_address: st
 export const MAX_WALLPAPER_SHADER_LAYERS = 8;
 
 // prettier-ignore
-export const AGENT_CLIS: { value: AgentCli; label: string; chat: boolean; tasks: boolean }[] = [{"chat":true,"label":"Claude Code","tasks":true,"value":"claude"},{"chat":true,"label":"Codex","tasks":true,"value":"codex"},{"chat":true,"label":"Antigravity CLI","tasks":true,"value":"agy"},{"chat":true,"label":"Grok Build","tasks":true,"value":"grok"},{"chat":false,"label":"OpenCode","tasks":false,"value":"opencode"}];
+export const AGENT_CLIS: { value: AgentCli; label: string; chat: boolean; tasks: boolean }[] = [{"chat":true,"label":"Claude Code","tasks":true,"value":"claude"},{"chat":true,"label":"Codex","tasks":true,"value":"codex"},{"chat":true,"label":"Antigravity CLI","tasks":true,"value":"agy"},{"chat":true,"label":"Grok Build","tasks":true,"value":"grok"},{"chat":true,"label":"OpenCode","tasks":false,"value":"opencode"}];
