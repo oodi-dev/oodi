@@ -246,6 +246,7 @@ fn standing(task: &Task) -> String {
             reason if state.contains(reason) => format!("needs you: {reason}"),
             reason => format!("{state}, needs you: {reason}"),
         },
+        _ if task.limit_wait.is_some() => format!("{state}, waiting for a usage limit to reset"),
         _ => state.to_string(),
     }
 }
@@ -296,6 +297,7 @@ fn needs(reason: AttentionReason) -> &'static str {
         AttentionReason::Conflicts => "conflicts",
         AttentionReason::ForgeUnreachable => "forge unreachable",
         AttentionReason::PrClosed => "pull request closed",
+        AttentionReason::UsageLimit => "waiting for a usage limit to reset",
     }
 }
 

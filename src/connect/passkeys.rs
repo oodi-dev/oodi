@@ -89,7 +89,7 @@ pub struct Passkeys {
     /// Connections signed in with a session, to cut when it ends: a removed
     /// passkey, everyone signed out, or expiry. Weak, so finished connections
     /// drop out.
-    connections: Mutex<HashMap<usize, (Session, std::sync::Weak<super::Live>)>>,
+    connections: Mutex<HashMap<usize, (Session, std::sync::Weak<crate::connection::Live>)>>,
 }
 
 fn store_path(state_file: &Path) -> PathBuf {
@@ -197,8 +197,8 @@ impl Passkeys {
 
     /// Registers the connection a signed-in request arrived on, so ending its
     /// session cuts it along with any terminal it opened.
-    pub fn track(&self, session: Session, connection: &super::RelayedConnection) {
-        let key = Arc::as_ptr(&connection.0) as usize;
+    pub fn track(&self, session: Session, connection: &crate::connection::Connection) {
+        let key = connection.key();
         let mut connections = self.connections.lock().unwrap();
         connections.retain(|_, (_, live)| live.strong_count() > 0);
         connections.insert(key, (session, Arc::downgrade(&connection.0)));
@@ -1009,9 +1009,9 @@ mod tests {
     fn ending_a_session_cuts_its_connections() {
         let (passkeys, dir) = passkeys();
         let now = session::now();
-        let phone = super::super::RelayedConnection::new();
-        let laptop = super::super::RelayedConnection::new();
-        let stale = super::super::RelayedConnection::new();
+        let phone = crate::connection::Connection::new();
+        let laptop = crate::connection::Connection::new();
+        let stale = crate::connection::Connection::new();
         passkeys.track(signed_in(b"phone", now), &phone);
         passkeys.track(signed_in(b"laptop", now), &laptop);
         passkeys.track(
@@ -1029,7 +1029,7 @@ mod tests {
         assert!(laptop.is_cut());
 
         // Finished connections drop out instead of piling up.
-        let gone = super::super::RelayedConnection::new();
+        let gone = crate::connection::Connection::new();
         passkeys.track(signed_in(b"laptop", now), &gone);
         drop(gone);
         assert_eq!(passkeys.cut(|_| true), 0);

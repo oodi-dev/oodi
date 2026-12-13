@@ -18,7 +18,8 @@ export async function signOut() {
   try {
     const response = await fetch('/team/logout', { method: 'POST', cache: 'no-store' });
     if (response.ok) {
-      location.assign('/connect/login');
+      // As the app's own 401 redirect does, which may race this one.
+      location.assign(signInPath());
       return;
     }
     error = (await response.text()) || `HTTP ${response.status}`;

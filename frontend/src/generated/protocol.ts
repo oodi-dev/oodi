@@ -1312,6 +1312,73 @@ export type TeamMe = {
 id: string | null, name: string, email: string | null, role: Role, };
 
 // prettier-ignore
+export type MemberView = { id: string, name: string, email: string | null, role: Role,
+/**
+ * Unix seconds.
+ */
+created: number,
+/**
+ * The admin who invited them; `null` for the first admin.
+ */
+invited_by: string | null,
+/**
+ * Unix seconds.
+ */
+last_sign_in: number | null, disabled: boolean,
+/**
+ * How many passkeys they can sign in with.
+ */
+passkeys: number, };
+
+// prettier-ignore
+export type InviteView = {
+/**
+ * Names the invite for revoking; not its code.
+ */
+id: string, role: Role,
+/**
+ * Unix seconds.
+ */
+created: number,
+/**
+ * Unix seconds.
+ */
+expires: number,
+/**
+ * The admin who made it; `null` for the access token.
+ */
+created_by: string | null, };
+
+// prettier-ignore
+export type CreatedInvite = {
+/**
+ * `<team url>/team/join#<code>`: single use.
+ */
+url: string, invite: InviteView, };
+
+// prettier-ignore
+export type Account = { id: string, name: string, email: string | null, role: Role, passkeys: Array<AccountPasskey>, };
+
+// prettier-ignore
+export type AccountPasskey = {
+/**
+ * The credential ID, base64url.
+ */
+id: string, label: string,
+/**
+ * Unix seconds.
+ */
+created: number,
+/**
+ * Unix seconds.
+ */
+last_used: number | null,
+/**
+ * Whether this browser signed in with it: removing it signs it out.
+ */
+current: boolean, };
+
+// prettier-ignore
 export type Role = "admin" | "member";
 
 // prettier-ignore
@@ -1615,7 +1682,22 @@ since: number,
 until: number | null, reason: AttentionReason, };
 
 // prettier-ignore
-export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed";
+export type LimitWait = { agent: AgentCli,
+/**
+ * The step whose agent is paused; `None` while launches are held.
+ */
+step: number | null,
+/**
+ * Unix seconds.
+ */
+since: number,
+/**
+ * When oodi resumes the agent or launches, in Unix seconds.
+ */
+until: number, };
+
+// prettier-ignore
+export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "usage_limit";
 
 // prettier-ignore
 export type Attention = { reason: AttentionReason, message: string | null,
@@ -2251,6 +2333,11 @@ merged_notified: boolean, attention: Attention | null,
  */
 waits: Array<Wait>,
 /**
+ * What the task waits for now that isn't the user: an agent CLI's
+ * usage limit to reset.
+ */
+limit_wait: LimitWait | null,
+/**
  * The sum of its steps' usage; `None` if none reported any.
  */
 usage: AgentUsage | null,
@@ -2370,6 +2457,11 @@ merged_notified: boolean, attention: Attention | null,
  * pull request's checks failed, oldest first.
  */
 waits: Array<Wait>,
+/**
+ * What the task waits for now that isn't the user: an agent CLI's
+ * usage limit to reset.
+ */
+limit_wait: LimitWait | null,
 /**
  * The sum of its steps' usage; `None` if none reported any.
  */

@@ -388,7 +388,7 @@ export function taskStage(task: Task): TaskStage | null {
 
 /** Whether an agent works on the task's current step, or setup runs, rather than it waiting. */
 export function taskMoving(task: Task): boolean {
-  if (task.attention) return false;
+  if (task.attention || task.limit_wait) return false;
   return task.phase === 'setup' || (task.phase === 'running' && !!task.steps[task.steps.length - 1]?.launched);
 }
 
@@ -442,7 +442,25 @@ export const ATTENTION_LABELS: Record<AttentionReason, string> = {
   conflicts: 'Conflicts',
   forge_unreachable: 'Forge unreachable',
   pr_closed: 'Pull request closed',
+  usage_limit: 'Usage limit',
 };
+
+/** A resume time in this browser's zone, with the day when it isn't today. */
+export function resumeTime(seconds: number): string {
+  const at = new Date(seconds * 1000);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (at.toDateString() === new Date().toDateString()) return time;
+  return `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+}
+
+/** What the task waits for while a usage limit runs out: its agent's resume, or the next launch. */
+export function limitStatus(task: Pick<Task, 'limit_wait'>): string | null {
+  const wait = task.limit_wait;
+  if (!wait) return null;
+  return wait.step != null
+    ? `Usage limit reached · resumes at ${resumeTime(wait.until)}`
+    : `${cliLabel(wait.agent)} usage limit reached · continues at ${resumeTime(wait.until)}`;
+}
 
 /** A row of the Steps list: a step, a round of the pull request's checks, or its merge. */
 export type TaskRow =
@@ -617,6 +635,8 @@ export function mergeSummary(task: Task): string {
 /** What the task is doing, in a few words. */
 export function taskStatus(task: Task): string {
   if (task.attention) return ATTENTION_LABELS[task.attention.reason];
+  const limit = limitStatus(task);
+  if (limit && task.phase === 'running') return limit;
   switch (task.phase) {
     case 'draft':
       return 'Not started';

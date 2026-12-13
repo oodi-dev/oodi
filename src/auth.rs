@@ -412,8 +412,20 @@ async fn protect_team(
         )
             .into_response();
     }
+    let connection = request
+        .extensions()
+        .get::<crate::connection::Connection>()
+        .cloned();
+    // A request that ended its own session (signing out, disabling
+    // yourself) closes its connection once answered.
+    let finish = |mut response: Response| {
+        if let Some(connection) = &connection {
+            connection.finish(&mut response);
+        }
+        response
+    };
     if crate::team::public_route(request.method(), path) {
-        return next.run(request).await;
+        return finish(next.run(request).await);
     }
     if !relayed && is_guest(request.headers()) {
         let Some(pane) = guest_route(request.method(), path) else {
@@ -421,22 +433,25 @@ async fn protect_team(
         };
         return next.run(guest_request(request, pane)).await;
     }
-    let principal = if relayed {
-        team.session(request.headers()).map(Principal::Member)
-    } else if auth.bearer(request.headers()) {
+    // Relayed requests take only member sessions. Those are tracked, so
+    // ending one cuts this connection.
+    let principal = if !relayed && auth.bearer(request.headers()) {
         Some(Principal::Admin)
-    } else if let Some(token) = bearer_token(request.headers()).filter(|t| is_pane_token(t)) {
+    } else if let Some(token) =
+        bearer_token(request.headers()).filter(|t| !relayed && is_pane_token(t))
+    {
         // A pane token is only ever a pane's, never a browser's.
         team.pane_principal(token).await
     } else {
-        team.session(request.headers()).map(Principal::Member)
+        team.sign_in_request(request.headers(), connection.as_ref())
+            .map(Principal::Member)
     };
     if let Some(principal) = principal {
         let mut request = request;
         request.extensions_mut().insert(principal);
         let run = crate::team::acting(principal.member(), next.run(request));
         if !matches!(principal, Principal::Pane { .. }) {
-            return run.await;
+            return finish(run.await);
         }
         // A pane token's request, and what it streams, end with its pane.
         let Some(response) = team.while_valid(Some(principal), run).await else {
@@ -448,7 +463,7 @@ async fn protect_team(
                 .exact()
                 .is_some()
         {
-            return response;
+            return finish(response);
         }
         let (parts, body) = response.into_parts();
         let team = auth.team.get().expect("team mode").clone();
@@ -457,7 +472,10 @@ async fn protect_team(
                 .await;
         };
         let body = futures_util::StreamExt::take_until(body.into_data_stream(), Box::pin(ended));
-        return Response::from_parts(parts, axum::body::Body::from_stream(body));
+        return finish(Response::from_parts(
+            parts,
+            axum::body::Body::from_stream(body),
+        ));
     }
     let mut response = if is_navigation(&request) {
         team.login_page()
@@ -488,10 +506,7 @@ async fn protect_relayed(auth: &Auth, mut request: Request, next: Next) -> Respo
     }
     if let Some(session) = passkeys.session(request.headers()) {
         // So signing out cuts this connection, and the terminals it opens.
-        if let Some(connection) = request
-            .extensions()
-            .get::<crate::connect::RelayedConnection>()
-        {
+        if let Some(connection) = request.extensions().get::<crate::connection::Connection>() {
             passkeys.track(session, connection);
         }
         request
@@ -1452,6 +1467,141 @@ mod middleware_tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Disabling a member closes their WebSockets, direct and relayed, and
+    /// a request that ends its own sessions gets its reply before its
+    /// connection closes. Observed on the sockets, not in a browser.
+    #[tokio::test]
+    async fn revoking_a_member_closes_their_connections() {
+        use futures_util::StreamExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+        let dir = std::env::temp_dir().join(format!("oodi-team-cut-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = "a".repeat(64);
+        let team = Arc::new(
+            crate::team::Team::new("http://localhost:5173", &dir.join("state.json"), &token)
+                .unwrap(),
+        );
+        let (_admin, _) = team.add_test_member(crate::team::users::Role::Admin);
+        let (bob, bob_cookie) = team.add_test_member(crate::team::users::Role::Member);
+        let (cy, cy_cookie) = team.add_test_member(crate::team::users::Role::Member);
+        let direct = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = direct.local_addr().unwrap().port();
+        let auth = Arc::new(Auth::new(token, "127.0.0.1", port, &[]).unwrap());
+        auth.set_team(team.clone()).unwrap();
+        auth.set_relayed_origin("http://localhost:5173").unwrap();
+        let out = team.clone();
+        let app =
+            Router::new()
+                .route(
+                    "/ws/idle",
+                    axum::routing::get(|ws: axum::extract::ws::WebSocketUpgrade| async move {
+                        ws.on_upgrade(|socket| async move {
+                            let _socket = socket;
+                            std::future::pending::<()>().await;
+                        })
+                    }),
+                )
+                .route(
+                    "/api/out",
+                    axum::routing::post(
+                        move |principal: axum::Extension<Principal>,
+                              connection: Option<
+                            axum::Extension<crate::connection::Connection>,
+                        >| {
+                            let team = out.clone();
+                            async move {
+                                let member = principal.member().unwrap();
+                                team.sign_out_everywhere(member, connection.as_deref())
+                                    .unwrap();
+                                StatusCode::NO_CONTENT
+                            }
+                        },
+                    ),
+                )
+                .layer(axum::middleware::from_fn_with_state(auth.clone(), protect));
+        let direct_app = app.clone();
+        tokio::spawn(async move {
+            axum::serve(
+                crate::connection::Listener(direct),
+                crate::connection::Service(direct_app),
+            )
+            .await
+        });
+        let relay = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay_port = relay.local_addr().unwrap().port();
+        let relayed_app = crate::connect::app(app);
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = relay.accept().await.unwrap();
+                tokio::spawn(crate::connect::serve(stream, relayed_app.clone()));
+            }
+        });
+
+        let open = |port: u16, host: String, cookie: String| async move {
+            let mut request = format!("ws://127.0.0.1:{port}/ws/idle")
+                .into_client_request()
+                .unwrap();
+            let headers = request.headers_mut();
+            headers.insert("host", host.parse().unwrap());
+            headers.insert("origin", "http://localhost:5173".parse().unwrap());
+            headers.insert(
+                "cookie",
+                format!("{}={cookie}", crate::team::MEMBER_COOKIE)
+                    .parse()
+                    .unwrap(),
+            );
+            tokio_tungstenite::connect_async(request).await.unwrap().0
+        };
+        let closes = |mut socket: tokio_tungstenite::WebSocketStream<_>| async move {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while let Some(Ok(_)) = socket.next().await {}
+            })
+            .await
+            .is_ok()
+        };
+        let direct_host = format!("127.0.0.1:{port}");
+        let bob_direct = open(port, direct_host.clone(), bob_cookie.clone()).await;
+        let bob_relayed = open(relay_port, "localhost:5173".into(), bob_cookie).await;
+        let cy_direct = open(port, direct_host.clone(), cy_cookie.clone()).await;
+        let disable = crate::team::api::MemberChange {
+            role: None,
+            disabled: Some(true),
+        };
+        team.change_member(bob, &disable, None).unwrap();
+        assert!(closes(bob_direct).await, "the direct socket stayed open");
+        assert!(closes(bob_relayed).await, "the relayed socket stayed open");
+
+        // Cy signs out everywhere: the reply arrives, then the connection
+        // that asked closes rather than staying alive for another request.
+        let mut http = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        let request = format!(
+            "POST /api/out HTTP/1.1\r\nHost: {direct_host}\r\nCookie: {}={cy_cookie}\r\n\
+             Content-Length: 0\r\n\r\n",
+            crate::team::MEMBER_COOKIE
+        );
+        http.write_all(request.as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            http.read_to_string(&mut reply),
+        )
+        .await
+        .expect("the connection stayed open after the reply")
+        .unwrap();
+        assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
+        assert!(
+            reply.to_ascii_lowercase().contains("connection: close"),
+            "{reply}"
+        );
+        assert!(closes(cy_direct).await, "Cy's other socket stayed open");
+        let _ = cy;
         std::fs::remove_dir_all(dir).unwrap();
     }
 

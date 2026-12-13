@@ -377,7 +377,13 @@ and with `Decide` an agent that stops without a report is reminded once
 (`InputSender::typed`). Follow-ups wait while the pane may hold a draft
 (`InputSender::draft`). A step takes one report, and `--step` keeps a late one
 from ending a later step in the same pane. Agent states without a report become
-attention (question, blocked, exited), which notifies. `announce` also
+attention (question, blocked, exited), which notifies. A step whose chat is
+paused on a usage limit isn't: it gets `Task::limit_wait` and a `UsageLimit`
+wait (a wait reason only, never attention), and so does a launch (new agent
+or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
+chat of it, or `agent_limits::last_exhausted`, the cached plan limits),
+until the resume time; `resume_interrupted` leaves paused chats to
+`chat::resume`. `announce` also
 notifies when a poll finds a manual-merge task `mergeable`, once per PR
 head (`Task::ready_notified` keeps every head announced), and once a task
 is merged (`merged_notified`), before its cleanup; tabs keep a ready toast
@@ -1918,8 +1924,9 @@ by `config::load_at_startup`: config that fails to load still yields it, and
 once `state.users` exists, a config it can't read or tell `[team]` from
 stops startup, so a typo can't turn it off) signs members in with discoverable passkeys at that
 URL (RP ID its host): `/connect/login` serves its page, `signin.js` reads the
-endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (sealed
-state, the start rate limit), and the session is `__Host-oodi_member` under
+endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (state
+sealed with its purpose, `seal_for`, so one ceremony's can't finish another;
+the start rate limit), and the session is `__Host-oodi_member` under
 `state.session-key` with the label `team:<host>`, naming a random session ID
 that `state.users` (`users.rs`: members, roles, a list of sign-in methods,
 their sessions, invites) maps to an enabled member whose passkey is still
@@ -1936,7 +1943,23 @@ the sign-in page is the bootstrap form: the token (never relayed) or a setup
 code from `oodi team-setup` (`POST /api/team/setup`, Bearer only; single
 use, 15 min, in the link's fragment), a name, and a passkey make the first
 admin. Relayed requests reach team sign-in only when the connect
-registration's URL is the team URL. `oodi team-seed` (hidden) enrolls
+registration's URL is the team URL. Admins invite members (`team/api.rs`: `POST
+/api/team/invites`, `oodi invite`): a hashed, single-use code good for 72
+hours in a `/team/join#<code>` link, whose page (`/team/join/*`) takes a
+name and email and enrolls a passkey (at most 100 pending; an admin's end
+when they stop being one, `drop_orphaned_invites`); Settings → Members (`TeamSettings.tsx`)
+changes roles, disables, and removes, and Settings → Account a member's own
+name, email, passkeys, and sessions. Store changes go through
+`Team::change`, all or nothing, refused if no enabled admin with a passkey
+would remain, then `cut_ended` cuts tracked connections whose member or
+session no longer signs in (but the one asking, which carries its reply with
+`Connection: close`). `protect_team` tracks the connection each member
+request came on (`Team::sign_in_request`, checking and tracking under one
+store lock, so no revocation slips between): direct connections are cuttable like relayed ones
+(`connection.rs`: `Listener` wraps accepted sockets in `Cuttable`, whose I/O
+fails once cut, and which drops the socket at once, so a socket nothing
+reads closes too), and `Service` puts the `Connection` and `ConnectInfo` in each
+request. `oodi team-seed` (hidden) enrolls
 members whose keys tests hold; `// browser-test-stack: team` seeds Ada
 (admin) and Bob, `team bootstrap` both as members, and `signInAs` in
 `browser-test-utils.ts` signs one in with a virtual authenticator. The app

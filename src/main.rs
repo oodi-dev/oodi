@@ -12,6 +12,7 @@ mod capture;
 mod chat;
 mod config;
 mod connect;
+mod connection;
 // The desktop launcher also compiles this shared module.
 #[allow(dead_code)]
 mod discovery;
@@ -210,6 +211,9 @@ async fn main() {
         }
         Some(config::SubCommand::TeamSetup) => {
             std::process::exit(team::setup_cli(args.profile.as_deref()).await)
+        }
+        Some(config::SubCommand::Invite(invite)) => {
+            std::process::exit(team::api::invite_cli(invite, args.profile.as_deref()).await)
         }
         Some(config::SubCommand::TeamSeed(seed)) => {
             std::process::exit(team::seed_cli(seed, args.profile.as_deref()))
@@ -554,7 +558,12 @@ async fn main() {
             state_file.as_deref(),
             auth::shell_token().unwrap_or_default(),
         )
-        .and_then(|team| team.map_or(Ok(()), |team| auth.set_team(team)))
+        .and_then(|team| {
+            team.map_or(Ok(()), |team| {
+                team::spawn_maintenance(team.clone());
+                auth.set_team(team)
+            })
+        })
         .unwrap_or_else(|error| {
             eprintln!("oodi: team mode: {error}");
             std::process::exit(2);
@@ -786,15 +795,13 @@ async fn main() {
         Duration::from_secs(2)
     };
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
-    let serve = axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        shutdown_signal(args.desktop_parent_pid).await;
-        events::shutdown();
-        let _ = shutdown_tx.send(());
-    });
+    // Cuttable, so disabling a team member ends what they opened.
+    let serve = axum::serve(connection::Listener(listener), connection::Service(app))
+        .with_graceful_shutdown(async move {
+            shutdown_signal(args.desktop_parent_pid).await;
+            events::shutdown();
+            let _ = shutdown_tx.send(());
+        });
     tokio::select! {
         result = serve => result.unwrap(),
         _ = async {

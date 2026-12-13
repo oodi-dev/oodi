@@ -45,6 +45,16 @@ actions, saved state, and API types can change in any release.
   automation, pairing links are off, and only admins can upgrade or shut
   down the server. See the trust model in Access tokens → Team mode first
   ([#379](https://github.com/oodi-dev/oodi/pull/379)).
+- Team mode invites and member management: admins invite people from
+  Settings → Members or with `oodi invite [--admin]` (a single-use link,
+  valid for 72 hours, that asks for a name and email and creates a passkey),
+  change roles, and disable, enable, or remove members. Settings → Account
+  changes your name and email, adds, renames, and removes passkeys, and
+  signs you out everywhere. Disabling or removing a member, or removing a
+  passkey, closes the connections its sessions opened within seconds, and
+  an admin's pending invites end when they stop being one. The
+  REST API's new Team routes cover all of it
+  ([#394](https://github.com/oodi-dev/oodi/pull/394)).
 - The Agents view's Usage page can show one model, picked in its By model
   table, and works from the keyboard: `m` and `a` step through models and
   agents, `[` and `]` shorten or lengthen the time range, `t` changes the
@@ -75,6 +85,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Tasks wait out usage limits instead of needing you: a step whose chat
+  agent paused on its limit stays running and resumes with it, and no new
+  agent of that CLI starts until the limit resets. The task's status says
+  when it goes on.
 - Prefix keys are per view. The Agents view has its own keys
   (`<prefix> + t` Tasks, `T` new task, `e`/`E` epics, `w`/`W` workspaces,
   `n` Needs you, `l` Live, `u` Usage, `A` new chat), and other keys no

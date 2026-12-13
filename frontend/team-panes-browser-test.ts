@@ -13,7 +13,7 @@ import { command, launchBrowser, poll, signInAs, step, teamMembers, waitForAsync
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
-const { Bob } = teamMembers();
+const { Ada, Bob } = teamMembers();
 const scratch = mkdtempSync(path.join(tmpdir(), 'oodi-team-panes-'));
 
 type Pane = { id: string; owner?: string };
@@ -168,6 +168,42 @@ try {
     await widget.waitFor();
     await widget.getByRole('button', { name: 'Yes' }).click();
     assert.match(await answered, /rc=0$/m);
+  });
+
+  await step("`oodi invite` works from an admin's pane, not a member's", async () => {
+    const refused = await inShell(bob, pane, 'invite-bob', `"$OODI_BIN" invite`);
+    assert.match(refused, /Only an admin can do this/, refused);
+    assert.match(refused, /rc=1$/m, refused);
+    const ada = await signInAs(browser, url, Ada);
+    const { id: adaId } = await me(ada);
+    const known = await panes(ada);
+    const sessionId = await ada.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return (useStore.getState().allSessions as { id: string }[])[0].id;
+    });
+    await command(ada, { type: 'create_window', session_id: sessionId });
+    const created = (await panes(ada)).filter((p) => !known.some((k) => k.id === p.id));
+    assert.equal(created.length, 1);
+    assert.equal(created[0].owner, adaId);
+    const adaPane = created[0].id;
+    await waitForAsync(ada, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().terminals.size > 0;
+    });
+    const invited = await inShell(ada, adaPane, 'invite-ada', `"$OODI_BIN" invite`);
+    assert.match(invited, new RegExp(`^${url}/team/join#\\S+$`, 'm'), invited);
+    assert.match(invited, /rc=0$/m, invited);
+
+    // Disabling Bob stops his pane's token too.
+    const disabled = await ada.request.post(`${url}/api/team/members/${bobId}`, { data: { disabled: true } });
+    assert(disabled.ok(), await disabled.text());
+    const after = await inShell(
+      ada,
+      pane,
+      'me-disabled',
+      `curl -sS -o /dev/null -w '%{http_code}\\n' -H "Authorization: Bearer $OODI_AUTH_TOKEN" "$OODI_API_URL/api/team/me"`,
+    );
+    assert.match(after, /^401$/m, after);
   });
 } finally {
   await browser.close();

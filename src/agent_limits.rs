@@ -227,20 +227,36 @@ pub(crate) async fn exhausted_reset(
     state: &AppState,
     agent: crate::tasks::AgentCli,
 ) -> Option<u64> {
-    use crate::tasks::AgentCli;
-    let i = match agent {
-        AgentCli::Claude => 0,
-        AgentCli::Codex => 1,
-        AgentCli::Agy => 2,
-        AgentCli::Grok => 3,
-    };
-    let reader = &READERS[i];
+    let reader = reader_of(agent);
     if reader.slot().due(Instant::now()) {
+        let i = agent as usize;
         let shell = state.read().await.shell().to_owned();
         let paths = agent_paths(&shell).await;
         reader.refresh(SOURCES[i].read(paths[i].clone())).await;
     }
     exhausted(reader.slot().limits.as_ref()?, now_seconds())
+}
+
+fn reader_of(agent: crate::tasks::AgentCli) -> &'static Reader {
+    use crate::tasks::AgentCli;
+    &READERS[match agent {
+        AgentCli::Claude => 0,
+        AgentCli::Codex => 1,
+        AgentCli::Agy => 2,
+        AgentCli::Grok => 3,
+    }]
+}
+
+/// As `exhausted_reset`, from the limits last read, without reading them:
+/// for the task runner, which holds launches of an agent until then.
+pub(crate) fn last_exhausted(agent: crate::tasks::AgentCli) -> Option<u64> {
+    exhausted(reader_of(agent).slot().limits.as_ref()?, now_seconds())
+}
+
+/// Sets the limits last read, for tests.
+#[cfg(test)]
+pub(crate) fn set_last_read(agent: crate::tasks::AgentCli, limits: Option<AgentLimits>) {
+    reader_of(agent).slot().limits = limits;
 }
 
 /// The latest reset of the limits used up and not yet reset at `now`.

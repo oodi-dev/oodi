@@ -8,6 +8,7 @@
 //! browsers in (`auth::protect_team`), except to set up the first admin
 //! (`bootstrap_*`) while no admin can sign in.
 
+pub mod api;
 pub mod users;
 
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ use webauthn_rs::prelude::*;
 use crate::auth::Principal;
 use crate::connect::passkeys::{escape, page_with, Refusal};
 use crate::connect::session::{self, Keys};
+use crate::connection::{Connection, Live};
 use users::{Member, MemberPasskey, Role, SignInMethod, Store};
 
 /// The member session cookie. `__Host-`, so `Secure`: browsers accept that on
@@ -42,6 +44,9 @@ const MAX_NAME: usize = 100;
 const SETUP_CODE_TTL: Duration = Duration::from_secs(15 * 60);
 const MAX_SETUP_CODES: usize = 16;
 const MAX_EMAIL: usize = 254;
+const MAX_LABEL: usize = 64;
+/// Passkeys per member.
+const MAX_PASSKEYS: usize = 10;
 /// How often live pane-token connections recheck their owner.
 const PANE_RECHECK: Duration = Duration::from_secs(5);
 /// How long a pane token's work may finish once its pane is gone.
@@ -128,12 +133,37 @@ pub struct Team {
     /// Single-use setup codes (`oodi team-setup`), which stand in for the
     /// token where it can't be used: at a relayed team URL.
     setup_codes: Mutex<Vec<(String, Instant)>>,
+    /// Connections members opened, to cut once what signed them in ends.
+    /// Weak, so finished connections drop out.
+    connections: Mutex<HashMap<usize, (Holder, std::sync::Weak<Live>)>>,
+    /// Runs between a request's sign-in check and its registration.
+    #[cfg(test)]
+    between: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Sessions, to find a pane token's pane and owner.
     state: OnceLock<crate::AppState>,
 }
 
+/// Who a tracked connection acts for.
+#[derive(Clone, Copy)]
+struct Holder {
+    member: Uuid,
+    /// The member session it signed in with; `None` for credentials that
+    /// last as long as the member (pane tokens).
+    session: Option<[u8; 16]>,
+}
+
 fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
+}
+
+/// What sealed ceremony state is for.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+enum Purpose {
+    SignIn,
+    Bootstrap,
+    Join,
+    AddPasskey,
 }
 
 /// Sign-in state the browser hands back, sealed (`Keys::seal`).
@@ -144,7 +174,8 @@ struct SignIn {
     state: DiscoverableAuthentication,
 }
 
-/// The first admin's enrollment, sealed likewise.
+/// A new member's enrollment (the first admin's, or an invited member's),
+/// sealed likewise.
 #[derive(Serialize, Deserialize)]
 struct Enrollment {
     id: String,
@@ -154,6 +185,18 @@ struct Enrollment {
     email: Option<String>,
     /// The setup code it started with, spent when it finishes.
     setup: Option<String>,
+    /// The invite's code hash, spent when it finishes.
+    #[serde(default)]
+    invite: Option<String>,
+    state: PasskeyRegistration,
+}
+
+/// Another passkey for a signed-in member, sealed likewise.
+#[derive(Serialize, Deserialize)]
+struct NewPasskey {
+    id: String,
+    expires: u64,
+    member: Uuid,
     state: PasskeyRegistration,
 }
 
@@ -196,6 +239,9 @@ impl Team {
             used: Mutex::default(),
             starts: Mutex::new((Instant::now(), 0)),
             setup_codes: Mutex::default(),
+            connections: Mutex::default(),
+            #[cfg(test)]
+            between: Mutex::default(),
             state: OnceLock::new(),
         })
     }
@@ -213,14 +259,121 @@ impl Team {
 
     /// The enabled member whose live session a request's cookie names.
     pub fn session(&self, headers: &HeaderMap) -> Option<Uuid> {
+        self.signed_in(headers).map(|(member, _)| member)
+    }
+
+    /// `session`, with the session's ID.
+    fn signed_in(&self, headers: &HeaderMap) -> Option<(Uuid, [u8; 16])> {
         let id = self.session_id(headers)?;
         let store = self.store.lock().unwrap();
-        store.signed_in(&id, session::now()).map(|m| m.id)
+        store.signed_in(&id, session::now()).map(|m| (m.id, id))
+    }
+
+    /// Resolves a request's member session, registering the connection it
+    /// came on, so ending the session cuts it with any terminal it opened.
+    pub fn sign_in_request(
+        &self,
+        headers: &HeaderMap,
+        connection: Option<&Connection>,
+    ) -> Option<Uuid> {
+        let session = self.session_id(headers)?;
+        // Checked and registered under the store lock, which revocations
+        // hold while they cut: none can fall between the two.
+        let store = self.store.lock().unwrap();
+        let member = store.signed_in(&session, session::now())?.id;
+        #[cfg(test)]
+        if let Some(between) = self.between.lock().unwrap().as_ref() {
+            between();
+        }
+        if let Some(connection) = connection {
+            self.track(member, Some(session), connection);
+        }
+        Some(member)
+    }
+
+    /// Registers a connection acting for `member`: cut once the member is
+    /// disabled or removed, or `session` (if any) ends. The latest request
+    /// on a connection decides, as proxies reuse them. Callers that checked
+    /// the store hold its lock (lock order: store, then connections).
+    pub fn track(&self, member: Uuid, session: Option<[u8; 16]>, connection: &Connection) {
+        let mut connections = self.connections.lock().unwrap();
+        connections.retain(|_, (_, live)| live.strong_count() > 0);
+        connections.insert(
+            connection.key(),
+            (Holder { member, session }, Arc::downgrade(&connection.0)),
+        );
+    }
+
+    /// Cuts tracked connections whose member or session `store` no longer
+    /// signs in, but `keep`: the connection asking, which carries only its
+    /// own reply (HTTP/1.1 runs one request at a time). It closes once that
+    /// reply is sent (`Connection::close_after_reply`).
+    fn cut_ended(&self, store: &Store, keep: Option<&Connection>) -> usize {
+        let now = session::now();
+        let keep = keep.map(Connection::key);
+        let mut connections = self.connections.lock().unwrap();
+        let mut cut = 0;
+        connections.retain(|key, (holder, live)| {
+            let Some(live) = live.upgrade() else {
+                return false;
+            };
+            let valid = match &holder.session {
+                Some(id) => store
+                    .signed_in(id, now)
+                    .is_some_and(|m| m.id == holder.member),
+                None => store.member(holder.member).is_some_and(|m| !m.disabled),
+            };
+            if valid {
+                return true;
+            }
+            if Some(*key) == keep {
+                live.close_after_reply();
+            } else {
+                live.cut();
+                cut += 1;
+            }
+            false
+        });
+        if cut > 0 {
+            tracing::info!("team: closed {cut} connection(s) of ended sessions");
+        }
+        cut
+    }
+
+    /// Cuts connections whose sessions expired; run periodically.
+    fn cut_expired(&self) {
+        let store = self.store.lock().unwrap();
+        self.cut_ended(&store, None);
+    }
+
+    /// Changes the store through `change`, all or nothing: it's saved, or
+    /// left as it was. Refused if it would leave no enabled admin who can
+    /// sign in. Then cuts connections whose sessions it ended, but `keep`.
+    fn change<T>(
+        &self,
+        keep: Option<&Connection>,
+        change: impl FnOnce(&mut Store) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        let mut store = self.store.lock().unwrap();
+        let mut next = store.clone();
+        let value = change(&mut next)?;
+        next.drop_orphaned_invites();
+        if store.has_admin() && !next.has_admin() {
+            return Err(Refusal(
+                StatusCode::CONFLICT,
+                "At least one enabled admin with a passkey must remain.".into(),
+            ));
+        }
+        self.save(&next)
+            .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+        *store = next;
+        self.cut_ended(&store, keep);
+        Ok(value)
     }
 
     /// Ends the request's session, if it has one; other browsers stay
     /// signed in.
-    fn sign_out(&self, headers: &HeaderMap) -> Result<(), Refusal> {
+    fn sign_out(&self, headers: &HeaderMap, keep: Option<&Connection>) -> Result<(), Refusal> {
         let Some(id) = self.session_id(headers) else {
             return Ok(());
         };
@@ -231,6 +384,7 @@ impl Team {
                 store.restore_session(member, ended);
                 return Err(Refusal(StatusCode::INTERNAL_SERVER_ERROR, error));
             }
+            self.cut_ended(&store, keep);
         }
         Ok(())
     }
@@ -406,10 +560,29 @@ impl Team {
         used.insert(id, expires).is_none()
     }
 
-    fn open<T: for<'de> Deserialize<'de>>(&self, sealed: &str) -> Option<T> {
-        self.keys
+    /// Seals ceremony state for the browser to hand back, bound to its
+    /// purpose, so one ceremony's state can't finish another.
+    fn seal_for<T: Serialize>(&self, purpose: Purpose, state: &T) -> String {
+        self.keys.seal(
+            &serde_json::to_vec(&serde_json::json!({ "purpose": purpose, "state": state }))
+                .unwrap(),
+        )
+    }
+
+    /// Opens state `seal_for` sealed for `purpose`; `None` for another's.
+    fn open_for<T: for<'de> Deserialize<'de>>(&self, purpose: Purpose, sealed: &str) -> Option<T> {
+        #[derive(Deserialize)]
+        struct Sealed {
+            purpose: Purpose,
+            state: serde_json::Value,
+        }
+        let sealed: Sealed = self
+            .keys
             .open(sealed)
-            .and_then(|plain| serde_json::from_slice(&plain).ok())
+            .and_then(|plain| serde_json::from_slice(&plain).ok())?;
+        (sealed.purpose == purpose)
+            .then(|| serde_json::from_value(sealed.state).ok())
+            .flatten()
     }
 
     fn login_start(&self) -> Result<(String, serde_json::Value), Refusal> {
@@ -418,13 +591,13 @@ impl Team {
             .webauthn
             .start_discoverable_authentication()
             .map_err(Refusal::from)?;
-        let sealed = self.keys.seal(
-            &serde_json::to_vec(&SignIn {
+        let sealed = self.seal_for(
+            Purpose::SignIn,
+            &SignIn {
                 id: session::random_id(),
                 expires: session::now() + CEREMONY_TTL,
                 state,
-            })
-            .unwrap(),
+            },
         );
         // webauthn-rs asks for conditional mediation (autofill); the page
         // asks from a button instead.
@@ -442,7 +615,7 @@ impl Team {
     ) -> Result<String, Refusal> {
         let expired = || Refusal::unauthorized("This sign-in expired. Try again.");
         let unknown = || Refusal::unauthorized("This passkey isn't enrolled for a member here.");
-        let ceremony: SignIn = self.open(sealed).ok_or_else(expired)?;
+        let ceremony: SignIn = self.open_for(Purpose::SignIn, sealed).ok_or_else(expired)?;
         if ceremony.expires <= session::now() {
             return Err(expired());
         }
@@ -555,39 +728,24 @@ impl Team {
         if !self.needs_bootstrap() {
             return Err(already_set_up());
         }
-        let name = request.name.trim().to_owned();
-        let email = Some(request.email.trim().to_owned()).filter(|e| !e.is_empty());
-        if name.is_empty() || name.chars().count() > MAX_NAME {
-            return Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                format!("Give a name of at most {MAX_NAME} characters."),
-            ));
-        }
-        if email
-            .as_ref()
-            .is_some_and(|e| e.len() > MAX_EMAIL || !e.contains('@'))
-        {
-            return Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                "That email address isn't valid.".into(),
-            ));
-        }
+        let (name, email) = profile(&request.name, &request.email, false)?;
         let member = Uuid::new_v4();
         let (options, state) = self
             .webauthn
             .start_passkey_registration(member, email.as_deref().unwrap_or(&name), &name, None)
             .map_err(Refusal::from)?;
-        let sealed = self.keys.seal(
-            &serde_json::to_vec(&Enrollment {
+        let sealed = self.seal_for(
+            Purpose::Bootstrap,
+            &Enrollment {
                 id: session::random_id(),
                 expires: session::now() + CEREMONY_TTL,
                 member,
                 name,
                 email,
                 setup: request.setup,
+                invite: None,
                 state,
-            })
-            .unwrap(),
+            },
         );
         Ok((sealed, discoverable(options)))
     }
@@ -599,7 +757,9 @@ impl Team {
         label: String,
     ) -> Result<String, Refusal> {
         let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
-        let enrollment: Enrollment = self.open(sealed).ok_or_else(expired)?;
+        let enrollment: Enrollment = self
+            .open_for(Purpose::Bootstrap, sealed)
+            .ok_or_else(expired)?;
         if enrollment.expires <= session::now() {
             return Err(expired());
         }
@@ -656,6 +816,202 @@ impl Team {
         };
         tracing::info!(name = enrollment.name, "team: first admin enrolled");
         Ok(cookie)
+    }
+
+    /// Starts an invited member's enrollment. The invite is checked here and
+    /// spent when enrollment finishes, so a dismissed prompt can retry.
+    fn join_start(&self, request: JoinStart) -> Result<(String, serde_json::Value), Refusal> {
+        self.admit()?;
+        let invite = self
+            .store
+            .lock()
+            .unwrap()
+            .pending_invite(&request.code, session::now())
+            .map(|invite| invite.code_hash.clone())
+            .ok_or_else(invite_gone)?;
+        let (name, email) = profile(&request.name, &request.email, true)?;
+        let member = Uuid::new_v4();
+        let (options, state) = self
+            .webauthn
+            .start_passkey_registration(member, email.as_deref().unwrap_or(&name), &name, None)
+            .map_err(Refusal::from)?;
+        let sealed = self.seal_for(
+            Purpose::Join,
+            &Enrollment {
+                id: session::random_id(),
+                expires: session::now() + CEREMONY_TTL,
+                member,
+                name,
+                email,
+                setup: None,
+                invite: Some(invite),
+                state,
+            },
+        );
+        Ok((sealed, discoverable(options)))
+    }
+
+    /// Adds the invited member, spending the invite, and signs them in.
+    fn join_finish(
+        &self,
+        sealed: &str,
+        credential: &RegisterPublicKeyCredential,
+        label: String,
+    ) -> Result<String, Refusal> {
+        let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
+        let enrollment: Enrollment = self.open_for(Purpose::Join, sealed).ok_or_else(expired)?;
+        if enrollment.expires <= session::now() {
+            return Err(expired());
+        }
+        let invite = enrollment.invite.ok_or_else(expired)?;
+        let passkey = self
+            .webauthn
+            .finish_passkey_registration(credential, &enrollment.state)
+            .map_err(Refusal::from)?;
+        if !self.spend(enrollment.id, enrollment.expires) {
+            return Err(expired());
+        }
+        let id = b64().encode(passkey.cred_id());
+        let now = session::now();
+        let mut store = self.store.lock().unwrap();
+        if store.enrolled(&id) {
+            return Err(Refusal::unauthorized("This passkey is already enrolled."));
+        }
+        let mut next = store.clone();
+        let invite = next.take_invite(&invite, now).ok_or_else(invite_gone)?;
+        next.members.push(Member {
+            id: enrollment.member,
+            name: enrollment.name.clone(),
+            email: enrollment.email,
+            role: invite.role,
+            created: now,
+            invited_by: invite.created_by,
+            last_sign_in: Some(now),
+            disabled: false,
+            sign_in: vec![SignInMethod::Passkey(MemberPasskey {
+                id: id.clone(),
+                label,
+                created: now,
+                last_used: Some(now),
+                passkey,
+            })],
+            sessions: Vec::new(),
+        });
+        // Saved with the session, or not at all: the invite stays usable.
+        let cookie = self.new_session(&mut next, enrollment.member, &id, now)?;
+        *store = next;
+        drop(store);
+        tracing::info!(name = enrollment.name, role = ?invite.role, "team: member joined");
+        Ok(cookie)
+    }
+
+    /// Starts adding a passkey for a signed-in member.
+    fn passkey_start(&self, member: Uuid) -> Result<(String, serde_json::Value), Refusal> {
+        let (name, user, existing) = {
+            let store = self.store.lock().unwrap();
+            let member = store.member(member).ok_or_else(not_a_member)?;
+            if member.passkeys().count() >= MAX_PASSKEYS {
+                return Err(Refusal(
+                    StatusCode::CONFLICT,
+                    format!("A member has at most {MAX_PASSKEYS} passkeys; remove one first."),
+                ));
+            }
+            let existing: Vec<CredentialID> = member
+                .passkeys()
+                .map(|p| p.passkey.cred_id().clone())
+                .collect();
+            (
+                member.name.clone(),
+                member.email.clone().unwrap_or_else(|| member.name.clone()),
+                existing,
+            )
+        };
+        let (options, state) = self
+            .webauthn
+            .start_passkey_registration(member, &user, &name, Some(existing))
+            .map_err(Refusal::from)?;
+        let sealed = self.seal_for(
+            Purpose::AddPasskey,
+            &NewPasskey {
+                id: session::random_id(),
+                expires: session::now() + CEREMONY_TTL,
+                member,
+                state,
+            },
+        );
+        Ok((sealed, discoverable(options)))
+    }
+
+    fn passkey_finish(
+        &self,
+        member: Uuid,
+        sealed: &str,
+        credential: &RegisterPublicKeyCredential,
+        label: String,
+    ) -> Result<(), Refusal> {
+        let expired = || Refusal::unauthorized("This enrollment expired. Try again.");
+        let ceremony: NewPasskey = self
+            .open_for(Purpose::AddPasskey, sealed)
+            .ok_or_else(expired)?;
+        if ceremony.expires <= session::now() || ceremony.member != member {
+            return Err(expired());
+        }
+        let passkey = self
+            .webauthn
+            .finish_passkey_registration(credential, &ceremony.state)
+            .map_err(Refusal::from)?;
+        if !self.spend(ceremony.id, ceremony.expires) {
+            return Err(expired());
+        }
+        let id = b64().encode(passkey.cred_id());
+        let now = session::now();
+        self.change(None, |store| {
+            if store.enrolled(&id) {
+                return Err(Refusal(
+                    StatusCode::CONFLICT,
+                    "This passkey is already enrolled.".into(),
+                ));
+            }
+            let member = store.member_mut(member).ok_or_else(not_a_member)?;
+            if member.passkeys().count() >= MAX_PASSKEYS {
+                return Err(Refusal(
+                    StatusCode::CONFLICT,
+                    format!("A member has at most {MAX_PASSKEYS} passkeys; remove one first."),
+                ));
+            }
+            member.sign_in.push(SignInMethod::Passkey(MemberPasskey {
+                id,
+                label,
+                created: now,
+                last_used: None,
+                passkey,
+            }));
+            Ok(())
+        })
+    }
+
+    /// The page an invite link opens.
+    fn join_page(&self) -> Response {
+        let origin = escape(&self.origin);
+        let host = escape(&self.host);
+        page_with(
+            "Join",
+            &format!(
+                " data-origin=\"{origin}\" data-join-start=\"/team/join/start\" \
+                 data-join-finish=\"/team/join/finish\""
+            ),
+            &format!(
+                "<h1>Join {host}</h1>\
+                 <p>An admin invited you. Give your name and email, then create a passkey \
+                 to sign in with on this device.</p>\
+                 <form id=\"join\">\
+                 <label>Your name<input name=\"display-name\" autocomplete=\"name\" \
+                 maxlength=\"{MAX_NAME}\" required></label>\
+                 <label>Email<input name=\"email\" type=\"email\" \
+                 autocomplete=\"email\" maxlength=\"{MAX_EMAIL}\" required></label>\
+                 <button type=\"submit\">Create your passkey</button></form>"
+            ),
+        )
     }
 
     /// The sign-in page: the first admin's setup until one can sign in.
@@ -748,6 +1104,38 @@ impl Team {
     }
 }
 
+/// A member's name and email, trimmed and checked.
+fn profile(
+    name: &str,
+    email: &str,
+    email_required: bool,
+) -> Result<(String, Option<String>), Refusal> {
+    let name = name.trim().to_owned();
+    let email = Some(email.trim().to_owned()).filter(|e| !e.is_empty());
+    if name.is_empty() || name.chars().count() > MAX_NAME {
+        return Err(Refusal(
+            StatusCode::BAD_REQUEST,
+            format!("Give a name of at most {MAX_NAME} characters."),
+        ));
+    }
+    if email_required && email.is_none() {
+        return Err(Refusal(
+            StatusCode::BAD_REQUEST,
+            "Give an email address.".into(),
+        ));
+    }
+    if email
+        .as_ref()
+        .is_some_and(|e| e.len() > MAX_EMAIL || !e.contains('@'))
+    {
+        return Err(Refusal(
+            StatusCode::BAD_REQUEST,
+            "That email address isn't valid.".into(),
+        ));
+    }
+    Ok((name, email))
+}
+
 /// Registration options that ask for a discoverable credential, which
 /// sign-in finds without naming it.
 fn discoverable(options: CreationChallengeResponse) -> serde_json::Value {
@@ -762,6 +1150,19 @@ fn discoverable(options: CreationChallengeResponse) -> serde_json::Value {
     options
 }
 
+fn invite_gone() -> Refusal {
+    Refusal::unauthorized(
+        "This invite was used, revoked, or has expired. Ask an admin for a new one.",
+    )
+}
+
+fn not_a_member() -> Refusal {
+    Refusal(
+        StatusCode::FORBIDDEN,
+        "Only a team member signed in with a passkey can do this.".into(),
+    )
+}
+
 fn already_set_up() -> Refusal {
     Refusal(
         StatusCode::CONFLICT,
@@ -774,7 +1175,7 @@ pub fn public_route(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET => matches!(
             path,
-            "/connect/login" | "/connect/signin.js" | "/team/session"
+            "/connect/login" | "/connect/signin.js" | "/team/session" | "/team/join"
         ),
         Method::POST => matches!(
             path,
@@ -783,6 +1184,8 @@ pub fn public_route(method: &Method, path: &str) -> bool {
                 | "/team/login/finish"
                 | "/team/bootstrap/start"
                 | "/team/bootstrap/finish"
+                | "/team/join/start"
+                | "/team/join/finish"
         ),
         _ => false,
     }
@@ -825,6 +1228,14 @@ struct BootstrapFinish {
 }
 
 #[derive(Deserialize)]
+struct JoinStart {
+    code: String,
+    name: String,
+    #[serde(default)]
+    email: String,
+}
+
+#[derive(Deserialize)]
 struct LoginFinish {
     ceremony: String,
     credential: PublicKeyCredential,
@@ -861,6 +1272,25 @@ pub fn routes() -> Router {
             ),
         )
         .route(
+            "/team/join/start",
+            post(|Json(body): Json<JoinStart>| async move {
+                let (ceremony, options) = team()?.join_start(body)?;
+                Ok::<_, Refusal>(Json(
+                    serde_json::json!({ "ceremony": ceremony, "options": options }),
+                ))
+            }),
+        )
+        .route(
+            "/team/join/finish",
+            post(
+                |headers: HeaderMap, Json(body): Json<BootstrapFinish>| async move {
+                    let label = crate::connect::passkeys::device_label(&headers);
+                    let cookie = team()?.join_finish(&body.ceremony, &body.credential, label)?;
+                    Ok::<_, Refusal>(signed_in(cookie))
+                },
+            ),
+        )
+        .route(
             "/team/bootstrap/finish",
             post(
                 |headers: HeaderMap, Json(body): Json<BootstrapFinish>| async move {
@@ -874,6 +1304,10 @@ pub fn routes() -> Router {
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()
         .route(
+            "/team/join",
+            axum::routing::get(|| async { Ok::<_, Refusal>(team()?.join_page()) }),
+        )
+        .route(
             "/team/session",
             axum::routing::get(|headers: HeaderMap| async move {
                 if get().and_then(|team| team.session(&headers)).is_some() {
@@ -885,20 +1319,22 @@ pub fn routes() -> Router {
         )
         .route(
             "/team/logout",
-            post(|headers: HeaderMap| async move {
-                // Revoked first: a cleared cookie alone could be replayed.
-                team()?.sign_out(&headers)?;
-                Ok::<_, Refusal>((
-                    StatusCode::NO_CONTENT,
-                    [
-                        (
-                            header::SET_COOKIE,
-                            session::clear_named_cookie(MEMBER_COOKIE),
-                        ),
-                        (header::CACHE_CONTROL, "no-store".to_owned()),
-                    ],
-                ))
-            }),
+            post(
+                |headers: HeaderMap, connection: Option<Extension<Connection>>| async move {
+                    // Revoked first: a cleared cookie alone could be replayed.
+                    team()?.sign_out(&headers, connection.as_deref())?;
+                    Ok::<_, Refusal>((
+                        StatusCode::NO_CONTENT,
+                        [
+                            (
+                                header::SET_COOKIE,
+                                session::clear_named_cookie(MEMBER_COOKIE),
+                            ),
+                            (header::CACHE_CONTROL, "no-store".to_owned()),
+                        ],
+                    ))
+                },
+            ),
         )
         .route(
             "/api/team/setup",
@@ -928,6 +1364,18 @@ pub fn routes() -> Router {
             }),
         )
         .merge(ceremonies)
+        .merge(api::routes())
+}
+
+/// Cuts members' connections whose sessions expired, every minute.
+pub fn spawn_maintenance(team: Arc<Team>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            team.cut_expired();
+        }
+    });
 }
 
 /// `oodi team-setup`: print a one-time link that sets up the first admin at
@@ -1086,12 +1534,85 @@ mod tests {
         assert_eq!(selection["residentKey"], "required");
         assert_eq!(selection["userVerification"], "required");
         assert_eq!(options["publicKey"]["rp"]["id"], "localhost");
-        let enrollment: Enrollment = team.open(&sealed).unwrap();
+        let enrollment: Enrollment = team.open_for(Purpose::Bootstrap, &sealed).unwrap();
         assert_eq!(enrollment.name, "Ada");
         assert_eq!(enrollment.email.as_deref(), Some("ada@example.com"));
         // Sealed for this process: another can't open it.
         let other = Team::new("http://localhost:5173", &dir.join("state.json"), "t").unwrap();
-        assert!(other.open::<serde_json::Value>(&sealed).is_none());
+        assert!(other
+            .open_for::<serde_json::Value>(Purpose::Bootstrap, &sealed)
+            .is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A credential that parses; finishing refuses before checking it.
+    pub(crate) fn unchecked_credential() -> RegisterPublicKeyCredential {
+        serde_json::from_value(serde_json::json!({
+            "id": "AA",
+            "rawId": "AA",
+            "type": "public-key",
+            "response": { "attestationObject": "AA", "clientDataJSON": "AA" },
+            "extensions": {},
+        }))
+        .unwrap()
+    }
+
+    /// An invite's enrollment can't finish as the first admin's, which
+    /// would make an admin of a member's invite, nor the reverse.
+    #[test]
+    fn ceremonies_finish_only_as_what_they_started() {
+        let dir = temp();
+        let team = team(&dir);
+        let code = team
+            .store
+            .lock()
+            .unwrap()
+            .invite(Role::Member, None, session::now())
+            .unwrap();
+        let (join, _) = team
+            .join_start(JoinStart {
+                code,
+                name: "Cy".into(),
+                email: "cy@example.com".into(),
+            })
+            .unwrap();
+        let (bootstrap, _) = team
+            .bootstrap_start(
+                BootstrapStart {
+                    token: "t".repeat(32),
+                    setup: None,
+                    name: "Ada".into(),
+                    email: String::new(),
+                },
+                false,
+            )
+            .unwrap();
+        let credential = unchecked_credential();
+        let expired = "This enrollment expired. Try again.";
+        let refused = team
+            .bootstrap_finish(&join, &credential, "Key".into())
+            .err()
+            .unwrap();
+        assert_eq!(
+            (refused.0, refused.1.as_str()),
+            (StatusCode::UNAUTHORIZED, expired)
+        );
+        let refused = team
+            .join_finish(&bootstrap, &credential, "Key".into())
+            .err()
+            .unwrap();
+        assert_eq!(
+            (refused.0, refused.1.as_str()),
+            (StatusCode::UNAUTHORIZED, expired)
+        );
+        assert!(team.open_for::<SignIn>(Purpose::SignIn, &join).is_none());
+        assert!(team.open_for::<Enrollment>(Purpose::Join, &join).is_some());
+        // Each reaches its own credential check, which the dummy fails.
+        let checked = team
+            .bootstrap_finish(&bootstrap, &credential, "Key".into())
+            .err()
+            .unwrap();
+        assert_eq!(checked.1, "The passkey wasn't accepted.");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1126,7 +1647,7 @@ mod tests {
         // Starting doesn't spend it, so a failed attempt can start again.
         let sealed = start("", Some(code), true).unwrap();
         assert!(start("", Some(code), true).is_ok());
-        let enrollment: Enrollment = team.open(&sealed).unwrap();
+        let enrollment: Enrollment = team.open_for(Purpose::Bootstrap, &sealed).unwrap();
         assert_eq!(enrollment.setup.as_deref(), Some(code));
         assert!(team.setup_code(code, true));
         assert!(start("", Some(code), true).is_err(), "a spent code worked");
@@ -1165,7 +1686,7 @@ mod tests {
         // A store that can't be written: a directory in its place.
         std::fs::remove_file(&team.path).unwrap();
         std::fs::create_dir(&team.path).unwrap();
-        assert!(team.sign_out(&headers).is_err());
+        assert!(team.sign_out(&headers, None).is_err());
         assert_eq!(
             team.session(&headers),
             Some(ada),
@@ -1187,7 +1708,7 @@ mod tests {
         assert_eq!(store.member(ada).unwrap().sessions.len(), sessions);
         drop(store);
         std::fs::remove_dir(&team.path).unwrap();
-        team.sign_out(&headers).unwrap();
+        team.sign_out(&headers, None).unwrap();
         assert_eq!(team.session(&headers), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1216,7 +1737,7 @@ mod tests {
             header::COOKIE,
             format!("{MEMBER_COOKIE}={other}").parse().unwrap(),
         );
-        team.sign_out(&headers).unwrap();
+        team.sign_out(&headers, None).unwrap();
         assert_eq!(team.session(&headers), None);
         assert!(team.session(&elsewhere).is_some());
         let reloaded = Team::new("http://localhost:5173", &dir.join("state.json"), "t").unwrap();

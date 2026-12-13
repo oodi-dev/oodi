@@ -377,6 +377,28 @@ permissions (see [chat permissions](chat.md#permissions)), and `[chat]`'s
 its chat's session; **Restart step** starts a new chat. **Continue in the TUI**
 is off for a task's agents until the task ends, as oodi prompts them as chats.
 
+## Usage limits
+
+A task whose agent runs out of its subscription's usage limit, such as
+Claude Code's 5-hour limit, waits for the limit to reset instead of waiting
+for you. It stays under **Running**, doesn't notify, and its status says
+when it goes on, such as `Usage limit reached · resumes at 4:51 PM`.
+
+- **An agent that hit the limit** in a chat [pauses](chat.md#usage-limits)
+  and continues by itself a minute after the reset; the step goes on from
+  there.
+- **New agents** of that CLI wait too, for every step: planners,
+  implementers, reviewers, and fixes. So do follow-ups to an agent that is
+  paused. A CLI counts as out of its limit while one of its chats is paused
+  on it, or while the [Usage](usage.md) page last read one of its limits at
+  100%. The task says when it continues, and starts the agent then.
+
+The time spent waiting shows on the [timeline](#timeline) as **Waiting on a
+usage limit**. With `[chat] resume-after-limit = false`, or when you choose
+**Don't resume** in the chat, the limit is an agent error that needs you, as
+for any other. Agents in terminals (`--interface tui`) can't tell oodi about
+the limit, so their steps stop on it as before.
+
 ## Reporting
 
 Each agent ends its step by running `oodi task report`, which is how oodi
@@ -430,7 +452,7 @@ steps; select a step's bar there to go to that step.
 | --- | --- |
 | Solid, in color | An agent at work: planning, implementing, reviewing, or fixing |
 | Faded | An attempt stopped by restarting the step |
-| Hatched | Waiting for you |
+| Hatched | Waiting for you, or for a [usage limit](#usage-limits) to reset |
 | Outlined | The pull request's checks |
 | Muted | The merge queue, from the merge request until the merge |
 | Dashed | Waiting on tasks: blocked until the tasks it runs after merged |

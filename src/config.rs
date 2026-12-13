@@ -792,6 +792,9 @@ pub enum SubCommand {
     /// Print a one-time link that sets up team mode's first admin at the
     /// team URL, where the access token can't be used (oodi connect).
     TeamSetup,
+    /// Print a one-time link that invites a new team member (team mode).
+    /// Needs the access token or a pane of an admin's.
+    Invite(crate::team::api::InviteArgs),
     /// Add team members whose passkeys an authenticator already holds, read
     /// as JSON from stdin, before the server starts (browser tests).
     #[command(hide = true)]

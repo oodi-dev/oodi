@@ -647,6 +647,23 @@ pub struct Wait {
     pub reason: AttentionReason,
 }
 
+/// The task waits for an agent CLI's usage limit to reset (`[chat]
+/// resume-after-limit`): its step's agent paused on it, or a launch of that
+/// CLI held until then.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct LimitWait {
+    pub agent: AgentCli,
+    /// The step whose agent is paused; `None` while launches are held.
+    pub step: Option<usize>,
+    /// Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub since: u64,
+    /// When oodi resumes the agent or launches, in Unix seconds.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub until: u64,
+}
+
 /// Merges the two waits with the shortest time between them, counting that
 /// time as waiting, so no wait goes unrecorded.
 fn merge_closest(waits: &mut Vec<Wait>) {
@@ -654,11 +671,24 @@ fn merge_closest(waits: &mut Vec<Wait>) {
         let end = waits[i].until.unwrap_or(waits[i].since);
         waits[i + 1].since.saturating_sub(end)
     };
-    let Some(i) = (0..waits.len().saturating_sub(1)).min_by_key(|&i| gap(i)) else {
+    // Waits of one reason first, so an open wait keeps its reason.
+    let Some(i) = (0..waits.len().saturating_sub(1))
+        .min_by_key(|&i| (waits[i].reason != waits[i + 1].reason, gap(i)))
+    else {
         return;
     };
     let next = waits.remove(i + 1);
     waits[i].until = next.until;
+    if next.until.is_none() {
+        waits[i].reason = next.reason;
+    }
+}
+
+/// The open wait for a usage limit (`limit`), or for the user.
+fn open_wait(waits: &[Wait], limit: bool) -> Option<usize> {
+    waits
+        .iter()
+        .rposition(|w| w.until.is_none() && (w.reason == AttentionReason::UsageLimit) == limit)
 }
 
 /// A step's launch and report times in Unix milliseconds.
@@ -694,6 +724,9 @@ pub enum AttentionReason {
     ForgeUnreachable,
     /// The pull request was closed without being merged.
     PrClosed,
+    /// Only a wait's reason, never attention: an agent CLI's usage limit
+    /// ran out, so the task waited for its reset, not for the user.
+    UsageLimit,
 }
 
 impl AttentionReason {
@@ -949,6 +982,10 @@ pub struct Task {
     /// pull request's checks failed, oldest first.
     #[serde(default)]
     pub waits: Vec<Wait>,
+    /// What the task waits for now that isn't the user: an agent CLI's
+    /// usage limit to reset.
+    #[serde(default)]
+    pub limit_wait: Option<LimitWait>,
     /// The sum of its steps' usage; `None` if none reported any.
     #[serde(default)]
     pub usage: Option<AgentUsage>,
@@ -1153,10 +1190,56 @@ impl Task {
         }
     }
 
+    /// Sets what the task waits for that isn't the user, recording it as a
+    /// `UsageLimit` wait: in the paused step, or the task for held launches.
+    /// A wait whose step or agent changes is a new one.
+    pub(crate) fn set_limit_wait(&mut self, next: Option<LimitWait>) {
+        let next = next.filter(|_| self.phase == Phase::Running);
+        let same = |a: &LimitWait, b: &LimitWait| a.agent == b.agent && a.step == b.step;
+        if let (Some(current), Some(next)) = (&mut self.limit_wait, &next) {
+            if same(current, next) {
+                current.until = next.until;
+                return;
+            }
+        }
+        let now = now();
+        if self.limit_wait.take().is_some() {
+            for waits in
+                std::iter::once(&mut self.waits).chain(self.steps.iter_mut().map(|s| &mut s.waits))
+            {
+                if let Some(i) = open_wait(waits, true) {
+                    waits[i].until = Some(now.max(waits[i].since));
+                }
+            }
+        }
+        let Some(mut next) = next else { return };
+        next.since = now;
+        let waits = match next.step.and_then(|i| self.steps.get_mut(i)) {
+            Some(step) => &mut step.waits,
+            None => &mut self.waits,
+        };
+        waits.push(Wait {
+            since: now,
+            until: None,
+            reason: AttentionReason::UsageLimit,
+        });
+        if waits.len() > MAX_WAITS {
+            merge_closest(waits);
+        }
+        self.limit_wait = Some(next);
+    }
+
     /// Records what it waits for: closes the open wait when its attention
     /// cleared or changed, or the step it was in ended, and opens one for a
     /// new attention, in the current step or, outside one, the task.
     fn sync_waits(&mut self, before: Option<&Attention>) {
+        // The paused step ended, or the task stopped running.
+        if self.limit_wait.as_ref().is_some_and(|wait| {
+            self.phase != Phase::Running
+                || wait.step.is_some_and(|step| step + 1 != self.steps.len())
+        }) {
+            self.set_limit_wait(None);
+        }
         let attention = self.attention.clone().filter(|_| !self.phase.finished());
         let owner =
             (self.phase == Phase::Running && !self.steps.is_empty()).then(|| self.steps.len() - 1);
@@ -1167,7 +1250,7 @@ impl Task {
                     .enumerate()
                     .map(|(i, s)| (Some(i), &s.waits)),
             )
-            .find(|(_, waits)| waits.last().is_some_and(|w| w.until.is_none()))
+            .find(|(_, waits)| open_wait(waits, false).is_some())
             .map(|(owner, _)| owner);
         let key = |a: &Attention| (a.reason, a.since);
         let changed = before.map(key) != attention.as_ref().map(key);
@@ -1185,7 +1268,7 @@ impl Task {
                 Some(index) => &mut self.steps[index].waits,
                 None => &mut self.waits,
             };
-            if let Some(wait) = waits.last_mut() {
+            if let Some(wait) = open_wait(waits, false).map(|i| &mut waits[i]) {
                 wait.until = Some(now.max(wait.since));
             }
         }
@@ -2406,6 +2489,7 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         merge_in_flight: false,
         attention: None,
         waits: Vec::new(),
+        limit_wait: None,
         usage: None,
         check_rounds: Vec::new(),
         request: None,

@@ -196,7 +196,8 @@ try {
     assert.equal(await status(bob, '/api/sessions'), 200);
     // And back in.
     await signInButton(ada).click();
-    await ada.waitForURL(`${url}/`);
+    // Back where it was, whichever redirect won.
+    await ada.waitForURL((u) => !u.pathname.startsWith('/connect/'));
     await terminal(ada);
     assert.equal((await me(ada)).name, 'Ada');
   });

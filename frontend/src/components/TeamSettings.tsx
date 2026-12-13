@@ -1,0 +1,631 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Heading } from '@astryxdesign/core/Heading';
+import { useClipboard } from '@astryxdesign/core/hooks';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { InfoTip } from '@astryxdesign/core/InfoTip';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Timestamp } from '@astryxdesign/core/Timestamp';
+import type {
+  Account,
+  AccountPasskey,
+  CreatedInvite,
+  InviteView,
+  MemberView,
+  Role,
+  TeamMe,
+} from '../generated/protocol';
+import { useAlertWidth } from '../lib/dialogSize';
+import { createPasskey } from '../lib/passkeys';
+import { signInPath, signOut } from '../lib/signIn';
+import { useStore } from '../state/store';
+import { needsPasskey } from './AuthGate';
+import { QrCode } from './QrCode';
+
+/** A failed request, with the server's message. */
+class Failed extends Error {}
+
+/** A team API request; JSON in and out. Passkey 401s go to the sign-in page. */
+async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      cache: 'no-store',
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new Failed("Couldn't reach oodi.");
+  }
+  if (needsPasskey(response)) throw new Failed('Sign in again.');
+  if (!response.ok) throw new Failed((await response.text()) || response.statusText);
+  return (response.status === 204 ? null : await response.json()) as T;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
+
+const REFRESH_MS = 5000;
+
+/**
+ * Calls `refresh` every few seconds while the tab is visible, and when it is
+ * shown or focused again, so what others change shows up.
+ */
+function useRefresh(refresh: () => void, enabled = true) {
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    if (!enabled) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') latest.current();
+    };
+    const timer = setInterval(tick, REFRESH_MS);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [enabled]);
+}
+
+/** Who this tab is signed in as, in team mode; `null` until known or outside it. */
+export function useTeamMe(): TeamMe | null {
+  const teamUrl = useStore((s) => s.config?.team_url ?? null);
+  const [me, setMe] = useState<TeamMe | null>(null);
+  const generation = useRef(0);
+  const load = useCallback(() => {
+    const mine = ++generation.current;
+    fetch('/api/team/me', { cache: 'no-store' })
+      .then((response) => (response.ok ? (response.json() as Promise<TeamMe>) : null))
+      .then((value) => {
+        // Keep the last answer over a failed refresh.
+        if (mine === generation.current && value) setMe(value);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!teamUrl) return;
+    load();
+    return () => {
+      generation.current++;
+    };
+  }, [teamUrl, load]);
+  // A role an admin changes shows without reopening Settings.
+  useRefresh(load, !!teamUrl);
+  return teamUrl ? me : null;
+}
+
+/**
+ * Runs one request at a time (others are dropped), keeping its name while
+ * busy and its error.
+ */
+function useActions() {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
+  const run = useCallback(async <T,>(name: string, action: () => Promise<T>): Promise<T | undefined> => {
+    if (running.current) return undefined;
+    running.current = true;
+    setBusy(name);
+    setError(null);
+    try {
+      return await action();
+    } catch (failure) {
+      setError(message(failure));
+      return undefined;
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
+  }, []);
+  return { busy, error, run };
+}
+
+const ROLE_OPTIONS = [
+  { value: 'member', label: 'Member' },
+  { value: 'admin', label: 'Admin', description: 'Also invites and manages members, and upgrades the server.' },
+];
+
+function InviteLink({ invite }: { invite: CreatedInvite }) {
+  const { copy, isCopied } = useClipboard({ announce: 'Copied' });
+  return (
+    <VStack gap={2} hAlign="start">
+      <QrCode text={invite.url} />
+      <Text type="code" className="break-all select-text" data-invite-link>
+        {invite.url}
+      </Text>
+      <Button
+        label={isCopied ? 'Copied' : 'Copy link'}
+        icon={<Icon icon={isCopied ? 'check' : 'copy'} />}
+        onClick={() => void copy(invite.url)}
+      />
+      <Text color="secondary">
+        Send it to the new {invite.invite.role}. It works once and expires{' '}
+        <Timestamp value={invite.invite.expires} format="relative" type="inherit" color="inherit" />; it won&apos;t be
+        shown again.
+      </Text>
+    </VStack>
+  );
+}
+
+type Confirm = { kind: 'disable' | 'remove'; member: MemberView };
+
+/** Settings → Members (admins): invites, and members' roles and access. */
+export function MembersSettings({ me }: { me: TeamMe }) {
+  const alertWidth = useAlertWidth();
+  const { busy, error, run } = useActions();
+  const [members, setMembers] = useState<MemberView[]>([]);
+  const [invites, setInvites] = useState<InviteView[]>([]);
+  const [role, setRole] = useState<Role>('member');
+  const [created, setCreated] = useState<CreatedInvite | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+
+  // Bumped by every request, so an older refresh's reply is dropped.
+  const stamp = useRef(0);
+  const fetchAll = useCallback(async () => {
+    const mine = ++stamp.current;
+    const [members, invites] = await Promise.all([
+      call<MemberView[]>('/api/team/members'),
+      call<InviteView[]>('/api/team/invites'),
+    ]);
+    if (mine !== stamp.current) return;
+    setMembers(members);
+    setInvites(invites);
+    // A link that was used or revoked meanwhile is no use to show.
+    setCreated((shown) => (shown && invites.some((i) => i.id === shown.invite.id) ? shown : null));
+  }, []);
+  const load = useCallback(() => run('load', fetchAll), [run, fetchAll]);
+  const act = <T,>(name: string, action: () => Promise<T>) =>
+    run(name, () => {
+      stamp.current++;
+      return action();
+    });
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // Joins and others' changes show up while this is open; quietly, and not
+  // over a change of ours in flight, whose reply is newer.
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+  useRefresh(() => {
+    if (!busyNow.current) fetchAll().catch(() => {});
+  });
+
+  const invite = () =>
+    act('invite', async () => {
+      const result = await call<CreatedInvite>('/api/team/invites', 'POST', { role });
+      setCreated(result);
+      setInvites((current) => [...current, result.invite]);
+    });
+  const revoke = (id: string) =>
+    act('revoke', async () => {
+      await call(`/api/team/invites/${encodeURIComponent(id)}`, 'DELETE');
+      setInvites((current) => current.filter((i) => i.id !== id));
+      if (created?.invite.id === id) setCreated(null);
+    });
+  const change = (member: MemberView, body: { role?: Role; disabled?: boolean }) =>
+    act('change', async () => {
+      const changed = await call<MemberView>(`/api/team/members/${member.id}`, 'POST', body);
+      setMembers((current) => current.map((m) => (m.id === changed.id ? changed : m)));
+      // Their invites may have ended with their role.
+      void fetchAll().catch(() => {});
+    });
+  const remove = (member: MemberView) =>
+    act('remove', async () => {
+      await call(`/api/team/members/${member.id}`, 'DELETE');
+      setMembers((current) => current.filter((m) => m.id !== member.id));
+      // Their invites may have ended with their role.
+      void fetchAll().catch(() => {});
+    });
+
+  return (
+    <VStack gap={6}>
+      {error && <Banner status="error" title={error} />}
+      <VStack gap={3}>
+        <HStack gap={1} vAlign="center">
+          <Heading level={3}>Invite</Heading>
+          <InfoTip
+            label="About invites"
+            content="An invite link works once, for 72 hours. Whoever opens it gives a name and email and creates a passkey. `oodi invite` prints one too."
+          />
+        </HStack>
+        <HStack gap={2} vAlign="end" wrap="wrap">
+          <Selector
+            label="Role"
+            options={ROLE_OPTIONS}
+            value={role}
+            onChange={(value) => setRole((value ?? 'member') as Role)}
+            width={200}
+          />
+          <Button
+            label="Create invite link"
+            variant="primary"
+            isLoading={busy === 'invite'}
+            onClick={() => void invite()}
+          />
+        </HStack>
+        {created && <InviteLink invite={created} />}
+        {invites.length > 0 && (
+          <List hasDividers edge="flush" aria-label="Pending invites">
+            {invites.map((pending) => (
+              <ListItem
+                key={pending.id}
+                label={`Invite for a new ${pending.role}`}
+                description={
+                  <Text type="supporting" color="secondary">
+                    {pending.created_by ? `From ${pending.created_by} · ` : ''}
+                    expires <Timestamp value={pending.expires} format="relative" type="inherit" color="inherit" />
+                  </Text>
+                }
+                endContent={
+                  <IconButton
+                    label="Revoke invite"
+                    tooltip="Revoke"
+                    variant="ghost"
+                    size="sm"
+                    icon={<Trash2 />}
+                    isDisabled={!!busy}
+                    onClick={() => void revoke(pending.id)}
+                  />
+                }
+              />
+            ))}
+          </List>
+        )}
+      </VStack>
+
+      <VStack gap={3}>
+        <HStack gap={1} vAlign="center">
+          <Heading level={3}>Members</Heading>
+          <InfoTip
+            label="About members"
+            content="Members share the server's Unix account and can read each other's files and processes; roles guard against mistakes, not malice. At least one enabled admin must remain."
+          />
+          <IconButton
+            label="Refresh members"
+            tooltip="Refresh"
+            variant="ghost"
+            size="sm"
+            icon={<RefreshCw />}
+            isDisabled={!!busy}
+            onClick={() => void load()}
+          />
+        </HStack>
+        <List hasDividers edge="flush" aria-label="Members">
+          {members.map((member) => {
+            const self = member.id === me.id;
+            return (
+              <ListItem
+                key={member.id}
+                data-member={member.name}
+                label={
+                  <HStack gap={2} vAlign="center" wrap="wrap">
+                    <Text>{self ? `${member.name} (you)` : member.name}</Text>
+                    {member.role === 'admin' && <Badge label="Admin" variant="info" />}
+                    {member.disabled && <Badge label="Disabled" variant="warning" />}
+                  </HStack>
+                }
+                description={
+                  <Text type="supporting" color="secondary">
+                    {member.email ? `${member.email} · ` : ''}
+                    {member.last_sign_in !== null ? (
+                      <>
+                        signed in <Timestamp value={member.last_sign_in} format="auto" type="inherit" color="inherit" />
+                      </>
+                    ) : (
+                      'never signed in'
+                    )}
+                    {` · ${member.passkeys} ${member.passkeys === 1 ? 'passkey' : 'passkeys'}`}
+                  </Text>
+                }
+                endContent={
+                  <MoreMenu
+                    label={`Manage ${member.name}`}
+                    size="sm"
+                    isDisabled={!!busy}
+                    alignment="end"
+                    items={[
+                      member.role === 'admin'
+                        ? { label: 'Make member', onClick: () => void change(member, { role: 'member' }) }
+                        : { label: 'Make admin', onClick: () => void change(member, { role: 'admin' }) },
+                      member.disabled
+                        ? { label: 'Enable', onClick: () => void change(member, { disabled: false }) }
+                        : { label: 'Disable', onClick: () => setConfirm({ kind: 'disable', member }) },
+                      { type: 'divider' },
+                      {
+                        label: 'Remove',
+                        variant: 'destructive',
+                        onClick: () => setConfirm({ kind: 'remove', member }),
+                      },
+                    ]}
+                  />
+                }
+              />
+            );
+          })}
+        </List>
+      </VStack>
+
+      <AlertDialog
+        isOpen={confirm !== null}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        width={alertWidth}
+        title={confirm?.kind === 'remove' ? `Remove ${confirm.member.name}?` : `Disable ${confirm?.member.name}?`}
+        description={
+          confirm?.kind === 'remove'
+            ? 'Their passkeys are removed, and every tab and connection they opened closes. Invite them again to bring them back.'
+            : 'They are signed out, every tab and connection they opened closes, and they can’t sign in until enabled again.'
+        }
+        actionLabel={confirm?.kind === 'remove' ? 'Remove' : 'Disable'}
+        isActionLoading={busy === 'change' || busy === 'remove'}
+        onAction={() => {
+          if (!confirm) return;
+          const done = confirm.kind === 'remove' ? remove(confirm.member) : change(confirm.member, { disabled: true });
+          void done.then(() => setConfirm(null));
+        }}
+      />
+    </VStack>
+  );
+}
+
+function PasskeyRow({
+  passkey,
+  last,
+  busy,
+  onRename,
+  onRemove,
+}: {
+  passkey: AccountPasskey;
+  last: boolean;
+  busy: boolean;
+  onRename: (label: string) => Promise<boolean>;
+  onRemove: () => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  if (editing !== null) {
+    const save = async () => {
+      if (await onRename(editing)) setEditing(null);
+    };
+    return (
+      <ListItem
+        label={
+          <TextInput
+            label="Passkey name"
+            isLabelHidden
+            value={editing}
+            onChange={setEditing}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void save();
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setEditing(null);
+              }
+            }}
+            hasAutoFocus
+          />
+        }
+        endContent={
+          <HStack gap={1}>
+            <Button label="Save" size="sm" variant="primary" isDisabled={busy} onClick={() => void save()} />
+            <Button label="Cancel" size="sm" onClick={() => setEditing(null)} />
+          </HStack>
+        }
+      />
+    );
+  }
+  return (
+    <ListItem
+      label={
+        <HStack gap={2} vAlign="center">
+          <Text>{passkey.label}</Text>
+          {passkey.current && <Badge label="This browser" />}
+        </HStack>
+      }
+      description={
+        <Text type="supporting" color="secondary">
+          Added <Timestamp value={passkey.created} format="date" type="inherit" color="inherit" />
+          {passkey.last_used !== null && (
+            <>
+              {' · last used '}
+              <Timestamp value={passkey.last_used} format="auto" type="inherit" color="inherit" />
+            </>
+          )}
+        </Text>
+      }
+      endContent={
+        <HStack gap={1}>
+          <IconButton
+            label={`Rename ${passkey.label}`}
+            tooltip="Rename"
+            variant="ghost"
+            size="sm"
+            icon={<Pencil />}
+            isDisabled={busy}
+            onClick={() => setEditing(passkey.label)}
+          />
+          <IconButton
+            label={`Remove ${passkey.label}`}
+            tooltip={last ? 'Your last passkey can’t be removed' : 'Remove'}
+            variant="ghost"
+            size="sm"
+            icon={<Trash2 />}
+            isDisabled={busy || last}
+            onClick={onRemove}
+          />
+        </HStack>
+      }
+    />
+  );
+}
+
+/** Settings → Account (members): name, email, passkeys, and signing out. */
+export function AccountSettings() {
+  const alertWidth = useAlertWidth();
+  const { busy, error, run } = useActions();
+  const [account, setAccount] = useState<Account | null>(null);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [removing, setRemoving] = useState<AccountPasskey | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  // Replies update the account; the name and email draft is set only on
+  // load and by a save it still matches.
+  useEffect(() => {
+    void run('load', async () => {
+      const loaded = await call<Account>('/api/team/account');
+      setAccount(loaded);
+      setName(loaded.name);
+      setEmail(loaded.email ?? '');
+    });
+  }, [run]);
+  const draft = useRef({ name, email });
+  draft.current = { name, email };
+
+  if (!account) return error ? <Banner status="error" title={error} /> : null;
+
+  const changed = name.trim() !== account.name || email.trim() !== (account.email ?? '');
+  const save = () =>
+    run('save', async () => {
+      const sent = { name, email };
+      const saved = await call<Account>('/api/team/account', 'POST', { name: name.trim(), email: email.trim() });
+      setAccount(saved);
+      if (draft.current.name === sent.name && draft.current.email === sent.email) {
+        setName(saved.name);
+        setEmail(saved.email ?? '');
+      }
+    });
+  const add = () =>
+    run('add', async () => {
+      const started = await call<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>(
+        '/api/team/account/passkeys/start',
+        'POST',
+      );
+      let credential;
+      try {
+        credential = await createPasskey(started.options.publicKey);
+      } catch (failure) {
+        throw new Failed(
+          failure instanceof DOMException && failure.name === 'NotAllowedError'
+            ? 'The passkey prompt was dismissed.'
+            : message(failure),
+        );
+      }
+      setAccount(
+        await call<Account>('/api/team/account/passkeys/finish', 'POST', { ceremony: started.ceremony, credential }),
+      );
+    });
+  const rename = async (passkey: AccountPasskey, label: string) =>
+    (await run('rename', async () => {
+      setAccount(
+        await call<Account>(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'POST', { label }),
+      );
+      return true;
+    })) === true;
+  const remove = (passkey: AccountPasskey) =>
+    run('remove', async () => {
+      await call(`/api/team/account/passkeys/${encodeURIComponent(passkey.id)}`, 'DELETE');
+      // This browser's own passkey: its session ended.
+      if (passkey.current) location.assign(signInPath());
+      else setAccount(await call<Account>('/api/team/account'));
+    });
+  const signOutEverywhere = () =>
+    run('sign-out', async () => {
+      await call('/api/team/account/sign-out-everywhere', 'POST');
+      location.assign(signInPath());
+    });
+
+  return (
+    <VStack gap={6}>
+      {error && <Banner status="error" title={error} />}
+      <VStack gap={3}>
+        <Heading level={3}>You</Heading>
+        <TextInput label="Name" value={name} onChange={setName} autoComplete="name" />
+        <TextInput label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" isOptional />
+        <HStack>
+          <Button
+            label="Save"
+            variant="primary"
+            isLoading={busy === 'save'}
+            isDisabled={!changed || !name.trim() || (!!busy && busy !== 'save')}
+            onClick={() => void save()}
+          />
+        </HStack>
+      </VStack>
+
+      <VStack gap={3}>
+        <HStack gap={1} vAlign="center">
+          <Heading level={3}>Passkeys</Heading>
+          <InfoTip
+            label="About passkeys"
+            content="You sign in with any of these. Removing one signs out the browsers that signed in with it."
+          />
+        </HStack>
+        <List hasDividers edge="flush" aria-label="Your passkeys">
+          {account.passkeys.map((passkey) => (
+            <PasskeyRow
+              key={passkey.id}
+              passkey={passkey}
+              last={account.passkeys.length <= 1}
+              busy={!!busy}
+              onRename={(label) => rename(passkey, label)}
+              onRemove={() => setRemoving(passkey)}
+            />
+          ))}
+        </List>
+        <HStack gap={2} wrap="wrap">
+          <Button
+            label="Add a passkey"
+            isLoading={busy === 'add'}
+            isDisabled={!!busy && busy !== 'add'}
+            onClick={() => void add()}
+          />
+        </HStack>
+      </VStack>
+
+      <VStack gap={3}>
+        <Heading level={3}>Sessions</Heading>
+        <HStack gap={2} wrap="wrap">
+          <Button label="Sign out" onClick={() => void signOut()} />
+          <Button
+            label="Sign out everywhere"
+            variant="destructive"
+            isDisabled={!!busy}
+            onClick={() => setSigningOut(true)}
+          />
+        </HStack>
+      </VStack>
+
+      <AlertDialog
+        isOpen={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        width={alertWidth}
+        title="Remove this passkey?"
+        description={`${removing?.label ?? 'It'} can no longer sign in, and browsers signed in with it are signed out.${removing?.current ? ' This browser too.' : ''}`}
+        actionLabel="Remove passkey"
+        isActionLoading={busy === 'remove'}
+        onAction={() => removing && void remove(removing).then(() => setRemoving(null))}
+      />
+      <AlertDialog
+        isOpen={signingOut}
+        onOpenChange={setSigningOut}
+        width={alertWidth}
+        title="Sign out everywhere?"
+        description="Every browser you signed in with is signed out, this one too, and their terminals close. Your passkeys stay."
+        actionLabel="Sign out everywhere"
+        isActionLoading={busy === 'sign-out'}
+        onAction={() => void signOutEverywhere()}
+      />
+    </VStack>
+  );
+}

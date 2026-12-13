@@ -118,7 +118,7 @@ pub struct Due {
 
 /// `RESUME_DELAY`, or the hidden `OODI_LIMIT_RESUME_DELAY` (seconds) for
 /// tests.
-fn resume_delay() -> u64 {
+pub(crate) fn resume_delay() -> u64 {
     static DELAY: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
         std::env::var("OODI_LIMIT_RESUME_DELAY")
             .ok()
@@ -726,6 +726,41 @@ impl Chats {
         review.due = due;
         review.look_up = look_up;
         review
+    }
+
+    /// `[chat] resume-after-limit`: usage limits pause chats.
+    pub fn resumes_after_limit(&self) -> bool {
+        self.enabled()
+    }
+
+    /// The pane's chat's pause on a usage limit.
+    pub fn pause_of(&self, pane: Uuid) -> Option<ChatPause> {
+        let enabled = self.enabled();
+        self.chats.lock().unwrap().get(&pane)?.pause(enabled)
+    }
+
+    /// Whether the pane's chat stopped on a usage limit it won't resume
+    /// from by itself, as the user chose Don't resume.
+    pub fn stopped_on_limit(&self, pane: Uuid) -> bool {
+        let enabled = self.enabled();
+        self.chats.lock().unwrap().get(&pane).is_some_and(|chat| {
+            enabled && chat.limited_turn().is_some() && chat.pause(enabled).is_none()
+        })
+    }
+
+    /// When the latest pause of `agent`'s chats resumes, if one does after
+    /// `now` (Unix seconds): until then, its usage limit holds.
+    pub fn exhausted(&self, agent: AgentCli, now: u64) -> Option<u64> {
+        let enabled = self.enabled();
+        self.chats
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|chat| chat.info.agent == agent)
+            .filter_map(|chat| chat.pause(enabled))
+            .map(|pause| pause.resumes_at)
+            .filter(|at| *at > now)
+            .max()
     }
 
     /// Whether the pane's chat is paused on a usage limit.

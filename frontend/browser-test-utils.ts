@@ -348,15 +348,20 @@ export function teamMembers(): Record<string, TeamMember> {
 
 /**
  * Gives `page` a virtual authenticator (Chromium only), holding `member`'s
- * passkey if given; returns its ID.
+ * passkey if given; returns its ID. Chromium allows one `internal` (platform)
+ * authenticator; others can be `usb` security keys.
  */
-export async function addAuthenticator(page: Page, member?: TeamMember): Promise<string> {
+export async function addAuthenticator(
+  page: Page,
+  member?: TeamMember,
+  transport: 'internal' | 'usb' = 'internal',
+): Promise<string> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: {
       protocol: 'ctap2',
-      transport: 'internal',
+      transport,
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: true,
