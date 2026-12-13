@@ -1,6 +1,6 @@
 //! Members' homes: one directory per member's handle under `[team] homes`,
 //! made from `[team] skeleton` when they first sign in (or first need it),
-//! and the environment their panes start with (`member_env`).
+//! and the environment their panes start with (`prepare`).
 //!
 //! Homes separate logins and settings, not access: every member runs as the
 //! same Unix account and can read every home. Unix only: on Windows, the
@@ -364,6 +364,24 @@ struct SetupReport {
     steps: Vec<SetupStep>,
 }
 
+/// What a setup report says failed, if anything.
+fn failures(report: &SetupReport) -> Option<String> {
+    let failed: Vec<String> = report
+        .steps
+        .iter()
+        .filter_map(|step| {
+            let reason = match (step.change.as_str(), &step.error) {
+                ("failed" | "conflict", Some(error)) => error.as_str(),
+                ("failed", None) => "failed",
+                ("conflict", None) => "something oodi didn't write is in the way",
+                _ => return None,
+            };
+            Some(format!("{}: {reason}", step.path.display()))
+        })
+        .collect();
+    (!failed.is_empty()).then(|| format!("setup failed for {}", failed.join("; ")))
+}
+
 /// Whether `path`, which needn't exist, stays inside `home` once links are
 /// resolved: its deepest existing ancestor (or itself) must resolve there.
 fn stays_inside(home: &Path, path: &Path) -> bool {
@@ -427,25 +445,8 @@ pub fn skill(home: &Path, setup: bool) -> Result<Vec<AgentSkill>, String> {
                 outside.join(", ")
             ));
         }
-        let failed: Vec<String> = report(&["skill", "setup", "--json"])?
-            .steps
-            .into_iter()
-            .filter(|step| matches!(step.change.as_str(), "failed" | "conflict"))
-            .map(|step| match step.error {
-                Some(error) => format!("{}: {error}", step.path.display()),
-                None => format!(
-                    "{}: {} oodi didn't write is in the way",
-                    step.path.display(),
-                    if step.change == "conflict" {
-                        "something"
-                    } else {
-                        "it failed;"
-                    }
-                ),
-            })
-            .collect();
-        if !failed.is_empty() {
-            return Err(format!("setup failed for {}", failed.join("; ")));
+        if let Some(error) = failures(&report(&["skill", "setup", "--json"])?) {
+            return Err(error);
         }
     }
     let out = run(&["skill", "status", "--json"])?;
@@ -608,6 +609,24 @@ mod tests {
         assert!(stays_inside(&home, &home.join(".grok/hooks/oodi.json")));
         assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn setup_failures_name_their_steps() {
+        let report: SetupReport = serde_json::from_value(serde_json::json!({ "steps": [
+            { "path": "/h/.claude/settings.json", "change": "updated" },
+            { "path": "/h/.codex/hooks.json", "change": "failed", "error": "permission denied" },
+            { "path": "/h/.agents/skills/oodi", "change": "conflict" },
+            { "path": "/h/.grok/hooks/oodi.json", "change": "failed" },
+        ] }))
+        .unwrap();
+        assert_eq!(
+            failures(&report).unwrap(),
+            "setup failed for /h/.codex/hooks.json: permission denied; \
+             /h/.agents/skills/oodi: something oodi didn't write is in the way; \
+             /h/.grok/hooks/oodi.json: failed"
+        );
+        assert_eq!(failures(&SetupReport { steps: Vec::new() }), None);
     }
 
     #[test]
