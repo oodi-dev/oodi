@@ -1,9 +1,9 @@
 # Chat
 
-`src/chat/` runs Claude Code, Codex, agy, Grok Build, or GitHub Copilot CLI headless in a pane and shows it
+`src/chat/` runs Claude Code, Codex, agy, Grok Build, OpenCode, or GitHub Copilot CLI headless in a pane and shows it
 over the pane as a chat (`ChatSurface.tsx`). The pane runs the hidden `oodi
 agent-host`, which spawns the agent (`claude -p --input-format stream-json`,
-`codex app-server`, `agy acp`, `grok agent stdio`, `copilot --acp --stdio`; the last three speak ACP,
+`codex app-server`, `agy acp`, `grok agent stdio`, `opencode acp`, `copilot --acp --stdio`; the last four speak ACP,
 `drivers/acp.rs` with a `Flavor` each: Grok's approval mode is `_meta`
 `autoMode`/`yoloMode` when a session opens, its model `grok agent -m`, so
 the session lists that model's efforts, and its effort the
@@ -72,7 +72,7 @@ with a `processId`, still open at `turn/completed`, whose late
 clears it, and a resume resyncs terminals from
 `thread/backgroundTerminals/list`; Grok: `_x.ai/task_backgrounded`/`task_completed`
 and `subagent_spawned`/`subagent_finished` in `_x.ai/session_notification`,
-never `_x.ai/sessions/changed`, which calls the session idle; agy: none, as
+never `_x.ai/sessions/changed`, which calls the session idle; OpenCode: none reported over ACP; agy: none, as
 its prompt turn waits for background commands and daemon tasks may never
 end); `ChatState.background` keeps it, and `Shown` makes a chat with work
 and no turn running `Waiting`, with the set summed up as the status's
@@ -96,8 +96,44 @@ no turn running start one, which ends after `QUIET` without updates
 ACP driver ignores notifications naming another session (a Grok subagent's
 child session). Prompts sent during a Grok wake turn wait for it. Host lifecycles skip screen scans and `observe_background`, as
 the host's agent is outside the pane's foreground group. The fake agents
-(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `copilot`) run
+(`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
+
+## OpenCode
+
+OpenCode 1.19.6 sends `configOptions` on `session/new` and `session/resume`.
+Its `model` option supplies provider/model IDs for `SessionInfo.models` and
+the chat menu, including in guests. Use `session/set_config_option` for
+`model`, `effort`, and `mode` (the OpenCode agent, typically build or plan).
+Wait for a model switch before checking its efforts. The session reports
+context in `usage_update`. Continue in the TUI runs `opencode --session ID`.
+
+For `ask` and `accept-edits`, `chat/opencode.rs` reads the effective rules
+with `opencode debug config` in the launch directory. Never log that output.
+It adds defaults to `OPENCODE_CONFIG_CONTENT` for the ACP child. Set
+`bash` to ask for build, general, plan and explore. In `ask`, set `edit`
+only for build and general. A global edit rule would override the built-in
+plan and explore restrictions. In `accept-edits`, approve edit requests in
+the driver. Leave explicit policies, including wildcard tool names such as `b*`,
+and custom agents alone. OpenCode
+1.19.6 uses the last matching rule. Where a global tool has only specific
+patterns, put the fallback first in the agent's rules, then copy the
+patterns in their original order. Merging a wildcard into the global
+object would append it after the patterns, masking even denials.
+
+The TUI's `--auto` flag is absent from
+ACP. For `auto` and `bypass` the driver approves each request once, leaving
+OpenCode's own denials in force. Global plugins load in ACP. The host sets
+`OODI_CHAT_HOST` on the child so the status plugin skips notifications.
+The context plugin remains the sole source of pane context.
+
+OpenCode sends pending calls with empty arguments and locations. Wait for
+the first tool update to emit those calls with their inputs and file links.
+Completed `apply_patch` calls carry per-file diffs in `rawOutput.metadata.files`.
+
+OpenCode also sends `fs/write_text_file` with client filesystem support
+disabled. Acknowledge it without touching the filesystem. OpenCode writes
+the file and prints a stack trace if the client rejects the request.
 
 ## GitHub Copilot CLI
 

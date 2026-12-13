@@ -307,7 +307,9 @@ async fn main() {
         ),
     );
 
-    let console_layer = tracing_subscriber::fmt::layer().with_filter(console_filter);
+    let console_layer = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_filter(console_filter);
 
     let log_dir = persistence::log_dir().filter(|_| file_level.trim() != "off");
     let mut log_errors = Vec::new();

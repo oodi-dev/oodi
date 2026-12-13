@@ -1,5 +1,5 @@
 // A fake headless agent for chat browser tests: `claude -p --input-format
-// stream-json`, `codex app-server`, `agy acp`, `grok agent stdio`, and `copilot --acp --stdio`. Each prompt runs a script
+// stream-json`, `codex app-server`, `agy acp`, `opencode acp`, `grok agent stdio`, and `copilot --acp --stdio`. Each prompt runs a script
 // picked by its words (see `script`); a task step's prompt runs the fake
 // agent's own turn (`claude` with FAKE_TURN_ONLY) and replies with its output.
 // "crash" exits, as an agent that died.
@@ -17,7 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
-type Agent = 'claude' | 'codex' | 'agy' | 'grok' | 'copilot';
+type Agent = 'claude' | 'codex' | 'agy' | 'grok' | 'opencode' | 'copilot';
 const agent = process.argv[2] as Agent;
 const args = process.argv.slice(3);
 const dir = process.env.OODI_FAKE_AGENTS;
@@ -638,7 +638,7 @@ async function codex() {
   }
 }
 
-// ---- Antigravity CLI, Grok Build and Copilot: ACP ----
+// ---- Antigravity CLI, Grok Build, OpenCode and Copilot: ACP ----
 const ACP = {
   agy: {
     models: [
@@ -650,6 +650,13 @@ const ACP = {
       { id: 'accept-edits', name: 'Accept edits' },
       { id: 'auto', name: 'Auto' },
     ],
+  },
+  opencode: {
+    models: [
+      { modelId: 'local/test', name: 'Test' },
+      { modelId: 'local/other', name: 'Other' },
+    ],
+    modes: [{ id: 'build', name: 'build' }, { id: 'plan', name: 'plan' }],
   },
   copilot: {
     models: [
@@ -671,7 +678,7 @@ const ACP = {
   },
 };
 
-async function acp(flavor: 'agy' | 'grok' | 'copilot') {
+async function acp(flavor: 'agy' | 'grok' | 'opencode' | 'copilot') {
   const { models, modes } = ACP[flavor];
   let session = `fake-${flavor}-${process.pid}`;
   let model = models[0].modelId;
@@ -679,15 +686,18 @@ async function acp(flavor: 'agy' | 'grok' | 'copilot') {
   let cancelled = false;
   const update = (body: Record<string, unknown>) =>
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: session, update: body } });
-  let effort = 'medium';
-  let permissions = 'off';
+  const copilot = flavor === 'copilot';
+  const effortKey = copilot ? 'reasoning_effort' : 'effort';
+  const levels = copilot ? ['medium', 'high'] : ['low', 'high'];
+  const values: Record<string, string> = { model, mode: modes[0].id, [effortKey]: levels[0], allow_all: 'off' };
   const configOptions = () => [
-    { id: 'allow_all', currentValue: permissions },
-    { id: 'model', currentValue: model, options: models.map(({ modelId, name }) => ({ value: modelId, name })) },
-    { id: 'reasoning_effort', currentValue: effort, options: [{ value: 'medium' }, { value: 'high' }] },
+    { id: 'model', currentValue: values.model, options: models.map((m) => ({ value: m.modelId, name: m.name })) },
+    { id: 'mode', currentValue: values.mode, options: modes.map((m) => ({ value: m.id, name: m.name })) },
+    { id: effortKey, currentValue: values[effortKey], options: levels.map((value) => ({ value, name: value })) },
+    ...(copilot ? [{ id: 'allow_all', currentValue: values.allow_all }] : []),
   ];
-  const opened = () => ({
-    ...(flavor === 'copilot' && { configOptions: configOptions() }),
+  const opened = () => flavor === 'opencode' ? { sessionId: session, configOptions: configOptions() } : ({
+    ...(copilot && { configOptions: configOptions() }),
     sessionId: session,
     models: { currentModelId: model, availableModels: models },
     modes: { currentModeId: 'default', availableModes: modes },
@@ -800,10 +810,8 @@ async function acp(flavor: 'agy' | 'grok' | 'copilot') {
       case 'session/set_mode':
       case 'session/set_config_option':
         log({ [message.method]: params });
-        if (flavor === 'copilot') {
-          if (params.configId === 'model') model = params.value;
-          if (params.configId === 'reasoning_effort') effort = params.value;
-          if (params.configId === 'allow_all') permissions = params.value;
+        if (copilot || flavor === 'opencode') {
+          values[params.configId] = params.value;
           reply({ configOptions: configOptions() });
         } else reply({});
         break;
@@ -824,5 +832,5 @@ async function acp(flavor: 'agy' | 'grok' | 'copilot') {
 }
 
 process.on('SIGTERM', () => process.exit(0));
-const run: Record<Agent, () => Promise<void>> = { claude, codex, agy: () => acp('agy'), grok: () => acp('grok'), copilot: () => acp('copilot') };
+const run: Record<Agent, () => Promise<void>> = { claude, codex, agy: () => acp('agy'), grok: () => acp('grok'), opencode: () => acp('opencode'), copilot: () => acp('copilot') };
 await run[agent]();

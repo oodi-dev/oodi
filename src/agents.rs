@@ -60,8 +60,12 @@ impl AgentCli {
 
     pub fn supports_chat(self) -> bool {
         match self {
-            Self::Claude | Self::Codex | Self::Agy | Self::Grok | Self::Copilot => true,
-            Self::Opencode => false,
+            Self::Claude
+            | Self::Codex
+            | Self::Agy
+            | Self::Grok
+            | Self::Opencode
+            | Self::Copilot => true,
         }
     }
 

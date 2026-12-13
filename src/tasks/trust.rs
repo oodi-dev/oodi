@@ -195,7 +195,7 @@ fn trust_file(cli: AgentCli, home: &Path, account: bool) -> Option<TrustFile> {
         ),
         AgentCli::Copilot => (
             tool_dir(home, account, "COPILOT_HOME", ".copilot").join("config.json"),
-            |contents| folder_list(crate::jsonc::parse_jsonc(contents), "trustedFolders"),
+            |contents| folder_list(crate::jsonc::parse(contents), "trustedFolders"),
             true,
         ),
         AgentCli::Grok => (
@@ -341,7 +341,8 @@ fn record_copilot(home: &Path, folder: &Path) -> Result<(), String> {
             .split_inclusive('\n')
             .take_while(|line| line.trim_start().starts_with("//"))
             .collect();
-        let mut config = crate::jsonc::parse_jsonc(contents).map_err(|e| e.to_string())?;
+        let mut config =
+            crate::jsonc::parse::<serde_json::Value>(contents).map_err(|e| e.to_string())?;
         let folders = config
             .as_object_mut()
             .ok_or_else(|| format!("{} isn't a JSON object", file.display()))?
@@ -651,7 +652,7 @@ mod tests {
         assert!(grant(AgentCli::Copilot).is_empty());
         let contents = std::fs::read_to_string(copilot).unwrap();
         assert!(contents.starts_with(header));
-        let settings = crate::jsonc::parse_jsonc(&contents).unwrap();
+        let settings = crate::jsonc::parse::<serde_json::Value>(&contents).unwrap();
         assert_eq!(
             settings,
             serde_json::json!({"theme":"dark","trustedFolders":["/other",real]})

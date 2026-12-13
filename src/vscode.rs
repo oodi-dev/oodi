@@ -577,7 +577,7 @@ async fn read_user_file(source: &Source) -> Option<serde_json::Value> {
     if text.trim().is_empty() {
         return None;
     }
-    crate::jsonc::parse_jsonc(&text)
+    crate::jsonc::parse(&text)
         .inspect_err(|e| tracing::warn!("VS Code: {path}: {e}"))
         .ok()
 }

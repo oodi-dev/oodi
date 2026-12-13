@@ -109,7 +109,7 @@ pub fn driver(agent: AgentCli, options: Options) -> Box<dyn Driver> {
         AgentCli::Claude => Box::new(claude::Claude::new(options)),
         AgentCli::Codex => Box::new(codex::Codex::new(options)),
         AgentCli::Agy => Box::new(acp::Acp::new(acp::Flavor::Agy, options)),
-        AgentCli::Opencode => unreachable!("chat support required"),
+        AgentCli::Opencode => Box::new(acp::Acp::new(acp::Flavor::Opencode, options)),
         AgentCli::Copilot => Box::new(acp::Acp::new(acp::Flavor::Copilot, options)),
         AgentCli::Grok => Box::new(acp::Acp::new(acp::Flavor::Grok, options)),
     }
@@ -122,7 +122,7 @@ pub fn permissions_of(agent: AgentCli, mode: &str) -> Option<Permissions> {
         AgentCli::Codex => codex::permissions_of(mode),
         // agy shows `default` for Bypass too, which is a flag.
         AgentCli::Agy => None,
-        // Grok's approval modes are flags, not session modes.
+        // Grok and OpenCode set approvals separately from session modes.
         AgentCli::Grok | AgentCli::Opencode | AgentCli::Copilot => None,
     }
 }
@@ -154,7 +154,7 @@ pub fn min_version(agent: AgentCli) -> [u64; 3] {
         AgentCli::Claude => [2, 1, 336],
         AgentCli::Codex => [0, 173, 0],
         AgentCli::Agy => [1, 5, 24],
-        AgentCli::Opencode => unreachable!("chat support required"),
+        AgentCli::Opencode => [1, 19, 6],
         AgentCli::Copilot => [1, 0, 125],
         AgentCli::Grok => [2, 0, 9],
     }

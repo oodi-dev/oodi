@@ -1,5 +1,5 @@
 /// Parse JSON with comments and trailing commas.
-pub fn parse_jsonc(text: &str) -> serde_json::Result<serde_json::Value> {
+pub fn parse<T: serde::de::DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // Drop comments.
     let mut plain = String::with_capacity(text.len());
@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn parses_settings_with_comments_and_trailing_commas() {
-        let value = parse_jsonc(
+        let value = parse::<serde_json::Value>(
             "\u{feff}{\n  // line\n  \"a\": \"//not a comment\", /* block */\n  \"b\": [1, 2,],\n  \"c\": \"q\\\",\",\n}\n",
         )
         .unwrap();
@@ -66,6 +66,6 @@ mod tests {
             value,
             serde_json::json!({ "a": "//not a comment", "b": [1, 2], "c": "q\"," })
         );
-        assert!(parse_jsonc("{\"a\": }").is_err());
+        assert!(parse::<serde_json::Value>("{\"a\": }").is_err());
     }
 }

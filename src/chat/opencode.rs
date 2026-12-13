@@ -1,0 +1,206 @@
+//! OpenCode ACP has no approval flag. Add defaults only where the user
+//! hasn't set a policy. Later matching rules win, even over a deny.
+
+use std::process::Stdio;
+
+use tokio::process::Command;
+
+use super::drivers::Permissions;
+
+// Preserve JSON object order when forwarding inline config and pattern rules.
+use serde_yaml::Value;
+
+pub(super) async fn configure(
+    command: &mut Command,
+    permissions: Permissions,
+) -> Result<(), String> {
+    let mut probe = Command::new(command.as_std().get_program());
+    probe
+        .args(["debug", "config"])
+        .env("OODI_CHAT_HOST", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    // Resolve project config in the same directory as ACP.
+    let mut args = command.as_std().get_args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--pure" {
+            probe.arg(arg);
+        } else if arg == "--cwd" {
+            if let Some(dir) = args.next() {
+                probe.current_dir(dir);
+            }
+        } else if let Some(dir) = arg.to_str().and_then(|s| s.strip_prefix("--cwd=")) {
+            probe.current_dir(dir);
+        }
+    }
+    if let Ok(inherited) = std::env::var("OPENCODE_PERMISSION") {
+        let normalized = normalize(&inherited);
+        for child in [&mut probe, &mut *command] {
+            if let Some(value) = &normalized {
+                child.env("OPENCODE_PERMISSION", value);
+            } else {
+                child.env_remove("OPENCODE_PERMISSION");
+            }
+        }
+    }
+
+    // The output can contain credentials. Never log it or forward it to ACP.
+    let output = tokio::time::timeout(std::time::Duration::from_secs(15), probe.output())
+        .await
+        .map_err(|_| "OpenCode config timed out")?
+        .map_err(|e| format!("cannot read OpenCode config: {e}"))?;
+    if !output.status.success() {
+        return Err("opencode debug config failed".into());
+    }
+    let config: Value =
+        serde_json::from_slice(&output.stdout).map_err(|_| "cannot parse OpenCode config")?;
+    let inherited = std::env::var("OPENCODE_CONFIG_CONTENT").unwrap_or_default();
+    let content = defaults(permissions, &config, &inherited)?;
+    command.env("OPENCODE_CONFIG_CONTENT", content);
+    Ok(())
+}
+
+fn normalize(inherited: &str) -> Option<String> {
+    match serde_json::from_str::<serde_json::Value>(inherited) {
+        Ok(serde_json::Value::Object(_)) => Some(inherited.into()),
+        Ok(serde_json::Value::String(action))
+            if matches!(action.as_str(), "ask" | "deny" | "allow") =>
+        {
+            Some(serde_json::json!({"*":action}).to_string())
+        }
+        _ => {
+            tracing::debug!("ignoring invalid OPENCODE_PERMISSION");
+            None
+        }
+    }
+}
+
+// Permission names themselves can be patterns. Adding a later exact rule
+// would take precedence even over a matching denial.
+fn matches_wildcard(rules: &Value, action: &str) -> bool {
+    rules.as_mapping().is_some_and(|rules| {
+        rules.keys().filter_map(Value::as_str).any(|key| {
+            if !key.contains(['*', '?']) {
+                return false;
+            }
+            let pattern = regex::escape(key).replace(r"\*", ".*").replace(r"\?", ".");
+            regex::Regex::new(&format!("^{pattern}$")).map_or(true, |re| re.is_match(action))
+        })
+    })
+}
+
+fn defaults(permissions: Permissions, config: &Value, inherited: &str) -> Result<String, String> {
+    let mut inline: Value = if inherited.trim().is_empty() {
+        Value::Mapping(Default::default())
+    } else {
+        crate::jsonc::parse(inherited).map_err(|_| "cannot parse OPENCODE_CONFIG_CONTENT")?
+    };
+    if !inline.is_mapping() {
+        return Err("expected an object in OPENCODE_CONFIG_CONTENT".into());
+    }
+    // A global edit rule would also enable edits in plan and explore.
+    for agent in ["build", "general", "plan", "explore"] {
+        let local = &config["agent"][agent]["permission"];
+        for action in ["bash", "edit"] {
+            if action == "edit"
+                && (permissions == Permissions::AcceptEdits || matches!(agent, "plan" | "explore"))
+            {
+                continue;
+            }
+            if !local[action].is_null()
+                || matches_wildcard(local, action)
+                || matches_wildcard(&config["permission"], action)
+            {
+                continue;
+            }
+            let global = &config["permission"][action];
+            if global.is_null() {
+                inline["agent"][agent]["permission"][action] = "ask".into();
+            } else if let Some(patterns) = global.as_mapping() {
+                if !patterns.contains_key("*") {
+                    // mergeDeep would append * after the more specific rules.
+                    let mut rules = serde_yaml::Mapping::new();
+                    rules.insert("*".into(), "ask".into());
+                    rules.extend(patterns.clone());
+                    inline["agent"][agent]["permission"][action] = Value::Mapping(rules);
+                }
+            }
+        }
+    }
+    serde_json::to_string(&inline).map_err(|_| "cannot encode OpenCode config".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn inherited_permissions() {
+        for value in ["ask", "allow", "deny"] {
+            assert_eq!(
+                normalize(&json!(value).to_string()),
+                Some(json!({"*":value}).to_string())
+            );
+        }
+        assert_eq!(normalize("invalid"), None);
+        let patterns = r#"{"bash":{"pwd":"allow","*":"deny"}}"#;
+        assert_eq!(normalize(patterns).as_deref(), Some(patterns));
+    }
+
+    #[test]
+    fn asks_only_for_actions_needing_approval() {
+        for mode in [Permissions::Ask, Permissions::AcceptEdits] {
+            let content = defaults(mode, &Value::Null, "").unwrap();
+            let config: serde_json::Value = serde_json::from_str(&content).unwrap();
+            for name in ["build", "general", "plan", "explore"] {
+                let rules = &config["agent"][name]["permission"];
+                assert_eq!(rules["bash"], "ask");
+                if mode == Permissions::Ask && matches!(name, "build" | "general") {
+                    assert_eq!(rules["edit"], "ask");
+                } else {
+                    assert!(rules["edit"].is_null());
+                }
+            }
+            assert!(config["permission"].is_null());
+        }
+    }
+
+    #[test]
+    fn wildcard_tool_denials_survive_defaults() {
+        let config = serde_json::from_str(
+            r#"{
+            "permission":{"b*":"deny", "web*":"ask"},
+            "agent":{"build":{"permission":{"ed?t":"deny"}}}
+        }"#,
+        )
+        .unwrap();
+        let content = defaults(Permissions::Ask, &config, "").unwrap();
+        let inline: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(
+            inline,
+            json!({"agent":{"general":{"permission":{"edit":"ask"}}}})
+        );
+    }
+
+    #[test]
+    fn keeps_denials_patterns_and_inline_config() {
+        let config = r#"{
+            "permission":{"bash":{"rm *":"deny","git status *":"allow"},"edit":"deny"},
+            "agent":{"plan":{"permission":{"bash":"deny"}}}
+        }"#;
+        let inherited = r#"{"model":"local/test",/* keep */"agent":{"build":{"steps":5,}}}"#;
+        let content = defaults(
+            Permissions::Ask,
+            &serde_json::from_str(config).unwrap(),
+            inherited,
+        )
+        .unwrap();
+        assert!(content.contains(r#""bash":{"*":"ask","rm *":"deny","git status *":"allow"}"#));
+        let inline: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(inline["agent"]["build"]["steps"], 5);
+        assert_eq!(inline["model"], "local/test");
+        assert!(inline["agent"]["build"]["permission"]["edit"].is_null());
+        assert!(inline["agent"]["plan"].is_null());
+    }
+}

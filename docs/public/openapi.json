@@ -11965,7 +11965,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AgentCli",
-                "description": "claude, codex, agy, grok, or copilot; default `[chat] default-agent`."
+                "description": "claude, codex, agy, grok, opencode, or copilot; default `[chat] default-agent`."
               },
               {
                 "type": "null"
