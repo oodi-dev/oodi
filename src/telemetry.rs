@@ -717,13 +717,14 @@ fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCo
                 } else {
                     record.time_unix_nano
                 };
-                let model = text_attr(attrs, "model");
                 let model = if agent == "agy" {
-                    text_attr(attrs, "gen_ai.response.model")
-                        .or_else(|| text_attr(attrs, "gen_ai.request.model"))
-                        .or(model)
+                    ["gen_ai.response.model", "gen_ai.request.model", "model"]
+                        .into_iter()
+                        .filter_map(|key| text_attr(attrs, key))
+                        .map(str::trim)
+                        .find(|name| !name.is_empty() && !name.starts_with("MODEL_PLACEHOLDER_"))
                 } else {
-                    model
+                    text_attr(attrs, "model")
                 }
                 .map(|s| s.chars().take(100).collect());
                 record.attributes.sort_by(|a, b| a.key.cmp(&b.key));
@@ -1094,6 +1095,23 @@ mod tests {
         assert_eq!(snapshot.models[1].model, None);
         assert_eq!(snapshot.models[1].totals.tool_calls, 1.0);
         assert_eq!(snapshot.totals.tool_calls, 1.0);
+    }
+
+    #[test]
+    fn agy_uses_the_first_available_model_name() {
+        let model = |response: &str, request: &str| {
+            let logs = log(
+                NOW,
+                "antigravity.gen_ai.usage",
+                vec![
+                    kv("gen_ai.response.model", json!({"stringValue": response})),
+                    kv("gen_ai.request.model", json!({"stringValue": request})),
+                ],
+            );
+            parse_logs(logs).unwrap().remove(0).model
+        };
+        assert_eq!(model(" ", "fallback").as_deref(), Some("fallback"));
+        assert_eq!(model("", "MODEL_PLACEHOLDER_M532"), None);
     }
 
     #[test]

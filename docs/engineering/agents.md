@@ -38,7 +38,8 @@
 `oodi agy` sets `ANTIGRAVITY_OTEL_ENABLED=true`, exports logs only, and keeps
 the encoded bearer header in `ANTIGRAVITY_OTEL_EXPORTER_OTLP_LOGS_HEADERS`.
 Verified with agy 1.5.30. Each `antigravity.gen_ai.usage` reports one request.
-Prefer `gen_ai.response.model` since the request can name a placeholder.
+Prefer `gen_ai.response.model` over `gen_ai.request.model`. Ignore blank
+names and internal `MODEL_PLACEHOLDER_*` IDs.
 Add cache reads and writes to input. Output already includes thinking.
 Use `antigravity.cost.usd` or, if absent, `antigravity.cost.estimated_list_usd`.
 The captured run in `tests/fixtures/agy-logs.json` had neither. Count only
