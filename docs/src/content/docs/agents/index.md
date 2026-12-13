@@ -186,9 +186,10 @@ lists: a task on Tasks and Needs you, an epic on Epics, a task in the epic
 on an open epic's page, a workspace on Workspaces, and a task anywhere else.
 With the nav collapsed, the **+** is the last item instead, and the counts
 are in each item's tooltip. The **New task**, **New epic**, and **New
-workspace** buttons in the page headers, `<prefix> + T` (`new-task`), and
-the unbound `new-epic` and `new-workspace` actions open it on their kind.
-From Panes, the actions first show that kind's page.
+workspace** buttons in the page headers, and `<prefix> + T`, `E`, and `W`
+(`new-task`, `new-epic`, `new-workspace`) in the Agents view, open it on
+their kind. In Panes, `<prefix> + T` and the unbound `new-epic` and
+`new-workspace` actions first show that kind's page.
 
 The dialog works without the mouse, as do **Add review** and a draft's
 dependency picker:
@@ -231,6 +232,53 @@ can bookmark one:
 `start-view = "agents"` opens the Agents view when the address names no
 session or view, such as when you open oodi at `/`.
 
+### Keys
+
+Every page works from the keyboard: keys without the prefix, while the page
+has focus rather than a text field, a task's terminal or chat, or an editor.
+The footer lists the keys that work right now, for the selected item in its
+state, and tapping one presses it. Actions that can't be undone, like
+deleting, ask first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
+
+`Tab` moves to the next page from the view itself, and between a page's
+sections (its list and the selected item's details) once one has focus.
+Past the last section, it goes on to the next page.
+
+These keys mean the same on every page that has them, but for Live panes,
+whose `o`, `h`, and `r` are older and stay its own (see [below](#live-panes)):
+
+| Key | Action |
+| --- | --- |
+| `Up`/`Down`, `j`/`k` | Move in the focused list |
+| `Enter` | Open |
+| `Esc` | Clear the filter, else go back |
+| `/` | Filter |
+| `n` | New item of the page's kind |
+| `d` | Delete (asks first) |
+| `c` | Cancel (asks first) |
+| `g` | Go to the item's pane or window |
+| `o` | Open in the Panes view |
+| `h` | Show an agent's chat |
+| `=` | Fit an agent's terminal to this screen |
+| `r` | Retry, such as a failed setup |
+| `Tab`/`Shift+Tab` | Next or previous section |
+
+Each page lists its own:
+
+| Page | Keys |
+| --- | --- |
+| Needs you and Tasks | [Tasks](tasks.md#keys), and [a task's details](tasks.md#task-details) |
+| Epics | [Epics](epics.md#keys), with an epic's page |
+| Workspaces | [Workspaces](workspaces.md#keys) |
+| Live panes | [Below](#live-panes) |
+| Usage | [Usage](usage.md#keys) |
+| The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
+
+The prefix keys that go to a page or create something are in
+[Key bindings](../configuration/keybindings.md#agents).
+
+### Live panes
+
 The Live panes page lists every agent on the server, grouped by state with the most urgent first: **blocked**, then
 **done**, **working**, **waiting**, and **idle**. Within a group, the agent
 that has waited longest comes first.
@@ -254,7 +302,8 @@ all sessions. The menu counts each session's agents by state, such as
 | `Up` `Down`, `j` `k` | Move through the list                           |
 | `Left` `Right`, `h` `l` | Move between tiles                           |
 | `1`-`9`              | Select an agent                                 |
-| `Enter`              | Go to that pane                                 |
+| `Enter`, `g`         | Go to that pane                                 |
+| `i`                  | Open its chat over its pane, if it runs as one  |
 | `Space`              | Show or hide its tile                           |
 | `o`                  | Show only this agent's tile, and back to all    |
 | `s`                  | Show the next session's agents, then all again  |

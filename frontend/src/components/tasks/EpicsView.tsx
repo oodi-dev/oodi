@@ -131,6 +131,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const [section, setSection] = useState<string | null>(null);
   // Whether the filter field has focus.
   const [inFilter, setInFilter] = useState(false);
+  // Focus is on the docs editor's toolbar (Go to window, Close), not in the editor.
+  const [inEditorBar, setInEditorBar] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
 
   /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
@@ -276,16 +278,22 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     actions,
     page: epicPage,
     sections: !!selected && showDetail && !epicPage.editor.pane,
+    plannerShown: plannerPane?.id ?? null,
     plannerChatHidden: !!plannerPane && plannerChat && chatHidden.has(plannerPane.id),
     plannerFit: plannerPane && !(plannerChat && !chatHidden.has(plannerPane.id)) ? plannerClaim : null,
     section,
     inDetail,
     inFilter,
+    inEditorBar: inEditorBar && !!epicPage.editor.pane,
     filtering,
     narrow,
     missing,
     showList,
     showDetail,
+  };
+  const startPlanner = (ctx: EpicsCtx) => {
+    if (ctx.actions.canStartPlanner) void ctx.actions.startPlanner();
+    else sectionNamed('detail')?.querySelector<HTMLElement>('[data-epic-planner] input')?.focus();
   };
   const table: PageKeyTable<EpicsCtx> = [
     {
@@ -335,6 +343,21 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         if (!section || !target?.matches('input, textarea')) return false;
         focusSection(section);
       },
+    },
+    // The docs editor view's buttons, while one has focus (the editor itself keeps its keys).
+    {
+      action: 'epic-editor-window',
+      keys: ['g'],
+      label: 'docs window',
+      when: (ctx) => ctx.inEditorBar,
+      run: (ctx) => onGoToPane(ctx.page.editor.pane!.id),
+    },
+    {
+      action: 'epic-editor-close',
+      keys: ['esc'],
+      label: 'close editor',
+      when: (ctx) => ctx.inEditorBar,
+      run: (ctx) => send({ type: 'editor_view', pane_id: ctx.page.editor.pane!.id, op: { kind: 'hide' } }),
     },
     // The epic page's sections, by number.
     ...(['tasks', 'docs', 'history', 'compaction'] as const).map((name, i): PageKey<EpicsCtx> => ({
@@ -605,7 +628,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       keys: ['esc'],
       label: (ctx) => (ctx.narrow || ctx.missing ? 'all epics' : 'back to list'),
       // Beside the list, from the epic to its row.
-      when: (ctx) => (ctx.narrow && !!ctx.selected) || ctx.missing || (ctx.inDetail && ctx.showList),
+      // The docs editor's toolbar closes the editor instead.
+      when: (ctx) =>
+        !ctx.inEditorBar && ((ctx.narrow && !!ctx.selected) || ctx.missing || (ctx.inDetail && ctx.showList)),
       run: (ctx) => {
         if (ctx.narrow || ctx.missing) {
           onSelect(null);
@@ -677,23 +702,42 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           ? "planner's repository"
           : ctx.actions.planner.state === 'none'
             ? 'start planner'
-            : ctx.actions.planner.state === 'failed'
-              ? 'retry planner setup'
-              : 'start new planner',
-      // A planner needing a repository first gets one typed.
-      when: (ctx) => ctx.showDetail && ctx.actions.plannerStartable && !ctx.actions.isBusy('start_planner'),
-      run: (ctx) => {
-        if (ctx.actions.canStartPlanner) void ctx.actions.startPlanner();
-        else sectionNamed('detail')?.querySelector<HTMLElement>('[data-epic-planner] input')?.focus();
-      },
+            : 'start new planner',
+      // A planner needing a repository first gets one typed. A failed setup is retried with r.
+      when: (ctx) =>
+        ctx.showDetail &&
+        ctx.actions.plannerStartable &&
+        ctx.actions.planner.state !== 'failed' &&
+        !ctx.actions.isBusy('start_planner'),
+      run: startPlanner,
+    },
+    {
+      action: 'epic-planner-retry',
+      keys: ['r'],
+      label: 'retry planner setup',
+      when: (ctx) =>
+        ctx.showDetail &&
+        ctx.actions.plannerStartable &&
+        ctx.actions.planner.state === 'failed' &&
+        !ctx.actions.isBusy('start_planner'),
+      run: startPlanner,
     },
     {
       action: 'epic-planner-pane',
       keys: ['g'],
       label: (ctx) => (ctx.actions.planner.pane ? "planner's pane" : "planner's window"),
       // Its agent's pane, else its workspace's window.
-      when: (ctx) => !!(ctx.actions.planner.pane ?? ctx.actions.planner.shell),
+      // The docs editor's toolbar goes to the docs window instead.
+      when: (ctx) => !ctx.inEditorBar && !!(ctx.actions.planner.pane ?? ctx.actions.planner.shell),
       run: (ctx) => onGoToPane((ctx.actions.planner.pane ?? ctx.actions.planner.shell)!.id),
+    },
+    {
+      action: 'epic-planner-open',
+      keys: ['o'],
+      label: 'open planner in Panes',
+      // Its agent's Open in Panes; in compaction, o opens the compaction's agent.
+      when: (ctx) => !!ctx.plannerShown && ctx.section !== 'compaction',
+      run: (ctx) => onGoToPane(ctx.plannerShown!),
     },
     {
       action: 'epic-planner-chat',
@@ -880,11 +924,13 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         lastFocus.current = back ? { el: e.target, section: back } : null;
         setSection(name);
         setInFilter(!!e.target.closest('[data-agent-filter]'));
+        setInEditorBar(!!e.target.closest('[data-epic-editor]') && !e.target.closest('[data-page-editor]'));
       }}
       onBlur={(e) => {
         if (e.currentTarget.contains(e.relatedTarget) || e.relatedTarget?.closest(DIALOGS)) return;
         setSection(null);
         setInFilter(false);
+        setInEditorBar(false);
       }}
     >
       {keys.confirm}
@@ -1050,6 +1096,8 @@ export interface EpicsCtx {
   page: EpicPageState;
   /** Whether the epic page shows its sections (not the docs editor). */
   sections: boolean;
+  /** The planner's agent pane, while the page shows its agent. */
+  plannerShown: string | null;
   /** The planner runs as a chat the page hides behind its terminal. */
   plannerChatHidden: boolean;
   /** The planner's terminal offers Fit to this screen. */
@@ -1064,6 +1112,8 @@ export interface EpicsCtx {
   sideTo?: { doc: string; side: Resolution };
   /** The filter field has focus. */
   inFilter: boolean;
+  /** The docs editor's toolbar has focus. */
+  inEditorBar: boolean;
   filtering: boolean;
   narrow: boolean;
   /** The route names an epic that isn't there. */

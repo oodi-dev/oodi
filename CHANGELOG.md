@@ -12,14 +12,56 @@ actions, saved state, and API types can change in any release.
 
 - Team mode names each pane's owner in its title bar or corner, and the
   owners of a window's panes in the session switcher.
-- A task's details work from the keyboard: `i` focuses its agent's terminal
-  or chat and a quick double `Esc` comes back, `R` restarts the step, `f`
-  marks it done, `p` reminds the agent, `C` fixes checks, `M` resolves
-  conflicts, `a` adds a review stage, and `o` opens the agent in Panes.
-- The epic page's Docs, History, and Compaction sections work from the
-  keyboard: select a doc and open, include, or compact it, show a commit's
-  diff and revert it, and accept or discard a compaction, choosing a side for
-  each conflicting doc with `Left`/`Right`.
+- The Agents view works from the keyboard. Each page takes keys without the
+  prefix, the same key meaning the same on every page (`n` new, `/` filter,
+  `d` delete, `c` cancel, `g` go to the pane, `o` open in Panes, `r` retry;
+  Live panes keeps its own `o`, `h`, and `r`), and the
+  footer lists those that apply to the selected item in its state; tapping
+  one presses it. Deleting, canceling, and other actions that can't be
+  undone ask first, answered with `y` or `n`. Each page's keys are in the
+  Agents docs ([#381](https://github.com/oodi-dev/oodi/pull/381)).
+- The Epics page: `n` creates an epic, `/` filters, `v` shows closed epics,
+  and `s`, `c`, `x`, `d`, `p`, and `g` start, cancel, close or reopen, and
+  delete the selected epic and start or go to its planner, whose failed setup
+  `r` retries, whose agent `o` opens in Panes, whose chat `h` shows, and
+  whose terminal `=` fits
+  ([#381](https://github.com/oodi-dev/oodi/pull/381),
+  [#385](https://github.com/oodi-dev/oodi/pull/385)).
+- An epic's page: `1`–`4` and Tab go to its tasks, docs, history, and
+  compaction, now a section of its own, and `Esc` back to the list. In
+  its tasks `Enter` opens and `n` creates a task in the epic; in its docs
+  `Enter` opens one in the editor, `n` makes one, `i` includes it, and
+  `z`/`Z` compact; in its history `Enter` shows a commit's diff and `R`
+  reverts it; a compaction is accepted with `a` or discarded with `d`, with
+  `Left`/`Right` choosing a side for each conflicting doc
+  ([#385](https://github.com/oodi-dev/oodi/pull/385),
+  [#397](https://github.com/oodi-dev/oodi/pull/397)).
+- The Tasks and Needs you pages: `n` creates a task, `/` filters, `t`
+  switches to the timeline, `Space`, `F`, and `U` fold the list's groups,
+  and `s`, `e`, `y`, `b`, `c`, `d`, `r`, `m`, `x`, and `z` start, edit,
+  duplicate, put back to draft, cancel, delete, retry, merge, clean up, and
+  dismiss the selected task. In the timeline, `.` goes to the latest day and
+  `+` and `-` set the time scale. A task that leaves the list hands the
+  selection to the next one, and group headers fold their group when
+  clicked ([#395](https://github.com/oodi-dev/oodi/pull/395)).
+- A task's details: `i` focuses its agent's terminal or chat and a quick
+  double `Esc` comes back, `R` restarts the step, `f` marks it done, `p`
+  reminds the agent, `C` fixes checks, `M` resolves conflicts, `a` adds a
+  review stage, `o` opens the agent in Panes, and `V` shows every step's
+  report whole ([#398](https://github.com/oodi-dev/oodi/pull/398)).
+- The Workspaces page: `n` creates a workspace, `/` filters, `v` hides or
+  shows stale ones, and on the selected workspace `g`, `t`, `o`, `r`, `x`,
+  `X`, `K`, `B`, `S`, and `d` go to its window, make it a task, open its
+  agent in Panes, retry, clean up (anyway), keep it after a refusal, keep the
+  branch, clean up stale ones, and delete. A refused cleanup now shows in
+  the workspace's details instead of a dialog
+  ([#383](https://github.com/oodi-dev/oodi/pull/383)).
+- The Usage page can show one model, picked in its By model table: `m` and
+  `a` step through models and agents, `[` and `]` shorten or lengthen the
+  time range, `t` changes the token type, and Tab reaches every control
+  ([#386](https://github.com/oodi-dev/oodi/pull/386)).
+- On the Live panes page, `i` opens the selected agent's chat over its
+  pane, and `g` goes to its pane, as `Enter` does.
 - A chat stopped by a subscription usage limit (Claude Code's 5-hour or
   weekly limit, Codex's) pauses instead of failing, and continues by itself
   a minute after the limit resets. A banner says when, with **Resume now**
@@ -34,21 +76,6 @@ actions, saved state, and API types can change in any release.
   allows extra browser addresses, such as `http://localhost:18004` for an
   `ssh -L 18004:localhost:8004` forward when your own oodi uses port 8004
   ([#378](https://github.com/oodi-dev/oodi/pull/378)).
-- The Agents view's Epics page works from the keyboard: `n` creates an
-  epic, `/` filters, `v` shows closed epics, and `s`, `c`, `x`, `d`, `p`,
-  and `g` start, cancel, close or reopen, and delete the selected epic and
-  start or go to its planner. Tab moves between the list and the epic, and
-  the footer lists the keys that apply to the selected epic. Deleting and
-  canceling ask first, answered with `y` or `n`
-  ([#381](https://github.com/oodi-dev/oodi/pull/381)).
-- The Agents view's Workspaces page works from the keyboard: `n` creates a
-  workspace, `/` filters, `v` hides or shows stale ones, and on the selected
-  workspace `g`, `t`, `a`, `r`, `x`, `X`, `K`, `B`, `S`, and `d` go to its
-  window, make it a task, go to its agent, retry, clean up (anyway), keep it
-  after a refusal, keep the branch, clean up stale ones, and delete. Clean up
-  anyway, cleaning up stale ones, and deleting ask first; a refused cleanup
-  now shows in the workspace's details instead of a dialog
-  ([#383](https://github.com/oodi-dev/oodi/pull/383)).
 - Team mode: with `[team] url` set, each member signs in at that address
   with a passkey, the access token (or an `oodi team-setup` link) sets up
   the first admin and then works only as `Bearer` for the CLI and
@@ -65,33 +92,11 @@ actions, saved state, and API types can change in any release.
   an admin's pending invites end when they stop being one. The
   REST API's new Team routes cover all of it
   ([#394](https://github.com/oodi-dev/oodi/pull/394)).
-- The Agents view's Usage page can show one model, picked in its By model
-  table, and works from the keyboard: `m` and `a` step through models and
-  agents, `[` and `]` shorten or lengthen the time range, `t` changes the
-  token type, and Tab reaches every control
-  ([#386](https://github.com/oodi-dev/oodi/pull/386)).
 - Team mode: each pane belongs to the member who created it, and its shell
   gets a pane token that acts as that member instead of the access token,
   so `oodi` in a member's pane can't do what only admins can, and stops
   working once the member is disabled
   ([#392](https://github.com/oodi-dev/oodi/pull/392)).
-- An epic's page works from the keyboard: `1`–`4` and Tab go to its tasks,
-  docs, history, and compaction, `Esc` goes back to the list, and in its
-  tasks `j`/`k` select, `Enter` opens, and `n` creates a task in the epic.
-  The epic's keys (`s`, `c`, `x`, `d`, `p`, `g`) work there too, and `g`
-  goes to the planner's workspace window when its agent has no pane, `h`
-  shows its chat, and `=` fits its terminal. A
-  compaction now has its own section beside History
-  ([#385](https://github.com/oodi-dev/oodi/pull/385)).
-- The Tasks and Needs you pages work from the keyboard: `n` creates a task,
-  `/` filters, `t` switches to the timeline, `Space`, `F`, and `U` fold the
-  list's groups, and `s`, `e`, `y`, `b`, `c`, `d`, `r`, `m`, `x`, and `z`
-  start, edit, duplicate, put back to draft, cancel, delete, retry, merge,
-  clean up, and dismiss the selected task. In the timeline, `.` goes to the
-  latest day and `+` and `-` set the time scale. The footer lists the keys
-  that apply to the selected task, and a task that leaves the list hands the
-  selection to the next one. Group headers fold their group when clicked
-  ([#395](https://github.com/oodi-dev/oodi/pull/395)).
 
 ### Changed
 
@@ -107,19 +112,23 @@ actions, saved state, and API types can change in any release.
   new page actions (`agents-needs-you`, `agents-epics`, `agents-tasks`,
   `agents-workspaces`, `agents-live`, `agents-usage`) are set in `[keys]`,
   for both views. A key set in `[keys]` now takes the key from the default
-  bound to it.
+  bound to it
+  ([#380](https://github.com/oodi-dev/oodi/pull/380)).
 - Key help (`<prefix> + ?`), the key overlay, and the command palette show
   the keys of the view you're in. Key help has an Agents and a Panes tab,
   the current view's first, each listing its own keys and then the shared
-  ones.
+  ones
+  ([#384](https://github.com/oodi-dev/oodi/pull/384)).
 - Settings' **Key binds** tab lists keys by view, Panes, Agents, and
   Shared, and saves the Agents view's keys to `[agents-keys]`. An action
-  whose key another took says which, rather than disappearing.
+  whose key another took says which, rather than disappearing
+  ([#390](https://github.com/oodi-dev/oodi/pull/390)).
 - The New dialog and **Add review** work by keyboard alone: `Cmd+Enter`
   (`Ctrl+Enter`) submits from any field, menus included, and the footer
   shows it; the **Wait for** menu searches as you type, on a blocked task
   too; and focus starts in the first field and stays on the form or picker
-  after adding or removing a dependency or a review stage.
+  after adding or removing a dependency or a review stage
+  ([#382](https://github.com/oodi-dev/oodi/pull/382)).
 - The agent VM image installs Rust and Codex at first boot, so it stays under
   GitHub's 2 GiB limit for release files
   ([#387](https://github.com/oodi-dev/oodi/pull/387)).
@@ -145,7 +154,8 @@ actions, saved state, and API types can change in any release.
   addresses on. `[team] trusted-proxies` names a local reverse proxy whose
   `X-Forwarded-For` gives the client.
 - `Cmd+Enter` creates an epic or a workspace on macOS, as `Ctrl+Enter` does
-  elsewhere.
+  elsewhere
+  ([#382](https://github.com/oodi-dev/oodi/pull/382)).
 - A chat's question and permission cards, finished requests, error
   messages, and plan fit narrow chats: long paths and URLs in them wrap
   instead of cutting off the card's text, options, and Other field.

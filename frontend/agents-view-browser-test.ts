@@ -681,6 +681,18 @@ try {
     );
     await page.keyboard.press('Enter');
   });
+  // g goes to the pane too, also from a focused row, whose button it doesn't press.
+  await leavesFor(rowIds[2], async () => {
+    await page.locator(`[data-agent-row="${rowIds[0]}"] button:not([aria-pressed])`).focus();
+    await pressAndExpect('ArrowDown', rowIds[1]);
+    await pressAndExpect('ArrowDown', rowIds[2]);
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.closest('[data-agent-row]')?.getAttribute('data-agent-row') === id,
+      rowIds[2],
+    );
+    await page.keyboard.press('g');
+  });
 
   // Reconnecting mirrors replay old sizes without moving tiles.
   await watchLayouts(page);
@@ -1335,8 +1347,7 @@ try {
   );
   for (const action of ['agent-go-to-pane', 'agent-show', 'agent-only', 'agent-kill', 'agent-reset'])
     assert(table.includes(action), `${action} in ${table}`);
-  // Opening a chat has no key on Live.
-  await expectActionKeys(page, { exempt: ['[aria-label="Open chat"]'] });
+  await expectActionKeys(page);
   const footerBox = (await hints.boundingBox())!;
   const navRight = (await nav.boundingBox())!;
   assert(footerBox.x >= navRight.x + navRight.width - 1, 'the hints are beside the nav');

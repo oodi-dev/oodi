@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { expectActionKeys, expectAgentsHints, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -165,12 +165,14 @@ try {
     .click();
   const tile = page.locator(`[data-agent-tile="${claude}"]`);
   await until('the context on the tile', async () => (await contextText(tile).textContent()) === '42k / 1M · 4%');
-  await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const { panesPath } = await import('/src/lib/views.ts' as string);
-    useStore.getState().navigateFn(panesPath(useStore.getState().allSessions));
-  });
+  // The tile's Open chat has a key: i, back in Panes with the chat shown.
+  await page.locator('[data-agents-view]').focus();
+  await settled(page);
+  await expectAgentsHints(page, ['i: open chat']);
+  await expectActionKeys(page);
+  await page.keyboard.press('i');
   await page.locator('[data-agents-view]').waitFor({ state: 'detached' });
+  await composer(page, claude).waitFor();
 
   // Its effort is in the header, with the efforts its model takes.
   await surface(page, claude).getByRole('button', { name: 'max effort', exact: true }).click();

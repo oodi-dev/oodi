@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -117,6 +118,11 @@ const NOT_ACTIONS = [
   '[data-agent-filter] button',
   '[data-task-agent] button',
   '[data-page-editor] button',
+  // The dependency picker is a field: Tab reaches each row's Don't wait for, which Enter presses, as in forms.
+  '[data-task-dependency-rows] button',
+  // A timeline's segment bars scroll to their step and hold its times' tooltip: the pointer's way to what keys
+  // reach by scrolling the detail (the epic's keys.md).
+  '[data-timeline-segment]',
 ];
 
 /**
@@ -154,6 +160,29 @@ export async function expectActionKeys(page: Page, { exempt = [] }: { exempt?: s
   if (result.problems.length) throw new Error(`expectActionKeys:\n${result.problems.join('\n')}`);
   return result.found;
 }
+
+/** Presses a key, then waits for the page to settle. */
+export async function pressKey(page: Page, key: string) {
+  await page.keyboard.press(key);
+  await settled(page);
+}
+
+/** The Agents view's footer hints, as `key: label`. */
+export const agentsHints = (page: Page) =>
+  page
+    .locator('[data-agents-view] [data-agents-hints] button')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
+
+/** Asserts the Agents view's footer hints include every `want` and none starting with a `not`. */
+export async function expectAgentsHints(page: Page, want: string[], not: string[] = []) {
+  const keys = await agentsHints(page);
+  for (const key of want) assert(keys.includes(key), `${key} in ${keys}`);
+  for (const key of not) assert(!keys.some((k) => k.startsWith(key)), `no ${key} in ${keys}`);
+}
+
+/** Whether the focused element matches `selector`. */
+export const focusMatches = (page: Page, selector: string) =>
+  page.evaluate((selector) => !!document.activeElement?.matches(selector), selector);
 
 /** Whether `locator`, or something in it, has focus. */
 export const hasFocus = (locator: Locator) =>
