@@ -371,6 +371,7 @@ work as part of the task, or suggest it in your report."
     .await
     .map_err(CreateError::TaskPane)?;
     let mgr = state.read().await;
+    crate::team::check_owner(crate::team::actor()).map_err(CreateError::Invalid)?;
     let make = checked(new, mgr.file_config()).map_err(CreateError::Invalid)?;
     let id = mgr.workspaces.transact(|saved| saved.insert(make));
     let ws = mgr

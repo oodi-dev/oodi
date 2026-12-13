@@ -302,6 +302,15 @@ impl Team {
         by: Option<Uuid>,
     ) -> Result<(MemberRemoval, Option<Uuid>, Option<std::path::PathBuf>), Refusal> {
         let store = self.store.lock().unwrap();
+        // Checked again under the manager's lock: they may have changed.
+        if let Some(by) = by {
+            if !store
+                .member(by)
+                .is_some_and(|m| m.role == Role::Admin && !m.disabled)
+            {
+                return Err(forbidden());
+            }
+        }
         let member = store.member(id).ok_or_else(no_member)?;
         let home = super::homes::home_of(&member.handle);
         let mut next = store.clone();
@@ -328,30 +337,60 @@ impl Team {
 
     /// Removes `id`, `by` removing them: their work passes to `by` (or the
     /// first enabled admin), their panes close, and their home is archived.
+    /// Runs to the end even if the request is dropped.
     pub(crate) async fn remove_member(
+        self: &std::sync::Arc<Self>,
+        id: Uuid,
+        by: Option<Uuid>,
+        keep: Option<Connection>,
+    ) -> Result<MemberRemoval, Refusal> {
+        let team = self.clone();
+        tokio::spawn(async move { team.remove_now(id, by, keep.as_ref()).await })
+            .await
+            .map_err(|error| {
+                Refusal(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Removing the member failed: {error}"),
+                )
+            })?
+    }
+
+    async fn remove_now(
         &self,
         id: Uuid,
         by: Option<Uuid>,
         keep: Option<&Connection>,
     ) -> Result<MemberRemoval, Refusal> {
+        // One lock for the whole change: removals, runner passes, and work
+        // being published take turns with it, and the plan is checked again
+        // under it.
+        let mut mgr = match self.state.get() {
+            Some(state) => Some(state.write().await),
+            None => None,
+        };
         let (mut removal, to, home) = self.plan_removal(id, by)?;
-        let state = self.state.get();
-        // Handed over first, so nothing of theirs runs as a removed member;
-        // again after, for what they made meanwhile.
-        let mut handed = (0, 0, 0);
-        if let Some(state) = state {
-            handed = removal::hand_over(&*state.read().await, id, to);
-        }
-        self.change(keep, |store| {
+        let failed = |error: String| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error);
+        // Handed over before they're gone, so nothing of theirs runs as a
+        // removed member; given back if removing them fails.
+        let handed = match mgr.as_deref() {
+            Some(mgr) => removal::hand_over(mgr, id, to).map_err(failed)?,
+            None => removal::Handed::default(),
+        };
+        if let Err(refused) = self.change(keep, |store| {
             store.remove(id).map(drop).ok_or_else(no_member)
-        })?;
-        if let Some(state) = state {
-            let mut mgr = state.write().await;
-            let (tasks, epics, workspaces) = removal::hand_over(&mgr, id, to);
-            handed = (handed.0 + tasks, handed.1 + epics, handed.2 + workspaces);
-            removal.panes = removal::close_panes(&mut mgr, id).await;
+        }) {
+            if let Some(mgr) = mgr.as_deref() {
+                removal::give_back(mgr, &handed, id, to);
+            }
+            return Err(refused);
         }
-        (removal.tasks, removal.epics, removal.workspaces) = handed;
+        removal.tasks = handed.tasks.len();
+        removal.epics = handed.epics.len();
+        if let Some(mgr) = mgr.as_deref_mut() {
+            removal.workspaces = removal::standalone(mgr, &handed.workspaces);
+            removal.panes = removal::close_panes(mgr, id, to).await;
+        }
+        drop(mgr);
         if let Some(home) = home {
             let date = removal::today();
             let archived =
@@ -625,7 +664,7 @@ pub(crate) async fn remove_member(
     let team = team()?;
     let by = team.admin(principal.as_deref())?;
     Ok(Json(
-        team.remove_member(member_id, by, connection.as_deref())
+        team.remove_member(member_id, by, connection.map(|c| c.0))
             .await?,
     ))
 }
@@ -1122,7 +1161,7 @@ mod tests {
     #[tokio::test]
     async fn an_enabled_admin_remains() {
         let dir = temp();
-        let team = team(&dir);
+        let team = std::sync::Arc::new(team(&dir));
         let (ada, _) = team.add_test_member(Role::Admin);
         let (bob, _) = team.add_test_member(Role::Member);
         let change = |role, disabled| MemberChange { role, disabled };
@@ -1158,7 +1197,7 @@ mod tests {
     #[tokio::test]
     async fn disabling_or_removing_a_member_closes_their_connections() {
         let dir = temp();
-        let team = team(&dir);
+        let team = std::sync::Arc::new(team(&dir));
         let (_ada, _) = team.add_test_member(Role::Admin);
         let (bob, bob_cookie) = team.add_test_member(Role::Member);
         let (cy, cy_cookie) = team.add_test_member(Role::Member);
@@ -1185,7 +1224,9 @@ mod tests {
         assert_eq!(team.session(&cookie(&bob_cookie)), None);
         // Removing keeps the connection that asked: it carries the reply.
         let asking = opened(&team, &cookie(&cy_cookie));
-        team.remove_member(cy, None, Some(&asking)).await.unwrap();
+        team.remove_member(cy, None, Some(asking.clone()))
+            .await
+            .unwrap();
         assert!(cy_tab.is_cut() && !asking.is_cut());
         std::fs::remove_dir_all(dir).unwrap();
     }

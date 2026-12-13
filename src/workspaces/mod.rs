@@ -496,6 +496,50 @@ impl Workspaces {
         self.inner.lock().unwrap().saved.get(id).cloned()
     }
 
+    /// Gives the workspaces `from` created (of `only`, if given) to `to`,
+    /// in one save: nothing changes if it fails. Returns those changed.
+    pub fn reassign(
+        &self,
+        only: Option<&[WorkspaceId]>,
+        from: Option<Uuid>,
+        to: Option<Uuid>,
+    ) -> Result<Vec<WorkspaceId>, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let chosen =
+            |w: &Workspace| w.created_by == from && only.is_none_or(|ids| ids.contains(&w.id));
+        let ids: Vec<_> = inner
+            .saved
+            .workspaces
+            .iter()
+            .filter(|w| chosen(w))
+            .map(|w| w.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+        let set = |inner: &mut Inner, owner| {
+            for w in inner
+                .saved
+                .workspaces
+                .iter_mut()
+                .filter(|w| ids.contains(&w.id))
+            {
+                w.created_by = owner;
+            }
+        };
+        set(&mut inner, to);
+        if let Some(path) = inner.path.clone() {
+            if let Err(error) = inner.saved.write(&path) {
+                set(&mut inner, from);
+                return Err(format!("oodi couldn't save its workspaces ({error})"));
+            }
+            inner.unsaved = false;
+        }
+        drop(inner);
+        self.publish();
+        Ok(ids)
+    }
+
     /// Changes a workspace, then saves and broadcasts if `f` changed it.
     pub fn update<R>(&self, id: WorkspaceId, f: impl FnOnce(&mut Workspace) -> R) -> Option<R> {
         self.transact(|saved| saved.get_mut(id).map(f))

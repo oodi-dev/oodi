@@ -66,9 +66,26 @@ try {
     await ada.getByRole('button', { name: 'Settings', exact: true }).first().click();
     const dialog = ada.getByRole('dialog', { name: 'Settings' });
     await dialog.getByRole('tab', { name: 'Members', exact: true }).click();
+    // Until its preview arrives, nothing removes him; a failed one retries.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let fail = true;
+    await ada.route('**/api/team/members/*/removal', async (route) => {
+      await held;
+      if (fail) await route.fulfill({ status: 500, contentType: 'text/plain', body: 'Nope' });
+      else await route.continue();
+    });
     await dialog.getByRole('button', { name: 'Manage Bob' }).click();
     await ada.getByRole('menuitem', { name: 'Remove' }).click();
     const confirm = ada.getByRole('alertdialog');
+    await confirm.getByText('Checking what they own…', { exact: false }).waitFor();
+    await confirm.locator('button').last().click({ force: true });
+    release();
+    await confirm.getByText('Couldn’t check what they own: Nope', { exact: false }).waitFor();
+    assert(existsSync(path.join(homes, 'bob')));
+    assert.equal(await dialog.locator('[data-member="Bob"]').count(), 1);
+    fail = false;
+    await confirm.getByRole('button', { name: 'Try again' }).click();
     await confirm
       .getByText(
         'Their 1 pane closes, running task steps included. Their 1 task passes to you. Their home is archived, not deleted.',

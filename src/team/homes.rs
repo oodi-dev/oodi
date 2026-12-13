@@ -242,7 +242,10 @@ pub struct Profile {
 }
 
 /// Serializes making homes, so two sign-ins don't race.
-static MAKING: Mutex<()> = Mutex::new(());
+/// Holds the homes
+/// archived since startup, which nothing makes again, as work for a removed
+/// member may still be waiting to make theirs.
+static MAKING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Makes `home` if it's missing, then sets up oodi's agent skill and hooks
 /// in it in the background. Returns whether it made it; an error if it
@@ -253,7 +256,10 @@ pub fn ensure(home: &Path, profile: &Profile) -> Result<bool, String> {
 
 fn ensure_from(home: &Path, skeleton: &Path, profile: &Profile) -> Result<bool, String> {
     let made = {
-        let _making = MAKING.lock().unwrap();
+        let archived = MAKING.lock().unwrap();
+        if archived.iter().any(|a| a == home) {
+            return Err(format!("{} was archived", home.display()));
+        }
         match std::fs::symlink_metadata(home) {
             Ok(meta) if meta.is_dir() => return Ok(false),
             Ok(_) => {
@@ -284,7 +290,11 @@ fn ensure_from(home: &Path, skeleton: &Path, profile: &Profile) -> Result<bool, 
 /// Moves a removed member's home to `<parent>/.archived/<handle>-<date>`
 /// (`-2`, `-3`, … if taken), never deleting it. `None` if there was none.
 pub fn archive(home: &Path, date: &str) -> Result<Option<PathBuf>, String> {
-    let _making = MAKING.lock().unwrap();
+    let mut archived_homes = MAKING.lock().unwrap();
+    // Not made again, even if it was never made.
+    if !archived_homes.iter().any(|a| a == home) {
+        archived_homes.push(home.to_owned());
+    }
     match std::fs::symlink_metadata(home) {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -296,9 +306,23 @@ pub fn archive(home: &Path, date: &str) -> Result<Option<PathBuf>, String> {
         .ok_or("a home needs a name")?
         .to_string_lossy();
     let archived = parent.join(".archived");
-    if let Err(error) = make_private_dir(&archived) {
-        if !archived.is_dir() {
-            return Err(error);
+    match std::fs::symlink_metadata(&archived) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => make_private_dir(&archived)?,
+        Err(error) => return Err(format!("cannot read {}: {error}", archived.display())),
+        // Never moved through a link, or where others could reach it.
+        Ok(meta) if !meta.is_dir() => {
+            return Err(format!("{} isn't a directory", archived.display()))
+        }
+        Ok(meta) => {
+            #[cfg(unix)]
+            if std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o077 != 0 {
+                return Err(format!(
+                    "{} is open to others; make it owner-only (chmod 700)",
+                    archived.display()
+                ));
+            }
+            #[cfg(not(unix))]
+            let _ = meta;
         }
     }
     for n in 1.. {
@@ -307,8 +331,10 @@ pub fn archive(home: &Path, date: &str) -> Result<Option<PathBuf>, String> {
             n => format!("{name}-{date}-{n}"),
         });
         // Never over another archive.
-        if std::fs::symlink_metadata(&to).is_ok() {
-            continue;
+        match std::fs::symlink_metadata(&to) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("cannot read {}: {error}", to.display())),
         }
         std::fs::rename(home, &to)
             .map_err(|e| format!("cannot move {} to {}: {e}", home.display(), to.display()))?;
@@ -606,6 +632,38 @@ mod tests {
             assert!(!home.exists());
         }
         assert_eq!(mode(&dir.join(".archived")), 0o700);
+        // Archived homes aren't made again, as by work queued for them.
+        let profile = Profile {
+            name: "Bob".into(),
+            email: None,
+        };
+        assert!(ensure_from(&home, &dir.join("skel"), &profile).is_err());
+        assert!(!home.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archiving_refuses_a_linked_or_open_archive() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp();
+        let outside = dir.join("outside");
+        let homes = dir.join("homes");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(homes.join("bob")).unwrap();
+        std::os::unix::fs::symlink(&outside, homes.join(".archived")).unwrap();
+        assert!(archive(&homes.join("bob"), "2026-12-13").is_err());
+        assert!(homes.join("bob").is_dir());
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        std::fs::remove_file(homes.join(".archived")).unwrap();
+        std::fs::create_dir_all(homes.join("cy")).unwrap();
+        std::fs::create_dir(homes.join(".archived")).unwrap();
+        std::fs::set_permissions(
+            homes.join(".archived"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert!(archive(&homes.join("cy"), "2026-12-13").is_err());
+        assert!(homes.join("cy").is_dir());
     }
 
     #[cfg(unix)]

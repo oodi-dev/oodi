@@ -455,10 +455,16 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
         return Err(format!("Can't create the epic's docs: {error}").into());
     }
     refresh(&epics, id).await;
-    epics.add(super::Epic {
-        planner_starts: new.planner_starts,
-        ..super::new_epic(id, title, repo)
-    });
+    {
+        // Its creator may have been removed while its folder was made.
+        let _mgr = state.read().await;
+        crate::team::check_owner(crate::team::actor())
+            .map_err(|error| format!("E{id} wasn't created: {error}"))?;
+        epics.add(super::Epic {
+            planner_starts: new.planner_starts,
+            ..super::new_epic(id, title, repo)
+        });
+    }
     let started = match new.from_workspace {
         Some(ws) => planner::adopt(state, id, ws).await,
         None if new.planner => planner::start(state, id, None, None).await.map(drop),

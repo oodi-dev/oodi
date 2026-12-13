@@ -162,11 +162,19 @@ registration's URL is the team URL. Admins invite members (`team/api.rs`: `POST
 hours in a `/team/join#<code>` link, whose page (`/team/join/*`) takes a
 name and email and enrolls a passkey (at most 100 pending; an admin's end
 when they stop being one, `drop_orphaned_invites`); Settings → Members (`TeamSettings.tsx`)
-changes roles, disables, and removes (`Team::remove_member`, `team/removal.rs`:
-tasks, epics, and standalone workspaces pass to the remover, or with the
-access token the first enabled admin, `Store::successor`, before and again
-after the store change; then their panes close and `homes::archive` moves
-their home to `<homes>/.archived/<handle>-<date>`, never over another;
+changes roles, disables, and removes (`Team::remove_member`, `team/removal.rs`,
+spawned so a dropped request still finishes, all under the manager's write
+lock: the plan is checked again, tasks, epics, and workspaces' creators pass
+to the remover or with the access token the first enabled admin
+(`Store::successor`) in one fallible save per store (`reassign`), given back
+if that or the users store fails; then their panes close, acting as the
+successor, and `homes::archive` moves their home to
+`<homes>/.archived/<handle>-<date>`, refusing a linked or open `.archived`
+and remembering it so no queued `ensure` makes it again. Work published
+later for a removed owner is refused (`team::check_owner`, under the
+manager's lock: task insertion, promotion, epic and workspace creation), and
+the runner re-reads a task's owner before advancing it, drops an old
+owner's errors, and launches a step only while its actor owns the task.
 `GET /api/team/members/{id}/removal` previews the counts), and Settings → Account a member's own
 name, email, passkeys, and sessions. Store changes go through
 `Team::change`, all or nothing, refused if no enabled admin with a passkey

@@ -1856,6 +1856,41 @@ impl Tasks {
         Ok(workspace)
     }
 
+    /// Gives the tasks owned by `from` (of `only`, if given) to `to`, in
+    /// one save: nothing changes if it fails. Returns those changed.
+    pub fn reassign(
+        &self,
+        only: Option<&[TaskId]>,
+        from: Option<Uuid>,
+        to: Option<Uuid>,
+    ) -> Result<Vec<TaskId>, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let chosen = |t: &Task| t.owner == from && only.is_none_or(|ids| ids.contains(&t.id));
+        let ids: Vec<_> = inner
+            .saved
+            .tasks
+            .iter()
+            .filter(|t| chosen(t))
+            .map(|t| t.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+        let set = |inner: &mut Inner, owner| {
+            for task in inner.saved.tasks.iter_mut().filter(|t| ids.contains(&t.id)) {
+                task.owner = owner;
+            }
+        };
+        set(&mut inner, to);
+        if let Err(error) = self.try_save(&mut inner) {
+            set(&mut inner, from);
+            return Err(error);
+        }
+        drop(inner);
+        self.publish();
+        Ok(ids)
+    }
+
     /// Changes a task, then saves and broadcasts if `f` changed it.
     pub fn update<R>(&self, id: TaskId, f: impl FnOnce(&mut Task) -> R) -> Option<R> {
         let mut inner = self.inner.lock().unwrap();
@@ -2687,6 +2722,7 @@ pub fn submit_in(
         checked(request.clone().resolve(profiles)?, config)?
     };
     state.tasks.insert(|id, tasks| {
+        crate::team::check_owner(owner)?;
         let dependencies = deps::check(id, dependencies, &[], tasks)?;
         if let Some(epic) = epic {
             state.epics.check_joinable(epic)?;

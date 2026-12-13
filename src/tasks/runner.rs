@@ -325,10 +325,19 @@ impl Runner {
             // As its owner: its panes, commits, and pull requests are theirs.
             // An owner who is gone or disabled stops it: nothing runs for
             // them as the server.
+            // A removal may have handed it over since the list was taken:
+            // then it runs next pass, as its new owner.
+            if !owned_by(state, task.id, task.owner).await {
+                continue;
+            }
             let advanced = match crate::team::RunAs::member(task.owner).await {
                 Ok(_) => crate::team::acting(task.owner, self.advance(state, &task)).await,
                 Err(error) => Err(format!("Its owner can't run it: {error}")),
             };
+            // Nor is an old owner's failure the new one's.
+            if advanced.is_err() && !owned_by(state, task.id, task.owner).await {
+                continue;
+            }
             if let Err(error) = advanced {
                 tracing::warn!("task #{}: {error}", task.id);
                 attend(
@@ -1220,6 +1229,16 @@ pub fn fix_checks(task: &mut Task) {
     task.attention = None;
 }
 
+/// Whether task `id` still belongs to `owner`.
+async fn owned_by(state: &AppState, id: TaskId, owner: Option<Uuid>) -> bool {
+    state
+        .read()
+        .await
+        .tasks
+        .get(id)
+        .is_some_and(|task| task.owner == owner)
+}
+
 /// Sets what the task waits on, notifying when that's new. Does nothing once
 /// the task left the phase it was `seen` in, as when the user canceled it.
 async fn attend(state: &AppState, seen: &Task, need: Need) {
@@ -1228,7 +1247,11 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
     // attention needs the write lock, so the pane is marked under the same
     // lock and a cancel can't come between.
     let record = |task: &mut Task, need: &Need, notifying: bool| -> Option<Option<_>> {
-        if task.phase != seen.phase || task.steps.len() != seen.steps.len() {
+        // Or changed hands, as when its owner was removed.
+        if task.phase != seen.phase
+            || task.steps.len() != seen.steps.len()
+            || task.owner != seen.owner
+        {
             return Some(None);
         }
         // Dismissed since `seen`.
@@ -1506,6 +1529,11 @@ pane to start a new {role}."
     };
     let (pane_id, command) = {
         let mut mgr = state.write().await;
+        // Made as the owner, while it still is: a removal that handed the
+        // task over meanwhile leaves the launch to the next pass.
+        if mgr.tasks.get(task.id).map(|t| t.owner) != Some(crate::team::actor()) {
+            return Ok(());
+        }
         let pane_id = mgr
             .split_pane_with(
                 target,
@@ -2245,6 +2273,34 @@ mod tests {
         assert_eq!(task.steps[0].ended_at, None);
         finish(&state, &task, 0).await.unwrap();
         assert_eq!(get(&state, id).await.phase, Phase::Ready);
+        let _ = std::fs::remove_dir_all(parent);
+    }
+
+    /// Bob's task handed to Ada during a pass: what was under way as Bob
+    /// neither marks her task nor opens a pane of his.
+    #[tokio::test]
+    async fn a_pass_drops_what_its_old_owner_left() {
+        let (parent, state, id) = repository().await;
+        let (ada, bob) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
+        state.read().await.tasks.update(id, |t| t.owner = bob);
+        let seen = get(&state, id).await;
+        state.read().await.tasks.update(id, |t| t.owner = ada);
+        let error = (AttentionReason::Error, Some("as Bob".into()), None);
+        attend(&state, &seen, Some(error)).await;
+        assert_eq!(get(&state, id).await.attention, None);
+        assert!(!owned_by(&state, id, bob).await && owned_by(&state, id, ada).await);
+        let panes = |mgr: &SessionManager| {
+            mgr.sessions
+                .iter()
+                .flat_map(|s| &s.windows)
+                .map(|w| w.panes.len())
+                .sum::<usize>()
+        };
+        let before = panes(&*state.read().await);
+        crate::team::acting(bob, launch(&state, &seen, 0))
+            .await
+            .unwrap();
+        assert_eq!(panes(&*state.read().await), before);
         let _ = std::fs::remove_dir_all(parent);
     }
 

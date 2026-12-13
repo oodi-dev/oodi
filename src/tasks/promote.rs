@@ -247,6 +247,11 @@ pub async fn promote(
         _ => None,
     };
     let mgr = state.read().await;
+    // Its creator's work may have passed to another meanwhile.
+    if mgr.workspaces.get(id).map(|w| w.created_by) != Some(ws.created_by) {
+        return Err(format!("W{id} changed hands meanwhile; try again"));
+    }
+    crate::team::check_owner(owner)?;
     let created = mgr.tasks.adopt(
         id,
         |task_id| first(task_id, task, adopted),

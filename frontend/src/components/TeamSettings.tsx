@@ -175,7 +175,9 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   // What removing the member being confirmed affects, or why it can't say.
-  const [removal, setRemoval] = useState<{ id: string; summary: string } | null>(null);
+  // Removing waits for it: no one is removed without seeing what it does.
+  const [removal, setRemoval] = useState<{ id: string; summary?: string; error?: string } | null>(null);
+  const [previews, setPreviews] = useState(0);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   useEffect(() => {
     if (confirm?.kind !== 'remove') return;
@@ -184,11 +186,12 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     setRemoval(null);
     call<MemberRemoval>(`/api/team/members/${id}/removal`)
       .then((found) => current && setRemoval({ id, summary: removalSummary(found, me.id) }))
-      .catch((failure: unknown) => current && setRemoval({ id, summary: message(failure) }));
+      .catch((failure: unknown) => current && setRemoval({ id, error: message(failure) }));
     return () => {
       current = false;
     };
-  }, [confirm, me.id]);
+  }, [confirm, me.id, previews]);
+  const preview = confirm?.kind === 'remove' && removal?.id === confirm.member.id ? removal : null;
 
   // Bumped by every request, so an older refresh's reply is dropped.
   const stamp = useRef(0);
@@ -385,15 +388,21 @@ export function MembersSettings({ me }: { me: TeamMe }) {
         title={confirm?.kind === 'remove' ? `Remove ${confirm.member.name}?` : `Disable ${confirm?.member.name}?`}
         description={
           confirm?.kind === 'remove'
-            ? `Their passkeys are removed, and every tab and connection they opened closes. ${
-                removal?.id === confirm.member.id ? removal.summary : 'Checking what they own…'
-              } Invite them again to bring them back, with a new home.`
+            ? preview?.error
+              ? `Couldn’t check what they own: ${preview.error}`
+              : `Their passkeys are removed, and every tab and connection they opened closes. ${
+                  preview?.summary ?? 'Checking what they own…'
+                } Invite them again to bring them back, with a new home.`
             : 'They are signed out, every tab and connection they opened closes, and they can’t sign in until enabled again.'
         }
-        actionLabel={confirm?.kind === 'remove' ? 'Remove' : 'Disable'}
-        isActionLoading={busy === 'change' || busy === 'remove'}
+        actionLabel={confirm?.kind === 'remove' ? (preview?.error ? 'Try again' : 'Remove') : 'Disable'}
+        isActionLoading={busy === 'change' || busy === 'remove' || (confirm?.kind === 'remove' && !preview)}
         onAction={() => {
           if (!confirm) return;
+          if (confirm.kind === 'remove' && !preview?.summary) {
+            if (preview?.error) setPreviews((n) => n + 1);
+            return;
+          }
           const done = confirm.kind === 'remove' ? remove(confirm.member) : change(confirm.member, { disabled: true });
           void done.then(() => setConfirm(null));
         }}

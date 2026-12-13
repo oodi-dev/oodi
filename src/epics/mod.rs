@@ -330,6 +330,41 @@ impl Epics {
         self.publish();
     }
 
+    /// Gives the epics owned by `from` (of `only`, if given) to `to`, in
+    /// one save: nothing changes if it fails. Returns those changed.
+    pub fn reassign(
+        &self,
+        only: Option<&[EpicId]>,
+        from: Option<uuid::Uuid>,
+        to: Option<uuid::Uuid>,
+    ) -> Result<Vec<EpicId>, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let chosen = |e: &Epic| e.owner == from && only.is_none_or(|ids| ids.contains(&e.id));
+        let ids: Vec<_> = inner
+            .saved
+            .epics
+            .iter()
+            .filter(|e| chosen(e))
+            .map(|e| e.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+        let set = |inner: &mut Inner, owner| {
+            for epic in inner.saved.epics.iter_mut().filter(|e| ids.contains(&e.id)) {
+                epic.owner = owner;
+            }
+        };
+        set(&mut inner, to);
+        if let Err(error) = Self::try_save(&inner) {
+            set(&mut inner, from);
+            return Err(error);
+        }
+        drop(inner);
+        self.publish();
+        Ok(ids)
+    }
+
     /// Changes an epic, then saves and broadcasts if `f` changed it.
     pub fn update<R>(&self, id: EpicId, f: impl FnOnce(&mut Epic) -> R) -> Option<R> {
         let mut inner = self.inner.lock().unwrap();
@@ -449,12 +484,21 @@ impl Epics {
     }
 
     fn save(inner: &Inner) {
-        let Some(path) = &inner.path else { return };
+        let _ = Self::try_save(inner);
+    }
+
+    fn try_save(inner: &Inner) -> Result<(), String> {
+        let Some(path) = &inner.path else {
+            return Ok(());
+        };
         let json = serde_json::to_vec_pretty(&inner.saved).unwrap();
         let tmp = path.with_extension("json.tmp");
-        if let Err(error) = std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, path)) {
-            tracing::warn!("cannot save {}: {error}", path.display());
-        }
+        std::fs::write(&tmp, json)
+            .and_then(|()| std::fs::rename(&tmp, path))
+            .map_err(|error| {
+                tracing::warn!("cannot save {}: {error}", path.display());
+                format!("oodi couldn't save its epics ({error})")
+            })
     }
 }
 

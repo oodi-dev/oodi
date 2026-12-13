@@ -84,6 +84,15 @@ pub async fn acting<F: std::future::Future>(owner: Option<Uuid>, work: F) -> F::
     ACTOR.scope(owner, Box::pin(work)).await
 }
 
+/// Refuses work for a member removed meanwhile, as removal hands over only
+/// what's already there. Call under the manager's lock, as removal holds it.
+pub fn check_owner(owner: Option<Uuid>) -> Result<(), String> {
+    match get() {
+        Some(team) => team.check_owner(owner),
+        None => Ok(()),
+    }
+}
+
 /// The member the current request or command acts as, if any; none for the
 /// access token, guests, and oodi's own work (startup, the task runner).
 pub fn actor() -> Option<Uuid> {
@@ -434,6 +443,16 @@ impl Team {
             return Err(Refusal(StatusCode::INTERNAL_SERVER_ERROR, error));
         }
         Ok(self.keys.sign(id, now))
+    }
+
+    /// `check_owner` for this team.
+    pub fn check_owner(&self, owner: Option<Uuid>) -> Result<(), String> {
+        match owner {
+            Some(id) if self.store.lock().unwrap().member(id).is_none() => {
+                Err("Its owner was removed from the team".into())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// A member's home, and what its Git identity is made from.
