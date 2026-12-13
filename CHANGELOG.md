@@ -33,6 +33,9 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Task agents are asked to batch fixes and run local checks, lint, tests,
+  and relevant browser tests before reporting each step to reduce CI restarts
+  ([#422](https://github.com/oodi-dev/oodi/pull/422)).
 - Removed Gemini CLI support, including `generate-gemini-cli-hooks` and
   `--agent gemini`. To prevent unwanted pane alerts, delete hooks whose
   commands end in `# oodi-notify` from `~/.gemini/settings.json`.

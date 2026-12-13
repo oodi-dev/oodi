@@ -13,8 +13,11 @@ gives each file a fresh stack (debug backend, Vite, and mock release server
 on separately claimed ports, a random token,
 `/bin/sh`, temporary XDG and Git config), so a running `just dev`, user config, and
 repo state don't affect it; failures keep the stack logs (CI uploads them).
-On macOS it keeps the display awake (`caffeinate`): WebKit can't click while
-it sleeps.
+Other listeners can take a claimed port before startup. The stack retries
+startup once with fresh ports and state on a mock server bind conflict,
+a Vite wildcard port warning, an early server exit, or a readiness timeout.
+It never retries a test failure. On macOS the stack keeps the display awake
+(`caffeinate`) because WebKit can't click while it sleeps.
 Files run up to 4 at once by core count (`--jobs N`, 1 in CI, where the job is
 split into four `--shard I/N` jobs instead), with Vite's dependency cache built
 first (`vite optimize`) so concurrent stacks don't race to build it, and output

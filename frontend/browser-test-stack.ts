@@ -48,6 +48,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -218,6 +219,30 @@ function teamMembers(url: string, team: 'admin' | 'bootstrap') {
   });
 }
 
+class StartupError extends Error {}
+
+// Release assets for the sandbox's agent image: files a test writes under
+// `releases` exist; other paths 404. So no stack asks GitHub.
+function serveReleases(releasesDir: string, port: number) {
+  mkdirSync(releasesDir);
+  try {
+    return Bun.serve({
+      hostname: '127.0.0.1',
+      port,
+      fetch(request) {
+        const file = path.join(releasesDir, decodeURIComponent(new URL(request.url).pathname));
+        const found = file.startsWith(releasesDir + path.sep) && existsSync(file);
+        return new Response(null, { status: found ? 200 : 404 });
+      },
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      throw new StartupError('release server port conflict');
+    }
+    throw error;
+  }
+}
+
 async function withStack(
   dir: string,
   run: StackRun,
@@ -228,11 +253,19 @@ async function withStack(
   team: Team,
   surfaceStubs: boolean,
 ) {
-  const ports = { backend: await claimPort(), vite: await claimPort(), releases: await claimPort() };
-  try {
-    return await withPorts(dir, run, chatTest, baseConfig, restarts, ports, team, surfaceStubs);
-  } finally {
-    for (const port of Object.values(ports)) claimed.delete(port);
+  for (let attempt = 0; ; attempt++) {
+    const ports = { backend: await claimPort(), vite: await claimPort(), releases: await claimPort() };
+    try {
+      return await withPorts(dir, run, chatTest, baseConfig, restarts, ports, team, surfaceStubs);
+    } catch (error) {
+      if (!(error instanceof StartupError) || interrupted || attempt > 0) throw error;
+      console.warn(`${path.basename(dir)}: ${error.message}, retrying startup on fresh ports`);
+      // Keep the first logs and start with empty state, including team homes.
+      renameSync(dir, `${dir}-first-start`);
+      mkdirSync(dir);
+    } finally {
+      for (const port of Object.values(ports)) claimed.delete(port);
+    }
   }
 }
 
@@ -321,19 +354,7 @@ async function withPorts(
     });
     if (seeded.status !== 0) throw new Error(`oodi team-seed: ${seeded.stderr}`);
   }
-  // Release assets for the sandbox's agent image: files a test writes under
-  // `releases` exist; other paths 404. So no stack asks GitHub.
-  const releasesDir = path.join(dir, 'releases');
-  mkdirSync(releasesDir);
-  const releases = Bun.serve({
-    hostname: '127.0.0.1',
-    port: ports.releases,
-    fetch(request) {
-      const file = path.join(releasesDir, decodeURIComponent(new URL(request.url).pathname));
-      const found = file.startsWith(releasesDir + path.sep) && existsSync(file);
-      return new Response(null, { status: found ? 200 : 404 });
-    },
-  });
+  const releases = serveReleases(path.join(dir, 'releases'), ports.releases);
   const serverAccount = {
     GH_TOKEN: 'server-token',
     GIT_AUTHOR_NAME: 'Server',
@@ -398,26 +419,38 @@ async function withPorts(
       }
     });
   if (restarts) restart(backend);
+  const viteLog = path.join(dir, 'vite.log');
   const vite = start('bunx', ['vite', '--port', String(ports.vite), '--strictPort', '--bypass-lock'], {
     cwd: frontend,
     // `VITE_OODI_TEST` installs the page's test hook (`settled`).
     env: { ...baseEnv(), OODI_BACKEND_PORT: String(ports.backend), VITE_OODI_TEST: '1' },
-    log: path.join(dir, 'vite.log'),
+    log: viteLog,
   });
   try {
     const deadline = Date.now() + 60_000;
     for (;;) {
-      if (backend.exitCode !== null || vite.exitCode !== null) throw new Error('stack exited during startup');
+      if (interrupted) return 130;
+      if ([backend, vite].some((child) => child.exitCode !== null || child.signalCode !== null)) {
+        throw new StartupError('stack exited during startup');
+      }
+      // Vite can bind only the other localhost address even with --strictPort.
+      if (readFileSync(viteLog, 'utf8').includes('in use on a wildcard address')) {
+        throw new StartupError('Vite port conflict');
+      }
       // Vite itself must answer, and proxy to this stack's backend (the token is
       // its own): a backend on Vite's port would pass the second check alone.
       try {
-        const client = await fetch(`${url}/@vite/client`);
-        const vited = client.ok && (await client.text()).includes('[vite]');
-        const response = await fetch(`${url}/api/sessions`, { headers: { Authorization: `Bearer ${token}` } });
-        if (vited && response.ok) break;
+        const signal = AbortSignal.timeout(2000);
+        const client = await fetch(`${url}/@vite/client`, { signal });
+        if (client.ok && (await client.text()).includes('[vite]')) {
+          const response = await fetch(`${url}/api/sessions`, {
+            signal,
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (response.ok) break;
+        }
       } catch {}
-      if (Date.now() > deadline) throw new Error('stack did not become ready within 60s');
-      if (interrupted) return 130;
+      if (Date.now() > deadline) throw new StartupError('stack did not become ready within 60s');
       await Bun.sleep(200);
     }
     const teamJson = team ? JSON.stringify(members.map((member) => member.test)) : undefined;
