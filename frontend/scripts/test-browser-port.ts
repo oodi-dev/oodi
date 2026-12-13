@@ -1,4 +1,4 @@
-// Run from frontend with bun scripts/test-browser-port.ts.
+// Run with just test-browser-port.
 import assert from 'node:assert/strict';
 import { launchBrowser } from '../browser-test-utils';
 

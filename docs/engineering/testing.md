@@ -13,14 +13,16 @@ gives each file a fresh stack (debug backend and Vite on free ports, a random to
 `/bin/sh`, temporary XDG and Git config), so a running `just dev`, user config, and
 repo state don't affect it; failures keep the stack logs (CI uploads them).
 The harness checks ports on both IPv4 and IPv6 loopback when available.
-The backend, Vite, and fake release server each get a distinct port. Vite,
-its backend proxy, and the readiness checks use `127.0.0.1`. Pages still
-use `localhost` so passkeys have a valid WebAuthn relying party ID.
-Readiness timeouts include the address and the last Vite client and API
-check results. To exercise a collision, run `bun scripts/test-browser-port.ts`
-from `frontend/` with IPv6 loopback and Playwright Chromium available. It
-holds the first Vite candidate on `::1` and checks that Bun and Chromium
-reach Vite on a different port.
+The backend, Vite, and fake release server each get a distinct port. Vite
+and its backend proxy use `127.0.0.1`. Pages use `localhost` so passkeys have
+a valid WebAuthn relying party ID. Readiness checks look for Vite on both
+hosts before checking the proxied API over IPv4. Timeouts include the last
+check results. Early exits report the process, exit code or signal, and
+the end of its log. A port collision during startup gets one retry on fresh
+ports before any test runs.
+
+`just test-browser-port` holds the first Vite candidate on `::1` and checks
+that Bun and Chromium reach Vite on a different port. It requires IPv6 loopback.
 
 On macOS the harness keeps the display awake (`caffeinate`): WebKit can't click while
 it sleeps.

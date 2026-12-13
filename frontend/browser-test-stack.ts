@@ -31,6 +31,9 @@
  * per-file pass counts. `--shard I/N` runs every Nth run, starting with the
  * Ith, so one file's repeats spread over shards.
  *
+ * Only scripts/test-browser-port.ts sets OODI_TEST_VITE_PORT. It's the
+ * preferred Vite port, skipped if either loopback address is busy.
+ *
  * Tests' browsers (`launchBrowser` in `browser-test-utils.ts`) record a
  * Playwright trace per context into the stack's `traces` dir, kept with the
  * stack logs when the file fails. A failure names the step that failed: the
@@ -229,23 +232,41 @@ function teamMembers(url: string, team: 'admin' | 'bootstrap') {
   });
 }
 
-// Check Vite before sending the stack token to its backend proxy.
-async function checkStack(url: string, token: string, signal: AbortSignal) {
-  let check = '/@vite/client';
-  try {
-    const client = await fetch(`${url}/@vite/client`, { signal, redirect: 'error' });
-    check += ` ${client.status}`;
-    const matched = (await client.text()).includes('[vite]');
-    check += ` [vite]=${matched}, /api/sessions`;
-    if (!client.ok || !matched) return `${check} skipped`;
+class PortConflict extends Error {}
 
-    const response = await fetch(`${url}/api/sessions`, {
+function checkProcess(child: ChildProcess, name: string, log: string, token: string) {
+  if (child.exitCode === null && child.signalCode === null) return;
+  const reason = child.signalCode ?? `code ${child.exitCode}`;
+  const tail = readFileSync(log, 'utf8').trim().split('\n').slice(-12).join('\n').replaceAll(token, '[redacted]');
+  const message = `${name} exited during startup (${reason})\n${tail}`;
+  if (/EADDRINUSE|address already in use|port \d+ is already in use/i.test(tail)) throw new PortConflict(message);
+  throw new Error(message);
+}
+
+// Check both routes to Vite before sending the token to its IPv4 proxy.
+async function checkStack(viteUrl: string, pageUrl: string, token: string, signal: AbortSignal) {
+  let check = '';
+  try {
+    for (const origin of [viteUrl, pageUrl]) {
+      check += `${origin}/@vite/client`;
+      const client = await fetch(`${origin}/@vite/client`, { signal, redirect: 'error' });
+      check += ` ${client.status}`;
+      const matched = (await client.text()).includes('[vite]');
+      check += ` [vite]=${matched}, `;
+      if (!client.ok || !matched) {
+        if (origin === pageUrl) throw new PortConflict(`${check}/api/sessions skipped`);
+        return `${check}/api/sessions skipped`;
+      }
+    }
+    check += `${viteUrl}/api/sessions`;
+    const response = await fetch(`${viteUrl}/api/sessions`, {
       signal,
       redirect: 'error',
       headers: { Authorization: `Bearer ${token}` },
     });
     return response.ok ? null : `${check} ${response.status}`;
   } catch (error) {
+    if (error instanceof PortConflict) throw error;
     return `${check} ${error}`;
   }
 }
@@ -259,11 +280,12 @@ async function withStack(
   restarts: boolean,
   team: Team,
   surfaceStubs: boolean,
+  preferredPort: number,
 ) {
   const ports: number[] = [];
   try {
     const backendPort = await claimPort(ports);
-    const vitePort = await claimPort(ports, Number(process.env.OODI_TEST_VITE_PORT ?? 0));
+    const vitePort = await claimPort(ports, preferredPort);
     // The fake release server must not get either port before its server binds.
     const releasesPort = await claimPort(ports);
     return await withPorts(
@@ -391,6 +413,8 @@ async function withPorts(
     GIT_COMMITTER_NAME: 'Server',
     GIT_COMMITTER_EMAIL: 'server@example.com',
   };
+  const backendLog = path.join(dir, 'backend.log');
+  const viteLog = path.join(dir, 'vite.log');
   const launchBackend = () =>
     start(
       binary,
@@ -434,7 +458,7 @@ async function withPorts(
           // The server's own credentials, which members' work never uses.
           ...(team ? serverAccount : {}),
         },
-        log: path.join(dir, 'backend.log'),
+        log: backendLog,
       },
     );
   let backend = launchBackend();
@@ -455,22 +479,25 @@ async function withPorts(
       cwd: frontend,
       // `VITE_OODI_TEST` installs the page's test hook (`settled`).
       env: { ...baseEnv(), OODI_BACKEND_PORT: String(backendPort), VITE_OODI_TEST: '1' },
-      log: path.join(dir, 'vite.log'),
+      log: viteLog,
     },
   );
   try {
     const deadline = Date.now() + 60_000;
     for (;;) {
-      if (backend.exitCode !== null || vite.exitCode !== null) throw new Error('stack exited during startup');
+      checkProcess(backend, 'backend', backendLog, token);
+      checkProcess(vite, 'Vite', viteLog, token);
       const signal = AbortSignal.timeout(Math.min(5000, Math.max(1, deadline - Date.now())));
-      const failure = await checkStack(viteUrl, token, signal);
+      const failure = await checkStack(viteUrl, url, token, signal);
       if (!failure) break;
       if (Date.now() + 200 >= deadline) {
-        throw new Error(`stack did not become ready within 60s at ${viteUrl} (page ${url}): ${failure}`);
+        throw new Error(`stack did not become ready within 60s: ${failure}`);
       }
       if (interrupted) return 130;
       await Bun.sleep(200);
     }
+    // Chromium may choose IPv6 even if Bun reached localhost over IPv4.
+    if (!(await probePort('::1', vitePort))) throw new PortConflict(`[::1]:${vitePort} became busy during startup`);
     const teamJson = team ? JSON.stringify(members.map((member) => member.test)) : undefined;
     return await run(url, `http://127.0.0.1:${backendPort}`, token, xdg.XDG_CONFIG_HOME, teamJson);
   } finally {
@@ -536,10 +563,10 @@ function label({ test, run }: Run) {
   return repeat > 1 ? `${test} (run ${run}/${repeat})` : test;
 }
 
-async function runFile(index: number, entry: Run) {
+async function runFile(index: number, entry: Run, retry = false): Promise<void> {
   const { test } = entry;
   const name = path.basename(test, '.ts');
-  const dir = path.join(temp, `${index + 1}-${name}${repeat > 1 ? `-run${entry.run}` : ''}`);
+  const dir = path.join(temp, `${index + 1}-${name}${repeat > 1 ? `-run${entry.run}` : ''}${retry ? '-retry' : ''}`);
   mkdirSync(dir);
   // Run alone, output streams; otherwise it's printed whole at the end.
   const streaming = jobs === 1;
@@ -613,8 +640,13 @@ async function runFile(index: number, entry: Run) {
       path.basename(test) === 'chat-browser-test.ts' || /^\/\/ browser-test-stack: restarts$/m.test(source),
       team,
       /^\/\/ browser-test-stack: surface-stubs$/m.test(source),
+      retry ? 0 : Number(process.env.OODI_TEST_VITE_PORT ?? 0),
     );
   } catch (caught) {
+    if (caught instanceof PortConflict && !retry && !interrupted) {
+      console.warn(`${label(entry)}: ${caught.message}\nRetrying once on fresh ports`);
+      return runFile(index, entry, true);
+    }
     error = String(caught);
     code = 1;
   }
