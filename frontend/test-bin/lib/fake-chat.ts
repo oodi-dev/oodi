@@ -652,7 +652,10 @@ const ACP = {
     ],
   },
   copilot: {
-    models: [{ modelId: 'fake-copilot' }, { modelId: 'fake-copilot-fast' }],
+    models: [
+      { modelId: 'fake-copilot', name: 'Copilot Standard' },
+      { modelId: 'fake-copilot-fast', name: 'Copilot Fast' },
+    ],
     modes: [{ id: 'agent', name: 'Agent' }],
   },
   grok: {
@@ -680,7 +683,7 @@ async function acp(flavor: 'agy' | 'grok' | 'copilot') {
   let permissions = 'off';
   const configOptions = () => [
     { id: 'allow_all', currentValue: permissions },
-    { id: 'model', currentValue: model, options: models.map(({ modelId }) => ({ value: modelId })) },
+    { id: 'model', currentValue: model, options: models.map(({ modelId, name }) => ({ value: modelId, name })) },
     { id: 'reasoning_effort', currentValue: effort, options: [{ value: 'medium' }, { value: 'high' }] },
   ];
   const opened = () => ({

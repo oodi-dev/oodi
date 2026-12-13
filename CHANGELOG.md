@@ -12,8 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Start GitHub Copilot CLI with `oodi chat copilot` or **New chat**,
   choose a model and reasoning effort, and continue in the terminal
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A68-copilot-chat)).
-
+  ([#416](https://github.com/oodi-dev/oodi/pull/416)).
 - Track GitHub Copilot CLI in panes and install its hooks and skill with
   `oodi skill setup --agent copilot`
   ([#412](https://github.com/oodi-dev/oodi/pull/412)).

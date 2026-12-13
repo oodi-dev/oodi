@@ -233,9 +233,9 @@ export type SlashCommand = { name: string, description: string | null, };
 // prettier-ignore
 export type SessionInfo = { session_id: string | null, model: string | null,
 /**
- * Model IDs offered by this session.
+ * Models offered by this session.
  */
-models: Array<string> | null, mode: string | null, modes: Array<ModeInfo>,
+models: Array<AgentModel> | null, mode: string | null, modes: Array<ModeInfo>,
 /**
  * The reasoning effort, when the agent says.
  */

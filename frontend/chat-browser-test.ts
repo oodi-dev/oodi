@@ -1029,9 +1029,9 @@ try {
     ['allow_all', 'auto'], ['model', 'fake-copilot-fast'], ['reasoning_effort', 'high'],
   ]);
   await surface(page, copilot).getByRole('button', { name: 'high effort', exact: true }).waitFor();
-  await surface(page, copilot).getByRole('button', { name: 'fake-copilot-fast', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'fake-copilot', exact: true }).click();
-  await surface(page, copilot).getByRole('button', { name: 'fake-copilot', exact: true }).waitFor();
+  await surface(page, copilot).getByRole('button', { name: 'Copilot Fast', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Copilot Standard', exact: true }).click();
+  await surface(page, copilot).getByRole('button', { name: 'Copilot Standard', exact: true }).waitFor();
   await surface(page, copilot).getByRole('button', { name: 'Chat actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Continue in the TUI', exact: true }).click();
   await surface(page, copilot).waitFor({ state: 'detached', timeout: 20_000 });

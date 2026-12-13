@@ -103,7 +103,7 @@ the host's agent is outside the pane's foreground group. The fake agents
 
 Copilot 1.0.125 supports `session/load` with history replay. Ignore replayed
 content because oodi retains the transcript. The TUI takes `--resume ID`.
-Use `--add-dir` for extra directories. Copilot runs hooks over ACP, so the
+Copilot runs hooks over ACP, so the
 host sets `OODI_CHAT_HOST=1` on the child. The status commands skip
 `/notify` even in guests. The session context hook still runs.
 
@@ -113,5 +113,19 @@ the driver selecting `allow_once` for edits in accept-edits. Auto uses
 `auto` (assisted) and bypass uses `on`. A refusal stops the chat from
 sending prompts. The reply's `configOptions` supply `mode`, `model`, and,
 for models that support it, `reasoning_effort`. Wait for the model's
-reply before setting effort. Copilot sends `usage_update` but no background
-task lifecycle. The recorded tests use a local model provider.
+reply before setting effort. The model menu uses `AgentModel` entries from
+the session options, skipping models explicitly marked unavailable.
+Queued prompts wait for configuration replies. A rejected model or mode
+change discards them to avoid using the previous setting.
+
+Copilot reports `usage_update`. Scheduled prompts (`/after`, `/every`)
+return immediately. A later `session_info_update` titled `[Scheduled prompt…`
+or content outside a prompt starts a turn. As with agy's daemon replies,
+there is no end marker. End it after `QUIET` without updates or at the
+next prompt, keeping it open while approval is pending. The recorded
+tests use a local model provider.
+
+Copilot 1.0.125 ignores `--add-dir` over ACP. Keep passing it and approve
+its specific path-access request once when every path resolves inside a
+directory the host added. For a new file, resolve the closest existing
+ancestor. The edit itself remains subject to the chat's permissions.

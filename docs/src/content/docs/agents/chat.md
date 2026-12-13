@@ -36,9 +36,11 @@ sets up, as panes get it.
 
 Run `oodi chat copilot` to start GitHub Copilot CLI. **Resume** loads
 its saved session and **Continue in the TUI** runs `copilot --resume`
-with the same session ID. Copilot reports context use. It doesn’t tell
-oodi when background work starts or ends, so the chat shows **Done**
-when the turn ends.
+with the same session ID. Copilot reports context use. With
+`/after` or `/every`, the chat can be idle between scheduled runs.
+Each run starts a new turn when Copilot announces it or sends content.
+Copilot sends no completion signal for these runs, so oodi ends the turn
+after eight seconds without updates. A pending approval keeps it open.
 
 ## Using a chat
 

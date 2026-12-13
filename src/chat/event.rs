@@ -255,9 +255,9 @@ pub struct SessionInfo {
     pub session_id: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    /// Model IDs offered by this session.
+    /// Models offered by this session.
     #[serde(default)]
-    pub models: Option<Vec<String>>,
+    pub models: Option<Vec<crate::agent_models::AgentModel>>,
     #[serde(default)]
     pub mode: Option<String>,
     #[serde(default)]
