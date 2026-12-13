@@ -73,21 +73,31 @@ fn shell_quote(value: &str) -> String {
 
 /// The `ssh` Git runs for a member: OpenSSH reads `~/.ssh` from the
 /// account's home whatever `HOME` says, so this names the member's config
-/// (if any, else none), known hosts, and identities. Naming identities keeps
-/// OpenSSH from adding the account's defaults; paths in a member's
-/// `~/.ssh/config` must be absolute, as its `~` is the account's too.
-fn git_ssh_command(home: &Path) -> String {
+/// (if any, else the system's, which `-F` would skip), known hosts, and
+/// identities. Naming identities keeps OpenSSH from adding the account's
+/// defaults; paths in a member's `~/.ssh/config` must be absolute, as its
+/// `~` is the account's too. Hosts the account knows count as known, since
+/// a member's plain `ssh` adds to the account's file; new ones go to theirs.
+fn git_ssh_command(home: &Path, real_home: Option<&Path>) -> String {
     let ssh = home.join(".ssh");
     let path = |name: &str| ssh.join(name).to_string_lossy().into_owned();
-    let option = |name: &str, value: String| shell_quote(&format!("-o{name}=\"{value}\""));
+    let option = |name: &str, value: String| shell_quote(&format!("-o{name}={value}"));
+    let quoted = |path: String| format!("\"{path}\"");
+    let mut known = vec![quoted(path("known_hosts"))];
+    if let Some(real) = real_home {
+        known.push(quoted(
+            real.join(".ssh/known_hosts").to_string_lossy().into_owned(),
+        ));
+    }
     let mut command = format!(
-        "c={}; [ -e \"$c\" ] || c=/dev/null; ssh -F \"$c\" {}",
+        "c={}; [ -e \"$c\" ] || c=/etc/ssh/ssh_config; [ -e \"$c\" ] || c=/dev/null; \
+         ssh -F \"$c\" {}",
         shell_quote(&path("config")),
-        option("UserKnownHostsFile", path("known_hosts")),
+        option("UserKnownHostsFile", known.join(" ")),
     );
     for identity in SSH_IDENTITIES {
         command.push(' ');
-        command.push_str(&option("IdentityFile", path(identity)));
+        command.push_str(&option("IdentityFile", quoted(path(identity))));
     }
     command
 }
@@ -191,7 +201,10 @@ pub fn env_for(home: &Path, real_home: Option<&Path>, base_path: Option<&OsStrin
             env.push((name.into(), Some(dir.into())));
         }
     }
-    env.push(("GIT_SSH_COMMAND".into(), Some(git_ssh_command(home).into())));
+    env.push((
+        "GIT_SSH_COMMAND".into(),
+        Some(git_ssh_command(home, real_home).into()),
+    ));
     // Not a plain `ssh`, so Git would otherwise probe it.
     env.push(("GIT_SSH_VARIANT".into(), Some("ssh".into())));
     env.extend(REMOVED.iter().map(|name| ((*name).to_owned(), None)));
@@ -692,7 +705,10 @@ mod tests {
     #[cfg(unix)]
     fn ssh_config(home: Option<&Path>, host: &str) -> String {
         let command = match home {
-            Some(home) => format!("{} -G {host}", git_ssh_command(home)),
+            Some(home) => format!(
+                "{} -G {host}",
+                git_ssh_command(home, Some(Path::new("/account")))
+            ),
             None => format!("ssh -G {host}"),
         };
         let out = std::process::Command::new("sh")
@@ -732,9 +748,13 @@ mod tests {
         assert!(identities
             .iter()
             .all(|file| file.starts_with(home.join(".ssh").to_str().unwrap())));
+        // New hosts go to theirs; the account's known ones still count.
         assert_eq!(
             lines(&config, "userknownhostsfile"),
-            [home.join(".ssh/known_hosts").to_str().unwrap()]
+            [format!(
+                "{} /account/.ssh/known_hosts",
+                home.join(".ssh/known_hosts").display()
+            )]
         );
         // Their config applies; the account's own ssh never reads it.
         std::fs::write(

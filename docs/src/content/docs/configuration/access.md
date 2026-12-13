@@ -235,7 +235,7 @@ A member's panes and their popups start with these variables:
 | `PATH` | Their `~/.local/bin`, then the account's `~/.local/bin` and `~/.cargo/bin`, then the server's `PATH` |
 | `CARGO_HOME`, `RUSTUP_HOME` | The account's, when they exist, so toolchains are shared rather than installed per member |
 | `USER`, `LOGNAME` | The account's, unchanged |
-| `GIT_SSH_COMMAND` | `ssh` with their `~/.ssh/config` (if any), `known_hosts`, and default keys (`id_ed25519` and the like) in their home |
+| `GIT_SSH_COMMAND` | `ssh` with their `~/.ssh/config` (if any, else the system's), `known_hosts`, and default keys (`id_ed25519` and the like) in their home |
 
 Variables that point at the account's own config (`CLAUDE_CONFIG_DIR`,
 `CODEX_HOME`, `GROK_HOME`, `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `ZDOTDIR`,
@@ -257,8 +257,12 @@ own in theirs.
 **SSH keys.** OpenSSH reads `~/.ssh` from the account's home whatever `HOME`
 says, so Git gets an `ssh` command naming the member's files instead. Keep
 keys under their default names in `~/.ssh` in your home, and write absolute
-paths in your `~/.ssh/config`: its `~` still means the account's home. Plain
-`ssh` typed in a pane still reads the account's files.
+paths in your `~/.ssh/config`: its `~` still means the account's home.
+Without one, the system's `/etc/ssh/ssh_config` applies. Hosts the account
+already knows count as known; new host keys are saved to your own
+`~/.ssh/known_hosts`. Plain `ssh` typed in a pane still reads the account's
+files, and `GIT_SSH_COMMAND` takes precedence over a `core.sshCommand` in
+your Git config: set `GIT_SSH_COMMAND` in your shell's startup file instead.
 
 **Work outside panes.** What oodi runs for a member outside their panes runs
 in their home, with the same variables:
