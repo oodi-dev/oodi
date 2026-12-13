@@ -160,12 +160,13 @@ fn paused_on_limit(mgr: &SessionManager, pane: Uuid) -> bool {
 
 /// Until when (Unix seconds) agents of `cli` wait for its usage limit to
 /// reset, if it is used up: a chat of it is paused on one, or its plan
-/// limits last read at 100%. Launches wait as long as a paused chat would.
-fn limit_held(mgr: &SessionManager, cli: AgentCli, now: u64) -> Option<u64> {
+/// limits last read at 100% (as `owner`, the task's). Launches wait as long
+/// as a paused chat would.
+fn limit_held(mgr: &SessionManager, cli: AgentCli, owner: Option<Uuid>, now: u64) -> Option<u64> {
     if !mgr.chats.resumes_after_limit() {
         return None;
     }
-    let plan = crate::agent_limits::last_exhausted(cli, None)
+    let plan = crate::agent_limits::last_exhausted(cli, owner)
         .map(|at| at + crate::chat::store::resume_delay());
     mgr.chats.exhausted(cli, now).max(plan)
 }
@@ -198,7 +199,7 @@ fn limit_wait(mgr: &SessionManager, task: &Task, index: usize) -> Option<LimitWa
     if step.launched {
         return None;
     }
-    let until = limit_held(mgr, step.agent.cli, now())?;
+    let until = limit_held(mgr, step.agent.cli, task.owner, now())?;
     Some(LimitWait {
         agent: step.agent.cli,
         step: None,
@@ -322,7 +323,12 @@ impl Runner {
                 continue;
             }
             // As its owner: its panes, commits, and pull requests are theirs.
-            let advanced = crate::team::acting(task.owner, self.advance(state, &task)).await;
+            // An owner who is gone or disabled stops it: nothing runs for
+            // them as the server.
+            let advanced = match crate::team::RunAs::member(task.owner).await {
+                Ok(_) => crate::team::acting(task.owner, self.advance(state, &task)).await,
+                Err(error) => Err(format!("Its owner can't run it: {error}")),
+            };
             if let Err(error) = advanced {
                 tracing::warn!("task #{}: {error}", task.id);
                 attend(

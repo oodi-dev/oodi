@@ -188,9 +188,20 @@ scoped onto its future with `team::acting` (a task-local: `protect_team`
 for HTTP, the control and files sockets for their commands, MCP's
 `call_tool`, since rmcp runs tools on the session's task), and `Pane::new`
 takes `team::actor()` (`launch_pty` too, before a command spawns); spawned
-tasks act as nobody (the task runner, startup) unless they carry it over
-(epic actions; standalone workspaces through `Workspace::created_by`, also
-after a restart). In team mode an owned pane's shell, and its popups, get the pane token
+tasks act as nobody (startup) unless they carry it over (epic actions;
+standalone workspaces through `Workspace::created_by`, also after a
+restart). Tasks and epics have owners (`Task::owner`, `Epic::owner`, from
+`team::actor()`; a draft from a task's or planner's pane takes the pane's
+owner, `control::create`; amending, starting, or promoting keeps it), and the
+runner (`advance`), task actions (`act_within`), planners
+(`planner::start`/`adopt`/`tend`), compactions, and an epic's or task's
+workspace (`workspaces::control::created_by`) act as them, after
+`RunAs::member` checks the owner: one gone or disabled fails visibly, never
+falling back to the server. Only the owner's idle agent or shell is reused
+(`promote::idle_agent`, `planner::found_agent`, `target_pane`). Commands for
+the actor take `RunAs::apply_actor`: `workspaces::git` (so `tasks/git.rs`)
+and the forge CLIs (`forge::run`), so a task's commits, pushes, and pull
+requests are its owner's. In team mode an owned pane's shell, and its popups, get the pane token
 `p1.<pane>.<HMAC>` (`Keys::pane_token`, under `state.session-key`, derived,
 never stored) as `OODI_AUTH_TOKEN`; `protect_team` takes it only as Bearer,
 never relayed, as `Principal::Pane { pane, owner }` while the pane exists and
@@ -228,7 +239,9 @@ chat hosts' version checks use `RunAs::server()`; Health notes forge CLIs
 run as the server's login. `env_for` gives members a `GIT_SSH_COMMAND`
 naming their `~/.ssh` files (OpenSSH reads the account's from the password
 database, not `HOME`) and removes service credential variables (`GH_TOKEN`
+and the like) and the server's Git identity overrides (`GIT_AUTHOR_NAME`
 and the like), which the server path keeps for forge status. Shell `PATH`s
 are locked per member. Team test stacks give the server an empty `HOME`
 (`account`), as members' `PATH`s put the account's `~/.local/bin` before the
-fake CLIs.
+fake CLIs, and dummy `GH_TOKEN` and Git identity variables, which members'
+work must not see.

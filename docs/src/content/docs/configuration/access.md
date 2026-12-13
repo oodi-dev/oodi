@@ -332,7 +332,8 @@ from, so to that task's or epic's owner. Tasks and epics created with the
 access token, or before team mode was on, have no owner and run as the
 server, as outside team mode. A duplicate belongs to whoever duplicates it;
 a task made from a standalone workspace, to whoever created the workspace.
-Tasks and epics carry their owner's ID as `owner`.
+Editing or starting someone else's draft doesn't change its owner. Tasks
+and epics carry their owner's ID as `owner`.
 
 Their work runs as their owner:
 
@@ -346,11 +347,17 @@ Their work runs as their owner:
 - Actions on a task, such as **Merge** or **Cancel**, run as its owner too,
   whoever chooses them.
 - Git commands for a standalone workspace run as the member who created it.
+- An agent already running in a workspace becomes a task's agent or an
+  epic's planner only if its pane belongs to the owner. Otherwise a new one
+  starts in a pane of the owner's.
 - Epic docs are still committed as `oodi`.
 
+If the owner is removed or disabled, their tasks and epics stop with an
+error rather than running as the server.
+
 A new home trusts no repositories, so agents would ask again in every
-member's home. A member's task agent trusts a task's worktree when their own
-agent trusts the repository, or when the account's does: Codex and
+member's home. A member's task agent trusts a task's worktree when the
+account's agent trusts the repository: Codex and
 Antigravity CLI for that session, Claude Code and Grok Build by recording
 the worktree in the member's own config (`~/.claude.json`,
 `~/.grok/trusted_folders.toml`), since they have no way to trust a folder

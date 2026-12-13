@@ -569,9 +569,11 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
     };
     let step = &task.steps[index];
     // The pane's owner's home in team mode, else the server's.
-    let member = owner
-        .and_then(crate::team::homes::member_home)
-        .map(|(home, _)| home);
+    let member = match crate::team::RunAs::member(owner).await {
+        Ok(run_as) => run_as.home().map(std::path::Path::to_path_buf),
+        // Gone or disabled: nothing runs for them as the server.
+        Err(error) => return (StatusCode::CONFLICT, error).into_response(),
+    };
     let cli = step.agent.cli;
     let (agy_settings, trust_args) = match (task.worktree(), dirs::home_dir()) {
         (Some(worktree), Some(account)) if config.trust_worktrees => {
@@ -579,12 +581,9 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
             tokio::task::spawn_blocking(move || {
                 let home = member.as_deref().unwrap_or(&account);
                 let agy = (cli == AgentCli::Agy).then(|| {
-                    // A member's agy also trusts what the account's does.
-                    let homes: Vec<&std::path::Path> = match &member {
-                        Some(member) => vec![member, &account],
-                        None => vec![&account],
-                    };
-                    super::trust::agy_settings_in(&homes, &worktree)
+                    // A member's agy also trusts repositories the account's does.
+                    let account = member.is_some().then_some(account.as_path());
+                    super::trust::agy_settings_in(home, account, &worktree)
                 });
                 let args = match &member {
                     Some(_) => super::trust::for_member(cli, home, &account, &worktree)

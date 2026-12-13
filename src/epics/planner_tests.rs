@@ -463,6 +463,22 @@ async fn standalone_workspaces_become_planners() {
             ..Default::default()
         },
     );
+    // Only the epic's owner's agent: another's runs as them, so adopting
+    // starts a new one instead.
+    {
+        let bob = Some(Uuid::new_v4());
+        let mut mgr = state.write().await;
+        let found = |mgr: &crate::session::manager::SessionManager, owner| {
+            let w = mgr.workspaces.get(ws).unwrap();
+            super::planner::found_agent(mgr, &w, owner).is_some()
+        };
+        mgr.find_pane_mut(pane).unwrap().owner = bob;
+        assert!(!found(&mgr, None));
+        assert!(found(&mgr, bob));
+        mgr.find_pane_mut(pane).unwrap().owner = None;
+        assert!(!found(&mgr, bob));
+        assert!(found(&mgr, None));
+    }
     super::planner::adopt(&state, mine, ws).await.unwrap();
     let mgr = state.read().await;
     let adopted = mgr.workspaces.get(ws).unwrap();

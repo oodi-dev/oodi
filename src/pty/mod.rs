@@ -376,7 +376,8 @@ pub struct PtyHandle {
     auth_token: Option<String>,
     /// A team member's home, which the program starts with
     /// (`team::homes::prepare`).
-    member_home: Option<(PathBuf, crate::team::homes::Profile)>,
+    /// The member who owns it (team mode), whose home it starts in.
+    owner: Option<Uuid>,
     /// The shell's exit status once reaped; 128 + the signal if killed.
     exit_status: Arc<Mutex<Option<i32>>>,
     /// The pane stays, with its output, once its program exits.
@@ -470,7 +471,7 @@ impl PtyHandle {
             command: None,
             env_pane: pane_id,
             auth_token: None,
-            member_home: None,
+            owner: None,
             exit_status: Arc::default(),
             keep_open: false,
             runs_command: false,
@@ -492,7 +493,7 @@ impl PtyHandle {
     /// its popups') gets a pane token and the member's environment.
     pub fn set_owner(&mut self, pane: Uuid, owner: Option<Uuid>) {
         self.auth_token = crate::team::shell_token_for(pane, owner);
-        self.member_home = owner.and_then(crate::team::homes::member_home);
+        self.owner = owner;
     }
 
     fn is_popup(&self) -> bool {
@@ -827,8 +828,14 @@ impl PtyHandle {
 
         // Before anything is taken, so a pane whose home can't be made yet
         // can start once an admin fixes it.
-        let member_env = match (&self.guest, &self.member_home) {
-            (None, Some((home, profile))) => {
+        // An owner who is gone or disabled fails it, rather than run it as
+        // the server.
+        let member_home = match (&self.guest, self.owner, crate::team::get()) {
+            (None, Some(owner), Some(team)) if cfg!(unix) => Some(team.work_home(owner)?),
+            _ => None,
+        };
+        let member_env = match &member_home {
+            Some((home, profile)) => {
                 let base_path = self
                     .command
                     .as_ref()

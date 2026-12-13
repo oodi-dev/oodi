@@ -116,6 +116,21 @@ impl RunAs {
         }
     }
 
+    /// Gives `command` the environment of whoever the current work acts as
+    /// (`actor`): a task's owner under the task runner. Its `PATH`
+    /// continues with the one it already sets, else the server's.
+    pub async fn apply_actor(command: &mut tokio::process::Command) -> Result<(), String> {
+        let base = command
+            .as_std()
+            .get_envs()
+            .find(|(name, _)| *name == "PATH")
+            .and_then(|(_, value)| value.map(OsString::from));
+        Self::actor()
+            .await?
+            .apply(command.as_std_mut(), base.as_deref());
+        Ok(())
+    }
+
     /// Runs `f` on a blocking thread, where `RunAs::thread` is this.
     pub async fn spawn_blocking<R: Send + 'static>(
         self,

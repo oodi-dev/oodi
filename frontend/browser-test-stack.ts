@@ -337,6 +337,13 @@ async function withPorts(
       return new Response(null, { status: found ? 200 : 404 });
     },
   });
+  const serverAccount = {
+    GH_TOKEN: 'server-token',
+    GIT_AUTHOR_NAME: 'Server',
+    GIT_AUTHOR_EMAIL: 'server@example.com',
+    GIT_COMMITTER_NAME: 'Server',
+    GIT_COMMITTER_EMAIL: 'server@example.com',
+  };
   const launchBackend = () =>
     start(
       binary,
@@ -377,6 +384,8 @@ async function withPorts(
           ENV: shrc,
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
+          // The server's own credentials, which members' work never uses.
+          ...(team ? serverAccount : {}),
         },
         log: path.join(dir, 'backend.log'),
       },

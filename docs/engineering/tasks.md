@@ -60,7 +60,14 @@ environment; it fetches its argv (`[tasks] *-args`, model, effort, the prompt
 from `prompts.rs`) from `GET /api/panes/{id}/task-agent` and execs through
 `agent_launch`; agy gets session-only trust in a worktree of a repository it
 trusts (`trust.rs`), as Claude Code and Codex carry trust to worktrees
-themselves. Agents end a step with `oodi task report` (`POST
+themselves. In a member's home, a worktree is trusted when the member's agent
+doesn't trust it (itself, a folder holding it, or for Claude Code and Codex
+the main worktree) and the account's trusts any worktree of its repository
+(`trust::for_member`): Codex by one `-c projects={...}` inline table (Codex
+splits `-c` keys on every dot), agy by `--settings`, and Claude Code and
+Grok Build recorded in the member's file (`trust::update`: refused through a
+link or out of the home, one at a time, and redone if the file changed
+meanwhile). Agents end a step with `oodi task report` (`POST
 .../task-report`, a guest route); `planner_questions`, `implementer_questions`, and
 `reviewer_questions` pick what prompts say about questions (`prompts::questions`),
 and with `Decide` an agent that stops without a report is reminded once

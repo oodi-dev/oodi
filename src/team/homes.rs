@@ -30,8 +30,9 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// Variables pointing at the account's own config, which a member's home
 /// replaces, its SSH agent, which holds the account's keys, and credentials
 /// a service may export, which forge CLIs (also as Git credential helpers)
-/// and askpass programs would use over the member's own logins.
-const REMOVED: [&str; 22] = [
+/// and askpass programs would use over the member's own logins, and Git
+/// identity overrides, which would name the account rather than them.
+const REMOVED: [&str; 26] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
@@ -54,6 +55,10 @@ const REMOVED: [&str; 22] = [
     "OAUTH_TOKEN",
     "GITEA_TOKEN",
     "GITEA_SERVER_TOKEN",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
 ];
 
 /// OpenSSH's default identities, which it looks for in the account's home
@@ -211,12 +216,6 @@ pub fn env_for(home: &Path, real_home: Option<&Path>, base_path: Option<&OsStrin
     env
 }
 
-/// A member's home and profile, for `prepare`; `None` outside team mode,
-/// for unknown members, and where members get no homes.
-pub fn member_home(member: Uuid) -> Option<(PathBuf, Profile)> {
-    super::get()?.home_profile(member)
-}
-
 /// The environment of a process run for the member with `home`: the home
 /// made first if it's missing. An error when it can't be, so nothing runs
 /// with a home that isn't there. Call it as late as possible, as an admin
@@ -228,42 +227,6 @@ pub fn prepare(
 ) -> Result<Env, String> {
     ensure(home, profile)?;
     Ok(env_for(home, homes().real_home.as_deref(), base_path))
-}
-
-/// The environment of a process run for the member the current work acts
-/// as (`team::actor`, as the task runner does for a task's owner): `None`
-/// for none, or where members get no homes, which runs it as the server.
-/// `base_path` as in `env_for`.
-pub fn actor_env(base_path: Option<&OsString>) -> Result<Option<Env>, String> {
-    let Some((home, profile)) = super::actor().and_then(member_home) else {
-        return Ok(None);
-    };
-    prepare(&home, &profile, base_path).map(Some)
-}
-
-/// Runs `command` as the member the current work acts as, if any
-/// (`actor_env`), its `PATH` continuing with the one it sets, else the
-/// server's.
-pub fn apply_actor(command: &mut tokio::process::Command) -> Result<(), String> {
-    let base_path = command
-        .as_std()
-        .get_envs()
-        .find(|(name, _)| *name == "PATH")
-        .and_then(|(_, value)| value.map(OsString::from));
-    if let Some(env) = actor_env(base_path.as_ref())? {
-        apply(command.as_std_mut(), &env);
-    }
-    Ok(())
-}
-
-/// Sets and removes `env`'s variables on `command`.
-pub fn apply(command: &mut std::process::Command, env: &Env) {
-    for (name, value) in env {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
-    }
 }
 
 /// What a new home's Git identity is made from.
@@ -491,7 +454,7 @@ fn failures(report: &SetupReport) -> Option<String> {
 
 /// Whether `path`, which needn't exist, stays inside `home` once links are
 /// resolved: its deepest existing ancestor (or itself) must resolve there.
-fn stays_inside(home: &Path, path: &Path) -> bool {
+pub(crate) fn stays_inside(home: &Path, path: &Path) -> bool {
     let Ok(home) = std::fs::canonicalize(home) else {
         return false;
     };

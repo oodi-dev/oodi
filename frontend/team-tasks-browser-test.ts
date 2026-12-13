@@ -1,8 +1,11 @@
 // browser-test-stack: team
 /**
- * Team mode's task owners: a task Bob creates is his, and runs as him. Its
- * agent works in a pane he owns, in his home, its commits are his, and the
- * forge CLI opens its pull request in his home, so on his account.
+ * Team mode's task and epic owners: a task Bob creates is his, and runs as
+ * him, even when Ada starts it. Its agent works in a pane he owns, in his
+ * home, without the server's credentials, its commits are his, and the
+ * forge CLI opens its pull request on his account. Status polling stays on
+ * the server's. His epic's planner likewise runs as him, and its drafts are
+ * his.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import { launchBrowser, poll, signInAs, step, teamMembers, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const agents = process.env.OODI_TEST_AGENTS;
@@ -18,7 +21,9 @@ const gh = process.env.OODI_TEST_GH;
 const configHome = process.env.OODI_TEST_CONFIG_HOME;
 assert(agents && gh && configHome, 'run through browser-test-stack.ts');
 const home = path.join(path.dirname(configHome), 'homes', 'bob');
-const { Bob } = teamMembers();
+const { Ada, Bob } = teamMembers();
+// The planner runs the fake agent in a terminal.
+writeConfig('[epics]\ninterface = "terminal"\nagent = "claude"\n');
 
 // A repository whose origin is on GitHub, rewritten to a local bare one, so
 // the fake `gh` opens the pull request.
@@ -68,14 +73,20 @@ type Task = {
   pr: { url: string } | null;
 };
 
+const agentFiles = (suffix: string) =>
+  readdirSync(agents)
+    .filter((name) => name.endsWith(suffix))
+    .map((name) => readFileSync(path.join(agents, name), 'utf8').trim());
+
 const browser = await launchBrowser();
 try {
   const bob = await signInAs(browser, url, Bob);
+  const ada = await signInAs(browser, url, Ada);
   const { id: bobId } = (await bob.evaluate(() =>
     fetch('/api/team/me', { cache: 'no-store' }).then((r) => r.json()),
   )) as { id: string };
 
-  const task = await step('a task Bob creates is his', async () => {
+  const task = await step('a draft Bob creates stays his when Ada starts it', async () => {
     const response = await bob.request.post(`${url}/api/tasks`, {
       data: {
         title: 'Say hello',
@@ -84,12 +95,19 @@ try {
         stages: [],
         merge: 'manual',
         interface: 'tui',
+        draft: true,
       },
     });
     assert(response.ok(), await response.text());
     const created = (await response.json()) as { id: number };
-    const detail = (await (await bob.request.get(`${url}/api/tasks/${created.id}`)).json()) as Task;
-    assert.equal(detail.owner, bobId);
+    const owner = async () =>
+      ((await (await bob.request.get(`${url}/api/tasks/${created.id}`)).json()) as Task).owner;
+    assert.equal(await owner(), bobId);
+    const started = await ada.request.post(`${url}/api/tasks/${created.id}/action`, {
+      data: { type: 'start' },
+    });
+    assert(started.ok(), await started.text());
+    assert.equal(await owner(), bobId);
     return created.id;
   });
 
@@ -113,10 +131,9 @@ try {
     await poll(async () => (await panes(bob)).some((p) => p.id === pane && p.owner === bobId), {
       timeout: 10_000,
     });
-    const homes = readdirSync(agents)
-      .filter((name) => name.endsWith('.home'))
-      .map((name) => readFileSync(path.join(agents, name), 'utf8').trim());
-    assert.deepEqual(homes, [home]);
+    assert.deepEqual(agentFiles('.home'), [home]);
+    // Not the server's GH_TOKEN, nor its Git identity.
+    assert.deepEqual(agentFiles('.server'), ['']);
   });
 
   await step('its commit is his, and the fake gh opened the pull request in his home', async () => {
@@ -127,6 +144,36 @@ try {
     const created = path.join(gh, 'pr', 'create-home');
     assert(existsSync(created));
     assert.equal(readFileSync(created, 'utf8').trim(), home);
+    // Bob's gh opened it, without the server's token, which polls status.
+    const tokens = () => readFileSync(path.join(gh, 'tokens'), 'utf8').trim().split('\n');
+    assert(tokens().includes('- pr create'), tokens().join('\n'));
+    assert(!tokens().some((line) => line.startsWith('server-token pr ')), tokens().join('\n'));
+    await poll(() => tokens().some((line) => line.startsWith('server-token api ')), {
+      timeout: 30_000,
+      message: 'no status poll as the server',
+    });
+  });
+
+  await step('his epic’s planner runs as him, and its drafts are his', async () => {
+    const response = await bob.request.post(`${url}/api/epics`, {
+      data: { title: 'Greetings', repo, planner: true },
+    });
+    assert(response.ok(), await response.text());
+    const { id: epic } = (await response.json()) as { id: number };
+    const draft = path.join(agents, 'planner-draft');
+    await poll(() => existsSync(draft), { timeout: 30_000, message: 'the planner never ran' });
+    const pane = readFileSync(path.join(agents, 'epic-planner-pane'), 'utf8').trim();
+    assert((await panes(bob)).some((p) => p.id === pane && p.owner === bobId), pane);
+    assert.deepEqual([...new Set(agentFiles('.home'))], [home]);
+    assert.deepEqual([...new Set(agentFiles('.server'))], ['']);
+    const tasks = (await (await bob.request.get(`${url}/api/tasks`)).json()) as (Task & {
+      title: string;
+      epic: number | null;
+    })[];
+    const planned = tasks.find((t) => t.epic === epic && t.title === 'Planned');
+    assert(planned, readFileSync(draft, 'utf8'));
+    const detail = (await (await bob.request.get(`${url}/api/tasks/${planned.id}`)).json()) as Task;
+    assert.equal(detail.owner, bobId);
   });
 } finally {
   await browser.close();

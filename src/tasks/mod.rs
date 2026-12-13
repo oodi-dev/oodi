@@ -3277,6 +3277,8 @@ async fn act_inner(
                     created_at: task.created_at,
                     dependencies: std::mem::take(&mut task.dependencies),
                     epic,
+                    // Whoever edits it, it stays its creator's.
+                    owner: task.owner,
                     ..draft
                 };
                 Ok(())
@@ -3327,6 +3329,8 @@ async fn act_inner(
                     id,
                     dependencies: task.dependencies.clone(),
                     epic,
+                    // Whoever starts it, it runs as its creator.
+                    owner: task.owner,
                     ..started
                 };
                 begin(&mut started, request, tasks)?;
@@ -5249,6 +5253,9 @@ esac
         assert!(refused.unwrap_err().contains("#99"));
         let state: AppState = Arc::new(tokio::sync::RwLock::new(mgr));
         let set = |deps: Vec<Dependency>| TaskAction::SetDependencies { dependencies: deps };
+        // Bob's, whoever edits or starts it.
+        let (ada, bob) = (uuid::Uuid::new_v4(), Some(uuid::Uuid::new_v4()));
+        state.read().await.tasks.update(second, |t| t.owner = bob);
 
         // Cycles and self-dependencies are refused.
         let cycle = act(&state, first, set(vec![after(second, OnCancel::Cancel)]))
@@ -5294,29 +5301,24 @@ esac
         assert_eq!(draft.phase, Phase::Draft);
         assert_eq!(draft.request, Some(explicit()));
         assert_eq!(draft.blocked, None);
-        // Amending a draft keeps its dependencies.
-        act(
-            &state,
-            second,
-            TaskAction::UpdateDraft {
-                request: Box::new(explicit()),
-                epic: None,
-            },
-        )
+        // Amending a draft keeps its dependencies and owner.
+        let as_ada = |action| crate::team::acting(Some(ada), act(&state, second, action));
+        as_ada(TaskAction::UpdateDraft {
+            request: Box::new(explicit()),
+            epic: None,
+        })
         .await
         .unwrap();
         let draft = state.read().await.tasks.get(second).unwrap();
         assert_eq!(draft.dependencies, [after(first, OnCancel::Cancel)]);
-        act(
-            &state,
-            second,
-            TaskAction::Start {
-                request: None,
-                epic: None,
-            },
-        )
+        assert_eq!(draft.owner, bob);
+        as_ada(TaskAction::Start {
+            request: Some(Box::new(explicit())),
+            epic: None,
+        })
         .await
         .unwrap();
+        assert_eq!(state.read().await.tasks.get(second).unwrap().owner, bob);
 
         // Merged, it starts.
         state.read().await.tasks.update(first, |task| {

@@ -42,32 +42,43 @@ fn trusted_paths(settings: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Whether `worktree` needs session trust: agy trusts another worktree of its
-/// repository, but not this one.
-fn needs_trust(trusted: &[PathBuf], worktree: &Path, worktrees: &[PathBuf]) -> bool {
-    !trusted.iter().any(|t| same(t, worktree))
-        && worktrees.iter().any(|w| trusted.iter().any(|t| same(t, w)))
+/// Whether `worktree` needs session trust: the launching agy doesn't trust
+/// it (`own`), but `eligible` names a worktree of its repository.
+fn needs_trust(
+    own: &[PathBuf],
+    eligible: &[PathBuf],
+    worktree: &Path,
+    worktrees: &[PathBuf],
+) -> bool {
+    !own.iter().any(|t| same(t, worktree))
+        && worktrees
+            .iter()
+            .any(|w| eligible.iter().any(|t| same(t, w)))
 }
 
 /// The `--settings` value that trusts `worktree` for one agy session, if agy
 /// trusts its repository. Blocking: reads files and runs `git`.
 #[cfg(test)]
 pub fn agy_settings(home: &Path, worktree: &Path) -> Option<String> {
-    agy_settings_in(&[home], worktree)
+    agy_settings_in(home, None, worktree)
 }
 
-/// `agy_settings`, with what agy trusts in any of `homes`.
-pub fn agy_settings_in(homes: &[&Path], worktree: &Path) -> Option<String> {
-    let trusted: Vec<PathBuf> = homes
-        .iter()
-        .filter_map(|home| std::fs::read_to_string(agy_settings_file(home)).ok())
-        .flat_map(|settings| trusted_paths(&settings))
-        .collect();
-    if trusted.is_empty() {
+/// `agy_settings` for agy in `home`; a repository the account's agy
+/// (in `account`) trusts counts too.
+pub fn agy_settings_in(home: &Path, account: Option<&Path>, worktree: &Path) -> Option<String> {
+    let read = |home: &Path| {
+        std::fs::read_to_string(agy_settings_file(home))
+            .map(|settings| trusted_paths(&settings))
+            .unwrap_or_default()
+    };
+    let own = read(home);
+    let mut eligible = own.clone();
+    eligible.extend(account.map(read).unwrap_or_default());
+    if eligible.is_empty() {
         return None;
     }
     let worktrees = worktrees_of(worktree)?;
-    if !needs_trust(&trusted, worktree, &worktrees) {
+    if !needs_trust(&own, &eligible, worktree, &worktrees) {
         return None;
     }
     // agy compares its working directory, symlinks resolved.
@@ -188,7 +199,8 @@ fn trust_file(cli: AgentCli, home: &Path, account: bool) -> Option<TrustFile> {
     })
 }
 
-/// Whether `cli` in `home` trusts one of `worktrees`, as it judges.
+/// Whether `cli` in `home` trusts one of `worktrees`: itself, or (Claude
+/// Code, Grok Build) a folder holding it.
 fn trusts(cli: AgentCli, home: &Path, account: bool, worktrees: &[PathBuf]) -> bool {
     let Some((file, read, inherits)) = trust_file(cli, home, account) else {
         return false;
@@ -203,9 +215,55 @@ fn trusts(cli: AgentCli, home: &Path, account: bool, worktrees: &[PathBuf]) -> b
 /// `worktrees` for `cli`.
 type AccountTrusts<'a> = &'a dyn Fn(AgentCli, &[PathBuf]) -> bool;
 
+/// Whether the member's `cli` trusts `worktree` itself: as `trusts`, or
+/// through the repository's `main` worktree (Claude Code, Codex). Another
+/// worktree's trust, perhaps granted here, doesn't count.
+fn member_trusts(cli: AgentCli, home: &Path, worktree: &Path, main: Option<&Path>) -> bool {
+    let mut targets = vec![worktree.to_path_buf()];
+    if matches!(cli, AgentCli::Claude | AgentCli::Codex) {
+        targets.extend(main.map(Path::to_path_buf));
+    }
+    trusts(cli, home, false, &targets)
+}
+
+/// The contents of `file`, `None` if missing.
+fn read(file: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(file) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", file.display())),
+    }
+}
+
+/// Rewrites `file` in member home `home` with `edit` of its contents.
+/// Refuses a link or a path out of the home. One at a time, and again if
+/// something else changed it meanwhile (the agent writes its own).
+fn update(
+    home: &Path,
+    file: &Path,
+    edit: impl Fn(Option<&str>) -> Result<String, String>,
+) -> Result<(), String> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let linked = std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink());
+    if linked || !crate::team::homes::stays_inside(home, file) {
+        return Err(format!("{} leads out of the home", file.display()));
+    }
+    for _ in 0..5 {
+        let before = read(file)?;
+        let contents = edit(before.as_deref())?;
+        if replace(file, &contents, &before)? {
+            return Ok(());
+        }
+    }
+    Err(format!("{} keeps changing", file.display()))
+}
+
 /// Writes `contents` over `file` through a temporary file beside it,
-/// owner-only.
-fn replace(file: &Path, contents: &str) -> Result<(), String> {
+/// owner-only, if it still holds `before`. Whether it did.
+fn replace(file: &Path, contents: &str, before: &Option<String>) -> Result<bool, String> {
     use std::io::Write;
     let dir = file.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -221,72 +279,76 @@ fn replace(file: &Path, contents: &str) -> Result<(), String> {
     let written = options
         .open(&temp)
         .and_then(|mut f| f.write_all(contents.as_bytes()).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&temp, file));
-    if written.is_err() {
+        .map_err(|e| format!("{}: {e}", file.display()));
+    let unchanged = written.and_then(|()| Ok(read(file)? == *before));
+    let done = match unchanged {
+        Ok(true) => std::fs::rename(&temp, file)
+            .map(|()| true)
+            .map_err(|e| format!("{}: {e}", file.display())),
+        other => other,
+    };
+    if done != Ok(true) {
         let _ = std::fs::remove_file(&temp);
     }
-    written.map_err(|e| format!("{}: {e}", file.display()))
+    done
 }
 
 /// Records `folder` as trusted in Claude Code's config in `home`, keeping
 /// the rest.
 fn record_claude(home: &Path, folder: &Path) -> Result<(), String> {
     let file = claude_file(home, false);
-    let mut config = match std::fs::read_to_string(&file) {
-        Ok(contents) => match serde_json::from_str(&contents) {
-            Ok(serde_json::Value::Object(config)) => config,
-            _ => return Err(format!("{} isn't a JSON object", file.display())),
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
-        Err(e) => return Err(format!("{}: {e}", file.display())),
-    };
-    let projects = config
-        .entry("projects")
-        .or_insert_with(|| serde_json::json!({}));
-    let projects = projects
-        .as_object_mut()
-        .ok_or_else(|| format!("{}'s projects isn't an object", file.display()))?;
-    let project = projects
-        .entry(folder.to_string_lossy())
-        .or_insert_with(|| serde_json::json!({}));
-    match project.as_object_mut() {
-        Some(project) => {
-            project.insert("hasTrustDialogAccepted".into(), true.into());
+    update(home, &file, |contents| {
+        let mut config = match contents.map(serde_json::from_str) {
+            Some(Ok(serde_json::Value::Object(config))) => config,
+            Some(_) => return Err(format!("{} isn't a JSON object", file.display())),
+            None => Default::default(),
+        };
+        let projects = config
+            .entry("projects")
+            .or_insert_with(|| serde_json::json!({}));
+        let projects = projects
+            .as_object_mut()
+            .ok_or_else(|| format!("{}'s projects isn't an object", file.display()))?;
+        let project = projects
+            .entry(folder.to_string_lossy())
+            .or_insert_with(|| serde_json::json!({}));
+        match project.as_object_mut() {
+            Some(project) => {
+                project.insert("hasTrustDialogAccepted".into(), true.into());
+            }
+            None => *project = serde_json::json!({ "hasTrustDialogAccepted": true }),
         }
-        None => *project = serde_json::json!({ "hasTrustDialogAccepted": true }),
-    }
-    let contents = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    replace(&file, &contents)
+        serde_json::to_string_pretty(&config).map_err(|e| e.to_string())
+    })
 }
 
 /// Records `folder` as trusted in Grok Build's `trusted_folders.toml` in
 /// `home`, keeping the rest.
 fn record_grok(home: &Path, folder: &Path) -> Result<(), String> {
     let file = home.join(".grok").join("trusted_folders.toml");
-    let mut doc = match std::fs::read_to_string(&file) {
-        Ok(contents) => contents
+    update(home, &file, |contents| {
+        let mut doc = contents
+            .unwrap_or_default()
             .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| format!("{}: {e}", file.display()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
-        Err(e) => return Err(format!("{}: {e}", file.display())),
-    };
-    let folders = doc
-        .entry("folders")
-        .or_insert_with(|| {
-            let mut table = toml_edit::Table::new();
-            table.set_implicit(true);
-            toml_edit::Item::Table(table)
-        })
-        .as_table_mut()
-        .ok_or_else(|| format!("{}'s folders isn't a table", file.display()))?;
-    let mut entry = toml_edit::Table::new();
-    entry["trusted"] = toml_edit::value(true);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    entry["decided_at"] = toml_edit::value(i64::try_from(now).unwrap_or(i64::MAX));
-    folders.insert(&folder.to_string_lossy(), toml_edit::Item::Table(entry));
-    replace(&file, &doc.to_string())
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        let folders = doc
+            .entry("folders")
+            .or_insert_with(|| {
+                let mut table = toml_edit::Table::new();
+                table.set_implicit(true);
+                toml_edit::Item::Table(table)
+            })
+            .as_table_mut()
+            .ok_or_else(|| format!("{}'s folders isn't a table", file.display()))?;
+        let mut entry = toml_edit::Table::new();
+        entry["trusted"] = toml_edit::value(true);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        entry["decided_at"] = toml_edit::value(i64::try_from(now).unwrap_or(i64::MAX));
+        folders.insert(&folder.to_string_lossy(), toml_edit::Item::Table(entry));
+        Ok(doc.to_string())
+    })
 }
 
 /// For `cli` run as a task's agent in member home `home`: trusts
@@ -317,8 +379,9 @@ fn grant(
     let Some(worktrees) = worktrees_of(worktree) else {
         return Ok(Vec::new());
     };
-    // They carry a repository's trust to its worktrees themselves.
-    if trusts(cli, home, false, &worktrees) || !account_trusts(cli, &worktrees) {
+    // Eligible when the account trusts any worktree of the repository.
+    let main = worktrees.first().map(PathBuf::as_path);
+    if member_trusts(cli, home, worktree, main) || !account_trusts(cli, &worktrees) {
         return Ok(Vec::new());
     }
     // The agents key folders by their working directory, symlinks resolved.
@@ -333,17 +396,20 @@ fn grant(
                 folders.push(std::fs::canonicalize(main).unwrap_or_else(|_| main.clone()));
             }
             folders.dedup();
-            Ok(folders
+            // One inline table: Codex splits a `-c` key on every dot, quoted
+            // or not. It stands in for the member's `projects` this session.
+            let projects: Vec<String> = folders
                 .iter()
-                .flat_map(|folder| {
+                .map(|folder| {
                     // JSON's quoting is also TOML's.
                     let key = serde_json::to_string(&folder.to_string_lossy()).unwrap();
-                    [
-                        "-c".to_string(),
-                        format!("projects.{key}.trust_level=\"trusted\""),
-                    ]
+                    format!("{key}={{trust_level=\"trusted\"}}")
                 })
-                .collect())
+                .collect();
+            Ok(vec![
+                "-c".to_string(),
+                format!("projects={{{}}}", projects.join(",")),
+            ])
         }
         AgentCli::Agy => Ok(Vec::new()),
     }
@@ -368,21 +434,24 @@ mod tests {
     fn trusts_worktrees_of_trusted_repositories_only() {
         let worktrees = [PathBuf::from("/r/app"), PathBuf::from("/r/app-task-3")];
         let new = Path::new("/r/app-task-3");
+        let needs = |trusted: &[PathBuf], worktrees: &[PathBuf]| {
+            needs_trust(trusted, trusted, new, worktrees)
+        };
         // The main worktree, or any other, counts for the repository.
-        assert!(needs_trust(&[PathBuf::from("/r/app")], new, &worktrees));
+        assert!(needs(&[PathBuf::from("/r/app")], &worktrees));
         let other = [
             PathBuf::from("/r/app-task-1"),
             PathBuf::from("/r/app-task-3"),
         ];
-        assert!(needs_trust(&[PathBuf::from("/r/app-task-1")], new, &other));
+        assert!(needs(&[PathBuf::from("/r/app-task-1")], &other));
         // Already trusted, or a repository agy doesn't trust: nothing to add.
-        assert!(!needs_trust(
-            &[PathBuf::from("/r/app-task-3")],
-            new,
-            &worktrees
-        ));
-        assert!(!needs_trust(&[PathBuf::from("/r")], new, &worktrees));
-        assert!(!needs_trust(&[], new, &worktrees));
+        assert!(!needs(&[PathBuf::from("/r/app-task-3")], &worktrees));
+        assert!(!needs(&[PathBuf::from("/r")], &worktrees));
+        assert!(!needs(&[], &worktrees));
+        // Only the launching agy's own trust makes it unneeded: the
+        // account's, of this very worktree, still makes it eligible.
+        let account = [PathBuf::from("/r/app-task-3")];
+        assert!(needs_trust(&[], &account, new, &worktrees));
     }
 
     struct TempDir(PathBuf);
@@ -542,15 +611,9 @@ mod tests {
         );
 
         let codex = grant(AgentCli::Codex);
-        assert_eq!(
-            codex,
-            [
-                "-c".to_string(),
-                format!("projects.{}.trust_level=\"trusted\"", key(&real)),
-                "-c".to_string(),
-                format!("projects.{}.trust_level=\"trusted\"", key(&main)),
-            ]
-        );
+        assert_eq!(codex.len(), 2);
+        assert_eq!(codex[0], "-c");
+        assert_eq!(codex_override(&codex[1]), [main.clone(), real.clone()]);
 
         assert!(grant(AgentCli::Grok).is_empty());
         let grok =
@@ -576,7 +639,154 @@ mod tests {
             agy_settings_file(account.path()),
             serde_json::json!({ "trustedWorkspaces": [main] }).to_string(),
         );
-        assert!(agy_settings_in(&[member.path()], &task).is_none());
-        assert!(agy_settings_in(&[member.path(), account.path()], &task).is_some());
+        assert!(agy_settings_in(member.path(), None, &task).is_none());
+        assert!(agy_settings_in(member.path(), Some(account.path()), &task).is_some());
+        // The account trusting this very worktree doesn't make the member's
+        // agy trust it.
+        write(
+            agy_settings_file(account.path()),
+            serde_json::json!({ "trustedWorkspaces": [real] }).to_string(),
+        );
+        assert!(agy_settings_in(member.path(), Some(account.path()), &task).is_some());
+    }
+
+    /// Parses a `-c` value as Codex does (a TOML value; the key is split on
+    /// dots), returning the folders it trusts, sorted.
+    fn codex_override(arg: &str) -> Vec<PathBuf> {
+        let (key, value) = arg.split_once('=').unwrap();
+        assert_eq!(key.split('.').collect::<Vec<_>>(), ["projects"]);
+        let table: toml::Table = format!("_x_ = {value}").parse().unwrap();
+        let projects = table["_x_"].as_table().unwrap();
+        projects
+            .iter()
+            .inspect(|(_, p)| assert_eq!(p["trust_level"].as_str(), Some("trusted")))
+            .map(|(path, _)| PathBuf::from(path))
+            .collect()
+    }
+
+    /// `grant` with the account trusting everything.
+    fn granted(cli: AgentCli, home: &Path, worktree: &Path) -> Result<Vec<String>, String> {
+        grant(cli, home, &|_, _| true, worktree)
+    }
+
+    #[test]
+    fn codex_trusts_a_path_with_dots() {
+        let member = TempDir::new();
+        let repos = TempDir::new();
+        let dotted = repos.path().join("v1.2");
+        std::fs::create_dir(&dotted).unwrap();
+        let (main, task) = repo_with_worktree(&dotted);
+        let args = granted(AgentCli::Codex, member.path(), &task).unwrap();
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+        assert_eq!(codex_override(&args[1]), [real(&main), real(&task)]);
+    }
+
+    #[test]
+    fn a_sibling_worktrees_grant_doesnt_cover_another() {
+        let member = TempDir::new();
+        let repos = TempDir::new();
+        let (main, first) = repo_with_worktree(repos.path());
+        let second = repos.path().join("app-task-2");
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&main)
+            .args(["worktree", "add", "-q", "-b", "task-2"])
+            .arg(&second)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+        for cli in [AgentCli::Claude, AgentCli::Grok] {
+            granted(cli, member.path(), &first).unwrap();
+            granted(cli, member.path(), &second).unwrap();
+        }
+        let claude: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(member.path().join(".claude.json")).unwrap(),
+        )
+        .unwrap();
+        let grok =
+            std::fs::read_to_string(member.path().join(".grok/trusted_folders.toml")).unwrap();
+        for worktree in [&first, &second] {
+            let key = real(worktree).to_string_lossy().into_owned();
+            assert_eq!(claude["projects"][&key]["hasTrustDialogAccepted"], true);
+            assert!(grok_trusted(&grok).contains(&real(worktree)));
+        }
+        // The main worktree's trust covers its worktrees for Claude Code.
+        std::fs::remove_file(member.path().join(".claude.json")).unwrap();
+        record_claude(member.path(), &real(&main)).unwrap();
+        let before = std::fs::read_to_string(member.path().join(".claude.json")).unwrap();
+        granted(AgentCli::Claude, member.path(), &second).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(member.path().join(".claude.json")).unwrap(),
+            before
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trust_stays_in_the_home() {
+        let member = TempDir::new();
+        let outside = TempDir::new();
+        let repos = TempDir::new();
+        let (_, task) = repo_with_worktree(repos.path());
+        // A linked file, inside or out, and a linked folder.
+        let target = outside.path().join("claude.json");
+        std::fs::write(&target, "{}").unwrap();
+        let file = member.path().join(".claude.json");
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        assert!(granted(AgentCli::Claude, member.path(), &task).is_err());
+        let inside = member.path().join("real.json");
+        std::fs::write(&inside, "{}").unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&inside, &file).unwrap();
+        assert!(granted(AgentCli::Claude, member.path(), &task).is_err());
+        std::os::unix::fs::symlink(outside.path(), member.path().join(".grok")).unwrap();
+        assert!(granted(AgentCli::Grok, member.path(), &task).is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "{}");
+        assert_eq!(std::fs::read_to_string(&inside).unwrap(), "{}");
+        assert!(std::fs::symlink_metadata(&file)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn concurrent_grants_keep_every_entry() {
+        let member = TempDir::new();
+        let file = member.path().join(".claude.json");
+        std::fs::write(&file, r#"{"theme":"dark"}"#).unwrap();
+        let folders: Vec<PathBuf> = (0..16).map(|i| PathBuf::from(format!("/w/{i}"))).collect();
+        std::thread::scope(|scope| {
+            for folder in &folders {
+                scope.spawn(|| record_claude(member.path(), folder).unwrap());
+            }
+        });
+        let claude: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(claude["theme"], "dark");
+        assert_eq!(claude_trusted(&claude.to_string()).len(), folders.len());
+    }
+
+    #[test]
+    fn a_change_meanwhile_is_kept() {
+        let member = TempDir::new();
+        let file = member.path().join(".claude.json");
+        std::fs::write(&file, "{}").unwrap();
+        let mut first = true;
+        let edit = std::cell::RefCell::new(|contents: Option<&str>| {
+            // The agent saves its own change after the first read.
+            if std::mem::take(&mut first) {
+                std::fs::write(&file, r#"{"theme":"dark"}"#).unwrap();
+            }
+            let mut config: serde_json::Value = serde_json::from_str(contents.unwrap()).unwrap();
+            config["ours"] = true.into();
+            Ok(config.to_string())
+        });
+        update(member.path(), &file, |c| (edit.borrow_mut())(c)).unwrap();
+        let config: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(config["theme"], "dark");
+        assert_eq!(config["ours"], true);
     }
 }

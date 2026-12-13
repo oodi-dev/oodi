@@ -17,6 +17,8 @@ fi
 # too, GitHub doesn't know that until a merge is tried, and the next view
 # still doesn't, as GitHub works it out in the background. With pr/pass, test
 # passes whatever the commit; pr/url replaces the pull request's URL.
+# Each call's GH_TOKEN, to tell whose account it used.
+[ -n "$state" ] && [ -d "$state" ] && printf '%s %s\n' "${GH_TOKEN:--}" "${1:-} ${2:-}" >>"$state/tokens"
 if [ -n "$state" ] && [ -d "$state/pr" ] && [ "${1:-}" = pr ]; then
   printf '%s\n' "$*" >> "$state/log"
   pr="$state/pr"

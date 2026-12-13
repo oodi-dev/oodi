@@ -355,7 +355,7 @@ pub(crate) async fn run(
     timeout: Duration,
 ) -> Result<Output, String> {
     // As the member the work acts as: a task's owner opens its pull request.
-    crate::team::homes::apply_actor(&mut command)?;
+    crate::team::RunAs::apply_actor(&mut command).await?;
     let output = tokio::time::timeout(timeout, command.output())
         .await
         .map_err(|_| format!("{what} timed out"))?

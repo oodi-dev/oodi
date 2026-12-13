@@ -26,12 +26,18 @@ pub(super) struct Adopted {
 /// The workspace's agent, if it's one a task runs (claude, codex, agy,
 /// grok) and waiting for a prompt: the one it started with, else one in its
 /// shell's pane.
-pub(super) fn idle_agent(mgr: &SessionManager, ws: &Workspace) -> Option<Adopted> {
+pub(super) fn idle_agent(
+    mgr: &SessionManager,
+    ws: &Workspace,
+    owner: Option<Uuid>,
+) -> Option<Adopted> {
     let first = ws.agent.as_ref().and_then(|a| a.pane_id);
     let mut panes: Vec<Uuid> = first.into_iter().chain(ws.shell_pane).collect();
     panes.dedup();
     panes.into_iter().find_map(|pane| {
-        mgr.find_pane(pane)?;
+        // Only the task's owner's: a running agent keeps whoever's
+        // credentials it started with.
+        mgr.find_pane(pane).filter(|p| p.owner == owner)?;
         let status = mgr.agent_status(pane)?;
         if !matches!(status.state, AgentState::Idle | AgentState::Done) {
             return None;
@@ -220,12 +226,16 @@ pub async fn promote(
     if spec.title.trim().is_empty() {
         spec.title = ws.title.clone();
     }
+    // Its creator's, whose panes already work there, else whoever promotes.
+    let owner = ws.created_by.or_else(crate::team::actor);
     let (mut task, adopted) = {
         let mgr = state.read().await;
-        (checked(spec, mgr.tasks_config())?, idle_agent(&mgr, &ws))
+        (
+            checked(spec, mgr.tasks_config())?,
+            idle_agent(&mgr, &ws, owner),
+        )
     };
-    // Its creator's, whose panes already work there, else whoever promotes.
-    task.owner = ws.created_by.or_else(crate::team::actor);
+    task.owner = owner;
     // Only as the task's agents run, and in its approval mode.
     let adopted = match adopted {
         Some(adopted)

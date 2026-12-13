@@ -28,7 +28,7 @@ async fn raw_output(
         .env("GIT_TERMINAL_PROMPT", "0")
         .kill_on_drop(true);
     // A task's owner's identity and credentials, under the task runner.
-    crate::team::homes::apply_actor(&mut command)?;
+    crate::team::RunAs::apply_actor(&mut command).await?;
     let output = tokio::time::timeout(timeout, command.output())
         .await
         .map_err(|_| format!("{what} timed out"))?

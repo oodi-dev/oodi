@@ -59,7 +59,7 @@ pub(crate) async fn merge_conflicts(dir: &Path, base: &str, head: &str) -> Optio
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    crate::team::homes::apply_actor(&mut command).ok()?;
+    crate::team::RunAs::apply_actor(&mut command).await.ok()?;
     match command.status().await.ok()?.code()? {
         0 => Some(false),
         1 => Some(true),
