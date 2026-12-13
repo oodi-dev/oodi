@@ -66,6 +66,8 @@ reports historical use, and no command reads remaining provider limits.
 and metrics. Input includes cache reads. A local model run supplied
 `tests/fixtures/copilot-traces.json`. Keep the literal space after Bearer
 and clear inherited per-signal destinations before setting the pane header.
+Clear `OTEL_RESOURCE_ATTRIBUTES` too. Its `service.name` overrides
+`OTEL_SERVICE_NAME` in Copilot, which would hide these traces from oodi.
 
 ## Events and the agent skill
 

@@ -178,7 +178,8 @@ unchanged. It controls data collection by Google.
 ### GitHub Copilot CLI
 
 `oodi copilot` sends OTLP/HTTP traces to the pane with message capture off.
-The receiver counts completed `chat` spans and `execute_tool` spans.
+The wrapper clears `OTEL_RESOURCE_ATTRIBUTES` so an inherited service name
+cannot hide Copilot usage. The receiver counts completed `chat` spans and `execute_tool` spans.
 Tools without a model appear under Unattributed. Input includes cache hits.
 oodi ignores duplicate counts in metrics and discards the raw traces.
 

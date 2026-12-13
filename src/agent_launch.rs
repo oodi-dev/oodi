@@ -218,6 +218,8 @@ fn command(
                     .env("COPILOT_OTEL_ENABLED", "true")
                     .env("COPILOT_OTEL_EXPORTER_TYPE", "otlp-http")
                     .env_remove("COPILOT_OTEL_FILE_EXPORTER_PATH")
+                    // Copilot lets resource attributes override OTEL_SERVICE_NAME.
+                    .env_remove("OTEL_RESOURCE_ATTRIBUTES")
                     .env("OTEL_SERVICE_NAME", "github-copilot")
                     .env("OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", "NO_CONTENT")
                     .env("OTEL_EXPORTER_OTLP_ENDPOINT", &telemetry.endpoint)
@@ -567,7 +569,11 @@ mod tests {
     #[test]
     fn copilot_uses_the_pane_endpoint_and_literal_bearer_space() {
         let command = command(AgentCli::Copilot, &[], env).unwrap();
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == "OTEL_RESOURCE_ATTRIBUTES" && value.is_none()));
         let settings = settings(&command);
+        assert_eq!(settings["OTEL_SERVICE_NAME"], "github-copilot");
         assert_eq!(
             settings["OTEL_EXPORTER_OTLP_ENDPOINT"],
             "http://127.0.0.1:8044/api/panes/test/telemetry"
