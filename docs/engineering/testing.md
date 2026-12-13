@@ -24,14 +24,16 @@ a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
 and a fake `grok`;
 its `test-editor` is the server's `$EDITOR`. A `// browser-test-stack: surface-stubs` line
 puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
-any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK`,
-so no stack asks GitHub for releases (tests set update status themselves). The debug backend also runs task timers
-15 times faster in every stack (`OODI_TEST_FAST_TASKS=1`). Only runner delays
-change. Saved timestamps still use real time, so whole-second delays round up.
-Stack shells read `shrc` in the
-stack's config dir (`ENV`) if a file writes one. Async page predicates must
-use `waitForAsync` (`browser-test-utils.ts`): `page.waitForFunction` treats a
-returned Promise as truthy and doesn't wait.
+any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK` so they
+never ask GitHub for releases. Tests set update status themselves.
+
+Every stack sets `OODI_TEST_FAST_TASKS=1` to divide task runner delays by 15
+in the debug backend. Saved timestamps still use real time, so whole-second
+delays round up. Rust unit tests and release builds ignore this setting.
+Stack shells read `shrc` in the stack's config dir (`ENV`) if a test writes one.
+
+Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
+`page.waitForFunction` treats a returned Promise as truthy and doesn't wait.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 

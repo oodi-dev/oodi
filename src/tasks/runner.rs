@@ -46,7 +46,9 @@ const RESOLUTIONS: usize = 3;
 
 fn timer_speed() -> u32 {
     static SPEED: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
-        if cfg!(debug_assertions) && std::env::var("OODI_TEST_FAST_TASKS").as_deref() == Ok("1") {
+        if cfg!(all(debug_assertions, not(test)))
+            && std::env::var("OODI_TEST_FAST_TASKS").as_deref() == Ok("1")
+        {
             15
         } else {
             1
