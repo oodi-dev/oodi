@@ -239,9 +239,8 @@ impl Hooks {
     fn owner(&self, config: &Value) -> Owner {
         match self {
             Hooks::Plugin(_) => {
-                if config
-                    .as_str()
-                    .is_some_and(|s| s.starts_with("// Installed by oodi skill setup.\n"))
+                if config.as_str().and_then(|s| s.lines().next())
+                    == Some("// Installed by oodi skill setup.")
                 {
                     Owner::Ours
                 } else {
@@ -1029,9 +1028,15 @@ mod tests {
             assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Created));
             assert_eq!(hooks_state(&path, &hooks), Ok(Installed::Current));
             assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Unchanged));
-            fs::write(&path, "// Installed by oodi skill setup.\n// old").unwrap();
-            assert_eq!(hooks_state(&path, &hooks), Ok(Installed::Outdated));
-            assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Updated));
+            for newline in ["\n", "\r\n"] {
+                fs::write(
+                    &path,
+                    format!("// Installed by oodi skill setup.{newline}// old"),
+                )
+                .unwrap();
+                assert_eq!(hooks_state(&path, &hooks), Ok(Installed::Outdated));
+                assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Updated));
+            }
             assert_eq!(remove_hooks(&path, &hooks, true), Ok(Change::Removed));
             assert_eq!(remove_hooks(&path, &hooks, false), Ok(Change::Removed));
             assert!(!path.exists());
