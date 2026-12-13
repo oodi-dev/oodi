@@ -32,7 +32,7 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// a service may export, which forge CLIs (also as Git credential helpers)
 /// and askpass programs would use over the member's own logins, and Git
 /// identity overrides, which would name the account rather than them.
-const REMOVED: [&str; 30] = [
+const REMOVED: [&str; 31] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
@@ -42,6 +42,8 @@ const REMOVED: [&str; 30] = [
     "JETSKI_APP_DATA_DIR",
     "ANTIGRAVITY_SIDECAR_APP_DATA_DIR",
     "ANTIGRAVITY_EXECUTABLE_DATA_DIR",
+    // Antigravity can also use Google Cloud credentials.
+    "GOOGLE_APPLICATION_CREDENTIALS",
     "GH_CONFIG_DIR",
     "GLAB_CONFIG_DIR",
     "GIT_CONFIG_GLOBAL",
@@ -759,6 +761,7 @@ mod tests {
         assert_eq!(get("ANTIGRAVITY_SIDECAR_APP_DATA_DIR"), None);
         assert_eq!(get("ANTIGRAVITY_EXECUTABLE_DATA_DIR"), None);
         assert_eq!(get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"), Some("true".into()));
+        assert_eq!(get("GOOGLE_APPLICATION_CREDENTIALS"), None);
         assert_eq!(get("GIT_CONFIG_GLOBAL"), None);
         assert!(!env.iter().any(|(n, _)| n == "USER" || n == "LOGNAME"));
         std::fs::remove_dir_all(dir).unwrap();

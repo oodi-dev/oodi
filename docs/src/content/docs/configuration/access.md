@@ -290,7 +290,9 @@ may export (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`,
 forge CLIs use their own logins. oodi also clears Antigravity's plugin and
 sidecar paths (`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`,
 `JETSKI_APP_DATA_DIR`, `ANTIGRAVITY_SIDECAR_APP_DATA_DIR`, and
-`ANTIGRAVITY_EXECUTABLE_DATA_DIR`).
+`ANTIGRAVITY_EXECUTABLE_DATA_DIR`). It removes `GOOGLE_APPLICATION_CREDENTIALS`
+so Antigravity and other Google Cloud tools don't inherit the account's
+credential file path.
 
 The same environment rules apply to commands and popups even when the
 caller (`oodi popup`, `oodi new-window`) has another `HOME`. oodi keeps the
