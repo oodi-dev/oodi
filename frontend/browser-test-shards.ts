@@ -8,7 +8,11 @@ export function shardRuns(
   shard: { index: number; count: number },
   timingsSeconds: Record<string, number> = timings,
 ): Run[] {
-  const seconds = (test: string) => timingsSeconds[test] ?? 26;
+  const durations = Object.values(timingsSeconds).sort((a, b) => a - b);
+  if (!durations.length) durations.push(1);
+  const middle = Math.floor(durations.length / 2);
+  const median = durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2;
+  const seconds = (test: string) => timingsSeconds[test] ?? median;
   const ordered = shard.count === 1 ? tests : [...tests].sort((a, b) => seconds(b) - seconds(a));
   const loads = Array.from({ length: shard.count }, (_, i) => ({ index: i + 1, seconds: 0 }));
   const runs: Run[] = [];

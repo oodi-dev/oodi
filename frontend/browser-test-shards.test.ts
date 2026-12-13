@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test';
 import { shardRuns } from './browser-test-shards';
 import { parseTimings } from './scripts/update-browser-timings';
 
-test('assigns longest first to the lightest shard, estimating new files at 26 seconds', () => {
+test('assigns longest first to the lightest shard, estimating new files at the recorded median', () => {
   const tests = ['short', 'new', 'medium', 'long'];
-  const durations = { short: 5, medium: 25, long: 50 };
+  const durations = { short: 5, medium: 40, long: 70 };
   const files = (index: number) => shardRuns(tests, 1, { index, count: 2 }, durations).map((run) => run.test);
   expect(files(1)).toEqual(['long', 'short']);
   expect(files(2)).toEqual(['new', 'medium']);
@@ -31,4 +31,20 @@ test('reads successful stack timings from plain and prefixed CI logs', () => {
   const log = 'Browser (1/6)\tTest\t2026-12-13T16:50:28Z ok a.ts (12s)\r\nok b.ts (0s)\nFAIL c.ts (9s)';
   expect(parseTimings(log)).toEqual({ 'a.ts': 12, 'b.ts': 1 });
   expect(() => parseTimings('no results')).toThrow('No browser test timings found');
+});
+
+test('averages the middle two timings for an even sample', () => {
+  const runs = shardRuns(['long', 'a', 'b', 'short'], 1, { index: 1, count: 2 }, { short: 10, long: 60 });
+  expect(runs.map((run) => run.test)).toEqual(['long', 'short']);
+});
+
+test('partial logs update successful files and preserve previous timings for the rest', () => {
+  const previous = { 'a.ts': 10, 'b.ts': 20, 'c.ts': 30 };
+  expect(parseTimings('ok a.ts (15s)\nFAIL b.ts (3s)\nok d.ts (4s)', previous)).toEqual({
+    'a.ts': 15,
+    'b.ts': 20,
+    'c.ts': 30,
+    'd.ts': 4,
+  });
+  expect(() => parseTimings('', previous)).toThrow('No browser test timings found');
 });

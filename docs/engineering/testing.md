@@ -52,14 +52,14 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 ## Balancing browser shards
 
 `--shard I/N` assigns the longest files first to the shard with the least
-estimated work. New files get 26 seconds, the median of the initial CI sample.
+estimated work. New files get the median of the recorded timings.
 With `--repeat N`, each file visits every shard before returning to one.
 Unsharded runs keep command-line order.
 
-To replace `frontend/browser-test-timings.json`, use a successful full CI run
-with one run per file. Check the reported count against the `browser_tests`
-list in the justfile before committing. The script reads `ok FILE (Ns)` lines
-from standard input.
+To refresh `frontend/browser-test-timings.json`, use a successful full CI run
+with one run per file. The script updates files with `ok FILE (Ns)` lines
+and keeps previous timings for files missing from a partial log. Remove
+obsolete entries when deleting tests from the justfile.
 
 ```sh
 gh run view RUN_ID --log | bun frontend/scripts/update-browser-timings.ts
