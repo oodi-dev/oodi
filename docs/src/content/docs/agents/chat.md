@@ -7,7 +7,8 @@ sidebar:
 A chat runs Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI
 without its terminal interface. Over the pane, oodi shows formatted replies,
 the agent's thinking, its tool calls with their diffs, its plan, and cards
-for the permissions and questions it asks you. The agent still runs in the
+for permission requests and [supported questions](index.md#agent-support).
+The agent still runs in the
 pane, on the server, with your environment, so it works like the agent's
 terminal interface and you can switch to that at any time.
 

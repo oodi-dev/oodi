@@ -184,7 +184,8 @@ for it before prompting. To stop one, kill its pane.
 A chat is an agent run headless and shown to the user as a chat over its
 pane. `oodi prompt` sends it a message, and `screen` is its last reply;
 `oodi chat --split claude -- 'First message'` starts one beside your pane.
-Its permission requests are answered in the chat, not with `send-keys`.
+Answer permission requests in the chat. For chats, tasks, and workspaces,
+choose `claude`, `codex`, `agy`, `grok`, `opencode`, or `copilot`.
 
 ## Tasks
 
@@ -210,9 +211,9 @@ oodi task create 'Bump dependencies' 'Update and run the tests.' \
 The agents see only the title and description, so put everything they need in
 it. `--repo` is the current directory by default, or a URL to clone, and
 `--base` the branch to start from, else the remote's default branch: commits
-that aren't on it are not in the task's worktree. Agents are `claude`, `codex`,
-`agy`, `grok`, `opencode`, and `copilot`. Without `--review` nothing reviews the work; `self` has the
-implementer review its own. Reviewers fix what they find unless
+that aren't on it are not in the task's worktree. Without `--review` nothing
+reviews the work. `self` has the implementer review its own work.
+Reviewers fix what they find unless
 `fixer=implementer`. `--plan AGENT` has a planner plan first, without
 changing files; `--plan-review AGENT` checks the plan (`reviser=planner` sends
 findings back to the planner), and `--implementer planner` has the planner

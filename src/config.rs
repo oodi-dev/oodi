@@ -3176,7 +3176,7 @@ pub fn generate_config_toml() -> String {
 # memory = "8G"
 # disk = "40G"
 # shell = "bash"   # "bash", "zsh", or "fish"; the one new sandboxed sessions offer first (default: yours, if one of these)
-# cloud-init = "~/oodi-cloud-init.yaml"   # instead of oodi's (packages, Claude Code, Codex)
+# cloud-init = "~/oodi-cloud-init.yaml"   # instead of oodi's (packages and coding agents)
 # copy = ["~/.config/fish/config.fish", "~/.config/starship.toml"]   # into the guest's home when a pane starts, if changed
 
 # Pull request and CI status in the corner of panes on a GitHub, GitLab, or

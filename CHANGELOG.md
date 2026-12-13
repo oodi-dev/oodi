@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- New agent VMs include OpenCode. Multipass sets up hooks and skills for
+  every supported agent it finds in the guest
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=head%3A71-agent-support-matrix)).
+
 - Run GitHub Copilot CLI in tasks and workspaces, choose models and reasoning
   effort, and track usage and monthly limits with `oodi copilot`
   ([#425](https://github.com/oodi-dev/oodi/pull/425)).

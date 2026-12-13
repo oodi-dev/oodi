@@ -25,6 +25,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Selector, SelectorOption, type SelectorOptionData } from '@astryxdesign/core/Selector';
 import { Bot, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X } from 'lucide-react';
 import { forgeKey, useStore } from '../state/store';
+import { AGENT_CLIS } from '../generated/protocol';
 import { ClientMessage } from '../protocol/messages';
 import type { AgentStatus, PaneGit } from '../state/types';
 import { AgentStatusBadge } from './PaneTitleBar';
@@ -1338,7 +1339,7 @@ export function AgentsView({ route, send, request }: Props) {
                     <EmptyState
                       icon={<Icon icon={Bot} size="lg" color="secondary" />}
                       title="No agents detected"
-                      description="Start Claude Code, Codex, Antigravity, Grok, GitHub Copilot CLI, or OpenCode in a pane."
+                      description={`Start ${AGENT_CLIS.map(({ label }, i) => (i === AGENT_CLIS.length - 1 ? `or ${label}` : label)).join(', ')} in a pane.`}
                     />
                   </VStack>
                 ) : (

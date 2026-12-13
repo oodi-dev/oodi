@@ -312,8 +312,11 @@ Panes without an owner keep the server's environment, as outside team mode.
 
 **Logging in to agents.** Each member logs in to each agent CLI once, in
 one of their own panes. Run `/login` in Claude Code, `codex login` for Codex,
-`agy login` for Antigravity CLI, `copilot login` for GitHub Copilot CLI,
-or `gh auth login` for GitHub CLI. Copilot uses the shared system keychain
+`agy login` for Antigravity CLI, `grok login` for Grok Build,
+`opencode auth login` for OpenCode, `copilot login` for GitHub Copilot CLI,
+or `gh auth login` for GitHub CLI. Team mode now stores Antigravity's
+OAuth token in each member's home, so you may need to run `agy login`
+again after upgrading. Copilot uses the shared system keychain
 by default, as described above. Agents installed for the account,
 in its `~/.local/bin`, are found by everyone; a member can install their
 own in theirs.

@@ -5,23 +5,44 @@ sidebar:
   label: "Overview"
 ---
 
-oodi tracks Claude Code, Codex, Antigravity CLI, Grok Build, GitHub Copilot CLI,
-and OpenCode in your panes so you can see which agents need attention. It can
-also run them for you:
-
-- A [chat](chat.md) shows Claude Code, Codex, Antigravity CLI, or Grok Build
-  as a conversation over its pane, with cards for the permissions and
-  questions it asks you.
-- A [task](tasks.md) hands a change to agents from start to finish: an
-  optional plan, the implementation in a worktree of its own, review stages,
-  and a pull request that oodi merges once checks pass, or you do.
+oodi tracks coding agents in your panes so you can see which ones need
+attention. You can also run any supported agent in a [chat](chat.md) to
+review permission requests alongside the conversation, or give it a
+[task](tasks.md) to take a change from planning through review and merge.
 
 <oodi-demo name="agents" label="Demo: three agents in split panes, approving a permission request from the Agents view, and jumping to a finished agent"></oodi-demo>
 
+## Agent support
+
+oodi [detects](detection.md) all six agents by process. The **Detection**
+column shows how it also tracks activity without hooks. For **Screen**, oodi
+reads the terminal display. With **OSC 7501**, the agent reports its own state.
+
+| Agent | Detection | Status hooks | Skill | Context hook | Chat | Task agent | Models | Telemetry | Plan limits |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | Screen | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Codex | Screen | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Antigravity CLI | Screen | Yes[^agy] | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Grok Build | OSC 7501 | Yes | Yes | No[^grok] | Yes | Yes | Yes | Yes | Yes |
+| OpenCode | Screen | Plugin | Yes | Plugin | Yes[^questions] | Yes[^effort] | Yes | Yes | No[^quota] |
+| GitHub Copilot CLI | OSC 7501 | Yes | Yes | Yes | Yes[^questions] | Yes[^auto] | Yes | Yes | Yes |
+
+**Models** means you can choose a model when creating a task.
+[Usage](usage.md) shows **telemetry** (tokens and tool calls) for chats,
+tasks, and workspaces automatically. In a terminal, start the agent with
+`oodi` before its name, for example `oodi codex`. **Plan limits** depend on
+the account you signed in with.
+
+[^agy]: Antigravity CLI has no permission request hook. oodi detects permission prompts on the screen.
+[^grok]: Grok Build's session start hooks can't add text to the agent's context. You can still load the skill with `/oodi`.
+[^questions]: OpenCode and Copilot omit their question tools from the Agent Client Protocol (ACP) used for chat. Reply to questions in text. Permission requests still have cards.
+[^effort]: OpenCode's terminal interface has no reasoning effort flag. Choose effort in chat when the model offers it.
+[^quota]: `opencode stats` shows past usage. The CLI has no command to check remaining provider quotas.
+[^auto]: Copilot's interactive CLI has no flag to start assisted approval. **Auto** uses your configured default in a terminal. Choose chat for assisted review.
+
 ## Setup
 
-Run this once to set up every agent oodi finds (Claude Code, Codex,
-Antigravity CLI, Grok Build, OpenCode, and GitHub Copilot CLI):
+Run this once to set up every supported agent oodi finds.
 
 ```sh
 oodi skill setup
@@ -41,7 +62,7 @@ It installs, for each agent:
   prints.
 - **A context hook** for all except Grok Build that tells the agent
   at the start of each session which oodi session, window, and pane it runs
-  in. Grok Build's session start hooks can't add to its context.
+  in.
 
 The skill and the context hook get their text from the installed `oodi` when
 the agent uses them, so upgrading oodi updates what agents are told. Hooks

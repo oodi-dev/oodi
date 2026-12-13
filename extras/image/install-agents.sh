@@ -1,6 +1,6 @@
 #!/bin/bash
 # First boot runs this as root after provision.sh. Install Claude Code, agy,
-# and Grok as ubuntu with their official installers, and Codex and Copilot
+# and Grok as ubuntu with their official installers, and Codex, OpenCode, and Copilot
 # with npm. Codex alone would push the image past GitHub's 2 GiB limit.
 # A failed agent doesn't stop the others; the exit status reports it.
 set -o pipefail
@@ -20,6 +20,11 @@ codex_runs() { /usr/local/bin/codex --version >/dev/null 2>&1; }
 if ! codex_runs; then
     retry timeout 600 npm install -g --prefix /usr/local --no-fund --no-audit \
         @openai/codex >/dev/null && codex_runs || status=1
+fi
+opencode_runs() { su - ubuntu -c "/usr/local/bin/opencode --version" >/dev/null 2>&1; }
+if ! opencode_runs; then
+    retry timeout 600 npm install -g --prefix /usr/local --no-fund --no-audit \
+        opencode-ai@1 >/dev/null && opencode_runs || status=1
 fi
 copilot_runs() { su - ubuntu -c "/usr/local/bin/copilot --version" >/dev/null 2>&1; }
 if ! copilot_runs; then
