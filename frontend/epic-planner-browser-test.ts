@@ -195,6 +195,18 @@ try {
     assert.equal(await form.getByRole('switch', { name: 'Planner may start tasks' }).count(), 0);
     await planner.click();
     await form.getByRole('switch', { name: 'Planner may start tasks' }).waitFor();
+    const agent = form.getByRole('combobox', { name: 'Planner agent' });
+    await agent.getByText('Claude Code').waitFor();
+    // Removing the epic default while the form is open exposes the chat default.
+    writeConfig('[chat]\ndefault-agent = "codex"\n\n[epics]\ninterface = "terminal"\n');
+    await waitForAsync(page, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().config?.epics_agent === null;
+    });
+    await settled(page);
+    assert.match(await agent.innerText(), /Codex/);
+    await agent.click();
+    await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
     const model = form.getByRole('combobox', { name: 'Model' });
     await model.getByText('Default (Fake Opus)').waitFor();
     await model.click();

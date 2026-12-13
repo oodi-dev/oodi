@@ -123,7 +123,9 @@ Any selection replaces the whole spec after validation by `tasks::check_agent`.
 Without a selection, starts and setup retries reuse the saved spec.
 `new_agent` takes the interface from `[epics]` and defaults the CLI to
 `[epics] agent`, then `[chat] default-agent`. Model and effort default to
-the CLI's. Adopting a standalone workspace (`adopt`) rejects overrides and
+the CLI's. `NewEpicForm` follows changes to the configured default until
+the user picks an agent, model, or effort.
+Adopting a standalone workspace (`adopt`) rejects overrides and
 saves the spec of the agent oodi finds. That agent keeps its conversation and
 gets the job once idle (`tend`, each runner pass, which also sends `unheard`
 entries, queued by `log.rs` through `heard_of`, rechecking the agent, its

@@ -43,7 +43,8 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
   const [repo, setRepo] = useState('');
   const [planner, setPlanner] = useState(false);
   const defaultCli = useStore((s) => s.config?.epics_agent ?? s.config?.chat_default_agent);
-  const [agent, setAgent] = useState<AgentSpec>(() => defaultAgent());
+  const [selection, setSelection] = useState<AgentSpec | null>(null);
+  const agent = selection ?? defaultAgent(defaultCli);
   const withPlanner = planner && repo.trim() !== '';
   const models = useAgentModels(isOpen && isActive && withPlanner, [agent.cli]);
   const [plannerStarts, setPlannerStarts] = useState(false);
@@ -59,13 +60,13 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
       setBody('');
       setRepo(initialRepo);
       setPlanner(false);
-      setAgent(defaultAgent(defaultCli));
+      setSelection(null);
       setPlannerStarts(false);
       setError(null);
       if (isActive) requestAnimationFrame(() => titleRef.current?.querySelector('input')?.focus());
     }
     wasOpen.current = isOpen;
-  }, [isOpen, isActive, initialRepo, defaultCli]);
+  }, [isOpen, isActive, initialRepo]);
   useEffect(() => onBusyChange?.(submitting), [submitting, onBusyChange]);
 
   const canSubmit = !submitting && title.trim() !== '';
@@ -165,7 +166,7 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
                 )}
               </HStack>
               {withPlanner && (
-                <AgentFields label="Planner" agent={agent} models={models[agent.cli]} onChange={setAgent} />
+                <AgentFields label="Planner" agent={agent} models={models[agent.cli]} onChange={setSelection} />
               )}
               {error && <Banner status="error" title="Can't create the epic" description={error} />}
             </VStack>
