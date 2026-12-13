@@ -805,9 +805,11 @@ interface = "chat"                            # "chat" or "tui" (terminals) for 
 The values shown are the defaults. `permissions` is the [approval
 mode](#approval-mode) of tasks that don't choose one. The agent arguments
 come before the approval mode's flags, the model, effort, and prompt, and
-can't set the approval mode themselves. Claude Code
-and Codex start as `oodi claude` and `oodi codex` would start them, so their
-[usage](usage.md) is counted.
+can't set the approval mode themselves.
+
+oodi automatically tracks [usage](usage.md) for tasks that run Claude Code,
+Codex, Antigravity CLI, or Grok Build. It launches each agent with the same
+telemetry settings as its `oodi <agent>` wrapper.
 
 For GitLab, `merge-method = "rebase"` requires a project that allows
 fast-forward merges without squashing. GitLab can fast-forward the checked

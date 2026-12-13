@@ -9,7 +9,9 @@ and per-model totals for tokens, completed requests, tool calls, and reported co
 
 ## Collecting usage
 
-Launch agents through oodi to track usage by pane.
+oodi automatically tracks usage for Claude Code, Codex, Antigravity CLI,
+and Grok Build in chats, tasks, and workspaces. To track usage when starting
+an agent yourself in a pane, use its oodi wrapper.
 
 ```sh
 oodi claude --resume

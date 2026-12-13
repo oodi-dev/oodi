@@ -10,9 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
-- Run `oodi agy` to track Antigravity CLI requests, tokens, tool calls and
-  reported costs in **Agents → Usage**
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A64-antigravity-telemetry)).
+- **Agents → Usage** now tracks Antigravity CLI requests, tokens, tool calls,
+  and reported costs automatically for chats, tasks, and workspaces. Run
+  `oodi agy` to track usage in a terminal pane
+  ([#410](https://github.com/oodi-dev/oodi/pull/410)).
 
 ### Changed
 
