@@ -25,7 +25,10 @@ and a fake `grok`;
 its `test-editor` is the server's `$EDITOR`. A `// browser-test-stack: surface-stubs` line
 puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
 any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK`,
-so no stack asks GitHub for releases (tests set update status themselves). Stack shells read `shrc` in the
+so no stack asks GitHub for releases (tests set update status themselves). The debug backend also runs task timers
+15 times faster in every stack (`OODI_TEST_FAST_TASKS=1`). Only runner delays
+change. Saved timestamps still use real time, so whole-second delays round up.
+Stack shells read `shrc` in the
 stack's config dir (`ENV`) if a file writes one. Async page predicates must
 use `waitForAsync` (`browser-test-utils.ts`): `page.waitForFunction` treats a
 returned Promise as truthy and doesn't wait.

@@ -378,6 +378,7 @@ async function withPorts(
           OODI_AUTH_TOKEN: token,
           // Never ask GitHub for releases; tests fake update status.
           OODI_NO_UPDATE_CHECK: '1',
+          OODI_TEST_FAST_TASKS: '1',
           // A chat paused on a usage limit resumes a second after the reset.
           OODI_LIMIT_RESUME_DELAY: '1',
           OODI_AGENT_IMAGE_RELEASES: `http://127.0.0.1:${releases.port}`,

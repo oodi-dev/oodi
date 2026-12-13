@@ -112,14 +112,14 @@ try {
     await form.waitFor({ state: 'hidden' });
   };
 
-  const waitForTask = async (id: number, check: (task: Task) => boolean, timeout = 90_000) => {
+  const waitForTask = async (id: number, check: (task: Task) => boolean) => {
     let last: Task | null = null;
     return (await poll(
       async () => {
         last = await taskOf(page, id);
         return last && check(last) ? last : undefined;
       },
-      { timeout, interval: 200, message: `task ${id} never got there` },
+      { timeout: 30_000, interval: 100, message: `task ${id} never got there` },
     ).catch((error) => {
       throw new Error(`${error.message}: ${JSON.stringify(last)}`);
     })) as Task;
@@ -149,7 +149,7 @@ try {
   // Failed checks go to the implementer, whose fix passes them. The merge only
   // queues the pull request, so the task waits for GitHub to merge it.
   rmSync(path.join(gh, 'pr', 'pending'));
-  const queued = await waitForTask(1, (task) => task.merge_requested_at != null, 180_000);
+  const queued = await waitForTask(1, (task) => task.merge_requested_at != null);
   assert.equal(queued.phase, 'ready');
   assert.deepEqual(
     queued.steps.map((s) => s.kind),
@@ -244,7 +244,7 @@ try {
   await second
     .getByText(/changed nothing: The failure is flaky\./)
     .first()
-    .waitFor({ timeout: 90_000 });
+    .waitFor({ timeout: 30_000 });
   const task = (await taskOf(page, 2))!;
   assert.equal(task.attention?.reason, 'checks_failed');
   assert.equal(task.phase, 'ready');
@@ -269,19 +269,9 @@ try {
   assert(hintLabels.includes('C: fix checks'), hintLabels.join(', '));
   assert((await expectActionKeys(page)).includes('task-fix-checks'));
   await press('C');
-  await waitForAsync(
-    page,
-    async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      const task = useStore.getState().tasks.find((t: Task) => t.id === 2);
-      return (
-        task?.phase === 'ready' &&
-        task.attention &&
-        task.steps.filter((s: { kind: string }) => s.kind === 'fix_checks').length === 2
-      );
-    },
-    undefined,
-    60_000,
+  await waitForTask(
+    2,
+    (task) => task.phase === 'ready' && !!task.attention && task.steps.filter((s) => s.kind === 'fix_checks').length === 2,
   );
   await settled(page);
   await expectActionKeys(page);
@@ -303,12 +293,15 @@ try {
   await second.getByRole('button', { name: 'Merge', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await second.getByRole('button', { name: 'Fix checks', exact: true }).count(), 0);
   // The fake serves one pull request, which task 3 takes over.
-  const cancel = await fetch(`${backend}/api/tasks/2/action`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'cancel' }),
-  });
-  assert(cancel.ok, await cancel.text());
+  const action = async (id: number, body: object) => {
+    const result = await fetch(`${backend}/api/tasks/${id}/action`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert(result.ok, await result.text());
+  };
+  await action(2, { type: 'cancel' });
   rmSync(path.join(agents, 'flaky'));
 
   // The base moved on: GitHub finds the conflict only when asked to merge, and
@@ -329,7 +322,7 @@ try {
   git(repo, 'add', 'hello.txt');
   git(repo, 'commit', '-qm', 'Say hi');
   git(repo, 'push', '-q', 'origin', 'main');
-  await readyToMerge.click({ timeout: 120_000 });
+  await readyToMerge.click({ timeout: 30_000 });
   // Ready to merge, it waits on the user: Needs you lists it in its own group, and counts it.
   await page.locator('a[data-agents-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
   await poll(() => notifiedOf('Task #3 is ready to merge: Say hello once more') === 1, {
@@ -355,7 +348,7 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn('/agents/tasks/3');
   });
-  await readyToMerge.waitFor({ timeout: 120_000 });
+  await readyToMerge.waitFor({ timeout: 30_000 });
   const thirdSteps = third.locator('[data-task-stage="merge"] [data-task-step]');
   assert.deepEqual(await thirdSteps.evaluateAll((els) => els.map((el) => el.getAttribute('data-task-step'))), [
     'checks',
@@ -364,7 +357,7 @@ try {
     'merge',
   ]);
   await merge();
-  const merged = await waitForTask(3, (task) => task.phase === 'done' || !!task.attention, 240_000);
+  const merged = await waitForTask(3, (task) => task.phase === 'done' || !!task.attention);
   assert.equal(merged.attention, null, JSON.stringify(merged.attention));
   // Once per head: the conflict's resolution was ready again. Each merge is told once;
   // a task oodi merges by itself is never ready to merge.
@@ -430,7 +423,7 @@ try {
   await addForm.getByRole('button', { name: 'Add stage' }).click();
   await addForm.waitFor({ state: 'hidden' });
   // The fake review can finish before a poll sees the task running.
-  const reviewed = await waitForTask(4, (task) => task.phase === 'ready' && task.steps.length === 2, 120_000);
+  const reviewed = await waitForTask(4, (task) => task.phase === 'ready' && task.steps.length === 2);
   assert.equal(reviewed.merge_requested_at, null);
   assert.equal(reviewed.attention, null, JSON.stringify(reviewed.attention));
   assert.deepEqual(
@@ -447,14 +440,8 @@ try {
   assert.equal(readFileSync(path.join(gh, 'pr', 'draft'), 'utf8').trim(), 'false', 'ready again after the review');
   assert.equal(reviewed.marked_ready, true);
 
-  const action = async (id: number, body: object) => {
-    const result = await fetch(`${backend}/api/tasks/${id}/action`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    assert(result.ok, await result.text());
-  };
+  // Only task 5 should be polling when the fake holds the next view.
+  await action(4, { type: 'cancel' });
   const extraReview = { type: 'add_stages', stages: [{ reviewer: null, fixer: 'implementer' }] };
 
   // A merge already in GitHub's queue has to be taken out of the queue.
@@ -476,7 +463,7 @@ try {
   // A Ready poll saw a merge while the user added a review. The review never launches.
   writeFileSync(path.join(gh, 'pr', 'hold-view'), '');
   await poll(() => existsSync(path.join(gh, 'pr', 'view-held')), {
-    timeout: 45_000,
+    timeout: 15_000,
     interval: 100,
     message: 'the Ready poll never reached its GitHub view',
   });

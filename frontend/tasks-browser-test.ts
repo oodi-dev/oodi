@@ -674,7 +674,7 @@ try {
       return useStore.getState().tasks[0]?.phase === 'ready';
     },
     undefined,
-    90_000,
+    30_000,
   );
   await detail.getByText('Done; no pull request').first().waitFor();
   // The terminal followed the steps to the implementer's pane.
@@ -1081,7 +1081,7 @@ try {
       return useStore.getState().tasks.find((t: { id: number }) => t.id === 3)?.phase === 'ready';
     },
     undefined,
-    90_000,
+    30_000,
   );
   const plannedTask = (await tasks(page)).find((t) => t.id === 3) as Task & { steps: { kind: string }[] };
   assert.deepEqual(
@@ -1567,7 +1567,7 @@ try {
   await openTasks(`/agents/tasks/${stallId}`);
   const stallDetail = page.locator(`[data-task-detail="${stallId}"]`);
   const dismiss = stallDetail.getByRole('button', { name: 'Dismiss', exact: true });
-  await dismiss.waitFor({ timeout: 60_000 });
+  await dismiss.waitFor({ timeout: 30_000 });
   assert.equal(stallTask().attention?.reason, 'question');
   await dismiss.click();
   await dismiss.waitFor({ state: 'detached' });

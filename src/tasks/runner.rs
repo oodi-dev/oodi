@@ -44,6 +44,22 @@ const CHECKS_GRACE: u64 = 300;
 /// Conflict resolutions in a row before the user hears of it.
 const RESOLUTIONS: usize = 3;
 
+fn timer_speed() -> u32 {
+    static SPEED: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
+        if cfg!(debug_assertions) && std::env::var("OODI_TEST_FAST_TASKS").as_deref() == Ok("1") {
+            15
+        } else {
+            1
+        }
+    });
+    *SPEED
+}
+
+// Persisted timestamps have whole-second precision. Keep every grace period positive.
+fn scaled_secs(delay: u64) -> u64 {
+    delay.div_ceil(u64::from(timer_speed()))
+}
+
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         let (wake, mut statuses, mut changes) = {
@@ -55,7 +71,7 @@ pub fn spawn(state: AppState) {
             )
         };
         resume_interrupted(&state).await;
-        let mut tick = tokio::time::interval(TICK);
+        let mut tick = tokio::time::interval(TICK / timer_speed());
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut runner = Runner::default();
         loop {
@@ -438,7 +454,7 @@ resolved, or choose Clean up to discard the worktree's changes."
                 None => false,
             };
             // Let the agent end its turn before its pane closes.
-            if working && now() < step.reported_at.unwrap_or(0) + WIND_DOWN {
+            if working && now() < step.reported_at.unwrap_or(0) + scaled_secs(WIND_DOWN) {
                 return Ok(());
             }
             self.watches.remove(&(task.id, index));
@@ -489,7 +505,7 @@ Don't resume was chosen. Prompt it once the limit resets.";
         }
         if watch
             .settled_since
-            .is_none_or(|since| since.elapsed() < SETTLE_GRACE)
+            .is_none_or(|since| since.elapsed() < SETTLE_GRACE / timer_speed())
         {
             return None;
         }
@@ -577,7 +593,7 @@ its input with Ctrl+U in the pane, or submit it."
             if let Some(failure) = failure.filter(|_| !task.steps[index].dismissed) {
                 return Some((AttentionReason::AgentError, Some(failure), Some(pane)));
             }
-            if watch.seen_agent || watch.since.elapsed() > START_GRACE {
+            if watch.seen_agent || watch.since.elapsed() > START_GRACE / timer_speed() {
                 let message = if watch.seen_agent {
                     "The agent exited without reporting."
                 } else {
@@ -627,7 +643,7 @@ its input with Ctrl+U in the pane, or submit it."
                 if task.steps[index].dismissed {
                     return None;
                 }
-                let settled = watch.seen_working || since.elapsed() > SETTLE_GRACE;
+                let settled = watch.seen_working || since.elapsed() > SETTLE_GRACE / timer_speed();
                 if let Some(failure) = failure.filter(|_| settled) {
                     // Not reminded: the next turn would likely fail too.
                     let stop = if failure.ends_with(['.', '!', '?', '…']) {
@@ -671,7 +687,7 @@ its input with Ctrl+U in the pane, or submit it."
         let requested = task.merge_requested_at;
         let last = self.polled.get(&task.id);
         if last.is_some_and(|last| {
-            last.at.elapsed() < PR_POLL
+            last.at.elapsed() < PR_POLL / timer_speed()
                 && !last.held
                 && (requested.is_none() || requested == last.merge_requested_at)
         }) {
@@ -778,7 +794,7 @@ forge CLI's login can't see it. oodi keeps checking.",
                 return Ok(());
             }
         }
-        let waited = requested.is_some_and(|at| now() >= at + QUEUE_GRACE);
+        let waited = requested.is_some_and(|at| now() >= at + scaled_secs(QUEUE_GRACE));
         if open
             && waited
             && !current.auto_merge
@@ -953,15 +969,17 @@ fn judge_checks(task: &Task, pr: &TaskPr, head_since: u64, fix_limit: u32, now: 
     let pushed_at = pushed.and_then(|s| s.ended_at).unwrap_or(0);
     let pushed = pushed.and_then(|s| s.head.as_deref());
     let catching_up = pr.head.is_some() && pushed.is_some() && pr.head.as_deref() != pushed;
-    if catching_up && now < pushed_at + HEAD_GRACE {
+    if catching_up && now < pushed_at + scaled_secs(HEAD_GRACE) {
         return Checks::Stale;
     }
     match pr.checks {
         Some(ChecksStatus::Pending) => Checks::Pending,
         // Checks may not have started on a new commit yet.
-        None if now < pushed_at.max(head_since) + CHECKS_GRACE => Checks::Pending,
+        None if now < pushed_at.max(head_since) + scaled_secs(CHECKS_GRACE) => Checks::Pending,
         // More checks may yet start.
-        Some(ChecksStatus::Success) if now < pushed_at.max(head_since) + SETTLE => Checks::Pending,
+        Some(ChecksStatus::Success) if now < pushed_at.max(head_since) + scaled_secs(SETTLE) => {
+            Checks::Pending
+        }
         None | Some(ChecksStatus::Success) => Checks::Passed,
         Some(ChecksStatus::Failure) => {
             let steps = &task.steps;
