@@ -16,6 +16,11 @@ actions, saved state, and API types can change in any release.
   Keep Antigravity CLI's hooks in `~/.gemini/config/hooks.json`
   ([#406](https://github.com/oodi-dev/oodi/pull/406)).
 
+### Fixed
+
+- The toasts' **Dismiss all** button has an opaque background, so content
+  beneath it no longer shows through its label.
+
 ## [0.0.250] - 2026-12-13
 
 ### Added
