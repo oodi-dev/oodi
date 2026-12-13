@@ -28,8 +28,8 @@
  * `--jobs` runs that many files at once (default `OODI_TEST_JOBS`, else 1 in
  * CI and up to 4 by core count elsewhere), printing each file's output when it
  * ends. `--repeat N` runs each file N times, each on a fresh stack, and prints
- * per-file pass counts. `--shard I/N` runs every Nth run, starting with the
- * Ith, so one file's repeats spread over shards.
+ * per-file pass counts. `--shard I/N` balances estimated durations across N
+ * shards, spreading each file's repeats across them.
  *
  * Only scripts/test-browser-port.ts sets OODI_TEST_VITE_PORT. It's the
  * preferred Vite port, skipped if either loopback address is busy.
@@ -58,6 +58,7 @@ import {
 import { createServer } from 'node:net';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
+import { shardRuns, type Run } from './browser-test-shards';
 
 const frontend = import.meta.dir;
 const root = path.dirname(frontend);
@@ -95,10 +96,7 @@ if (
 ) {
   usage();
 }
-type Run = { test: string; run: number };
-const runs: Run[] = tests
-  .flatMap((test) => Array.from({ length: repeat }, (_, run) => ({ test, run: run + 1 })))
-  .filter((_, i) => i % shard.count === shard.index - 1);
+const runs = shardRuns(tests, repeat, shard);
 
 let interrupted = false;
 const live = new Set<ChildProcess>();

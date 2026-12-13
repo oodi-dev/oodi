@@ -27,7 +27,7 @@ that Bun and Chromium reach Vite on a different port. It requires IPv6 loopback.
 On macOS the harness keeps the display awake (`caffeinate`): WebKit can't click while
 it sleeps.
 Files run up to 4 at once by core count (`--jobs N`, 1 in CI, where the job is
-split into four `--shard I/N` jobs instead), with Vite's dependency cache built
+split into six `--shard I/N` jobs instead), with Vite's dependency cache built
 first (`vite optimize`) so concurrent stacks don't race to build it, and output
 printed per file as it ends. Stacks put a fake
 `multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
@@ -48,6 +48,22 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `page.waitForFunction` treats a returned Promise as truthy and doesn't wait.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
+
+## Balancing browser shards
+
+`--shard I/N` assigns the longest files first to the shard with the least
+estimated work. New files get 26 seconds, the median of the initial CI sample.
+With `--repeat N`, each file visits every shard before returning to one.
+Unsharded runs keep command-line order.
+
+To replace `frontend/browser-test-timings.json`, use a successful full CI run
+with one run per file. Check the reported count against the `browser_tests`
+list in the justfile before committing. The script reads `ok FILE (Ns)` lines
+from standard input.
+
+```sh
+gh run view RUN_ID --log | bun frontend/scripts/update-browser-timings.ts
+```
 
 ## Writing browser tests
 
