@@ -17,6 +17,7 @@ use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequ
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, KeyValue};
 use opentelemetry_proto::tonic::metrics::v1::{metric, number_data_point, AggregationTemporality};
+use opentelemetry_proto::tonic::trace::v1::status::StatusCode as SpanStatus;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -25,6 +26,8 @@ use crate::ws::control::ServerMessage;
 use crate::AppState;
 
 const MAX_BODY: usize = 8 * 1024 * 1024;
+// OpenCode repeats the full context in each request span.
+const MAX_TRACE_BODY: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
 const MAX_PANES: usize = 128;
 // Larger than a batch, so a retried batch is still recognized.
@@ -392,8 +395,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/telemetry", get(snapshot))
         .route("/api/panes/{pane_id}/telemetry/v1/logs", post(logs))
         .route("/api/panes/{pane_id}/telemetry/v1/metrics", post(metrics))
-        .route("/api/panes/{pane_id}/telemetry/v1/traces", post(traces))
         .layer(DefaultBodyLimit::max(MAX_BODY))
+        .route(
+            "/api/panes/{pane_id}/telemetry/v1/traces",
+            post(traces).layer(DefaultBodyLimit::max(MAX_TRACE_BODY)),
+        )
 }
 
 pub fn snapshots(mgr: &crate::session::manager::SessionManager) -> Vec<AgentTelemetry> {
@@ -494,13 +500,17 @@ async fn collect(
     }
     let json = content_type == "application/json";
     let decoded = tokio::task::spawn_blocking(move || {
+        let limit = match signal {
+            Signal::Traces => MAX_TRACE_BODY,
+            Signal::Logs | Signal::Metrics => MAX_BODY,
+        };
         let mut uncompressed = Vec::new();
         let bytes = if gzip {
             flate2::read::GzDecoder::new(body.as_ref())
-                .take(MAX_BODY as u64 + 1)
+                .take(limit as u64 + 1)
                 .read_to_end(&mut uncompressed)
                 .map_err(|_| StatusCode::BAD_REQUEST)?;
-            if uncompressed.len() > MAX_BODY {
+            if uncompressed.len() > limit {
                 return Err(StatusCode::PAYLOAD_TOO_LARGE);
             }
             uncompressed.as_slice()
@@ -651,6 +661,13 @@ fn parse_traces(request: ExportTraceServiceRequest) -> Result<Vec<Sample>, Statu
             // The parent ai.streamText repeats the request's tokens.
             match span.name.as_str() {
                 "ai.streamText.doStream" | "ai.generateText.doGenerate" => {
+                    if span
+                        .status
+                        .as_ref()
+                        .is_some_and(|s| s.code() == SpanStatus::Error)
+                    {
+                        continue;
+                    }
                     usage.requests = 1.0;
                     usage.input_tokens = number_attr(attrs, &["ai.usage.inputTokens"]);
                     usage.output_tokens = number_attr(attrs, &["ai.usage.outputTokens"]);
@@ -699,7 +716,11 @@ fn parse_logs(request: ExportLogsServiceRequest) -> Result<Vec<Sample>, StatusCo
     let mut samples = Vec::new();
     let mut count = 0;
     for resource in request.resource_logs {
-        let resource_id = hash_attributes(&resource.resource.unwrap_or_default().attributes);
+        let attributes = resource.resource.unwrap_or_default().attributes;
+        if text_attr(&attributes, "service.name") == Some("opencode") {
+            continue;
+        }
+        let resource_id = hash_attributes(&attributes);
         for scope in resource.scope_logs {
             for mut record in scope.log_records {
                 count += 1;
@@ -1242,6 +1263,30 @@ mod tests {
             assert_eq!(totals.cached_tokens, 10.0);
             assert_eq!(totals.output_tokens, 45.0);
         }
+    }
+
+    #[test]
+    fn opencode_ignores_failed_attempts_and_logs() {
+        let bytes = include_bytes!("../tests/fixtures/opencode-traces.json");
+        let mut request: ExportTraceServiceRequest = decode(bytes, true).unwrap();
+        for span in &mut request.resource_spans[0].scope_spans[0].spans {
+            span.status
+                .get_or_insert_default()
+                .set_code(SpanStatus::Error);
+        }
+        let samples = parse_traces(request).unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].usage.tool_calls, 1.0);
+        let mut logs = completion(NOW);
+        logs.resource_logs[0]
+            .resource
+            .get_or_insert_default()
+            .attributes
+            .push(
+                serde_json::from_value(kv("service.name", json!({"stringValue":"opencode"})))
+                    .unwrap(),
+            );
+        assert!(parse_logs(logs).unwrap().is_empty());
     }
 
     #[test]
@@ -1845,6 +1890,30 @@ mod tests {
         let pane = mgr.sessions[0].windows[0].panes[0].id;
         mgr.clear_sessions().await;
         assert!(mgr.telemetry.accepts_closed(pane), "clear_sessions");
+    }
+
+    #[tokio::test]
+    async fn traces_accept_large_contexts_only_up_to_the_trace_limit() {
+        use std::io::Write;
+        let (app, _, pane) = app().await;
+        let mut body = include_bytes!("../tests/fixtures/opencode-traces.json").to_vec();
+        body.resize(MAX_BODY + 1, b' ');
+        let response = app
+            .clone()
+            .oneshot(request(pane, "traces", "application/json", body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gzip.write_all(&vec![b' '; MAX_TRACE_BODY + 1]).unwrap();
+        let mut oversized = request(pane, "traces", "application/json", gzip.finish().unwrap());
+        oversized
+            .headers_mut()
+            .insert(header::CONTENT_ENCODING, "gzip".parse().unwrap());
+        assert_eq!(
+            app.oneshot(oversized).await.unwrap().status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
     }
 
     #[tokio::test]

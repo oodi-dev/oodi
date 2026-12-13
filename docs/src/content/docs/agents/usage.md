@@ -106,8 +106,10 @@ $OODI_API_URL/api/panes/$OODI_PANE_ID/telemetry
 ```
 
 It accepts OTLP/HTTP posts to `/v1/logs`, `/v1/metrics`, and `/v1/traces`
-as `application/x-protobuf` or `application/json`, optionally gzipped, up to
-8 MiB after decompression. Requests need `Authorization: Bearer
+as `application/x-protobuf` or `application/json`, optionally gzipped.
+After decompression, the limit is **32 MiB for traces** and **8 MiB for
+logs or metrics**. Larger batches are rejected and their usage is missing
+from the charts. Requests need `Authorization: Bearer
 $OODI_AUTH_TOKEN`, like other APIs.
 
 ### Claude Code
@@ -191,5 +193,5 @@ opencode
 ```
 
 OpenCode 1.19.6 expects a literal space after `Bearer`. oodi counts the
-individual model requests and tool calls in its traces. The outer spans
-repeat token totals and are ignored.
+completed model requests and tool calls in its traces. Failed requests and
+outer spans that repeat token totals are ignored.
