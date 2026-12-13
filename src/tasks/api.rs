@@ -420,12 +420,10 @@ pub(crate) fn approval_flag(cli: AgentCli, args: &[String]) -> Option<&str> {
             AgentCli::Copilot => named(
                 arg,
                 &[
-                    "--allow-tool",
                     "--allow-all",
                     "--allow-all-tools",
                     "--allow-all-paths",
                     "--allow-all-urls",
-                    "--allow-url",
                     "--assisted-approval",
                     "--yolo",
                 ],
@@ -1127,7 +1125,11 @@ mod tests {
             (AgentCli::Agy, &["--dangerously-skip-permissions"]),
             (AgentCli::Grok, &["--permission-mode", "auto"]),
             (AgentCli::Grok, &["--yolo"]),
-            (AgentCli::Copilot, &["--allow-tool=write"]),
+            (AgentCli::Copilot, &["--allow-all"]),
+            (AgentCli::Copilot, &["--allow-all-paths"]),
+            (AgentCli::Copilot, &["--allow-all-urls"]),
+            (AgentCli::Copilot, &["--assisted-approval"]),
+            (AgentCli::Copilot, &["--yolo"]),
             (AgentCli::Copilot, &["--allow-all-tools"]),
             (AgentCli::Grok, &["--always-approve"]),
         ] {
@@ -1135,6 +1137,11 @@ mod tests {
         }
         for (cli, args) in [
             (AgentCli::Claude, &["--allowedTools", "Bash"][..]),
+            (
+                AgentCli::Copilot,
+                &["--allow-tool=shell(git:*)", "--deny-tool", "write(.env)"],
+            ),
+            (AgentCli::Copilot, &["--allow-url", "github.com"]),
             (AgentCli::Codex, &["--search", "-c", "model_verbosity=low"]),
             (
                 AgentCli::Codex,

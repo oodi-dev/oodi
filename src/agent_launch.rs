@@ -265,7 +265,24 @@ pub fn exec(agent: AgentCli, args: &[OsString]) -> i32 {
     execute(agent, command(agent, args, |name| std::env::var_os(name)))
 }
 
-/// Apply OpenCode defaults inside the pane, in the member's environment.
+fn terminal_command(
+    agent: AgentCli,
+    args: &[OsString],
+    permissions: crate::tasks::Permissions,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Result<Command, String> {
+    let mut child = command(agent, args, env)?;
+    if agent == AgentCli::Copilot {
+        // Assisted approval prevents interactive startup.
+        child.env_remove("COPILOT_ASSISTED_APPROVAL");
+        if permissions != crate::tasks::Permissions::Bypass {
+            child.env_remove("COPILOT_ALLOW_ALL");
+        }
+    }
+    Ok(child)
+}
+
+/// Apply task and workspace permissions in the pane's environment.
 pub async fn terminal(
     agent: AgentCli,
     args: &[OsString],
@@ -273,14 +290,14 @@ pub async fn terminal(
     add_dirs: &[String],
 ) -> i32 {
     use crate::tasks::Permissions;
+    let command = terminal_command(agent, args, permissions, |key| std::env::var_os(key));
     if agent != AgentCli::Opencode
         || !matches!(permissions, Permissions::Ask | Permissions::AcceptEdits)
     {
-        return exec(agent, args);
+        return execute(agent, command);
     }
     let prepared = async {
-        let mut child =
-            tokio::process::Command::from(command(agent, args, |key| std::env::var_os(key))?);
+        let mut child = tokio::process::Command::from(command?);
         crate::chat::opencode::configure(&mut child, permissions, add_dirs).await?;
         Ok(child.into_std())
     }
@@ -522,6 +539,29 @@ mod tests {
         assert!(inline.contains(r#""batch_tool":true"#));
         assert!(inline.contains(r#""*":"ask","ls":"deny""#));
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["--auto"]);
+    }
+
+    #[test]
+    fn copilot_terminal_permissions_override_inherited_flags() {
+        use crate::tasks::Permissions;
+        let removed =
+            |command: &Command, key: &str| command.get_envs().any(|(k, v)| k == key && v.is_none());
+        for mode in [
+            Permissions::Ask,
+            Permissions::AcceptEdits,
+            Permissions::Auto,
+            Permissions::Bypass,
+        ] {
+            let child = terminal_command(AgentCli::Copilot, &[], mode, env).unwrap();
+            assert!(removed(&child, "COPILOT_ASSISTED_APPROVAL"));
+            assert_eq!(
+                removed(&child, "COPILOT_ALLOW_ALL"),
+                mode != Permissions::Bypass
+            );
+        }
+        let wrapper = command(AgentCli::Copilot, &[], env).unwrap();
+        assert!(!removed(&wrapper, "COPILOT_ALLOW_ALL"));
+        assert!(!removed(&wrapper, "COPILOT_ASSISTED_APPROVAL"));
     }
 
     #[test]

@@ -1439,7 +1439,13 @@ fn opencode_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>,
 }
 
 fn copilot_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
-    task_args(de, AgentCli::Copilot)
+    let args = Vec::<String>::deserialize(de)?;
+    if let Some(flag) = crate::tasks::api::approval_flag(AgentCli::Copilot, &args) {
+        return Err(serde::de::Error::custom(format!(
+            "{flag:?} conflicts with permissions. Remove it from copilot-args."
+        )));
+    }
+    Ok(args)
 }
 
 fn grok_task_args<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
@@ -4740,6 +4746,25 @@ palette:
             };
             assert_eq!(update.validate().is_ok(), agent.supports_chat(), "{name}");
         }
+    }
+
+    #[test]
+    fn copilot_accepts_specific_rules_but_rejects_permission_overrides() {
+        let file: FileConfig = toml::from_str(r#"
+            [chat]
+            copilot-args = ["--allow-tool=shell(git:*)", "--deny-tool", "write(.env)", "--allow-url=github.com"]
+        "#).unwrap();
+        assert_eq!(file.chat.copilot_args.len(), 4);
+        let error = toml::from_str::<FileConfig>(
+            r#"
+            [chat]
+            copilot-args = ["--allow-all"]
+        "#,
+        )
+        .err()
+        .expect("blanket Copilot permission accepted")
+        .to_string();
+        assert!(error.contains("conflicts with permissions. Remove it from copilot-args."));
     }
 
     #[test]
