@@ -278,6 +278,7 @@ A member's panes and their popups start with these variables:
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | `.config`, `.local/share`, `.local/state`, `.cache` in their home |
 | `PATH` | Their `~/.local/bin`, then the account's `~/.local/bin` and `~/.cargo/bin`, then the server's `PATH` |
 | `CARGO_HOME`, `RUSTUP_HOME` | The account's, when they exist, so toolchains are shared rather than installed per member |
+| `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` | `true` so Antigravity CLI saves each member's sign-in in their home |
 | `USER`, `LOGNAME` | The account's, unchanged |
 | `GIT_SSH_COMMAND` | `ssh` with their `~/.ssh/config` (if any, else the system's), `known_hosts`, and default keys (`id_ed25519` and the like) in their home |
 
@@ -286,15 +287,22 @@ Variables that point at the account's own config (`CLAUDE_CONFIG_DIR`,
 and a few others), its SSH agent (`SSH_AUTH_SOCK`), and credentials a service
 may export (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`,
 `GITEA_TOKEN`, `GIT_ASKPASS`, and the like) are removed, so a member's Git and
-forge CLIs use their own logins. Commands
-and popups a member's pane runs get these too, even when whoever started
-them (`oodi popup`, `oodi new-window`) had another `HOME`; their other
-variables are kept, and their `PATH` follows the member's directories. Panes
-without an owner keep the server's environment, as outside team mode.
+forge CLIs use their own logins. oodi also clears Antigravity's plugin and
+sidecar paths (`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`,
+`JETSKI_APP_DATA_DIR`, `ANTIGRAVITY_SIDECAR_APP_DATA_DIR`, and
+`ANTIGRAVITY_EXECUTABLE_DATA_DIR`). It removes `GOOGLE_APPLICATION_CREDENTIALS`
+so Antigravity and other Google Cloud tools don't inherit the account's
+credential file path.
+
+The same environment rules apply to commands and popups even when the
+caller (`oodi popup`, `oodi new-window`) has another `HOME`. oodi keeps the
+caller's other variables and appends its `PATH` after the member's directories.
+Panes without an owner keep the server's environment, as outside team mode.
 
 **Logging in to agents.** Each member logs in to each agent CLI once, in
-one of their own panes (`claude`, then `/login`; `codex login`; `gh auth
-login`). The login stays in their home. Agents installed for the account,
+one of their own panes. Run `/login` in Claude Code, `codex login` for Codex,
+`agy login` for Antigravity CLI, or `gh auth login` for GitHub CLI.
+The login stays in their home. Agents installed for the account,
 in its `~/.local/bin`, are found by everyone; a member can install their
 own in theirs.
 

@@ -240,6 +240,20 @@ the account's `CARGO_HOME`/`RUSTUP_HOME`, minus variables naming the account's
 own config) goes over any caller's (`oodi popup`, command panes). Settings →
 Account runs `oodi skill status`/`setup` in the home
 (`/api/team/account/agents`).
+
+For Antigravity, `env_for` clears the plugin CLI shim paths
+(`ANTIGRAVITY_GEMINI_DIR`, `ANTIGRAVITY_CONFIG_REL_DIR`, and
+`JETSKI_APP_DATA_DIR`) and both data paths used by the Swarm Board sidecar
+(`ANTIGRAVITY_SIDECAR_APP_DATA_DIR`, then `ANTIGRAVITY_EXECUTABLE_DATA_DIR`).
+It sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` so agy 1.5.30 keeps OAuth
+tokens in each member's `~/.gemini/antigravity-cli` and avoids a fixed
+keyring item (service `gemini`, account `antigravity`) on shared services
+such as Linux Secret Service. With `AGY_ADC_AUTH=true`, agy uses Google
+Cloud Application Default Credentials instead. `env_for` removes the inherited
+`GOOGLE_APPLICATION_CREDENTIALS` path so the CLI checks the member's
+`~/.config/gcloud/application_default_credentials.json` for local credentials.
+Members still share the Unix account and its filesystem permissions.
+
 Work outside panes runs as a `team::RunAs`: `RunAs::actor()` (the
 request's member, home made or an error, else the server; a member gone,
 disabled, or without a valid handle is an error, `Team::work_home`), whose `apply`
