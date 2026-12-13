@@ -11,7 +11,7 @@ use super::control::{self, EpicAction, NewEpic};
 use super::{EpicId, EpicState, Scratch};
 use crate::tasks::control::{Role, TaskCaller, PANE_HEADER};
 use crate::tasks::tests::{manager, spec};
-use crate::tasks::{Phase, TaskAction, TaskId, TaskRequest};
+use crate::tasks::{AgentCli, AgentSpec, Phase, TaskAction, TaskId, TaskRequest};
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase};
 use crate::AppState;
 
@@ -254,6 +254,9 @@ async fn planners_edit_and_close_their_epic_only() {
         },
         EpicAction::StartPlanner {
             repo: None,
+            agent: None,
+            model: None,
+            effort: None,
             planner_starts: None,
         },
     ] {
@@ -302,6 +305,9 @@ async fn planners_edit_and_close_their_epic_only() {
         mine,
         EpicAction::StartPlanner {
             repo: None,
+            agent: None,
+            model: None,
+            effort: None,
             planner_starts: None,
         },
     )
@@ -334,6 +340,9 @@ async fn tasks_agents_and_planners_start_no_planners() {
     );
     let start = EpicAction::StartPlanner {
         repo: None,
+        agent: None,
+        model: None,
+        effort: None,
         planner_starts: None,
     };
     let task = crate::tasks::create(&*state.read().await, spec()).unwrap();
@@ -450,6 +459,17 @@ async fn standalone_workspaces_become_planners() {
                 window_id: Some(window),
                 shell_pane: Some(pane),
                 repo_root: Some("/r".into()),
+                agent: Some(crate::workspaces::WorkspaceAgent {
+                    interface: crate::workspaces::WorkspaceInterface::Terminal,
+                    cli: AgentCli::Claude,
+                    model: Some("opus".into()),
+                    effort: Some("high".into()),
+                    pane_id: Some(pane),
+                    prompt: None,
+                    chat_id: None,
+                    error: None,
+                    launched_at: None,
+                }),
                 ..Workspace::new(id, "research".into(), "/r".into(), None)
             })
         })
@@ -486,6 +506,14 @@ async fn standalone_workspaces_become_planners() {
     assert_eq!(adopted.agent.as_ref().unwrap().pane_id, Some(pane));
     let epic = mgr.epics.get(mine).unwrap();
     assert_eq!(epic.repo.as_deref(), Some("/r"));
+    assert_eq!(
+        epic.planner_agent,
+        Some(AgentSpec {
+            cli: AgentCli::Claude,
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+        })
+    );
     assert!(!epic.planner.unwrap().briefed);
     drop(mgr);
     // One workspace per planner, one planner per workspace.
@@ -661,6 +689,129 @@ async fn planners_promote_no_workspaces() {
 }
 
 #[tokio::test]
+async fn planner_selection_survives_retries_and_can_be_replaced() {
+    let (state, scratch, _, _, _) = app().await;
+    let user = TaskCaller::default();
+    let spec = AgentSpec {
+        cli: AgentCli::Codex,
+        model: Some("custom".into()),
+        effort: Some("high".into()),
+    };
+    let new = NewEpic {
+        title: "Plan".into(),
+        // Setup fails so we can retry without running a real agent.
+        repo: Some(scratch.path().join("missing").display().to_string()),
+        planner: true,
+        agent: Some(spec.cli),
+        model: Some(" custom ".into()),
+        effort: spec.effort.clone(),
+        ..Default::default()
+    };
+    let made = control::create(&state, user, new).await.unwrap();
+    let id = made.epic.epic.id;
+    assert_eq!(made.epic.epic.planner_agent, Some(spec.clone()));
+    let ws = made.planner_workspace.unwrap().id;
+    let workspaces = state.read().await.workspaces.clone();
+    let failed = || async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let w = workspaces.get(ws).unwrap();
+                if w.phase == WorkspacePhase::Error && workspaces.claim(ws).is_some() {
+                    return w.agent.unwrap();
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap()
+    };
+    let start = |agent| EpicAction::StartPlanner {
+        repo: None,
+        planner_starts: None,
+        agent,
+        model: None,
+        effort: None,
+    };
+    failed().await;
+    workspaces.update(ws, |w| w.agent = None);
+    let blank = EpicAction::StartPlanner {
+        repo: None,
+        planner_starts: None,
+        agent: None,
+        model: Some(String::new()),
+        effort: Some("  ".into()),
+    };
+    for action in [start(None), blank] {
+        epic_act(&state, user, id, action).await.unwrap();
+        let agent = failed().await;
+        assert_eq!(agent.cli, spec.cli);
+        assert_eq!(agent.model, spec.model);
+        assert_eq!(agent.effort, spec.effort);
+        let saved = state.read().await.epics.get(id).unwrap();
+        assert_eq!(saved.planner_agent.as_ref(), Some(&spec));
+    }
+    epic_act(&state, user, id, start(Some(AgentCli::Claude)))
+        .await
+        .unwrap();
+    let agent = failed().await;
+    assert_eq!(
+        (agent.cli, agent.model, agent.effort),
+        (AgentCli::Claude, None, None)
+    );
+    assert_eq!(
+        state.read().await.epics.get(id).unwrap().planner_agent,
+        Some(AgentSpec {
+            cli: AgentCli::Claude,
+            model: None,
+            effort: None
+        })
+    );
+}
+
+#[tokio::test]
+async fn planner_options_require_a_new_planner_and_valid_values() {
+    let (state, _scratch, _, id, _) = app().await;
+    let new = NewEpic {
+        title: "No planner".into(),
+        model: Some("  ".into()),
+        effort: Some(String::new()),
+        ..Default::default()
+    };
+    let made = control::create(&state, TaskCaller::default(), new)
+        .await
+        .unwrap();
+    assert_eq!(made.epic.epic.planner_agent, None);
+    for (planner, from_workspace, model, error) in [
+        (false, None, "ok", "planner"),
+        (true, Some(1), "ok", "from_workspace"),
+        (true, None, "--flag", "Invalid model"),
+    ] {
+        let new = NewEpic {
+            title: "Plan".into(),
+            planner,
+            from_workspace,
+            model: Some(model.into()),
+            ..Default::default()
+        };
+        let refused = control::create(&state, TaskCaller::default(), new)
+            .await
+            .unwrap_err();
+        assert!(refused.message.contains(error), "{refused:?}");
+    }
+    let start = EpicAction::StartPlanner {
+        repo: None,
+        planner_starts: None,
+        agent: None,
+        model: None,
+        effort: Some("two words".into()),
+    };
+    let error = epic_act(&state, TaskCaller::default(), id, start)
+        .await
+        .unwrap_err();
+    assert!(error.contains("Invalid effort"), "{error}");
+}
+
+#[tokio::test]
 async fn a_refused_restart_changes_nothing() {
     let (state, _scratch, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
@@ -700,6 +851,9 @@ async fn a_refused_restart_changes_nothing() {
     }
     let start = EpicAction::StartPlanner {
         repo: None,
+        agent: Some(AgentCli::Codex),
+        model: None,
+        effort: None,
         planner_starts: Some(true),
     };
     let refused = epic_act(&state, TaskCaller::default(), mine, start)
@@ -708,6 +862,7 @@ async fn a_refused_restart_changes_nothing() {
     assert!(refused.contains("runs in"), "{refused}");
     let epic = state.read().await.epics.get(mine).unwrap();
     assert!(!epic.planner_starts);
+    assert_eq!(epic.planner_agent, None);
     let planner = epic.planner.unwrap();
     assert!(!planner.briefed);
     assert_eq!(planner.unheard, [heard]);

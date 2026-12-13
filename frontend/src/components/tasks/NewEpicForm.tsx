@@ -5,9 +5,11 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Switch } from '@astryxdesign/core/Switch';
-import type { EpicView, NewEpic } from '../../generated/protocol';
+import type { AgentSpec, EpicView, NewEpic } from '../../generated/protocol';
 import { useStore } from '../../state/store';
-import { RepoField } from './NewTaskDialog';
+import { TASK_AGENTS } from '../../lib/agents';
+import { defaultAgent } from '../../lib/tasks';
+import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
 import { SubmitHint, submitKey, type NewFormProps } from './newForm';
 
@@ -41,6 +43,12 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
   const [body, setBody] = useState('');
   const [repo, setRepo] = useState('');
   const [planner, setPlanner] = useState(false);
+  const defaultCli = useStore((s) => s.config?.epics_agent ?? s.config?.chat_default_agent);
+  const [selection, setSelection] = useState<AgentSpec | null>(null);
+  const preferred = TASK_AGENTS.find((agent) => agent.value === defaultCli);
+  const agent = selection ?? defaultAgent(preferred?.value);
+  const withPlanner = planner && repo.trim() !== '';
+  const models = useAgentModels(isOpen && isActive && withPlanner, [agent.cli]);
   const [plannerStarts, setPlannerStarts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +62,7 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
       setBody('');
       setRepo(initialRepo);
       setPlanner(false);
+      setSelection(null);
       setPlannerStarts(false);
       setError(null);
       if (isActive) requestAnimationFrame(() => titleRef.current?.querySelector('input')?.focus());
@@ -67,16 +76,19 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
     if (!submitting) onClose();
   };
 
-  // A planner works in the primary repository.
-  const withPlanner = planner && repo.trim() !== '';
-
   const submit = async () => {
     if (!canSubmit) return;
     const epic: NewEpic = {
       title: title.trim(),
       body,
       ...(repo.trim() && { repo: repo.trim() }),
-      ...(withPlanner && { planner: true, planner_starts: plannerStarts }),
+      ...(withPlanner && {
+        planner: true,
+        planner_starts: plannerStarts,
+        agent: agent.cli,
+        ...(agent.model && { model: agent.model }),
+        ...(agent.effort && { effort: agent.effort }),
+      }),
     };
     setSubmitting(true);
     setError(null);
@@ -155,6 +167,9 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
                   />
                 )}
               </HStack>
+              {withPlanner && (
+                <AgentFields label="Planner" agent={agent} models={models[agent.cli]} onChange={setSelection} />
+              )}
               {error && <Banner status="error" title="Can't create the epic" description={error} />}
             </VStack>
           </LayoutContent>

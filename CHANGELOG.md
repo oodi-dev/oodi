@@ -13,6 +13,9 @@ actions, saved state, and API types can change in any release.
 - Track GitHub Copilot CLI in panes and install its hooks and skill with
   `oodi skill setup --agent copilot`
   ([#412](https://github.com/oodi-dev/oodi/pull/412)).
+- Choose an epic planner's agent, model, and effort in the New epic dialog,
+  CLI, REST API, or MCP. The epic remembers them for restarts
+  ([#409](https://github.com/oodi-dev/oodi/pull/409)).
 
 ### Changed
 
@@ -21,6 +24,11 @@ actions, saved state, and API types can change in any release.
   commands end in `# oodi-notify` from `~/.gemini/settings.json`.
   Keep Antigravity CLI's hooks in `~/.gemini/config/hooks.json`
   ([#406](https://github.com/oodi-dev/oodi/pull/406)).
+
+### Fixed
+
+- The toasts' **Dismiss all** button has an opaque background, so content
+  beneath it no longer shows through its label.
 
 ## [0.0.250] - 2026-12-13
 

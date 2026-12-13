@@ -1,7 +1,7 @@
 //! An epic's planner: a long-lived agent in a workspace the epic owns
 //! (`Owner::Epic`), which splits the epic's goal into tasks, keeps its docs
 //! current, and hears when its tasks finish. The workspace is set up as a
-//! standalone one is; the epic records only what its planner is yet to
+//! standalone one is; the epic records the agent and what its planner is yet to
 //! hear (`Epic::planner`), which the task runner's passes send it as
 //! follow-ups are sent (`tend`).
 
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{context, EpicId, EpicState, Heard, Planner};
 use crate::session::manager::SessionManager;
 use crate::session::AgentState;
-use crate::tasks::{AgentCli, TaskId};
+use crate::tasks::{AgentCli, AgentSpec, TaskId};
 use crate::workspaces::control::{self as ws_control, Caller};
 use crate::workspaces::{
     Owner, Workspace, WorkspaceAgent, WorkspaceId, WorkspaceInterface, WorkspacePhase,
@@ -112,23 +112,56 @@ pub fn epic_of_agent(mgr: &SessionManager, pane: Uuid) -> Option<EpicId> {
     })
 }
 
-/// How a planner runs and which agent: `[epics]`, falling back as
-/// workspaces do.
-fn new_agent(config: &crate::config::FileConfig) -> WorkspaceAgent {
+fn default_cli(config: &crate::config::FileConfig) -> AgentCli {
+    config
+        .epics
+        .agent
+        .unwrap_or_else(|| config.chat.workspace_agent())
+}
+
+/// No options means reuse the saved selection.
+pub(super) fn selection(
+    mgr: &SessionManager,
+    cli: Option<AgentCli>,
+    model: Option<String>,
+    effort: Option<String>,
+) -> Result<Option<AgentSpec>, String> {
+    let spec = crate::tasks::check_agent(&AgentSpec {
+        cli: cli.unwrap_or_else(|| default_cli(mgr.file_config())),
+        model,
+        effort,
+    })?;
+    Ok((cli.is_some() || spec.model.is_some() || spec.effort.is_some()).then_some(spec))
+}
+
+fn new_agent(config: &crate::config::FileConfig, spec: Option<&AgentSpec>) -> WorkspaceAgent {
     WorkspaceAgent {
         interface: config.epics.interface(&config.tasks),
-        cli: config
-            .epics
-            .agent
-            .unwrap_or_else(|| config.chat.workspace_agent()),
-        model: None,
-        effort: None,
+        cli: spec.map_or_else(|| default_cli(config), |s| s.cli),
+        model: spec.and_then(|s| s.model.clone()),
+        effort: spec.and_then(|s| s.effort.clone()),
         prompt: None,
         pane_id: None,
         chat_id: None,
         error: None,
         launched_at: None,
     }
+}
+
+#[test]
+fn planner_defaults_follow_epics_then_chat() {
+    let mut config = crate::config::FileConfig::default();
+    for cli in AgentCli::ALL {
+        config.chat.default_agent = cli;
+        assert_eq!(new_agent(&config, None).cli, config.chat.workspace_agent());
+    }
+    config.chat.default_agent = AgentCli::Codex;
+    config.epics.agent = Some(AgentCli::Claude);
+    let agent = new_agent(&config, None);
+    assert_eq!(
+        (agent.cli, agent.model, agent.effort),
+        (AgentCli::Claude, None, None)
+    );
 }
 
 /// Starts epic `id`'s planner: sets up a workspace in its primary
@@ -141,9 +174,10 @@ pub async fn start(
     id: EpicId,
     repo: Option<String>,
     starts: Option<bool>,
+    spec: Option<AgentSpec>,
 ) -> Result<WorkspaceId, String> {
     let owner = owner(state, id).await?;
-    crate::team::acting(owner, start_as_owner(state, id, repo, starts)).await
+    crate::team::acting(owner, start_as_owner(state, id, repo, starts, spec)).await
 }
 
 /// The member epic `id`'s work runs as (`team::acting`): its owner. An
@@ -162,16 +196,17 @@ async fn start_as_owner(
     id: EpicId,
     repo: Option<String>,
     starts: Option<bool>,
+    spec: Option<AgentSpec>,
 ) -> Result<WorkspaceId, String> {
     let repo = repo
         .filter(|r| !r.trim().is_empty())
         .map(|r| crate::tasks::check_repo(&r))
         .transpose()?;
-    let (epic, existing, agent) = {
+    let (epic, existing) = {
         let mgr = state.read().await;
         let epic = mgr.epics.get(id).ok_or_else(|| format!("No epic E{id}"))?;
         let existing = workspace(&mgr, id);
-        (epic, existing, new_agent(mgr.file_config()))
+        (epic, existing)
     };
     if epic.state == EpicState::Closed {
         return Err(format!("E{id} is closed: reopen it first"));
@@ -183,13 +218,17 @@ async fn start_as_owner(
                 ws.id
             ));
         }
-        return restart(state, id, ws, starts).await;
+        return restart(state, id, ws, starts, spec).await;
     }
     let repo = repo
         .or(epic.repo.clone())
         .ok_or_else(|| format!("E{id} has no primary repository for its planner: give one"))?;
     let (workspaces, ws_id) = {
         let mgr = state.read().await;
+        let agent = new_agent(
+            mgr.file_config(),
+            spec.as_ref().or(epic.planner_agent.as_ref()),
+        );
         let title = crate::tasks::trimmed(
             &format!("E{id} planner: {}", epic.title),
             crate::tasks::MAX_TITLE,
@@ -210,7 +249,7 @@ async fn start_as_owner(
         mgr.epics.update(id, |e| e.repo = Some(repo));
         // Its first prompt has its job and the context as of then.
         set_starts(&mgr, id, starts);
-        note_planner(&mgr, id, true);
+        note_planner(&mgr, id, true, spec);
         (mgr.workspaces.clone(), ws_id)
     };
     ws_control::spawn_setup(state, &workspaces, ws_id);
@@ -227,8 +266,11 @@ fn set_starts(mgr: &SessionManager, id: EpicId, starts: Option<bool>) -> Option<
 
 /// Records that epic `id` has a planner, `briefed` or yet to be, keeping
 /// what it's yet to hear.
-fn note_planner(mgr: &SessionManager, id: EpicId, briefed: bool) {
+fn note_planner(mgr: &SessionManager, id: EpicId, briefed: bool, spec: Option<AgentSpec>) {
     mgr.epics.update(id, |e| {
+        if spec.is_some() {
+            e.planner_agent = spec;
+        }
         e.planner.get_or_insert_with(Planner::default).briefed = briefed;
     });
 }
@@ -240,20 +282,29 @@ async fn restart(
     id: EpicId,
     ws: Workspace,
     starts: Option<bool>,
+    spec: Option<AgentSpec>,
 ) -> Result<WorkspaceId, String> {
     let workspaces = state.read().await.workspaces.clone();
+    let agent = |mgr: &SessionManager| -> Result<WorkspaceAgent, String> {
+        let epic = mgr.epics.get(id).ok_or_else(|| format!("No epic E{id}"))?;
+        Ok(new_agent(
+            mgr.file_config(),
+            spec.as_ref().or(epic.planner_agent.as_ref()),
+        ))
+    };
     match ws.phase {
         WorkspacePhase::Setup => {
             return Err(format!("E{id}'s planner is being set up in W{}", ws.id));
         }
         WorkspacePhase::Error => {
+            let agent = agent(&*state.read().await)?;
             // Set first: the agent's prompt, once set up, says it.
             let before = set_starts(&*state.read().await, id, starts);
-            if let Err(error) = ws_control::retry_setup(state, ws.id).await {
+            if let Err(error) = ws_control::retry(state, &ws, Some(agent)).await {
                 set_starts(&*state.read().await, id, before);
                 return Err(error.message());
             }
-            note_planner(&*state.read().await, id, true);
+            note_planner(&*state.read().await, id, true, spec);
             return Ok(ws.id);
         }
         WorkspacePhase::Active | WorkspacePhase::CleanedUp => {}
@@ -270,7 +321,7 @@ async fn restart(
         if agent_pane(&mgr, &ws).is_some() {
             return Err(format!("E{id}'s planner runs in W{} already", ws.id));
         }
-        (ws, new_agent(mgr.file_config()))
+        (ws, agent(&mgr)?)
     };
     let target = target_pane(state, &ws).await?;
     let before = set_starts(&*state.read().await, id, starts);
@@ -280,10 +331,16 @@ async fn restart(
     let mgr = state.read().await;
     if let Some(error) = error {
         set_starts(&mgr, id, before);
+        // A workspace retry must use the saved choice too.
+        if let (Some(_), Some(epic)) = (spec, mgr.epics.get(id)) {
+            let mut retry = new_agent(mgr.file_config(), epic.planner_agent.as_ref());
+            retry.error = Some(error.clone());
+            workspaces.update(ws.id, |w| w.agent = Some(retry));
+        }
         return Err(format!("E{id}'s planner didn't start: {error}"));
     }
     // Its prompt has its job and the context; news of tasks waits.
-    note_planner(&mgr, id, true);
+    note_planner(&mgr, id, true, spec);
     Ok(ws.id)
 }
 
@@ -465,7 +522,12 @@ async fn adopt_as_owner(state: &AppState, id: EpicId, ws_id: WorkspaceId) -> Res
             .unwrap_or_else(|| Err(format!("No workspace W{ws_id}")))?;
         mgr.epics.update(id, |e| e.repo = Some(repo));
         // A new agent gets its job in its first prompt.
-        note_planner(&mgr, id, found.is_none());
+        let spec = found.as_ref().map(|a| AgentSpec {
+            cli: a.cli,
+            model: a.model.clone(),
+            effort: a.effort.clone(),
+        });
+        note_planner(&mgr, id, found.is_none(), spec);
         found
     };
     if found.is_none() {
@@ -473,7 +535,7 @@ async fn adopt_as_owner(state: &AppState, id: EpicId, ws_id: WorkspaceId) -> Res
         let ws = workspaces
             .get(ws_id)
             .ok_or_else(|| format!("No workspace W{ws_id}"))?;
-        restart(state, id, ws, None).await?;
+        restart(state, id, ws, None, None).await?;
     }
     Ok(())
 }

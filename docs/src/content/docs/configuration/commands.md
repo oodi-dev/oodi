@@ -1784,6 +1784,9 @@ Options:
       --body <TEXT>                 The goal, as the second argument gives it
       --repo <REPO>                 The primary repository (a directory or a URL to clone), where its planner works
       --planner                     Start its planner: an agent in a new workspace in `--repo` that splits the goal into draft tasks and keeps the docs current
+      --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, or grok. Defaults to `[epics] agent`, then `[chat] default-agent`
+      --model <MODEL>               Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
+      --effort <EFFORT>             Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
       --planner-starts              Let its planner start the tasks it creates, rather than leave them drafts for you to start
       --from-workspace <WORKSPACE>  Make this standalone workspace (`W12` or `12`) its planner's: its agent becomes the planner, keeping its conversation, and its repository the epic's
 ```
@@ -1937,11 +1940,27 @@ Manage an epic's planner
 Usage: oodi epic planner <ID> <COMMAND>
 
 Commands:
-  start  Start the epic's planner in a new workspace in its primary repository, or a new planner agent in its workspace if the last one is gone
+  start  Start the epic's planner in a new workspace in its primary repository, or a new planner agent in its workspace if the last one is gone. Omit agent, model, and effort to reuse the saved selection
   help   Print this message or the help of the given subcommand(s)
 
 Arguments:
   <ID>
+```
+
+##### `oodi epic planner <ID> start`
+
+Start the epic's planner in a new workspace in its primary repository, or a new planner agent in its workspace if the last one is gone. Omit agent, model, and effort to reuse the saved selection
+
+```text
+Usage: oodi epic planner <ID> start [OPTIONS]
+
+Options:
+      --repo <REPO>        The primary repository, if the epic has none or to change it
+      --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, or grok. Defaults to `[epics] agent`, then `[chat] default-agent`
+      --model <MODEL>      Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
+      --effort <EFFORT>    Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
+      --planner-starts     Let the planner start the tasks it creates
+      --no-planner-starts  Leave the tasks it creates drafts for you to start (the default)
 ```
 
 #### `oodi epic reopen`

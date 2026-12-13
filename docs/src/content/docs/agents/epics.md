@@ -360,7 +360,7 @@ writes the design into the docs, creates the tasks, and keeps both current
 as tasks finish. You talk to it like any agent, in its pane.
 
 ```sh
-oodi epic create 'Search' --repo ~/src/app --planner <<'EOF'
+oodi epic create 'Search' --repo ~/src/app --planner --agent codex --effort high <<'EOF'
 Add full-text search to the app: an index, an API, and a search page.
 EOF
 oodi epic planner E3 start            # for an epic created without one
@@ -369,18 +369,27 @@ oodi epic create 'Search' --from-workspace W12
 
 In the Agents view, the New epic form's **Start a planner** and the epic
 page's **Start planner** do the same as `--planner` and `oodi epic planner
-E3 start`.
+E3 start`. Turn on **Start a planner** to choose its agent, model, and effort.
+The epic page shows your choices and reuses them when you start a new agent.
+
+On the command line, use `--agent`, `--model`, and `--effort` with
+`epic create --planner` or `epic planner E3 start`. For example, once the
+previous planner has stopped, run
+`oodi epic planner E3 start --agent claude --model opus --effort high`.
+Giving any of these flags replaces the whole selection. Omit all three to
+reuse it. The default agent comes from `[epics] agent`, then
+`[chat] default-agent`. The CLI supplies its own defaults for model and effort.
 
 `--planner` sets up a workspace in the epic's repository, owned by the epic,
 and starts the planner there with the epic's context and its job as its
 prompt. Its branch is named after the epic, `epic-3-planner` for E3 (`-2`
 and so on if that exists), so its worktree is `<repo>-epic-3-planner` by
-default; cleaning the workspace up deletes it. It runs as a chat or in a
-terminal, and as which agent, as `[epics] interface` and `agent` say (see
-[Configuration](#configuration)).
+default. Cleaning up the workspace deletes it. [Configuration](#configuration)
+sets whether the planner runs as a chat or in a terminal.
 
 `--from-workspace` makes a [standalone workspace](workspaces.md) the
-planner's instead, and its repository the epic's; it keeps its branch. Its
+planner's and its repository the epic's. It keeps its branch. The epic
+saves the existing agent's settings, so omit all three flags. Its
 agent keeps its conversation, so the research or design you did there
 carries over, and gets the planner's job once it's idle. If no agent oodi can prompt runs there, a
 new planner starts: in the workspace's shell if it's idle with nothing typed
@@ -482,7 +491,13 @@ reviewed, and for conflicts `resolutions` (`{"design.md": "current"}` or
 `planner`, `planner_starts`, and `from_workspace`; if the epic is created
 but its planner doesn't start, the error's `X-Oodi-Epic` header gives the
 epic's number. Epics, as tabs and `GET /api/epics` get them, carry
-`planner_pane`, the pane their planner's agent runs in while it runs.
+`planner_pane`, the pane their planner's agent runs in while it runs, and
+`planner_agent`, the saved selection. Both creation with `planner: true`
+and `start_planner` (MCP `start_epic_planner`) accept three optional strings.
+Set `agent` to `claude`, `codex`, `agy`, or `grok` and pass `model` and
+`effort` as separate fields. On start, giving any of the three replaces
+the saved selection. Omit all three to reuse it. Blank model and effort
+values count as omitted.
 `POST /api/tasks` and `create_task` take `epic`, and the task action
 `set_epic` takes `epic` (`null` leaves), as do `update_draft` and `start`,
 which change it only if the rest succeeds.

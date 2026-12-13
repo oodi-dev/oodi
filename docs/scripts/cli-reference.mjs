@@ -49,7 +49,7 @@ if (missing.length || gone.length)
 
 const fence = (text) => "```text\n" + text + "\n```\n";
 const section = (name, level = 3) => {
-  const text = help(...name.split(" "));
+  const text = help(...name.replace("<ID>", "1").split(" "));
   const usage = text.indexOf("Usage:");
   const about = text.slice(0, usage).trim().replace(/\s*\n\s*/g, " ");
   // Without the help flag every command has, and an Options heading it leaves empty.
@@ -59,7 +59,8 @@ const section = (name, level = 3) => {
     .replace(/\n+Options:\s*$/, "")
     .trimEnd();
   // Each subcommand gets its own section.
-  const commands = text.includes(`Usage: oodi ${name} <COMMAND>`)
+  const parent = text.includes(`Usage: oodi ${name} <ID> <COMMAND>`) ? `${name} <ID>` : name;
+  const commands = text.includes(`Usage: oodi ${parent} <COMMAND>`)
     ? text
         .slice(text.indexOf("Commands:"), text.indexOf("Options:"))
         .split("\n")
@@ -69,7 +70,7 @@ const section = (name, level = 3) => {
   const heading = "#".repeat(level);
   return [
     `${heading} \`oodi ${name}\`\n\n${about}\n\n${fence(body)}`,
-    ...commands.map((sub) => section(`${name} ${sub}`, level + 1)),
+    ...commands.map((sub) => section(`${parent} ${sub}`, level + 1)),
   ].join("\n");
 };
 
