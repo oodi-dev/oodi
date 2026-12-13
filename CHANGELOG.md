@@ -18,6 +18,8 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The toasts' **Dismiss all** button has an opaque background, so content
+  beneath it no longer shows through its label.
 - Team members now sign in to Antigravity CLI separately, even on systems
   with a shared OS keyring. Member processes no longer inherit the server's
   `GOOGLE_APPLICATION_CREDENTIALS` path. You may need to run `agy login` again
