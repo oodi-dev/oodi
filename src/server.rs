@@ -519,6 +519,10 @@ pub(crate) async fn api_create_window(
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub(crate) struct PaneNotifyRequest {
+    /// OpenCode plugin event type and properties.
+    #[serde(rename = "type")]
+    opencode_type: Option<String>,
+    properties: Option<serde_json::Value>,
     /// Agent harness hook event name (e.g. "Stop", "Notification").
     hook_event_name: Option<String>,
     /// Antigravity's event name. Grok Build sends both, this one in snake
@@ -584,6 +588,46 @@ pub(crate) struct AgyToolCall {
 }
 
 impl PaneNotifyRequest {
+    /// Translate the OpenCode bus envelope before resolving alerts and status.
+    fn normalize_opencode(&mut self) -> bool {
+        let (Some(kind), Some(p)) = (self.opencode_type.as_deref(), &self.properties) else {
+            return true;
+        };
+        let part = &p["part"];
+        let event = match kind {
+            "session.created" if p["info"]["parentID"].is_null() => "SessionStart",
+            "session.status" if p["status"]["type"] == "busy" => "UserPromptSubmit",
+            "permission.asked" => {
+                self.tool_name = p["permission"].as_str().map(str::to_owned);
+                self.tool_use_id = p["tool"]["callID"].as_str().map(str::to_owned);
+                "PermissionRequest"
+            }
+            "message.part.updated" if part["type"] == "tool" => {
+                self.tool_use_id = part["callID"].as_str().map(str::to_owned);
+                match part["state"]["status"].as_str() {
+                    Some("completed") => "PostToolUse",
+                    Some("error") => "PostToolUseFailure",
+                    _ => return false,
+                }
+            }
+            "session.idle" => "Stop",
+            "session.error" if p["error"]["name"] == "MessageAbortedError" => "Interrupt",
+            "session.error" => {
+                self.error = p["error"]["name"].as_str().map(str::to_owned);
+                "StopFailure"
+            }
+            _ => return false,
+        };
+        self.session_id = p["sessionID"]
+            .as_str()
+            .or_else(|| p["info"]["id"].as_str())
+            .or_else(|| part["sessionID"].as_str())
+            .map(str::to_owned);
+        self.agent = Some("opencode".into());
+        self.hook_event_name = Some(event.into());
+        self.session_id.is_some()
+    }
+
     fn reported_event(&self) -> &str {
         self.hook_event_name
             .as_deref()
@@ -819,7 +863,7 @@ fn truncate_msg(s: &str, max: usize) -> String {
     tag = "Notifications",
     operation_id = "notify-pane",
     summary = "Report an agent event",
-    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
+    description = "Takes an agent hook's JSON payload as is (Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode), or `event`, `title`, and `body` from other callers. Updates the pane's agent status and, for events worth attention, marks the pane and notifies every client.",
     params(
         ("pane_id", description = "Pane ID"),
     ),
@@ -832,9 +876,9 @@ pub(crate) async fn api_pane_notify(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
     headers: HeaderMap,
-    Json(body): Json<PaneNotifyRequest>,
+    Json(mut body): Json<PaneNotifyRequest>,
 ) -> Response {
-    if body.awaits_background_work() {
+    if !body.normalize_opencode() || body.awaits_background_work() {
         return StatusCode::NO_CONTENT.into_response();
     }
     let event = body.resolve_event();
@@ -2918,6 +2962,75 @@ mod pane_notification_tests {
         assert_eq!(truncate_msg(&text, 200), format!("{}…", "a".repeat(199)));
         assert_eq!(truncate_msg("你好世界", 5), "你…");
         assert_eq!(truncate_msg("🙂", 4), "🙂");
+    }
+
+    #[test]
+    fn resolves_opencode_payloads() {
+        // OpenCode 1.19.6 with a local model requesting bash.
+        let session = "ses_d907b118fffeCeiCoQ9EFxlwDj";
+        let request = |kind: &str, properties: serde_json::Value| {
+            let mut body: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
+                "type":kind, "properties":properties
+            }))
+            .unwrap();
+            body.normalize_opencode().then_some(body)
+        };
+        let report = |kind, properties, expected| {
+            let body = request(kind, properties).unwrap();
+            let event = body.resolve_event();
+            assert_eq!(event, expected);
+            let report = body.agent_report(&event, None, vec![]).unwrap();
+            assert_eq!(report.session_id.as_deref(), Some(session));
+            assert_eq!(report.agent.as_deref(), Some("opencode"));
+            report
+        };
+        use serde_json::json;
+        report(
+            "session.created",
+            json!({"sessionID":session,"info":{"id":session,"version":"1.19.6"}}),
+            "SessionStart",
+        );
+        report(
+            "session.status",
+            json!({"sessionID":session,"status":{"type":"busy"}}),
+            "UserPromptSubmit",
+        );
+        let permission = report(
+            "permission.asked",
+            json!({
+                "id":"per_26f84f435001Yp92dd1Z0u2vCJ", "sessionID":session,
+                "permission":"bash","patterns":["pwd"],"metadata":{"command":"pwd"},"always":["pwd *"],
+                "tool":{"messageID":"msg_26f84f1b4001UjjUPwhmsJr7f7","callID":"call_65"}
+            }),
+            "PermissionRequest",
+        );
+        let part = |status| json!({"sessionID":session,"part":{"type":"tool","tool":"bash","callID":"call_65","state":{"status":status,"input":{"command":"pwd","description":"Print directory"}}}});
+        for (state, event) in [
+            ("completed", "PostToolUse"),
+            ("error", "PostToolUseFailure"),
+        ] {
+            let done = report("message.part.updated", part(state), event);
+            assert_eq!(permission.tool, done.tool);
+            assert!(done.tool.is_some());
+        }
+        assert!(request("message.part.updated", part("running")).is_none());
+        assert!(request(
+            "session.created",
+            json!({"info":{"id":"sub","parentID":session}})
+        )
+        .is_none());
+        report("session.idle", json!({"sessionID":session}), "Stop");
+        let error = report(
+            "session.error",
+            json!({"sessionID":session,"error":{"name":"UnknownError","data":{"message":"Model not found: invalid/foo."}}}),
+            "StopFailure",
+        );
+        assert_eq!(error.failure.as_deref(), Some("UnknownError"));
+        report(
+            "session.error",
+            json!({"sessionID":session,"error":{"name":"MessageAbortedError"}}),
+            "Interrupt",
+        );
     }
 
     #[test]

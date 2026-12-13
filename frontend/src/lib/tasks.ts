@@ -182,6 +182,7 @@ export const EFFORTS: Record<AgentCli, string[]> = {
   agy: ['low', 'medium', 'high', 'xhigh', 'max'],
   // What Grok models with an effort setting share; some have none.
   grok: ['low', 'medium', 'high'],
+  opencode: [],
 };
 
 /** A task's approval modes, as `[tasks] permissions` names them. */

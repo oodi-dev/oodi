@@ -744,7 +744,7 @@ Run Claude Code, Codex, Antigravity CLI, or Grok Build headless as a chat, shown
 Usage: oodi chat [OPTIONS] [AGENT] [-- <PROMPT>...]
 
 Arguments:
-  [AGENT]      claude, codex, agy, or grok; default `[chat] default-agent` [possible values: claude, codex, agy, grok]
+  [AGENT]      The agent to run. Defaults to `[chat] default-agent` [possible values: claude, codex, agy, grok]
   [PROMPT]...  The first message
 
 Options:
@@ -757,13 +757,13 @@ Options:
 
 ### `oodi skill`
 
-Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build) to use oodi: a skill that teaches them its CLI, and a hook that tells them which pane they run in. Both take their text from the installed oodi when they run
+Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode) to use oodi: a skill that teaches them its CLI, and a hook that tells them which pane they run in. Both take their text from the installed oodi when they run
 
 ```text
 Usage: oodi skill <COMMAND>
 
 Commands:
-  setup   Set up Claude Code, Codex, Antigravity CLI, and Grok Build when found, or select agents with --agent. Each gets status hooks and the oodi skill. All except Grok Build also get a hook that tells them their pane. With no agent found, install only the skill in ~/.agents/skills. Run again to update what an older oodi installed
+  setup   Set up Claude Code, Codex, Antigravity CLI, Grok Build, and OpenCode when found, or select agents with --agent. Each gets status hooks and the oodi skill. All except Grok Build also get a hook that tells them their pane. With no agent found, install only the skill in ~/.agents/skills. Run again to update what an older oodi installed
   status  Report what is installed for each agent
   remove  Remove what setup installed, leaving a skill oodi didn't install and every other hook alone
   show    Print the guide the skill gives agents
@@ -772,13 +772,13 @@ Commands:
 
 #### `oodi skill setup`
 
-Set up Claude Code, Codex, Antigravity CLI, and Grok Build when found, or select agents with --agent. Each gets status hooks and the oodi skill. All except Grok Build also get a hook that tells them their pane. With no agent found, install only the skill in ~/.agents/skills. Run again to update what an older oodi installed
+Set up Claude Code, Codex, Antigravity CLI, Grok Build, and OpenCode when found, or select agents with --agent. Each gets status hooks and the oodi skill. All except Grok Build also get a hook that tells them their pane. With no agent found, install only the skill in ~/.agents/skills. Run again to update what an older oodi installed
 
 ```text
 Usage: oodi skill setup [OPTIONS]
 
 Options:
-      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok]
+      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok, opencode]
       --dry-run        Report what would change without changing anything
       --force          Replace a skill named oodi that oodi didn't install (moved to the trash)
       --json           Print the result as JSON
@@ -792,7 +792,8 @@ Report what is installed for each agent
 Usage: oodi skill status [OPTIONS]
 
 Options:
-      --json  Print the result as JSON
+      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok, opencode]
+      --json           Print the result as JSON
 ```
 
 #### `oodi skill remove`
@@ -803,7 +804,7 @@ Remove what setup installed, leaving a skill oodi didn't install and every other
 Usage: oodi skill remove [OPTIONS]
 
 Options:
-      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok]
+      --agent <AGENT>  Only this agent. Repeatable [possible values: claude, codex, agy, grok, opencode]
       --dry-run        Report what would change without changing anything
       --json           Print the result as JSON
 ```

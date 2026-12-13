@@ -159,7 +159,7 @@ fn command(
                         ),
                     );
             }
-            AgentCli::Agy => {}
+            AgentCli::Agy | AgentCli::Opencode => {}
         }
     }
     command.args(args);

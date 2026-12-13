@@ -76,6 +76,9 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Json<AgentModels> {
+    if !cli.supports_tasks() && !cli.supports_chat() {
+        return Json(AgentModels::default());
+    }
     let run_as = match RunAs::actor().await {
         Ok(run_as) => run_as,
         Err(error) => {
@@ -103,6 +106,7 @@ async fn models(State(state): State<AppState>, Path(cli): Path<AgentCli>) -> Jso
         AgentCli::Claude => read_claude(program, path, &run_as).await,
         AgentCli::Codex => read_codex(program, path, &run_as).await,
         AgentCli::Agy => read_agy(path, &run_as).await,
+        AgentCli::Opencode => Ok(AgentModels::default()),
         AgentCli::Grok => read_grok(program, path, &run_as).await,
     };
     let models = read.unwrap_or_else(|error| {

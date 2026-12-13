@@ -188,9 +188,9 @@ export const AGENTS = new Map<string, AgentIcon>(
     },
     opencode: {
       // No brand color: the logo is drawn in the text color.
-      name: 'OpenCode',
+      name: cliLabel('opencode'),
       icon: glyph([{ d: OPENCODE }]),
       logo: glyph([{ d: OPENCODE }]),
     },
-  } satisfies Record<AgentCli | 'opencode', AgentIcon>),
+  } satisfies Record<AgentCli, AgentIcon>),
 );

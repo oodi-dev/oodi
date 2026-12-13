@@ -32,10 +32,13 @@ static HOMES: OnceLock<Homes> = OnceLock::new();
 /// a service may export, which forge CLIs (also as Git credential helpers)
 /// and askpass programs would use over the member's own logins, and Git
 /// identity overrides, which would name the account rather than them.
-const REMOVED: [&str; 25] = [
+const REMOVED: [&str; 28] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
     "GROK_HOME",
+    "OPENCODE_CONFIG_DIR",
+    "OPENCODE_CONFIG",
+    "OPENCODE_CONFIG_CONTENT",
     "GH_CONFIG_DIR",
     "GLAB_CONFIG_DIR",
     "GIT_CONFIG_GLOBAL",
@@ -742,6 +745,7 @@ mod tests {
             assert_eq!(get("RUSTUP_HOME"), Some(real.join(".rustup").into()));
         }
         assert_eq!(get("CLAUDE_CONFIG_DIR"), None);
+        assert_eq!(get("OPENCODE_CONFIG_DIR"), None);
         assert_eq!(get("GIT_CONFIG_GLOBAL"), None);
         assert!(!env.iter().any(|(n, _)| n == "USER" || n == "LOGNAME"));
         std::fs::remove_dir_all(dir).unwrap();

@@ -196,6 +196,8 @@ fn trust_file(cli: AgentCli, home: &Path, account: bool) -> Option<TrustFile> {
         ),
         // `agy_settings_in` reads both homes.
         AgentCli::Agy => return None,
+        // OpenCode loads global plugins without a workspace trust grant.
+        AgentCli::Opencode => return None,
     })
 }
 
@@ -411,7 +413,7 @@ fn grant(
                 format!("projects={{{}}}", projects.join(",")),
             ])
         }
-        AgentCli::Agy => Ok(Vec::new()),
+        AgentCli::Agy | AgentCli::Opencode => Ok(Vec::new()),
     }
 }
 

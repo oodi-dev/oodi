@@ -29,7 +29,7 @@ const STUB_VERSION: &str = "1";
 
 #[derive(clap::Subcommand, Clone)]
 pub enum SkillCommand {
-    /// Set up Claude Code, Codex, Antigravity CLI, and Grok Build when found,
+    /// Set up Claude Code, Codex, Antigravity CLI, Grok Build, and OpenCode when found,
     /// or select agents with --agent. Each gets status hooks and the oodi
     /// skill. All except Grok Build also get a hook that tells them their pane.
     /// With no agent found, install only the skill in ~/.agents/skills.
@@ -50,6 +50,9 @@ pub enum SkillCommand {
     },
     /// Report what is installed for each agent.
     Status {
+        /// Only this agent. Repeatable.
+        #[arg(long = "agent", value_enum, value_name = "AGENT")]
+        agents: Vec<AgentCli>,
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
@@ -81,7 +84,7 @@ impl AgentCli {
     /// How the user invokes the skill by name.
     fn invocation(self) -> &'static str {
         match self {
-            AgentCli::Claude | AgentCli::Agy | AgentCli::Grok => "/oodi",
+            AgentCli::Claude | AgentCli::Agy | AgentCli::Grok | AgentCli::Opencode => "/oodi",
             AgentCli::Codex => "$oodi",
         }
     }
@@ -90,8 +93,8 @@ impl AgentCli {
     fn skill_dir(self, home: &Path) -> PathBuf {
         match self {
             AgentCli::Claude => agent_hooks::claude_dir(home).join("skills").join("oodi"),
-            // Codex and Grok Build read the shared directory.
-            AgentCli::Codex | AgentCli::Grok => shared_dir(home),
+            // Codex, OpenCode, and Grok Build read the shared directory.
+            AgentCli::Codex | AgentCli::Grok | AgentCli::Opencode => shared_dir(home),
             AgentCli::Agy => agent_hooks::antigravity_dir(home)
                 .join("skills")
                 .join("oodi"),
@@ -108,7 +111,16 @@ impl AgentCli {
             AgentCli::Claude => agent_hooks::claude_dir(home).is_dir(),
             AgentCli::Codex => agent_hooks::codex_dir(home).is_dir(),
             AgentCli::Agy => home.join(".gemini/antigravity-cli").is_dir(),
+            AgentCli::Opencode => agent_hooks::opencode_dir(home).is_dir(),
             AgentCli::Grok => agent_hooks::grok_dir(home).is_dir(),
+        }
+    }
+
+    fn context_path(self, status: &Path) -> PathBuf {
+        if self == Self::Opencode {
+            status.with_file_name("oodi-context.js")
+        } else {
+            status.to_owned()
         }
     }
 
@@ -119,6 +131,11 @@ impl AgentCli {
             AgentCli::Agy => "printf '{}'",
             AgentCli::Claude | AgentCli::Codex => "true",
             AgentCli::Grok => return None,
+            AgentCli::Opencode => {
+                return Some(Hooks::Plugin(include_str!(
+                    "../extras/opencode/oodi-context.js"
+                )))
+            }
         };
         let command = format!(
             "\"${{OODI_BIN:-oodi}}\" skill context --agent {} 2>/dev/null || {fallback}{CONTEXT_MARKER}",
@@ -130,7 +147,7 @@ impl AgentCli {
                 generated: json!({ "oodi-context": { "SessionStart": [handler] } }),
                 is_ours: is_context_hook,
             },
-            AgentCli::Claude | AgentCli::Codex | AgentCli::Grok => Hooks::Merged {
+            _ => Hooks::Merged {
                 generated: json!({ "hooks": { "SessionStart": [{ "hooks": [handler] }] } }),
                 is_ours: is_context_hook,
             },
@@ -139,13 +156,15 @@ impl AgentCli {
 
     /// The hooks reporting its state.
     fn status_hooks(self) -> Hooks {
-        let generated = self.generated_hooks();
+        let Some(generated) = self.generated_hooks() else {
+            return Hooks::Plugin(self.hook_snippet());
+        };
         match self {
             AgentCli::Agy => Hooks::Named {
                 generated,
                 is_ours: agent_hooks::is_oodi_hook,
             },
-            AgentCli::Claude | AgentCli::Codex | AgentCli::Grok => Hooks::Merged {
+            _ => Hooks::Merged {
                 generated,
                 is_ours: agent_hooks::is_oodi_hook,
             },
@@ -175,7 +194,7 @@ impl AgentCli {
         let skill = skill_state(&self.skill_dir(&home));
         let context = self
             .context_hook()
-            .and_then(|hook| hooks_state(&path, &hook).ok());
+            .and_then(|hook| hooks_state(&self.context_path(&path), &hook).ok());
         let status = hooks_state(&path, &self.status_hooks()).ok();
         stale(skill) || context.is_some_and(stale) || status.is_some_and(stale)
     }
@@ -184,6 +203,7 @@ impl AgentCli {
 /// Hooks setup puts in an agent's config file. `is_ours` picks out the
 /// handlers oodi installed.
 enum Hooks {
+    Plugin(&'static str),
     /// Handlers in `hooks.<event>` groups, among the user's.
     Merged {
         generated: Value,
@@ -198,8 +218,36 @@ enum Hooks {
 }
 
 impl Hooks {
+    fn read(&self, path: &Path) -> Result<Option<Value>, String> {
+        if !matches!(self, Self::Plugin(_)) {
+            return agent_hooks::read(path);
+        }
+        match fs::read_to_string(path) {
+            Ok(text) => Ok(Some(Value::String(text))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+        }
+    }
+
+    fn write(&self, path: &Path, config: &Value) -> Result<(), String> {
+        match self {
+            Self::Plugin(source) => agent_hooks::write_config(path, source),
+            _ => agent_hooks::write_json(path, config),
+        }
+    }
+
     fn owner(&self, config: &Value) -> Owner {
         match self {
+            Hooks::Plugin(_) => {
+                if config
+                    .as_str()
+                    .is_some_and(|s| s.starts_with("// Installed by oodi skill setup.\n"))
+                {
+                    Owner::Ours
+                } else {
+                    Owner::Foreign
+                }
+            }
             Hooks::Merged { generated, is_ours } => {
                 if agent_hooks::contains(config, generated, *is_ours) {
                     Owner::Ours
@@ -219,6 +267,7 @@ impl Hooks {
             Hooks::Merged { generated, is_ours } => {
                 agent_hooks::merged(path, config, generated, *is_ours)
             }
+            Hooks::Plugin(source) => Ok(Value::String(source.to_string())),
             Hooks::Named { generated, is_ours } => {
                 agent_hooks::with_named(path, config, generated, *is_ours)
             }
@@ -231,6 +280,7 @@ impl Hooks {
             Hooks::Merged { generated, is_ours } => {
                 agent_hooks::without(config, generated, *is_ours)
             }
+            Hooks::Plugin(_) => Some(Value::Null),
             Hooks::Named { generated, is_ours } => {
                 agent_hooks::without_named(config, generated, *is_ours)
             }
@@ -392,7 +442,7 @@ fn create_skill_dir(dir: &Path) -> Result<(), String> {
 }
 
 fn hooks_state(path: &Path, hooks: &Hooks) -> Result<Installed, String> {
-    let Some(config) = agent_hooks::read(path)? else {
+    let Some(config) = hooks.read(path)? else {
         return Ok(Installed::Missing);
     };
     Ok(match hooks.owner(&config) {
@@ -404,7 +454,7 @@ fn hooks_state(path: &Path, hooks: &Hooks) -> Result<Installed, String> {
 }
 
 fn install_hooks(path: &Path, hooks: &Hooks, dry_run: bool) -> Result<Change, String> {
-    let config = agent_hooks::read(path)?;
+    let config = hooks.read(path)?;
     let owner = config.as_ref().map_or(Owner::Absent, |c| hooks.owner(c));
     if owner == Owner::Foreign {
         return Ok(Change::Conflict);
@@ -414,7 +464,7 @@ fn install_hooks(path: &Path, hooks: &Hooks, dry_run: bool) -> Result<Change, St
         return Ok(Change::Unchanged);
     }
     if !dry_run {
-        agent_hooks::write_json(path, &merged)?;
+        hooks.write(path, &merged)?;
     }
     Ok(if owner == Owner::Ours {
         Change::Updated
@@ -424,7 +474,7 @@ fn install_hooks(path: &Path, hooks: &Hooks, dry_run: bool) -> Result<Change, St
 }
 
 fn remove_hooks(path: &Path, hooks: &Hooks, dry_run: bool) -> Result<Change, String> {
-    let Some(config) = agent_hooks::read(path)? else {
+    let Some(config) = hooks.read(path)? else {
         return Ok(Change::Absent);
     };
     if hooks.owner(&config) == Owner::Foreign {
@@ -435,7 +485,11 @@ fn remove_hooks(path: &Path, hooks: &Hooks, dry_run: bool) -> Result<Change, Str
     };
     // Through a symlink too, as setup wrote it.
     if !dry_run {
-        agent_hooks::write_json(path, &config)?;
+        if matches!(hooks, Hooks::Plugin(_)) {
+            fs::remove_file(path).map_err(|e| format!("cannot remove {}: {e}", path.display()))?;
+        } else {
+            agent_hooks::write_json(path, &config)?;
+        }
     }
     Ok(Change::Removed)
 }
@@ -510,6 +564,7 @@ fn setup(agents: &[AgentCli], dry_run: bool, force: bool) -> Result<Vec<Step>, S
     for agent in agents {
         let path = agent.hook_path()?;
         if let Some(hook) = agent.context_hook() {
+            let path = agent.context_path(&path);
             let dir = agent.skill_dir(&home);
             // The hook points at the skill, so it waits for one.
             let skill_ok = steps.iter().any(|s| {
@@ -525,7 +580,7 @@ fn setup(agents: &[AgentCli], dry_run: bool, force: bool) -> Result<Vec<Step>, S
             } else {
                 Ok(Change::Skipped)
             };
-            steps.push(step(vec![agent], Part::ContextHook, path.clone(), result));
+            steps.push(step(vec![agent], Part::ContextHook, path, result));
         }
         let result = install_hooks(&path, &agent.status_hooks(), dry_run);
         steps.push(step(vec![agent], Part::StatusHooks, path, result));
@@ -564,8 +619,9 @@ fn remove(agents: &[AgentCli], dry_run: bool) -> Result<Vec<Step>, String> {
     for agent in agents {
         let path = agent.hook_path()?;
         if let Some(hook) = agent.context_hook() {
+            let path = agent.context_path(&path);
             let result = remove_hooks(&path, &hook, dry_run);
-            steps.push(step(vec![agent], Part::ContextHook, path.clone(), result));
+            steps.push(step(vec![agent], Part::ContextHook, path, result));
         }
         let result = remove_hooks(&path, &agent.status_hooks(), dry_run);
         steps.push(step(vec![agent], Part::StatusHooks, path, result));
@@ -684,7 +740,7 @@ fn print_steps(action: &str, steps: &[Step], dry_run: bool, json: bool) -> i32 {
     failed as i32
 }
 
-fn status(json: bool) -> i32 {
+fn status(agents: &[AgentCli], json: bool) -> i32 {
     let home = match home() {
         Ok(home) => home,
         Err(error) => return fail(&error),
@@ -693,15 +749,19 @@ fn status(json: bool) -> i32 {
         Ok(state) => json!({ "path": path, "state": state }),
         Err(error) => json!({ "path": path, "state": "error", "error": error }),
     };
-    let rows: Vec<Value> = AgentCli::ALL
+    let selected = AgentCli::ALL
         .into_iter()
+        .filter(|a| agents.is_empty() || agents.contains(a));
+    let rows: Vec<Value> = selected
+        .clone()
         .map(|agent| {
             let path = agent.hook_path().unwrap_or_default();
             let dir = agent.skill_dir(&home);
             let skill = state(Ok(skill_state(&dir)), dir);
-            let context = agent
-                .context_hook()
-                .map(|hook| state(hooks_state(&path, &hook), path.clone()));
+            let context = agent.context_hook().map(|hook| {
+                let path = agent.context_path(&path);
+                state(hooks_state(&path, &hook), path)
+            });
             let status_hooks = state(hooks_state(&path, &agent.status_hooks()), path.clone());
             json!({
                 "agent": agent,
@@ -717,7 +777,7 @@ fn status(json: bool) -> i32 {
         return 0;
     }
     let mut stale = false;
-    for (agent, row) in AgentCli::ALL.into_iter().zip(&rows) {
+    for (agent, row) in selected.zip(&rows) {
         let found = if row["found"] == true {
             "found"
         } else {
@@ -904,7 +964,7 @@ pub async fn run(profile: Option<&str>, command: &SkillCommand) -> i32 {
             Ok(steps) => print_steps("remove", &steps, *dry_run, *json),
             Err(error) => fail(&error),
         },
-        SkillCommand::Status { json } => status(*json),
+        SkillCommand::Status { agents, json } => status(agents, *json),
         SkillCommand::Show => {
             print!("{}", guide());
             0
@@ -935,14 +995,52 @@ mod tests {
                 == AgentCli::Grok),
             [AgentCli::Grok]
         );
-        // Removing both, or with the other not set up, removes it.
-        assert!(
-            other_readers(&shared, &[AgentCli::Grok, AgentCli::Codex], home, |_| true).is_empty()
+        assert_eq!(
+            other_readers(&shared, &[AgentCli::Codex, AgentCli::Grok], home, |_| true),
+            [AgentCli::Opencode]
         );
+        // Removing every reader, or the only one set up, removes it.
+        assert!(other_readers(
+            &shared,
+            &[AgentCli::Grok, AgentCli::Codex, AgentCli::Opencode],
+            home,
+            |_| true
+        )
+        .is_empty());
         assert!(other_readers(&shared, &[AgentCli::Grok], home, |_| false).is_empty());
         // Claude Code's skill is its own.
         let claude = AgentCli::Claude.skill_dir(home);
         assert!(other_readers(&claude, &[AgentCli::Claude], home, |_| true).is_empty());
+    }
+
+    #[test]
+    fn opencode_plugins_are_owned_independently() {
+        let dir = temp();
+        let status = dir.join("oodi.js");
+        let agent = AgentCli::Opencode;
+        let context = agent.context_path(&status);
+        assert_eq!(context, dir.join("oodi-context.js"));
+        for (path, hooks) in [
+            (status, agent.status_hooks()),
+            (context, agent.context_hook().unwrap()),
+        ] {
+            assert_eq!(install_hooks(&path, &hooks, true), Ok(Change::Created));
+            assert_eq!(hooks_state(&path, &hooks), Ok(Installed::Missing));
+            assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Created));
+            assert_eq!(hooks_state(&path, &hooks), Ok(Installed::Current));
+            assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Unchanged));
+            fs::write(&path, "// Installed by oodi skill setup.\n// old").unwrap();
+            assert_eq!(hooks_state(&path, &hooks), Ok(Installed::Outdated));
+            assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Updated));
+            assert_eq!(remove_hooks(&path, &hooks, true), Ok(Change::Removed));
+            assert_eq!(remove_hooks(&path, &hooks, false), Ok(Change::Removed));
+            assert!(!path.exists());
+            fs::write(&path, "// user plugin").unwrap();
+            assert_eq!(install_hooks(&path, &hooks, false), Ok(Change::Conflict));
+            assert_eq!(remove_hooks(&path, &hooks, false), Ok(Change::Kept));
+            assert_eq!(fs::read_to_string(&path).unwrap(), "// user plugin");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

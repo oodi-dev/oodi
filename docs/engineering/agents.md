@@ -55,13 +55,13 @@ does, and exits once stdout's reader goes away (`poll` for `POLLOUT`, which
 macOS needs to report it).
 
 `skill.rs` implements `oodi skill setup|status|remove|show`: Claude Code,
-Codex, Antigravity CLI, and Grok Build each get status hooks
-(`extras/*/hooks.json`) and a skill. All except Grok Build get a context
+Codex, Antigravity CLI, Grok Build, and OpenCode each get status hooks
+(`extras/*/hooks.json` or OpenCode plugins) and a skill. All except Grok Build get a context
 hook because Grok Build's SessionStart hooks can't add context. The guide is `skills/oodi/SKILL.md` (also what `npx
 skills add` copies), which `show` prints without its frontmatter; the skill
 is a marked stub telling the agent to run `oodi skill show`, in
 `$CLAUDE_CONFIG_DIR/skills/oodi` (`~/.claude`), `~/.agents/skills/oodi`
-(Codex, Grok Build), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
+(Codex, Grok Build, OpenCode), and `~/.gemini/config/skills/oodi` (Antigravity). Removing one agent keeps the shared skill while another agent reading it has oodi's status hooks (`other_readers`). A foreign skill is a conflict without `--force` (which trashes it),
 and its agent's context hook is skipped. The context hook runs the hidden
 `oodi skill context --agent NAME`, which prints
 `hookSpecificOutput.additionalContext` naming the pane. Hooks merge and remove
@@ -85,6 +85,20 @@ separate fields; `StopCancelled` is an interrupt. It runs hooks from its node
 daemon (`grok` → supervisor `sh` → `node`), so `process_lineage` starts at the
 nearest agent process within a few ancestors. Grok also reports its state over
 OSC 7501, so it has no screen manifest.
+
+OpenCode loads the two marked JavaScript files in `extras/opencode/` from
+its global `plugins/` directory. Separate files let setup skip context on a
+skill conflict. Team homes clear `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`
+and `OPENCODE_CONFIG_CONTENT`. OpenCode 1.19.6 loads global plugins without
+project trust. Its TUI runs the plugins in process, so the PID header is
+`process.pid`. The event plugin serializes authenticated posts of selected
+fields to the pane's `/notify`. It skips child sessions and repeated busy
+events and suppresses idle after errors. `normalize_opencode` translates
+`session.created`, busy `session.status`, `permission.asked`, terminal tool
+parts in `message.part.updated`, `session.error` and `session.idle`. A tool's
+`callID` links permission and completion. The context plugin reads
+`oodi skill context` on the first model call and adds the text whenever
+`experimental.chat.system.transform` rebuilds the prompt.
 
 ## Plan limits
 

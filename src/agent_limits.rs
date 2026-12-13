@@ -148,7 +148,7 @@ impl AgentCli {
     pub(crate) fn probe_program(self) -> OsString {
         match self {
             // Resolve agy on the selected PATH before checking its version.
-            Self::Agy => self.program().into(),
+            Self::Agy | Self::Opencode => self.program().into(),
             Self::Claude | Self::Codex | Self::Grok => {
                 agent_launch::program(self, &|key| std::env::var_os(key))
             }
@@ -158,7 +158,7 @@ impl AgentCli {
     fn limit_path_policy(self) -> AskShell {
         match self {
             Self::Claude | Self::Codex => AskShell::Retry,
-            Self::Agy | Self::Grok => AskShell::Once,
+            Self::Agy | Self::Grok | Self::Opencode => AskShell::Once,
         }
     }
 
@@ -167,6 +167,7 @@ impl AgentCli {
             Self::Claude => read_claude(path, &run_as).await,
             Self::Codex => read_codex(path, &run_as).await,
             Self::Agy => read_agy(path, &run_as).await,
+            Self::Opencode => Ok(None),
             Self::Grok => read_grok(path, &run_as).await,
         }
     }

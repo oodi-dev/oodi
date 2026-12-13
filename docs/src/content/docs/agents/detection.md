@@ -19,6 +19,9 @@ oodi combines four kinds of evidence:
   and a suspended agent keeps its hook session and resumes it after `fg`.
 - **Hooks.** The [installed hooks](index.md#setup) report session and turn
   starts, permission requests, tool completions, and the end of a turn.
+  OpenCode reports these through a plugin. When a turn fails, the failure
+  takes precedence over the idle event that follows. The screen rules
+  still work when plugins are off.
 - **The screen.** While a pane has a detected agent, oodi reconstructs its
   terminal screen and, about every 300 ms, matches bundled rules against it
   and against OSC title and progress signals. Rules recognize working

@@ -334,6 +334,7 @@ pub struct AgentLaunch {
 /// The flags for an approval mode in each CLI's TUI.
 fn permission_args(cli: AgentCli, permissions: Permissions) -> &'static [&'static str] {
     match (cli, permissions) {
+        (AgentCli::Opencode, _) => &[],
         // The CLI lists `manual` for Ask; `default` is what Claude reports.
         (AgentCli::Claude, Permissions::Ask) => &["--permission-mode", "default"],
         (AgentCli::Claude, Permissions::AcceptEdits) => &["--permission-mode", "acceptEdits"],
@@ -406,6 +407,7 @@ pub(crate) fn approval_flag(cli: AgentCli, args: &[String]) -> Option<&str> {
                 }
             }
             AgentCli::Agy => named(arg, &["--mode", "--dangerously-skip-permissions"]),
+            AgentCli::Opencode => false,
             AgentCli::Grok => named(
                 arg,
                 &[
@@ -535,6 +537,7 @@ pub fn launch_args(
             args.extend(["--".into(), prompt]);
             Ok(args)
         }
+        AgentCli::Opencode => unreachable!("task support checked above"),
         AgentCli::Grok => {
             let mut args = config.grok_args.clone();
             args.extend(mode);

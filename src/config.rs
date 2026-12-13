@@ -668,7 +668,7 @@ pub enum SubCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build) to use oodi: a skill that
+    /// Set up coding agents (Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode) to use oodi: a skill that
     /// teaches them its CLI, and a hook that tells them which pane they run
     /// in. Both take their text from the installed oodi when they run.
     Skill {
@@ -1365,6 +1365,7 @@ impl ChatConfig {
             AgentCli::Codex => &self.codex_args,
             AgentCli::Agy => &self.agy_args,
             AgentCli::Grok => &self.grok_args,
+            AgentCli::Opencode => &[],
         }
     }
 }
