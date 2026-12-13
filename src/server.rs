@@ -611,8 +611,19 @@ impl PaneNotifyRequest {
                         self.tool_input = Some(serde_json::json!({"command": command}));
                     }
                 }
-                self.tool_use_id = p["tool"]["callID"].as_str().map(str::to_owned);
+                // Requests outside a tool only have a matching reply.
+                self.tool_use_id = p["tool"]["callID"]
+                    .as_str()
+                    .or_else(|| p["id"].as_str())
+                    .map(str::to_owned);
                 "PermissionRequest"
+            }
+            "permission.replied" | "question.replied" | "question.rejected" => {
+                let Some(request) = p["requestID"].as_str() else {
+                    return false;
+                };
+                self.tool_use_id = Some(request.to_owned());
+                "PostToolUse"
             }
             "message.part.updated" if part["type"] == "tool" => {
                 self.tool_use_id = part["callID"].as_str().map(str::to_owned);
@@ -3035,6 +3046,24 @@ mod pane_notification_tests {
             );
             assert_eq!(
                 send("message.part.updated", finish("child_call")).await,
+                AgentState::Working
+            );
+        }
+        for (ask, reply) in [
+            ("permission.asked", "permission.replied"),
+            ("question.asked", "question.replied"),
+            ("question.asked", "question.rejected"),
+        ] {
+            assert_eq!(
+                send(ask, json!({"id":"pending"})).await,
+                AgentState::Blocked
+            );
+            assert_eq!(
+                send(reply, json!({"requestID":"unrelated"})).await,
+                AgentState::Blocked
+            );
+            assert_eq!(
+                send(reply, json!({"requestID":"pending"})).await,
                 AgentState::Working
             );
         }

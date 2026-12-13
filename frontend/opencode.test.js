@@ -58,6 +58,12 @@ test('OpenCode only reports pane events and keeps their order', async () => {
       }),
       emit('session.error', { sessionID: 'nested', error: { name: 'private' } }),
       emit('session.idle', { sessionID: 'child' }),
+      emit('permission.asked', { sessionID: 'child', id: 'p1', permission: 'edit' }),
+      emit('permission.replied', { sessionID: 'child', requestID: 'p1', reply: 'once' }),
+      emit('question.asked', { id: 'q1', questions: [{ question: 'private' }] }),
+      emit('question.replied', { requestID: 'q1', answers: [['private']] }),
+      emit('question.asked', { sessionID: 'child', id: 'q2' }),
+      emit('question.rejected', { sessionID: 'child', requestID: 'q2' }),
       emit('session.idle'),
       emit('session.status', busy),
       emit('session.error', { error: { name: 'APIError', data: { message: 'private' } } }),
@@ -78,6 +84,12 @@ test('OpenCode only reports pane events and keeps their order', async () => {
     'message.part.updated',
     'question.asked',
     'message.part.updated',
+    'permission.asked',
+    'permission.replied',
+    'question.asked',
+    'question.replied',
+    'question.asked',
+    'question.rejected',
     'session.idle',
     'session.status',
     'session.error',
@@ -91,6 +103,10 @@ test('OpenCode only reports pane events and keeps their order', async () => {
   expect(events[3].properties.part.callID).toBe('a');
   expect(events[4].properties).toEqual({ sessionID: 'root', tool: { callID: 'q' } });
   expect(events[5].properties.part.callID).toBe('q');
+  for (const i of [6, 8, 10]) {
+    expect(events[i].properties.id).toBeDefined();
+    expect(events[i + 1].properties.requestID).toBe(events[i].properties.id);
+  }
   for (const { url, headers, body } of posts) {
     expect(url).toBe('http://localhost:1234/api/panes/pane/notify');
     expect(headers.Authorization).toBe('Bearer test');

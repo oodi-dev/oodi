@@ -25,7 +25,7 @@ export default async () => {
       const properties = { sessionID }
       // Child prompts block the root TUI. Only the root owns the turn.
       if (parents.has(sessionID)) {
-        if (!["permission.asked", "question.asked", "message.part.updated"].includes(type)) return
+        if (type.startsWith("session.")) return
         for (let depth = 0; parents.has(properties.sessionID); depth++) {
           if (depth >= parents.size) return
           properties.sessionID = parents.get(properties.sessionID)
@@ -46,6 +46,12 @@ export default async () => {
             properties.patterns = p.patterns
           }
           if (p.tool?.callID) properties.tool = { callID: p.tool.callID }
+          else properties.id = p.id
+          break
+        case "permission.replied":
+        case "question.replied":
+        case "question.rejected":
+          properties.requestID = p.requestID
           break
         case "message.part.updated": {
           const part = p.part
