@@ -69,6 +69,8 @@ oodi uses these rules to resolve conflicting reports.
 - GitHub Copilot CLI also reports its state over OSC 7501. Neither it nor
   Grok Build needs bundled screen rules. Process detection includes
   `copilot -i` and skips `copilot -p`, `--prompt`, `--acp`, and CLI subcommands.
+  oodi also ignores status hooks when it can identify a local Copilot
+  process running in one of these noninteractive modes.
 - Hooks may report a wrapper's child process; the process scan's own choice
   identifies the agent and selects its rules. Names reported by hooks take
   precedence over process names. A newly detected agent ignores OSC titles
