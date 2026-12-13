@@ -355,8 +355,8 @@ export function AgentFields({
       <Selector
         label="Effort"
         width={140}
-        isDisabled={isSame || agent.cli === 'opencode'}
-        disabledMessage={isSame ? same?.message : "OpenCode's terminal has no effort setting."}
+        isDisabled={isSame || (agent.cli === 'opencode' && !agent.effort)}
+        disabledMessage={isSame ? same?.message : 'OpenCode offers effort choices in a running chat only.'}
         options={[
           { value: DEFAULT_EFFORT, label: 'Default' },
           ...efforts.map((value) => ({ value, label: value })),
