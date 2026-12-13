@@ -108,7 +108,7 @@ prompt quoted when it launched; a finished task shows its last step's.
 ### Keys
 
 The Epics page works from the keyboard, as the
-[Agents view](../configuration/keybindings.md#agents-view)'s pages do: keys
+[Agents view](index.md#keys)'s pages do: keys
 without the prefix, while the page has focus rather than a text field, the
 planner's terminal or chat, or the docs editor. The footer lists the keys
 that apply right now, and deleting or canceling asks first, answered with
@@ -184,6 +184,14 @@ In its Compaction section, each while its button is offered:
 | `Up`/`Down`, `j`/`k` | Select a conflicting doc |
 | `Left`/`Right` | Keep the current doc, or use the compacted one, for the selected conflict |
 | `o` | Open the compaction's agent in Panes |
+
+While a doc is open in the editor on the page, the editor takes the keys.
+With focus on its **Go to window** or **Close** button:
+
+| Key | Action |
+| --- | --- |
+| `g` | Go to the docs window in Panes, with the editor over it |
+| `Esc` | Close the editor |
 
 ## The docs folder
 

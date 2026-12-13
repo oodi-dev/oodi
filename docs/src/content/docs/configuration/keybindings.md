@@ -103,6 +103,10 @@ in `[keys]` moves it in both views.
 A page's key on that page goes back to its list. While the epic page's
 editor has focus, keys `[keys]` gives `editor-*` actions work there too.
 
+The pages also take keys without the prefix, such as `n` for a new item or
+`d` to delete one. They aren't configurable, and each page documents its
+own: see [Keys](../agents/index.md#keys) in the Agents view.
+
 ## Shared
 
 These are set in `[keys]` and work in both views.
@@ -188,42 +192,6 @@ Each key follows the prefix and replaces any existing binding.
 `<prefix> <prefix>` sends the prefix key itself to the pane, so `C-a C-a`
 reaches a nested tmux or readline's beginning-of-line. In the Agents view, it
 goes to the task terminal, chat, or epic editor that has focus, else nowhere.
-
-## Agents view
-
-The Agents view's pages take keys without the prefix while the page has
-focus, not a text field, a task's terminal or chat, or an editor. The footer
-lists the keys that work right now, for the selected item in its state, and
-tapping one presses it. Actions that can't be undone, like deleting, ask
-first: `y` confirms, and `n` or `Esc` goes back, as does `Enter`.
-
-Tab moves to the next page from the view itself, and between a page's
-sections (its list and the selected item's details) once one has focus.
-Past the last section, it goes on to the next page.
-
-The Tasks and Needs you pages' keys, and a task's details', are under
-[Tasks](../agents/tasks.md#keys).
-The Usage page's keys are on [Usage and plan limits](../agents/usage.md#keys).
-
-### Live
-
-| Key | Action |
-| --- | --- |
-| `Up`/`Down`, `j`/`k` | Select an agent |
-| `Left`/`Right`, `h`/`l` | Select the previous or next tile |
-| `1`–`9` | Select an agent by number |
-| `Enter` | Go to the agent's pane |
-| `Space` | Show or hide its live pane |
-| `o` | Show only its live pane, or all again |
-| `s` | List the next session's agents |
-| `b` | Send a prompt to several agents |
-| `r` | Reset the agent's state |
-| `x` | Kill the agent's session (asks first) |
-
-### Epics
-
-The Epics page's keys, and the epic page's, are in
-[Epics](../agents/epics.md#keys).
 
 ## Resizing
 
