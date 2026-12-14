@@ -106,6 +106,9 @@ popups, modal prompts inside the stage, which would make it inert) checks
 switcher, and file browser) and Recent windows own keyboard input while open. Its
 selection follows the window ID across live changes; if that window goes,
 the tile now in its slot (or the last) takes it.
+The session switcher resets during the render that opens it (no filter,
+collapsed, the URL's session selected and previewed) so focus never sits on
+an input that unmounts; an effect then focuses the dialog.
 
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
