@@ -217,10 +217,16 @@ export function SessionSwitcher({ send }: Props) {
       setSelection({ idx });
       setDebouncedPreviewId(activeWindowId(sess));
     }
-  } else if (open && (selection.key !== selectedKey || selection.idx !== selectedIdx)) {
+  } else if (open) {
     // Remember the new position, or adopt the replacement if the selected row vanished.
-    setSelection({ key: selectedKey, idx: selectedIdx });
-    if (selection.key && selection.key !== selectedKey) setDebouncedPreviewId(previewId);
+    if (selection.key !== selectedKey || selection.idx !== selectedIdx) {
+      setSelection({ key: selectedKey, idx: selectedIdx });
+    }
+    // Skip the delay when the selected row or the previewed window vanished.
+    const vanished =
+      (selection.key && selection.key !== selectedKey) ||
+      (debouncedPreviewId && !allSessions.some((s) => s.windows.some((w) => w.id === debouncedPreviewId)));
+    if (vanished && previewId !== debouncedPreviewId) setDebouncedPreviewId(previewId);
   }
 
   // A clicked row can disappear with focus still on its button.

@@ -259,7 +259,27 @@ try {
     await terminalFocused('echo');
   });
 
+  await step('closing the previewed active window shows its successor without a gap', async () => {
+    const echo = await session('echo');
+    await post(`sessions/${echo.id}/windows`, 'zulu');
+    await openSwitcher();
+    const shown = (await session('echo')).windows[(await session('echo')).active_window];
+    await expectSelection('echo', `1: ${shown.name}`);
+    await dialog.evaluate((el) => {
+      const w = window as unknown as { previewGap: boolean };
+      w.previewGap = false;
+      new MutationObserver(() => {
+        if (el.textContent?.includes('No window.')) w.previewGap = true;
+      }).observe(el, { childList: true, subtree: true, characterData: true });
+    });
+    await remove(`windows/${shown.id}`);
+    await expectSelection('echo', `0: ${await activeWindow('echo')}`);
+    assert.equal(await page.evaluate(() => (window as unknown as { previewGap: boolean }).previewGap), false);
+    await enterOpens('echo', await activeWindow('echo'));
+  });
+
   assert.deepEqual(errors, []);
+  console.log('PASS session switcher');
 } finally {
   await browser.close();
 }
