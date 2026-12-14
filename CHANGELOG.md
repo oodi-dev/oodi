@@ -13,7 +13,10 @@ actions, saved state, and API types can change in any release.
 - Codex chats, epic planners included, alert you about permission requests
   only when one waits for your answer, not for commands Codex reviews and
   approves itself. Alerts no longer quote the command
-  ([#PR](https://github.com/oodi-dev/oodi/pull/PR)).
+  ([#435](https://github.com/oodi-dev/oodi/pull/435)).
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
 
 ## [0.0.251] - 2026-12-13
 
