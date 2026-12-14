@@ -816,6 +816,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [send, fileSend, currentPath, onClose, paneId],
   );
 
+  const visible = useMemo(
+    () => listedEntries(entries, showDotFiles, showIgnored, isFilterActive ? filterQuery : ''),
+    [entries, showDotFiles, showIgnored, isFilterActive, filterQuery],
+  );
+
   // Auto-preview focused entry (file, directory, or search result)
   useEffect(() => {
     if (searchMode !== 'off') {
@@ -828,14 +833,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       selectFile(result.path, false);
       return;
     }
-    const visible = entries.filter((entry) => {
-      if (!showDotFiles && entry.name.startsWith('.')) return false;
-      if (!showIgnored && entry.is_ignored) return false;
-      if (isFilterActive && filterQuery) {
-        return smartCase(filterQuery)(entry.name);
-      }
-      return true;
-    });
     const entry = visible[focusedIndex];
     if (!entry) {
       // Keep the loading state of a directory being listed.
@@ -850,12 +847,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     }
   }, [
     focusedIndex,
-    entries,
+    visible,
     currentPath,
-    showDotFiles,
-    showIgnored,
-    isFilterActive,
-    filterQuery,
     treeDepth,
     searchMode,
     searchResults,
@@ -1304,31 +1297,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         return;
       }
 
-      if (isFilterActive) {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          store.getState().setIsFilterActive(false);
-          const vis = entries.filter((entry) => {
-            if (!showDotFiles && entry.name.startsWith('.')) return false;
-            if (!showIgnored && entry.is_ignored) return false;
-            if (filterQuery) {
-              return smartCase(filterQuery)(entry.name);
-            }
-            return true;
-          });
-          const entry = vis[focusedIndex];
-          if (entry) {
-            const fullPath = joinPath(currentPath, entry.name);
-            if (e.ctrlKey) {
-              insertPath(fullPath);
-            } else if (entry.is_dir) {
-              openPath(fullPath, true);
-            } else {
-              openPath(fullPath, false);
-            }
-          }
-          return;
-        }
+      if (isFilterActive && e.key !== 'Enter') {
         if (e.key === 'Backspace' || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) {
           e.preventDefault();
           applyFilterQuery(e.key === 'Backspace' ? filterQuery.slice(0, -1) : filterQuery + e.key);
@@ -1337,27 +1306,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
         if (down || e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
           e.preventDefault();
-          const vis = entries.filter((entry) => {
-            if (!showDotFiles && entry.name.startsWith('.')) return false;
-            if (!showIgnored && entry.is_ignored) return false;
-            if (filterQuery) return smartCase(filterQuery)(entry.name);
-            return true;
-          });
-          const next = step(focusedIndex, down ? 1 : -1, vis.length);
+          const next = step(focusedIndex, down ? 1 : -1, visible.length);
           store.getState().setFocusedIndex(next);
           return;
         }
         if (!e.ctrlKey) return;
       }
-
-      const visible = entries.filter((entry) => {
-        if (!showDotFiles && entry.name.startsWith('.')) return false;
-        if (!showIgnored && entry.is_ignored) return false;
-        if (isFilterActive && filterQuery) {
-          return smartCase(filterQuery)(entry.name);
-        }
-        return true;
-      });
 
       const focusedEntry = visible[focusedIndex];
       const focusedFullPath = focusedEntry ? joinPath(currentPath, focusedEntry.name) : null;
@@ -1417,13 +1371,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         }
         case 'Enter': {
           e.preventDefault();
+          if (isFilterActive) e.stopPropagation();
           if (!focusedEntry || !focusedFullPath) break;
+          if (isFilterActive) closeFileFilter();
           if (e.ctrlKey) {
             insertPath(focusedFullPath);
-          } else if (focusedEntry.is_dir) {
-            openPath(focusedFullPath, true);
           } else {
-            openPath(focusedFullPath, false);
+            openPath(focusedFullPath, focusedEntry.is_dir);
           }
           break;
         }
@@ -1547,7 +1501,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
   }, [
-    entries,
+    visible,
     focusedIndex,
     currentPath,
     isFilterActive,
@@ -1605,16 +1559,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     store,
   ]);
 
-  const focusedEntryIsDir = (() => {
-    const visible = entries.filter((entry) => {
-      if (!showDotFiles && entry.name.startsWith('.')) return false;
-      if (!showIgnored && entry.is_ignored) return false;
-      if (isFilterActive && filterQuery) return smartCase(filterQuery)(entry.name);
-      return true;
-    });
-    return visible[focusedIndex]?.is_dir ?? false;
-  })();
-
   const selectionCount = selectedPaths.size;
 
   const diffContextHint: Hint = {
@@ -1671,7 +1615,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         : [
             { keys: ['j', 'k'], label: 'navigate' },
             { keys: ['space'], label: 'select' },
-            { keys: ['ctrl+n', 'ctrl+p'], label: focusedEntryIsDir ? `depth (${treeDepth})` : 'navigate' },
+            { keys: ['ctrl+n', 'ctrl+p'], label: visible[focusedIndex]?.is_dir ? `depth (${treeDepth})` : 'navigate' },
             ...BROWSE_HINTS.slice(0, -1),
             { keys: ['w'], label: wrapLines ? 'wrap: on' : 'wrap: off' },
             ...(renderedKind(selectedFile, fileContent)
