@@ -557,6 +557,15 @@ impl Step {
         self.restart_from(None);
     }
 
+    /// Whether its latest attempt ended in a pause a provider switch retired.
+    pub(crate) fn switched(&self) -> bool {
+        self.retired_pauses.last().is_some_and(|pause| {
+            self.attempts
+                .last()
+                .is_some_and(|a| a.pane_id == Some(pause.pane))
+        })
+    }
+
     /// As `restart`, for an attempt that ended at `ended`, if not now.
     pub(crate) fn restart_from(&mut self, ended: Option<u64>) {
         // A new agent takes it; the borrowed one's chat stays its workspace's.

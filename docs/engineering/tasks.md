@@ -115,6 +115,8 @@ under the manager write lock. This excludes resume delivery and host
 events. A queued resume, user input, background work or borrowed chat
 prevents the switch. `Step::retired_pauses` restores the cancellation
 before chat startup if the pane snapshot predates the task write.
+The takeover prompt applies only while the step's latest attempt is the
+retired one (`Step::switched`). Later restarts get the ordinary wording.
 `epic-planner-browser-test.ts` runs all three interfaces from a planner.
 
 Prompts for steps that edit code ask agents to batch fixes and run the
