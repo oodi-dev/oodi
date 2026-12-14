@@ -240,6 +240,16 @@ try {
       const l = await layout(page, list.row);
       assert(l.row!.top >= l.viewport!.bottom, `${list.name}: row stays out of view`);
 
+      if (list.name === 'files') {
+        await page.keyboard.press('d');
+        const prompt = page.getByText('Move to trash', { exact: false });
+        await prompt.waitFor();
+        await page.keyboard.press('n');
+        await prompt.waitFor({ state: 'hidden' });
+        await settled(page);
+        assert.equal(await scrollTop(list.row), 0, 'canceling trash preserves manual scrolling');
+      }
+
       // Scrolling back into view restores tracking for later resizes.
       await scrollTop(list.row, Number.MAX_SAFE_INTEGER);
       await settled(page);

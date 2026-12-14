@@ -26,7 +26,7 @@ interface FileStore {
   fileContent: FileContent | null;
   isLoading: boolean;
   focusedIndex: number;
-  /** Bumped by keyboard navigation to reveal the focused row, even if unchanged. */
+  /** Reveal the same row again on explicit navigation. */
   rowReveal: number;
   filterQuery: string;
   isFilterActive: boolean;
@@ -191,6 +191,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
       fileContent: null,
       isLoading: false,
       focusedIndex: 0,
+      rowReveal: 0,
       filterQuery: '',
       isFilterActive: false,
       directoryTree: null,

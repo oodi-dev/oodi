@@ -121,8 +121,9 @@ select after every render, so a replaced row is watched again while an
 unchanged one only stays in view if it was. Hidden lists (fullscreen or the
 narrow preview) have no box and reveal once shown. A scroll event caused by
 reflow, detected by a changed viewport or content size, doesn't count as
-manual scrolling. The file browser's navigation keys bump `rowReveal` in
-`fileStore`, so `G` on the last row reveals it again.
+manual scrolling. Scrolling back to a visible selection resumes tracking.
+Only explicit navigation to the same row bumps `rowReveal` in `fileStore`,
+so another `G` reveals it and canceling a confirmation leaves it alone.
 
 ## Frontend lifetime and routing
 

@@ -67,8 +67,6 @@ const MEDIA_EXTENSIONS = new Set([
 ]);
 
 const DEFAULT_SIDEBAR_RATIO = 1 / 3;
-// Keys that move the focused row in Files and Git lists.
-const NAVIGATION_KEYS = new Set(['j', 'k', 'g', 'G', 'n', 'p', 'ArrowDown', 'ArrowUp']);
 
 // `paths` are the unstaged entries a bulk discard confirmed.
 type PendingDiscard = { path: string; untracked: boolean } | { paths: string[] };
@@ -909,7 +907,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       else pendingGitPopupRef.current = kind;
       return true;
     };
-    const handle = (e: KeyboardEvent) => {
+    const navigateRow = (index: number) => {
+      const state = store.getState();
+      const current = !isGitMode ? focusedIndex : gitView === 'log' ? gitLogFocusedIndex : gitFocusedIndex;
+      if (index === current) state.revealRow();
+      else if (!isGitMode) state.setFocusedIndex(index);
+      else if (gitView === 'log') state.setGitLogFocusedIndex(index);
+      else state.setGitFocusedIndex(index);
+    };
+    const handler = (e: KeyboardEvent) => {
       // A fresh press past an end wraps; a held key stops there.
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
@@ -1043,12 +1049,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           }
           if (e.ctrlKey && e.key === 'n') {
             e.preventDefault();
-            store.getState().setGitLogFocusedIndex(step(gitLogFocusedIndex, 1, visibleCommits.length));
+            navigateRow(step(gitLogFocusedIndex, 1, visibleCommits.length));
             return;
           }
           if (e.ctrlKey && e.key === 'p') {
             e.preventDefault();
-            store.getState().setGitLogFocusedIndex(step(gitLogFocusedIndex, -1, visibleCommits.length));
+            navigateRow(step(gitLogFocusedIndex, -1, visibleCommits.length));
             return;
           }
 
@@ -1057,12 +1063,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             case 'j':
             case 'ArrowDown':
               e.preventDefault();
-              store.getState().setGitLogFocusedIndex(step(gitLogFocusedIndex, 1, visibleCommits.length));
+              navigateRow(step(gitLogFocusedIndex, 1, visibleCommits.length));
               break;
             case 'k':
             case 'ArrowUp':
               e.preventDefault();
-              store.getState().setGitLogFocusedIndex(step(gitLogFocusedIndex, -1, visibleCommits.length));
+              navigateRow(step(gitLogFocusedIndex, -1, visibleCommits.length));
               break;
             case '/':
               e.preventDefault();
@@ -1071,11 +1077,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               break;
             case 'g':
               e.preventDefault();
-              store.getState().setGitLogFocusedIndex(0);
+              navigateRow(0);
               break;
             case 'G':
               e.preventDefault();
-              store.getState().setGitLogFocusedIndex(lastIndex);
+              navigateRow(lastIndex);
               break;
             case 's':
               e.preventDefault();
@@ -1127,12 +1133,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         }
         if (e.ctrlKey && e.key === 'n') {
           e.preventDefault();
-          store.getState().setGitFocusedIndex(step(gitFocusedIndex, 1, count));
+          navigateRow(step(gitFocusedIndex, 1, count));
           return;
         }
         if (e.ctrlKey && e.key === 'p') {
           e.preventDefault();
-          store.getState().setGitFocusedIndex(step(gitFocusedIndex, -1, count));
+          navigateRow(step(gitFocusedIndex, -1, count));
           return;
         }
 
@@ -1141,12 +1147,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           case 'j':
           case 'ArrowDown':
             e.preventDefault();
-            store.getState().setGitFocusedIndex(step(gitFocusedIndex, 1, count));
+            navigateRow(step(gitFocusedIndex, 1, count));
             break;
           case 'k':
           case 'ArrowUp':
             e.preventDefault();
-            store.getState().setGitFocusedIndex(step(gitFocusedIndex, -1, count));
+            navigateRow(step(gitFocusedIndex, -1, count));
             break;
           case 'Tab': {
             e.preventDefault();
@@ -1248,7 +1254,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           }
           case 'g':
             e.preventDefault();
-            store.getState().setGitFocusedIndex(0);
+            navigateRow(0);
             break;
           case 'q':
             e.preventDefault();
@@ -1261,7 +1267,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             break;
           case 'G':
             e.preventDefault();
-            store.getState().setGitFocusedIndex(count - 1);
+            navigateRow(count - 1);
             break;
           case '/':
             e.preventDefault();
@@ -1346,7 +1352,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             return true;
           });
           const next = step(focusedIndex, down ? 1 : -1, vis.length);
-          store.getState().setFocusedIndex(next);
+          navigateRow(next);
           return;
         }
         if (!e.ctrlKey) return;
@@ -1371,7 +1377,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setTreeDepth(newDepth);
           selectDir(focusedFullPath, newDepth);
         } else {
-          store.getState().setFocusedIndex(step(focusedIndex, 1, visible.length));
+          navigateRow(step(focusedIndex, 1, visible.length));
         }
         return;
       }
@@ -1382,7 +1388,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setTreeDepth(newDepth);
           selectDir(focusedFullPath, newDepth);
         } else {
-          store.getState().setFocusedIndex(step(focusedIndex, -1, visible.length));
+          navigateRow(step(focusedIndex, -1, visible.length));
         }
         return;
       }
@@ -1402,19 +1408,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         case 'j':
         case 'ArrowDown':
           e.preventDefault();
-          store.getState().setFocusedIndex(step(focusedIndex, 1, visible.length));
+          navigateRow(step(focusedIndex, 1, visible.length));
           break;
         case 'k':
         case 'ArrowUp':
           e.preventDefault();
-          store.getState().setFocusedIndex(step(focusedIndex, -1, visible.length));
+          navigateRow(step(focusedIndex, -1, visible.length));
           break;
         case ' ': {
           // Toggle selection on focused entry, advance cursor
           e.preventDefault();
           if (!focusedFullPath) break;
           store.getState().toggleSelectedPath(focusedFullPath);
-          store.getState().setFocusedIndex(Math.min(focusedIndex + 1, visible.length - 1));
+          navigateRow(Math.min(focusedIndex + 1, visible.length - 1));
           break;
         }
         case 'Enter': {
@@ -1480,11 +1486,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           break;
         case 'g':
           e.preventDefault();
-          store.getState().setFocusedIndex(0);
+          navigateRow(0);
           break;
         case 'G':
           e.preventDefault();
-          store.getState().setFocusedIndex(visible.length - 1);
+          navigateRow(visible.length - 1);
           break;
         case '~':
           e.preventDefault();
@@ -1544,12 +1550,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           break;
         }
       }
-    };
-
-    const handler = (e: KeyboardEvent) => {
-      handle(e);
-      // Explicit navigation reveals the focused row even if it didn't move.
-      if (e.defaultPrevented && NAVIGATION_KEYS.has(e.key)) store.getState().revealRow();
     };
 
     window.addEventListener('keydown', handler, true);
