@@ -53,10 +53,11 @@ function formatDate(timestamp: number): string {
   }).format(date);
 }
 
-function RefLabel({ ref }: { ref: GitLogRef }) {
+function RefLabel({ ref, selected }: { ref: GitLogRef; selected: boolean }) {
   return (
     <Token
       size="sm"
+      className={selected ? 'bg-body' : undefined}
       color={ref.kind === 'tag' ? 'yellow' : ref.kind === 'remote' ? 'cyan' : 'green'}
       label={ref.kind === 'tag' ? `tag: ${ref.name}` : ref.name}
     />
@@ -147,7 +148,7 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
             {showGraph && (
               <svg
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 top-1"
+                className="pointer-events-none absolute left-0 top-1 bg-surface"
                 width={graphWidth}
                 height={graphHeight}
                 viewBox={`0 0 ${graphWidth} ${graphHeight}`}
@@ -223,16 +224,22 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
                       >
                         {commit.summary}
                       </span>
-                      {commit.is_head && <Token size="sm" label="HEAD" />}
+                      {commit.is_head && (
+                        <Token
+                          size="sm"
+                          label="HEAD"
+                          className={selected ? 'bg-on-accent text-accent-bg' : undefined}
+                        />
+                      )}
                     </div>
                     <div
                       className={clsx(
                         'mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm',
-                        selected ? 'text-on-accent/70' : 'text-secondary',
+                        !selected && 'text-secondary',
                       )}
                     >
                       {commit.refs.map((ref) => (
-                        <RefLabel key={`${ref.kind}-${ref.name}`} ref={ref} />
+                        <RefLabel key={`${ref.kind}-${ref.name}`} ref={ref} selected={selected} />
                       ))}
                       <span className="shrink-0 font-mono">{commit.short_id}</span>
                       <span className="truncate">{commit.author}</span>

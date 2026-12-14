@@ -59,6 +59,9 @@ actions, saved state, and API types can change in any release.
 - Status icons, line counts, and change bars stay legible on the selected
   Git row in light and dark themes
   ([#445](https://github.com/oodi-dev/oodi/pull/445)).
+- Git history keeps the selected commit's HEAD badge, branch and tag labels,
+  hash, author, and date legible in both default themes
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A108-git-history-contrast)).
 
 ## [0.0.251] - 2026-12-13
 

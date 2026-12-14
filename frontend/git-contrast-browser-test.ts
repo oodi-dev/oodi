@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts git-contrast-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
@@ -17,9 +17,13 @@ const git = (...args: string[]) =>
   }).toString();
 const write = (name: string, text: string) => writeFileSync(path.join(repo, name), text);
 git('init', '--initial-branch=main');
+git('commit', '--allow-empty', '-m', 'Initial');
 write('a.txt', 'one\ntwo\nthree\n');
 git('add', '.');
-git('commit', '-m', 'Initial');
+git('commit', '-m', 'Add lines');
+git('tag', 'v1.0');
+git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+const hashes = git('log', '--format=%h', '--abbrev=7').trim().split('\n');
 write('a.txt', 'one\nchanged\n');
 write('new.txt', 'new\nlines\n');
 
@@ -37,17 +41,17 @@ interface Mark {
   color: string;
   contrast: number;
 }
-interface Row {
-  index: number;
-  selected: boolean;
-  text: number;
-  marks: Mark[];
-}
 
+const viewports = [
+  { width: 1280, height: 800 },
+  { width: 320, height: 540 },
+];
+const cases = (['light', 'dark'] as const).flatMap((scheme) => viewports.map((viewport) => ({ scheme, viewport })));
 const browser = await launchBrowser();
 try {
-  for (const scheme of ['light', 'dark'] as const) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme });
+  for (const { scheme, viewport } of cases) {
+    const context = await browser.newContext({ viewport, colorScheme: scheme });
+    const size = `${scheme} ${viewport.width}x${viewport.height}`;
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -69,7 +73,7 @@ try {
     await page.locator('[data-git-index]').first().waitFor();
 
     // Effective sRGB colors: each layer composited onto a canvas, read back.
-    const rows = () =>
+    const measure = () =>
       page.evaluate(() => {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 1;
@@ -99,44 +103,68 @@ try {
           const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
           return (hi + 0.05) / (lo + 0.05);
         };
-        return [...document.querySelectorAll<HTMLElement>('[data-git-index]')].map((row) => {
+        const fore = (element: Element, background = layers(element)) => {
+          const style = getComputedStyle(element);
+          const rgb = paint([...background, element instanceof SVGElement ? style.stroke : style.color]);
+          return { contrast: ratio(rgb, paint(background)), color: `rgb(${rgb.join(', ')})` };
+        };
+        const status = [...document.querySelectorAll<HTMLElement>('[data-git-index]')].map((row) => {
           const background = layers(row);
           const back = paint(background);
-          const fore = (color: string) => {
-            const rgb = paint([...background, color]);
-            return { rgb, contrast: ratio(rgb, back), color: `rgb(${rgb.join(', ')})` };
-          };
-          const marks: { kind: string; color: string; contrast: number }[] = [];
+          const marks: Mark[] = [];
           for (const icon of row.querySelectorAll('[data-git-status-icon]')) {
-            const { color, contrast } = fore(getComputedStyle(icon).color);
-            marks.push({ kind: 'icon', color, contrast });
+            marks.push({ kind: 'icon', ...fore(icon) });
           }
           for (const count of row.querySelectorAll('[data-git-diffstat] > span:not([aria-hidden])')) {
-            const { color, contrast } = fore(getComputedStyle(count).color);
-            marks.push({ kind: 'count', color, contrast });
+            marks.push({ kind: 'count', ...fore(count) });
           }
           const bar = row.querySelector('[data-git-change-bar]');
           const segment = bar?.firstElementChild;
           if (bar && segment) {
-            const rgb = paint([...background, getComputedStyle(bar).backgroundColor, getComputedStyle(segment).backgroundColor]);
+            const rgb = paint([
+              ...background,
+              getComputedStyle(bar).backgroundColor,
+              getComputedStyle(segment).backgroundColor,
+            ]);
             marks.push({ kind: 'bar', color: `rgb(${rgb.join(', ')})`, contrast: ratio(rgb, back) });
           }
           const label = row.querySelector('.truncate, .flex-1')!;
           return {
             index: Number(row.dataset.gitIndex),
             selected: row.classList.contains('bg-accent-bg'),
-            text: fore(getComputedStyle(label).color).contrast,
+            text: fore(label).contrast,
             marks,
           };
         });
-      }) as Promise<Row[]>;
+        const history = [...document.querySelectorAll<HTMLElement>('[data-git-log-index]')].map((row, index) => {
+          // Start at the text inside each badge to include its fill.
+          const labels = [...row.querySelectorAll<HTMLElement>('span:not(:has(*)), time')].map((el) => ({
+            name: el.matches('time') ? 'date' : el.textContent!,
+            fits: el.checkVisibility() && el.clientWidth > 0 && el.scrollWidth <= el.clientWidth,
+            ...fore(el),
+          }));
+          // The graph overlays the rows as a sibling.
+          const graph = row.parentElement!.querySelector(':scope > svg')!;
+          const background = [...layers(row), getComputedStyle(graph).backgroundColor];
+          const circles = graph.querySelectorAll(`g:nth-of-type(${index + 1}) > circle`);
+          return {
+            selected: row.classList.contains('bg-accent-bg'),
+            labels,
+            icon: fore(row.querySelector('svg')!),
+            circles: [...circles].map((circle) => fore(circle, background)),
+            overflow: row.scrollWidth - row.clientWidth,
+          };
+        });
+        return { status, history };
+      });
+    const rows = async () => (await measure()).status;
     const focused = () =>
       page.evaluate(async () => {
         const { useFileStore } = await import('/src/state/fileStore.ts' as string);
         return useFileStore.getState().gitFocusedIndex as number;
       });
 
-    await step(`${scheme}: selected marks are legible and follow j`, async () => {
+    await step(`${size}: selected marks are legible and follow j`, async () => {
       // Both sections expanded: unstaged header, a.txt, untracked header, new.txt.
       const count = await page.locator('[data-git-index]').count();
       assert(count >= 4, `expected 4 rows, got ${count}`);
@@ -150,8 +178,14 @@ try {
           'the accent treatment is on the keyboard selection',
         );
         const row = selected[0];
-        assert(row.marks.some((mark) => mark.kind === 'count'), `row ${index} shows counts`);
-        assert(row.marks.some((mark) => mark.kind === 'bar'), `row ${index} shows a change bar`);
+        assert(
+          row.marks.some((mark) => mark.kind === 'count'),
+          `row ${index} shows counts`,
+        );
+        assert(
+          row.marks.some((mark) => mark.kind === 'bar'),
+          `row ${index} shows a change bar`,
+        );
         for (const mark of row.marks) {
           const minimum = mark.kind === 'bar' ? 3 : Math.min(4.5, row.text);
           assert(
@@ -182,9 +216,49 @@ try {
       await settled(page);
       assert.equal((await rows()).find((row) => row.selected)?.index, count - 2);
     });
+    await step(`${size}: history contrast follows j off HEAD and k back`, async () => {
+      for (const key of ['o', 'j', 'k']) {
+        const index = key === 'j' ? 1 : 0;
+        await page.keyboard.press(key);
+        await page.locator(`[data-git-log-index="${index}"][aria-current="true"]`).waitFor();
+        await settled(page);
+        const { history } = await measure();
+        assert.deepEqual(
+          history.map((row) => row.selected),
+          [index === 0, index === 1],
+        );
+        const row = history[index];
+        const summary = row.labels.find((label) => label.name === (index === 0 ? 'Add lines' : 'Initial'));
+        assert(summary, `wrong commit after ${key}`);
+        const minimum = Math.min(4.5, summary.contrast);
+        for (const name of [hashes[index], 'oodi', 'date']) {
+          assert(
+            row.labels.some((label) => label.name === name),
+            `missing ${name}`,
+          );
+        }
+        for (const label of row.labels) {
+          assert(label.fits, `${label.name} is hidden or clipped`);
+          assert(label.contrast >= minimum, `${label.name}: ${label.contrast.toFixed(2)} < ${minimum.toFixed(2)}`);
+        }
+        assert.equal(row.circles.length, index === 0 ? 2 : 1);
+        for (const mark of [row.icon, ...row.circles]) {
+          assert(mark.contrast >= 3, `commit indicator ${mark.color}: ${mark.contrast.toFixed(2)} < 3`);
+        }
+        const head = history[0];
+        assert.equal(head.overflow, 0, 'references and metadata fit the row');
+        const badges = ['HEAD', 'main', 'origin/main', 'tag: v1.0'].map((name) => {
+          const label = head.labels.find((label) => label.name === name);
+          assert(label, `missing ${name}`);
+          return label.color;
+        });
+        assert.equal(new Set(badges).size, badges.length, 'HEAD, branch, remote and tag retain distinct colors');
+      }
+    });
     assert.deepEqual(errors, []);
     await context.close();
   }
 } finally {
   await browser.close();
+  rmSync(repo, { recursive: true, force: true });
 }
