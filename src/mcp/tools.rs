@@ -86,7 +86,7 @@ struct StartEpicPlannerParams {
     epic_id: crate::epics::EpicId,
     /// Its primary repository (a directory or a URL), if it has none yet.
     repo: Option<String>,
-    /// Let the planner start the tasks it creates; unset keeps the epic's setting.
+    /// Let the planner start tasks, add reviews and switch providers on usage holds in this epic. Omit to keep the setting.
     planner_starts: Option<bool>,
     /// Giving any of agent, model or effort replaces the saved selection.
     agent: Option<crate::tasks::AgentCli>,
@@ -177,6 +177,8 @@ enum TaskActionName {
     Retry,
     /// Start the current step again with a new agent.
     RestartStep,
+    /// Give a usage-held step to another provider. Epic planners need planner_starts in their own open epic.
+    SwitchProvider,
     /// End the current step without its agent's report.
     MarkDone,
     /// Remind the current step's agent to report.
@@ -218,13 +220,20 @@ struct TaskActionParams {
     /// The task's number.
     task_id: TaskId,
     action: TaskActionName,
+    /// For switch_provider, the replacement agent, including any model and effort.
+    agent: Option<tasks::AgentSpec>,
+    /// For switch_provider, step.number from list_tasks, starting at 1.
+    step: Option<usize>,
+    /// For switch_provider, limit_wait.id from the same list_tasks entry.
+    hold: Option<String>,
     /// For mark_done: stands in for the agent's summary.
     summary: Option<String>,
     /// For clean_up: also delete the local branch, and the remote branch if merged. Default false.
     delete_branch: Option<bool>,
     /// For cancel: keep its workspace (worktree, branch, and window) as a standalone one, which the user cleans up, rather than the task. Default false.
     keep_workspace: Option<bool>,
-    /// For add_stages: the review stages to add, as in create_task.
+    /// For add_stages, the reviews to append as in create_task. Epic planners
+    /// need planner_starts and can only add reviews in their own open epic.
     stages: Option<Vec<tasks::ReviewStage>>,
     /// For remove_stage: the stage's index from 0, as steps' `stage` gives it.
     stage_index: Option<usize>,
@@ -704,6 +713,17 @@ impl OodiMcpServer {
     }
 
     #[tool(
+        description = "Read the caller's subscription limits as in Agents → Usage. Each window reports percent used, severity and resets_at (Unix seconds or null). Check updated_at (Unix seconds) and refreshing before assigning work. Missing meters mean unknown capacity.",
+        annotations(read_only_hint = true)
+    )]
+    async fn agent_limits(&self) -> Result<CallToolResult, ErrorData> {
+        match crate::agent_limits::limits(axum::extract::State(self.state.clone())).await {
+            Ok(axum::Json(limits)) => ok_json(limits),
+            Err((_, message)) => tool_error(message),
+        }
+    }
+
+    #[tool(
         description = "Wait until a pane's agent reaches one of `states` (default idle, done, or blocked) or exits; status is null once it has exited. A pane with no agent yet is waited on, so this can follow launching one. Returns immediately if the agent is already in such a state; to wait for a reply to a new prompt, use send_prompt."
     )]
     async fn wait_for_agent(
@@ -906,6 +926,9 @@ impl OodiMcpServer {
         Parameters(TaskActionParams {
             task_id,
             action,
+            agent,
+            step,
+            hold,
             summary,
             delete_branch,
             keep_workspace,
@@ -924,6 +947,14 @@ impl OodiMcpServer {
             },
             TaskActionName::Retry => TaskAction::Retry,
             TaskActionName::RestartStep => TaskAction::RestartStep,
+            TaskActionName::SwitchProvider => TaskAction::SwitchProvider {
+                agent: agent.ok_or_else(|| {
+                    ErrorData::invalid_params("switch_provider needs agent", None)
+                })?,
+                step: step
+                    .ok_or_else(|| ErrorData::invalid_params("switch_provider needs step", None))?,
+                hold: parse_uuid(hold.as_deref().unwrap_or_default(), "hold")?,
+            },
             TaskActionName::MarkDone => TaskAction::MarkDone { summary },
             TaskActionName::Nudge => TaskAction::Nudge,
             TaskActionName::Dismiss => TaskAction::Dismiss,

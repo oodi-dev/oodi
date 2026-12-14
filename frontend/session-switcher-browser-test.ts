@@ -1,0 +1,285 @@
+/** Sessions (prefix + s) by keyboard on reopening and during live changes. */
+import assert from 'node:assert/strict';
+import { command, focusName, launchBrowser, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import type { SessionSnapshot } from './src/generated/protocol';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+
+writeConfig('session-sort = "created"\nwindow-sort = "alphabetical"\n');
+
+const browser = await launchBrowser();
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const state = useStore.getState();
+    return state.terminals.size > 0 && state.config?.session_sort === 'created';
+  });
+
+  const first = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions[0].id as string;
+  });
+  await command(page, { type: 'rename_session', session_id: first, name: 'alpha' });
+  for (const name of ['bravo', 'charlie', 'delta']) await command(page, { type: 'create_session', name });
+  await page.goto(`${url}/s/alpha`);
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions.length === 4;
+  });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
+  await settled(page);
+
+  const dialog = page.locator('dialog[open]');
+  const rows = () =>
+    dialog.locator('[data-switcher-row]').evaluateAll((els) => els.map((el) => el.dataset.switcherRow));
+  const selected = () => dialog.locator('[data-switcher-row][data-selected]').getAttribute('data-switcher-row');
+  const session = (name: string) =>
+    page.evaluate(async (name) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions.find((s: SessionSnapshot) => s.name === name) as SessionSnapshot;
+    }, name);
+  const activeWindow = async (name: string) => {
+    const sess = await session(name);
+    return sess.windows[sess.active_window].name;
+  };
+  const terminalFocused = (session: string) =>
+    page.waitForFunction(
+      (session) =>
+        location.pathname.startsWith(`/s/${session}/`) &&
+        document.activeElement?.getAttribute('aria-label') === 'Terminal',
+      session,
+    );
+  const openSwitcher = async () => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('s');
+    await dialog.waitFor();
+    await settled(page);
+  };
+  const expectSelection = async (label: string, preview: string) => {
+    await settled(page);
+    assert.equal(await selected(), label);
+    assert(
+      await dialog.evaluate((el) => el.contains(document.activeElement)),
+      `focus is in the dialog, not ${await focusName(page)}`,
+    );
+    const row = dialog.locator('[data-switcher-row][data-selected]');
+    assert(
+      await row.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        return [r.top + 1, r.bottom - 1].every((y) => el.contains(document.elementFromPoint(x, y)));
+      }),
+      'the selected row is in view',
+    );
+    await page.waitForFunction(
+      (text) => document.querySelector('dialog[open] [data-switcher-preview]')?.textContent === text,
+      preview,
+    );
+  };
+  /** The fresh tree: all sessions, collapsed, `session` selected and previewed, keys on the dialog. */
+  const expectReopened = async (session: string) => {
+    assert.deepEqual(await rows(), ['alpha', 'bravo', 'charlie', 'delta']);
+    await expectSelection(session, `0: ${await activeWindow(session)}`);
+  };
+
+  await step('a filtered switch to a later session, then reopening, selects it', async () => {
+    await openSwitcher();
+    await expectReopened('alpha');
+    await page.keyboard.press('/');
+    await page.keyboard.type('charlie');
+    await settled(page);
+    assert.deepEqual(await rows(), ['charlie', `charlie:${await activeWindow('charlie')}`]);
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused('charlie');
+
+    await openSwitcher();
+    await expectReopened('charlie');
+    // Keys work without a click or Tab.
+    await page.keyboard.press('ArrowDown');
+    await settled(page);
+    assert.equal(await selected(), 'delta');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await settled(page);
+    assert.equal(await selected(), 'bravo');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused('bravo');
+  });
+
+  await step('/ filters at once on reopening, and Escape closes the filter, then the dialog', async () => {
+    await openSwitcher();
+    await expectReopened('bravo');
+    await page.keyboard.press('/');
+    await page.getByRole('textbox', { name: 'Filter sessions' }).waitFor();
+    await page.keyboard.type('delta');
+    await settled(page);
+    assert.deepEqual(await rows(), ['delta', `delta:${await activeWindow('delta')}`]);
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert.equal(await page.getByRole('textbox', { name: 'Filter sessions' }).count(), 0);
+    assert(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus stays in the dialog');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused('bravo');
+  });
+
+  await step('reopening after expanding a session starts collapsed on the attached one', async () => {
+    await openSwitcher();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await settled(page);
+    assert.equal(await selected(), `charlie:${await activeWindow('charlie')}`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused('bravo');
+
+    await openSwitcher();
+    await expectReopened('bravo');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await settled(page);
+    assert.equal(await selected(), 'delta');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused('delta');
+  });
+
+  // The REST client changes the tree while the keyboard stays on the dialog.
+  const headers = { Authorization: `Bearer ${token}` };
+  const remove = async (path: string) => {
+    assert((await page.request.delete(`${url}/api/${path}`, { headers })).ok());
+    await settled(page);
+  };
+  const post = async (path: string, name: string) => {
+    assert((await page.request.post(`${url}/api/${path}`, { headers, data: { name } })).ok());
+    await settled(page);
+  };
+  const enterOpens = async (name: string, windowName: string) => {
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await settled(page);
+    await terminalFocused(name);
+    assert.equal(new URL(page.url()).pathname, `/s/${name}/w/${windowName}`);
+    const sess = await session(name);
+    const win = sess.windows[sess.active_window];
+    assert.equal(win.name, windowName);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.closest('[data-pane-id]')?.getAttribute('data-pane-id')),
+      win.panes[win.active_pane].id,
+    );
+  };
+
+  const charlie = await session('charlie');
+  const work = charlie.windows[0].id;
+  await post(`windows/${work}/rename`, 'work');
+  await step('a session stays selected when an earlier session closes', async () => {
+    await openSwitcher();
+    await page.keyboard.press('ArrowUp');
+    await expectSelection('charlie', '0: work');
+    await remove(`sessions/${(await session('bravo')).id}`);
+    assert.deepEqual(await rows(), ['alpha', 'charlie', 'delta']);
+    await expectSelection('charlie', '0: work');
+    await enterOpens('charlie', 'work');
+  });
+
+  const windows = `sessions/${charlie.id}/windows`;
+  await post(windows, 'build');
+  await post(windows, 'logs');
+  const [, build, logs] = (await session('charlie')).windows;
+  await step('a window follows its ID through live changes and Enter uses its new backend index', async () => {
+    await page.setViewportSize({ width: 1280, height: 260 });
+    await openSwitcher();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expectSelection('charlie:build', '0: build');
+    await remove(`sessions/${first}`);
+    await expectSelection('charlie:build', '0: build');
+    await post(windows, 'app');
+    await expectSelection('charlie:build', '1: build');
+    await post(`windows/${build.id}/rename`, 'tests');
+    await expectSelection('charlie:tests', '2: tests');
+    // Removing work changes the backend index from 1 to 0, leaving the display index at 2.
+    await remove(`windows/${work}`);
+    await expectSelection('charlie:tests', '2: tests');
+    await enterOpens('charlie', 'tests');
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  await step('a removed selection hands off to its neighbor and arrows move from the visible fallback', async () => {
+    await openSwitcher();
+    await page.keyboard.press('ArrowRight');
+    await dialog.locator('[data-switcher-row="charlie:logs"]').click();
+    await expectSelection('charlie:logs', '1: logs');
+    await post(windows, 'docs');
+    await expectSelection('charlie:logs', '2: logs');
+    await remove(`windows/${logs.id}`);
+    await expectSelection('charlie:tests', '2: tests');
+    await page.keyboard.press('ArrowDown');
+    await settled(page);
+    assert.equal(await selected(), 'delta');
+    await remove(`sessions/${(await session('delta')).id}`);
+    await expectSelection('charlie:tests', '2: tests');
+    await post('sessions', 'echo');
+    await expectSelection('charlie:tests', '2: tests');
+    await page.keyboard.press('ArrowDown');
+    const echoWindow = await activeWindow('echo');
+    await expectSelection('echo', `0: ${echoWindow}`);
+    await enterOpens('echo', echoWindow);
+  });
+
+  await step('an empty filter result clears selection until matches return', async () => {
+    await openSwitcher();
+    await page.keyboard.press('/');
+    const filter = page.getByRole('textbox', { name: 'Filter sessions' });
+    await filter.fill('charlie');
+    await page.keyboard.press('ArrowDown');
+    await expectSelection('charlie:app', '0: app');
+    await remove(`sessions/${charlie.id}`);
+    assert.deepEqual(await rows(), []);
+    await dialog.getByText('No window.', { exact: true }).waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await post('sessions', 'charlie');
+    await expectSelection('charlie', `0: ${await activeWindow('charlie')}`);
+    await filter.fill('');
+    await expectSelection('echo', `0: ${await activeWindow('echo')}`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await terminalFocused('echo');
+  });
+
+  await step('closing the previewed active window shows its successor without a gap', async () => {
+    const echo = await session('echo');
+    await post(`sessions/${echo.id}/windows`, 'zulu');
+    await openSwitcher();
+    const shown = (await session('echo')).windows[(await session('echo')).active_window];
+    await expectSelection('echo', `1: ${shown.name}`);
+    await dialog.evaluate((el) => {
+      const w = window as unknown as { previewGap: boolean };
+      w.previewGap = false;
+      new MutationObserver(() => {
+        if (el.textContent?.includes('No window.')) w.previewGap = true;
+      }).observe(el, { childList: true, subtree: true, characterData: true });
+    });
+    await remove(`windows/${shown.id}`);
+    await expectSelection('echo', `0: ${await activeWindow('echo')}`);
+    assert.equal(await page.evaluate(() => (window as unknown as { previewGap: boolean }).previewGap), false);
+    await enterOpens('echo', await activeWindow('echo'));
+  });
+
+  assert.deepEqual(errors, []);
+  console.log('PASS session switcher');
+} finally {
+  await browser.close();
+}

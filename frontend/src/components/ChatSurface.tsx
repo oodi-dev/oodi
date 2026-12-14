@@ -118,6 +118,7 @@ export function ChatSurface({
   send,
   onActivate,
   onOpenFile,
+  minimap,
 }: {
   paneId: string;
   chat: PaneChat;
@@ -132,6 +133,8 @@ export function ChatSurface({
   onActivate: () => void;
   /** After a file link opened its file in the pane's editor, which the chat no longer covers. */
   onOpenFile?: () => void;
+  /** The window's pane map, docked beside the composer rather than over it. */
+  minimap?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   usePaneMotion(rootRef, rect);
@@ -365,22 +368,28 @@ export function ChatSurface({
         math={math}
         openPath={openPath}
         composer={
-          <Composer
-            key={chat.id}
-            chatId={chat.id}
-            view={view}
-            connected={connected}
-            visible={visible && focused && !modalOpen}
-            phone={phone}
-            mobileInput={mobileInput}
-            root={root}
-            inputRef={inputRef}
-            suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
-            onSend={(text, images, delivery) => connection.send({ type: 'prompt', text, images, delivery })}
-            onStop={() => connection.send({ type: 'interrupt' })}
-            taskAgent={taskAgent}
-            onClose={(onError) => connection.closePane(onError)}
-          />
+          // The same tree with or without the map, so the composer keeps its state and focus.
+          <HStack gap={2} vAlign="end" data-chat-composer-row>
+            <div className="min-w-0 flex-1">
+              <Composer
+                key={chat.id}
+                chatId={chat.id}
+                view={view}
+                connected={connected}
+                visible={visible && focused && !modalOpen}
+                phone={phone}
+                mobileInput={mobileInput}
+                root={root}
+                inputRef={inputRef}
+                suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
+                onSend={(text, images, delivery) => connection.send({ type: 'prompt', text, images, delivery })}
+                onStop={() => connection.send({ type: 'interrupt' })}
+                taskAgent={taskAgent}
+                onClose={(onError) => connection.closePane(onError)}
+              />
+            </div>
+            {minimap}
+          </HStack>
         }
       />
     </div>

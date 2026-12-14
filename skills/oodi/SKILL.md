@@ -154,6 +154,7 @@ oodi open-editor src/main.rs 120   # over your pane in the user's editor, at lin
 
 ```sh
 oodi agents                          # panes running an agent, with their states, as JSON
+oodi agent-limits                    # your subscription windows, as JSON
 oodi wait "$pane"                    # until it is idle, done, or blocked
 oodi wait "$pane" --state done --timeout 1800
 ```
@@ -162,6 +163,13 @@ States are `working`, `waiting` (its turn ended, but background work will
 resume it), `blocked` (waiting for approval or input), `done` (finished a
 turn), `idle`, and `unknown`. `--timeout` is in seconds (default
 600, at most 3600); `oodi wait` exits 2 on timeout.
+
+Before assigning work, use `oodi agent-limits` (MCP `agent_limits`) to check
+the same meters as **Agents → Usage**. Each agent's `limits` lists the
+window label, `percent` used, `severity`, and `resets_at` (Unix seconds or
+null). Check `updated_at` (Unix seconds) even when `refreshing` is false.
+An old sample, a missing meter, or `[]` leaves capacity unknown. Choose the
+provider explicitly.
 
 To give an agent a prompt, use `oodi prompt` instead of `send-keys`: it
 pastes the text, presses Enter reliably, waits for the turn to finish, and
@@ -286,10 +294,17 @@ When changing code on a task, finish the step's fixes together. Run the
 repository's local checks, lint, tests, and relevant browser tests before
 reporting. Leave pushing to oodi so the commits start one CI run per step.
 
+When a task waits on a usage limit, leave it to resume automatically or
+switch to a different provider with capacity (`oodi agent-limits`). Use
+`oodi task switch-provider ID codex --step S --hold H` with `step.number`
+and `limit_wait.id` from the same `oodi task list` entry. A fresh agent
+continues in the same worktree and takes that role's follow-ups. If the
+hold changed, read the task again before deciding.
+
 If you work on a task yourself (your first prompt says so), you can't create
 or start tasks: do the work in yours, create a draft for the user to start, or
 suggest others in your report. Drafts join your task's epic, if it has one,
-and you can't edit, delete, or cancel tasks. Don't get around
+and you can't switch providers, edit, delete, or cancel tasks. Don't get around
 that through another pane.
 
 ## Workspaces
@@ -346,10 +361,16 @@ oodi epic planner E3 start                              # for an existing epic
 
 If you are an epic's planner (your prompt says so), you may create drafts in
 your epic (`oodi task create --epic E3 --draft`), edit them (`oodi task
-edit`, `oodi task deps`, `oodi task back-to-draft`), start tasks only if
-the epic was created with `--planner-starts`, and close your epic once its
-goal is met (`oodi epic close E3`, without `--force`). You can't cancel or
-delete tasks or touch other epics: ask the user. oodi tells you when a task finishes.
+edit`, `oodi task deps`, `oodi task back-to-draft`), and close your epic once
+its goal is met (`oodi epic close E3`, without `--force`). oodi tells you when
+a task finishes.
+
+Only with `--planner-starts` may you start tasks, switch providers on usage
+holds and append reviews in your open epic. For example, `oodi task add-review 12 codex`
+adds Codex after any existing reviews. A task ready to merge goes back to
+review. In team mode the task must have the same owner as the epic. Leave
+removing reviews, merging, canceling, deleting and changes to other epics
+to the user.
 
 ## Notifying the user
 
