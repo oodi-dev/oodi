@@ -3730,7 +3730,7 @@
           "Tasks"
         ],
         "summary": "Act on a task",
-        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages` and `switch_provider` in its own open epic. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers.",
+        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
         "operationId": "act-on-a-task",
         "parameters": [
           {
@@ -9718,7 +9718,7 @@
           },
           "planner_starts": {
             "type": "boolean",
-            "description": "Let the planner start tasks, add reviews and switch providers on usage holds in this epic."
+            "description": "Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic."
           },
           "planner_agent": {
             "oneOf": [
@@ -9914,7 +9914,7 @@
           },
           {
             "type": "object",
-            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks, add reviews and switch providers on usage holds. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
+            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks, add reviews, switch providers on usage holds\nand request conflict resolution. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
             "required": [
               "type"
             ],
@@ -12137,7 +12137,7 @@
           },
           "planner_starts": {
             "type": "boolean",
-            "description": "Let the planner start tasks, add reviews and switch providers on usage holds in this epic."
+            "description": "Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic."
           },
           "from_workspace": {
             "oneOf": [
@@ -15388,7 +15388,7 @@
           },
           {
             "type": "object",
-            "description": "Have the implementer resolve the pull request's conflicts with its base.",
+            "description": "Ask the implementer to resolve conflicts with the base once.\nEpic planners need start permission and conflict attention in their own open epic.",
             "required": [
               "type"
             ],

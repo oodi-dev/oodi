@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Epic planners with start permission can ask the implementer to resolve
+  conflicts once more when a task in their open epic needs help, using
+  `oodi task resolve-conflicts`, REST or MCP
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A103-planner-conflict-resolution)).
 - Switch providers when a usage limit holds a task launch or pauses a step
   with `oodi task switch-provider`, REST or MCP
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A97-switch-held-provider)).

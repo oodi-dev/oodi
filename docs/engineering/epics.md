@@ -139,11 +139,13 @@ changes nothing. `tasks::control::role_of` tells a task's agent from a
 planner (`Role`; a planner's until its workspace is cleaned up);
 `tasks/control.rs` and `epics/control.rs` (`check_role`) limit a planner to
 drafts and their edits in its epic, docs, and closing it unforced.
-`planner_starts` also allows starts, appending reviews and switching
-providers during usage holds in that open epic.
+`planner_starts` also allows starts, appending reviews, switching providers
+during usage holds and requesting one resolution when a task in that open
+epic needs help with conflicts.
 `tasks::Within` carries the epic and the planner's pane to the write,
-including each `start_all` start. [Review and provider changes](tasks.md)
-recheck the pane's role and team ownership. Task agents can't switch providers.
+including each `start_all` start. [Actions on started tasks](tasks.md)
+recheck the pane's role and team ownership. Task agents can't switch
+providers or request conflict resolution.
 Closing claims the workspace and runs the cleanup's checks first
 (`clean_up_owned_then`), so a refusal changes nothing; closing a closed
 epic whose cleanup failed retries it.

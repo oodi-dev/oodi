@@ -183,7 +183,7 @@ pub(crate) async fn wait_for_task(
     tag = "Tasks",
     operation_id = "act-on-a-task",
     summary = "Act on a task",
-    description = "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages` and `switch_provider` in its own open epic. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers.",
+    description = "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
     params(
         ("task_id" = u64, Path, description = "Task number"),
     ),

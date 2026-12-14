@@ -18,6 +18,7 @@ pub use promote::promote;
 pub mod profiles;
 mod promote;
 mod prompts;
+mod resolution;
 mod runner;
 mod switch;
 mod trust;
@@ -1532,7 +1533,8 @@ pub enum TaskAction {
     Dismiss,
     /// Have the implementer fix the pull request's failed checks.
     FixChecks,
-    /// Have the implementer resolve the pull request's conflicts with its base.
+    /// Ask the implementer to resolve conflicts with the base once.
+    /// Epic planners need start permission and conflict attention in their own open epic.
     ResolveConflicts,
     /// Merge the pull request now.
     Merge,
@@ -1589,6 +1591,16 @@ pub enum TaskAction {
         #[cfg_attr(test, ts(type = "number | null"))]
         epic: Option<EpicId>,
     },
+}
+
+impl TaskAction {
+    /// Work a planner may request after launch with start permission.
+    fn planner_work(&self) -> bool {
+        matches!(
+            self,
+            Self::AddStages { .. } | Self::SwitchProvider { .. } | Self::ResolveConflicts
+        )
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -2899,7 +2911,7 @@ impl Within {
     fn check_starts(epic: &crate::epics::Epic) -> Result<(), String> {
         if !epic.planner_starts {
             return Err(format!(
-                "E{} doesn't let its planner start tasks, add reviews or switch providers. Create drafts \
+                "E{} doesn't let its planner start tasks, add reviews, switch providers or request conflict resolution. Create drafts \
 (`--draft`) for the user to start.",
                 epic.id
             ));
@@ -2915,15 +2927,14 @@ impl Within {
         Ok(())
     }
 
-    /// A planner may launch more work only for its own team member.
-    fn as_planner(
+    /// Check the planner's workspace before taking the epic lock.
+    fn planner_task(
         self,
         mgr: &crate::session::manager::SessionManager,
-        tasks: &mut [Task],
+        tasks: &[Task],
         id: TaskId,
         actor: Option<Uuid>,
-        change: impl FnOnce(&mut Task) -> Result<(), String>,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let pane = self
             .planner
             .ok_or("Only a planner can request this change here")?;
@@ -2933,21 +2944,48 @@ impl Within {
                 self.epic
             ));
         }
-        let task = tasks
-            .iter_mut()
-            .find(|t| t.id == id)
+        let index = tasks
+            .iter()
+            .position(|t| t.id == id)
             .ok_or_else(|| format!("No task #{id}"))?;
-        self.check_task(task)?;
+        self.check_task(&tasks[index])?;
+        if tasks[index].owner != actor || mgr.find_pane(pane).map(|p| p.owner) != Some(actor) {
+            return Err("The planner and task must belong to the same team member".into());
+        }
+        if let (Some(team), Some(owner)) = (crate::team::get(), actor) {
+            if !team.enabled(owner) {
+                return Err("The planner's owner is no longer an enabled member".into());
+            }
+        }
+        Ok(index)
+    }
+
+    fn with_start_permission<R>(
+        self,
+        mgr: &crate::session::manager::SessionManager,
+        actor: Option<Uuid>,
+        work: impl FnOnce() -> Result<R, String>,
+    ) -> Result<R, String> {
         mgr.epics.with_open(self.epic, |epic| {
             Self::check_starts(epic)?;
-            if epic.owner != actor
-                || task.owner != actor
-                || mgr.find_pane(pane).map(|p| p.owner) != Some(actor)
-            {
+            if epic.owner != actor {
                 return Err("The planner and task must belong to the same team member".into());
             }
-            change(task)
+            work()
         })
+    }
+
+    /// A planner may launch more work only for its own team member.
+    fn as_planner(
+        self,
+        mgr: &crate::session::manager::SessionManager,
+        tasks: &mut [Task],
+        id: TaskId,
+        actor: Option<Uuid>,
+        change: impl FnOnce(&mut Task) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let index = self.planner_task(mgr, tasks, id, actor)?;
+        self.with_start_permission(mgr, actor, || change(&mut tasks[index]))
     }
 }
 
@@ -2958,19 +2996,19 @@ pub async fn act_within(
     action: TaskAction,
     within: Option<Within>,
 ) -> Result<Option<TaskId>, String> {
+    let planner_work = within.is_some() && action.planner_work();
     if within.is_some()
+        && !planner_work
         && !matches!(
             action,
             TaskAction::UpdateDraft { .. }
                 | TaskAction::Start { .. }
                 | TaskAction::SetDependencies { .. }
                 | TaskAction::BackToDraft
-                | TaskAction::AddStages { .. }
-                | TaskAction::SwitchProvider { .. }
         )
     {
         return Err(
-            "Only draft and blocked task actions, adding reviews and switching held providers are allowed here".into(),
+            "Only draft and blocked task actions, adding reviews, switching held providers and requesting conflict resolution are allowed here".into(),
         );
     }
     // A disconnected client must not interrupt a task mutation halfway through.
@@ -2979,10 +3017,17 @@ pub async fn act_within(
     tokio::spawn(async move {
         // As the task's owner, as the runner works: its merges, pushes,
         // and panes are theirs.
-        let owner = state.read().await.tasks.get(id).and_then(|t| t.owner);
+        let task = state
+            .read()
+            .await
+            .tasks
+            .get(id)
+            .ok_or_else(|| format!("No task #{id}"))?;
+        let owner = task.owner;
+        // A delayed request must not apply to a later conflict.
+        let conflict =
+            (planner_work && matches!(action, TaskAction::ResolveConflicts)).then_some(task);
         let switch = matches!(action, TaskAction::SwitchProvider { .. });
-        let planner_work =
-            within.is_some() && (switch || matches!(action, TaskAction::AddStages { .. }));
         if planner_work && owner != actor {
             return Err("A planner can't launch work for another team member".into());
         }
@@ -2992,7 +3037,17 @@ pub async fn act_within(
             Err(_) => false,
         };
         let acts_as = acts_as(&action, owner, available, actor);
-        crate::team::acting(acts_as, act_inner(&state, id, action, within, actor)).await
+        let task = {
+            let mgr = state.read().await;
+            match conflict {
+                Some(seen) => mgr.tasks.place(&seen),
+                None => mgr
+                    .tasks
+                    .placed(id)
+                    .ok_or_else(|| format!("No task #{id}"))?,
+            }
+        };
+        crate::team::acting(acts_as, act_inner(&state, task, action, within, actor)).await
     })
     .await
     .map_err(|error| format!("Task action failed: {error}"))?
@@ -3017,7 +3072,7 @@ fn acts_as(
 /// `actor` asked for it, and owns a task it creates.
 async fn act_inner(
     state: &AppState,
-    id: TaskId,
+    task: Placed,
     action: TaskAction,
     within: Option<Within>,
     actor: Option<Uuid>,
@@ -3025,12 +3080,7 @@ async fn act_inner(
     let allows = |epics: &crate::epics::Epics, task: &Task, starts: bool| {
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
-    let task = state
-        .read()
-        .await
-        .tasks
-        .placed(id)
-        .ok_or_else(|| format!("No task #{id}"))?;
+    let id = task.id;
     let done: Result<(), String> = match action {
         TaskAction::Cancel { keep_workspace } => {
             let kept = keep_workspace.then(|| task.workspace.clone()).flatten();
@@ -3310,6 +3360,9 @@ async fn act_inner(
             mgr.tasks.wake();
             Ok(())
         }
+        TaskAction::ResolveConflicts if let Some(within) = within => {
+            resolution::request(state, within, actor, &task).await
+        }
         TaskAction::ResolveConflicts => {
             if task.merge_in_flight {
                 return Err(MERGING.into());
@@ -3317,19 +3370,8 @@ async fn act_inner(
             // The resolution isn't to merge by itself.
             runner::disarm(state, &task).await?;
             let mgr = state.read().await;
-            let started = mgr.tasks.update(id, |task| {
-                let Some(pr) = task.pr.as_ref().filter(|_| task.phase == Phase::Ready) else {
-                    return Err("The task has no pull request waiting");
-                };
-                if !matches!(pr.status, PrStatus::Draft | PrStatus::Open) {
-                    return Err("The pull request isn't open");
-                }
-                if !pr.conflicts {
-                    return Err("The pull request doesn't conflict with its base");
-                }
-                if task.merge_in_flight {
-                    return Err(MERGING);
-                }
+            let started = mgr.tasks.update(id, |task| -> Result<(), &'static str> {
+                resolution::conflicting_pr(task)?;
                 runner::resolve_conflicts(task);
                 Ok(())
             });
@@ -4778,7 +4820,7 @@ pub(crate) mod tests {
     }
 
     /// A fake `gh` serving one pull request from files in its directory:
-    /// `state` (OPEN or MERGED), `automerge`, `queued`, `fail`, and
+    /// `state` (OPEN or MERGED), `conflict`, `automerge`, `queued`, `fail`, and
     /// `missing` (no pull request found). While
     /// `hold-NAME` exists, the first `view`, `disable`, or `queue` call waits,
     /// having made `held-NAME`.
@@ -4806,7 +4848,8 @@ case "$*" in
   hold view
   [ -e "$d/missing" ] && {{ echo "no pull requests found for branch \"task-1\"" >&2; exit 1; }}
   auto=null; [ -e "$d/automerge" ] && auto='{{}}'
-  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"a","baseRefName":"main","mergeable":"MERGEABLE","autoMergeRequest":%s,"statusCheckRollup":[]}}\n' "$(cat "$d/state")" "$auto" ;;
+  mergeable=MERGEABLE; [ -e "$d/conflict" ] && mergeable=CONFLICTING
+  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"a","baseRefName":"main","mergeable":"%s","autoMergeRequest":%s,"statusCheckRollup":[]}}\n' "$(cat "$d/state")" "$mergeable" "$auto" ;;
 *--disable-auto*)
   hold disable
   [ -e "$d/fail" ] && {{ echo "disable failed" >&2; exit 1; }}

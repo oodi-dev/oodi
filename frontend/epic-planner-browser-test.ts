@@ -428,6 +428,87 @@ try {
     }
   });
 
+  await step('after three resolutions the planner can request one more via CLI, REST or MCP', async () => {
+    const gh = process.env.OODI_TEST_GH;
+    assert(gh, 'the stack must provide a fake forge');
+    mkdirSync(path.join(gh, 'pr'), { recursive: true });
+    for (const flag of ['conflict', 'pass']) writeFileSync(path.join(gh, 'pr', flag), '');
+    const origin = path.join(parent, 'origin.git');
+    const remote = 'https://github.com/test/moving-base.git';
+    git('init', '-q', '--bare', '-b', 'main', origin);
+    git('config', `url.${origin}.insteadOf`, remote);
+    git('remote', 'add', 'origin', remote);
+    git('push', '-q', 'origin', 'main');
+    const made = await rest('POST', '/api/tasks', {
+      title: 'Moving base',
+      repo,
+      epic: 5,
+      interface: 'tui',
+      implementer: { cli: 'claude' },
+      stages: [],
+      merge: 'manual',
+    });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const { id } = made.body as TaskView;
+    writeFileSync(agentFile('conflicting-task'), String(id));
+    const current = async () => (await rest('GET', `/api/tasks/${id}`)).body as TaskView;
+    const ready = async (count: number) => {
+      await poll(
+        async () => {
+          const task = await current();
+          return (
+            task.steps.length === count &&
+            task.phase === 'ready' &&
+            task.pr?.status === 'open' &&
+            !task.pr.conflicts &&
+            task.pr.head === task.steps.at(-1)?.head
+          );
+        },
+        { timeout: 60_000, message: `step ${count} did not finish` },
+      );
+    };
+    const request = async (epic: number, via: string) => {
+      const pane = (await planner(epic))!.agent!.pane_id;
+      const sent = await rest('POST', `/api/panes/${pane}/prompt`, {
+        prompt: `Resolve conflicts via ${via}`,
+        wait: false,
+      });
+      assert.equal(sent.status, 200, JSON.stringify(sent.body));
+      const file = `resolve-${epic}-${via}`;
+      await poll(() => existsSync(agentFile(file)), { timeout: 30_000, message: `no ${via} response` });
+      return read(file);
+    };
+    await ready(1);
+    // The fake forge calls any branch behind main conflicting.
+    for (let round = 1; round <= 6; round++) {
+      writeFileSync(path.join(repo, 'base.txt'), `Base ${round}\n`);
+      git('add', 'base.txt');
+      git('commit', '-qm', `Move main ${round}`);
+      git('push', '-q', 'origin', 'main');
+      if (round > 3) {
+        await poll(async () => (await current()).attention?.reason === 'conflicts', {
+          timeout: 30_000,
+          message: 'the runner never handed conflicts back',
+        });
+        const via = ['CLI', 'REST', 'MCP'][round - 4];
+        assert.match(await request(4, via), /outside its epic/);
+        assert.equal((await current()).steps.length, round);
+        const response = await request(5, via);
+        if (via === 'MCP') assert.match(response, /"text":"ok"/);
+        else assert.equal(response, '');
+      }
+      await ready(round + 1);
+      const task = await current();
+      const step = task.steps[round];
+      assert.equal(step.kind, 'resolve_conflicts');
+      assert.equal(step.pane_id, task.implementer_pane);
+      assert.equal(git('show', `${step.head}:base.txt`), `Base ${round}`);
+      assert.equal(task.merge, 'manual');
+      assert.equal(task.merge_requested_at, null);
+    }
+    assert.doesNotMatch(readFileSync(path.join(gh, 'log'), 'utf8'), /^pr merge |dequeuePullRequest/m);
+  });
+
   await step('a closed epic starts no planner', async () => {
     const closed = await rest('POST', '/api/epics/1/action', { type: 'close' });
     assert.equal(closed.status, 200, String(closed.body));
