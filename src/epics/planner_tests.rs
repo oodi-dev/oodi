@@ -406,6 +406,159 @@ async fn planner_reviews_stay_with_the_same_team_member() {
 }
 
 #[tokio::test]
+async fn switching_a_paused_step_rechecks_planner_authority_and_survives_restart() {
+    use crate::chat::event::{ChatEvent, SeqEvent, TurnEnd};
+    use crate::chat::store::{resume_delay, PaneChat};
+    use crate::tasks::{Interface, LimitPause, LimitWait, Step, StepKind};
+
+    let (state, scratch, planner, mine, other) = app().await;
+    let path = scratch.path().join("tasks.json");
+    state.read().await.tasks.load(path.clone());
+    let ws = plan_in(&state, planner, mine).await;
+    let id = control_create(&state, TaskCaller::default(), false, Some(mine))
+        .await
+        .unwrap();
+    let old = PaneChat {
+        id: Uuid::new_v4(),
+        agent: AgentCli::Claude,
+        session_id: Some("old".into()),
+        limit: None,
+    };
+    let reset = crate::tasks::now() + 600;
+    let pane = {
+        let mut mgr = state.write().await;
+        let pane = mgr
+            .sessions
+            .iter()
+            .flat_map(|s| &s.windows)
+            .flat_map(|w| &w.panes)
+            .find(|p| p.id != planner)
+            .unwrap()
+            .id;
+        mgr.find_pane_mut(pane).unwrap().chat = Some(old.clone());
+        mgr.chats.insert_loaded(
+            pane,
+            old.clone(),
+            vec![SeqEvent {
+                seq: 1,
+                at: 0,
+                event: ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    usage: None,
+                    message: None,
+                    resets_at: Some(reset),
+                },
+            }],
+        );
+        mgr.tasks.update(id, |t| {
+            t.phase = Phase::Running;
+            t.interface = Interface::Chat;
+            t.implementer_pane = Some(pane);
+            let mut s = Step::new(StepKind::Implement, None, t.implementer.clone());
+            s.launched = true;
+            s.new_agent = true;
+            s.pane_id = Some(pane);
+            s.chat = Some(old.clone());
+            t.steps.push(s);
+            t.set_limit_wait(Some(LimitWait {
+                id: Uuid::nil(),
+                agent: old.agent,
+                step: Some(0),
+                since: 0,
+                until: reset + resume_delay(),
+                pause: Some(LimitPause {
+                    pane,
+                    chat: old.id,
+                    seq: 1,
+                }),
+            }));
+        });
+        pane
+    };
+    let before = state.read().await.tasks.get(id).unwrap();
+    let action = TaskAction::SwitchProvider {
+        step: 1,
+        hold: before.limit_wait.as_ref().unwrap().id,
+        agent: AgentSpec {
+            cli: AgentCli::Codex,
+            model: Some(" fake ".into()),
+            effort: None,
+        },
+    };
+    let switch = |caller| task_act(&state, from(caller), id, action.clone());
+    assert!(switch(planner)
+        .await
+        .unwrap_err()
+        .contains("doesn't let its planner start"));
+    assert!(switch(pane)
+        .await
+        .unwrap_err()
+        .contains("can't switch providers"));
+    let within = crate::tasks::Within {
+        epic: mine,
+        planner: Some(planner),
+    };
+    let at_write = || crate::tasks::act_within(&state, id, action.clone(), Some(within));
+    assert!(at_write().await.is_err());
+    {
+        let mgr = state.read().await;
+        mgr.epics.update(mine, |e| e.planner_starts = true);
+        mgr.tasks.set_epic(id, Some(other), &mgr.epics).unwrap();
+    }
+    assert!(switch(planner).await.is_err());
+    assert!(at_write().await.unwrap_err().contains("isn't in epic"));
+    {
+        let mgr = state.read().await;
+        mgr.tasks.set_epic(id, Some(mine), &mgr.epics).unwrap();
+        mgr.epics.update(mine, |e| e.state = EpicState::Closed);
+    }
+    assert!(at_write().await.unwrap_err().contains("closed"));
+    state
+        .read()
+        .await
+        .epics
+        .update(mine, |e| e.state = EpicState::Open);
+    assert!(crate::team::acting(Some(Uuid::new_v4()), switch(planner))
+        .await
+        .is_err());
+    state.read().await.workspaces.update(ws, |w| w.owner = None);
+    assert!(at_write().await.unwrap_err().contains("no longer belongs"));
+    state
+        .read()
+        .await
+        .workspaces
+        .update(ws, |w| w.owner = Some(Owner::Epic(mine)));
+    assert_eq!(state.read().await.tasks.get(id).unwrap(), before);
+    let due = state.read().await.chats.review(reset + resume_delay()).due[0];
+    switch(planner).await.unwrap();
+    let mut mgr = state.write().await;
+    assert!(!mgr.chats.begin_launch(&due, reset + resume_delay()));
+    assert!(mgr.chats.stopped_on_limit(pane));
+    let saved = mgr.tasks.get(id).unwrap();
+    assert_eq!(saved.implementer.cli, AgentCli::Codex);
+    assert_eq!(saved.implementer.model.as_deref(), Some("fake"));
+    assert_eq!(saved.implementer_pane, None);
+    assert!(saved.steps[0].restarted && saved.steps[0].chat.is_none());
+    assert_eq!(saved.steps[0].attempts[0].pane_id, Some(pane));
+    assert_eq!(saved.steps[0].waits.len(), 1);
+    assert!(saved.steps[0].waits[0].until.is_some());
+    assert!(saved.limit_wait.is_none());
+    mgr.tasks.load(path);
+    assert_eq!(mgr.tasks.get(id).unwrap(), saved);
+    mgr.find_pane_mut(pane).unwrap().chat = Some(old);
+    crate::tasks::restore_retired_pauses(&mut mgr);
+    let limit = mgr
+        .find_pane(pane)
+        .unwrap()
+        .chat
+        .as_ref()
+        .unwrap()
+        .limit
+        .unwrap();
+    assert!(limit.dont_resume && limit.seq == 1);
+}
+
+#[tokio::test]
 async fn planners_edit_and_close_their_epic_only() {
     let (state, _scratch, pane, mine, other) = app().await;
     let ws = plan_in(&state, pane, mine).await;
@@ -615,6 +768,8 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     assert!(text.contains("oodi epic close E1"), "{text}");
     assert!(text.contains("doesn't let you start tasks"), "{text}");
     assert!(!text.contains("add-review"), "{text}");
+    assert!(!text.contains("switch-provider"), "{text}");
+    assert!(!text.contains("resolve-conflicts"), "{text}");
     assert!(text.contains("<doc path=\"index.md\">"), "{text}");
     assert!(text.contains("The epic has no tasks yet."), "{text}");
     state
@@ -626,6 +781,11 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     assert!(text.starts_with("Lead.\n\nYou are the planner"), "{text}");
     assert!(text.contains("lets you start tasks"), "{text}");
     assert!(text.contains("oodi task add-review N codex"), "{text}");
+    assert!(text.contains("oodi task resolve-conflicts N"), "{text}");
+    assert!(
+        text.contains("oodi task switch-provider N codex --step S --hold H"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -1254,4 +1414,271 @@ async fn planners_compact_their_docs_but_leave_accepting_to_the_user() {
         .unwrap()
         .compaction
         .is_none());
+}
+
+#[cfg(unix)]
+mod conflicts {
+    use super::*;
+    use crate::tasks::tests::{asked_to_merge, FakeGh};
+    use crate::tasks::{
+        Attention, AttentionReason, MergeMode, PrStatus, Step, StepKind, Task, Within,
+    };
+
+    async fn waiting(gh: &FakeGh) -> (AppState, TaskId, Uuid, EpicId, WorkspaceId) {
+        gh.touch("conflict");
+        let (state, id) = asked_to_merge(gh);
+        let mut mgr = state.write().await;
+        mgr.create_session(None).await;
+        let pane = mgr.sessions[0].windows[0].panes[0].id;
+        let epic = mgr
+            .epics
+            .insert(|id| super::super::new_epic(id, "Mine".into(), None));
+        mgr.epics.update(epic, |e| e.planner_starts = true);
+        mgr.tasks.update(id, |t| {
+            t.epic = Some(epic);
+            t.merge = MergeMode::Manual;
+            t.merge_armed = false;
+            t.merge_requested_at = None;
+            t.pr.as_mut().unwrap().conflicts = true;
+            for head in ["d", "c", "b", "a"] {
+                let kind = if t.steps.is_empty() {
+                    StepKind::Implement
+                } else {
+                    StepKind::ResolveConflicts
+                };
+                let mut step = Step::new(kind, None, t.implementer.clone());
+                step.head = Some(head.into());
+                step.ended_at = Some(1);
+                t.steps.push(step);
+            }
+            t.attention = Some(Attention {
+                reason: AttentionReason::Conflicts,
+                message: None,
+                pane_id: None,
+                since: 2,
+            });
+        });
+        drop(mgr);
+        let ws = plan_in(&state, pane, epic).await;
+        (state, id, pane, epic, ws)
+    }
+
+    async fn resolve(state: &AppState, pane: Uuid, id: TaskId) -> Result<(), String> {
+        task_act(state, from(pane), id, TaskAction::ResolveConflicts).await
+    }
+
+    #[tokio::test]
+    async fn concurrent_planner_requests_start_one_step_after_three_resolutions() {
+        let gh = FakeGh::new();
+        let (state, id, pane, _, _) = waiting(&gh).await;
+        gh.touch("hold-view");
+        let first = tokio::spawn({
+            let state = state.clone();
+            async move { resolve(&state, pane, id).await }
+        });
+        gh.held("view").await;
+        resolve(&state, pane, id).await.unwrap();
+        gh.remove("hold-view");
+        assert!(first.await.unwrap().is_err());
+        let task = state.read().await.tasks.get(id).unwrap();
+        assert_eq!(task.steps.len(), 5);
+        let step = task.current_step().unwrap();
+        assert_eq!(step.kind, StepKind::ResolveConflicts);
+        assert_eq!(step.agent, task.implementer);
+        assert!(task.attention.is_none());
+        assert!(task.waits.last().unwrap().until.is_some());
+        assert_eq!(task.merge, MergeMode::Manual);
+        assert!(!task.merge_asked() && !task.merge_in_flight);
+        assert!(!gh.log().contains("pr merge"));
+        assert!(resolve(&state, pane, id).await.is_err());
+        assert_eq!(state.read().await.tasks.get(id).unwrap(), task);
+    }
+
+    #[tokio::test]
+    async fn denied_requests_never_contact_the_forge() {
+        let gh = FakeGh::new();
+        let (state, id, pane, epic, _) = waiting(&gh).await;
+        let mgr = state.read().await;
+        let original = mgr.tasks.get(id).unwrap();
+        let denied = async || {
+            let before = mgr.tasks.get(id).unwrap();
+            assert!(resolve(&state, pane, id).await.is_err());
+            assert_eq!(mgr.tasks.get(id).unwrap(), before);
+            assert_eq!(gh.log(), "");
+        };
+        mgr.epics.update(epic, |e| e.planner_starts = false);
+        denied().await;
+        mgr.epics.update(epic, |e| e.planner_starts = true);
+        mgr.epics.update(epic, |e| e.owner = Some(Uuid::new_v4()));
+        denied().await;
+        mgr.epics.update(epic, |e| e.owner = None);
+        let other = mgr
+            .epics
+            .insert(|id| super::super::new_epic(id, "Other".into(), None));
+        let cases: &[fn(&mut Task)] = &[
+            |t| t.epic = None,
+            |t| t.owner = Some(Uuid::new_v4()),
+            |t| t.phase = Phase::Running,
+            |t| t.phase = Phase::Canceled,
+            |t| t.attention = None,
+            |t| t.attention.as_mut().unwrap().reason = AttentionReason::ChecksFailed,
+            |t| t.pr = None,
+            |t| t.pr.as_mut().unwrap().conflicts = false,
+            |t| t.pr.as_mut().unwrap().status = PrStatus::Draft,
+            |t| t.pr.as_mut().unwrap().status = PrStatus::Closed,
+            |t| t.pr.as_mut().unwrap().status = PrStatus::Merged,
+            |t| t.pr.as_mut().unwrap().auto_merge = true,
+            |t| t.merge_requested_at = Some(3),
+            |t| t.merge_in_flight = true,
+        ];
+        mgr.tasks.update(id, |t| t.epic = Some(other));
+        denied().await;
+        for change in cases {
+            mgr.tasks.update(id, |t| {
+                *t = original.clone();
+                change(t);
+            });
+            denied().await;
+        }
+        mgr.tasks.update(id, |t| {
+            *t = original.clone();
+            t.implementer_pane = Some(pane);
+        });
+        let error = resolve(&state, pane, id).await.unwrap_err();
+        assert!(
+            error.contains("task's agents can't request conflict resolution"),
+            "{error}"
+        );
+        let within = Within {
+            epic,
+            planner: Some(pane),
+        };
+        assert!(
+            crate::tasks::act_within(&state, id, TaskAction::ResolveConflicts, Some(within))
+                .await
+                .is_err()
+        );
+        assert_eq!(gh.log(), "");
+    }
+
+    #[tokio::test]
+    async fn a_stale_or_merging_pull_request_stays_untouched() {
+        let gh = FakeGh::new();
+        let (state, id, pane, _, _) = waiting(&gh).await;
+        let before = state.read().await.tasks.get(id).unwrap();
+        for file in ["queued", "automerge", "missing"] {
+            gh.touch(file);
+            assert!(resolve(&state, pane, id).await.is_err(), "{file}");
+            assert!(gh.has(file));
+            gh.remove(file);
+        }
+        gh.remove("conflict");
+        assert!(resolve(&state, pane, id).await.is_err());
+        gh.touch("conflict");
+        std::fs::write(gh.dir.join("state"), "MERGED\n").unwrap();
+        assert!(resolve(&state, pane, id).await.is_err());
+        assert_eq!(state.read().await.tasks.get(id).unwrap(), before);
+        assert!(!gh.log().contains("pr merge"));
+        assert!(!gh.log().contains("dequeuePullRequest"));
+    }
+
+    #[tokio::test]
+    async fn planner_authority_and_conflicts_must_survive_forge_reads() {
+        for change in [
+            "permission",
+            "epic",
+            "pane",
+            "role",
+            "owner",
+            "membership",
+            "attention",
+            "phase",
+            "head",
+            "base",
+            "merge",
+            "auto",
+            "steps",
+        ] {
+            let gh = FakeGh::new();
+            let (state, id, pane, epic, ws) = waiting(&gh).await;
+            let hold = if change == "permission" {
+                "queue"
+            } else {
+                "view"
+            };
+            gh.touch(&format!("hold-{hold}"));
+            let request = tokio::spawn({
+                let state = state.clone();
+                async move { resolve(&state, pane, id).await }
+            });
+            gh.held(hold).await;
+            let mut mgr = state.write().await;
+            match change {
+                "permission" => {
+                    mgr.epics.update(epic, |e| e.planner_starts = false);
+                }
+                "epic" => {
+                    mgr.epics.update(epic, |e| e.state = EpicState::Closed);
+                }
+                "pane" => mgr.find_pane_mut(pane).unwrap().owner = Some(Uuid::new_v4()),
+                "role" => {
+                    mgr.workspaces.update(ws, |w| w.owner = None);
+                }
+                _ => {
+                    mgr.tasks.update(id, |t| match change {
+                        "owner" => t.owner = Some(Uuid::new_v4()),
+                        "membership" => t.epic = None,
+                        "attention" => t.attention.as_mut().unwrap().since += 1,
+                        "phase" => t.phase = Phase::Canceled,
+                        "head" => t.pr.as_mut().unwrap().head = Some("new".into()),
+                        "base" => t.pr.as_mut().unwrap().base = Some("next".into()),
+                        "merge" => t.merge_in_flight = true,
+                        "auto" => t.pr.as_mut().unwrap().auto_merge = true,
+                        "steps" => t.steps.push(t.steps.last().unwrap().clone()),
+                        _ => unreachable!(),
+                    });
+                }
+            }
+            let before = mgr.tasks.get(id).unwrap();
+            drop(mgr);
+            gh.remove(&format!("hold-{hold}"));
+            assert!(request.await.unwrap().is_err(), "{change}");
+            assert_eq!(
+                state.read().await.tasks.get(id).unwrap(),
+                before,
+                "{change}"
+            );
+            assert!(!gh.log().contains("pr merge"));
+            if hold == "queue" {
+                assert!(!gh.log().contains("pr view"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn task_managers_can_still_resolve_before_attention_and_disarm_oodis_merge() {
+        let gh = FakeGh::new();
+        let (state, id) = asked_to_merge(&gh);
+        gh.touch("automerge");
+        state.read().await.tasks.update(id, |task| {
+            let pr = task.pr.as_mut().unwrap();
+            pr.conflicts = true;
+            pr.auto_merge = true;
+        });
+        task_act(
+            &state,
+            TaskCaller::default(),
+            id,
+            TaskAction::ResolveConflicts,
+        )
+        .await
+        .unwrap();
+        let task = state.read().await.tasks.get(id).unwrap();
+        assert_eq!(
+            task.current_step().unwrap().kind,
+            StepKind::ResolveConflicts
+        );
+        assert!(!task.merge_asked());
+        assert!(!gh.has("automerge"));
+    }
 }

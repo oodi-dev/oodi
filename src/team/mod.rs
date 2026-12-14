@@ -583,13 +583,15 @@ impl Team {
             .await
             .find_pane(pane)
             .is_some_and(|p| p.owner == Some(owner));
-        owned
-            && self
-                .store
-                .lock()
-                .unwrap()
-                .member(owner)
-                .is_some_and(|m| !m.disabled)
+        owned && self.enabled(owner)
+    }
+
+    pub(crate) fn enabled(&self, owner: Uuid) -> bool {
+        self.store
+            .lock()
+            .unwrap()
+            .member(owner)
+            .is_some_and(|m| !m.disabled)
     }
 
     /// Resolves once a pane token for `pane` no longer acts as `owner`:

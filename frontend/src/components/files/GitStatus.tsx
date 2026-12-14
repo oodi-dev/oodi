@@ -131,22 +131,33 @@ export function filterGitItems(items: GitItem[], query: string): GitItem[] {
   return result;
 }
 
-function statusIcon(status: FileStatus) {
-  switch (status) {
-    case 'added':
-      return <Plus className="size-3 text-green-vivid shrink-0" />;
-    case 'modified':
-      return <Pencil className="size-3 text-yellow-vivid shrink-0" />;
-    case 'deleted':
-      return <Trash2 className="size-3 text-red-vivid shrink-0" />;
-    case 'renamed':
-      return <ArrowRight className="size-3 text-purple-vivid shrink-0" />;
-    case 'typechange':
-      return <FileQuestion className="size-3 text-yellow-vivid shrink-0" />;
-  }
+const STATUS_ICONS: Record<FileStatus, { Icon: typeof Plus; label: string; color: string }> = {
+  added: { Icon: Plus, label: 'Added', color: 'text-green-vivid' },
+  modified: { Icon: Pencil, label: 'Modified', color: 'text-yellow-vivid' },
+  deleted: { Icon: Trash2, label: 'Deleted', color: 'text-red-vivid' },
+  renamed: { Icon: ArrowRight, label: 'Renamed', color: 'text-purple-vivid' },
+  typechange: { Icon: FileQuestion, label: 'Type changed', color: 'text-yellow-vivid' },
+};
+
+// Selected rows use the accent ink: semantic hues vanish on the accent background.
+function StatusIcon({ status, selected }: { status: FileStatus; selected: boolean }) {
+  const { Icon, label, color } = STATUS_ICONS[status];
+  return (
+    <Icon
+      role="img"
+      aria-label={label}
+      data-git-status-icon
+      className={clsx('size-3 shrink-0', selected ? 'text-on-accent' : color)}
+    />
+  );
 }
 
-function DiffStat({ additions, deletions, showZeroes = false }: LineStats & { showZeroes?: boolean }) {
+function DiffStat({
+  additions,
+  deletions,
+  selected,
+  showZeroes = false,
+}: LineStats & { selected: boolean; showZeroes?: boolean }) {
   const total = additions + deletions;
   if (total === 0 && !showZeroes) return null;
 
@@ -155,18 +166,34 @@ function DiffStat({ additions, deletions, showZeroes = false }: LineStats & { sh
 
   return (
     <span
+      data-git-diffstat
       className="inline-flex shrink-0 items-center gap-1 text-[0.7em] tabular-nums whitespace-nowrap"
       title={`${additions} additions, ${deletions} deletions`}
       aria-label={`${additions} additions, ${deletions} deletions`}
     >
       {total > 0 && (
-        <span className="inline-flex h-1.5 w-8 overflow-hidden rounded-full bg-muted/60" aria-hidden="true">
-          {additions > 0 && <span className="bg-green-vivid" style={{ width: additionsWidth }} />}
-          {deletions > 0 && <span className="bg-red-vivid" style={{ width: deletionsWidth }} />}
+        <span
+          data-git-change-bar
+          className={clsx(
+            'inline-flex h-1.5 w-8 overflow-hidden rounded-full',
+            selected ? 'bg-on-accent/30' : 'bg-muted/60',
+          )}
+          aria-hidden="true"
+        >
+          {additions > 0 && (
+            <span className={selected ? 'bg-on-accent' : 'bg-green-vivid'} style={{ width: additionsWidth }} />
+          )}
+          {deletions > 0 && (
+            <span className={selected ? 'bg-on-accent/60' : 'bg-red-vivid'} style={{ width: deletionsWidth }} />
+          )}
         </span>
       )}
-      {(additions > 0 || showZeroes) && <span className="text-green-vivid">+{additions}</span>}
-      {(deletions > 0 || showZeroes) && <span className="text-red-vivid">-{deletions}</span>}
+      {(additions > 0 || showZeroes) && (
+        <span className={selected ? 'text-on-accent' : 'text-green-vivid'}>+{additions}</span>
+      )}
+      {(deletions > 0 || showZeroes) && (
+        <span className={selected ? 'text-on-accent' : 'text-red-vivid'}>-{deletions}</span>
+      )}
     </span>
   );
 }
@@ -231,7 +258,12 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                     <span className="min-w-0 flex-1 truncate font-medium">
                       {SECTION_LABELS[item.section] ?? item.section}
                     </span>
-                    <DiffStat additions={item.additions ?? 0} deletions={item.deletions ?? 0} showZeroes />
+                    <DiffStat
+                      additions={item.additions ?? 0}
+                      deletions={item.deletions ?? 0}
+                      selected={i === gitFocusedIndex}
+                      showZeroes
+                    />
                   </div>
                 );
               }
@@ -254,7 +286,9 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                   )}
                   title={item.oldPath ? `${item.oldPath} → ${path}` : path}
                 >
-                  <span className="flex h-[1lh] shrink-0 items-center">{statusIcon(item.status!)}</span>
+                  <span className="flex h-[1lh] shrink-0 items-center">
+                    <StatusIcon status={item.status!} selected={i === gitFocusedIndex} />
+                  </span>
                   {/* Long paths wrap (preferably after a slash) instead of truncating. */}
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     {dir && (
@@ -276,7 +310,11 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                     )}
                   </span>
                   <span className="flex h-[1lh] shrink-0 items-center">
-                    <DiffStat additions={item.additions ?? 0} deletions={item.deletions ?? 0} />
+                    <DiffStat
+                      additions={item.additions ?? 0}
+                      deletions={item.deletions ?? 0}
+                      selected={i === gitFocusedIndex}
+                    />
                   </span>
                 </div>
               );

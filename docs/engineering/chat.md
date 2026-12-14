@@ -31,7 +31,10 @@ typing a number answers the oldest request, and keeps the server's copy
 current over `/ws/panes/{id}/agent-host`, a guest route, which it reopens
 after drops and upgrades, replaying from the server's `last_seq` before
 forwarding live events. Saved chat IDs are scoped to their pane or interrupted
-task step.
+task step. For a [task provider switch](tasks.md), `Chats::can_switch`
+checks for a pending resume or launch even before the host has acknowledged
+the turn. Keep `deliver`, `begin_launch`, `resume_now` and prompt delivery
+under the manager lock so a switch can retire the pause before any of them.
 Reading agent lines is cancel safe (`LineBuf`). Host and server bound events
 the same way (`Transcript`, 32 MiB). The server (`Chats` on
 `SessionManager`, `store.rs`) keeps a copy per pane for browsers
@@ -98,6 +101,23 @@ child session). Prompts sent during a Grok wake turn wait for it. Host lifecycle
 the host's agent is outside the pane's foreground group. The fake agents
 (`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
+
+## Permission alerts
+
+Codex runs its `PermissionRequest` hook before deciding, so the hook also
+fires for calls that automatic review (`auto_review`) or the sandbox then
+allows. In a pane showing a Codex chat, `api_pane_notify` drops permission
+hooks (`PermissionRequest` and permission `Notification`s) without alerting.
+`Chats::host_events` instead reports `Changes::permissions`: the request
+IDs of `ChatEvent::Permission`s that a batch's accepted events (seq past
+the transcript's) left pending, and that weren't pending before. Resent,
+repeated, and same-batch-answered requests don't count, and saved chats
+loaded on restart never do. `sockets::alert_permissions` sends one generic
+`PermissionRequest` alert per request (titles quote commands), unless the
+task runner owns the pane's alerts, where the blocked status already
+reaches it. Other agents, completion, and terminal-only hooks alert as
+before. Approval policy is unchanged; `chat-permission-alerts-browser-test.ts`
+covers hook-only review against a real request in Auto mode.
 
 ## Questions during a turn
 

@@ -279,7 +279,11 @@ async function claude() {
       // With $OODI_FAKE_AGENTS/limit, a step first hits a usage limit, and
       // does its work once resumed.
       const limit = dir ? join(dir, 'limit') : '';
-      if (limit && existsSync(limit)) {
+      if (/^You are the implementer for oodi task \d+: Switch CLI\n/.test(text)) {
+        writeFileSync('partial.txt', 'Started before the usage limit.\n');
+        limitedStep = text;
+        steps = [{ kind: 'limit' }];
+      } else if (limit && existsSync(limit)) {
         rmSync(limit);
         limitedStep = text;
         steps = [{ kind: 'limit' }];
@@ -363,7 +367,7 @@ async function claude() {
         case 'limit': {
           // As Claude Code: the rejection, then a synthetic message and an
           // error result with the plan's limit line.
-          const resetsAt = Math.ceil(Date.now() / 1000) + 3;
+          const resetsAt = Math.ceil(Date.now() / 1000) + (limitedStep?.includes(': Switch CLI\n') ? 3600 : 3);
           const at = new Date(resetsAt * 1000);
           const hour = at.getUTCHours() % 12 || 12;
           const minute = String(at.getUTCMinutes()).padStart(2, '0');

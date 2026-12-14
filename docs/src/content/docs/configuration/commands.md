@@ -340,11 +340,12 @@ Commands:
   cancel             Stop a task's agents, keeping its worktree, branch, and pull request
   retry              Try again after an error
   restart-step       Start the current step again with a new agent
+  switch-provider    Give a step held by a usage limit to a fresh agent of another provider. Take the step and hold from the same `oodi task list` entry
   mark-done          End the current step without its agent's report
   nudge              Remind the current step's agent to report
   dismiss            Dismiss the notice that the agent stopped without reporting or on an error, until it works again
   fix-checks         Have the implementer fix the pull request's failed checks
-  resolve-conflicts  Have the implementer resolve the pull request's conflicts with its base
+  resolve-conflicts  Ask the implementer to resolve conflicts with the base once
   merge              Ask the forge to merge the pull request
   set-merge          Switch between merging once checks pass (auto) and by you (manual). Manual takes back a merge oodi asked for
   add-review         Add review stages after the others. A task ready to merge goes back to review
@@ -820,6 +821,22 @@ Arguments:
   <ID>
 ```
 
+#### `oodi task switch-provider`
+
+Give a step held by a usage limit to a fresh agent of another provider. Take the step and hold from the same `oodi task list` entry
+
+```text
+Usage: oodi task switch-provider --step <STEP> --hold <HOLD> <ID> <AGENT>
+
+Arguments:
+  <ID>
+  <AGENT>  AGENT[,model=MODEL][,effort=EFFORT]
+
+Options:
+      --step <STEP>  Current step.number, starting at 1
+      --hold <HOLD>  Current limit_wait.id
+```
+
 #### `oodi task mark-done`
 
 End the current step without its agent's report
@@ -869,13 +886,18 @@ Arguments:
 
 #### `oodi task resolve-conflicts`
 
-Have the implementer resolve the pull request's conflicts with its base
+Ask the implementer to resolve conflicts with the base once. An epic planner needs --planner-starts and a task waiting for help with conflicts in its own open epic. This does not request a merge.
 
 ```text
 Usage: oodi task resolve-conflicts <ID>
 
 Arguments:
   <ID>
+
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 #### `oodi task merge`
@@ -1250,7 +1272,7 @@ Options:
       --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>               Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>             Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts              Let the planner start tasks and add reviews to started tasks in this epic
+      --planner-starts              Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic
       --from-workspace <WORKSPACE>  Make this standalone workspace (`W12` or `12`) its planner's: its agent becomes the planner, keeping its conversation, and its repository the epic's
 ```
 
@@ -1422,8 +1444,8 @@ Options:
       --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>      Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>    Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts     Let the planner start tasks and add reviews to started tasks in this epic
-      --no-planner-starts  Leave tasks as drafts for you to start and prevent adding reviews after launch (the default)
+      --planner-starts     Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic
+      --no-planner-starts  Keep tasks as drafts and prevent later reviews, provider switches and conflict resolution requests (the default)
 ```
 
 #### `oodi epic reopen`

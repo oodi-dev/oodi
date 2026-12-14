@@ -94,6 +94,20 @@ pub enum TaskCommand {
     Retry { id: TaskId },
     /// Start the current step again with a new agent.
     RestartStep { id: TaskId },
+    /// Give a step held by a usage limit to a fresh agent of another provider.
+    /// Take the step and hold from the same `oodi task list` entry.
+    SwitchProvider {
+        id: TaskId,
+        /// AGENT[,model=MODEL][,effort=EFFORT].
+        #[arg(value_parser = parse_agent)]
+        agent: AgentSpec,
+        /// Current step.number, starting at 1.
+        #[arg(long)]
+        step: usize,
+        /// Current limit_wait.id.
+        #[arg(long)]
+        hold: uuid::Uuid,
+    },
     /// End the current step without its agent's report.
     MarkDone {
         id: TaskId,
@@ -108,7 +122,10 @@ pub enum TaskCommand {
     Dismiss { id: TaskId },
     /// Have the implementer fix the pull request's failed checks.
     FixChecks { id: TaskId },
-    /// Have the implementer resolve the pull request's conflicts with its base.
+    /// Ask the implementer to resolve conflicts with the base once.
+    ///
+    /// An epic planner needs --planner-starts and a task waiting for help
+    /// with conflicts in its own open epic. This does not request a merge.
     ResolveConflicts { id: TaskId },
     /// Ask the forge to merge the pull request.
     Merge { id: TaskId },
@@ -467,6 +484,19 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
         ),
         TaskCommand::Retry { id } => (id, TaskAction::Retry),
         TaskCommand::RestartStep { id } => (id, TaskAction::RestartStep),
+        TaskCommand::SwitchProvider {
+            id,
+            agent,
+            step,
+            hold,
+        } => (
+            id,
+            TaskAction::SwitchProvider {
+                agent: agent.clone(),
+                step: *step,
+                hold: *hold,
+            },
+        ),
         TaskCommand::MarkDone { id, summary } => {
             let summary = summary.clone();
             (id, TaskAction::MarkDone { summary })
