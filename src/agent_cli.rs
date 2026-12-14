@@ -1,4 +1,4 @@
-//! `oodi agents`, `oodi wait`, and `oodi prompt`: agents for shell scripts.
+//! Agent commands for shell scripts.
 
 use std::time::Duration;
 
@@ -8,7 +8,16 @@ use crate::api_client::request;
 
 /// Prints the agent panes as JSON. Returns the exit code.
 pub async fn agents(profile: Option<&str>) -> i32 {
-    match get(profile, "/api/agents", Duration::from_secs(5)).await {
+    print_json(profile, "/api/agents", Duration::from_secs(5)).await
+}
+
+pub async fn agent_limits(profile: Option<&str>) -> i32 {
+    // A first read can wait for shell PATH discovery and the slowest CLI.
+    print_json(profile, "/api/agent-limits", Duration::from_secs(60)).await
+}
+
+async fn print_json(profile: Option<&str>, path: &str, timeout: Duration) -> i32 {
+    match get(profile, path, timeout).await {
         Ok((_, body)) => {
             println!("{body}");
             0

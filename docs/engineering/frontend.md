@@ -109,6 +109,10 @@ window goes, the tile now in its slot (or the last) takes it. On open and
 when the selected ID or slot changes, the whole card scrolls into view
 before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 
+The session switcher resets during the render that opens it (no filter,
+collapsed, the URL's session selected and previewed) so focus never sits on
+an input that unmounts; an effect then focuses the dialog.
+
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
 session pool, which stays mounted with every pane hidden and suspended; the
