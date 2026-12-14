@@ -1166,6 +1166,13 @@ try {
   await resizeTo({ width: 900, height: 420 });
   const rowLayout = await expectDenseTiles();
   assert(rowLayout.scrollH <= rowLayout.h, `unnecessary extra row: ${JSON.stringify(rowLayout)}`);
+  const heights = await page.$$eval('[data-agent-mirror] .btm-wterm', (terms) =>
+    terms.map((term) => term.getBoundingClientRect().height),
+  );
+  assert(
+    Math.min(...heights) > 0 && Math.max(...heights) - Math.min(...heights) <= 1,
+    `same row count at different scales: ${JSON.stringify(heights)}`,
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The side nav's Views: Agents is selected here, and counts agents waiting on the user.

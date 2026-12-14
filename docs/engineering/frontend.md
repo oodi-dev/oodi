@@ -171,14 +171,14 @@ a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
 Live panes tiles share one mirror scale (`pack` in `AgentsView.tsx`).
-Packing counts each card as at least `MIN_TILE_W` (96 px), so the number
-and actions menu always fit, but no wider: a larger floor forces narrow
-areas into more rows. Afterwards `widen` gives each row's spare width to its
-narrowest cards, up to `READABLE_TILE_W` (240 px), for the title and state.
-Rows, heights and the scale don't change. A widened card keeps its mirror
-centered at the packed width. The mirror may grow only by the few pixels its
-`inset-2` would otherwise take from a sliver's width, never past the shared
-scale. Chrome stays 84 px (`CHROME_H`).
+Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
+state and menu. A larger minimum forces narrow areas into extra rows.
+After packing, `widen` reserves the widest cards first and divides the
+remaining width evenly among narrower cards up to `READABLE_TILE_W`
+(240 px). This keeps the packed rows, scale and 84 px chrome (`CHROME_H`).
+Center the mirror in its card and cap its width at the scaled terminal
+width plus both 8 px insets. This lets a tall terminal use the available
+height even when its scaled width is smaller than the insets.
 
 Live panes tiles below 400 px wide put their actions in a menu. Below
 208 px omit the age so the state badge fits. Below 144 px give the first

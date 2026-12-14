@@ -209,10 +209,8 @@ function useNow(active: boolean) {
 const SIDEBAR_WIDTH = 320;
 // Per-tile card chrome around the terminal (padding, border, header and detail rows).
 const CHROME_W = 24;
-// The card's horizontal padding, and the terminal's inset in its mirror (`inset-2`).
-const CARD_PAD_W = 16;
-const MIRROR_INSET = 8;
 const CHROME_H = 84;
+const MIRROR_INSET = 8; // inset-2
 // Below this, a tile's state moves to its detail row and its actions to a menu.
 const COMPACT_TILE_W = 400;
 // Leave room for the full state and the menu before showing the badge or the age.
@@ -300,7 +298,8 @@ function pack(naturals: (Size | null)[], width: number, height: number, gap: num
   const widest = Math.max(1, ...naturals.map((n) => n?.w ?? 0));
   let lo = MIN_SCALE;
   let hi = Math.max(MIN_SCALE, Math.min(1, (width - CHROME_W) / widest));
-  if (flow(naturals, hi, width, gap).height <= height) return widen(flow(naturals, hi, width, gap), width, gap);
+  const largest = flow(naturals, hi, width, gap);
+  if (largest.height <= height) return widen(largest, width, gap);
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
     if (flow(naturals, mid, width, gap).height <= height) lo = mid;
@@ -316,18 +315,13 @@ function pack(naturals: (Size | null)[], width: number, height: number, gap: num
 function widen({ lines, sizes }: Omit<Packed, 'widths'>, width: number, gap: number): Packed {
   const widths = sizes.map((size) => size && tileWidth(size, width));
   for (const line of lines) {
-    let spare = width - line.reduce((sum, i) => sum + widths[i]!, 0) - gap * (line.length - 1);
-    // Fill the narrowest first, evenly, like water.
-    const narrow = line.filter((i) => widths[i]! < READABLE_TILE_W).sort((a, b) => widths[a]! - widths[b]!);
-    while (spare > 0.5 && narrow.length) {
-      const level = widths[narrow[0]]!;
-      let k = 1;
-      while (k < narrow.length && widths[narrow[k]]! - level < 0.5) k++;
-      const next = Math.min(READABLE_TILE_W, k < narrow.length ? widths[narrow[k]]! : READABLE_TILE_W);
-      const raise = Math.min(next - level, spare / k);
-      for (const i of narrow.slice(0, k)) widths[i] = level + raise;
-      spare -= raise * k;
-      if (level + raise >= READABLE_TILE_W - 0.01) narrow.splice(0, k);
+    // Reserve wider cards first, then divide what's left evenly among the narrower ones.
+    let available = width - gap * (line.length - 1);
+    const widestFirst = [...line].sort((a, b) => widths[b]! - widths[a]!);
+    for (const [position, i] of widestFirst.entries()) {
+      const share = available / (line.length - position);
+      widths[i] = Math.max(widths[i]!, Math.min(share, READABLE_TILE_W));
+      available -= widths[i];
     }
   }
   return { lines, sizes, widths };
@@ -1171,18 +1165,6 @@ export function AgentsView({ route, send, request }: Props) {
           const context = chatContext(entry);
           const time = since(entry);
           const width = packed.widths[i] ?? FALLBACK_SIZE.w;
-          // A widened card's mirror stays at its packed width, centered, but may grow until its
-          // inset no longer narrows the terminal below the shared scale (a few px for slivers).
-          const mirrorW =
-            size &&
-            width > size.w + CHROME_W &&
-            Math.min(
-              width - CARD_PAD_W,
-              Math.max(
-                size.w + CHROME_W - CARD_PAD_W,
-                ((size.h - 2 * MIRROR_INSET) * size.w) / size.h + 2 * MIRROR_INSET,
-              ),
-            );
           const compact = width < COMPACT_TILE_W;
           const brief = width < BADGE_TILE_W;
           const name = paneLabel(entry);
@@ -1384,10 +1366,12 @@ export function AgentsView({ route, send, request }: Props) {
                       />
                     )}
                   </HStack>
+                  {/* Widen the card around the packed terminal and its two insets. */}
                   <VStack
                     data-agent-mirror
-                    className={`rounded-card-inset-2 relative min-h-0 flex-1 overflow-hidden ${mirrorW ? 'self-center' : ''}`}
-                    style={{ background: terminalBg, width: mirrorW || undefined }}
+                    className="rounded-card-inset-2 relative min-h-0 w-full flex-1 self-center overflow-hidden"
+                    maxWidth={size ? size.w + 2 * MIRROR_INSET : undefined}
+                    style={{ background: terminalBg }}
                   >
                     {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}
                     {open && view === 'live' && !naturals[entry.paneId] && (

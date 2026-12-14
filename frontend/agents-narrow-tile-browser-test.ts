@@ -231,8 +231,8 @@ try {
       // The mirror keeps its packed size, centered in the wider card, with the terminal inside its inset.
       assert(geometry.mirror.centered, detail);
       assert(Math.min(term.left, term.right, term.top, term.bottom) >= 7.5, detail);
-      // About height-bound (cells round), so close to the shared scale rather than squeezed by the inset.
-      assert(term.w > 0 && term.h >= (geometry.mirror.h - 16) * 0.9, detail);
+      // The full available height sets the scale, even when the terminal is only a few pixels wide.
+      assert(term.w > 0 && Math.abs(term.h - (geometry.mirror.h - 16)) <= 1, detail);
     }
     const trigger = tile.getByRole('button', { name: 'Agent actions', exact: true });
     await trigger.focus();
