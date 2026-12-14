@@ -10,9 +10,16 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- On narrow screens, the **New workspace** and **New epic** footers wrap
+  their submit shortcut onto its own line instead of clipping it or
+  running into Cancel
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#428](https://github.com/oodi-dev/oodi/pull/428)).
 - In short or narrow windows, Files and Git show their keyboard hints in one
   scrollable row, so lists and a long selected path stay visible
-  ([#434](https://github.com/oodi-dev/oodi/pull/434)).
+  ([#439](https://github.com/oodi-dev/oodi/pull/439)).
 
 ## [0.0.251] - 2026-12-13
 
