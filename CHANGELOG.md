@@ -12,7 +12,10 @@ actions, saved state, and API types can change in any release.
 
 - Recent windows keeps the selected tile when another client closes a window,
   so Enter opens the highlighted window
-  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
+  ([#428](https://github.com/oodi-dev/oodi/pull/428)).
+- On narrow screens, Recent windows keeps the selected label and preview
+  in view when another client closes a window and the tile moves up a row
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A98-recent-window-scroll)).
 
 ## [0.0.251] - 2026-12-13
 
