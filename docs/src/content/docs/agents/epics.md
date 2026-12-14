@@ -493,6 +493,13 @@ Planners may close only their own epic ([above](#what-a-planner-may-do)).
 | `oodi epic planner E3 start` | `start_epic_planner` | `POST /api/epics/<id>/action` | Starts its planner           |
 | `oodi task list --epic E3` |          | `GET /api/tasks?epic=3`       | Lists one epic's tasks                   |
 
+`oodi epic context` writes the context without adding a newline, then
+prints the token estimate and any warning on stderr. Like
+[`oodi task`](tasks.md#automation), `oodi epic` exits 141 quietly on a
+broken pipe and 1 with a message on other stdout errors. If printing the
+reply to `create` or `compact` fails, check `oodi epic list` or
+`oodi epic show` before retrying. The change may already have taken effect.
+
 Actions over REST are `{"type": "close", "cancel_tasks": false, "force":
 false}`, `reopen`, `delete`, `start_all`, `cancel_all`, `include`,
 `reference`, and `new_doc` with a `doc`, `revert` with a `commit`,

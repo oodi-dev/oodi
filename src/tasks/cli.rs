@@ -1,7 +1,8 @@
 //! `oodi task`: managing tasks, and what agents in a task's panes run.
 
 use std::ffi::OsString;
-use std::io::{IsTerminal, Read};
+use std::fmt::Display;
+use std::io::{stdout, IsTerminal, Read, Write};
 use std::time::Duration;
 
 use reqwest::Method;
@@ -537,7 +538,7 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
                 .ok()
                 .and_then(|task| task["id"].as_u64())
             {
-                println!("{id}");
+                return print_line(&mut stdout().lock(), id);
             }
             0
         }
@@ -548,7 +549,7 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
 /// Prints the reply to a GET request.
 async fn print(profile: Option<&str>, path: &str) -> i32 {
     match request(profile, Method::GET, path, None, Duration::from_secs(10)).await {
-        Ok(body) => print_line(&mut std::io::stdout().lock(), &body),
+        Ok(body) => print_line(&mut stdout().lock(), body),
         Err(error) => fail(&error),
     }
 }
@@ -556,10 +557,15 @@ async fn print(profile: Option<&str>, path: &str) -> i32 {
 /// Exit status when stdout's reader closed early, as a shell reports SIGPIPE.
 pub(crate) const BROKEN_PIPE: i32 = 141;
 
-/// Writes `text` and a newline to `out`: quietly `BROKEN_PIPE` if its reader
-/// is gone, 1 with an error for other failures.
-pub(crate) fn print_line(out: &mut impl std::io::Write, text: &str) -> i32 {
-    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+/// Writes `text` and a newline to `out`, as [`print_raw`] does.
+pub(crate) fn print_line(out: &mut impl Write, text: impl Display) -> i32 {
+    print_raw(out, format_args!("{text}\n"))
+}
+
+/// Writes and flushes `text`: 0, quietly `BROKEN_PIPE` if its reader is
+/// gone, or 1 with an error for other write or flush failures.
+pub(crate) fn print_raw(out: &mut impl Write, text: impl Display) -> i32 {
+    match write!(out, "{text}").and_then(|()| out.flush()) {
         Ok(()) => 0,
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => BROKEN_PIPE,
         Err(error) => fail(&format!("writing output: {error}")),
@@ -697,10 +703,7 @@ async fn create(profile: Option<&str>, args: &CreateArgs) -> i32 {
             .ok()
             .and_then(|task| task["id"].as_u64())
         {
-            Some(id) => {
-                println!("{id}");
-                0
-            }
+            Some(id) => print_line(&mut stdout().lock(), id),
             None => fail("the server did not return a task number"),
         },
         Err(error) => fail(&error),
@@ -779,11 +782,9 @@ async fn wait(profile: Option<&str>, id: TaskId, states: &[TaskState], timeout: 
             else {
                 return fail("the server did not return a task wait result");
             };
-            println!("{body}");
-            if timed_out {
-                2
-            } else {
-                0
+            match print_line(&mut stdout().lock(), body) {
+                0 if timed_out => 2,
+                status => status,
             }
         }
         Err(error) => fail(&error),
@@ -856,8 +857,7 @@ async fn report(profile: Option<&str>, report: &ReportCommand) -> i32 {
                 .ok()
                 .and_then(|v| v["message"].as_str().map(str::to_owned))
                 .unwrap_or(reply);
-            println!("{message}");
-            0
+            print_line(&mut stdout().lock(), message)
         }
         Err(error) => fail(&error),
     }
@@ -935,6 +935,21 @@ mod tests {
     fn other_write_failures_are_errors() {
         let mut out = Failing(std::io::ErrorKind::StorageFull);
         assert_eq!(print_line(&mut out, "[]"), 1);
+    }
+
+    #[test]
+    fn buffered_output_can_fail_at_flush() {
+        use std::io::{BufWriter, ErrorKind};
+
+        for (kind, status) in [
+            (ErrorKind::BrokenPipe, BROKEN_PIPE),
+            (ErrorKind::StorageFull, 1),
+        ] {
+            let mut out = BufWriter::new(Failing(kind));
+            assert_eq!(print_raw(&mut out, "context"), status);
+            let mut out = BufWriter::new(Failing(kind));
+            assert_eq!(print_line(&mut out, "reply"), status);
+        }
     }
 
     #[test]

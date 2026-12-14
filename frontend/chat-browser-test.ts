@@ -208,6 +208,92 @@ async function createChat(page: Page, body: Record<string, unknown>): Promise<st
   return pane_id;
 }
 
+async function checkRequestFocus(page: Page) {
+  // Hold the first answer until focus has left the card.
+  const release = Promise.withResolvers<void>();
+  await page.routeWebSocket(/\/ws\/chat\//, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage(async (message) => {
+      if (JSON.parse(String(message)).type === 'answer') await release.promise;
+      server.send(message);
+    });
+  });
+  const pane = await createChat(page, { pane_id: await firstPane(page), window: true, agent: 'codex' });
+  const chat = surface(page, pane);
+  const input = composer(page, pane);
+  const card = chat.locator('[data-chat-request]');
+  const focused = (target: Locator) => target.evaluate((el) => el === document.activeElement);
+  const tabTo = async (target: Locator, key = 'Shift+Tab') => {
+    await target.waitFor();
+    for (let i = 0; i < 12 && !(await focused(target)); i++) await page.keyboard.press(key);
+    assert(await focused(target), `${key} did not reach ${target}`);
+  };
+  const red = card.getByRole('button', { name: 'Red', exact: true });
+  const actions = chat.getByRole('button', { name: 'Chat actions', exact: true });
+  await input.and(page.locator('[contenteditable="true"]:focus')).waitFor();
+  await page.keyboard.type('a question');
+  await page.keyboard.press('Enter');
+  await tabTo(red);
+  await page.keyboard.press('Enter');
+  assert(await focused(red), 'focus moved before the answer arrived');
+  await tabTo(actions);
+  assert(await card.isVisible());
+  release.resolve();
+  await card.waitFor({ state: 'detached' });
+  await shows(page, pane, 'You picked Red.');
+  await waitState(page, pane, 'done');
+  await settled(page);
+  assert(await focused(actions), 'answer stole focus from Chat actions');
+  await tabTo(input, 'Tab');
+
+  for (const size of [
+    { width: 1300, height: 900 },
+    { width: 850, height: 620 },
+  ]) {
+    await page.setViewportSize(size);
+    await settled(page);
+    for (const answer of ['Allow once', 'Red', 'Amber']) {
+      const permission = answer === 'Allow once';
+      await page.keyboard.type(permission ? 'ask permission' : 'async question then finish');
+      await page.keyboard.press('Enter');
+      await card.waitFor();
+      if (!permission) await chat.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden' });
+      assert(await focused(input), 'Message lost focus when a request appeared');
+      const image = chat.getByAltText('draft.png');
+      if (permission) {
+        await page.keyboard.type('unsent ');
+        await input.evaluate(async (el) => {
+          const clipboardData = new DataTransfer();
+          const canvas = new OffscreenCanvas(1, 1);
+          canvas.getContext('2d');
+          const png = await canvas.convertToBlob();
+          clipboardData.items.add(new File([png], 'draft.png', { type: 'image/png' }));
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        });
+        await image.waitFor();
+      }
+      if (answer === 'Amber') {
+        await tabTo(card.getByRole('textbox', { name: 'Other answer' }));
+        await page.keyboard.type(answer);
+      } else {
+        await tabTo(card.getByRole('button', { name: answer, exact: true }));
+      }
+      await page.keyboard.press('Enter');
+      await card.waitFor({ state: 'detached' });
+      assert(await focused(input), `Message lost focus after ${answer} at ${size.width}px`);
+      await page.keyboard.type('next draft');
+      const reply = permission ? 'There is hello.txt' : `You said: ${answer}`;
+      await chat.locator('[data-chat-row="assistant"]').last().getByText(reply).waitFor();
+      await waitState(page, pane, 'done');
+      await settled(page);
+      assert.equal(await input.textContent(), permission ? 'unsent next draft' : 'next draft');
+      if (permission) assert(await image.isVisible(), 'lost the draft attachment');
+      await page.keyboard.press('Control+c');
+    }
+  }
+  return pane;
+}
+
 const browser = await launchBrowser();
 try {
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
@@ -1291,20 +1377,17 @@ try {
   await browser.close();
 }
 
-// With a fine pointer, narrow screens dock the pane map beside a chat's composer, clear of its text and buttons.
+// Answer requests with the keyboard, then split the chat to check the pane map.
 const fine = await launchBrowser();
 try {
-  const context = await fine.newContext({ viewport: { width: 375, height: 660 } });
+  const context = await fine.newContext({ viewport: { width: 1300, height: 900 } });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
-  const response = await page.request.post(`${url}/api/chats`, {
-    data: { session_id: null, pane_id: await firstPane(page), window: true, agent: 'codex' },
-  });
-  assert(response.ok(), await response.text());
-  const { pane_id: codex } = (await response.json()) as { pane_id: string };
-  await surface(page, codex).waitFor({ timeout: 20_000 });
+  const codex = await checkRequestFocus(page);
+  // With a fine pointer, narrow screens dock the map beside the composer.
+  await page.setViewportSize({ width: 375, height: 660 });
   const split = await page.request.post(`${url}/api/panes/${codex}/split`, { data: { direction: 'down' } });
   assert(split.ok(), await split.text());
   const { pane_id: shell } = (await split.json()) as { pane_id: string };
@@ -1412,6 +1495,17 @@ try {
   const inputBox = await input.boundingBox();
   const dock = await page.locator('[data-phone-dock]').boundingBox();
   assert(inputBox && dock && inputBox.y + inputBox.height <= dock.y + 1, JSON.stringify({ inputBox, dock }));
+  // Resolving the focused field on a phone shouldn't bring up the keyboard in Message.
+  await input.tap();
+  await page.keyboard.type('a question');
+  await page.keyboard.press('Enter');
+  const other = surface(page, pane_id).getByRole('textbox', { name: 'Other answer' });
+  await other.tap();
+  await page.keyboard.type('Amber');
+  await page.keyboard.press('Enter');
+  await other.waitFor({ state: 'detached' });
+  await shows(page, pane_id, 'You picked Amber.');
+  assert(await input.evaluate((el) => el !== document.activeElement), 'answer focused Message on a phone');
   const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
   const chatMenu = page.getByRole('dialog', { name: 'Chat', exact: true });
   // A tap while the last sheet still slides out can leave the new one off-screen.

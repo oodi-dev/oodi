@@ -831,10 +831,14 @@ epic's tasks.
 | `oodi task profile save`                | `save_task_profile`   | `POST /api/task-profiles`       | Saves one, replacing its namesake   |
 | `oodi task profile delete`              | `delete_task_profile` | `DELETE /api/task-profiles/<name>` | Deletes one                      |
 
-`oodi task list` and `show`, `oodi task profile list` and `show`, and
-`oodi epic list` and `show` exit 141, quietly, when their reader closes
-early, as in `oodi task list | head -c 1`, the status a shell gives a
-program ended by `SIGPIPE`. Other output errors exit 1 with a message.
+When a pipe's reader closes early, as in `oodi task list | head -c 1`,
+`oodi task` (including `task profile`) and `oodi epic` exit 141 quietly
+if they hit a broken pipe. Other errors writing or flushing stdout exit 1
+with a message on stderr.
+
+The server may already have applied a change when printing its reply
+fails. Check `oodi task list` or `oodi task show` before repeating a
+command such as `create`, `duplicate`, or `report`.
 
 A listed task has a `state`:
 
@@ -849,7 +853,8 @@ A listed task has a `state`:
 
 Waiting ends on `attention`, `ready`, or `finished` unless you name others
 (`--state`, `states`), and after 10 minutes by default, an hour at most. The
-command exits 2 on a timeout. Waiting on a draft returns at once, in state
+command exits 2 only after printing a timeout result successfully.
+Waiting on a draft returns at once, in state
 `draft`. A nudged task keeps its `attention` until the
 agent works again.
 

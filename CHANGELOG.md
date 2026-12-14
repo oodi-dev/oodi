@@ -31,7 +31,10 @@ actions, saved state, and API types can change in any release.
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
 - In Files, Enter and Ctrl+Enter keep an unmatched filter open so you can
   edit the query or press Escape to restore the previous selection
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A115-keep-files-filter-open)).
+  ([#454](https://github.com/oodi-dev/oodi/pull/454)).
+- After you answer a permission request or question with the keyboard,
+  you can keep typing in **Message** without clicking it again
+  ([#452](https://github.com/oodi-dev/oodi/pull/452)).
 - Codex chats, epic planners included, alert you about permission requests
   only when one waits for your answer, not for commands Codex reviews and
   approves itself. Alerts no longer quote the command
@@ -44,7 +47,12 @@ actions, saved state, and API types can change in any release.
   ([#450](https://github.com/oodi-dev/oodi/pull/450)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
-  closes early, as with `| head`, instead of panicking.
+  closes early, as with `| head`, instead of panicking
+  ([#442](https://github.com/oodi-dev/oodi/pull/442)).
+- The remaining `oodi task` and `oodi epic` commands now exit 141 quietly
+  if the reader closes early, including when printing IDs, wait results,
+  report confirmations, docs paths, context, and compaction messages
+  ([#446](https://github.com/oodi-dev/oodi/pull/446)).
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).
@@ -79,6 +87,9 @@ actions, saved state, and API types can change in any release.
 - Status icons, line counts, and change bars stay legible on the selected
   Git row in light and dark themes
   ([#445](https://github.com/oodi-dev/oodi/pull/445)).
+- Git history keeps the selected commit's HEAD badge, branch and tag labels,
+  hash, author, and date legible in both default themes
+  ([#451](https://github.com/oodi-dev/oodi/pull/451)).
 - In short or narrow windows, the process viewer shows its keyboard hints in
   one scrollable row. The selected process or port stays visible when the
   window shrinks or a confirmation wraps a long process name

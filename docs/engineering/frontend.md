@@ -203,3 +203,11 @@ With a match, Escape keeps it selected in the full list.
 The file browser can mutate files, so changes to its WebSocket protocol or path
 handling must be reviewed with `ws/files.rs`, `fs_ops.rs`, and
 `frontend/src/protocol/file-messages.ts` together.
+
+In Git history, the summary and metadata inherit `text-on-accent` from the selected row.
+Size and weight distinguish the summary from the wrapping metadata. HEAD
+reverses the accent pair. Branch, remote, and tag labels keep their semantic
+text colors on `bg-body` while selected. The graph has its own `bg-surface`
+so the lane colors and HEAD ring stay visible across the selection.
+`git-contrast-browser-test.ts` checks the text against each label's composited
+background as the selection moves off HEAD and back.

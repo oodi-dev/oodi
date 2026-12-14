@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChatComposer,
   ChatComposerDrawer,
@@ -56,7 +56,8 @@ import {
 } from '../lib/chat/model';
 import { searchPaths } from '../lib/nativeEditor/quickOpen';
 import { usePaneMotion } from '../lib/paneMotion';
-import { PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
+import { isTouchPrimary, PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
+import { windowAttended } from '../lib/windowAttention';
 import { paneRectStyle } from '../state/layout';
 import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
@@ -154,11 +155,22 @@ export function ChatSurface({
   const math = useStore((s) => s.chatMath.has(paneId));
   useMathLoad(paneId, math);
 
+  const active = visible && focused && !modalOpen;
   useEffect(() => {
-    if (!visible || !focused || modalOpen) return;
+    if (!active) return;
     const id = window.setTimeout(() => (phone ? mobileInput.current : inputRef.current)?.focus(), 0);
     return () => window.clearTimeout(id);
-  }, [visible, focused, modalOpen, view?.live, phone]);
+  }, [active, view?.live, phone]);
+
+  // Removing a focused request can drop focus to the body without a React blur.
+  const focusedRequest = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const card = focusedRequest.current;
+    if (!card || card.isConnected) return;
+    focusedRequest.current = null;
+    if (!active || !canSend || isTouchPrimary() || !windowAttended()) return;
+    if (document.activeElement === document.body) inputRef.current?.focus();
+  }, [view?.pending, active, canSend]);
 
   const openPath = (path: string, line: number | null) => {
     const absolute = path.startsWith('/') || !root ? path : `${root.replace(/\/$/, '')}/${path}`;
@@ -179,6 +191,12 @@ export function ChatSurface({
       className="@container"
       inert={!visible}
       aria-hidden={!visible}
+      onFocusCapture={(event) => {
+        focusedRequest.current = event.target.closest('[data-chat-request]');
+      }}
+      onBlurCapture={() => {
+        focusedRequest.current = null;
+      }}
       onMouseDown={() => {
         if (!focused) onActivate();
       }}
@@ -383,7 +401,7 @@ export function ChatSurface({
                 chatId={chat.id}
                 view={view}
                 connected={connected}
-                visible={visible && focused && !modalOpen}
+                visible={active}
                 phone={phone}
                 mobileInput={mobileInput}
                 root={root}
