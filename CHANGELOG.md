@@ -26,6 +26,9 @@ actions, saved state, and API types can change in any release.
 - Reopening Sessions selects the attached session, clears the last filter,
   and takes arrow keys, Enter, and `/` right away
   ([#437](https://github.com/oodi-dev/oodi/pull/437)).
+- Sessions keeps the selected session or window in view when another client
+  adds, closes, or reorders rows, so Enter opens the item you picked
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A100-keep-sessions-selection)).
 
 ## [0.0.251] - 2026-12-13
 
