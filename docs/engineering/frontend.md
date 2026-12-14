@@ -91,6 +91,10 @@ ports of the focused row's panes; going back keeps that scope, so the list doesn
 change under a click, until Esc clears it or the row goes away (a closed port's
 row hands focus and scope to its pane).
 
+While confirming a signal, reserve space for a header and one row above the
+question. The name wraps. If even the wrapped question is too tall (a missing
+name falls back to the command), Up and Down scroll it with both keys in view.
+
 The process and port lists keep the selected row whole below their sticky
 header (`useSelectedRowInView`). Selection changes and snapshots reveal it.
 So does a resize of the list or its row, such as a shrinking window or a

@@ -83,6 +83,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const filterQuery = useProcessStore((s) => s.filterQuery);
   const filterActive = useProcessStore((s) => s.filterActive);
   const [pendingKill, setPendingKill] = useState<PendingKill | null>(null);
+  const questionRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(TOUCH_QUERY);
   // Narrow screens show the list or, after a tap on a row, its details.
@@ -213,6 +214,9 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           setPendingKill(null);
         } else if (e.key === 'n' || e.key === 'N') {
           setPendingKill(null);
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          // A missing name can leave a whole command to read.
+          questionRef.current?.scrollBy({ top: e.key === 'ArrowUp' ? -fontSize : fontSize });
         }
         return;
       }
@@ -397,7 +401,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
 
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [onClose, pendingKill, sendKill, narrow, detailsShown]);
+  }, [onClose, pendingKill, sendKill, narrow, detailsShown, fontSize]);
 
   const hints: Hint[] = filterActive
     ? FILTER_HINTS
@@ -473,7 +477,15 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
               narrow ? 'flex-1' : 'flex-none',
               narrow && detailsShown && 'hidden',
             )}
-            style={narrow ? undefined : { height: `${tableRatio * 100}%` }}
+            // A wrapping question can leave less than a header and one port row.
+            style={
+              narrow
+                ? undefined
+                : {
+                    height: `${tableRatio * 100}%`,
+                    minHeight: pendingKill ? 'min(100%, 5em)' : undefined,
+                  }
+            }
           >
             {viewMode === 'ports' ? (
               <PortTable rows={portRows} onDetails={narrow ? showDetails : undefined} />
@@ -561,12 +573,12 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
       >
         {pendingKill ? (
           <>
-            <Text size="sm" className="min-w-0">
+            <Text ref={questionRef} size="sm" className="min-w-0 max-h-[40dvh] overflow-y-auto leading-tight">
               {pendingKill.signal === 'kill' ? 'Kill (SIGKILL) ' : 'Terminate '}
-              <Text size="sm" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
+              <Text type="inherit" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
                 {pendingKill.name}
               </Text>{' '}
-              <Text size="sm" color="secondary">
+              <Text type="inherit" color="secondary">
                 (PID {pendingKill.pid})
               </Text>
               ?

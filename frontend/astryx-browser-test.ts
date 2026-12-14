@@ -753,17 +753,18 @@ try {
 
   // Small windows: one row of hints, and the selection stays in view on resize.
   const hintsPage = await context.newPage();
-  const LONG_NAME = `a-rather-long-process-name-${'that-keeps-going-'.repeat(6)}zz`;
+  const LONG_NAME = 'process' + 'z'.repeat(248);
+  const LONG_COMMAND = LONG_NAME.repeat(4);
   const sampled: string[] = [];
   const hintsCommands: Array<{ type: string }> = [];
   await hintsPage.routeWebSocket(/\/ws\/processes$/, (socket) => {
     const processes = Array.from({ length: 32 }, (_, i) => {
-      const name = i === 31 ? LONG_NAME : `proc-${String(i).padStart(2, '0')}`;
+      const name = i === 31 ? LONG_NAME : i === 30 ? '' : `proc-${String(i).padStart(2, '0')}`;
       return {
         pid: 1000 + i,
         parent_pid: null,
         name,
-        command: name,
+        command: name || LONG_COMMAND,
         binary: name,
         cpu: 64 - i,
         memory: 1 << 20,
@@ -870,7 +871,7 @@ try {
 
     // Processes at 320 × 540, ports at 568 × 320; then shrink to 768 × 320 without a new sample.
     for (const { size, ports, text } of [
-      { size: { width: 320, height: 540 }, ports: false, text: LONG_NAME.slice(0, 10) },
+      { size: { width: 320, height: 540 }, ports: false, text: '1031' },
       { size: { width: 568, height: 320 }, ports: true, text: '40031' },
     ]) {
       const label = `${size.width}x${size.height} ${ports ? 'ports' : 'processes'}`;
@@ -897,32 +898,54 @@ try {
     }
 
     // A long name in a confirmation wraps; its keys and the selected row stay visible.
-    for (const size of [
-      { width: 568, height: 320 },
-      { width: 320, height: 540 },
+    for (const { width, height, ports } of [
+      { width: 568, height: 320, ports: false },
+      { width: 320, height: 540, ports: false },
+      { width: 768, height: 320, ports: true },
     ]) {
-      await hintsPage.setViewportSize(size);
+      await hintsPage.setViewportSize({ width, height });
       await openViewer();
+      if (ports) await toPorts();
       await hintsPage.keyboard.press('G');
       await settled(hintsPage);
-      await hintsPage.keyboard.press('x');
-      const prompt = hintsPage.locator('[data-process-hints]').getByText(LONG_NAME);
+      await hintsPage.keyboard.press(ports ? 'X' : 'x');
+      const action = ports ? 'Kill (SIGKILL)' : 'Terminate';
+      const footer = hintsPage.locator('[data-process-hints]');
+      const prompt = footer.getByText(`${action} ${LONG_NAME} (PID 1031)?`, { exact: true });
       await prompt.waitFor();
       await settled(hintsPage);
-      const box = (await prompt.boundingBox())!;
-      assert(box.x >= 0 && box.x + box.width <= size.width + 0.5, `${size.width}: name fits ${JSON.stringify(box)}`);
-      for (const key of ['y: confirm', 'n: cancel']) {
-        const keyBox = (await hintsPage.getByRole('button', { name: key }).boundingBox())!;
+      assert(
+        await prompt.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+        `${width}: question fits in full`,
+      );
+      const keys = ['y: confirm', 'n: cancel'].map((name) => footer.getByRole('button', { name }));
+      for (const part of [prompt, ...keys]) {
+        const box = (await part.boundingBox())!;
         assert(
-          keyBox.x >= 0 && keyBox.x + keyBox.width <= size.width + 0.5 && keyBox.y + keyBox.height <= size.height + 0.5,
-          `${size.width}: ${key} visible`,
+          box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 0.5 && box.y + box.height <= height + 0.5,
+          `${width}: ${part} visible ${JSON.stringify(box)}`,
         );
       }
       const l = await processLayout();
+      assert(l.text.includes(ports ? '40031' : '1031'), `still selected: ${l.text}`);
       assert(l.row && l.band && l.row.top >= l.band.top - 0.5 && l.row.bottom <= l.band.bottom + 0.5, JSON.stringify(l));
       await hintsPage.keyboard.press('Escape');
       await prompt.waitFor({ state: 'detached' });
-      await hintsPage.locator('[data-process-hints]').getByRole('button', { name: 'x: term/kill', exact: true }).waitFor();
+      await footer.getByRole('button', { name: 'x: term/kill', exact: true }).waitFor();
+
+      if (width === 320) {
+        // A command in place of a missing name can be taller than the whole viewer.
+        await hintsPage.keyboard.press('k');
+        await hintsPage.keyboard.press('x');
+        const command = footer.getByText(`Terminate ${LONG_COMMAND} (PID 1030)?`, { exact: true });
+        await command.waitFor();
+        await hintsPage.keyboard.press('ArrowDown');
+        await settled(hintsPage);
+        assert(await command.evaluate((el) => el.scrollTop > 0), 'the question scrolls with the keyboard');
+        assert((await processLayout()).footerBottom <= height, 'confirm and cancel stay on screen');
+        await hintsPage.keyboard.press('Escape');
+        await command.waitFor({ state: 'detached' });
+      }
     }
     assert(
       hintsCommands.every((command) => command.type !== 'kill'),
