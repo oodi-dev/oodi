@@ -225,7 +225,10 @@ The file browser has a separate `fileStore` for directory/search/Git selection
 state. In Files, the preview, Enter and Ctrl+Enter use the focused row from
 `listedEntries`. Without a match, both keys leave the filter open and the
 preview neutral. Escape restores the entry focused when filtering started.
-With a match, Escape keeps it selected in the full list.
+With a match, Escape keeps it selected in the full list. An empty filter
+result leaves only Escape in the footer. Empty file and content searches
+also show Tab to switch modes. Show navigation when rows return and
+row actions when a row has focus.
 
 The file browser can mutate files, so changes to its WebSocket protocol or path
 handling must be reviewed with `ws/files.rs`, `fs_ops.rs`, and

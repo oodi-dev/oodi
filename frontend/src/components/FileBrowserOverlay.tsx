@@ -1576,6 +1576,27 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     ),
   };
 
+  function queryHints(): Hint[] {
+    const rows = searchMode === 'off' ? visible : searchMode === 'files' ? searchResults : contentSearchResults;
+    const hints: Hint[] = [];
+    if (rows.length) hints.push({ keys: ['up', 'down'], label: 'navigate' });
+    if (rows[focusedIndex]) {
+      const open = searchMode === 'off' ? 'open/cd' : searchMode === 'content' ? 'open at line' : 'open';
+      hints.push({ keys: ['enter'], label: open }, { keys: ['ctrl+enter'], label: 'insert path' });
+      if (searchMode === 'off') hints.push({ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll' });
+    }
+    if (searchMode === 'off') {
+      hints.push({ keys: ['esc'], label: 'close filter' });
+    } else {
+      const targets =
+        narrow && !rows.length
+          ? { files: 'content', content: 'files' }
+          : { files: 'content search', content: 'file search' };
+      hints.push({ keys: ['tab'], label: targets[searchMode] }, { keys: ['esc'], label: 'exit search' });
+    }
+    return hints;
+  }
+
   const allHints: Hint[] = isGitMode
     ? gitStatus && !gitStatus.is_repo
       ? GIT_EXIT_HINTS
@@ -1602,32 +1623,24 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               diffContextHint,
               ...GIT_STATUS_TAIL_HINTS,
             ]
-    : searchMode !== 'off'
-      ? [
-          { keys: ['up', 'down'], label: 'navigate' },
-          { keys: ['enter'], label: searchMode === 'content' ? 'open at line' : 'open' },
-          { keys: ['ctrl+enter'], label: 'insert path' },
-          { keys: ['tab'], label: searchMode === 'files' ? 'content search' : 'file search' },
-          { keys: ['esc'], label: 'exit search' },
-        ]
-      : isFilterActive
-        ? BROWSE_FILTER_HINTS
-        : [
-            { keys: ['j', 'k'], label: 'navigate' },
-            { keys: ['space'], label: 'select' },
-            { keys: ['ctrl+n', 'ctrl+p'], label: visible[focusedIndex]?.is_dir ? `depth (${treeDepth})` : 'navigate' },
-            ...BROWSE_HINTS.slice(0, -1),
-            { keys: ['w'], label: wrapLines ? 'wrap: on' : 'wrap: off' },
-            ...(renderedKind(selectedFile, fileContent)
-              ? [
-                  {
-                    keys: ['v'],
-                    label: `${renderedKind(selectedFile, fileContent)}: ${previewSource ? 'source' : 'rendered'}`,
-                  },
-                ]
-              : []),
-            ...BROWSE_HINTS.slice(-1),
-          ];
+    : searchMode !== 'off' || isFilterActive
+      ? queryHints()
+      : [
+          { keys: ['j', 'k'], label: 'navigate' },
+          { keys: ['space'], label: 'select' },
+          { keys: ['ctrl+n', 'ctrl+p'], label: visible[focusedIndex]?.is_dir ? `depth (${treeDepth})` : 'navigate' },
+          ...BROWSE_HINTS.slice(0, -1),
+          { keys: ['w'], label: wrapLines ? 'wrap: on' : 'wrap: off' },
+          ...(renderedKind(selectedFile, fileContent)
+            ? [
+                {
+                  keys: ['v'],
+                  label: `${renderedKind(selectedFile, fileContent)}: ${previewSource ? 'source' : 'rendered'}`,
+                },
+              ]
+            : []),
+          ...BROWSE_HINTS.slice(-1),
+        ];
   // Popup keys only work once status confirms a repository.
   const repoHints = gitStatus?.is_repo ? allHints : allHints.filter((hint) => !GIT_POPUP_HINTS.includes(hint));
   // Narrow screens already fill the screen.
@@ -1911,14 +1924,6 @@ const GIT_STATUS_TAIL_HINTS: Hint[] = [
   { keys: ['/'], label: 'filter' },
   { keys: ['o'], label: 'log' },
   { keys: ['esc', 'q'], label: 'exit git' },
-];
-
-const BROWSE_FILTER_HINTS: Hint[] = [
-  { keys: ['up', 'down'], label: 'navigate' },
-  { keys: ['enter'], label: 'open/cd' },
-  { keys: ['ctrl+enter'], label: 'insert path' },
-  { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll' },
-  { keys: ['esc'], label: 'close filter' },
 ];
 
 const BROWSE_HINTS: Hint[] = [

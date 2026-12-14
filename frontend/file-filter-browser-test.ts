@@ -89,6 +89,52 @@ try {
     await previewShows('beta body');
   });
 
+  const hints = page.locator('[data-file-hints]');
+  const expectHints = async (...expected: string[]) => {
+    assert.deepEqual(
+      await hints
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+      expected,
+    );
+  };
+  const expectEmptyHints = async (desktop: string[], narrow = desktop) => {
+    for (const viewport of [
+      { width: 320, height: 540 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await settled(page);
+      await expectHints(...(viewport.width === 320 ? narrow : desktop));
+      assert(
+        await hints.evaluate((footer) => {
+          const bounds = footer.getBoundingClientRect();
+          return [...footer.querySelectorAll('button')].every((button) => {
+            const rect = button.getBoundingClientRect();
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              rect.left >= Math.max(0, bounds.left) &&
+              rect.right <= Math.min(innerWidth, bounds.right) &&
+              rect.top >= 0 &&
+              rect.bottom <= innerHeight
+            );
+          });
+        }),
+        `Empty hints clipped at ${viewport.width}px`,
+      );
+    }
+  };
+  const navigation = ['up: navigate', 'down: navigate'];
+  const insert = 'ctrl+enter: insert path';
+  const closeFilter = 'esc: close filter';
+  const fileSearch = ['tab: content search', 'esc: exit search'];
+  const contentSearch = ['tab: file search', 'esc: exit search'];
+  const typeQuery = async (query: string) => {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(query);
+  };
+
   const pressWithoutMatch = async (key: string) => {
     assert.match((await focusedRow()) ?? '', /beta\.txt/);
     await page.keyboard.press('/');
@@ -115,9 +161,11 @@ try {
 
     await step(`${key} without a match leaves the filter editable`, async () => {
       await pressWithoutMatch(key);
+      await expectEmptyHints([closeFilter]);
       for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
       await page.keyboard.type('gam');
       await previewShows('gamma body');
+      await expectHints(...navigation, 'enter: open/cd', insert, 'ctrl+d: scroll', 'ctrl+u: scroll', closeFilter);
       assert.match((await focusedRow()) ?? '', /gamma\.txt/);
 
       await page.keyboard.press('Escape');
@@ -137,19 +185,24 @@ try {
     await page.keyboard.type('nonexistent');
     await page.getByText('No results').waitFor();
     await neutral();
+    await expectEmptyHints(fileSearch, ['tab: content', 'esc: exit search']);
     await page.keyboard.press('Tab');
     await page.getByPlaceholder('Search content…').waitFor();
     await page.getByText('No results').waitFor();
     await neutral();
+    await expectEmptyHints(contentSearch, ['tab: files', 'esc: exit search']);
   });
 
   await step('a content match restores its preview, and Escape the list', async () => {
-    await page.getByPlaceholder('Search content…').fill('gamma body');
+    await typeQuery('gamma body');
     await previewShows('gamma body');
+    await expectHints(...navigation, 'enter: open at line', insert, ...contentSearch);
     await page.keyboard.press('Tab');
-    await page.getByPlaceholder('Search files…').fill('alpha');
+    await page.getByPlaceholder('Search files…').waitFor();
+    await typeQuery('alpha');
     await previewShows('alpha body');
-    await page.getByPlaceholder('Search files…').fill('nonexistent');
+    await expectHints(...navigation, 'enter: open', insert, ...fileSearch);
+    await typeQuery('nonexistent');
     await page.getByText('No results').waitFor();
     await neutral();
     await page.keyboard.press('Escape');

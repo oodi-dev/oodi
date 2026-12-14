@@ -32,6 +32,9 @@ actions, saved state, and API types can change in any release.
 - In Files, Enter and Ctrl+Enter keep an unmatched filter open so you can
   edit the query or press Escape to restore the previous selection
   ([#454](https://github.com/oodi-dev/oodi/pull/454)).
+- When a Files filter or search has no matches, the footer shows only
+  available shortcuts so Escape stays visible on narrow screens
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A117-empty-file-hints)).
 - After you answer a permission request or question with the keyboard,
   you can keep typing in **Message** without clicking it again
   ([#452](https://github.com/oodi-dev/oodi/pull/452)).
