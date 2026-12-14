@@ -239,6 +239,26 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // A zoomed pane (or the one narrow screens show) fills the window.
   const numberRects = zoomedPaneId ? [{ ...HIDDEN, paneId: zoomedPaneId }] : rects;
 
+  // Phones show it in PhoneDock, below the panes.
+  const minimap =
+    isActiveSession && onePane && !phone && activeWindow && activeWindow.panes.length > 1
+      ? {
+          rects: layoutRects.rects,
+          panes: activeWindow.panes,
+          activePaneId: zoomedPaneId ?? activePaneId,
+          numbers: paneNumberById,
+          theme: config?.theme ?? STARTUP_THEME,
+          onSelect: (paneId: string) => send({ type: 'select_pane', session_id: sessionId, pane_id: paneId }),
+        }
+      : null;
+  // A chat shown over the pane docks it beside its composer, which it would cover.
+  const minimapInChat =
+    chatOverFocused &&
+    !!focusedPane &&
+    focusedPane.id !== nvimPaneId &&
+    focusedPane.id !== vscodePaneId &&
+    focusedPane.id !== browserPaneId;
+
   // Place the Neovim and VS Code surfaces over their panes while this session is shown.
   const pinnedRect = (paneId: string | null): LayoutRect | null =>
     paneId === null
@@ -330,6 +350,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 config={config}
                 send={send}
                 onActivate={() => send({ type: 'select_pane', session_id: sessionId, pane_id: pane.id })}
+                minimap={
+                  minimap && minimapInChat && pane.id === focusedPane?.id ? (
+                    <PaneMinimap {...minimap} placement="composer" />
+                  ) : undefined
+                }
               />
             );
             // An epic's page showing it holds the tab's one editor of the pane.
@@ -444,17 +469,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           )}
         </Dialog>
       )}
-      {/* Phones show it in PhoneDock, below the panes. */}
-      {isActiveSession && onePane && !phone && activeWindow && activeWindow.panes.length > 1 && (
-        <PaneMinimap
-          rects={layoutRects.rects}
-          panes={activeWindow.panes}
-          activePaneId={zoomedPaneId ?? activePaneId}
-          numbers={paneNumberById}
-          theme={config?.theme ?? STARTUP_THEME}
-          onSelect={(paneId) => send({ type: 'select_pane', session_id: sessionId, pane_id: paneId })}
-        />
-      )}
+      {minimap && !minimapInChat && <PaneMinimap {...minimap} />}
       {shownPopup && <PopupDialog key={shownPopup.id} popup={shownPopup} sessionId={sessionId} send={send} />}
       {showPaneNumbers &&
         numberRects.map((rect) => {

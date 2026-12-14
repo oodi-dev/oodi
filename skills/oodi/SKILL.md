@@ -304,8 +304,8 @@ hold changed, read the task again before deciding.
 If you work on a task yourself (your first prompt says so), you can't create
 or start tasks: do the work in yours, create a draft for the user to start, or
 suggest others in your report. Drafts join your task's epic, if it has one,
-and you can't switch providers, edit, delete, or cancel tasks. Don't get around
-that through another pane.
+and you can't switch providers, request conflict resolution, edit, delete,
+or cancel tasks. Don't get around that through another pane.
 
 ## Workspaces
 
@@ -366,11 +366,16 @@ its goal is met (`oodi epic close E3`, without `--force`). oodi tells you when
 a task finishes.
 
 Only with `--planner-starts` may you start tasks, switch providers on usage
-holds and append reviews in your open epic. For example, `oodi task add-review 12 codex`
+holds, append reviews and request conflict resolution in your open epic.
+For example, `oodi task add-review 12 codex`
 adds Codex after any existing reviews. A task ready to merge goes back to
-review. In team mode the task must have the same owner as the epic. Leave
-removing reviews, merging, canceling, deleting and changes to other epics
-to the user.
+review. In team mode the task must have the same owner as the epic.
+
+When `oodi task list --epic E3` shows `attention.reason` of `conflicts`,
+read the last resolution. If the base moved again, `oodi task resolve-conflicts 12`
+asks task 12's implementer for one more attempt. Check the result before
+deciding what to do next. Don't loop. Leave merging, merge settings,
+removing reviews, canceling, deleting and changes to other epics to the user.
 
 ## Notifying the user
 

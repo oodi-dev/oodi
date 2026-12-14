@@ -425,7 +425,8 @@ Suggest it to the user instead."
 /// task's agents may not start, edit, reorder, cancel, delete, or move
 /// tasks. An epic's planner may amend its epic's drafts, set their
 /// dependencies, and turn blocked ones back into drafts. Starting tasks,
-/// adding reviews and switching providers require `planner_starts` at the write.
+/// adding reviews, switching providers and requesting conflict resolution
+/// require `planner_starts` at the write.
 pub async fn act(
     state: &AppState,
     caller: TaskCaller,
@@ -462,11 +463,8 @@ it to the user, or in your report, instead."
                 | TaskAction::Start { epic: moved, .. } => {
                     moved.is_none_or(|moved| moved == Some(own))
                 }
-                TaskAction::SetDependencies { .. }
-                | TaskAction::BackToDraft
-                | TaskAction::AddStages { .. }
-                | TaskAction::SwitchProvider { .. } => true,
-                _ => false,
+                TaskAction::SetDependencies { .. } | TaskAction::BackToDraft => true,
+                _ => action.planner_work(),
             };
             if !allowed {
                 return Err(format!(
@@ -480,11 +478,7 @@ it to the user, or in your report, instead."
 in an epic."
                 )
             })?;
-            let needs_start = starts
-                || matches!(
-                    action,
-                    TaskAction::AddStages { .. } | TaskAction::SwitchProvider { .. }
-                );
+            let needs_start = starts || action.planner_work();
             planner_may(state, own, epic, needs_start, "change tasks").await?;
             within = Some(super::Within {
                 epic: own,
@@ -508,6 +502,7 @@ fn changes_tasks(action: &TaskAction) -> Option<&'static str> {
         TaskAction::SetDependencies { .. } => "change dependencies",
         TaskAction::BackToDraft => "turn tasks back into drafts",
         TaskAction::SwitchProvider { .. } => "switch providers",
+        TaskAction::ResolveConflicts => "request conflict resolution",
         TaskAction::Cancel { .. } => "cancel tasks",
         TaskAction::Delete => "delete tasks",
         TaskAction::Duplicate => "duplicate tasks",

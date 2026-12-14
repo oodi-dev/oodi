@@ -85,6 +85,14 @@ function scrollFilePreview(direction: 1 | -1) {
   }
 }
 
+/** Entries the file list shows. */
+function listedEntries(entries: FileEntry[], showDotFiles: boolean, showIgnored: boolean, query: string) {
+  const matches = query ? smartCase(query) : null;
+  return entries.filter(
+    (e) => (showDotFiles || !e.name.startsWith('.')) && (showIgnored || !e.is_ignored) && (!matches || matches(e.name)),
+  );
+}
+
 /** The git item list as currently navigable — forces all sections open and applies the filter while filtering. */
 function visibleGitItems(
   gitStatus: GitStatusResult,
@@ -344,6 +352,16 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [fileSend, store],
   );
 
+  // Show a neutral preview and drop pending responses when nothing is focused.
+  const clearPreview = useCallback(() => {
+    filePreviewGenRef.current += 1;
+    const st = store.getState();
+    if (st.selectedFile !== null) st.setSelectedFile(null);
+    if (st.fileContent !== null) st.setFileContent(null);
+    if (st.selectedDirectory !== null) st.setSelectedDirectory(null);
+    if (st.directoryTree !== null) st.setDirectoryTree(null);
+  }, [store]);
+
   const enterGitMode = useCallback(
     async (path: string) => {
       const gen = ++gitGenRef.current;
@@ -377,16 +395,37 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [fileSend, store],
   );
 
-  // Set the filter, focusing the first match in Git mode.
+  // Set the filter, focusing the first match.
   const applyFilterQuery = useCallback(
     (query: string) => {
       const st = store.getState();
       st.setFilterQuery(query);
       if (st.isGitMode && st.gitView === 'log') st.setGitLogFocusedIndex(0);
       else if (st.isGitMode) st.setGitFocusedIndex(0);
+      else st.setFocusedIndex(0);
     },
     [store],
   );
+
+  // The entry focused when the file filter opened, restored if it closes without a match.
+  const filterOriginRef = useRef<string | null>(null);
+  const openFileFilter = useCallback(() => {
+    const st = store.getState();
+    filterOriginRef.current =
+      listedEntries(st.entries, st.showDotFiles, st.showIgnored, '')[st.focusedIndex]?.name ?? null;
+    st.setIsFilterActive(true);
+  }, [store]);
+
+  // Close the file filter, keeping the focused entry selected in the full list.
+  const closeFileFilter = useCallback(() => {
+    const st = store.getState();
+    const name =
+      listedEntries(st.entries, st.showDotFiles, st.showIgnored, st.filterQuery)[st.focusedIndex]?.name ??
+      filterOriginRef.current;
+    st.setIsFilterActive(false);
+    const index = listedEntries(st.entries, st.showDotFiles, st.showIgnored, '').findIndex((e) => e.name === name);
+    st.setFocusedIndex(Math.max(index, 0));
+  }, [store]);
 
   // Close the log filter, keeping the focused commit selected in the full list.
   const closeLogFilter = useCallback(() => {
@@ -782,7 +821,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (searchMode !== 'off') {
       const results = searchMode === 'files' ? searchResults : contentSearchResults;
       const result = results[focusedIndex] as { path: string } | undefined;
-      if (!result) return;
+      if (!result) {
+        clearPreview();
+        return;
+      }
       selectFile(result.path, false);
       return;
     }
@@ -795,7 +837,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       return true;
     });
     const entry = visible[focusedIndex];
-    if (!entry) return;
+    if (!entry) {
+      // Keep the loading state of a directory being listed.
+      if (!store.getState().isLoading) clearPreview();
+      return;
+    }
     const fullPath = joinPath(currentPath, entry.name);
     if (entry.is_dir) {
       selectDir(fullPath, treeDepth);
@@ -816,6 +862,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     contentSearchResults,
     selectFile,
     selectDir,
+    clearPreview,
+    store,
   ]);
 
   // Track whether this pane is the active one, and focus/blur accordingly
@@ -897,7 +945,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         } else if (isFilterActive) {
           if (isGitMode && gitView === 'log') closeLogFilter();
           else if (isGitMode) closeStatusFilter();
-          else store.getState().setIsFilterActive(false);
+          else closeFileFilter();
         } else if (isGitMode) {
           exitGitMode();
         } else if (store.getState().yankRegister) {
@@ -1400,7 +1448,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         }
         case '/':
           e.preventDefault();
-          store.getState().setIsFilterActive(true);
+          openFileFilter();
           break;
         case 'f':
         case 's':
@@ -1525,6 +1573,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     closeLogFilter,
     applyFilterQuery,
     closeStatusFilter,
+    openFileFilter,
+    closeFileFilter,
     gitStage,
     gitUnstage,
     gitRunAll,

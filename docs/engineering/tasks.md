@@ -37,14 +37,28 @@ process at the other end of a local connection (`ConnectInfo`,
 its window, and its worktree. If sockets can't be sampled, only the header
 counts.
 
-CLI, REST and MCP share `control::act`. For an epic planner, `AddStages`
-and `SwitchProvider` require `planner_starts`. Under the tasks lock, `Within::as_planner`
+CLI, REST and MCP share `control::act`. For an epic planner, `AddStages`,
+`SwitchProvider` and `ResolveConflicts` require `planner_starts`
+(`TaskAction::planner_work`). Under the tasks lock, `Within::as_planner`
 rechecks the pane's role against the locked tasks and current workspace,
-then checks task membership. `Epics::with_open` holds the epic lock while
-checking permission and matching the caller, pane, epic and task owners
-and changing the task. The usual `changing_stages` and `review_again`
+then checks task membership, the caller and the pane and task owners.
+`Epics::with_open` holds the epic lock while checking permission and
+the epic owner and changing the task. The usual `changing_stages` and `review_again`
 apply, including the runner's handling of ready pull requests. Planners
 can't use `RemoveStage`.
+
+`resolution::request` requires a ready task waiting on `Conflicts`.
+It rechecks the planner before each forge read and again at the write.
+GitHub has a separate merge queue. All forges must still show the same
+open conflicting pull request, head and base without auto-merge,
+read with `pr_view_mergeable` because a moved base can leave mergeability
+unknown briefly. Refuse
+drafts because finishing a step would mark one ready. The planner path
+never withdraws a merge. The runner handles its own auto-merge before
+asking for help, and task managers retain their usual `disarm` path.
+The final `try_update_all` checks the attention, step count, pull request
+and merge state before calling `runner::resolve_conflicts` once. This
+keeps the history that `judge_conflicts` counts.
 
 `deps.rs` holds dependencies between tasks (`Task::dependencies`,
 each with `OnCancel`): a started task with unmerged ones is `Blocked`, keeping

@@ -61,7 +61,7 @@ pub struct Epic {
     /// The primary repository, for its planner's workspace.
     #[serde(default)]
     pub repo: Option<String>,
-    /// Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
+    /// Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic.
     #[serde(default)]
     pub planner_starts: bool,
     /// The agent to use again, even after closing and reopening.

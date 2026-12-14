@@ -30,7 +30,7 @@ export function PaneMinimap({
   numbers,
   theme,
   onSelect,
-  docked = false,
+  placement = 'corner',
 }: {
   rects: LayoutRect[];
   panes: PaneSnapshot[];
@@ -38,14 +38,15 @@ export function PaneMinimap({
   numbers: Map<string, number>;
   theme: Theme;
   onSelect: (paneId: string) => void;
-  /** In PhoneDock's flow, rather than floating over the pane's corner. */
-  docked?: boolean;
+  /** Over the pane's corner, filling PhoneDock's slot, or beside a chat's composer. */
+  placement?: 'corner' | 'dock' | 'composer';
 }) {
+  const docked = placement === 'dock';
   const byId = new Map(panes.map((pane) => [pane.id, pane]));
   return (
     <nav
       aria-label="Panes"
-      data-pane-minimap
+      data-pane-minimap={placement}
       className="btm-toolbar-glass btm-mono"
       // Keep the keyboard open: a tap here mustn't take focus from the terminal.
       onMouseDown={(event) => event.preventDefault()}
@@ -53,13 +54,15 @@ export function PaneMinimap({
         ...(docked
           ? // As tall as the buttons beside it.
             { position: 'relative', height: '100%' }
-          : {
-              position: 'absolute',
-              right: 10,
-              bottom: 10,
-              // Above the pane-covering surfaces, like the pane numbers.
-              zIndex: 36,
-            }),
+          : placement === 'composer'
+            ? { position: 'relative', flexShrink: 0, alignSelf: 'end' }
+            : {
+                position: 'absolute',
+                right: 10,
+                bottom: 10,
+                // Above the pane-covering surfaces, like the pane numbers.
+                zIndex: 36,
+              }),
         ...(docked ? { width: '100%' } : { width: WIDTH, height: HEIGHT }),
         padding: 4,
         borderRadius: 'var(--radius-element)',

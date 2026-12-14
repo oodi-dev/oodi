@@ -102,6 +102,23 @@ the host's agent is outside the pane's foreground group. The fake agents
 (`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
 
+## Permission alerts
+
+Codex runs its `PermissionRequest` hook before deciding, so the hook also
+fires for calls that automatic review (`auto_review`) or the sandbox then
+allows. In a pane showing a Codex chat, `api_pane_notify` drops permission
+hooks (`PermissionRequest` and permission `Notification`s) without alerting.
+`Chats::host_events` instead reports `Changes::permissions`: the request
+IDs of `ChatEvent::Permission`s that a batch's accepted events (seq past
+the transcript's) left pending, and that weren't pending before. Resent,
+repeated, and same-batch-answered requests don't count, and saved chats
+loaded on restart never do. `sockets::alert_permissions` sends one generic
+`PermissionRequest` alert per request (titles quote commands), unless the
+task runner owns the pane's alerts, where the blocked status already
+reaches it. Other agents, completion, and terminal-only hooks alert as
+before. Approval policy is unchanged; `chat-permission-alerts-browser-test.ts`
+covers hook-only review against a real request in Auto mode.
+
 ## Questions during a turn
 
 Emit `ChatEvent::Question` for a structured request. While a request is

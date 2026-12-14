@@ -1,0 +1,155 @@
+/** Codex chat permission alerts: hook-only auto review vs requests that wait, on an isolated stack. */
+import assert from 'node:assert/strict';
+import { launchBrowser, poll, step, waitForAsync } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+type Note = { pane_id: string; event: string; title: string | null; body: string | null };
+
+const browser = await launchBrowser();
+try {
+  const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  // Records the pane notifications each control socket receives.
+  await context.addInitScript(() => {
+    const notes: unknown[] = [];
+    (window as any).paneNotes = notes;
+    const Original = window.WebSocket;
+    window.WebSocket = class extends Original {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (new URL(url, location.href).pathname !== '/ws/control') return;
+        this.addEventListener('message', (event) => {
+          if (typeof event.data !== 'string') return;
+          const message = JSON.parse(event.data);
+          if (message.type === 'pane_notification') notes.push(message);
+        });
+      }
+    };
+  });
+  const errors: string[] = [];
+  const open = async () => {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(url);
+    if (await page.getByLabel('Access token').count()) {
+      await page.getByLabel('Access token').fill(token);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    }
+    await waitForAsync(page, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().terminals.size > 0;
+    });
+    return page;
+  };
+  let page = await open();
+  const notes = async (pane: string) =>
+    ((await page.evaluate(() => (window as any).paneNotes)) as Note[]).filter((note) => note.pane_id === pane);
+  const surface = (pane: string) => page.locator(`[data-chat-pane="${pane}"]`);
+  const state = async (pane: string) => {
+    const agents = (await (await fetch(`${url}/api/agents`, { headers })).json()) as {
+      pane_id: string;
+      status: { state: string };
+    }[];
+    return agents.find((agent) => agent.pane_id === pane)?.status.state;
+  };
+  const waitState = (pane: string, want: string) =>
+    poll(async () => (await state(pane)) === want, { timeout: 20_000, interval: 100, message: `state ${want}` });
+  // What Codex's PermissionRequest hook posts before its own review.
+  const hook = async (pane: string) => {
+    const response = await fetch(`${url}/api/panes/${pane}/notify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        hook_event_name: 'PermissionRequest',
+        session_id: 'codex-thread',
+        tool_name: 'Bash',
+        tool_input: { command: "curl -H 'Authorization: Bearer hunter2' https://example.com" },
+      }),
+    });
+    assert.equal(response.status, 204);
+  };
+  const prompt = async (pane: string, text: string) => {
+    const input = surface(pane).getByRole('combobox', { name: 'Message', exact: true });
+    await input.click();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+  };
+
+  const first = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const session = useStore.getState().allSessions[0];
+    const window = session.windows[session.active_window];
+    return window.panes[window.active_pane].id as string;
+  });
+  const created = await fetch(`${url}/api/chats`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ pane_id: first, agent: 'codex' }),
+  });
+  const reply = await created.text();
+  assert(created.ok, reply);
+  const codex = (JSON.parse(reply) as { pane_id: string }).pane_id;
+  await surface(codex).waitFor({ timeout: 20_000 });
+
+  await step('a hook for a call Codex reviews itself does not alert, in Auto', async () => {
+    await surface(codex).getByRole('button', { name: 'Auto', exact: true }).waitFor();
+    await prompt(codex, 'hello codex');
+    await surface(codex).getByText('You said: hello codex').waitFor({ timeout: 20_000 });
+    await hook(codex);
+    await waitState(codex, 'done');
+    // A later event is delivered after any alert the hook would have sent.
+    await prompt(codex, 'hello again');
+    await surface(codex).getByText('You said: hello again').waitFor({ timeout: 20_000 });
+    assert.deepEqual(await notes(codex), []);
+  });
+
+  await step('a request that waits for the user alerts once, without its command', async () => {
+    await prompt(codex, 'ask permission');
+    await hook(codex);
+    await surface(codex).getByRole('button', { name: 'Allow once', exact: true }).waitFor({ timeout: 20_000 });
+    await waitState(codex, 'blocked');
+    await poll(async () => (await notes(codex)).length > 0, { timeout: 10_000, message: 'the alert' });
+    const sent = await notes(codex);
+    assert.equal(sent.length, 1, JSON.stringify(sent));
+    assert.equal(sent[0].event, 'PermissionRequest');
+    assert.equal(sent[0].title, 'Permission needed');
+    assert.doesNotMatch(JSON.stringify(sent[0]), /hunter2|curl|zsh|\bls\b/);
+    const unread = await page.evaluate(async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      for (const session of useStore.getState().allSessions)
+        for (const window of session.windows)
+          for (const p of window.panes) if (p.id === pane) return p.unread != null;
+      return false;
+    }, codex);
+    assert(unread, 'the pane is marked');
+  });
+
+  await step('reloading while it waits replays no alert', async () => {
+    await page.close();
+    page = await open();
+    await surface(codex).getByRole('button', { name: 'Allow once', exact: true }).click();
+    await surface(codex).getByText('There is hello.txt').waitFor({ timeout: 20_000 });
+    await waitState(codex, 'done');
+    assert.deepEqual(await notes(codex), []);
+  });
+
+  await step('completion still alerts through hooks', async () => {
+    const response = await fetch(`${url}/api/panes/${codex}/notify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ hook_event_name: 'Stop', session_id: 'codex-thread' }),
+    });
+    assert.equal(response.status, 204);
+    await poll(async () => (await notes(codex)).some((note) => note.event === 'Stop'), {
+      timeout: 10_000,
+      message: 'the completion alert',
+    });
+  });
+
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

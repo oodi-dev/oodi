@@ -278,7 +278,7 @@ a draft's mode, edit the draft.
    it. The implementer merges the base into its branch, resolves the
    conflicts, and commits; oodi pushes. Rebasing would need a force push,
    so it doesn't. After 3 rounds in a row, or one that changed nothing, the
-   task waits for you.
+   task waits for you or an [explicit request from the epic's planner](#resolve-conflicts).
 9. **Clean up.** After the merge, oodi removes the worktree, its window, and
    the branch, local and remote. It also closes the session if the task
    created it and nothing else runs there. If you changed files in the
@@ -718,6 +718,25 @@ Other actions:
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
 | Delete             | Removes a finished task from the list                                     |
 
+### Resolve conflicts
+
+If the base branch moves again, `oodi task resolve-conflicts 12` asks the
+implementer of task 12 to merge the base into the task branch once more.
+The command leaves the task's merge mode alone. It doesn't ask the forge to
+merge the pull request.
+
+An [epic planner](epics.md#what-a-planner-may-do) with `--planner-starts`
+can make this request when `oodi task list --epic E3` shows
+`attention.reason` of `conflicts` for a task in its own open epic.
+Check the last resolution before asking again. The pull request must
+still be open, out of draft and conflicting. A pending merge, including
+forge auto-merge or a queue entry, stays in your hands.
+
+Over REST, send `{"type":"resolve_conflicts"}` to
+`POST /api/tasks/12/action`. With MCP, call `task_action` with
+`{"task_id":12,"action":"resolve_conflicts"}`. Each accepted request
+starts one step and leaves the automatic limit in place.
+
 ### Trusting a repository
 
 Agents ask before working in a folder they don't trust, since a repository's
@@ -868,8 +887,8 @@ to create or start a task, or change a blocked task's dependencies, from a
 pane of an unfinished task: those its agents
 run in, any other in its window, and any in its worktree. They can create
 drafts, which run nothing until you start them, and which join their task's
-epic if it has one, but can't switch providers, edit, delete, cancel, or move tasks, nor
-promote a workspace. The CLI names its pane, and
+epic if it has one. They can't switch providers, request conflict resolution,
+edit, delete, cancel or move tasks, or promote a workspace. The CLI names its pane, and
 for other local connections, such as from an MCP client or `curl`, oodi
 looks up the connecting process when the operating system can identify it.
 Agents in panes share your access token, so a request forwarded through

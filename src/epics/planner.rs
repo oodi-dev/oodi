@@ -665,12 +665,16 @@ to review. Check capacity with `oodi agent-limits`. For a step waiting on a usag
 you may switch to another provider with `oodi task switch-provider N codex --step S --hold H`. \
 Take S from step.number and H from limit_wait.id in the same `oodi task list --epic E{id}` entry. \
 A fresh agent continues in the same worktree. If the hold changed, check again. Leave it \
-alone to resume automatically. You can't restart healthy steps, remove reviews or merge tasks."
+alone to resume automatically.\n\
+- When a task in E{id} has `attention.reason` set to `conflicts`, check its last resolution. \
+If the base moved again, you can ask the implementer for one more attempt with \
+`oodi task resolve-conflicts N`. Check the result before deciding what to do next. Don't loop. \
+Leave pending merges to the user. You can't restart healthy steps, remove reviews or merge tasks."
         )
     } else {
         format!(
             "Create tasks as drafts (`--draft`) for the user to review and start. E{id} \
-doesn't let you start tasks, add reviews after launch or switch providers."
+doesn't let you start tasks, add reviews after launch, switch providers or request conflict resolution."
         )
     };
     format!(
