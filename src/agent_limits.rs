@@ -1,8 +1,8 @@
 //! Subscription limits, read from the agent CLIs without sending a prompt.
 //!
 //! Each read starts the CLI, so it does its own auth and oodi never touches a
-//! credential. `GET /api/agent-limits` reads at most once per `CACHE_FOR`,
-//! waiting up to `REFRESH_WAIT` for a refresh, and only tabs showing the limits ask.
+//! credential. REST, the CLI and MCP share one read per member and agent
+//! per `CACHE_FOR`, waiting up to `REFRESH_WAIT` for a refresh.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -1522,22 +1522,29 @@ mod tests {
             limits: vec![limit("Weekly", 1.0, None)],
             refreshing: false,
         };
-        let mut slot = Slot::default();
-        slot.update(Err("offline".into()), start);
-        assert_eq!(slot.limits, None);
-        slot.update(Ok(Some(limits.clone())), start);
-        slot.update(
-            Err("offline".into()),
-            start + KEEP_AFTER_FAILURE - Duration::from_secs(1),
-        );
-        assert_eq!(slot.limits.as_ref(), Some(&limits));
-        slot.update(Err("offline".into()), start + KEEP_AFTER_FAILURE);
-        assert_eq!(slot.limits, None);
+        let readers = [Reader::default()];
+        let update = |read, at| readers[0].slot().update(read, at);
+        update(Err("offline".into()), start);
+        assert!(reply(&readers, start).is_empty());
+        update(Ok(Some(limits.clone())), start);
+        // A stale reading keeps its original sample time, even after a failed refresh.
+        let stale = start + KEEP_AFTER_FAILURE - Duration::from_secs(1);
+        let mut expected = json!([{
+            "agent": "Codex", "plan": null, "updated_at": NOW, "refreshing": true,
+            "limits": [{"label": "Weekly", "percent": 1.0, "resets_at": null, "severity": "normal"}]
+        }]);
+        assert_eq!(json!(reply(&readers, stale)), expected);
+        update(Err("offline".into()), stale);
+        expected[0]["refreshing"] = json!(false);
+        assert_eq!(json!(reply(&readers, stale)), expected);
+        let expired = start + KEEP_AFTER_FAILURE;
+        update(Err("offline".into()), expired);
+        assert!(reply(&readers, expired).is_empty());
         // A logout takes effect at once.
-        slot.update(Ok(Some(limits)), start);
-        slot.update(Ok(None), start);
-        assert_eq!(slot.limits, None);
-        assert_eq!(slot.error, None);
+        update(Ok(Some(limits)), start);
+        update(Ok(None), start);
+        assert!(reply(&readers, start).is_empty());
+        assert_eq!(readers[0].slot().error, None);
     }
 
     mod refresh {

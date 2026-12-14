@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Check subscription usage and reset times before assigning work with
+  `oodi agent-limits` or the `agent_limits` MCP tool
+  ([#433](https://github.com/oodi-dev/oodi/pull/433)).
+
 ### Fixed
 
 - On narrow screens, the **New workspace** and **New epic** footers wrap
@@ -20,6 +26,9 @@ actions, saved state, and API types can change in any release.
 - On narrow screens with a mouse, the pane map sits beside a chat's
   composer rather than covering its text, Send, and dictation buttons
   ([#431](https://github.com/oodi-dev/oodi/pull/431)).
+- Reopening Sessions selects the attached session, clears the last filter,
+  and takes arrow keys, Enter, and `/` right away
+  ([#437](https://github.com/oodi-dev/oodi/pull/437)).
 
 ## [0.0.251] - 2026-12-13
 

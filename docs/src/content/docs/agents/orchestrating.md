@@ -25,16 +25,43 @@ oodi prompt "$pane" 'Find and fix the flaky test in tests/server.test.ts.'
 final screen as JSON. Run several of these in the background to fan work out,
 then `oodi agents` to see where each one stands.
 
-## The three operations
+## Operations
 
 | Shell          | MCP tool         | REST                               | Does                                                    |
 | -------------- | ---------------- | ---------------------------------- | ------------------------------------------------------- |
 | `oodi agents` | `list_agents`    | `GET /api/agents`                  | Lists panes running an agent, with session, window, directory, and state |
+| `oodi agent-limits` | `agent_limits` | `GET /api/agent-limits`         | Reads your subscription windows and usage |
 | `oodi wait`   | `wait_for_agent` | `GET /api/panes/<pane-id>/wait`    | Waits until the agent reaches a state, or exits         |
 | `oodi prompt` | `send_prompt`    | `POST /api/panes/<pane-id>/prompt` | Submits a prompt and waits for the turn to finish       |
 
 Inside a pane the commands talk to that pane's server; elsewhere, to the
 running server of `--profile`.
+
+## Checking plan limits
+
+Before assigning work, run `oodi agent-limits` or call `agent_limits` with
+no arguments. Both return the same JSON array as `GET /api/agent-limits`
+and share the [Usage tab's readings](usage.md#plan-limits). In team mode,
+a pane uses its owner's logins. Requests with the server access token use
+the server's logins.
+
+- Each entry names the `agent` (such as `Claude Code` or `Codex`) and
+  `plan` (or `null`). Each window in `limits` has a `label`, `percent` used,
+  `severity` (`normal`, `warning`, or `critical`), and `resets_at` (Unix
+  seconds or `null`).
+- `updated_at` is the last successful read in Unix seconds. oodi shares
+  readings for 50 seconds. A refresh can be due or in progress
+  (`refreshing: true`). After a failed refresh, a sample up to 10 minutes
+  old can show `refreshing: false`. Check its age before using it.
+- A missing agent or window, or an empty array (`[]`), leaves capacity
+  unknown: the request succeeded, but no reading is available. A failed
+  request makes the CLI exit with status 1. Choose the provider explicitly.
+
+To see just the reported Claude Code and Codex readings, use
+
+```sh
+oodi agent-limits | jq '[.[] | select(.agent == "Claude Code" or .agent == "Codex")]'
+```
 
 ## Waiting
 
