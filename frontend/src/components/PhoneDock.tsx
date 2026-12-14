@@ -161,7 +161,7 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
   );
   const minimap = hasMinimap && (
     <PaneMinimap
-      docked
+      placement="dock"
       rects={computeRectsAndDividers(win.layout, { top: 0, left: 0, width: 100, height: 100 }, NO_OVERRIDES).rects}
       panes={win.panes}
       activePaneId={win.zoomed_pane ?? win.panes[win.active_pane]?.id ?? null}

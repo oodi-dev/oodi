@@ -828,12 +828,18 @@ try {
   agents.push(victim);
   await eye(victim.id).click();
   await replaysShown(page, 9);
-  const killButton = page
-    .locator('[data-agent-tiles] > div', { hasText: 'agent-kill' })
-    // The card's role makes its buttons presentational.
-    .locator('button[aria-label="Kill agent session"]');
-  await killButton.hover();
-  await page.getByRole('tooltip').filter({ hasText: 'Kill agent session (x)' }).waitFor({ timeout: 5000 });
+  const victimTile = page.locator('[data-agent-tiles] > div', { hasText: 'agent-kill' });
+  // Nine tiles are narrow, so their actions are in a menu; the card's role makes its buttons presentational.
+  const killButton = {
+    click: async () => {
+      await victimTile.locator('button[aria-label="Agent actions"]').click();
+      await page.getByRole('menuitem', { name: /^Kill agent session/ }).click();
+    },
+  };
+  await victimTile.locator('button[aria-label="Agent actions"]').click();
+  await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
   const interrupts = async () => {
     const output = await (await fetch(`${url}/api/panes/${victim.id}/output`, { headers })).text();
     // The echoed command has `int-$n`.

@@ -1208,6 +1208,104 @@ try {
   await browser.close();
 }
 
+// With a fine pointer, narrow screens dock the pane map beside a chat's composer, clear of its text and buttons.
+const fine = await launchBrowser();
+try {
+  const context = await fine.newContext({ viewport: { width: 375, height: 660 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await signIn(page);
+  const response = await page.request.post(`${url}/api/chats`, {
+    data: { session_id: null, pane_id: await firstPane(page), window: true, agent: 'codex' },
+  });
+  assert(response.ok(), await response.text());
+  const { pane_id: codex } = (await response.json()) as { pane_id: string };
+  await surface(page, codex).waitFor({ timeout: 20_000 });
+  const split = await page.request.post(`${url}/api/panes/${codex}/split`, { data: { direction: 'down' } });
+  assert(split.ok(), await split.text());
+  const { pane_id: shell } = (await split.json()) as { pane_id: string };
+  const corner = page.locator('[data-pane-minimap="corner"]');
+  const docked = surface(page, codex).locator('[data-pane-minimap="composer"]');
+  // The new shell shows with the map in its corner; the map selects the chat.
+  await page.locator(`[data-pane-id="${shell}"]`).first().waitFor();
+  await corner.getByRole('button', { name: /^Pane 0\b/ }).click();
+  await docked.waitFor();
+  assert.equal(await corner.count(), 0);
+  const input = composer(page, codex);
+  const draft = 'a draft beside the pane map';
+  await clickInPlace(input);
+  await page.keyboard.type(draft);
+
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const clearOfMap = async (what: string) => {
+    const boxes = await page.evaluate((pane) => {
+      const box = (el: Element | null): Box | null => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      const chat = document.querySelector(`[data-chat-pane="${pane}"]`)!;
+      const focused = document.activeElement;
+      return {
+        map: box(document.querySelector('[data-pane-minimap]')),
+        chat: box(chat),
+        viewport: { left: 0, top: 0, right: innerWidth, bottom: innerHeight },
+        input: box(chat.querySelector('[data-chat-input]')),
+        // With its focus ring.
+        focused: focused && chat.contains(focused) ? box(focused) : null,
+        focusedLabel: focused?.getAttribute('aria-label') ?? focused?.tagName ?? null,
+      };
+    }, codex);
+    const details = `${what}: ${JSON.stringify(boxes)}`;
+    const ring = 3;
+    const overlaps = (a: Box, b: Box) =>
+      a.left < b.right + ring && b.left - ring < a.right && a.top < b.bottom + ring && b.top - ring < a.bottom;
+    const inside = (a: Box, b: Box) =>
+      a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+    assert(boxes.map && boxes.chat && boxes.input && boxes.focused, details);
+    assert(inside(boxes.map, boxes.chat) && inside(boxes.chat, boxes.viewport), details);
+    for (const box of [boxes.input, boxes.focused]) {
+      assert(inside(box, boxes.chat), details);
+      assert(!overlaps(box, boxes.map), details);
+    }
+    return boxes.focusedLabel;
+  };
+  // Tab from the message through the composer's buttons to Send; each stays clear of the map.
+  const tabToSend = async (size: string) => {
+    await clickInPlace(input);
+    assert.equal(await input.textContent(), draft, `the draft at ${size}`);
+    await clearOfMap(`the message at ${size}`);
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 6 && seen.at(-1) !== 'Send'; i++) {
+      await page.keyboard.press('Tab');
+      seen.push(await clearOfMap(`after ${i + 1} Tab at ${size}`));
+    }
+    assert.equal(seen.at(-1), 'Send', `${size}: ${seen.join(', ')}`);
+  };
+  await tabToSend('375 × 660');
+  await page.setViewportSize({ width: 700, height: 470 });
+  await tabToSend('700 × 470');
+  // Wide, both panes show and the map goes; the draft stays.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await until('no map on a wide screen', async () => (await page.locator('[data-pane-minimap]').count()) === 0);
+  await page.locator(`[data-pane-id="${shell}"]`).first().waitFor();
+  assert.equal(await input.textContent(), draft);
+  await page.setViewportSize({ width: 767, height: 600 });
+  await docked.waitFor();
+  await tabToSend('767 × 600');
+  // The docked map selects the shell, whose corner holds it again, and the chat back with its draft.
+  await docked.getByRole('button', { name: /^Pane 1\b/ }).click();
+  await corner.waitFor();
+  await corner.getByRole('button', { name: /^Pane 0\b/ }).click();
+  await docked.waitFor();
+  await tabToSend('767 × 600, back');
+  assert.deepEqual(errors, []);
+  await context.close();
+} finally {
+  await fine.close();
+}
+
 // On a phone, the composer sits above the dock.
 const phone = await launchBrowser(webkit);
 try {

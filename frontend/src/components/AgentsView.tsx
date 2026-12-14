@@ -10,6 +10,7 @@ import {
   VStack,
 } from '@astryxdesign/core/Layout';
 import { Card } from '@astryxdesign/core/Card';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Heading } from '@astryxdesign/core/Heading';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
@@ -23,7 +24,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Selector, SelectorOption, type SelectorOptionData } from '@astryxdesign/core/Selector';
-import { Bot, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X } from 'lucide-react';
+import { Bot, Ellipsis, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import { forgeKey, useStore } from '../state/store';
 import { AGENT_CLIS } from '../generated/protocol';
 import { ClientMessage } from '../protocol/messages';
@@ -209,10 +210,20 @@ const SIDEBAR_WIDTH = 320;
 // Per-tile card chrome around the terminal (padding, border, header and detail rows).
 const CHROME_W = 24;
 const CHROME_H = 84;
+// Below this, a tile's state moves to its detail row and its actions to a menu.
+const COMPACT_TILE_W = 400;
 const FALLBACK_SIZE = { w: 640, h: 400 };
 const MIN_SCALE = 0.1;
 // How long a mirror may take to report its size before it gets the fallback.
 const SIZE_WAIT_MS = 2000;
+
+interface TileAction {
+  action: string;
+  label: string;
+  key: string;
+  icon: LucideIcon;
+  run: () => void;
+}
 
 interface Size {
   w: number;
@@ -945,7 +956,9 @@ export function AgentsView({ route, send, request }: Props) {
       </VStack>
       <HStack gap={2} vAlign="center" hAlign="between">
         <Text type="supporting" hasTabularNumbers>
-          {shown.length ? `${shown.length} of ${entries.length} shown` : `${entries.length} agents`}
+          {shown.length
+            ? `${shown.length} of ${entries.length} shown`
+            : `${entries.length} agent${entries.length === 1 ? '' : 's'}`}
         </Text>
         {entries.length > 0 && (
           <Button
@@ -1098,6 +1111,49 @@ export function AgentsView({ route, send, request }: Props) {
           const spent = usage(entry);
           const context = chatContext(entry);
           const time = since(entry);
+          const width = size ? size.w + CHROME_W : FALLBACK_SIZE.w;
+          const compact = width < COMPACT_TILE_W;
+          const actions: TileAction[] = [
+            ...(entry.chat
+              ? [
+                  {
+                    action: 'agent-chat',
+                    label: 'Open chat',
+                    key: 'i',
+                    icon: MessagesSquare,
+                    run: () => liveKeys.run('agent-chat', { selected: entry }),
+                  },
+                ]
+              : []),
+            {
+              action: 'agent-reset',
+              label: 'Reset agent state',
+              key: 'r',
+              icon: RotateCcw,
+              run: () => {
+                reset(entry);
+                // A focused button would keep Tab inside the panel.
+                dialogRef.current?.focus();
+              },
+            },
+            {
+              action: 'agent-show',
+              label: 'Hide live pane',
+              key: 'space',
+              icon: EyeOff,
+              run: () => {
+                toggleShown(entry);
+                dialogRef.current?.focus();
+              },
+            },
+            {
+              action: 'agent-kill',
+              label: 'Kill agent session',
+              key: 'x',
+              icon: X,
+              run: () => liveKeys.run('agent-kill', { selected: entry }),
+            },
+          ];
           // The row gap, as a line of its own (gap-x-3's height).
           const rowBreak = packed.lines.some((line, row) => row > 0 && line[0] === i) && (
             <VStack key={`break-${entry.paneId}`} aria-hidden className="h-3 basis-full" />
@@ -1108,7 +1164,7 @@ export function AgentsView({ route, send, request }: Props) {
             <VStack
               key={entry.paneId}
               data-agent-tile={entry.paneId}
-              width={size ? size.w + CHROME_W : FALLBACK_SIZE.w}
+              width={width}
               height={size ? size.h + CHROME_H : FALLBACK_SIZE.h}
               className={size ? undefined : 'pointer-events-none absolute opacity-0'}
             >
@@ -1120,96 +1176,69 @@ export function AgentsView({ route, send, request }: Props) {
                 height="100%"
               >
                 <VStack gap={2} className="h-full min-h-0">
-                  <HStack gap={2} vAlign="center" className="min-w-0">
+                  <HStack gap={2} vAlign="center" className="h-7 min-w-0 shrink-0">
                     {n < 9 && <Kbd keys={String(n + 1)} />}
-                    <Text maxLines={1} className="min-w-0 flex-1">
+                    <Text maxLines={1} className="min-w-0 flex-1" data-agent-title>
                       <Text color="secondary" className="btm-mono">
                         {entry.sessionName}
                       </Text>{' '}
                       <Text className="btm-mono">{entry.windowName}</Text>{' '}
                       <Text color="secondary">{paneLabel(entry)}</Text>
                     </Text>
-                    <HStack gap={1} vAlign="center" className="shrink-0">
-                      <AgentStatusBadge status={entry.agentStatus} />
-                      {time && (
-                        <Text type="supporting" color="secondary" hasTabularNumbers>
-                          {time}
-                        </Text>
-                      )}
-                      {entry.chat && (
-                        <IconButton
-                          label="Open chat"
-                          tooltip="Open chat (i)"
-                          icon={<MessagesSquare />}
-                          variant="ghost"
-                          size="sm"
-                          data-agent-action="agent-chat"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            liveKeys.run('agent-chat', { selected: entry });
-                          }}
-                        />
-                      )}
-                      <IconButton
-                        label="Reset agent state"
-                        tooltip="Reset agent state (r)"
-                        data-agent-action="agent-reset"
-                        icon={<RotateCcw />}
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          reset(entry);
-                          // A focused button would keep Tab inside the panel.
-                          dialogRef.current?.focus();
-                        }}
-                      />
-                      <IconButton
-                        label="Hide live pane"
-                        tooltip="Hide live pane (space)"
-                        icon={<EyeOff />}
-                        data-agent-action="agent-show"
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          toggleShown(entry);
-                          dialogRef.current?.focus();
-                        }}
-                      />
-                      <IconButton
-                        label="Kill agent session"
-                        tooltip="Kill agent session (x)"
-                        data-agent-action="agent-kill"
-                        icon={<X />}
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          liveKeys.run('agent-kill', { selected: entry });
-                        }}
-                      />
-                    </HStack>
+                    {!compact && (
+                      <HStack gap={1} vAlign="center" className="shrink-0">
+                        <AgentStatusBadge status={entry.agentStatus} />
+                        {time && (
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {time}
+                          </Text>
+                        )}
+                        {actions.map((action) => (
+                          <IconButton
+                            key={action.action}
+                            label={action.label}
+                            tooltip={`${action.label} (${action.key})`}
+                            icon={<action.icon />}
+                            variant="ghost"
+                            size="sm"
+                            data-agent-action={action.action}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              action.run();
+                            }}
+                          />
+                        ))}
+                      </HStack>
+                    )}
                   </HStack>
+                  {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
                   <HStack gap={2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
+                    {compact && (
+                      <HStack gap={1} vAlign="center" className="min-w-0 shrink overflow-hidden">
+                        <AgentStatusBadge status={entry.agentStatus} className="min-w-0" />
+                        {time && (
+                          <Text type="supporting" color="secondary" hasTabularNumbers className="shrink-0">
+                            {time}
+                          </Text>
+                        )}
+                      </HStack>
+                    )}
                     <Text type="supporting" color="secondary" maxLines={1} className="min-w-0 flex-1">
                       {detail}
                     </Text>
-                    {status ? (
-                      <ForgeBadge status={status} size="sm" />
-                    ) : (
-                      entry.git?.branch && (
-                        <Text type="supporting" color="secondary" maxLines={1} className="btm-mono max-w-1/3 min-w-0">
-                          {entry.git.branch}
-                        </Text>
-                      )
-                    )}
-                    {context && <ChatContext context={context} supporting className="shrink-0" />}
-                    {spent && (
+                    {!compact &&
+                      (status ? (
+                        <ForgeBadge status={status} size="sm" />
+                      ) : (
+                        entry.git?.branch && (
+                          <Text type="supporting" color="secondary" maxLines={1} className="btm-mono max-w-1/3 min-w-0">
+                            {entry.git.branch}
+                          </Text>
+                        )
+                      ))}
+                    {!compact && context && <ChatContext context={context} supporting className="shrink-0" />}
+                    {!compact && spent && (
                       <Text
                         type="supporting"
                         color="secondary"
@@ -1219,6 +1248,44 @@ export function AgentsView({ route, send, request }: Props) {
                       >
                         {spent}
                       </Text>
+                    )}
+                    {compact && (
+                      <DropdownMenu
+                        alignment="end"
+                        hasChevron={false}
+                        renderTrigger={(trigger) => (
+                          <IconButton
+                            {...trigger}
+                            label="Agent actions"
+                            tooltip="Agent actions"
+                            icon={<Ellipsis />}
+                            variant="ghost"
+                            size="sm"
+                            className="shrink-0"
+                            data-agent-actions
+                            onClick={(e) => {
+                              // The card would select instead.
+                              e.preventDefault();
+                              e.stopPropagation();
+                              trigger.onClick?.(e);
+                            }}
+                          />
+                        )}
+                        items={actions.map((action) => ({
+                          id: action.action,
+                          label: action.label,
+                          icon: action.icon,
+                          variant: action.action === 'agent-kill' ? 'destructive' : 'default',
+                          endContent: <Kbd keys={action.key} />,
+                          onClick: () => {
+                            action.run();
+                            // After the menu returns focus to its trigger.
+                            requestAnimationFrame(() => {
+                              if (action.action !== 'agent-chat') dialogRef.current?.focus();
+                            });
+                          },
+                        }))}
+                      />
                     )}
                   </HStack>
                   <VStack
