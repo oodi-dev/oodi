@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The file browser says “No matches” for an unmatched filter and clears the
+  preview while no filter or search result is focused. Closing a filter keeps
+  the focused file ([#TBD](https://github.com/oodi-dev/oodi/pull/TBD)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added

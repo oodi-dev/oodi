@@ -121,7 +121,11 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
             />
           );
         })}
-        {visible.length === 0 && <Placeholder>Empty directory</Placeholder>}
+        {visible.length === 0 && (
+          <Placeholder>
+            {isFilterActive && filterQuery && entries.length > 0 ? 'No matches' : 'Empty directory'}
+          </Placeholder>
+        )}
       </div>
     </ScrollableArea>
   );
