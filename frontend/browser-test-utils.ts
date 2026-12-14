@@ -162,6 +162,8 @@ const NOT_ACTIONS = [
   // A timeline's segment bars scroll to their step and hold its times' tooltip: the pointer's way to what keys
   // reach by scrolling the detail (the epic's keys.md).
   '[data-timeline-segment]',
+  // A narrow live tile's actions menu: its items are the tile's actions, each with its key.
+  '[data-agent-actions]',
 ];
 
 /**

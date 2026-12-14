@@ -50,7 +50,9 @@ several code points is undone instead, since shells delete those differently
 (fish a grapheme per Backspace, bash a code point).
 Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
 only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
-select another. Phones replace the key bar and status bar with `PhoneDock` in
+select another. Without `PhoneDock` it floats in the pane's corner, except
+over a shown chat, whose composer row docks it (`placement="composer"`) so it
+covers no text or buttons. Phones replace the key bar and status bar with `PhoneDock` in
 the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it

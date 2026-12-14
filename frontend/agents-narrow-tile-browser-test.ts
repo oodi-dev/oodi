@@ -1,0 +1,190 @@
+/** Live panes tiles fit their chrome to narrow terminals. Run with `bun browser-test-stack.ts agents-narrow-tile-browser-test.ts`. */
+import assert from 'node:assert/strict';
+import type { Page } from 'playwright';
+import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+
+const navigate = (page: Page, path: string) =>
+  page.evaluate(async (path) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().navigateFn(path);
+  }, path);
+
+/** The tile's chrome: whether its parts fit inside it and what they read. */
+const tileGeometry = (page: Page, pane: string) =>
+  page.evaluate((pane) => {
+    const tile = document.querySelector<HTMLElement>(`[data-agent-tile="${pane}"]`)!;
+    const box = tile.getBoundingClientRect();
+    const inside = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 0.5;
+    };
+    const title = tile.querySelector<HTMLElement>('[data-agent-title]')!;
+    const buttons = [...tile.querySelectorAll('[data-agent-action], [data-agent-actions]')].filter(
+      (el) => el.getBoundingClientRect().width > 0,
+    );
+    return {
+      width: box.width,
+      mirrorTop: tile.querySelector('[data-agent-mirror]')!.getBoundingClientRect().top - box.top,
+      // CHROME_H in AgentsView.tsx, which packing reserves.
+      chrome: tile.clientHeight - tile.querySelector<HTMLElement>('[data-agent-mirror]')!.offsetHeight,
+      compact: tile.querySelector('[data-agent-actions]') !== null,
+      title: title.innerText,
+      titleWidth: title.getBoundingClientRect().width,
+      titleInside: inside(title),
+      buttons: buttons.map((el) => ({
+        name: el.getAttribute('aria-label'),
+        inside: inside(el),
+      })),
+    };
+  }, pane);
+
+const browser = await launchBrowser();
+try {
+  const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().terminals.size > 0;
+  });
+  const first = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return [...useStore.getState().terminals.keys()][0] as string;
+  });
+
+  // A Codex chat in the left of three side-by-side panes.
+  const chat = await step('a chat in a tall narrow pane', async () => {
+    const created = await page.request.post(`${url}/api/chats`, { data: { pane_id: first, agent: 'codex' } });
+    assert(created.ok(), await created.text());
+    const { pane_id } = (await created.json()) as { pane_id: string };
+    for (let i = 0; i < 2; i++) {
+      const split = await page.request.post(`${url}/api/panes/${pane_id}/split`, {
+        data: { direction: 'right', select: false },
+      });
+      assert(split.ok(), await split.text());
+    }
+    await page.locator(`[data-chat-pane="${pane_id}"]`).waitFor({ timeout: 20_000 });
+    return pane_id;
+  });
+
+  const view = page.locator('[data-agents-view]');
+  const row = page.locator(`[data-agent-row="${chat}"]`);
+  const tile = page.locator(`[data-agent-tile="${chat}"]`);
+  await page.setViewportSize({ width: 375, height: 660 });
+  await navigate(page, '/agents/live');
+  await row.waitFor();
+  await step('one agent is singular', async () => {
+    await view.getByText('1 agent', { exact: true }).waitFor();
+  });
+
+  await step('Space shows the selected agent in a narrow tile', async () => {
+    await view.focus();
+    await page.keyboard.press('1');
+    await page.keyboard.press(' ');
+    await tile.waitFor();
+    await view.getByText('1 of 1 shown', { exact: true }).waitFor();
+    await settled(page);
+    const geometry = await tileGeometry(page, chat);
+    const detail = JSON.stringify(geometry);
+    assert.equal(geometry.chrome, 84, detail);
+    assert(geometry.compact, `the narrow tile keeps all its actions: ${detail}`);
+    assert(geometry.titleInside && geometry.titleWidth >= 40, `no readable title: ${detail}`);
+    assert(geometry.title.includes('codex') || geometry.title.length >= 4, `title: ${detail}`);
+    assert(
+      geometry.buttons.every((b) => b.inside),
+      `clipped actions: ${detail}`,
+    );
+  });
+
+  await step('the compact menu reaches its actions', async () => {
+    await tile.getByRole('button', { name: 'Agent actions', exact: true }).click();
+    for (const name of ['Open chat', 'Reset agent state', 'Hide live pane', 'Kill agent session'])
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Hide live pane/ }).waitFor({ state: 'hidden' });
+    await view.focus();
+  });
+
+  await step('Space hides it and shows it again', async () => {
+    await page.keyboard.press(' ');
+    await tile.waitFor({ state: 'detached' });
+    await view.getByText('1 agent', { exact: true }).waitFor();
+    await page.keyboard.press(' ');
+    await tile.waitFor();
+  });
+
+  await step('the menu hides the tile', async () => {
+    await tile.getByRole('button', { name: 'Agent actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Hide live pane/ }).click();
+    await tile.waitFor({ state: 'detached' });
+    await page.keyboard.press(' ');
+    await tile.waitFor();
+  });
+
+  await step('i activates the chat', async () => {
+    await view.focus();
+    await page.keyboard.press('i');
+    await view.waitFor({ state: 'detached' });
+    await page.locator(`[data-chat-pane="${chat}"]`).waitFor();
+  });
+
+  await step('at desktop size, a wide agent keeps inline actions beside the narrow one', async () => {
+    await page.setViewportSize({ width: 1300, height: 900 });
+    const created = await page.request.post(`${url}/api/chats`, { data: { agent: 'codex', pane_id: chat, window: true } });
+    assert(created.ok(), await created.text());
+    const wide = ((await created.json()) as { pane_id: string }).pane_id;
+    await page.locator(`[data-chat-pane="${wide}"]`).waitFor({ timeout: 20_000 });
+    await navigate(page, '/agents/live');
+    // The mirror outlived the visit to the pane.
+    await tile.waitFor();
+    await view.getByText('1 of 2 shown', { exact: true }).waitFor();
+    await view.getByRole('button', { name: 'Show all', exact: true }).click();
+    await view.getByText('2 of 2 shown', { exact: true }).waitFor();
+    await page.locator(`[data-agent-tile="${wide}"]`).waitFor();
+    await settled(page);
+    const narrowTile = await tileGeometry(page, chat);
+    const wideTile = await tileGeometry(page, wide);
+    const detail = JSON.stringify({ narrowTile, wideTile });
+    assert(narrowTile.compact, detail);
+    assert(!wideTile.compact && wideTile.width >= 400, detail);
+    assert.deepEqual(
+      wideTile.buttons.map((b) => b.name),
+      ['Open chat', 'Reset agent state', 'Hide live pane', 'Kill agent session'],
+      detail,
+    );
+    for (const t of [narrowTile, wideTile]) assert(t.buttons.every((b) => b.inside) && t.titleInside, detail);
+    // Same chrome height, so packing holds for both; side by side, within the area.
+    assert(Math.abs(narrowTile.mirrorTop - wideTile.mirrorTop) <= 0.5, detail);
+    assert(narrowTile.chrome === 84 && wideTile.chrome === 84, detail);
+    const area = await page.locator('[data-agent-tiles]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    });
+    const rects = await page
+      .locator('[data-agent-tile]')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+    const [a, b] = rects;
+    assert(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `tiles overlap: ${JSON.stringify(rects)}`);
+    for (const r of rects)
+      assert(r.left >= area.left - 0.5 && r.right <= area.right + 0.5 && r.top >= area.top - 0.5 && r.bottom <= area.bottom + 0.5, `outside: ${JSON.stringify({ area, rects })}`);
+  });
+
+  await step('several agents are plural', async () => {
+    await view.getByRole('button', { name: 'Hide all', exact: true }).click();
+    await view.getByText('2 agents', { exact: true }).waitFor();
+  });
+
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}
+console.log('Agents narrow tile browser tests passed.');
+process.exit(0);
