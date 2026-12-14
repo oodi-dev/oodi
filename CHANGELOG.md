@@ -8,11 +8,24 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Check subscription usage and reset times before assigning work with
+  `oodi agent-limits` or the `agent_limits` MCP tool
+  ([#433](https://github.com/oodi-dev/oodi/pull/433)).
+
 ### Fixed
 
 - Narrow Live panes tiles keep the pane name readable and move their actions
   into a menu, and a single agent is counted as “1 agent”
-  ([#437](https://github.com/oodi-dev/oodi/pull/437)).
+  ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- On narrow screens, the **New workspace** and **New epic** footers wrap
+  their submit shortcut onto its own line instead of clipping it or
+  running into Cancel
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#428](https://github.com/oodi-dev/oodi/pull/428)).
 
 ## [0.0.251] - 2026-12-13
 

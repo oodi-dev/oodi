@@ -5,12 +5,13 @@
  * and worktree list run with the asking member's `HOME`.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import { launchBrowser, mcpClient, poll, signInAs, step, teamMembers } from './browser-test-utils';
+import type { AgentLimits } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -25,9 +26,22 @@ const homeOf = (page: Page) =>
       .then((account) => account.home as string),
   );
 
-type Limits = { agent: string; plan: string | null }[];
-const limitsOf = (page: Page) =>
-  page.evaluate(() => fetch('/api/agent-limits', { cache: 'no-store' }).then((r) => r.json())) as Promise<Limits>;
+const limitsOf = (page: Page): Promise<AgentLimits[]> =>
+  page.evaluate(() => fetch('/api/agent-limits', { cache: 'no-store' }).then((r) => r.json()));
+
+/** Run the CLI with the member's pane token. */
+async function paneLimits(page: Page, home: string) {
+  const [session] = await (await page.request.get(`${url}/api/sessions`)).json();
+  const window = await page.request.post(`${url}/api/sessions/${session.id}/windows`, {
+    data: { select: false, command: { shell: '"$OODI_BIN" agent-limits > "$HOME/limits.json"' } },
+  });
+  assert(window.ok(), await window.text());
+  const { pane_id } = await window.json();
+  const exit = await page.request.get(`${url}/api/panes/${pane_id}/exit?timeout_ms=20000`);
+  assert(exit.ok(), await exit.text());
+  assert.equal((await exit.json()).status, 0);
+  return JSON.parse(readFileSync(path.join(home, 'limits.json'), 'utf8'));
+}
 
 const browser = await launchBrowser();
 try {
@@ -37,19 +51,79 @@ try {
   const bobHome = await homeOf(bob);
   assert.notEqual(adaHome, bobHome);
 
-  await step("each member gets their own logins' plan limits", async () => {
+  await step("REST, CLI and MCP share the caller's plan limits", async () => {
     // The fake claude answers only in a home with this file, named after it.
     for (const home of [adaHome, bobHome]) writeFileSync(path.join(home, '.fake-limits'), '');
-    const plan = (limits: Limits) => limits.find((agent) => agent.agent === 'Claude Code')?.plan;
-    // A first read is waited for.
-    assert.equal(plan(await limitsOf(ada)), path.basename(adaHome));
-    assert.equal(plan(await limitsOf(bob)), path.basename(bobHome));
-    // The access token runs them as the server, whose home has no logins here.
-    const server = (await (
-      await fetch(`${url}/api/agent-limits`, { headers: { Authorization: `Bearer ${token}` } })
-    ).json()) as Limits;
-    assert.equal(plan(server), undefined);
-    // The Usage tab shows Bob his.
+    writeFileSync(
+      path.join(bobHome, '.fake-codex-limits'),
+      JSON.stringify({
+        planType: 'pro',
+        primary: { windowDurationMins: 300, usedPercent: 100, resetsAt: 1900000000 },
+        secondary: { windowDurationMins: 10080, usedPercent: 83.5, resetsAt: 1900100000 },
+      }),
+    );
+    const auth = { Authorization: `Bearer ${token}` };
+    const mcp = await mcpClient(url, auth);
+    const tool = (await mcp.list()).find((t: { name: string }) => t.name === 'agent_limits');
+    assert.equal(tool?.annotations?.readOnlyHint, true);
+    // One MCP session, a different caller on each request.
+    for (const [page, home] of [
+      [ada, adaHome],
+      [bob, bobHome],
+    ] as const) {
+      const cookie = (await page.context().cookies()).find((c) => c.name === '__Host-oodi_member');
+      assert(cookie);
+      // Both callers wait for the first read, then REST sees the same sample.
+      const [fromMcp, fromCli] = await Promise.all([
+        mcp.call('agent_limits', {}, { Cookie: `${cookie.name}=${cookie.value}` }),
+        paneLimits(page, home),
+      ]);
+      const limits = await limitsOf(page);
+      assert.deepEqual(fromMcp, limits);
+      assert.deepEqual(fromCli, limits);
+      assert.equal(limits.length, page === bob ? 2 : 1);
+      assert.equal(limits[0].agent, 'Claude Code');
+      assert.equal(limits[0].plan, path.basename(home));
+      assert.deepEqual(limits[0].limits, [
+        { label: 'Current session', percent: 10, severity: 'normal', resets_at: null },
+      ]);
+      if (page === bob) {
+        assert.equal(limits[1].agent, 'Codex');
+        assert.equal(limits[1].plan, 'pro');
+        assert.deepEqual(limits[1].limits, [
+          { label: '5-hour', percent: 100, severity: 'critical', resets_at: 1900000000 },
+          { label: 'Weekly', percent: 83.5, severity: 'warning', resets_at: 1900100000 },
+        ]);
+      }
+      assert(limits.every((row) => row.updated_at > 0 && row.refreshing === false));
+    }
+    // The server has no logins. No readings is a successful empty array.
+    assert.deepEqual(await (await fetch(`${url}/api/agent-limits`, { headers: auth })).json(), []);
+    assert.deepEqual(await mcp.call('agent_limits', {}), []);
+    await assert.rejects(mcp.call('agent_limits', {}, {}), /mcp: 401/);
+  });
+
+  await step('the CLI distinguishes no readings from failed authentication', () => {
+    const cli = (token: string) =>
+      spawnSync(path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi'), ['agent-limits'], {
+        // Not as the pane running the tests.
+        env: {
+          ...process.env,
+          OODI_PANE_ID: '',
+          OODI_API_URL: process.env.OODI_TEST_BACKEND_URL ?? url,
+          OODI_AUTH_TOKEN: token,
+        },
+        encoding: 'utf8',
+      });
+    const empty = cli(token);
+    assert.equal(empty.status, 0);
+    assert.deepEqual(JSON.parse(empty.stdout), []);
+    const denied = cli('invalid');
+    assert.equal(denied.status, 1);
+    assert.equal(denied.stdout, '');
+  });
+
+  await step("the Usage tab shows Bob's readings", async () => {
     await bob.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().navigateFn('/agents/usage');

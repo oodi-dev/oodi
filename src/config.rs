@@ -716,6 +716,10 @@ pub enum SubCommand {
     /// Inside an oodi pane this targets that pane's server; otherwise the
     /// `--profile` server.
     Agents,
+    /// Print your agents' subscription limits as JSON, with percent used per
+    /// window, severity, and reset times. Check updated_at (Unix seconds) and
+    /// refreshing for cached readings. Missing limits mean unknown capacity.
+    AgentLimits,
     /// Wait until the agent in PANE is idle, done, or blocked (or a `--state`),
     /// then print its status as JSON. Exits 2 on timeout.
     Wait {
