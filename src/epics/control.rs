@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{folder, planner, refresh, EpicId, EpicState, EpicView, Epics};
 use crate::session::manager::SessionManager;
@@ -179,8 +180,7 @@ pub struct NewEpic {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub effort: Option<String>,
-    /// Its planner may start the tasks it creates; else they wait as drafts
-    /// for the user.
+    /// Let the planner start tasks and add reviews to started tasks in this epic.
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub planner_starts: bool,
@@ -230,7 +230,7 @@ pub enum EpicAction {
     /// Start its planner in a new workspace in `repo`, which becomes its
     /// primary repository (by default the epic's), or a new planner agent
     /// in its workspace if the last one is gone. `planner_starts` sets
-    /// whether it may start tasks. Giving agent, model or effort replaces
+    /// whether it may start tasks and add reviews. Giving agent, model or effort replaces
     /// the saved selection. Omit all three to reuse it.
     StartPlanner {
         #[serde(default)]
@@ -516,13 +516,13 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
 /// may not: tasks' agents never start, cancel, close, or delete, nor accept
 /// or discard a compaction; a planner edits its own epic's docs (and starts
 /// compacting them), closes it (without canceling tasks or forcing), and
-/// starts its drafts only if the epic lets it. Returns the caller's role.
+/// starts its drafts only if the epic lets it. Returns the planner's pane.
 async fn check_role(
     state: &AppState,
     caller: TaskCaller,
     id: EpicId,
     action: &EpicAction,
-) -> Result<Option<Role>, String> {
+) -> Result<Option<Uuid>, String> {
     // Compacting changes nothing until the user accepts it.
     let docs = matches!(
         action,
@@ -540,12 +540,11 @@ async fn check_role(
             verb(action)
         ))
     };
-    let role = crate::tasks::control::role_of(state, caller).await;
-    match role {
-        Some(Role::Task(_)) if docs || matches!(action, EpicAction::Reopen) => Ok(role),
-        Some(role @ Role::Task(_)) => refuse(role),
-        Some(role @ Role::Planner(own)) if own != id => refuse(role),
-        Some(role @ Role::Planner(_)) => {
+    match crate::tasks::control::role_and_pane(state, caller).await {
+        Some((Role::Task(_), _)) if docs || matches!(action, EpicAction::Reopen) => Ok(None),
+        Some((role @ Role::Task(_), _)) => refuse(role),
+        Some((role @ Role::Planner(own), _)) if own != id => refuse(role),
+        Some((role @ Role::Planner(_), pane)) => {
             let starts = state
                 .read()
                 .await
@@ -563,7 +562,7 @@ async fn check_role(
                 _ => false,
             };
             if allowed {
-                Ok(Some(role))
+                Ok(Some(pane))
             } else {
                 refuse(role)
             }
@@ -623,7 +622,7 @@ async fn act_inner(
     if epics.get(id).is_none() {
         return Err(format!("No epic E{id}"));
     }
-    let role = check_role(state, caller, id, &action).await?;
+    let planner = check_role(state, caller, id, &action).await?;
     match action {
         EpicAction::Include { doc } => set_included(&epics, id, &doc, true)?,
         EpicAction::Reference { doc } => set_included(&epics, id, &doc, false)?,
@@ -704,10 +703,7 @@ async fn act_inner(
             });
             planner::close(state, id, cleanup, force, closing).await?;
         }
-        EpicAction::StartAll => {
-            let planner = matches!(role, Some(Role::Planner(_)));
-            start_all(state, id, planner).await?
-        }
+        EpicAction::StartAll => start_all(state, id, planner).await?,
         EpicAction::CancelAll => cancel_all(state, id).await?,
         EpicAction::Delete => {
             delete(state, id).await?;
@@ -925,7 +921,7 @@ pub async fn close(state: &AppState, id: EpicId, canceled: bool) -> Result<(), S
 /// Starts every draft in epic `id`, as one start each, checking each is
 /// still in it as it starts; for its `planner`, only while it may start
 /// tasks.
-pub async fn start_all(state: &AppState, id: EpicId, planner: bool) -> Result<(), String> {
+pub async fn start_all(state: &AppState, id: EpicId, planner: Option<Uuid>) -> Result<(), String> {
     let drafts: Vec<TaskId> = {
         let mgr = state.read().await;
         if mgr

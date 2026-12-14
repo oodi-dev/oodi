@@ -658,14 +658,15 @@ pub fn heard_of(mgr: &SessionManager, id: EpicId, task: TaskId, entry: String) {
 fn job(id: EpicId, title: &str, dir: &str, repo: &str, starts: bool) -> String {
     let starting = if starts {
         format!(
-            "E{id} lets you start tasks: create them without `--draft`, or start a draft with \
-`oodi task start N`, once its plan is settled. Tasks start in a worktree of their own and end \
-in a pull request."
+            "E{id} lets you start tasks. Create them without `--draft`, or start a draft with \
+`oodi task start N` once its plan is settled. While E{id} is open, you can append a review \
+to a started task here with `oodi task add-review N codex`. A task ready to merge goes back \
+to review. You can't remove reviews or merge tasks."
         )
     } else {
         format!(
-            "Create tasks as drafts (`--draft`): the user reviews and starts them, as E{id} \
-doesn't let you start tasks."
+            "Create tasks as drafts (`--draft`) for the user to review and start. E{id} \
+doesn't let you start tasks or add reviews after launch."
         )
     };
     format!(

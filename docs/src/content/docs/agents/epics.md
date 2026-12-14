@@ -53,7 +53,7 @@ that epic), or the unbound `new-epic` action opens the
 [New dialog](index.md#creating-tasks-epics-and-workspaces) on its **Epic**
 form, which asks for a title, the goal, which becomes `index.md`, and an optional primary repository. Once a repository is given, **Start a planner** starts the
 epic's [planner](#the-planner) there, and **Planner may start tasks** lets
-it start the tasks it creates. The **Task** form's **Epic** menu puts a
+it start tasks and add reviews after launch. The **Task** form's **Epic** menu puts a
 task in any open epic; it starts with the epic whose page you opened it
 from.
 
@@ -408,14 +408,20 @@ to you:
 | Turn its epic's blocked tasks back into drafts | Change another epic, or start a planner      |
 | Include and reference docs, and close its epic | Cancel the epic's tasks, force its close, or delete it |
 | Start tasks, only with `--planner-starts`      | Promote a workspace to a task                |
+| Add reviews after launch, only with `--planner-starts` | Remove reviews or merge tasks          |
 | Start [compacting](#compacting-docs) its docs  | Accept or discard a compaction               |
 
 Without `--planner-starts`, its tasks wait as drafts for you to review and
-start (`oodi epic start-all E3`). oodi enforces this for the planner's
-panes, as it keeps [tasks' agents](tasks.md#tasks-cant-create-tasks) from
-creating tasks, checking again as each change is made, so a task you move
-out of the epic or start meanwhile is out of its reach. A task's agents
-create drafts only, in their task's epic, and change no tasks.
+start (`oodi epic start-all E3`). The planner can still choose reviewers in
+a draft. With the permission, it can also run `oodi task add-review 12 codex`
+to [append a review](tasks.md#changing-review-stages) once task 12 is underway.
+This works only in its own open epic. In team mode the task and epic must
+have the same owner.
+
+oodi checks again when it adds the review. Moving the task out of the epic,
+closing the epic, revoking the permission or finishing the task prevents
+the change. [Task agents](tasks.md#tasks-cant-create-tasks) have their own
+rules.
 
 ### Hearing about tasks
 
