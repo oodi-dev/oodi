@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added

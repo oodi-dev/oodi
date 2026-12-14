@@ -65,6 +65,20 @@ function buildEntries(allSessions: SessionState[], limit: number): Entry[] {
   return ordered.slice(0, Math.max(1, limit));
 }
 
+/** The selected tile: its window, followed while shown, and its last slot. */
+interface Selection {
+  windowId: string | null;
+  idx: number;
+}
+
+/** `sel` in `entries`: its window's slot, or a nearby tile's if it's gone. */
+function resolveSelection(sel: Selection, entries: Entry[]): Selection {
+  const found = entries.findIndex((e) => e.windowId === sel.windowId);
+  const idx = found >= 0 ? found : Math.max(0, Math.min(sel.idx, entries.length - 1));
+  const windowId = entries[idx]?.windowId ?? null;
+  return idx === sel.idx && windowId === sel.windowId ? sel : { windowId, idx };
+}
+
 /**
  * The panes view zoomed out (prefix + w): live thumbnails of recently viewed
  * windows, from every session, each with its split layout of read-only
@@ -86,7 +100,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
   // window's, and keep their places while closed, for the zoom back in.
   const limit = getWindowGridCount(config);
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [selection, setSelection] = useState<Selection>({ windowId: null, idx: 0 });
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -94,16 +108,15 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       const next = buildEntries(allSessions, limit);
       setEntries(next);
       // Each open selects the shown window.
-      setSelectedIdx(
-        Math.max(
-          0,
-          next.findIndex((e) => e.windowId === shownWindowId),
-        ),
-      );
+      setSelection(resolveSelection({ windowId: shownWindowId, idx: 0 }, next));
     }
   }
+  // Live changes keep the selected window, or a tile near its slot.
   useEffect(() => {
-    if (open) setEntries(buildEntries(allSessions, limit));
+    if (!open) return;
+    const next = buildEntries(allSessions, limit);
+    setEntries(next);
+    setSelection((sel) => resolveSelection(sel, next));
   }, [open, allSessions, limit]);
 
   // The first open paints the tiles before the mirrors take the main thread.
@@ -135,10 +148,11 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
     return () => cancelAnimationFrame(id);
   }, [open]);
 
-  const clampedIdx = Math.min(selectedIdx, Math.max(0, entries.length - 1));
+  const clampedIdx = resolveSelection(selection, entries).idx;
   // Narrow screens scroll the tiles: keep the selected one in view, before
   // PanesView measures it for the zoom out (a parent's layout effect runs after).
   const selectedWindowId = entries[clampedIdx]?.windowId;
+  const selectIdx = (idx: number) => setSelection({ windowId: entries[idx]?.windowId ?? null, idx });
   useLayoutEffect(() => {
     if (!open || !selectedWindowId) return;
     rootRef.current
@@ -146,7 +160,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       ?.scrollIntoView({ block: 'nearest' });
     // Not on every update of the tiles, which would undo the user's scrolling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, clampedIdx]);
+  }, [open, selectedWindowId]);
 
   const select = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -184,7 +198,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
               : 0;
     if (step) {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(n - 1, Math.max(0, i + step)));
+      selectIdx(Math.min(n - 1, Math.max(0, clampedIdx + step)));
       return;
     }
     // Digits move the highlight to that 1-based tile.
@@ -192,7 +206,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
       const idx = parseInt(e.key, 10) - 1;
       if (idx < n) {
         e.preventDefault();
-        setSelectedIdx(idx);
+        selectIdx(idx);
       }
     }
   };
