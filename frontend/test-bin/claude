@@ -106,6 +106,19 @@ telemetry() {
     "$OODI_API_URL/api/panes/$OODI_PANE_ID/telemetry/v1/logs" >/dev/null || true
 }
 
+mcp() {
+  curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' "$OODI_API_URL/mcp" --data-binary "$@" 2>&1
+}
+
+mcp_session() {
+  local session
+  session=$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}' \
+    -D - -o /dev/null | tr -d '\r' | sed -n 's/^mcp-session-id: //p')
+  mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}' -H "Mcp-Session-Id: $session" >/dev/null || true
+  echo "$session"
+}
+
 turn() {
   step=$(printf '%s\n' "$1" | sed -n 's/.*oodi task report [a-z]* --step \([0-9][0-9]*\).*/\1/p' | head -n 1)
   hook UserPromptSubmit
@@ -119,7 +132,19 @@ turn() {
     "$OODI_BIN" task create --epic "$(cat "$dir/other-epic")" --draft --repo "$PWD" Elsewhere -- x \
       >"$dir/planner-elsewhere" 2>&1 || true
     # Renamed into place, as the test waits for it to exist.
-    "$OODI_BIN" task create --epic "E$epic" --repo "$PWD" Started -- x >"$dir/planner-start.tmp" 2>&1 || true
+    if "$OODI_BIN" task create --epic "E$epic" --repo "$PWD" Started -- x >"$dir/planner-start.tmp" 2>&1; then
+      id=$(cat "$dir/planner-start.tmp")
+      "$OODI_BIN" task add-review "$id" codex >"$dir/planner-add" 2>&1 || true
+      curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \
+        --data-binary '{"type":"add_stages","stages":[{"reviewer":null}]}' \
+        "$OODI_API_URL/api/tasks/$id/action" >"$dir/planner-rest" 2>&1 || true
+      session=$(mcp_session)
+      mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"task_action","arguments":{"task_id":'"$id"',"action":"add_stages","stages":[{"reviewer":{"cli":"claude"}}]}}}' \
+        -H "Mcp-Session-Id: $session" >"$dir/planner-mcp" || true
+      mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"task_action","arguments":{"task_id":'"$id"',"action":"remove_stage","stage_index":2}}}' \
+        -H "Mcp-Session-Id: $session" >"$dir/planner-remove.tmp" || true
+      mv "$dir/planner-remove.tmp" "$dir/planner-remove"
+    fi
     mv "$dir/planner-start.tmp" "$dir/planner-start"
     ;;
   *"finished since you last heard from oodi"*)
@@ -193,13 +218,7 @@ turn() {
     curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \
       --data-binary '{"title":"Another","repo":"/x","implementer":{"cli":"claude"}}' \
       "$OODI_API_URL/api/tasks" >"$dir/create-curl" 2>&1 || true
-    mcp() {
-      curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \
-        -H 'Accept: application/json, text/event-stream' "$OODI_API_URL/mcp" --data-binary "$@" 2>&1
-    }
-    session=$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}' \
-      -D - -o /dev/null | tr -d '\r' | sed -n 's/^mcp-session-id: //p')
-    mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}' -H "Mcp-Session-Id: $session" >/dev/null || true
+    session=$(mcp_session)
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Another","repo":"/x","implementer":{"cli":"claude"}}}}' \
       -H "Mcp-Session-Id: $session" >"$dir/create-mcp" || true
     bun - >"$dir/create-ws" 2>&1 <<'JS' || true

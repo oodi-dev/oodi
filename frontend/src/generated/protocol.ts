@@ -2097,8 +2097,7 @@ export type Epic = { id: number, title: string, state: EpicState,
  */
 repo: string | null,
 /**
- * Its planner may start the tasks it creates; else they wait as
- * drafts for the user.
+ * Let the planner start tasks and add reviews to started tasks in this epic.
  */
 planner_starts: boolean,
 /**
@@ -2266,8 +2265,7 @@ planner_pane: string | null, id: number, title: string, state: EpicState,
  */
 repo: string | null,
 /**
- * Its planner may start the tasks it creates; else they wait as
- * drafts for the user.
+ * Let the planner start tasks and add reviews to started tasks in this epic.
  */
 planner_starts: boolean,
 /**
@@ -2348,8 +2346,7 @@ model?: string,
  */
 effort?: string,
 /**
- * Its planner may start the tasks it creates; else they wait as drafts
- * for the user.
+ * Let the planner start tasks and add reviews to started tasks in this epic.
  */
 planner_starts?: boolean,
 /**

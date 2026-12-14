@@ -86,7 +86,7 @@ struct StartEpicPlannerParams {
     epic_id: crate::epics::EpicId,
     /// Its primary repository (a directory or a URL), if it has none yet.
     repo: Option<String>,
-    /// Let the planner start the tasks it creates; unset keeps the epic's setting.
+    /// Let the planner start tasks and add reviews in this epic. Omit to keep the setting.
     planner_starts: Option<bool>,
     /// Giving any of agent, model or effort replaces the saved selection.
     agent: Option<crate::tasks::AgentCli>,
@@ -224,7 +224,8 @@ struct TaskActionParams {
     delete_branch: Option<bool>,
     /// For cancel: keep its workspace (worktree, branch, and window) as a standalone one, which the user cleans up, rather than the task. Default false.
     keep_workspace: Option<bool>,
-    /// For add_stages: the review stages to add, as in create_task.
+    /// For add_stages, the reviews to append as in create_task. Epic planners
+    /// need planner_starts and can only add reviews in their own open epic.
     stages: Option<Vec<tasks::ReviewStage>>,
     /// For remove_stage: the stage's index from 0, as steps' `stage` gives it.
     stage_index: Option<usize>,
