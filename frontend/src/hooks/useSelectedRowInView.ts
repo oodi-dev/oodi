@@ -1,93 +1,87 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 
-/**
- * Where a row sits in its scroll viewport's band below the sticky header, in
- * layout pixels from the viewport's top: an opening dialog may be scaled.
- */
-function measure(viewport: HTMLElement, row: HTMLElement, header: HTMLElement | null) {
-  const view = viewport.getBoundingClientRect();
-  let scale = 1;
-  for (let el: Element | null = viewport; el; el = el.parentElement) {
-    const style = getComputedStyle(el);
-    if (style.transform !== 'none') scale *= new DOMMatrixReadOnly(style.transform).d;
-    if (style.scale !== 'none') {
-      const [x, y = x] = style.scale.split(' ');
-      scale *= Number(y);
-    }
+/** Watch the selected row in a scroll area with a sticky header. */
+function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement, index: number) {
+  // The opening dialog scales the whole viewport. Convert its border box back
+  // to layout pixels, the units of scrollTop. A hidden list has no box.
+  function measure() {
+    const view = viewport.getBoundingClientRect();
+    if (!view.height) return;
+    const scale = view.height / parseFloat(getComputedStyle(viewport).height);
+    const box = row.getBoundingClientRect();
+    return {
+      above: (header.getBoundingClientRect().bottom - box.top) / scale,
+      below: (box.bottom - view.top) / scale - viewport.clientTop - viewport.clientHeight,
+    };
   }
-  const box = row.getBoundingClientRect();
-  const top = (box.top - view.top) / scale;
+
+  let shown = true;
+  let lastTop = viewport.scrollTop;
+  const reveal = () => {
+    shown = true;
+    const gap = measure();
+    if (!gap) return;
+    // If the row is taller than the space below the header, show its top.
+    if (gap.above > 0) viewport.scrollTop -= gap.above;
+    else if (gap.below > 0) viewport.scrollTop += Math.min(gap.below, -gap.above);
+    lastTop = viewport.scrollTop;
+  };
+  const onScroll = () => {
+    if (viewport.scrollTop === lastTop) return;
+    lastTop = viewport.scrollTop;
+    const gap = measure();
+    if (gap) shown = gap.above <= 0.5 && gap.below <= 0.5;
+  };
+
+  // Media queries and column changes can reflow the list after a resize.
+  let frame = 0;
+  const refresh = () => {
+    if (shown) reveal();
+  };
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(refresh);
+  });
+  observer.observe(viewport);
+  if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
+  observer.observe(header);
+  observer.observe(row);
+  viewport.addEventListener('scroll', onScroll, { passive: true });
+  reveal();
   return {
-    top,
-    bottom: top + box.height / scale,
-    bandTop: viewport.clientTop + (header?.offsetHeight ?? 0),
-    bandBottom: viewport.clientTop + viewport.clientHeight,
+    row,
+    index,
+    refresh,
+    reveal,
+    dispose() {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      viewport.removeEventListener('scroll', onScroll);
+    },
   };
 }
 
-/**
- * Keeps a list's selected row in view below its sticky header. `reveal`
- * scrolls the viewport, and no other ancestor, just enough to show the row.
- * When the viewport, its content, header or row resizes, a row that was whole
- * before is revealed again; a list the user scrolled away stays put.
- */
-export function useSelectedRowInView(
-  locate: (viewport: HTMLElement) => { row: HTMLElement | null; header: HTMLElement | null },
-) {
-  const [viewport, setViewport] = useState<HTMLElement | null>(null);
-  const locateRef = useRef(locate);
-  locateRef.current = locate;
-  const shownRef = useRef(true);
-  // Where reveal last scrolled to, so its own scroll events are ignored.
-  const revealedTopRef = useRef<number | null>(null);
-  const observerRef = useRef<ResizeObserver | null>(null);
-  const watchedRef = useRef<Element[]>([]);
-
-  const reveal = useCallback(() => {
-    if (!viewport) return;
-    const { row, header } = locateRef.current(viewport);
-    // Their sizes can change without the viewport's.
-    const watch = [row, header].filter((el): el is HTMLElement => !!el);
-    for (const el of watchedRef.current) if (!watch.includes(el as HTMLElement)) observerRef.current?.unobserve(el);
-    for (const el of watch) observerRef.current?.observe(el);
-    watchedRef.current = watch;
-    if (!row) return;
-    const { top, bottom, bandTop, bandBottom } = measure(viewport, row, header);
-    // A row taller than the band shows its top.
-    if (top < bandTop) viewport.scrollTop -= bandTop - top;
-    else if (bottom > bandBottom) viewport.scrollTop += Math.min(bottom - bandBottom, top - bandTop);
-    revealedTopRef.current = viewport.scrollTop;
-    shownRef.current = true;
-  }, [viewport]);
-
-  useEffect(() => {
-    if (!viewport) return;
-    const onScroll = () => {
-      if (revealedTopRef.current !== null && Math.abs(viewport.scrollTop - revealedTopRef.current) < 1) return;
-      revealedTopRef.current = null;
-      const { row, header } = locateRef.current(viewport);
-      if (!row) return;
-      const { top, bottom, bandTop, bandBottom } = measure(viewport, row, header);
-      shownRef.current = top >= bandTop - 0.5 && bottom <= bandBottom + 0.5;
-    };
-    // Media queries and the list's own width re-render it after a resize; reveal once that settles.
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => shownRef.current && reveal());
-    });
-    observerRef.current = observer;
-    viewport.addEventListener('scroll', onScroll, { passive: true });
-    observer.observe(viewport);
-    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
-    return () => {
-      viewport.removeEventListener('scroll', onScroll);
-      observer.disconnect();
-      observerRef.current = null;
-      watchedRef.current = [];
-      cancelAnimationFrame(frame);
-    };
-  }, [viewport, reveal]);
-
-  return { viewportRef: setViewport, reveal };
+/** Lists call select after resolving focus. Explicit navigation can reveal the same row again. */
+export function useSelectedRowInView() {
+  const viewport = useRef<HTMLElement | null>(null);
+  const watched = useRef<ReturnType<typeof watchRow> | null>(null);
+  const viewportRef = useCallback((node: HTMLElement | null) => {
+    watched.current?.dispose();
+    watched.current = null;
+    viewport.current = node;
+  }, []);
+  const select = useCallback((index: number) => {
+    const list = viewport.current;
+    const row = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    // A fresh sample with the same selection and position leaves manual scrolling alone.
+    const previous = watched.current;
+    if (previous && previous.row === row && previous.index === index) return previous.refresh();
+    previous?.dispose();
+    const header = list?.querySelector<HTMLElement>('.sticky');
+    watched.current = list && row && header ? watchRow(list, row, header, index) : null;
+  }, []);
+  const reveal = useCallback(() => watched.current?.reveal(), []);
+  return { viewportRef, select, reveal };
 }
+
+export type RowScroll = ReturnType<typeof useSelectedRowInView>;

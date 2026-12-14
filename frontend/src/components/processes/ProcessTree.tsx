@@ -11,7 +11,7 @@ import {
   type ProcessTreeRow,
 } from '@/lib/processTree';
 import { useProcessStore } from '@/state/processStore';
-import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
+import type { RowScroll } from '@/hooks/useSelectedRowInView';
 
 // Columns by list width, in pixels; the command takes the rest.
 const LAYOUTS = [
@@ -73,9 +73,11 @@ function SortHeader({ label, mode, active }: { label: string; mode: ProcessSortM
 
 export function ProcessTree({
   rows,
+  scroll: { viewportRef, select },
   onDetails,
 }: {
   rows: ProcessTreeRow[];
+  scroll: RowScroll;
   /** Called when a row is tapped, to show its details. */
   onDetails?: () => void;
 }) {
@@ -102,14 +104,8 @@ export function ProcessTree({
   const memTotal = useProcessStore((s) => s.snapshot?.mem_total ?? 0);
   const setFocusedPid = useProcessStore((s) => s.setFocusedPid);
   const toggleCollapsed = useProcessStore((s) => s.toggleCollapsed);
-  const listRef = useRef<HTMLDivElement>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
   const focusIndexRef = useRef(0);
   const processesRef = useRef(processes);
-  const { viewportRef, reveal } = useSelectedRowInView(() => ({
-    row: listRef.current?.querySelector<HTMLElement>(`[data-process-pid="${focusedPid}"]`) ?? null,
-    header: headerRef.current,
-  }));
 
   useLayoutEffect(() => {
     const snapshotChanged = processesRef.current !== processes;
@@ -121,8 +117,8 @@ export function ProcessTree({
     }
     const index = rows.findIndex((row) => row.process.pid === focusedPid);
     if (index >= 0) focusIndexRef.current = index;
-    reveal();
-  }, [focusedPid, followFocus, processes, rows, setFocusedPid, reveal]);
+    select(index);
+  }, [focusedPid, followFocus, processes, rows, setFocusedPid, select]);
 
   return (
     <div ref={rootRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -133,16 +129,13 @@ export function ProcessTree({
         axis={compact ? 'block' : 'both'}
         className="min-h-0 flex-1 overflow-auto"
       >
-        <div
-          ref={headerRef}
-          className={clsx(grid, 'sticky top-0 z-10 border-b border-border bg-surface px-2 py-1 text-secondary')}
-        >
+        <div className={clsx(grid, 'sticky top-0 z-10 border-b border-border bg-surface px-2 py-1 text-secondary')}>
           {columns.map((column) => (
             <SortHeader key={column.label} label={column.label} mode={column.mode} active={sortMode === column.mode} />
           ))}
           <SortHeader label="COMMAND" mode="command" active={sortMode === 'command'} />
         </div>
-        <div ref={listRef} role={treeMode ? 'tree' : 'list'} aria-label="Processes">
+        <div role={treeMode ? 'tree' : 'list'} aria-label="Processes">
           {rows.map(({ process, depth, hasChildren, match }) => {
             const collapsed = collapsedPids.has(process.pid);
             const selected = process.pid === focusedPid;

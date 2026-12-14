@@ -755,7 +755,8 @@ try {
   const hintsPage = await context.newPage();
   const LONG_NAME = 'process' + 'z'.repeat(248);
   const LONG_COMMAND = LONG_NAME.repeat(4);
-  const sampled: string[] = [];
+  let samples = 0;
+  let sendSample: () => void;
   const hintsCommands: Array<{ type: string }> = [];
   await hintsPage.routeWebSocket(/\/ws\/processes$/, (socket) => {
     const processes = Array.from({ length: 32 }, (_, i) => {
@@ -786,19 +787,18 @@ try {
       remote_address: null,
       state: 'LISTEN',
     }));
-    const message = JSON.stringify({
+    const snapshot = {
       type: 'snapshot',
       processes,
       ports,
       ports_error: null,
       uncounted_panes: [],
       cpu_count: 1,
-      mem_used: 0,
       mem_total: 1 << 30,
       load_average: [0, 0, 0],
-    });
-    sampled.push(message);
-    socket.send(message);
+    };
+    sendSample = () => socket.send(JSON.stringify({ ...snapshot, mem_used: ++samples }));
+    sendSample();
     socket.onMessage((message) => hintsCommands.push(JSON.parse(String(message))));
   });
   /** The selected row against its list's band below the sticky header, and the hints footer. */
@@ -825,16 +825,19 @@ try {
         bottom: window.innerHeight,
       };
     });
+  const expectOneRow = (label: string, l: Awaited<ReturnType<typeof processLayout>>) => {
+    assert(l.footer < 48 && l.footerBottom <= l.bottom + 0.5, `${label}: footer ${JSON.stringify(l)}`);
+    assert.equal(l.wrap, 'nowrap', label);
+    assert.equal(l.overflowX, 'auto', `${label}: hints scroll`);
+    assert(l.scrollable, `${label}: hints overflow into a scroll`);
+  };
   const expectSelectedInView = async (label: string, text: string, minRows: number) => {
     const l = await processLayout();
     assert(l.row && l.band, `${label}: ${JSON.stringify(l)}`);
     assert(l.text.includes(text), `${label}: selected ${l.text}`);
     assert(l.row.top >= l.band.top - 0.5 && l.row.bottom <= l.band.bottom + 0.5, `${label}: ${JSON.stringify(l)}`);
     assert(l.band.bottom - l.band.top >= minRows * l.rowHeight, `${label}: list ${JSON.stringify(l)}`);
-    assert(l.footer < 48 && l.footerBottom <= l.bottom + 0.5, `${label}: footer ${JSON.stringify(l)}`);
-    assert.equal(l.wrap, 'nowrap', label);
-    assert.equal(l.overflowX, 'auto', `${label}: hints scroll`);
-    assert(l.scrollable, `${label}: hints overflow into a scroll`);
+    expectOneRow(label, l);
   };
   try {
     await hintsPage.goto(`${url}/s/${encodeURIComponent(session.name)}`);
@@ -846,16 +849,14 @@ try {
       },
       pane,
     );
+    const dialog = hintsPage.getByRole('dialog', { name: 'Processes', exact: true });
     const openViewer = async () => {
-      await hintsPage.evaluate(async () => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().setFileBrowserOpen(false);
-      });
-      await hintsPage.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'detached' });
-      await hintsPage.evaluate(async (pane) => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().setFileBrowserOpen(true, null, pane, 'process');
-      }, pane);
+      if (await dialog.isVisible()) {
+        await hintsPage.keyboard.press('q');
+        await dialog.waitFor({ state: 'detached' });
+      }
+      await hintsPage.keyboard.press('Control+a');
+      await hintsPage.keyboard.press('t');
       await hintsPage.locator('[data-process-pid="1031"]').waitFor();
       await settled(hintsPage);
     };
@@ -864,10 +865,12 @@ try {
       await hintsPage.locator('tr[data-port-focused]').first().waitFor();
     };
 
+    await hintsPage.setViewportSize({ width: 1000, height: 800 });
     await openViewer();
     const desktop = await processLayout();
     assert.equal(desktop.wrap, 'wrap', 'desktop hints wrap');
     assert.notEqual(desktop.overflowX, 'auto');
+    assert(!desktop.scrollable && desktop.footer > 48, 'desktop hints fit on multiple lines');
 
     // Processes at 320 × 540, ports at 568 × 320; then shrink to 768 × 320 without a new sample.
     for (const { size, ports, text } of [
@@ -881,12 +884,19 @@ try {
       await hintsPage.keyboard.press('G');
       await settled(hintsPage);
       await expectSelectedInView(label, text, 3);
-      const samples = sampled.length;
+      const before = samples;
       await hintsPage.setViewportSize({ width: 768, height: 320 });
       await settled(hintsPage);
       // The details split takes a third below the list.
       await expectSelectedInView(`${label} resized to 768x320`, text, 2);
-      assert.equal(sampled.length, samples, `${label}: no new sample`);
+      assert.equal(samples, before, `${label}: no new sample`);
+      assert(await dialog.evaluate((el) => el.contains(document.activeElement)), `${label}: focus kept`);
+      // Go above the visible rows and check that the sticky header doesn't cover the new one.
+      for (let i = 0; i < 5; i++) await hintsPage.keyboard.press('k');
+      await settled(hintsPage);
+      await expectSelectedInView(`${label} moving up`, ports ? '40026' : '1026', 2);
+      await hintsPage.keyboard.press('G');
+      await settled(hintsPage);
       // A list scrolled away by hand stays put.
       const list = hintsPage.locator('[aria-label="Process list"], [data-port-list]');
       await list.evaluate((list) => (list.scrollTop = 0));
@@ -894,7 +904,21 @@ try {
       await hintsPage.setViewportSize(size);
       await settled(hintsPage);
       assert.equal(await list.evaluate((list) => list.scrollTop), 0, `${label}: manual scroll kept`);
-      assert.equal(sampled.length, samples, `${label}: still no new sample`);
+      assert.equal(samples, before, `${label}: still no new sample`);
+      sendSample!();
+      await waitForAsync(hintsPage, async (count) => {
+        const { useProcessStore } = await import('/src/state/processStore.ts' as string);
+        return useProcessStore.getState().snapshot?.mem_used === count;
+      }, samples);
+      await settled(hintsPage);
+      assert.equal(await list.evaluate((list) => list.scrollTop), 0, `${label}: unchanged rows keep manual scroll`);
+      await hintsPage.keyboard.press('G');
+      await settled(hintsPage);
+      await expectSelectedInView(`${label} after another G`, text, 3);
+      await hintsPage.keyboard.press('Tab');
+      await hintsPage.getByRole('treegrid', { name: 'Pane usage' }).waitFor();
+      await settled(hintsPage);
+      expectOneRow(`${label} pane usage`, await processLayout());
     }
 
     // A long name in a confirmation wraps; its keys and the selected row stay visible.
@@ -951,7 +975,6 @@ try {
       hintsCommands.every((command) => command.type !== 'kill'),
       'Escape signals no process',
     );
-    await hintsPage.setViewportSize({ width: 1440, height: 900 });
     console.log('PASS process viewer keeps one row of hints and the selection in view in small windows');
   } finally {
     await hintsPage.close();

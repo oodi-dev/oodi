@@ -13,6 +13,7 @@ import { getAnimations, getTerminalFontSize } from '@/state/configDefaults';
 import { terminalTypeScale } from '@/lib/astryx-theme';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
+import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import { usePressHint } from '@/hooks/usePressHint';
 import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
@@ -82,6 +83,8 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const treeMode = useProcessStore((s) => s.treeMode);
   const filterQuery = useProcessStore((s) => s.filterQuery);
   const filterActive = useProcessStore((s) => s.filterActive);
+  const scroll = useSelectedRowInView();
+  const revealRow = scroll.reveal;
   const [pendingKill, setPendingKill] = useState<PendingKill | null>(null);
   const questionRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -234,6 +237,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
       const focusRow = (index: number) => {
         const row = rows[index];
         if (!row) return;
+        if (store.panel === 'list' && index === focusedIndex) revealRow();
         if ('kind' in row) store.setFocusedUsage(row.key);
         else if ('port' in row) store.setFocusedPort(row.key, row.port.pid);
         else store.setFocusedPid(row.process.pid);
@@ -382,6 +386,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           e.preventDefault();
           if (!row || 'kind' in row) break;
           if (row.process) {
+            revealRow();
             setPendingKill({
               pid: row.process.pid,
               startTime: row.process.start_time,
@@ -401,7 +406,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
 
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [onClose, pendingKill, sendKill, narrow, detailsShown, fontSize]);
+  }, [onClose, pendingKill, sendKill, narrow, detailsShown, fontSize, revealRow]);
 
   const hints: Hint[] = filterActive
     ? FILTER_HINTS
@@ -488,9 +493,9 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
             }
           >
             {viewMode === 'ports' ? (
-              <PortTable rows={portRows} onDetails={narrow ? showDetails : undefined} />
+              <PortTable scroll={scroll} rows={portRows} onDetails={narrow ? showDetails : undefined} />
             ) : (
-              <ProcessTree rows={rows} onDetails={narrow ? showDetails : undefined} />
+              <ProcessTree scroll={scroll} rows={rows} onDetails={narrow ? showDetails : undefined} />
             )}
           </VStack>
           {!narrow && (

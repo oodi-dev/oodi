@@ -95,12 +95,12 @@ While confirming a signal, reserve space for a header and one row above the
 question. The name wraps. If even the wrapped question is too tall (a missing
 name falls back to the command), Up and Down scroll it with both keys in view.
 
-The process and port lists keep the selected row whole below their sticky
-header (`useSelectedRowInView`). Selection changes and snapshots reveal it.
-So does a resize of the list or its row, such as a shrinking window or a
-wrapping confirmation, if the row was whole before, without waiting for a
-snapshot. A list scrolled away by hand stays put. Positions divide out the
-opening dialog's scale.
+The process and port lists keep the selected row below the sticky header
+(`useSelectedRowInView`). A change of selection or row index reveals it.
+Resizing the list, wrapping a question or receiving a sample keeps a visible
+row in view without undoing manual scrolling. Pressing `G` again or asking
+to signal the process brings the row back. The ratio of rendered to layout
+height accounts for the dialog's opening animation.
 
 ## Frontend lifetime and routing
 
