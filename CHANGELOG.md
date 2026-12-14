@@ -13,9 +13,16 @@ actions, saved state, and API types can change in any release.
 - Epic planners allowed to start tasks can now add reviews after launch
   with `oodi task add-review` in their own open epic
   ([#434](https://github.com/oodi-dev/oodi/pull/434)).
+- Check subscription usage and reset times before assigning work with
+  `oodi agent-limits` or the `agent_limits` MCP tool
+  ([#433](https://github.com/oodi-dev/oodi/pull/433)).
 
 ### Fixed
 
+- On narrow screens, the **New workspace** and **New epic** footers wrap
+  their submit shortcut onto its own line instead of clipping it or
+  running into Cancel
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
 - Recent windows keeps the selected tile when another client closes a window,
   so Enter opens the highlighted window
   ([#428](https://github.com/oodi-dev/oodi/pull/428)).

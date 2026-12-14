@@ -602,6 +602,12 @@ async function codex() {
         break;
       case 'initialized':
         break;
+      case 'account/rateLimits/read': {
+        const file = join(process.env.HOME!, '.fake-codex-limits');
+        if (!existsSync(file)) process.exit(2);
+        reply({ rateLimits: JSON.parse(readFileSync(file, 'utf8')) });
+        break;
+      }
       case 'model/list':
         if (dir && existsSync(join(dir, 'no-models'))) reply({ data: [] });
         else
@@ -651,7 +657,6 @@ async function codex() {
         answers.delete('steer');
         break;
       default:
-        // Plan limits: no answer, as without an account.
         process.exit(2);
     }
   }

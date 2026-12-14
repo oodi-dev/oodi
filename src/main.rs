@@ -259,6 +259,9 @@ async fn main() {
         Some(config::SubCommand::Agents) => {
             std::process::exit(agent_cli::agents(args.profile.as_deref()).await)
         }
+        Some(config::SubCommand::AgentLimits) => {
+            std::process::exit(agent_cli::agent_limits(args.profile.as_deref()).await)
+        }
         Some(config::SubCommand::Wait {
             pane,
             states,

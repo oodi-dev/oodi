@@ -154,6 +154,7 @@ oodi open-editor src/main.rs 120   # over your pane in the user's editor, at lin
 
 ```sh
 oodi agents                          # panes running an agent, with their states, as JSON
+oodi agent-limits                    # your subscription windows, as JSON
 oodi wait "$pane"                    # until it is idle, done, or blocked
 oodi wait "$pane" --state done --timeout 1800
 ```
@@ -162,6 +163,13 @@ States are `working`, `waiting` (its turn ended, but background work will
 resume it), `blocked` (waiting for approval or input), `done` (finished a
 turn), `idle`, and `unknown`. `--timeout` is in seconds (default
 600, at most 3600); `oodi wait` exits 2 on timeout.
+
+Before assigning work, use `oodi agent-limits` (MCP `agent_limits`) to check
+the same meters as **Agents → Usage**. Each agent's `limits` lists the
+window label, `percent` used, `severity`, and `resets_at` (Unix seconds or
+null). Check `updated_at` (Unix seconds) even when `refreshing` is false.
+An old sample, a missing meter, or `[]` leaves capacity unknown. Choose the
+provider explicitly.
 
 To give an agent a prompt, use `oodi prompt` instead of `send-keys`: it
 pastes the text, presses Enter reliably, waits for the turn to finish, and

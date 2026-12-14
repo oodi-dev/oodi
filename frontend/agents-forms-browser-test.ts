@@ -106,6 +106,43 @@ const tabOrder = async (scope: Locator, what: string) => {
   return count;
 };
 
+/**
+ * Checks a form footer's submit hint and buttons, by their real text, sit in
+ * the viewport and the footer, apart, with none clipped or overlapping.
+ */
+const expectFooterFits = async (form: Locator, buttons: string[], key: string, what: string) => {
+  const footer = form.locator('[data-form-footer]');
+  const hint = form.locator('[data-submit-hint]');
+  await hint.waitFor();
+  assert((await hint.innerText()).includes(key), `${what}: the hint shows ${key}, not ${await hint.innerText()}`);
+  const parts = [hint, ...buttons.map((name) => footer.getByRole('button', { name, exact: true }))];
+  const viewport = form.page().viewportSize()!;
+  const bounds = await footer.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return { left: box.left, right: box.right, scroll: el.scrollWidth, client: el.clientWidth };
+  });
+  assert(bounds.scroll <= bounds.client, `${what}: the footer scrolls sideways (${bounds.scroll} > ${bounds.client})`);
+  const boxes = [];
+  for (const [i, part] of parts.entries()) {
+    const name = i === 0 ? 'the hint' : buttons[i - 1];
+    const box = await part.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, scroll: el.scrollWidth, client: el.clientWidth };
+    });
+    assert(box.right > box.left, `${what}: ${name} is shown`);
+    assert(box.left >= 0 && box.right <= viewport.width, `${what}: ${name} (${box.left}–${box.right}) is in the viewport`);
+    assert(box.left >= bounds.left && box.right <= bounds.right, `${what}: ${name} is in the footer`);
+    assert(box.scroll <= box.client, `${what}: ${name} isn't clipped`);
+    boxes.push({ name, ...box });
+  }
+  for (const [i, a] of boxes.entries())
+    for (const b of boxes.slice(i + 1)) {
+      // At least a 4px gap, across or down.
+      const apart = a.right + 4 <= b.left || b.right + 4 <= a.left || a.bottom + 4 <= b.top || b.bottom + 4 <= a.top;
+      assert(apart, `${what}: ${a.name} and ${b.name} are apart`);
+    }
+};
+
 const pick = (picker: Locator, option: string | RegExp, key: 'Enter' | ' ' = 'Enter') =>
   pickIn(page, picker, option, key);
 
@@ -336,6 +373,46 @@ try {
     await tabOrder(form, 'the filled workspace form');
     await press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('the workspace and epic footers fit narrow screens, with either modifier', async () => {
+    for (const mac of [true, false]) {
+      const narrow = await browser.newContext({ viewport: { width: 320, height: 650 } });
+      // Kbd reads client hints first, then `navigator.platform`.
+      await narrow.addInitScript((platform) => {
+        Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined });
+        Object.defineProperty(Navigator.prototype, 'platform', { get: () => platform });
+      }, mac ? 'MacIntel' : 'Linux x86_64');
+      const small = await narrow.newPage();
+      small.on('pageerror', (error) => errors.push(error.message));
+      await small.goto(`${url}/agents/tasks`);
+      await small.getByLabel('Access token').fill(token);
+      await small.getByRole('button', { name: 'Connect', exact: true }).click();
+      await small.locator('[data-agents-view]').waitFor();
+      await settled(small);
+      const key = mac ? '⌘' : 'Ctrl';
+      const forms = [
+        { binding: 'W', form: 'workspace', submit: 'Create workspace' },
+        { binding: 'E', form: 'epic', submit: 'Create epic' },
+      ];
+      for (const size of [
+        { width: 320, height: 650 },
+        { width: 390, height: 740 },
+      ]) {
+        await small.setViewportSize(size);
+        for (const { binding, form, submit } of forms) {
+          await pressKey(small, 'Control+a');
+          await pressKey(small, binding);
+          const shown = small.locator(`[data-new-form="${form}"]`);
+          await shown.waitFor();
+          await settled(small);
+          await expectFooterFits(shown, ['Cancel', submit], key, `${form} at ${size.width}px with ${key}`);
+          await pressKey(small, 'Escape');
+          await small.locator('[data-new-dialog]').waitFor({ state: 'hidden' });
+        }
+      }
+      await narrow.close();
+    }
   });
 
   await step("a blocked task's dependencies, by keyboard", async () => {
