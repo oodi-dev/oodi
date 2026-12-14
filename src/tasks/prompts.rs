@@ -53,7 +53,14 @@ fn place(task: &Placed, step: &Step) -> String {
         task.base().unwrap_or("?"),
         short(task.base_commit()),
     );
-    if step.restarted && step.kind.plans() {
+    if step.restarted && !step.retired_pauses.is_empty() {
+        text.push_str(&format!(
+            " A usage limit interrupted this step. You are taking over in a fresh session. \
+Read earlier reports with `oodi task show {}`. Check `git status`, `git diff` and `git log` \
+first. Preserve existing edits and commits and continue the step.",
+            task.id
+        ));
+    } else if step.restarted && step.kind.plans() {
         text.push_str(
             " An earlier agent started this step and was stopped before it finished: start it \
 over.",
@@ -382,7 +389,14 @@ fn implement_steps(task: &Placed, step: &Step) -> String {
     } else {
         " Reviewers will check your work next, and you may be asked to fix what they find."
     };
-    let branch = if names_branch(task) {
+    let branch = if step.restarted && names_branch(task) {
+        format!(
+            "Keep the current branch name if the previous agent renamed it. If it is still \
+{}, rename it to a short descriptive name starting with {}-.",
+            task.branch().unwrap_or("the original name"),
+            task.id
+        )
+    } else if names_branch(task) {
         format!(
             "First rename the branch to a short descriptive name that starts with the task \
 number, for example `git branch -m {}-fix-login-timeout`.",

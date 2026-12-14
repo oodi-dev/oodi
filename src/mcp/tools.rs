@@ -86,7 +86,7 @@ struct StartEpicPlannerParams {
     epic_id: crate::epics::EpicId,
     /// Its primary repository (a directory or a URL), if it has none yet.
     repo: Option<String>,
-    /// Let the planner start tasks and add reviews in this epic. Omit to keep the setting.
+    /// Let the planner start tasks, add reviews and switch providers on usage holds in this epic. Omit to keep the setting.
     planner_starts: Option<bool>,
     /// Giving any of agent, model or effort replaces the saved selection.
     agent: Option<crate::tasks::AgentCli>,
@@ -177,6 +177,8 @@ enum TaskActionName {
     Retry,
     /// Start the current step again with a new agent.
     RestartStep,
+    /// Give a usage-held step to another provider. Epic planners need planner_starts in their own open epic.
+    SwitchProvider,
     /// End the current step without its agent's report.
     MarkDone,
     /// Remind the current step's agent to report.
@@ -218,6 +220,12 @@ struct TaskActionParams {
     /// The task's number.
     task_id: TaskId,
     action: TaskActionName,
+    /// For switch_provider, the replacement agent, including any model and effort.
+    agent: Option<tasks::AgentSpec>,
+    /// For switch_provider, step.number from list_tasks, starting at 1.
+    step: Option<usize>,
+    /// For switch_provider, limit_wait.id from the same list_tasks entry.
+    hold: Option<String>,
     /// For mark_done: stands in for the agent's summary.
     summary: Option<String>,
     /// For clean_up: also delete the local branch, and the remote branch if merged. Default false.
@@ -918,6 +926,9 @@ impl OodiMcpServer {
         Parameters(TaskActionParams {
             task_id,
             action,
+            agent,
+            step,
+            hold,
             summary,
             delete_branch,
             keep_workspace,
@@ -936,6 +947,14 @@ impl OodiMcpServer {
             },
             TaskActionName::Retry => TaskAction::Retry,
             TaskActionName::RestartStep => TaskAction::RestartStep,
+            TaskActionName::SwitchProvider => TaskAction::SwitchProvider {
+                agent: agent.ok_or_else(|| {
+                    ErrorData::invalid_params("switch_provider needs agent", None)
+                })?,
+                step: step
+                    .ok_or_else(|| ErrorData::invalid_params("switch_provider needs step", None))?,
+                hold: parse_uuid(hold.as_deref().unwrap_or_default(), "hold")?,
+            },
             TaskActionName::MarkDone => TaskAction::MarkDone { summary },
             TaskActionName::Nudge => TaskAction::Nudge,
             TaskActionName::Dismiss => TaskAction::Dismiss,
