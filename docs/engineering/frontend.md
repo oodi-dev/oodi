@@ -115,6 +115,15 @@ row in view without undoing manual scrolling. Pressing `G` again or asking
 to signal the process brings the row back. The ratio of rendered to layout
 height accounts for the dialog's opening animation.
 
+Files, Git status, and Git history use the same hook with index selectors
+(`data-index`, `data-git-index`, `data-git-log-index`) and no header. They
+select after every render, so a replaced row is watched again while an
+unchanged one only stays in view if it was. Hidden lists (fullscreen or the
+narrow preview) have no box and reveal once shown. A scroll event caused by
+reflow, detected by a changed viewport or content size, doesn't count as
+manual scrolling. The file browser's navigation keys bump `rowReveal` in
+`fileStore`, so `G` on the last row reveals it again.
+
 ## Frontend lifetime and routing
 
 `useControlSocket.ts` mirrors pushed `sessions`, `all_sessions`, and `config`

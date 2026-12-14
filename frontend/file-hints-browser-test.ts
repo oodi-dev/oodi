@@ -114,6 +114,46 @@ async function expectListVisible(label: string, row: string, text: string, minRo
   assert(l.scrollable, `${label}: hints overflow into a scroll`);
 }
 
+/** The selected row lies within its list's scroll viewport. */
+async function expectRowInView(label: string, row: string, text: string) {
+  const l = await layout(page, row);
+  assert(l.row && l.viewport, `${label}: ${JSON.stringify(l)}`);
+  assert(l.text.includes(text), `${label}: selected ${l.text}`);
+  assert(
+    l.row.top >= l.viewport.top - 0.5 && l.row.bottom <= l.viewport.bottom + 0.5,
+    `${label}: row ${JSON.stringify(l.row)} outside ${JSON.stringify(l.viewport)}`,
+  );
+}
+
+const scrollTop = (row: string, top?: number) =>
+  page.evaluate(
+    ({ row, top }) => {
+      const selected = [...document.querySelectorAll<HTMLElement>(row)].find((el) =>
+        el.className.includes('bg-accent-bg'),
+      );
+      const viewport = selected!.closest<HTMLElement>('[data-preview-viewport]')!;
+      if (top !== undefined) viewport.scrollTop = top;
+      return viewport.scrollTop;
+    },
+    { row, top },
+  );
+
+const LISTS = [
+  { name: 'status', row: '[data-git-index]', text: LONG, show: () => open('git') },
+  {
+    name: 'history',
+    row: '[data-git-log-index]',
+    text: 'Initial',
+    show: async () => {
+      await open('git');
+      await page.keyboard.press('o');
+      await page.locator('[data-git-log-index]').first().waitFor();
+      await settled(page);
+    },
+  },
+  { name: 'files', row: '[data-index]', text: `zz-${LONG}`, show: () => open('files') },
+];
+
 try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -179,6 +219,69 @@ try {
       await input.waitFor({ state: 'detached' });
     });
   }
+  for (const list of LISTS) {
+    await step(`${list.name} keeps the selected last row in view across resizes`, async () => {
+      await page.setViewportSize({ width: 320, height: 540 });
+      await list.show();
+      await page.keyboard.press('G');
+      await settled(page);
+      await expectRowInView(`${list.name} 320x540`, list.row, list.text);
+      // No further input: the list reflows and the row stays visible.
+      await page.setViewportSize({ width: 568, height: 320 });
+      await settled(page);
+      await expectRowInView(`${list.name} 568x320`, list.row, list.text);
+
+      // Scrolling away by hand survives a resize.
+      await scrollTop(list.row, 0);
+      await settled(page);
+      await page.setViewportSize({ width: 640, height: 300 });
+      await settled(page);
+      assert.equal(await scrollTop(list.row), 0, `${list.name}: manual scroll kept`);
+      const l = await layout(page, list.row);
+      assert(l.row!.top >= l.viewport!.bottom, `${list.name}: row stays out of view`);
+
+      // Explicit navigation reveals it again, even without moving.
+      await page.keyboard.press('G');
+      await settled(page);
+      await expectRowInView(`${list.name} G again`, list.row, list.text);
+      await page.keyboard.press('k');
+      await page.keyboard.press('j');
+      await settled(page);
+      await expectRowInView(`${list.name} k j`, list.row, list.text);
+    });
+
+    await step(`${list.name} reveals the row after a fullscreen preview hid the list`, async () => {
+      await page.setViewportSize({ width: 900, height: 420 });
+      await list.show();
+      await page.keyboard.press('G');
+      await settled(page);
+      await expectRowInView(`${list.name} 900x420`, list.row, list.text);
+      await page.keyboard.press('m');
+      await page.locator(list.row).first().waitFor({ state: 'hidden' });
+      await page.setViewportSize({ width: 1000, height: 300 });
+      await settled(page);
+      await page.keyboard.press('m');
+      await page.locator(list.row).first().waitFor();
+      await settled(page);
+      await expectRowInView(`${list.name} after fullscreen`, list.row, list.text);
+    });
+  }
+
+  await step('files keep the row through an empty filter result', async () => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await open('files');
+    await page.keyboard.press('G');
+    await page.keyboard.press('/');
+    await page.keyboard.type('qqq');
+    await page.getByText('No matches').waitFor();
+    await page.setViewportSize({ width: 320, height: 540 });
+    await settled(page);
+    await page.keyboard.press('Escape');
+    await page.getByText('No matches').waitFor({ state: 'detached' });
+    await settled(page);
+    await expectRowInView('files after empty filter', '[data-index]', `zz-${LONG}`);
+  });
+
   assert.deepEqual(errors, []);
   console.log('PASS file and Git lists stay visible above one row of hints in small windows');
 } finally {

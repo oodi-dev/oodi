@@ -8,10 +8,12 @@ import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
 import { filterGitLog, layoutGitGraph, type GitGraphTransition } from '@/lib/gitGraph';
 import { useFileStore } from '@/state/fileStore';
+import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { GitLogCommit, GitLogRef } from '@/protocol/file-messages';
 import { Placeholder } from './Placeholder';
 
 const ROW_HEIGHT = 52;
+const ROW_IN_VIEW = { row: (index: number) => `[data-git-log-index="${index}"]`, header: null };
 const LANE_GAP = 18;
 const GRAPH_LEFT = 18;
 const GRAPH_RIGHT = 16;
@@ -69,7 +71,7 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
   const gitStatus = useFileStore((s) => s.gitStatus);
   const gitLog = useFileStore((s) => s.gitLog);
   const gitLogFocusedIndex = useFileStore((s) => s.gitLogFocusedIndex);
-  const previewFullscreen = useFileStore((s) => s.previewFullscreen);
+  const rowReveal = useFileStore((s) => s.rowReveal);
   const filterQuery = useFileStore((s) => s.filterQuery);
   const isFilterActive = useFileStore((s) => s.isFilterActive);
   const listRef = useRef<HTMLDivElement>(null);
@@ -88,11 +90,12 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
     graphHeight += height;
   }
 
+  const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
+  // Every render can replace or move the row. Unchanged, it stays put unless it was in view.
+  useLayoutEffect(() => select(gitLogFocusedIndex));
   useEffect(() => {
-    const el = listRef.current?.querySelector(`[data-git-log-index="${gitLogFocusedIndex}"]`);
-    el?.scrollIntoView({ block: 'nearest' });
-    // Focus can move while fullscreen hides the list.
-  }, [gitLogFocusedIndex, previewFullscreen]);
+    if (rowReveal) reveal();
+  }, [rowReveal, reveal]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -139,6 +142,7 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
         <Placeholder>No matches</Placeholder>
       ) : (
         <ScrollableArea
+          ref={viewportRef}
           label="Commit history"
           axis="block"
           data-preview-viewport

@@ -67,6 +67,8 @@ const MEDIA_EXTENSIONS = new Set([
 ]);
 
 const DEFAULT_SIDEBAR_RATIO = 1 / 3;
+// Keys that move the focused row in Files and Git lists.
+const NAVIGATION_KEYS = new Set(['j', 'k', 'g', 'G', 'n', 'p', 'ArrowDown', 'ArrowUp']);
 
 // `paths` are the unstaged entries a bulk discard confirmed.
 type PendingDiscard = { path: string; untracked: boolean } | { paths: string[] };
@@ -907,7 +909,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       else pendingGitPopupRef.current = kind;
       return true;
     };
-    const handler = (e: KeyboardEvent) => {
+    const handle = (e: KeyboardEvent) => {
       // A fresh press past an end wraps; a held key stops there.
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
@@ -1542,6 +1544,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           break;
         }
       }
+    };
+
+    const handler = (e: KeyboardEvent) => {
+      handle(e);
+      // Explicit navigation reveals the focused row even if it didn't move.
+      if (e.defaultPrevented && NAVIGATION_KEYS.has(e.key)) store.getState().revealRow();
     };
 
     window.addEventListener('keydown', handler, true);

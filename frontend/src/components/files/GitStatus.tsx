@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { Plus, Pencil, Trash2, ArrowRight, FileQuestion, ChevronRight, ChevronDown } from 'lucide-react';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
 import { useFileStore } from '@/state/fileStore';
+import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { GitStatusResult, FileStatus, LineStats } from '@/protocol/file-messages';
 import { Placeholder } from './Placeholder';
 import { smartCase } from '@/lib/smartCase';
@@ -17,6 +18,8 @@ export interface GitItem {
   deletions?: number;
   count?: number;
 }
+
+const ROW_IN_VIEW = { row: (index: number) => `[data-git-index="${index}"]`, header: null };
 
 const SECTION_LABELS: Record<string, string> = {
   staged: 'STAGED CHANGES',
@@ -202,22 +205,22 @@ function DiffStat({
 export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
   const gitStatus = useFileStore((s) => s.gitStatus);
   const gitFocusedIndex = useFileStore((s) => s.gitFocusedIndex);
-  const previewFullscreen = useFileStore((s) => s.previewFullscreen);
+  const rowReveal = useFileStore((s) => s.rowReveal);
   const gitExpandedSections = useFileStore((s) => s.gitExpandedSections);
   const isFilterActive = useFileStore((s) => s.isFilterActive);
   const filterQuery = useFileStore((s) => s.filterQuery);
-  const listRef = useRef<HTMLDivElement>(null);
 
   const expandedSections = isFilterActive ? ALL_GIT_SECTIONS : gitExpandedSections;
   const items = gitStatus
     ? filterGitItems(computeGitItems(gitStatus, expandedSections), isFilterActive ? filterQuery : '')
     : [];
 
+  const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
+  // Every render can replace or move the row. Unchanged, it stays put unless it was in view.
+  useLayoutEffect(() => select(gitFocusedIndex));
   useEffect(() => {
-    const el = listRef.current?.querySelector(`[data-git-index="${gitFocusedIndex}"]`);
-    el?.scrollIntoView({ block: 'nearest' });
-    // Focus can move while fullscreen hides the list.
-  }, [gitFocusedIndex, previewFullscreen]);
+    if (rowReveal) reveal();
+  }, [rowReveal, reveal]);
 
   if (!gitStatus) {
     return <Placeholder isLoading>Loading…</Placeholder>;
@@ -232,8 +235,14 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
       {items.length === 0 ? (
         <Placeholder>{isFilterActive && filterQuery ? 'No matches' : 'Clean working tree'}</Placeholder>
       ) : (
-        <ScrollableArea label="Changes" axis="block" data-preview-viewport className="flex-1 overflow-auto">
-          <div ref={listRef}>
+        <ScrollableArea
+          ref={viewportRef}
+          label="Changes"
+          axis="block"
+          data-preview-viewport
+          className="flex-1 overflow-auto"
+        >
+          <div>
             {items.map((item, i) => {
               if (item.kind === 'section-header') {
                 const expanded = expandedSections.has(item.section);

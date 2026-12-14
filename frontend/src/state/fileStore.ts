@@ -26,6 +26,8 @@ interface FileStore {
   fileContent: FileContent | null;
   isLoading: boolean;
   focusedIndex: number;
+  /** Bumped by keyboard navigation to reveal the focused row, even if unchanged. */
+  rowReveal: number;
   filterQuery: string;
   isFilterActive: boolean;
   showDotFiles: boolean;
@@ -69,6 +71,7 @@ interface FileStore {
   setFileContent: (content: FileContent | null) => void;
   setIsLoading: (loading: boolean) => void;
   setFocusedIndex: (index: number) => void;
+  revealRow: () => void;
   setFilterQuery: (query: string) => void;
   setIsFilterActive: (active: boolean) => void;
   setShowDotFiles: (show: boolean) => void;
@@ -103,6 +106,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
   fileContent: null,
   isLoading: false,
   focusedIndex: 0,
+  rowReveal: 0,
   filterQuery: '',
   isFilterActive: false,
   showDotFiles: false,
@@ -140,6 +144,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
   setFileContent: (content) => set({ fileContent: content }),
   setIsLoading: (loading) => set({ isLoading: loading }),
   setFocusedIndex: (index) => set({ focusedIndex: index }),
+  revealRow: () => set((s) => ({ rowReveal: s.rowReveal + 1 })),
   setFilterQuery: (query) => set({ filterQuery: query }),
   setIsFilterActive: (active) => set({ isFilterActive: active, filterQuery: active ? get().filterQuery : '' }),
   setShowDotFiles: (show) => set({ showDotFiles: show }),

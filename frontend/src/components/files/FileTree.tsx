@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Folder, File, ChevronRight } from 'lucide-react';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
 import { joinPath } from '@/lib/utils';
 import { useFileStore } from '@/state/fileStore';
+import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { FileEntry, GitStatusResult, ServerFileMessage } from '@/protocol/file-messages';
 import { gitCounts } from '@/lib/gitStatus';
 import { GitIndicators } from '../GitIndicators';
 import { Placeholder } from './Placeholder';
 import { smartCase } from '@/lib/smartCase';
+
+const ROW_IN_VIEW = { row: (index: number) => `[data-index="${index}"]`, header: null };
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
@@ -27,7 +30,7 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
   const entries = useFileStore((s) => s.entries);
   const currentPath = useFileStore((s) => s.currentPath);
   const focusedIndex = useFileStore((s) => s.focusedIndex);
-  const previewFullscreen = useFileStore((s) => s.previewFullscreen);
+  const rowReveal = useFileStore((s) => s.rowReveal);
   const filterQuery = useFileStore((s) => s.filterQuery);
   const isFilterActive = useFileStore((s) => s.isFilterActive);
   const showDotFiles = useFileStore((s) => s.showDotFiles);
@@ -35,7 +38,6 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
   const isLoading = useFileStore((s) => s.isLoading);
   const selectedPaths = useFileStore((s) => s.selectedPaths);
   const yankRegister = useFileStore((s) => s.yankRegister);
-  const listRef = useRef<HTMLDivElement>(null);
   const [gitStatuses, setGitStatuses] = useState<Map<string, GitStatusResult>>(new Map());
 
   const cutPaths = yankRegister?.mode === 'cut' ? yankRegister.paths : [];
@@ -91,19 +93,20 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
     };
   }, [currentPath, visible, fileSend]);
 
+  const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
+  // Every render can replace or move the row. Unchanged, it stays put unless it was in view.
+  useLayoutEffect(() => select(focusedIndex));
   useEffect(() => {
-    const el = listRef.current?.querySelector(`[data-index="${focusedIndex}"]`);
-    el?.scrollIntoView({ block: 'nearest' });
-    // Focus can move while fullscreen hides the list.
-  }, [focusedIndex, previewFullscreen]);
+    if (rowReveal) reveal();
+  }, [rowReveal, reveal]);
 
   if (isLoading) {
     return <Placeholder isLoading>Loading…</Placeholder>;
   }
 
   return (
-    <ScrollableArea label="Files" axis="block" data-preview-viewport className="flex-1 overflow-auto">
-      <div ref={listRef}>
+    <ScrollableArea ref={viewportRef} label="Files" axis="block" data-preview-viewport className="flex-1 overflow-auto">
+      <div>
         {visible.map((entry, i) => {
           const fullPath = joinPath(currentPath, entry.name);
           return (
