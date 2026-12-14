@@ -46,6 +46,11 @@ claims the epic under the tasks lock (`Epics::claim`, which `check_joinable`
 refuses) until it's gone or trashing failed; a new epic is listed only after
 its folder's first commit (`reserve`, then `add`). Both run detached from
 the request, as task actions do.
+
+The epic CLI shares [task output handling](tasks.md). Only `epic context`
+uses `print_raw` to preserve the exact context. Print the token count and
+any warning on stderr only after stdout flushes successfully.
+
 In the Agents view, the Tasks page folds each epic's tasks under one row and
 `/agents/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
 progress and status are derived in `lib/epics.ts` as `Progress::of` does.

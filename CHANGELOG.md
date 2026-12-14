@@ -21,7 +21,12 @@ actions, saved state, and API types can change in any release.
 
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
-  closes early, as with `| head`, instead of panicking.
+  closes early, as with `| head`, instead of panicking
+  ([#442](https://github.com/oodi-dev/oodi/pull/442)).
+- The remaining `oodi task` and `oodi epic` commands now exit 141 quietly
+  if the reader closes early, including when printing IDs, wait results,
+  report confirmations, docs paths, context, and compaction messages
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A104-handle-closed-stdout)).
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).
