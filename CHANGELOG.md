@@ -22,6 +22,9 @@ actions, saved state, and API types can change in any release.
 - Narrow Live panes tiles keep the pane name readable and move their actions
   into a menu, and a single agent is counted as “1 agent”
   ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- `oodi task list` and `show`, `oodi epic list` and `show`, and
+  `oodi task profile list` and `show` exit 141 quietly when the reader
+  closes early, as with `| head`, instead of panicking.
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).
@@ -38,6 +41,9 @@ actions, saved state, and API types can change in any release.
 - Reopening Sessions selects the attached session, clears the last filter,
   and takes arrow keys, Enter, and `/` right away
   ([#437](https://github.com/oodi-dev/oodi/pull/437)).
+- Sessions keeps the selected session or window in view when another client
+  adds, closes, or reorders rows, so Enter opens the item you picked
+  ([#441](https://github.com/oodi-dev/oodi/pull/441)).
 - The command palette fits short windows and the space above a touch
   keyboard: its search field and footer stay visible and the results scroll
   ([#432](https://github.com/oodi-dev/oodi/pull/432)).
