@@ -19,6 +19,9 @@ actions, saved state, and API types can change in any release.
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
+- Switching Agents pages with a prefix key while a filter has focus keeps the
+  keyboard on the view, so the new page's keys, such as n, work right away
+  ([#438](https://github.com/oodi-dev/oodi/pull/438)).
 - On narrow screens, the **New workspace** and **New epic** footers wrap
   their submit shortcut onto its own line instead of clipping it or
   running into Cancel
