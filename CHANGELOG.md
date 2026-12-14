@@ -25,6 +25,9 @@ actions, saved state, and API types can change in any release.
 - Narrow Live panes tiles keep the pane name readable and move their actions
   into a menu, and a single agent is counted as “1 agent”
   ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- Live panes keeps the keyboard on the view when a resize swaps a focused
+  tile action for the actions menu or back, so Space and i still work
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A107-live-panes-focus-on-resize)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
   closes early, as with `| head`, instead of panicking.

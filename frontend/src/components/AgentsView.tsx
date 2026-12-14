@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Layout,
@@ -576,6 +576,25 @@ export function AgentsView({ route, send, request }: Props) {
     const id = requestAnimationFrame(refocus);
     return () => cancelAnimationFrame(id);
   }, [open, view, taskId, epicId, workspaceId]);
+
+  // A resize can swap a tile's actions for its menu, or back, removing the focused button without a blur.
+  // Focus in the view (not in a portaled menu or dialog) is tracked, and if it's gone to <body>, it returns.
+  const lastFocused = useRef<Element | null>(null);
+  useEffect(() => {
+    const track = (e: FocusEvent) => {
+      const target = e.target as Element;
+      lastFocused.current = dialogRef.current?.contains(target) ? target : null;
+    };
+    document.addEventListener('focusin', track);
+    return () => document.removeEventListener('focusin', track);
+  }, []);
+  useLayoutEffect(() => {
+    const last = lastFocused.current;
+    if (!open || !last || last.isConnected) return;
+    lastFocused.current = null;
+    const active = document.activeElement;
+    if (!active || active === document.body) dialogRef.current?.focus();
+  });
 
   // Selection is by pane, over all agents; a gone agent falls back to the most urgent.
   const selectedIdx = Math.max(

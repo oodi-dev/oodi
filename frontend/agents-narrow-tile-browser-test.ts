@@ -136,7 +136,7 @@ try {
     await page.locator(`[data-chat-pane="${chat}"]`).waitFor();
   });
 
-  await step('at desktop size, a wide agent keeps inline actions beside the narrow one', async () => {
+  const own = await step('at desktop size, a wide agent keeps inline actions beside the narrow one', async () => {
     await page.setViewportSize({ width: 1300, height: 900 });
     const created = await page.request.post(`${url}/api/chats`, { data: { agent: 'codex', pane_id: chat, window: true } });
     assert(created.ok(), await created.text());
@@ -175,11 +175,89 @@ try {
     assert(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `tiles overlap: ${JSON.stringify(rects)}`);
     for (const r of rects)
       assert(r.left >= area.left - 0.5 && r.right <= area.right + 0.5 && r.top >= area.top - 0.5 && r.bottom <= area.bottom + 0.5, `outside: ${JSON.stringify({ area, rects })}`);
+    return wide;
   });
 
   await step('several agents are plural', async () => {
     await view.getByRole('button', { name: 'Hide all', exact: true }).click();
     await view.getByText('2 agents', { exact: true }).waitFor();
+  });
+
+  // A resize that swaps the focused action for the menu, or back, gives the keyboard to the view.
+  const ownTile = page.locator(`[data-agent-tile="${own}"]`);
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return 'body';
+      if (el.hasAttribute('data-agents-view')) return 'view';
+      return el.getAttribute('aria-label') ?? el.tagName;
+    });
+  const isCompact = (compact: boolean) =>
+    ownTile.locator('[data-agent-actions]').waitFor({ state: compact ? 'attached' : 'detached' });
+
+  await step('the full-width agent shows in a narrow tile', async () => {
+    await page.locator(`[data-agent-row="${own}"] [data-agent-eye]`).click();
+    await ownTile.waitFor();
+    await view.getByText('1 of 2 shown', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 375, height: 660 });
+    await isCompact(true);
+  });
+
+  await step('Escape from the menu, then widening, keeps its keys', async () => {
+    await ownTile.getByRole('button', { name: 'Agent actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor({ state: 'hidden' });
+    assert.equal(await focused(), 'Agent actions');
+    await page.setViewportSize({ width: 1600, height: 1100 });
+    await isCompact(false);
+    assert.equal(await focused(), 'view');
+    await page.keyboard.press(' ');
+    await ownTile.waitFor({ state: 'detached' });
+    await page.keyboard.press(' ');
+    await ownTile.waitFor();
+  });
+
+  await step('narrowing away a focused inline action keeps its keys', async () => {
+    await isCompact(false);
+    await ownTile.getByRole('button', { name: 'Reset agent state', exact: true }).focus();
+    assert.equal(await focused(), 'Reset agent state');
+    await page.setViewportSize({ width: 375, height: 660 });
+    await isCompact(true);
+    assert.equal(await focused(), 'view');
+    await page.keyboard.press(' ');
+    await ownTile.waitFor({ state: 'detached' });
+    await page.keyboard.press(' ');
+    await ownTile.waitFor();
+  });
+
+  await step('widening with the menu open keeps its keys', async () => {
+    await ownTile.getByRole('button', { name: 'Agent actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor();
+    await page.setViewportSize({ width: 1600, height: 1100 });
+    await isCompact(false);
+    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor({ state: 'detached' });
+    await waitForAsync(page, () => document.activeElement?.hasAttribute('data-agents-view') ?? false);
+    await page.keyboard.press(' ');
+    await ownTile.waitFor({ state: 'detached' });
+    await page.keyboard.press(' ');
+    await ownTile.waitFor();
+    await page.setViewportSize({ width: 375, height: 660 });
+    await isCompact(true);
+  });
+
+  await step('Escape, then widening, leaves i to open the chat', async () => {
+    await ownTile.getByRole('button', { name: 'Agent actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 1600, height: 1100 });
+    await isCompact(false);
+    assert.equal(await focused(), 'view');
+    await page.keyboard.press('i');
+    await view.waitFor({ state: 'detached' });
+    await page.locator(`[data-chat-pane="${own}"]`).waitFor();
   });
 
   assert.deepEqual(errors, []);
