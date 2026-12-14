@@ -66,7 +66,14 @@ pub async fn common_dir(dir: &Path) -> Result<PathBuf, String> {
         dir,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )
-    .await?;
+    .await
+    .map_err(|e| {
+        if e.contains("not a git repository") {
+            format!("{} isn't in a Git repository", dir.display())
+        } else {
+            e
+        }
+    })?;
     Ok(crate::pane_git::real_path(Path::new(&common)))
 }
 
@@ -511,6 +518,8 @@ mod tests {
     async fn branches_from_the_base() {
         let dir = std::env::temp_dir().join(format!("oodi-task-git-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
+        let error = common_dir(&dir).await.unwrap_err();
+        assert!(error.ends_with("isn't in a Git repository"), "{error}");
         for args in [
             &["init", "-q", "-b", "main"][..],
             &[
