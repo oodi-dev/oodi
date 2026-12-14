@@ -41,6 +41,9 @@ actions, saved state, and API types can change in any release.
 - On narrow screens with a mouse, the pane map sits beside a chat's
   composer rather than covering its text, Send, and dictation buttons
   ([#431](https://github.com/oodi-dev/oodi/pull/431)).
+- In narrow split panes, chat menus wrap below the action buttons so
+  you can read the current model, effort, and mode
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A106-chat-header-menus)).
 - Reopening Sessions selects the attached session, clears the last filter,
   and takes arrow keys, Enter, and `/` right away
   ([#437](https://github.com/oodi-dev/oodi/pull/437)).

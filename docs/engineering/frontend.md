@@ -71,6 +71,16 @@ tall (`SHORT_QUERY`), they scroll in one row so the list keeps its height;
 confirmations and rename still wrap (`file-hints-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
+## Chat headers
+
+`ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
+less room for a chat at 768px than at 767px, where only the active pane
+shows. Below 16rem of pane width (`@max-3xs`), the agent logo shares the
+top row with the actions. The model, effort, and mode menus wrap across
+the full width below them. Keep one set of controls in DOM order so resizing preserves
+focus and Shift+Tab from Message still reaches the same menus.
+`chat-browser-test.ts` checks the labels before focus in a three-pane split.
+
 ## Process viewer
 
 `prefix + t` opens it (`ProcessOverlay.tsx`) over `/ws/processes`, which sends a
