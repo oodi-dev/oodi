@@ -104,6 +104,9 @@ stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
 popups, modal prompts inside the stage, which would make it inert) checks
 `recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
 switcher, and file browser) and Recent windows own keyboard input while open.
+The session switcher resets during the render that opens it (no filter,
+collapsed, the URL's session selected and previewed) so focus never sits on
+an input that unmounts; an effect then focuses the dialog.
 
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the

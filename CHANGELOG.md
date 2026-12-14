@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Reopening Sessions selects the attached session, clears the last filter,
+  and takes arrow keys, Enter, and `/` right away
+  ([#428](https://github.com/oodi-dev/oodi/pull/428)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
