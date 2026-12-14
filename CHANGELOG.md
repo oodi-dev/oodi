@@ -26,6 +26,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Starting several workspaces or tasks in one repository no longer fails
+  when Git reads another checkout's incomplete worktree metadata
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A118-serialize-worktree-setup)).
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).

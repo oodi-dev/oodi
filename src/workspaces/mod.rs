@@ -15,7 +15,7 @@ pub use control::spawn;
 pub use lifecycle::{clean_up, owns_branch, reopen_window, setup, window_of, Cleanup, Start};
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -360,6 +360,8 @@ pub struct Workspaces {
     /// Standalone workspaces being set up or cleaned up, so a second
     /// request waits its turn rather than racing it.
     busy: Mutex<std::collections::HashSet<WorkspaceId>>,
+    /// Setup operations sharing a Git common directory.
+    setups: Mutex<std::collections::HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
     /// Workspaces whose Git state to check soon, and what wakes the checker.
     checks: Mutex<std::collections::HashSet<WorkspaceId>>,
     check_wake: tokio::sync::Notify,
@@ -385,10 +387,22 @@ impl Workspaces {
             inner: Mutex::default(),
             events,
             busy: Mutex::default(),
+            setups: Mutex::default(),
             checks: Mutex::default(),
             check_wake: tokio::sync::Notify::new(),
             opening: tokio::sync::Mutex::new(()),
         }
+    }
+
+    pub(crate) fn setup_lock(&self, common: PathBuf) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.setups.lock().unwrap();
+        if let Some(lock) = locks.get(&common).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(common, Arc::downgrade(&lock));
+        lock
     }
 
     /// Marks workspace `id` busy, unless it already is.

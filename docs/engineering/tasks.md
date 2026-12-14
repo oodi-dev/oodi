@@ -11,7 +11,7 @@ base commit, branch, worktree, session, window, and shell pane, in a
 after the tasks' (`Tasks` holds the store too), so a task and its workspace
 change together (the epics lock, when needed, comes after the tasks' and never with the workspaces'); readers take both as one snapshot (`Placed`, from
 `Tasks::placed`/`list_placed`). `workspaces::setup` (resolve, clone, branch,
-session, `worktree::create_in`), `reopen_window`, and `clean_up` (worktree,
+session, `worktree::create_for_workspace`), `reopen_window`, and `clean_up` (worktree,
 window, branch, session, `owns_branch`) do the work, given what the owner
 still wants (`Wanted`), checked under the state lock before anything is
 recorded; a cleaned-up workspace stays listed for the task's history until the
@@ -26,6 +26,17 @@ is harmless. A `tasks.json` from before workspaces is converted on load
 repository they ask for (`Tasks::label`, kept in memory) until their workspace
 resolves it, and REST and MCP details as `TaskDetail`, with their workspace's
 place.
+
+Standalone, planner and task setup share one async mutex per canonical Git
+common directory in `Workspaces`. Resolve it with `git rev-parse` from the
+requested checkout or saved root before listing worktrees. A concurrent
+`git worktree add` can leave a sibling's `commondir` briefly empty. Keep
+root discovery, branch creation, path planning and registration under the
+same guard. Wait without the manager lock and recheck `Wanted` before
+creating a branch. The blocking actor holds the guard through Git's exit
+even if the caller is canceled. Opening the window and launching an agent
+happen after release. Other repositories proceed independently.
+
 `Tasks` (on `SessionManager`) keeps them in `tasks.json` beside the state file
 and broadcasts `ServerMessage::Tasks` on every change; `create_task` and
 `task_action` are control commands. The WebSocket, REST (`tasks/api.rs`), and
@@ -76,7 +87,7 @@ A merged dependency is satisfied; one done without a merge, or deleted
 (`forget`), counts as canceled. `runner.rs` is one loop (a 5 s tick, woken
 by agent status broadcasts and changes) that reconciles each task from its
 saved state, so restarts and upgrades need no handoff: setup (clone,
-`worktree::create_in`, branch `task-N`), then steps (an optional `Plan`, its
+`worktree::create_for_workspace`, branch `task-N`), then steps (an optional `Plan`, its
 `PlanReview`, and a `Revise` pasted to the planner when the plan reviewer's
 findings go to it; plan steps commit nothing, and the plan is the summary
 last reported by the planner or a reviser (`Task::plan_text`), quoted in

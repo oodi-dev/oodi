@@ -348,23 +348,31 @@ pub async fn create_in(
     open_in(state, session_id, &path, &branch, select).await
 }
 
-/// A detached checkout of `commit` in the repo of `dir`, in a worktree named
-/// `name` as a branch would be, with a window in `session_id`.
-pub async fn create_detached_in(
+/// Keep the repository locked through the blocking add even if its caller
+/// is canceled. Release it before opening the window.
+pub async fn create_for_workspace(
     state: &AppState,
     session_id: Uuid,
     dir: &Path,
     name: &str,
-    commit: &str,
-    select: bool,
+    detached: Option<&str>,
+    registration: tokio::sync::OwnedMutexGuard<()>,
 ) -> Result<Created, Error> {
     if !state.read().await.has_session(session_id) {
         return Err(Error::Conflict("The session no longer exists".into()));
     }
     let template = state.read().await.worktree_path_template();
-    let (dir, name_owned, commit) = (dir.to_path_buf(), name.to_string(), commit.to_string());
-    let path = as_actor(move || {
-        let path = planned_path(&dir, &name_owned, &template)?;
+    let (dir, name, detached) = (
+        dir.to_path_buf(),
+        name.to_string(),
+        detached.map(str::to_owned),
+    );
+    let (path, name) = as_actor(move || {
+        let _registration = registration;
+        let Some(commit) = detached else {
+            return add(&dir, name.trim(), None, &template);
+        };
+        let path = planned_path(&dir, &name, &template)?;
         if path.exists() {
             return Err(Error::Conflict(format!(
                 "{} already exists",
@@ -375,10 +383,10 @@ pub async fn create_detached_in(
             &dir,
             &[&"worktree", &"add", &"--detach", &"--", &path, &commit],
         )?;
-        Ok(path)
+        Ok((path, name))
     })
     .await??;
-    open_in(state, session_id, &path, name, select).await
+    open_in(state, session_id, &path, &name, false).await
 }
 
 /// Opens a window in `session_id` on the worktree at `path`, named `name`.

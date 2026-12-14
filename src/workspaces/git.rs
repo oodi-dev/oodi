@@ -57,14 +57,22 @@ pub async fn git_raw<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<u8>,
     raw_output(command, "git", GIT_TIMEOUT).await
 }
 
-/// The main worktree of the repository containing `dir`.
-pub async fn main_worktree(dir: &Path) -> Result<PathBuf, String> {
+/// Unlike worktree list, this reads only the current checkout's metadata.
+pub async fn common_dir(dir: &Path) -> Result<PathBuf, String> {
     if !dir.is_dir() {
         return Err(format!("{} isn't a directory", dir.display()));
     }
-    let list = git(dir, &["worktree", "list", "--porcelain"])
-        .await
-        .map_err(|_| format!("{} isn't in a Git repository", dir.display()))?;
+    let common = git(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .await?;
+    Ok(crate::pane_git::real_path(Path::new(&common)))
+}
+
+/// The main worktree of the repository containing `dir`.
+pub async fn main_worktree(dir: &Path) -> Result<PathBuf, String> {
+    let list = git(dir, &["worktree", "list", "--porcelain"]).await?;
     list.lines()
         .find_map(|line| line.strip_prefix("worktree "))
         .map(PathBuf::from)

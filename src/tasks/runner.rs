@@ -4034,6 +4034,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn task_and_workspace_wait_for_the_same_worktree_registration() {
+        let parent = std::env::temp_dir().join(format!("oodi-setup-{}", Uuid::new_v4()));
+        std::fs::create_dir(&parent).unwrap();
+        let parent = crate::pane_git::real_path(&parent);
+        let repo = parent.join("proj");
+        let other = parent.join("other");
+        for dir in [&repo, &other] {
+            std::fs::create_dir(dir).unwrap();
+            for args in [
+                &["init", "-q", "-b", "main"][..],
+                &["config", "user.name", "t"],
+                &["config", "user.email", "t@t"],
+                &["commit", "-q", "--allow-empty", "-m", "a"],
+            ] {
+                git::git(dir, args).await.unwrap();
+            }
+        }
+        for name in ["linked", "partial"] {
+            git::git(&repo, &["worktree", "add", "-q", "-b", name, name])
+                .await
+                .unwrap();
+        }
+        let linked = repo.join("linked/subdir");
+        std::fs::create_dir(&linked).unwrap();
+        let mgr = crate::tasks::tests::manager();
+        let mut spec = crate::tasks::tests::spec();
+        spec.repo = linked.display().to_string();
+        let id = create(&mgr, spec).unwrap();
+        let store = mgr.workspaces.clone();
+        let insert = |dir: &Path| {
+            store.transact(|saved| {
+                saved.insert(|id| Workspace::new(id, "w".into(), dir.display().to_string(), None))
+            })
+        };
+        let ws = insert(&repo);
+        let independent = insert(&other);
+        let state = Arc::new(tokio::sync::RwLock::new(mgr));
+        let task = get(&state, id).await;
+        let yes = |_: &SessionManager| true;
+
+        // Model add between creating commondir and writing its contents.
+        let lock = store.setup_lock(repo.join(".git"));
+        let registration = lock.lock().await;
+        let file = repo.join(".git/worktrees/partial/commondir");
+        let contents = std::fs::read(&file).unwrap();
+        std::fs::write(&file, []).unwrap();
+        let standalone = workspaces::setup(&state, ws, workspaces::Start::New("ws-a"), false, &yes);
+        let launch = setup(&state, &task);
+        tokio::pin!(standalone, launch);
+        let during_add = async {
+            // Both futures must reach this lock before we finish registration.
+            while Arc::strong_count(&lock) < 3 {
+                tokio::task::yield_now().await;
+            }
+            workspaces::setup(
+                &state,
+                independent,
+                workspaces::Start::New("ws-b"),
+                false,
+                &yes,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                store.get(independent).unwrap().phase,
+                WorkspacePhase::Active
+            );
+            let refs = git::git(
+                &repo,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    "refs/heads/ws-a",
+                    "refs/heads/task-1",
+                ],
+            )
+            .await
+            .unwrap();
+            assert!(refs.is_empty(), "{refs}");
+        };
+        tokio::select! {
+            result = &mut standalone => panic!("workspace bypassed registration: {result:?}"),
+            result = &mut launch => panic!("task bypassed registration: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(15), during_add) => result.unwrap(),
+        }
+        std::fs::write(file, contents).unwrap();
+        drop(registration);
+        tokio::try_join!(standalone, launch).unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.phase, Phase::Running);
+        let owned = task.workspace.unwrap();
+        assert_eq!(owned.owner, Some(Owner::Task(id)));
+        for (workspace, branch) in [(owned, "task-1"), (store.get(ws).unwrap(), "ws-a")] {
+            assert_eq!(workspace.phase, WorkspacePhase::Active);
+            assert_eq!(workspace.repo_root.as_deref(), repo.to_str());
+            let path = parent.join(format!("proj-{branch}"));
+            assert_eq!(workspace.worktree.as_deref(), path.to_str());
+            assert_eq!(git::branch(&path).await.unwrap(), branch);
+        }
+        let _ = std::fs::remove_dir_all(parent);
+    }
+
+    #[tokio::test]
     async fn blocked_tasks_wait_then_set_up() {
         use crate::tasks::{Dependency, OnCancel, TaskRequest};
         let mgr = crate::tasks::tests::manager();

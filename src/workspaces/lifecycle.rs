@@ -121,17 +121,30 @@ async fn set_up(
     fetched: bool,
     wanted: Wanted<'_>,
 ) -> Result<(), String> {
-    let clone_dir = crate::config::expand_home(&state.read().await.tasks_config().clone_dir);
-    let root = match &ws.repo_root {
+    let dir = match &ws.repo_root {
         Some(root) => PathBuf::from(root),
-        None => {
-            let dir = if git::is_url(&ws.repo) {
-                git::clone(&ws.repo, &clone_dir).await?
-            } else {
-                crate::config::expand_home(&ws.repo)
-            };
-            git::main_worktree(&dir).await?
+        None if git::is_url(&ws.repo) => {
+            let clone_dir =
+                crate::config::expand_home(&state.read().await.tasks_config().clone_dir);
+            git::clone(&ws.repo, &clone_dir).await?
         }
+        None => crate::config::expand_home(&ws.repo),
+    };
+    // Git can enumerate sibling worktrees even before add, while another
+    // add is still writing its commondir. Include retries with a saved root.
+    let common = git::common_dir(&dir).await?;
+    let lock = state.read().await.workspaces.setup_lock(common);
+    let registration = lock.lock_owned().await;
+    {
+        let mgr = state.read().await;
+        if !wanted(&mgr) || mgr.workspaces.get(ws.id).is_none_or(|w| w.cleaned_up()) {
+            return Ok(());
+        }
+    }
+    let root = if ws.repo_root.is_some() {
+        dir
+    } else {
+        git::main_worktree(&dir).await?
     };
     let base = match &ws.base {
         Some(base) => base.clone(),
@@ -200,12 +213,19 @@ async fn set_up(
                 path.display()
             ));
         }
+        drop(registration);
         crate::worktree::open_in(state, session_id, &path, &label, false).await
-    } else if let Some(branch) = &branch {
-        crate::worktree::create_in(state, session_id, &root, branch, None, false).await
     } else {
-        crate::worktree::create_detached_in(state, session_id, &root, &label, &base_commit, false)
-            .await
+        let detached = branch.is_none().then_some(base_commit.as_str());
+        crate::worktree::create_for_workspace(
+            state,
+            session_id,
+            &root,
+            &label,
+            detached,
+            registration,
+        )
+        .await
     }
     .map_err(|e| e.to_string())?;
     let window_id = {
