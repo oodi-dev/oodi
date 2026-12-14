@@ -173,7 +173,9 @@ first, so its handler gets the key.
 Live panes uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
 Showing a mirror or shrinking the list keeps a visible selection in view.
-Scrolling away by hand lasts through unrelated updates. Digits and list
+Scrolling away by hand lasts through unrelated updates. `select` gets a
+constant index because other agents changing state reorder the list; a new
+row element is a new selection. Digits and list
 or tile arrows reveal the selection even at a boundary. Move focus with
 the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.

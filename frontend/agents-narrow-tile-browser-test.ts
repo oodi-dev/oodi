@@ -4,8 +4,19 @@ import type { Locator, Page } from 'playwright';
 import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
+
+/** Sends one message as another client. */
+const sendControl = async (msg: object) => {
+  const control = new (WebSocket as any)(`${backend.replace('http', 'ws')}/ws/control`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }) as WebSocket;
+  await new Promise((resolve) => (control.onopen = resolve));
+  control.send(JSON.stringify(msg));
+  control.close();
+};
 
 const expectFocus = async (target: Locator) => {
   assert(await target.evaluate((el) => el === document.activeElement), `expected focus on ${target}`);
@@ -542,6 +553,39 @@ try {
     await page.setViewportSize({ width: 375, height: 660 });
     await settled(page);
     await expectFocus(chat.getByRole('combobox', { name: 'Message', exact: true }));
+  });
+
+  // Last: resetting an agent drops it from the list.
+  await step('another agent leaving keeps a manual scroll', async () => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('a');
+    await view.waitFor();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('l');
+    await page.locator('[data-agents-view="live"]:focus').waitFor();
+    const rows = view.locator('[data-agent-row]');
+    const [other, second] = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-agent-row')));
+    // The desktop sidebar scrolls the same way.
+    await page.setViewportSize({ width: 1000, height: 260 });
+    await page.keyboard.press('2');
+    await expectRow(page, rows.nth(1));
+    assert(await rows.nth(1).evaluate((el) => !el.closest('#agents-live')), 'expected the desktop sidebar');
+    await scrollToSession(page, rows.nth(1));
+    await page.keyboard.press('2');
+    await expectRow(page, rows.nth(1));
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expectRow(page, rows.nth(1));
+    await expectRow(page, rows.nth(1));
+    await scrollToSession(page, rows.nth(1));
+    // The selection's index changes, not its row.
+    await sendControl({ type: 'reset_agent', pane_id: other });
+    await view.locator(`[data-agent-row="${other}"]`).waitFor({ state: 'detached' });
+    await settled(page);
+    const bounds = await rows.first().evaluate(agentBounds);
+    assert(bounds.scroll === 0 && bounds.below > 0, JSON.stringify(bounds));
+    assert.equal(await rows.first().getAttribute('data-agent-row'), second);
+    await page.keyboard.press('1');
+    await expectRow(page, rows.first());
   });
 
   assert.deepEqual(errors, []);

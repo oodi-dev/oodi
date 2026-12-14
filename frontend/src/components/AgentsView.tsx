@@ -635,7 +635,8 @@ export function AgentsView({ route, send, request }: Props) {
 
   const list = useSelectedRowInView({ row: selectedAgentRow, header: null });
   useLayoutEffect(() => {
-    if (open && view === 'live') list.select(selectedIdx);
+    // Other agents changing state shift the index; only a new row is a new selection.
+    if (open && view === 'live') list.select(0);
   });
 
   // Keep Enter on the selected pane when focus follows the row.

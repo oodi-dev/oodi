@@ -47,7 +47,7 @@ actions, saved state, and API types can change in any release.
   ([#453](https://github.com/oodi-dev/oodi/pull/453)).
 - Live panes keeps the selected agent visible when you show a mirror or
   shrink the list. Press its number or an arrow to bring it back after scrolling
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A114-live-pane-selection)).
+  ([#456](https://github.com/oodi-dev/oodi/pull/456)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
   closes early, as with `| head`, instead of panicking
