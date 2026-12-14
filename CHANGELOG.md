@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex chats, epic planners included, alert you about permission requests
+  only when one waits for your answer, not for commands Codex reviews and
+  approves itself. Alerts no longer quote the command
+  ([#PR](https://github.com/oodi-dev/oodi/pull/PR)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added

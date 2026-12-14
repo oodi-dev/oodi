@@ -940,8 +940,17 @@ pub(crate) async fn api_pane_notify(
             Some(false) => {}
         }
     }
-    if infer_agent_event(&event, body.notification_type.as_deref()) == Some(AgentEvent::TurnStart) {
+    let agent_event = infer_agent_event(&event, body.notification_type.as_deref());
+    if agent_event == Some(AgentEvent::TurnStart) {
         mgr.drop_held_alert(pane_id);
+    }
+    // Codex runs this hook before reviewing the call itself; its host
+    // reports requests that wait for the user.
+    if agent_event == Some(AgentEvent::PermissionRequest)
+        && crate::chat::sockets::codex_chat(&mgr, pane_id)
+    {
+        tracing::debug!(pane_id = %pane_id, event = %event, "permission hook left to the chat host");
+        return StatusCode::NO_CONTENT.into_response();
     }
     // Waiting on background work isn't waiting for input.
     let idle_prompt = body
