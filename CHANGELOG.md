@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- On narrow screens with a mouse, the pane map sits beside a chat's
+  composer rather than covering its text, Send, and dictation buttons.
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
