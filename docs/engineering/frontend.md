@@ -103,7 +103,9 @@ transform, so terminals that fit meanwhile keep their size. Until then the
 stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
 popups, modal prompts inside the stage, which would make it inert) checks
 `recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
-switcher, and file browser) and Recent windows own keyboard input while open.
+switcher, and file browser) and Recent windows own keyboard input while open. Its
+selection follows the window ID across live changes; if that window goes,
+the tile now in its slot (or the last) takes it.
 
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
