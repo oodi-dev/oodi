@@ -518,11 +518,21 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
 /// Prints the reply to a GET request.
 async fn print(profile: Option<&str>, path: &str) -> i32 {
     match request(profile, Method::GET, path, None, Duration::from_secs(10)).await {
-        Ok(body) => {
-            println!("{body}");
-            0
-        }
+        Ok(body) => print_line(&mut std::io::stdout().lock(), &body),
         Err(error) => fail(&error),
+    }
+}
+
+/// Exit status when stdout's reader closed early, as a shell reports SIGPIPE.
+pub(crate) const BROKEN_PIPE: i32 = 141;
+
+/// Writes `text` and a newline to `out`: quietly `BROKEN_PIPE` if its reader
+/// is gone, 1 with an error for other failures.
+pub(crate) fn print_line(out: &mut impl std::io::Write, text: &str) -> i32 {
+    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+        Ok(()) => 0,
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => BROKEN_PIPE,
+        Err(error) => fail(&format!("writing output: {error}")),
     }
 }
 
@@ -857,6 +867,45 @@ async fn run_agent(profile: Option<&str>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fails every write with `kind`.
+    struct Failing(std::io::ErrorKind);
+
+    impl std::io::Write for Failing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(self.0.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn printing_writes_the_reply_and_a_newline() {
+        let mut out = Vec::new();
+        assert_eq!(print_line(&mut out, "[{\"id\":1}]\n[2]"), 0);
+        assert_eq!(out, b"[{\"id\":1}]\n[2]\n");
+        let mut out = Vec::new();
+        let large = "x".repeat(1 << 20);
+        assert_eq!(print_line(&mut out, &large), 0);
+        assert_eq!(out.len(), large.len() + 1);
+    }
+
+    #[test]
+    fn printing_to_a_closed_reader_exits_quietly() {
+        let mut out = Failing(std::io::ErrorKind::BrokenPipe);
+        assert_eq!(print_line(&mut out, "[]"), BROKEN_PIPE);
+        // A real pipe; Rust binaries ignore SIGPIPE, so the write fails.
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        drop(reader);
+        assert_eq!(print_line(&mut writer, "[]"), BROKEN_PIPE);
+    }
+
+    #[test]
+    fn other_write_failures_are_errors() {
+        let mut out = Failing(std::io::ErrorKind::StorageFull);
+        assert_eq!(print_line(&mut out, "[]"), 1);
+    }
 
     #[test]
     fn agents_and_stages_parse() {

@@ -53,6 +53,14 @@ type Row =
   | { kind: 'session'; sessionId: string; expanded: boolean }
   | { kind: 'window'; sessionId: string; windowId: string; windowIndex: number; displayIndex: number };
 
+function rowKey(row: Row) {
+  return row.kind === 'session' ? `s-${row.sessionId}` : `w-${row.windowId}`;
+}
+
+function activeWindowId(sess: SessionState | undefined) {
+  return sess?.windows[sess.active_window]?.id ?? sess?.windows[0]?.id;
+}
+
 /**
  * The session/window switcher (prefix + s). A centered modal with a session→window
  * tree on the left and a live pane-layout preview of the selected window on the
@@ -80,7 +88,7 @@ export function SessionSwitcher({ send }: Props) {
   // Which sessions are expanded in the tree. Default: everything collapsed —
   // sessions fold up to a single row each, expand (→ / l) to reveal windows.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [selection, setSelection] = useState<{ key?: string; idx: number }>({ idx: 0 });
   // Incremental filter (tmux-style): `/` enters filter mode; typing narrows the
   // tree to sessions whose name (or a window's name) matches.
   const [filterMode, setFilterMode] = useState(false);
@@ -113,8 +121,8 @@ export function SessionSwitcher({ send }: Props) {
     const m = location.pathname.match(/^\/s\/([^/]+)/);
     return m ? decodeURIComponent(m[1]) : null;
   }, [location.pathname]);
-  const activeSession = activeSessionName ? allSessions.find((s) => s.name === activeSessionName) : null;
-  const activeWindowId = activeSession?.windows[activeSession.active_window]?.id ?? null;
+  const activeSession = activeSessionName ? allSessions.find((s) => s.name === activeSessionName) : undefined;
+  const attachedWindowId = activeWindowId(activeSession);
 
   const query = filterQuery.trim();
   // Re-sorts on open: MRU order lives outside the store.
@@ -168,39 +176,27 @@ export function SessionSwitcher({ send }: Props) {
   const statuses = useWorktreeStatuses(worktreeRoots, open);
   const worktreeCounts = (git: PaneGit) => statuses.get(git.worktree_root);
 
-  // Keep the selected row scrolled into view as the cursor moves.
+  // Resolve against the visible tree so a window always has its current backend index.
+  const found = rows.findIndex((row) => rowKey(row) === selection.key);
+  const selectedIdx = found >= 0 ? found : Math.max(0, Math.min(selection.idx, rows.length - 1));
+  const selected = rows[selectedIdx];
+  const selectedKey = selected && rowKey(selected);
+  const selectIdx = (idx: number) => setSelection({ key: rowKey(rows[idx]), idx });
+
   useEffect(() => {
     if (open) selectedRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIdx, open, rows.length]);
+  }, [open, selectedKey, selectedIdx, rows.length]);
 
-  const clampedIdx = Math.min(selectedIdx, Math.max(0, rows.length - 1));
-  const selected = rows[clampedIdx];
-
-  // The window to preview: the selected window, or (on a session row) that
-  // session's active window.
-  const previewWindow = useMemo(() => {
-    if (!selected) return null;
-    if (selected.kind === 'window') {
-      const sess = sessionById.get(selected.sessionId);
-      return sess?.windows[selected.windowIndex] ?? null;
-    }
-    const sess = sessionById.get(selected.sessionId);
-    return sess?.windows[sess.active_window] ?? sess?.windows[0] ?? null;
-  }, [selected, sessionById]);
-
-  // Debounce the preview so rapid cycling doesn't mount/unmount MirrorPanes
-  // on every keypress (each mount opens a WebSocket + Terminal init).
-  const [debouncedPreviewWindow, setDebouncedPreviewWindow] = useState(previewWindow);
-  const previewDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Delay switching mirrors during rapid navigation. Live snapshots of the
+  // same window must neither restart the timer nor leave stale preview data.
+  const previewId =
+    selected?.kind === 'window' ? selected.windowId : activeWindowId(selected && sessionById.get(selected.sessionId));
+  const [debouncedPreviewId, setDebouncedPreviewId] = useState(previewId);
   useEffect(() => {
-    if (previewDebounceRef.current) clearTimeout(previewDebounceRef.current);
-    previewDebounceRef.current = setTimeout(() => {
-      setDebouncedPreviewWindow(previewWindow);
-    }, 120);
-    return () => {
-      if (previewDebounceRef.current) clearTimeout(previewDebounceRef.current);
-    };
-  }, [previewWindow]);
+    if (previewId === debouncedPreviewId) return;
+    const timer = setTimeout(() => setDebouncedPreviewId(previewId), 120);
+    return () => clearTimeout(timer);
+  }, [previewId, debouncedPreviewId]);
 
   // On open, render the fresh state right away: no filter, a collapsed tree in
   // the current sort, the attached session selected, and its active window in
@@ -209,36 +205,49 @@ export function SessionSwitcher({ send }: Props) {
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (open) {
-      const fresh = sortSessions(allSessions, getSessionSort(config));
-      const idx = activeSession ? fresh.findIndex((s) => s.id === activeSession.id) : -1;
-      const sess = fresh[Math.max(idx, 0)];
+      const idx = Math.max(
+        0,
+        sortedSessions.findIndex((s) => s.id === activeSession?.id),
+      );
+      const sess = sortedSessions[idx];
       setFilterMode(false);
       setFilterQuery('');
       setHoveredPaneId(null);
       setExpanded(new Set());
-      setSelectedIdx(Math.max(idx, 0));
-      setDebouncedPreviewWindow(sess?.windows[sess.active_window] ?? sess?.windows[0] ?? null);
+      setSelection({ idx });
+      setDebouncedPreviewId(activeWindowId(sess));
     }
+  } else if (open) {
+    // Remember the new position, or adopt the replacement if the selected row vanished.
+    if (selection.key !== selectedKey || selection.idx !== selectedIdx) {
+      setSelection({ key: selectedKey, idx: selectedIdx });
+    }
+    // Skip the delay when the selected row or the previewed window vanished.
+    const vanished =
+      (selection.key && selection.key !== selectedKey) ||
+      (debouncedPreviewId && !allSessions.some((s) => s.windows.some((w) => w.id === debouncedPreviewId)));
+    if (vanished && previewId !== debouncedPreviewId) setDebouncedPreviewId(previewId);
   }
 
-  // Keys go to the dialog once it shows, wherever focus was left.
+  // A clicked row can disappear with focus still on its button.
   useEffect(() => {
     if (!open || overlay) return;
     const dialog = dialogRef.current;
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
-  }, [open, overlay]);
+  }, [open, overlay, rows]);
 
   // The preview is debounced independently from the tree cursor. Resolve its
   // owning session from the window itself so a click during that short delay
   // always targets the pane currently visible on screen.
   const debouncedPreviewContext = useMemo(() => {
-    if (!debouncedPreviewWindow) return null;
+    if (!debouncedPreviewId) return null;
     for (const sess of allSessions) {
-      const windowIndex = sess.windows.findIndex((win) => win.id === debouncedPreviewWindow.id);
-      if (windowIndex >= 0) return { sess, windowIndex };
+      const windowIndex = sess.windows.findIndex((win) => win.id === debouncedPreviewId);
+      if (windowIndex >= 0) return { sess, windowIndex, win: sess.windows[windowIndex] };
     }
     return null;
-  }, [allSessions, debouncedPreviewWindow]);
+  }, [allSessions, debouncedPreviewId]);
+  const debouncedPreviewWindow = debouncedPreviewContext?.win;
   // Number shown in the preview header — the *display* position (matches the tree
   // badge), not the backend index, so it stays consistent under a window sort.
   const previewWindowIndex =
@@ -257,7 +266,7 @@ export function SessionSwitcher({ send }: Props) {
   const exitFilter = () => {
     setFilterMode(false);
     setFilterQuery('');
-    setSelectedIdx(0);
+    setSelection({ idx: 0 });
     // The filter input unmounts; keep keyboard focus inside the dialog.
     dialogRef.current?.focus();
   };
@@ -373,7 +382,7 @@ export function SessionSwitcher({ send }: Props) {
     if (down || up) {
       e.preventDefault();
       if (n === 0) return;
-      setSelectedIdx((i) => (Math.min(i, n - 1) + (down ? 1 : -1) + n) % n);
+      selectIdx((selectedIdx + (down ? 1 : -1) + n) % n);
       return;
     }
 
@@ -391,7 +400,7 @@ export function SessionSwitcher({ send }: Props) {
       e.preventDefault();
       setFilterMode(true);
       setFilterQuery('');
-      setSelectedIdx(0);
+      setSelection({ idx: 0 });
       return;
     }
 
@@ -437,9 +446,9 @@ export function SessionSwitcher({ send }: Props) {
         if (selected.expanded) {
           // Already open: move onto its first window.
           const firstWin = rows.findIndex(
-            (r, i) => i > clampedIdx && r.kind === 'window' && r.sessionId === selected.sessionId,
+            (r, i) => i > selectedIdx && r.kind === 'window' && r.sessionId === selected.sessionId,
           );
-          if (firstWin >= 0) setSelectedIdx(firstWin);
+          if (firstWin >= 0) selectIdx(firstWin);
         } else {
           setSessionExpanded(selected.sessionId, true);
         }
@@ -451,7 +460,7 @@ export function SessionSwitcher({ send }: Props) {
       if (selected.kind === 'window') {
         const parentIdx = rows.findIndex((r) => r.kind === 'session' && r.sessionId === selected.sessionId);
         setSessionExpanded(selected.sessionId, false);
-        if (parentIdx >= 0) setSelectedIdx(parentIdx);
+        if (parentIdx >= 0) selectIdx(parentIdx);
       } else if (selected.kind === 'session') {
         setSessionExpanded(selected.sessionId, false);
       }
@@ -474,13 +483,13 @@ export function SessionSwitcher({ send }: Props) {
   const firstSystem = rows.findIndex((row) => sessionById.get(row.sessionId)?.owner);
   const selectedSystem = !!(selected && sessionById.get(selected.sessionId)?.owner);
   const renderRow = (row: Row, i: number) => {
-    const isSelected = i === clampedIdx;
+    const isSelected = i === selectedIdx;
     const sess = sessionById.get(row.sessionId);
     if (!sess) return null;
     if (row.kind === 'session') {
       return (
         <ListItem
-          key={`s-${row.sessionId}`}
+          key={rowKey(row)}
           ref={isSelected ? selectedRef : null}
           data-switcher-row={sess.name}
           data-selected={isSelected || undefined}
@@ -510,7 +519,7 @@ export function SessionSwitcher({ send }: Props) {
             </HStack>
           }
           onClick={() => {
-            setSelectedIdx(i);
+            selectIdx(i);
             setSessionExpanded(row.sessionId, !row.expanded);
           }}
           onDoubleClick={() => activate(row)}
@@ -523,7 +532,7 @@ export function SessionSwitcher({ send }: Props) {
     const owners = windowOwners(win.panes, memberNames);
     return (
       <ListItem
-        key={`w-${row.windowId}`}
+        key={rowKey(row)}
         ref={isSelected ? selectedRef : null}
         data-switcher-row={`${sess.name}:${win.name}`}
         data-selected={isSelected || undefined}
@@ -544,7 +553,7 @@ export function SessionSwitcher({ send }: Props) {
             label={String(row.displayIndex)}
             size="sm"
             className="tabular-nums"
-            color={win.id === activeWindowId ? 'blue' : 'gray'}
+            color={win.id === attachedWindowId ? 'blue' : 'gray'}
           />
         }
         endContent={
@@ -562,7 +571,7 @@ export function SessionSwitcher({ send }: Props) {
           </HStack>
         }
         // Touch has no double-click: a tap switches.
-        onClick={() => (touch ? activate(row) : setSelectedIdx(i))}
+        onClick={() => (touch ? activate(row) : selectIdx(i))}
         onDoubleClick={() => activate(row)}
       />
     );
@@ -581,7 +590,7 @@ export function SessionSwitcher({ send }: Props) {
           hasAutoFocus
           onChange={(value) => {
             setFilterQuery(value);
-            setSelectedIdx(0);
+            setSelection({ idx: 0 });
           }}
         />
       )}

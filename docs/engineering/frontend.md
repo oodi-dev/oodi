@@ -114,6 +114,11 @@ before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 The session switcher resets during the render that opens it (no filter,
 collapsed, the URL's session selected and previewed) so focus never sits on
 an input that unmounts; an effect then focuses the dialog.
+While Sessions is open, track the selected session or window by ID and
+remember its position in the visible tree. If the row disappears, select
+the row in that position or the last remaining row. With no rows, clear
+the selection. Filter edits start at the first match. Preview and Enter
+use the current row's backend window index, even when the sort changes.
 
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
