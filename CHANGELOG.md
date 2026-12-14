@@ -14,6 +14,12 @@ actions, saved state, and API types can change in any release.
   with `oodi task add-review` in their own open epic
   ([#434](https://github.com/oodi-dev/oodi/pull/434)).
 
+### Fixed
+
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#428](https://github.com/oodi-dev/oodi/pull/428)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
