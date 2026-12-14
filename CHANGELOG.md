@@ -19,6 +19,9 @@ actions, saved state, and API types can change in any release.
 - Narrow Live panes tiles keep the pane name readable and move their actions
   into a menu, and a single agent is counted as “1 agent”
   ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- Switching Agents pages with a prefix key while a filter has focus keeps the
+  keyboard on the view, so the new page's keys, such as n, work right away
+  ([#438](https://github.com/oodi-dev/oodi/pull/438)).
 - On narrow screens, the **New workspace** and **New epic** footers wrap
   their submit shortcut onto its own line instead of clipping it or
   running into Cancel
