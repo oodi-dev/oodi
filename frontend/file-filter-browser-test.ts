@@ -131,8 +131,11 @@ try {
   const fileSearch = ['tab: content search', 'esc: exit search'];
   const contentSearch = ['tab: file search', 'esc: exit search'];
   const typeQuery = async (query: string) => {
-    await page.keyboard.press('ControlOrMeta+a');
+    const input = page.getByPlaceholder(/^Search (files|content)…$/);
+    // Ctrl+A is the oodi prefix on Linux.
+    for (const _ of await input.inputValue()) await page.keyboard.press('Backspace');
     await page.keyboard.type(query);
+    assert.equal(await input.inputValue(), query);
   };
 
   const pressWithoutMatch = async (key: string) => {
