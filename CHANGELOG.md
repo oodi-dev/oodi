@@ -24,7 +24,7 @@ actions, saved state, and API types can change in any release.
 
 - After you answer a permission request or question with the keyboard,
   you can keep typing in **Message** without clicking it again
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A111-chat-reply-focus)).
+  ([#452](https://github.com/oodi-dev/oodi/pull/452)).
 - Codex chats, epic planners included, alert you about permission requests
   only when one waits for your answer, not for commands Codex reviews and
   approves itself. Alerts no longer quote the command
