@@ -3071,6 +3071,7 @@ mod tests {
     /// Feeds the chat in `pane` a turn that hit a usage limit resetting at
     /// `resets_at`, after `seq - 1` events, and shows its status as the
     /// chat's host would.
+    #[cfg(unix)]
     async fn hit_the_limit(state: &AppState, pane: Uuid, conn: u64, seq: u64, resets_at: u64) {
         use crate::chat::event::{ChatEvent, SeqEvent, TurnEnd};
         let events = vec![
@@ -3093,6 +3094,7 @@ mod tests {
         show_chat(state, pane, conn, events).await;
     }
 
+    #[cfg(unix)]
     async fn show_chat(
         state: &AppState,
         pane: Uuid,
@@ -3105,6 +3107,7 @@ mod tests {
         mgr.set_host_status(pane, shown.status(agent), shown.failure);
     }
 
+    #[cfg(unix)]
     fn open_limit_waits(waits: &[crate::tasks::Wait]) -> usize {
         waits
             .iter()

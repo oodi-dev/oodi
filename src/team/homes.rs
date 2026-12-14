@@ -405,6 +405,7 @@ pub fn create(home: &Path, skeleton: &Path, profile: &Profile) -> Result<bool, S
 }
 
 fn make_private_dir(dir: &Path) -> Result<(), String> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

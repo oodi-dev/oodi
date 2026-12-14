@@ -315,7 +315,7 @@ pub(crate) fn last_exhausted(agent: AgentCli, member: Option<Uuid>) -> Option<u6
 }
 
 /// Sets the limits last read as the server, for tests.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn set_last_read(agent: AgentCli, limits: Option<AgentLimits>) {
     readers(None)[limit_index(agent).unwrap()].slot().limits = limits;
 }
