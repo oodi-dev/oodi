@@ -170,6 +170,14 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
+Live panes uses `useSelectedRowInView` on the desktop sidebar or the
+narrow list above the mirrors. The session selector scrolls with the rows.
+Showing a mirror or shrinking the list keeps a visible selection in view.
+Scrolling away by hand lasts through unrelated updates. Digits and list
+or tile arrows reveal the selection even at a boundary. Move focus with
+the selection only if a row already has focus, with `preventScroll` so
+only the list scrolls.
+
 Live panes tiles share one mirror scale (`pack` in `AgentsView.tsx`).
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.

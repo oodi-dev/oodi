@@ -42,6 +42,7 @@ import { AgentUsageView } from './AgentUsageView';
 import { TasksFilter, TasksLayoutSwitch, TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
+import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
 import { focusSection, sectionOf, type PageHint, type PageKeyTable } from '../lib/agentKeys';
@@ -207,6 +208,7 @@ function useNow(active: boolean) {
 }
 
 const SIDEBAR_WIDTH = 320;
+const selectedAgentRow = () => '[data-agent-row][data-selected]';
 // Per-tile card chrome around the terminal (padding, border, header and detail rows).
 const CHROME_W = 24;
 const CHROME_H = 84;
@@ -631,16 +633,20 @@ export function AgentsView({ route, send, request }: Props) {
   );
   const selected = ordered[selectedIdx];
 
-  // Keeps the selection in view, and focus on its row when a row has focus, so Enter opens it.
-  // By id: updates rebuild entries, and must not scroll the list back.
+  const list = useSelectedRowInView({ row: selectedAgentRow, header: null });
+  useLayoutEffect(() => {
+    if (open && view === 'live') list.select(selectedIdx);
+  });
+
+  // Keep Enter on the selected pane when focus follows the row.
   const selectedPane = selected?.paneId;
   useEffect(() => {
     if (!open || !selectedPane) return;
-    const row = dialogRef.current?.querySelector<HTMLElement>(`[data-agent-row="${selectedPane}"]`);
-    if (!row) return;
-    row.scrollIntoView({ block: 'nearest' });
     const focused = document.activeElement?.closest('[data-agent-row]');
-    if (focused && focused !== row) row.querySelector<HTMLElement>('button:not([aria-pressed])')?.focus();
+    if (!focused) return;
+    const row = dialogRef.current?.querySelector<HTMLElement>(selectedAgentRow());
+    if (row && focused !== row)
+      row.querySelector<HTMLElement>('button:not([aria-pressed])')?.focus({ preventScroll: true });
   }, [open, selectedPane]);
 
   const select = (entry: AgentPaneEntry | undefined) => {
@@ -791,15 +797,16 @@ export function AgentsView({ route, send, request }: Props) {
     if (space) toggleShown(ctx.selected!);
     else select(ctx.selected);
   };
-  const step = (by: number) => () => {
-    const next = ordered[selectedIdx + by];
+  const navigateAgent = (next: AgentPaneEntry | undefined) => {
+    if (!next || next === selected) list.reveal();
     if (next) setSelectedId(next.paneId);
   };
+  const step = (by: number) => () => navigateAgent(ordered[selectedIdx + by]);
   // Left and right move between tiles; from a hidden agent, to the first or last.
   const tile = (right: boolean) => (ctx: LiveCtx) => {
     const pos = shown.indexOf(ctx.selected!);
     const next = pos < 0 ? shown[right ? 0 : shown.length - 1] : shown[pos + (right ? 1 : -1)];
-    if (next) setSelectedId(next.paneId);
+    navigateAgent(next);
   };
   const liveTable: PageKeyTable<LiveCtx> = [
     { action: 'agent-previous', keys: ['up', 'k'], label: 'list', hidden: true, when: someSelected, run: step(-1) },
@@ -836,7 +843,7 @@ export function AgentsView({ route, send, request }: Props) {
       run: (_ctx, e) => {
         const entry = ordered[Number(e?.key) - 1];
         if (!entry) return false;
-        setSelectedId(entry.paneId);
+        navigateAgent(entry);
       },
     },
     { action: 'agent-go-to-pane', keys: ['enter'], label: 'go to pane', when: someSelected, run: press(false) },
@@ -1480,7 +1487,7 @@ export function AgentsView({ route, send, request }: Props) {
           }
           start={
             hasSidebar && !isNarrow ? (
-              <LayoutPanel width={SIDEBAR_WIDTH} label="Agent list">
+              <LayoutPanel ref={list.viewportRef} data-agent-list width={SIDEBAR_WIDTH} label="Agent list">
                 <div className="pt-4 pl-4">{sidebar}</div>
               </LayoutPanel>
             ) : undefined
@@ -1508,6 +1515,8 @@ export function AgentsView({ route, send, request }: Props) {
                     {/* Narrow screens stack the list above the tiles; without tiles, it takes the height. */}
                     {isNarrow && (
                       <VStack
+                        ref={list.viewportRef}
+                        data-agent-list
                         className={shown.length ? 'max-h-1/3 shrink-0 overflow-auto' : 'min-h-0 flex-1 overflow-auto'}
                       >
                         {sidebar}

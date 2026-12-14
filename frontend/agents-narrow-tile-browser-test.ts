@@ -11,6 +11,39 @@ const expectFocus = async (target: Locator) => {
   assert(await target.evaluate((el) => el === document.activeElement), `expected focus on ${target}`);
 };
 
+function agentBounds(row: Element) {
+  const list = row.closest<HTMLElement>('[data-agent-list]')!;
+  const top = list.getBoundingClientRect().top + list.clientTop;
+  const box = row.getBoundingClientRect();
+  let outer = 0;
+  for (let el = list.parentElement; el; el = el.parentElement) outer += Math.abs(el.scrollTop);
+  return {
+    above: top - box.top,
+    below: box.bottom - top - list.clientHeight,
+    height: box.height,
+    outer,
+    scroll: list.scrollTop,
+  };
+}
+
+const expectRow = async (page: Page, row: Locator) => {
+  await settled(page);
+  assert(await row.evaluate((el) => el.hasAttribute('data-selected')));
+  const bounds = await row.evaluate(agentBounds);
+  assert(bounds.height > 0 && bounds.above <= 0.5 && bounds.below <= 0.5, JSON.stringify(bounds));
+  assert.equal(bounds.outer, 0);
+  await expectFocus(page.locator('[data-agents-view="live"]'));
+};
+
+const scrollToSession = async (page: Page, row: Locator) => {
+  await row.hover();
+  await page.mouse.wheel(0, -500);
+  await waitForAsync(page, () => document.querySelector('[data-agent-list]')?.scrollTop === 0);
+  const selector = await page.locator('[data-agent-list]').getByRole('combobox').evaluate(agentBounds);
+  assert(selector.height > 0 && selector.above <= 0.5 && selector.below <= 0.5, JSON.stringify(selector));
+  assert((await row.evaluate(agentBounds)).below > 0);
+};
+
 const openLive = async (page: Page, pane: string, layout: 'full' | 'split' = 'full') => {
   // Leaving Panes freezes the PTY size. Wait for the correct layout and a fitted terminal.
   await settled(page);
@@ -200,6 +233,34 @@ try {
   const row = page.locator(`[data-agent-row="${chat}"]`);
   const tile = page.locator(`[data-agent-tile="${chat}"]`);
 
+  await step('Space and resizing keep the selected agent in the list', async () => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openLive(page, chat, 'split');
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.keyboard.press('1');
+    await expectRow(page, row);
+    await page.keyboard.press('Space');
+    await waitForTile(page, chat);
+    await expectRow(page, row);
+    for (const viewport of [
+      { width: 375, height: 660 },
+      { width: 320, height: 540 },
+      { width: 568, height: 320 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expectRow(page, row);
+    }
+    for (const key of ['1', 'ArrowDown', 'ArrowLeft']) {
+      await scrollToSession(page, row);
+      await page.keyboard.press(key);
+      await expectRow(page, row);
+    }
+    await page.keyboard.press('Space');
+    await tile.waitFor({ state: 'detached' });
+    await page.keyboard.press('i');
+    await view.waitFor({ state: 'detached' });
+  });
+
   // Fit in the narrow split before opening Live panes, then shrink only the viewer.
   await step('a tall mirror in short windows keeps a readable title, state and menu', async () => {
     await page.setViewportSize({ width: 900, height: 900 });
@@ -340,6 +401,30 @@ try {
     assert(narrowTile.chrome === 84 && wideTile.chrome === 84, detail);
     await expectPacked(page, false);
     return wide;
+  });
+
+  await step('list navigation follows the agent and respects manual scrolling', async () => {
+    const rows = view.locator('[data-agent-row]');
+    const second = await rows.nth(1).getAttribute('data-agent-row');
+    await page.keyboard.press('2');
+    await expectRow(page, rows.nth(1));
+    assert.equal((await rows.nth(1).evaluate(agentBounds)).scroll, 0);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expectRow(page, rows.nth(1));
+    await scrollToSession(page, rows.nth(1));
+    await page.keyboard.press('b');
+    await page.getByRole('dialog', { name: 'Broadcast prompt' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 600, height: 340 });
+    await settled(page);
+    assert.equal((await rows.nth(1).evaluate(agentBounds)).scroll, 0);
+    await page.keyboard.press('2');
+    await expectRow(page, rows.nth(1));
+    await page.keyboard.press('ArrowUp');
+    await expectRow(page, rows.first());
+    await page.keyboard.press('ArrowDown');
+    await expectRow(page, rows.nth(1));
+    assert.equal(await view.locator('[data-agent-tile]:has(input:checked)').getAttribute('data-agent-tile'), second);
   });
 
   await step('mixed widths keep every control inside their tiles in short windows', async () => {

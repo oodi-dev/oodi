@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 
-/** Watch the selected row in a scroll area with a sticky header. */
-function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement, index: number) {
+/** Watch the selected row in a scroll area, below an optional sticky header. */
+function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement | null, index: number) {
   // The opening dialog scales the whole viewport. Convert its border box back
   // to layout pixels, the units of scrollTop. A hidden list has no box.
   function measure() {
@@ -9,26 +9,36 @@ function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement, 
     if (!view.height) return;
     const scale = view.height / parseFloat(getComputedStyle(viewport).height);
     const box = row.getBoundingClientRect();
+    const top = header ? header.getBoundingClientRect().bottom : view.top + viewport.clientTop * scale;
     return {
-      above: (header.getBoundingClientRect().bottom - box.top) / scale,
+      above: (top - box.top) / scale,
       below: (box.bottom - view.top) / scale - viewport.clientTop - viewport.clientHeight,
     };
   }
+  // Reflow can clamp scrollTop before the observer runs. Such a scroll isn't the user's.
+  const layout = () => `${viewport.clientWidth}x${viewport.clientHeight}:${viewport.scrollHeight}`;
 
   let shown = true;
   let lastTop = viewport.scrollTop;
+  let lastLayout = layout();
   const reveal = () => {
     shown = true;
     const gap = measure();
     if (!gap) return;
-    // If the row is taller than the space below the header, show its top.
+    // If the row is taller than the visible space, show its top.
     if (gap.above > 0) viewport.scrollTop -= gap.above;
     else if (gap.below > 0) viewport.scrollTop += Math.min(gap.below, -gap.above);
     lastTop = viewport.scrollTop;
+    lastLayout = layout();
   };
   const onScroll = () => {
     if (viewport.scrollTop === lastTop) return;
     lastTop = viewport.scrollTop;
+    const current = layout();
+    if (current !== lastLayout) {
+      lastLayout = current;
+      return;
+    }
     const gap = measure();
     if (gap) shown = gap.above <= 0.5 && gap.below <= 0.5;
   };
@@ -37,6 +47,8 @@ function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement, 
   let frame = 0;
   const refresh = () => {
     if (shown) reveal();
+    // A later manual scroll back to the row must use the new dimensions.
+    else lastLayout = layout();
   };
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);
@@ -44,7 +56,7 @@ function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement, 
   });
   observer.observe(viewport);
   if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
-  observer.observe(header);
+  if (header) observer.observe(header);
   observer.observe(row);
   viewport.addEventListener('scroll', onScroll, { passive: true });
   reveal();
@@ -61,8 +73,17 @@ function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement, 
   };
 }
 
+export interface RowInViewOptions {
+  /** Selector for the selected row at an index. Keep it stable. */
+  row?: (index: number) => string;
+  /** Selector for a sticky header inside the viewport, or null for none. */
+  header?: string | null;
+}
+
+const SELECTED_ROW = () => '[aria-selected="true"]';
+
 /** Lists call select after resolving focus. Explicit navigation can reveal the same row again. */
-export function useSelectedRowInView() {
+export function useSelectedRowInView({ row: rowSelector = SELECTED_ROW, header = '.sticky' }: RowInViewOptions = {}) {
   const viewport = useRef<HTMLElement | null>(null);
   const watched = useRef<ReturnType<typeof watchRow> | null>(null);
   const viewportRef = useCallback((node: HTMLElement | null) => {
@@ -70,16 +91,19 @@ export function useSelectedRowInView() {
     watched.current = null;
     viewport.current = node;
   }, []);
-  const select = useCallback((index: number) => {
-    const list = viewport.current;
-    const row = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    // A fresh sample with the same selection and position leaves manual scrolling alone.
-    const previous = watched.current;
-    if (previous && previous.row === row && previous.index === index) return previous.refresh();
-    previous?.dispose();
-    const header = list?.querySelector<HTMLElement>('.sticky');
-    watched.current = list && row && header ? watchRow(list, row, header, index) : null;
-  }, []);
+  const select = useCallback(
+    (index: number) => {
+      const list = viewport.current;
+      const row = list?.querySelector<HTMLElement>(rowSelector(index));
+      // A fresh sample with the same selection and position leaves manual scrolling alone.
+      const previous = watched.current;
+      if (previous && previous.row === row && previous.index === index) return previous.refresh();
+      previous?.dispose();
+      const sticky = header ? list?.querySelector<HTMLElement>(header) : null;
+      watched.current = list && row && (sticky || !header) ? watchRow(list, row, sticky ?? null, index) : null;
+    },
+    [rowSelector, header],
+  );
   const reveal = useCallback(() => watched.current?.reveal(), []);
   return { viewportRef, select, reveal };
 }
