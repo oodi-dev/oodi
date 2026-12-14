@@ -46,6 +46,9 @@ interface Props {
 
 const ACTION_ID_PREFIX = 'action:';
 
+/** 480px, within the visual viewport less a gutter on each side. */
+const PALETTE_HEIGHT = 'min(480px, calc(var(--btm-viewport-height, 100dvh) - 2rem))';
+
 /** The active pane's worktree, else its directory (a sandbox's mount, as its cwd may be the guest's own). */
 function defaultMount(sessionId: string): string {
   const session = useStore.getState().getSession(sessionId);
@@ -234,8 +237,10 @@ export function Overlay({ sessionId, send, config }: Props) {
         ref={dialogRef}
         isOpen
         label={overlay.title}
-        // Fixed height keeps the input still while results change.
-        className="h-120"
+        // Fixed height keeps the input still while results change; it shrinks
+        // to the visual viewport, centered in it, and the results scroll.
+        maxHeight={PALETTE_HEIGHT}
+        style={{ height: PALETTE_HEIGHT, insetBlock: '0 calc(100% - var(--btm-viewport-height, 100%))' }}
         searchSource={source}
         input={<TopHighlightedInput />}
         footer={

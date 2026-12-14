@@ -739,6 +739,27 @@ impl Chats {
         self.chats.lock().unwrap().get(&pane)?.pause(enabled)
     }
 
+    /// A resume can be queued before the host acknowledges the new turn.
+    pub(crate) fn can_switch(&self, pane: Uuid, seq: u64) -> bool {
+        self.chats.lock().unwrap().get(&pane).is_some_and(|chat| {
+            let state = chat.transcript.state();
+            chat.resume_now != Some(seq)
+                && chat.attempt.is_none_or(|a| a.seq != seq)
+                && state.background.is_empty()
+                && state.pending.is_empty()
+                && chat.typed == 0
+                && !chat.transcript.since(0).any(|e| {
+                    matches!(
+                        e.event,
+                        ChatEvent::UserMessage {
+                            automated: false,
+                            ..
+                        }
+                    )
+                })
+        })
+    }
+
     /// Whether the pane's chat stopped on a usage limit it won't resume
     /// from by itself, as the user chose Don't resume.
     pub fn stopped_on_limit(&self, pane: Uuid) -> bool {
@@ -750,14 +771,19 @@ impl Chats {
 
     /// When the latest pause of `agent`'s chats resumes, if one does after
     /// `now` (Unix seconds): until then, its usage limit holds.
-    pub fn exhausted(&self, agent: AgentCli, now: u64) -> Option<u64> {
+    pub fn exhausted(
+        &self,
+        agent: AgentCli,
+        now: u64,
+        applies: impl Fn(Uuid) -> bool,
+    ) -> Option<u64> {
         let enabled = self.enabled();
         self.chats
             .lock()
             .unwrap()
-            .values()
-            .filter(|chat| chat.info.agent == agent)
-            .filter_map(|chat| chat.pause(enabled))
+            .iter()
+            .filter(|(_, chat)| chat.info.agent == agent)
+            .filter_map(|(pane, chat)| chat.pause(enabled).filter(|_| applies(*pane)))
             .map(|pause| pause.resumes_at)
             .filter(|at| *at > now)
             .max()

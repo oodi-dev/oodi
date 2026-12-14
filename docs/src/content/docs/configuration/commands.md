@@ -279,6 +279,14 @@ Print the panes running a coding agent, with their states, as JSON. Inside an oo
 Usage: oodi agents
 ```
 
+### `oodi agent-limits`
+
+Print your agents' subscription limits as JSON, with percent used per window, severity, and reset times. Check updated_at (Unix seconds) and refreshing for cached readings. Missing limits mean unknown capacity
+
+```text
+Usage: oodi agent-limits
+```
+
 ### `oodi wait`
 
 Wait until the agent in PANE is idle, done, or blocked (or a `--state`), then print its status as JSON. Exits 2 on timeout
@@ -332,6 +340,7 @@ Commands:
   cancel             Stop a task's agents, keeping its worktree, branch, and pull request
   retry              Try again after an error
   restart-step       Start the current step again with a new agent
+  switch-provider    Give a step held by a usage limit to a fresh agent of another provider. Take the step and hold from the same `oodi task list` entry
   mark-done          End the current step without its agent's report
   nudge              Remind the current step's agent to report
   dismiss            Dismiss the notice that the agent stopped without reporting or on an error, until it works again
@@ -812,6 +821,22 @@ Arguments:
   <ID>
 ```
 
+#### `oodi task switch-provider`
+
+Give a step held by a usage limit to a fresh agent of another provider. Take the step and hold from the same `oodi task list` entry
+
+```text
+Usage: oodi task switch-provider --step <STEP> --hold <HOLD> <ID> <AGENT>
+
+Arguments:
+  <ID>
+  <AGENT>  AGENT[,model=MODEL][,effort=EFFORT]
+
+Options:
+      --step <STEP>  Current step.number, starting at 1
+      --hold <HOLD>  Current limit_wait.id
+```
+
 #### `oodi task mark-done`
 
 End the current step without its agent's report
@@ -1242,7 +1267,7 @@ Options:
       --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>               Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>             Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts              Let its planner start the tasks it creates, rather than leave them drafts for you to start
+      --planner-starts              Let the planner start tasks, add reviews and switch providers on usage holds in this epic
       --from-workspace <WORKSPACE>  Make this standalone workspace (`W12` or `12`) its planner's: its agent becomes the planner, keeping its conversation, and its repository the epic's
 ```
 
@@ -1414,8 +1439,8 @@ Options:
       --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>      Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>    Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts     Let the planner start the tasks it creates
-      --no-planner-starts  Leave the tasks it creates drafts for you to start (the default)
+      --planner-starts     Let the planner start tasks, add reviews and switch providers on usage holds in this epic
+      --no-planner-starts  Keep tasks as drafts and prevent later reviews and provider switches (the default)
 ```
 
 #### `oodi epic reopen`

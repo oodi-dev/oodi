@@ -9,7 +9,9 @@ resolved terminal palette and font family, including settings previews; semantic
 colors and contrast belong in `lib/astryx-theme.ts`.
 Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
 XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
-fill the screen on narrow ones.
+fill the screen on narrow ones. The command palette keeps a fixed 480px
+height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
+centered in it, so its input stays put and the results scroll.
 Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
@@ -61,7 +63,10 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-session switcher window switches to it.
+session switcher window switches to it. The file browser's hints
+(`data-file-hints`) wrap, but on touch, below 768px wide, or at most 500px
+tall (`SHORT_QUERY`), they scroll in one row so the list keeps its height;
+confirmations and rename still wrap (`file-hints-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
 ## Process viewer
@@ -104,6 +109,19 @@ stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
 popups, modal prompts inside the stage, which would make it inert) checks
 `recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
 switcher, and file browser) and Recent windows own keyboard input while open.
+Recent windows follows the selected window ID across live changes. If that
+window goes, the tile now in its slot (or the last) takes it. On open and
+when the selected ID or slot changes, the whole card scrolls into view
+before the zoom measures its thumbnail. Other updates preserve manual scrolling.
+
+The session switcher resets during the render that opens it (no filter,
+collapsed, the URL's session selected and previewed) so focus never sits on
+an input that unmounts; an effect then focuses the dialog.
+While Sessions is open, track the selected session or window by ID and
+remember its position in the visible tree. If the row disappears, select
+the row in that position or the last remaining row. With no rows, clear
+the selection. Filter edits start at the first match. Preview and Enter
+use the current row's backend window index, even when the sort changes.
 
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the

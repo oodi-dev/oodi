@@ -585,10 +585,13 @@ try {
   await settled();
   const inView = (index: number) =>
     page.evaluate((index) => {
-      const tiles = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
-      const tile = tiles[index]!.getBoundingClientRect();
-      const area = tiles[index]!.closest('[data-recent-windows]')!.getBoundingClientRect();
-      return tiles.length > index && tile.top >= area.top && tile.bottom <= area.bottom;
+      const preview = document.querySelectorAll('[data-recent-windows] [data-recent-window]')[index]!;
+      const label = preview.previousElementSibling!;
+      const area = preview.closest('.astryx-layout-content')!.getBoundingClientRect();
+      return [label, preview].every((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1;
+      });
     }, index);
   assert(await inView(0));
   assert.equal(await inView(3), false, 'the tiles overflow');
@@ -600,6 +603,116 @@ try {
   await settled();
   await page.setViewportSize({ width: 1400, height: 900 });
   console.log('PASS narrow screens keep the selected tile in view');
+
+  // Another client closing a window keeps the selected one, or selects a tile near its slot.
+  const setGridCount = (count: number) =>
+    page.evaluate(async (count) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().controlSendFn({ type: 'update_config', update: { window_grid_count: count } });
+    }, count);
+  const gridCountBefore = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().config.window_grid_count as number;
+  });
+  await setGridCount(4);
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().config.window_grid_count === 4;
+  });
+  for (let i = 0; i < 2; i++)
+    assert((await page.request.post(`${url}/api/sessions/${narrowSession}/windows`, { headers: { Authorization: `Bearer ${token}` }, data: {} })).ok());
+  await terminalFocused();
+  /** The tiles' windows in order, and the selected tile's slot. */
+  const tiles = () =>
+    page.evaluate(() => {
+      const cards = [...document.querySelectorAll('[data-recent-windows] [data-recent-window]')];
+      const inputs = [...document.querySelectorAll('[data-recent-windows] input')];
+      return {
+        ids: cards.map((card) => card.getAttribute('data-recent-window')!),
+        selected: inputs.findIndex((input) => (input as HTMLInputElement).checked),
+      };
+    });
+  const closeWindow = async (id: string) => {
+    assert((await page.request.delete(`${url}/api/windows/${id}`, { headers: { Authorization: `Bearer ${token}` } })).ok());
+    await page.waitForFunction((id) => !document.querySelector(`[data-recent-window="${id}"]`), id);
+  };
+  const pickWith = async (key: string) => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('w');
+    await recentWindows.waitFor();
+    await settled();
+    await page.keyboard.press(key);
+    return tiles();
+  };
+  const enterShows = async (id: string) => {
+    await page.keyboard.press('Enter');
+    await recentWindows.waitFor({ state: 'detached' });
+    await waitForAsync(
+      page,
+      async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const session = useStore.getState().allSessions[0];
+        return session.windows[session.active_window].id === id;
+      },
+      id,
+    );
+    await terminalFocused();
+    await settled();
+  };
+  // A surviving selection: tile 4 moves to slot 3.
+  const surviving = await pickWith('4');
+  assert.equal(surviving.ids.length, 4);
+  assert.equal(surviving.selected, 3);
+  await closeWindow(surviving.ids[1]!);
+  await waitForAsync(page, async () => document.querySelectorAll('[data-recent-windows] [data-recent-window]').length === 4);
+  const moved = await tiles();
+  assert.equal(moved.ids[2], surviving.ids[3]);
+  assert.equal(moved.selected, 2, 'the selected window keeps its highlight in its new slot');
+  await enterShows(surviving.ids[3]!);
+  // A removed selection: the tile sliding into its slot takes it, and keys move from there.
+  const removed = await pickWith('3');
+  assert.equal(removed.selected, 2);
+  await closeWindow(removed.ids[2]!);
+  const after = await tiles();
+  assert.equal(after.ids[2], removed.ids[3]);
+  assert.equal(after.selected, 2, 'a tile near the closed window is selected');
+  await page.keyboard.press('ArrowRight');
+  assert.equal((await tiles()).selected, 3);
+  await enterShows(after.ids[3]!);
+  console.log('PASS live window changes keep the recent windows selection');
+
+  // Closing tile 2 moves the selected window from the second row to the first.
+  await page.setViewportSize({ width: 600, height: 380 });
+  await settled();
+  const narrow = await pickWith('3');
+  assert.equal(narrow.ids.length, 4);
+  assert.equal(narrow.selected, 2);
+  assert(await inView(2), 'the selected tile scrolls into view on the second row');
+  assert.equal(await inView(0), false, 'the first row is clipped');
+  await closeWindow(narrow.ids[1]!);
+  await settled();
+  const reordered = await tiles();
+  assert.equal(reordered.selected, 1);
+  assert.equal(reordered.ids[1], narrow.ids[2]);
+  assert(await inView(1), 'the selected label and preview scroll back into view on the first row');
+  await enterShows(narrow.ids[2]!);
+  console.log('PASS the selected recent window stays in view when it moves up a row');
+
+  // A change after the selection should leave a manual scroll alone.
+  const manual = await pickWith('3');
+  const scroller = recentWindows.locator('.astryx-layout-content');
+  await scroller.evaluate((el) => (el.scrollTop = 0));
+  assert.equal(await inView(2), false);
+  await closeWindow(manual.ids[3]!);
+  await settled();
+  assert.equal(await scroller.evaluate((el) => el.scrollTop), 0, 'the grid keeps its scroll position');
+  await page.keyboard.press('Escape');
+  await recentWindows.waitFor({ state: 'detached' });
+  await terminalFocused();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await setGridCount(gridCountBefore);
+  await settled();
+  console.log('PASS unrelated window changes preserve manual scrolling');
 
   // Reduced motion changes the layout at once.
   await page.emulateMedia({ reducedMotion: 'reduce' });
