@@ -527,11 +527,13 @@ async fn print(profile: Option<&str>, path: &str) -> i32 {
 /// Exit status when stdout's reader closed early, as a shell reports SIGPIPE.
 pub(crate) const BROKEN_PIPE: i32 = 141;
 
+/// Writes `text` and a newline to `out`, as [`print_raw`] does.
 pub(crate) fn print_line(out: &mut impl Write, text: impl Display) -> i32 {
     print_raw(out, format_args!("{text}\n"))
 }
 
-/// Flush before reporting success, even for text without a final newline.
+/// Writes and flushes `text`: 0, quietly `BROKEN_PIPE` if its reader is
+/// gone, or 1 with an error for other write or flush failures.
 pub(crate) fn print_raw(out: &mut impl Write, text: impl Display) -> i32 {
     match write!(out, "{text}").and_then(|()| out.flush()) {
         Ok(()) => 0,
