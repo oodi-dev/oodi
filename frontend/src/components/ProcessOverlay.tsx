@@ -14,7 +14,7 @@ import { terminalTypeScale } from '@/lib/astryx-theme';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
 import { usePressHint } from '@/hooks/usePressHint';
-import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
+import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
 import { buildPortRows, portKey } from '@/lib/portRows';
 import { buildProcessRows } from '@/lib/processTree';
@@ -87,6 +87,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const touch = useMediaQuery(TOUCH_QUERY);
   // Narrow screens show the list or, after a tap on a row, its details.
   const narrow = useMediaQuery(NARROW_QUERY);
+  const short = useMediaQuery(SHORT_QUERY);
   const [detailsShown, setDetailsShown] = useState(false);
   const showDetails = useCallback(() => setDetailsShown(true), []);
   // Touch screens type the filter into an input, which opens the keyboard.
@@ -426,6 +427,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
               ]
             : [{ keys: ['esc', 'q'], label: 'close' }]),
         ];
+  const oneRow = (touch || narrow || short) && !pendingKill;
 
   return (
     <VStack
@@ -545,18 +547,23 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         </HStack>
       )}
 
+      {/* Hints wrap; on touch, narrow or short screens, one row scrolls, its scrollbar thin for mice. Prompts wrap. */}
       <HStack
         gap={4}
         vAlign="center"
-        wrap={touch ? 'nowrap' : 'wrap'}
-        isScrollable={touch}
-        className="flex-none gap-y-1 border-t border-border px-3 py-1"
+        wrap={oneRow ? 'nowrap' : 'wrap'}
+        isScrollable={oneRow && touch}
+        className={clsx(
+          'flex-none gap-y-1 border-t border-border px-3 py-1',
+          oneRow && !touch && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
+        )}
+        data-process-hints
       >
         {pendingKill ? (
           <>
-            <Text size="sm">
+            <Text size="sm" className="min-w-0">
               {pendingKill.signal === 'kill' ? 'Kill (SIGKILL) ' : 'Terminate '}
-              <Text size="sm" color="inherit" className="text-yellow-vivid">
+              <Text size="sm" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
                 {pendingKill.name}
               </Text>{' '}
               <Text size="sm" color="secondary">

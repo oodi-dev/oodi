@@ -63,10 +63,12 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-session switcher window switches to it. The file browser's hints
-(`data-file-hints`) wrap, but on touch, below 768px wide, or at most 500px
-tall (`SHORT_QUERY`), they scroll in one row so the list keeps its height;
-confirmations and rename still wrap (`file-hints-browser-test.ts`).
+session switcher window switches to it. The file browser's
+(`data-file-hints`) and process viewer's (`data-process-hints`) hints wrap,
+but on touch, below 768px wide, or at most 500px tall (`SHORT_QUERY`), they
+scroll in one row so the list keeps its height; confirmations and rename
+still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
+`astryx-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
 ## Process viewer
@@ -88,6 +90,13 @@ Sessions start folded. On the usage side, the list shows only the processes and
 ports of the focused row's panes; going back keeps that scope, so the list doesn't
 change under a click, until Esc clears it or the row goes away (a closed port's
 row hands focus and scope to its pane).
+
+The process and port lists keep the selected row whole below their sticky
+header (`useSelectedRowInView`). Selection changes and snapshots reveal it.
+So does a resize of the list or its row, such as a shrinking window or a
+wrapping confirmation, if the row was whole before, without waiting for a
+snapshot. A list scrolled away by hand stays put. Positions divide out the
+opening dialog's scale.
 
 ## Frontend lifetime and routing
 

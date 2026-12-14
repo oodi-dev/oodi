@@ -50,6 +50,10 @@ actions, saved state, and API types can change in any release.
 - In short or narrow windows, Files and Git show their keyboard hints in one
   scrollable row, so lists and a long selected path stay visible
   ([#439](https://github.com/oodi-dev/oodi/pull/439)).
+- In short or narrow windows, the process viewer shows its keyboard hints in
+  one scrollable row and keeps the selected process or port in view when the
+  window shrinks or a long name asks for confirmation
+  ([#448](https://github.com/oodi-dev/oodi/pull/448)).
 
 ## [0.0.251] - 2026-12-13
 

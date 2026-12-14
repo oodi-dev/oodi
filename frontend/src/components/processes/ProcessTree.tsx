@@ -11,6 +11,7 @@ import {
   type ProcessTreeRow,
 } from '@/lib/processTree';
 import { useProcessStore } from '@/state/processStore';
+import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 
 // Columns by list width, in pixels; the command takes the rest.
 const LAYOUTS = [
@@ -105,6 +106,10 @@ export function ProcessTree({
   const headerRef = useRef<HTMLDivElement>(null);
   const focusIndexRef = useRef(0);
   const processesRef = useRef(processes);
+  const { viewportRef, reveal } = useSelectedRowInView(() => ({
+    row: listRef.current?.querySelector<HTMLElement>(`[data-process-pid="${focusedPid}"]`) ?? null,
+    header: headerRef.current,
+  }));
 
   useLayoutEffect(() => {
     const snapshotChanged = processesRef.current !== processes;
@@ -116,16 +121,13 @@ export function ProcessTree({
     }
     const index = rows.findIndex((row) => row.process.pid === focusedPid);
     if (index >= 0) focusIndexRef.current = index;
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-process-pid="${focusedPid}"]`);
-    if (!row) return;
-    // Keep the row clear of the sticky header.
-    row.style.scrollMarginTop = `${headerRef.current?.offsetHeight ?? 0}px`;
-    row.scrollIntoView({ block: 'nearest' });
-  }, [focusedPid, followFocus, processes, rows, setFocusedPid]);
+    reveal();
+  }, [focusedPid, followFocus, processes, rows, setFocusedPid, reveal]);
 
   return (
     <div ref={rootRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <ScrollableArea
+        ref={viewportRef}
         label="Process list"
         // Wide screens scroll to long commands; phones truncate them.
         axis={compact ? 'block' : 'both'}
