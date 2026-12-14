@@ -7,11 +7,35 @@ const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 
-const navigate = (page: Page, path: string) =>
-  page.evaluate(async (path) => {
+const openLive = async (page: Page, pane: string) => {
+  // Leaving Panes freezes the PTY size. Wait for the chat to fill the window and its terminal to fit.
+  await waitForAsync(page, async (pane) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn(path);
-  }, path);
+    const term = useStore.getState().terminals.get(pane);
+    const fit = term?.proposeDimensions();
+    return (
+      fit &&
+      term.element.clientWidth > innerWidth / 2 &&
+      term.element.parentElement?.style.visibility === 'visible' &&
+      term.cols === fit.cols &&
+      term.rows === fit.rows
+    );
+  }, pane);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('a');
+  await page.locator('[data-agents-view]').waitFor();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('l');
+  await page.locator('[data-agents-view="live"]:focus').waitFor();
+};
+
+// An unsized mirror already has a tile, transparent and outside the packed layout.
+const waitForTile = (page: Page, pane: string) =>
+  waitForAsync(
+    page,
+    (pane) => document.querySelector(`[data-agent-tile="${pane}"]`)?.checkVisibility({ opacityProperty: true }),
+    pane,
+  );
 
 /** The tile's chrome: whether its parts fit inside it and what they read. */
 const tileGeometry = (page: Page, pane: string) =>
@@ -79,17 +103,16 @@ try {
   const row = page.locator(`[data-agent-row="${chat}"]`);
   const tile = page.locator(`[data-agent-tile="${chat}"]`);
   await page.setViewportSize({ width: 375, height: 660 });
-  await navigate(page, '/agents/live');
+  await openLive(page, chat);
   await row.waitFor();
   await step('one agent is singular', async () => {
     await view.getByText('1 agent', { exact: true }).waitFor();
   });
 
   await step('Space shows the selected agent in a narrow tile', async () => {
-    await view.focus();
     await page.keyboard.press('1');
     await page.keyboard.press(' ');
-    await tile.waitFor();
+    await waitForTile(page, chat);
     await view.getByText('1 of 1 shown', { exact: true }).waitFor();
     await settled(page);
     const geometry = await tileGeometry(page, chat);
@@ -104,21 +127,22 @@ try {
     );
   });
 
-  await step('the compact menu reaches its actions', async () => {
-    await tile.getByRole('button', { name: 'Agent actions', exact: true }).click();
-    for (const name of ['Open chat', 'Reset agent state', 'Hide live pane', 'Kill agent session'])
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('menuitem', { name: /^Hide live pane/ }).waitFor({ state: 'hidden' });
-    await view.focus();
-  });
-
   await step('Space hides it and shows it again', async () => {
     await page.keyboard.press(' ');
     await tile.waitFor({ state: 'detached' });
     await view.getByText('1 agent', { exact: true }).waitFor();
     await page.keyboard.press(' ');
     await tile.waitFor();
+  });
+
+  await step('the compact menu reaches its actions', async () => {
+    const trigger = tile.getByRole('button', { name: 'Agent actions', exact: true });
+    await trigger.click();
+    for (const name of ['Open chat', 'Reset agent state', 'Hide live pane', 'Kill agent session'])
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Hide live pane/ }).waitFor({ state: 'hidden' });
+    assert(await trigger.evaluate((el) => el === document.activeElement));
   });
 
   await step('the menu hides the tile', async () => {
@@ -130,7 +154,6 @@ try {
   });
 
   await step('i activates the chat', async () => {
-    await view.focus();
     await page.keyboard.press('i');
     await view.waitFor({ state: 'detached' });
     await page.locator(`[data-chat-pane="${chat}"]`).waitFor();
@@ -142,13 +165,13 @@ try {
     assert(created.ok(), await created.text());
     const wide = ((await created.json()) as { pane_id: string }).pane_id;
     await page.locator(`[data-chat-pane="${wide}"]`).waitFor({ timeout: 20_000 });
-    await navigate(page, '/agents/live');
+    await openLive(page, wide);
     // The mirror outlived the visit to the pane.
     await tile.waitFor();
     await view.getByText('1 of 2 shown', { exact: true }).waitFor();
     await view.getByRole('button', { name: 'Show all', exact: true }).click();
     await view.getByText('2 of 2 shown', { exact: true }).waitFor();
-    await page.locator(`[data-agent-tile="${wide}"]`).waitFor();
+    await waitForTile(page, wide);
     await settled(page);
     const narrowTile = await tileGeometry(page, chat);
     const wideTile = await tileGeometry(page, wide);
