@@ -201,7 +201,7 @@ async fn planners_draft_and_edit_in_their_epic_only() {
     assert!(refused.contains("planner"), "{refused}");
     let within = crate::tasks::Within {
         epic: mine,
-        planner: true,
+        planner: Some(pane),
     };
     let refused = crate::tasks::act_within(&state, id, moving, Some(within))
         .await
@@ -224,6 +224,185 @@ async fn planners_draft_and_edit_in_their_epic_only() {
     task_act(&state, user, theirs, TaskAction::Delete)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn only_start_enabled_planners_can_append_reviews_in_their_epic() {
+    let (state, _scratch, pane, mine, other) = app().await;
+    plan_in(&state, pane, mine).await;
+    let planner = from(pane);
+    let user = TaskCaller::default();
+    let id = control_create(&state, user, false, Some(mine))
+        .await
+        .unwrap();
+    let original = state.read().await.tasks.get(id).unwrap().stages;
+    let add = |id| task_act(&state, planner, id, add_review());
+    assert!(add(id)
+        .await
+        .unwrap_err()
+        .contains("doesn't let its planner start"));
+
+    let mgr = state.read().await;
+    mgr.epics.update(mine, |e| e.planner_starts = true);
+    mgr.tasks.update(id, |t| t.phase = Phase::Running);
+    drop(mgr);
+    for epic in [None, Some(other)] {
+        let outside = control_create(&state, user, false, epic).await.unwrap();
+        assert!(add(outside).await.is_err());
+        assert_eq!(
+            state.read().await.tasks.get(outside).unwrap().stages,
+            original
+        );
+    }
+    let draft = draft(&state, Some(mine)).await;
+    assert!(add(draft).await.unwrap_err().contains("Edit the draft"));
+    let empty = TaskAction::AddStages { stages: vec![] };
+    assert!(task_act(&state, planner, id, empty)
+        .await
+        .unwrap_err()
+        .contains("No review stages"));
+    add(id).await.unwrap();
+    for action in [
+        TaskAction::RemoveStage {
+            index: 1,
+            expected_stages: None,
+        },
+        TaskAction::Merge,
+        TaskAction::SetMerge {
+            merge: crate::tasks::MergeMode::Auto,
+        },
+        TaskAction::Cancel {
+            keep_workspace: false,
+        },
+        TaskAction::Delete,
+        TaskAction::RestartStep,
+    ] {
+        let refused = task_act(&state, planner, id, action).await.unwrap_err();
+        assert!(refused.contains("planner"), "{refused}");
+    }
+    let task = state.read().await.tasks.get(id).unwrap();
+    assert_eq!(task.phase, Phase::Running);
+    assert_eq!(task.stages.len(), 2);
+    assert_eq!(task.stages[..1], original);
+    assert_eq!(
+        task.stages[1].reviewer.as_ref().unwrap().cli,
+        AgentCli::Codex
+    );
+}
+
+fn add_review() -> TaskAction {
+    let mut stages = spec().stages;
+    stages[0].reviewer = Some(AgentSpec {
+        cli: AgentCli::Codex,
+        model: None,
+        effort: None,
+    });
+    TaskAction::AddStages { stages }
+}
+
+#[tokio::test]
+async fn planner_review_authority_is_rechecked_at_the_write() {
+    let (state, _scratch, pane, mine, other) = app().await;
+    let ws = plan_in(&state, pane, mine).await;
+    let id = control_create(&state, TaskCaller::default(), false, Some(mine))
+        .await
+        .unwrap();
+    let within = crate::tasks::Within {
+        epic: mine,
+        planner: Some(pane),
+    };
+    let add = || crate::tasks::act_within(&state, id, add_review(), Some(within));
+    let mgr = state.read().await;
+    mgr.epics.update(mine, |e| e.planner_starts = true);
+    mgr.tasks.update(id, |t| t.phase = Phase::Running);
+    let refused = async |reason: &str| {
+        let before = mgr.tasks.get(id).unwrap();
+        let error = add().await.unwrap_err();
+        assert!(error.contains(reason), "{error}");
+        assert_eq!(mgr.tasks.get(id).unwrap(), before);
+    };
+    mgr.tasks.set_epic(id, Some(other), &mgr.epics).unwrap();
+    refused("isn't in epic").await;
+    mgr.tasks.set_epic(id, Some(mine), &mgr.epics).unwrap();
+    mgr.epics.update(mine, |e| e.state = EpicState::Closed);
+    refused("closed").await;
+    mgr.epics.update(mine, |e| {
+        e.state = EpicState::Open;
+        e.planner_starts = false;
+    });
+    refused("doesn't let its planner start").await;
+    mgr.epics.update(mine, |e| e.planner_starts = true);
+    for phase in [Phase::Blocked, Phase::Merged, Phase::Done, Phase::Canceled] {
+        mgr.tasks.update(id, |t| t.phase = phase);
+        refused(if phase == Phase::Blocked {
+            "hasn't started"
+        } else {
+            "finished"
+        })
+        .await;
+    }
+    mgr.tasks.update(id, |t| {
+        t.phase = Phase::Running;
+        t.merge_in_flight = true;
+    });
+    refused("merge").await;
+    mgr.tasks.update(id, |t| t.merge_in_flight = false);
+    mgr.workspaces.update(ws, |w| w.owner = None);
+    refused("no longer belongs").await;
+    mgr.workspaces
+        .update(ws, |w| w.owner = Some(Owner::Epic(mine)));
+    mgr.tasks.update(id, |t| {
+        t.phase = Phase::Ready;
+        t.stages.clear();
+        t.pr = crate::tasks::tests::ready(None).pr;
+        t.pr.as_mut().unwrap().status = crate::tasks::PrStatus::Merged;
+        t.marked_ready = Some(true);
+        t.merge_armed = true;
+        t.merge_requested_at = Some(1);
+    });
+    refused("pull request was merged").await;
+    mgr.tasks.update(id, |t| {
+        t.pr.as_mut().unwrap().status = crate::tasks::PrStatus::Open
+    });
+    add().await.unwrap();
+    let task = mgr.tasks.get(id).unwrap();
+    assert_eq!(task.phase, Phase::Running);
+    assert_eq!(task.merge_requested_at, None);
+    assert_eq!(task.marked_ready, Some(true));
+    assert!(task.merge_armed);
+    assert_eq!(
+        task.steps.last().unwrap().kind,
+        crate::tasks::StepKind::Review
+    );
+}
+
+#[tokio::test]
+async fn planner_reviews_stay_with_the_same_team_member() {
+    let (state, _scratch, pane, mine, _) = app().await;
+    plan_in(&state, pane, mine).await;
+    let (ada, bob) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
+    state.write().await.find_pane_mut(pane).unwrap().owner = ada;
+    state.read().await.epics.update(mine, |e| {
+        e.owner = ada;
+        e.planner_starts = true;
+    });
+    let id = control_create(&state, from(pane), false, None)
+        .await
+        .unwrap();
+    let add = |actor| crate::team::acting(actor, task_act(&state, from(pane), id, add_review()));
+    add(ada).await.unwrap();
+    assert!(add(bob).await.is_err());
+    state.read().await.tasks.update(id, |t| t.owner = bob);
+    assert!(add(ada).await.is_err());
+    state.read().await.tasks.update(id, |t| t.owner = ada);
+    state.read().await.epics.update(mine, |e| e.owner = bob);
+    assert!(add(ada).await.is_err());
+    state.write().await.find_pane_mut(pane).unwrap().owner = bob;
+    state.read().await.epics.update(mine, |e| e.owner = ada);
+    assert!(add(ada).await.is_err());
+    let task = state.read().await.tasks.get(id).unwrap();
+    assert_eq!(task.owner, ada);
+    assert_eq!(task.stages.len(), 2);
 }
 
 #[tokio::test]
@@ -435,6 +614,7 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     );
     assert!(text.contains("oodi epic close E1"), "{text}");
     assert!(text.contains("doesn't let you start tasks"), "{text}");
+    assert!(!text.contains("add-review"), "{text}");
     assert!(text.contains("<doc path=\"index.md\">"), "{text}");
     assert!(text.contains("The epic has no tasks yet."), "{text}");
     state
@@ -445,6 +625,7 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     let text = super::planner::prompt(&state, mine, "Lead.").await.unwrap();
     assert!(text.starts_with("Lead.\n\nYou are the planner"), "{text}");
     assert!(text.contains("lets you start tasks"), "{text}");
+    assert!(text.contains("oodi task add-review N codex"), "{text}");
 }
 
 #[tokio::test]
@@ -934,10 +1115,10 @@ async fn only_the_planners_agent_counts_as_it() {
 
 #[tokio::test]
 async fn planners_writes_are_checked_with_them() {
-    let (state, _scratch, _, mine, other) = app().await;
+    let (state, _scratch, pane, mine, other) = app().await;
     let within = crate::tasks::Within {
         epic: mine,
-        planner: true,
+        planner: Some(pane),
     };
     let act = |id, action| crate::tasks::act_within(&state, id, action, Some(within));
     // Moved out of its epic meanwhile.
@@ -976,7 +1157,7 @@ async fn planners_writes_are_checked_with_them() {
 }
 
 #[tokio::test]
-async fn tasks_agents_draft_in_their_epic_and_change_no_tasks() {
+async fn tasks_agents_draft_in_their_epic_and_cannot_edit_drafts() {
     let (state, _scratch, _, mine, other) = app().await;
     let (task, agent) = {
         let mgr = state.read().await;
@@ -996,7 +1177,7 @@ async fn tasks_agents_draft_in_their_epic_and_change_no_tasks() {
         .await
         .unwrap_err();
     assert!(refused.contains("join its epic, E1"), "{refused}");
-    // No planner anywhere, and still it changes no task.
+    // No planner anywhere, and still it can't edit drafts.
     assert!(!super::planner::workspace(&*state.read().await, mine).is_some());
     for action in [
         TaskAction::UpdateDraft {
@@ -1016,6 +1197,8 @@ async fn tasks_agents_draft_in_their_epic_and_change_no_tasks() {
         keep_workspace: false,
     };
     assert!(task_act(&state, caller, task, cancel).await.is_err());
+    // The planner's start permission doesn't govern a task agent.
+    task_act(&state, caller, task, add_review()).await.unwrap();
     // A task outside an epic drafts where it's asked to.
     state.read().await.tasks.update(task, |t| t.epic = None);
     let loose = control_create(&state, caller, true, Some(other))

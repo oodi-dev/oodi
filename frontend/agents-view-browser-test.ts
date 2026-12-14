@@ -1,5 +1,9 @@
 /** Run with `bun browser-test-stack.ts agents-view-browser-test.ts`. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { Page } from 'playwright';
 import { expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
@@ -1547,6 +1551,106 @@ try {
   await waitForAsync(page, () => document.activeElement?.getAttribute('aria-label') === 'Menu');
   await page.setViewportSize({ width: 1440, height: 900 });
   await expanded(true);
+  await nav.locator('a[data-agents-page="live"]').click();
+  await page.waitForURL(/\/agents\/live$/);
+
+  // A prefix key switching pages from a focused filter, which goes with its page, leaves the
+  // keyboard on the view: n opens the new page's New dialog. The Tasks filter keeps its text.
+  // A draft, so narrow screens show the Tasks list and its filter.
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-agents-test-')));
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
+  git('init', '-q', '-b', 'main');
+  writeFileSync(path.join(repo, 'README.md'), '# Proj\n');
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Initial');
+  const draft = await fetch(`${url}/api/tasks`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      title: 'Filtered draft',
+      body: '',
+      repo,
+      implementer: { cli: 'claude', model: null, effort: null },
+      draft: true,
+    }),
+  });
+  assert(draft.ok, await draft.text());
+  const agentsView = page.locator('[data-agents-view]');
+  const filterInput = agentsView.locator('[data-agent-filter] input');
+  // Focus matches `selector`; else, where it is.
+  const focusOn = (selector: string, step: string) =>
+    waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), selector, 5000).catch(async () => {
+      const at = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120));
+      throw new Error(`${step} at ${page.url()} (${page.viewportSize()?.width}px): focus on ${at}`);
+    });
+  const viewHasFocus = (step: string) => focusOn('[data-agents-view]', step);
+  const prefixKey = async (key: string) => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press(key);
+  };
+  const filterThenSwitch = async (key: string, query: string, to: RegExp) => {
+    await page.keyboard.press('/');
+    await focusOn('[data-agent-filter] input', `/ before prefix ${key}`);
+    await page.keyboard.type(query);
+    await prefixKey(key);
+    await page.waitForURL(to);
+    await viewHasFocus(`prefix ${key}`);
+  };
+  const newOpensAndCloses = async (kind: string) => {
+    await page.keyboard.press('n');
+    const dialog = page.getByRole('dialog', { name: `New ${kind}` });
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await viewHasFocus(`Escape from New ${kind}`);
+  };
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 700, height: 600 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await agentsView.focus();
+    await prefixKey('t');
+    await page.waitForURL(/\/agents\/tasks/);
+    await viewHasFocus('prefix t');
+    // The Tasks filter, then Needs you's, to Epics; Tab then cycles pages from there.
+    await filterThenSwitch('e', 'abc', /\/agents\/epics$/);
+    await newOpensAndCloses('epic');
+    await page.keyboard.press('Tab');
+    await page.waitForURL(/\/agents\/tasks/);
+    assert.equal(await filterInput.inputValue(), 'abc', `the filter keeps its text at ${viewport.width}px`);
+    await filterInput.fill('');
+    await agentsView.focus();
+    // Narrow, Needs you shows its item rather than a list and filter.
+    if (viewport.width < 1000) continue;
+    await prefixKey('n');
+    await page.waitForURL(/\/agents\/needs-you/);
+    await focusOn('[data-agents-view], [data-agents-view] *', 'prefix n');
+    await filterThenSwitch('e', 'xyz', /\/agents\/epics$/);
+    await newOpensAndCloses('epic');
+    await prefixKey('t');
+    await page.waitForURL(/\/agents\/tasks/);
+    assert.equal(await filterInput.inputValue(), 'xyz');
+    await filterInput.fill('');
+    await agentsView.focus();
+  }
+  // From the Epics filter, which shows with an epic, to Tasks.
+  const epic = await fetch(`${url}/api/epics`, { method: 'POST', headers, body: JSON.stringify({ title: 'Filtered' }) });
+  assert.equal(epic.status, 200, await epic.text());
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 700, height: 600 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await agentsView.focus();
+    await prefixKey('e');
+    await page.waitForURL(/\/agents\/epics/);
+    await agentsView.locator('[data-agent-filter] input').waitFor();
+    await agentsView.focus();
+    await filterThenSwitch('t', 'abc', /\/agents\/tasks/);
+    await newOpensAndCloses('task');
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await nav.locator('a[data-agents-page="live"]').click();
   await page.waitForURL(/\/agents\/live$/);
 

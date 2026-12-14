@@ -138,9 +138,11 @@ after launch (`agent_pane`, `WorkspaceAgent::launched_at`). A refused start
 changes nothing. `tasks::control::role_of` tells a task's agent from a
 planner (`Role`; a planner's until its workspace is cleaned up);
 `tasks/control.rs` and `epics/control.rs` (`check_role`) limit a planner to
-drafts and their edits in its epic, starts with `planner_starts`, docs, and
-closing it unforced, checked again with the write (`tasks::Within`, also for each
-`start_all` start), and tasks' agents to drafts in their task's epic.
+drafts and their edits in its epic, docs, and closing it unforced.
+`planner_starts` also allows starts and appending reviews in that open epic.
+`tasks::Within` carries the epic and the planner's pane to the write,
+including each `start_all` start. [Appending a review](tasks.md) rechecks
+the pane's role and team ownership. Task agents keep their own permissions.
 Closing claims the workspace and runs the cleanup's checks first
 (`clean_up_owned_then`), so a refusal changes nothing; closing a closed
 epic whose cleanup failed retries it.
