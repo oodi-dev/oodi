@@ -13,9 +13,13 @@ actions, saved state, and API types can change in any release.
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
+- On narrow screens, the **New workspace** and **New epic** footers wrap
+  their submit shortcut onto its own line instead of clipping it or
+  running into Cancel
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
 - Recent windows keeps the selected tile when another client closes a window,
   so Enter opens the highlighted window
-  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
+  ([#428](https://github.com/oodi-dev/oodi/pull/428)).
 
 ## [0.0.251] - 2026-12-13
 
