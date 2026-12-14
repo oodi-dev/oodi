@@ -2807,32 +2807,79 @@ pub async fn act(
     act_within(state, id, action, None).await
 }
 
-/// What an action may change, checked with its write, under the tasks'
-/// lock: only a task in `epic`, and, for an epic's `planner`, starting it
-/// (or freeing it from being blocked) only while the epic lets its planner.
+/// Limits a task action to its epic. Keep the planner's pane to recheck
+/// its role at the write. A user starting all drafts has no planner pane.
 #[derive(Clone, Copy, Debug)]
 pub struct Within {
-    pub epic: crate::epics::EpicId,
-    pub planner: bool,
+    pub epic: EpicId,
+    pub planner: Option<Uuid>,
 }
 
 impl Within {
-    fn check(self, epics: &crate::epics::Epics, task: &Task, starts: bool) -> Result<(), String> {
+    fn check_task(self, task: &Task) -> Result<(), String> {
         let epic = self.epic;
         if task.epic != Some(epic) {
             return Err(format!("Task {} isn't in epic E{epic}", task.id));
         }
-        if self.planner && starts && !epics.get(epic).is_some_and(|e| e.planner_starts) {
+        Ok(())
+    }
+
+    fn check_starts(epic: &crate::epics::Epic) -> Result<(), String> {
+        if !epic.planner_starts {
             return Err(format!(
-                "E{epic} doesn't let its planner start tasks: the user starts them"
+                "E{} doesn't let its planner start tasks or add reviews. Create drafts \
+(`--draft`) for the user to start.",
+                epic.id
             ));
         }
         Ok(())
     }
+
+    fn check(self, epics: &crate::epics::Epics, task: &Task, starts: bool) -> Result<(), String> {
+        self.check_task(task)?;
+        if self.planner.is_some() && starts {
+            epics.with_open(self.epic, Self::check_starts)?;
+        }
+        Ok(())
+    }
+
+    /// A planner may launch more work only for its own team member.
+    fn as_planner(
+        self,
+        mgr: &crate::session::manager::SessionManager,
+        tasks: &mut [Task],
+        id: TaskId,
+        actor: Option<Uuid>,
+        change: impl FnOnce(&mut Task) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let pane = self
+            .planner
+            .ok_or("Only a planner can request this change here")?;
+        if control::role_with_tasks(mgr, pane, tasks) != Some(control::Role::Planner(self.epic)) {
+            return Err(format!(
+                "This pane no longer belongs to E{}'s planner",
+                self.epic
+            ));
+        }
+        let task = tasks
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or_else(|| format!("No task #{id}"))?;
+        self.check_task(task)?;
+        mgr.epics.with_open(self.epic, |epic| {
+            Self::check_starts(epic)?;
+            if epic.owner != actor
+                || task.owner != actor
+                || mgr.find_pane(pane).map(|p| p.owner) != Some(actor)
+            {
+                return Err("The planner and task must belong to the same team member".into());
+            }
+            change(task)
+        })
+    }
 }
 
-/// `act`, limited to what `within` allows, when given: only edits and
-/// starts of drafts and blocked tasks.
+/// `act`, limited to draft and blocked task actions and appending reviews.
 pub async fn act_within(
     state: &AppState,
     id: TaskId,
@@ -2846,9 +2893,12 @@ pub async fn act_within(
                 | TaskAction::Start { .. }
                 | TaskAction::SetDependencies { .. }
                 | TaskAction::BackToDraft
+                | TaskAction::AddStages { .. }
         )
     {
-        return Err("Only drafts and blocked tasks can be changed here".into());
+        return Err(
+            "Only draft and blocked task actions and adding reviews are allowed here".into(),
+        );
     }
     // A disconnected client must not interrupt a task mutation halfway through.
     let state = state.clone();
@@ -2857,7 +2907,15 @@ pub async fn act_within(
         // As the task's owner, as the runner works: its merges, pushes,
         // and panes are theirs.
         let owner = state.read().await.tasks.get(id).and_then(|t| t.owner);
-        let available = crate::team::RunAs::member(owner).await.is_ok();
+        let planner_review = within.is_some() && matches!(action, TaskAction::AddStages { .. });
+        if planner_review && owner != actor {
+            return Err("A planner can't add reviews for another team member".into());
+        }
+        let available = match crate::team::RunAs::member(owner).await {
+            Ok(_) => true,
+            Err(error) if planner_review => return Err(error),
+            Err(_) => false,
+        };
         let acts_as = acts_as(&action, owner, available, actor);
         crate::team::acting(acts_as, act_inner(&state, id, action, within, actor)).await
     })
@@ -3186,7 +3244,7 @@ async fn act_inner(
                 .map(check_stage)
                 .collect::<Result<Vec<_>, String>>()?;
             let mgr = state.read().await;
-            let added = mgr.tasks.update(id, |task| {
+            let add = |task: &mut Task| {
                 changing_stages(task)?;
                 if task.stages.len() + stages.len() > MAX_STAGES {
                     return Err(format!("At most {MAX_STAGES} review stages"));
@@ -3198,8 +3256,15 @@ async fn act_inner(
                 // The runner turns off auto-merge and drafts the pull request first.
                 runner::review_again(task);
                 Ok(())
-            });
-            added.ok_or_else(|| format!("No task #{id}"))??;
+            };
+            if let Some(within) = within {
+                mgr.tasks
+                    .try_update_all(|tasks| within.as_planner(&mgr, tasks, id, actor, add))?;
+            } else {
+                mgr.tasks
+                    .update(id, add)
+                    .ok_or_else(|| format!("No task #{id}"))??;
+            }
             mgr.tasks.wake();
             Ok(())
         }

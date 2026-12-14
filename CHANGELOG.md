@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Epic planners allowed to start tasks can now add reviews after launch
+  with `oodi task add-review` in their own open epic
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A95-planner-reviews)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
