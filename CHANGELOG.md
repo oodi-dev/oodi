@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Status icons, line counts, and change bars stay legible on the selected
+  Git row in light and dark themes.
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
