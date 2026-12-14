@@ -180,7 +180,7 @@ pub struct NewEpic {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub effort: Option<String>,
-    /// Let the planner start tasks and add reviews to started tasks in this epic.
+    /// Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub planner_starts: bool,
@@ -230,7 +230,7 @@ pub enum EpicAction {
     /// Start its planner in a new workspace in `repo`, which becomes its
     /// primary repository (by default the epic's), or a new planner agent
     /// in its workspace if the last one is gone. `planner_starts` sets
-    /// whether it may start tasks and add reviews. Giving agent, model or effort replaces
+    /// whether it may start tasks, add reviews and switch providers on usage holds. Giving agent, model or effort replaces
     /// the saved selection. Omit all three to reuse it.
     StartPlanner {
         #[serde(default)]

@@ -442,6 +442,47 @@ usage limit**. With `[chat] resume-after-limit = false`, or when you choose
 for any other. Agents in terminals (`--interface tui`) can't tell oodi about
 the limit, so their steps stop on it as before.
 
+### Switch providers
+
+To keep working before the reset, choose another provider. Check capacity
+with `oodi agent-limits`. In `oodi task list`, find the task and copy
+`step.number` and `limit_wait.id` from the same entry. For example, to
+switch step 2 of task 12 to Codex, replace the example hold ID with yours.
+
+```sh
+oodi task switch-provider 12 codex,effort=high --step 2 --hold 9379857e-fa36-4973-a35e-08a0ef44797e
+```
+
+This works for a launch waiting on a limit and for a task chat paused
+mid-step. The new agent starts a fresh session in the same worktree. It
+keeps the existing changes and can read earlier reports. It takes the
+role's follow-ups too. Switching a reviewer leaves the implementer,
+the other stages and their order alone. The task keeps its interface
+and permissions.
+
+If the hold has changed, the step has reported or a resume is underway,
+oodi refuses the switch. Check the task again before deciding what to do.
+oodi leaves borrowed chats and chats with user input or background work
+alone. Without a switch the normal automatic resume still applies.
+
+For REST, send this body to `POST /api/tasks/12/action` with the values
+from `GET /api/tasks`. Use the one-based `step.number` even when
+`limit_wait.step` is null because the step hasn't launched.
+
+```json
+{
+  "type": "switch_provider",
+  "step": 2,
+  "hold": "9379857e-fa36-4973-a35e-08a0ef44797e",
+  "agent": { "cli": "codex", "effort": "high" }
+}
+```
+
+For MCP, read `list_tasks` and call `task_action` with `task_id`, `action`
+set to `switch_provider`, and the same `step`, `hold` and `agent`. Both
+`model` and `effort` are optional. An [epic planner](epics.md#the-planner)
+needs permission to start tasks in its own open epic.
+
 ## Reporting
 
 Each agent ends its step by running `oodi task report`, which is how oodi
@@ -765,6 +806,7 @@ epic's tasks.
 | `oodi task wait`                        | `wait_for_task` | `GET /api/tasks/<id>/wait`    | Waits until the task is in one of some states |
 | `oodi task cancel`, `retry`, `merge`, … | `task_action`   | `POST /api/tasks/<id>/action` | Does what the task's buttons do               |
 | `oodi task add-review`, `remove-review` | `task_action`   | `POST /api/tasks/<id>/action` | Changes review stages that haven't started    |
+| `oodi task switch-provider`             | `task_action`   | `POST /api/tasks/<id>/action` | [Switches providers](#switch-providers) during a usage hold |
 | `oodi task profile list`                | `list_task_profiles`  | `GET /api/task-profiles`        | Lists [profiles](#profiles)         |
 | `oodi task profile show`                |                      | `GET /api/task-profiles/<name>` | Returns one                         |
 | `oodi task profile save`                | `save_task_profile`   | `POST /api/task-profiles`       | Saves one, replacing its namesake   |
@@ -826,7 +868,7 @@ to create or start a task, or change a blocked task's dependencies, from a
 pane of an unfinished task: those its agents
 run in, any other in its window, and any in its worktree. They can create
 drafts, which run nothing until you start them, and which join their task's
-epic if it has one, but can't edit, delete, cancel, or move tasks, nor
+epic if it has one, but can't switch providers, edit, delete, cancel, or move tasks, nor
 promote a workspace. The CLI names its pane, and
 for other local connections, such as from an MCP client or `curl`, oodi
 looks up the connecting process when the operating system can identify it.

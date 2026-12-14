@@ -23,7 +23,7 @@ import { GitStatus, computeGitItems, filterGitItems, ALL_GIT_SECTIONS, type GitI
 import { FileSearch } from './files/FileSearch';
 import { KeyHint, type Hint } from './KeyHint';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
+import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
 import { clsx } from 'clsx';
 import { getParent, joinPath, stepIndex } from '@/lib/utils';
 import { getAnimations, getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
@@ -161,6 +161,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const touch = useMediaQuery(TOUCH_QUERY);
   // Narrow screens show the list or, after a tap on an entry, its preview.
   const narrow = useMediaQuery(NARROW_QUERY);
+  const short = useMediaQuery(SHORT_QUERY);
   const [previewShown, setPreviewShown] = useState(false);
   const showPreview = useCallback(() => setPreviewShown(true), []);
   const previewFullscreen = useFileStore((s) => s.previewFullscreen);
@@ -1637,6 +1638,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const repoHints = gitStatus?.is_repo ? allHints : allHints.filter((hint) => !GIT_POPUP_HINTS.includes(hint));
   // Narrow screens already fill the screen.
   const hints = narrow ? repoHints.filter((hint) => hint !== MAXIMIZE_HINT) : repoHints;
+  const prompting = !!(pendingRename || pendingDiscard || pendingDelete);
+  const oneRow = (touch || narrow || short) && !prompting;
 
   return (
     <VStack
@@ -1761,15 +1764,21 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           />
         </HStack>
       )}
+      {/* Hints wrap; on touch, narrow or short screens, one row scrolls, its scrollbar thin for mice. Prompts wrap. */}
       <HStack
         gap={4}
         vAlign="center"
-        wrap={touch ? 'nowrap' : 'wrap'}
-        isScrollable={touch}
-        className="flex-none gap-y-1 border-t border-border px-3 py-1"
+        wrap={oneRow ? 'nowrap' : 'wrap'}
+        isScrollable={oneRow && touch}
+        className={clsx(
+          'flex-none gap-y-1 border-t border-border px-3 py-1',
+          oneRow && !touch && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
+        )}
+        data-file-hints
       >
         {pendingRename ? (
-          <HStack gap={3} vAlign="center" className="w-full">
+          // Keys wrap below a narrow screen's input.
+          <HStack gap={3} vAlign="center" wrap="wrap" className="w-full gap-y-1">
             <TextInput
               ref={renameInputRef}
               label="Rename"
@@ -1777,7 +1786,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               size="sm"
               value={renameValue}
               onChange={setRenameValue}
-              controlClassName="min-w-0 flex-1"
+              controlClassName="min-w-48 flex-1"
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -1804,7 +1813,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                 : pendingDelete!.permanent
                   ? 'Permanently delete '
                   : 'Move to trash '}
-              <Text size="sm" color="inherit" className="text-yellow-vivid">
+              <Text size="sm" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
                 {pendingDiscard
                   ? 'paths' in pendingDiscard
                     ? `${pendingDiscard.paths.length} ${pendingDiscard.paths.length === 1 ? 'file' : 'files'}`

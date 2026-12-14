@@ -38,11 +38,11 @@ its window, and its worktree. If sockets can't be sampled, only the header
 counts.
 
 CLI, REST and MCP share `control::act`. For an epic planner, `AddStages`
-requires `planner_starts`. Under the tasks lock, `Within::as_planner`
+and `SwitchProvider` require `planner_starts`. Under the tasks lock, `Within::as_planner`
 rechecks the pane's role against the locked tasks and current workspace,
 then checks task membership. `Epics::with_open` holds the epic lock while
 checking permission and matching the caller, pane, epic and task owners
-and appending the stages. The usual `changing_stages` and `review_again`
+and changing the task. The usual `changing_stages` and `review_again`
 apply, including the runner's handling of ready pull requests. Planners
 can't use `RemoveStage`.
 
@@ -90,13 +90,34 @@ attention (question, blocked, exited), which notifies. A step whose chat is
 paused on a usage limit isn't: it gets `Task::limit_wait` and a `UsageLimit`
 wait (a wait reason only, never attention), and so does a launch (new agent
 or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
-chat of it, or `agent_limits::last_exhausted`, the cached plan limits),
+local chat of the same owner, or `agent_limits::last_exhausted`, the cached plan limits),
 until the resume time; `resume_interrupted` leaves paused chats to
 `chat::resume`. `announce` also
 notifies when a poll finds a manual-merge task `mergeable`, once per PR
 head (`Task::ready_notified` keeps every head announced), and once a task
 is merged (`merged_notified`), before its cleanup; tabs keep a ready toast
 while the task is in the `ready` group.
+
+`SwitchProvider` takes the one-based `step.number`, `limit_wait.id` and
+a different provider's `AgentSpec`. The UUID changes for a new hold, a
+different paused turn or a changed resume time. `switch::reassign` checks
+the saved hold against `runner::limit_wait` under the manager write lock.
+The runner checks its snapshot and clears the hold before launching.
+The switch clears the old role's pane and chat, closes the wait and keeps
+any launched attempt with its provider for late usage. An unlaunched
+follow-up also gets a fresh agent. Only the current reviewer changes when
+switching a review. The normal launch path supplies the worktree, trust,
+permissions and epic context.
+
+For a paused task chat, `switch::retire` cancels the exact turn and
+asks the host to stop after releasing the task and epic locks, still
+under the manager write lock. This excludes resume delivery and host
+events. A queued resume, user input, background work or borrowed chat
+prevents the switch. `Step::retired_pauses` restores the cancellation
+before chat startup if the pane snapshot predates the task write.
+The takeover prompt applies only while the step's latest attempt is the
+retired one (`Step::switched`). Later restarts get the ordinary wording.
+`epic-planner-browser-test.ts` runs all three interfaces from a planner.
 
 Prompts for steps that edit code ask agents to batch fixes and run the
 project's local checks and relevant browser tests before reporting.

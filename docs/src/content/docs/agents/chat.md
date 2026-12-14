@@ -118,6 +118,10 @@ restarts and upgrades: after a restart, oodi resumes the chat's agent first.
 Set `resume-after-limit = false` and the turn ends on the error, as any
 other failure does.
 
+If this chat runs a task step, you can [switch providers](tasks.md#switch-providers)
+during the pause. The replacement gets a fresh session and the old pause
+won't resume.
+
 ### Prompt suggestions
 
 After a turn, Claude Code may guess what you'll ask next. The guess shows as

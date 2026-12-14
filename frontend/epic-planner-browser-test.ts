@@ -374,6 +374,60 @@ try {
     assert.match(read('planner-remove'), /planner.*can't remove reviews/);
   });
 
+  await step('a planner switches held launches and a paused implementation via REST, MCP and CLI', async () => {
+    const launch = async (via: string) => {
+      const made = await rest('POST', '/api/tasks', {
+        title: `Switch ${via}`,
+        repo,
+        epic: 5,
+        interface: 'chat',
+        implementer: { cli: 'claude' },
+        stages: via === 'CLI' ? [{ reviewer: null }] : [],
+      });
+      assert.equal(made.status, 200, JSON.stringify(made.body));
+      const { id } = made.body as TaskView;
+      await poll(async () => !!(await tasks()).find((t) => t.id === id)?.limit_wait, {
+        timeout: 30_000,
+        message: `${via} never reached a usage hold`,
+      });
+      return (await rest('GET', `/api/tasks/${id}`)).body as TaskView & { worktree: string };
+    };
+    const paused = await launch('CLI');
+    assert.equal(paused.limit_wait?.step, 0);
+    const held = [await launch('REST'), await launch('MCP')];
+    for (const task of held) assert.equal(task.limit_wait?.step, null);
+    const pane = (await planner(5))!.agent!.pane_id!;
+    const sent = await rest('POST', `/api/panes/${pane}/prompt`, { prompt: 'Switch the held providers', wait: false });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    await poll(() => existsSync(agentFile('switch-cli')), { timeout: 30_000, message: 'no switch commands' });
+    assert.equal(read('switch-rest'), '');
+    assert.match(read('switch-mcp'), /"text":"ok"/);
+    assert.equal(read('switch-cli'), '');
+    for (const task of [...held, paused]) {
+      await poll(async () => (await tasks()).find((t) => t.id === task.id)?.phase === 'ready', {
+        timeout: 60_000,
+        message: `${task.title} never finished`,
+      });
+      const detail = (await rest('GET', `/api/tasks/${task.id}`)).body as typeof task;
+      assert.equal(detail.limit_wait, null);
+      assert.equal(detail.worktree, task.worktree);
+      assert.equal(detail.implementer.cli, 'codex');
+      assert.equal(detail.steps[0].attempts.length, task === paused ? 1 : 0);
+      assert.equal(detail.steps[0].chat?.agent, 'codex');
+      assert(detail.steps[0].report);
+      if (task === paused) {
+        assert.equal(readFileSync(path.join(task.worktree, 'partial.txt'), 'utf8'), 'Started before the usage limit.\n');
+        assert.equal(detail.implementer.model, 'fake-gpt');
+        assert.equal(detail.implementer.effort, 'high');
+        assert.notEqual(detail.steps[0].pane_id, task.steps[0].pane_id);
+        assert.equal(detail.steps[1].kind, 'self_review');
+        assert.equal(detail.steps[1].pane_id, detail.steps[0].pane_id);
+        assert.equal(detail.steps[1].agent.cli, 'codex');
+        assert.match(read('chat-codex.log'), /A usage limit interrupted this step/);
+      }
+    }
+  });
+
   await step('a closed epic starts no planner', async () => {
     const closed = await rest('POST', '/api/epics/1/action', { type: 'close' });
     assert.equal(closed.status, 200, String(closed.body));

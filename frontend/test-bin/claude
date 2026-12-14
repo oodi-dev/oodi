@@ -124,6 +124,30 @@ turn() {
   hook UserPromptSubmit
   telemetry
   case "$1" in
+  *"Switch the held providers"*)
+    # Switch held launches first, while the paused implementation still holds them.
+    "$OODI_BIN" task list --epic "E$epic" | bun -e '
+      const tasks = await Bun.stdin.json();
+      for (const via of ["REST", "MCP", "CLI"]) {
+        const t = tasks.find(t => t.title === "Switch " + via);
+        console.log(via, t.id, t.step.number, t.limit_wait.id);
+      }' | while read -r via id number hold; do
+      fields='"step":'"$number"',"hold":"'"$hold"'","agent":{"cli":"codex"}'
+      case "$via" in
+      REST)
+        curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \
+          --data-binary '{"type":"switch_provider",'"$fields"'}' \
+          "$OODI_API_URL/api/tasks/$id/action" >"$dir/switch-rest" ;;
+      MCP)
+        session=$(mcp_session)
+        mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"task_action","arguments":{"task_id":'"$id"',"action":"switch_provider",'"$fields"'}}}' \
+          -H "Mcp-Session-Id: $session" >"$dir/switch-mcp" ;;
+      CLI)
+        "$OODI_BIN" task switch-provider "$id" codex,model=fake-gpt,effort=high --step "$number" --hold "$hold" \
+          >"$dir/switch-cli" 2>&1 || true ;;
+      esac
+    done
+    ;;
   *"You are the planner of oodi epic"*)
     # A draft in its epic, one in $OODI_FAKE_AGENTS/other-epic's, and a started task.
     echo "$OODI_PANE_ID" >"$dir/epic-planner-pane"

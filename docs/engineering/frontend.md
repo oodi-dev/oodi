@@ -63,7 +63,10 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-session switcher window switches to it.
+session switcher window switches to it. The file browser's hints
+(`data-file-hints`) wrap, but on touch, below 768px wide, or at most 500px
+tall (`SHORT_QUERY`), they scroll in one row so the list keeps its height;
+confirmations and rename still wrap (`file-hints-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
 ## Process viewer

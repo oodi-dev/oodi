@@ -406,6 +406,159 @@ async fn planner_reviews_stay_with_the_same_team_member() {
 }
 
 #[tokio::test]
+async fn switching_a_paused_step_rechecks_planner_authority_and_survives_restart() {
+    use crate::chat::event::{ChatEvent, SeqEvent, TurnEnd};
+    use crate::chat::store::{resume_delay, PaneChat};
+    use crate::tasks::{Interface, LimitPause, LimitWait, Step, StepKind};
+
+    let (state, scratch, planner, mine, other) = app().await;
+    let path = scratch.path().join("tasks.json");
+    state.read().await.tasks.load(path.clone());
+    let ws = plan_in(&state, planner, mine).await;
+    let id = control_create(&state, TaskCaller::default(), false, Some(mine))
+        .await
+        .unwrap();
+    let old = PaneChat {
+        id: Uuid::new_v4(),
+        agent: AgentCli::Claude,
+        session_id: Some("old".into()),
+        limit: None,
+    };
+    let reset = crate::tasks::now() + 600;
+    let pane = {
+        let mut mgr = state.write().await;
+        let pane = mgr
+            .sessions
+            .iter()
+            .flat_map(|s| &s.windows)
+            .flat_map(|w| &w.panes)
+            .find(|p| p.id != planner)
+            .unwrap()
+            .id;
+        mgr.find_pane_mut(pane).unwrap().chat = Some(old.clone());
+        mgr.chats.insert_loaded(
+            pane,
+            old.clone(),
+            vec![SeqEvent {
+                seq: 1,
+                at: 0,
+                event: ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    usage: None,
+                    message: None,
+                    resets_at: Some(reset),
+                },
+            }],
+        );
+        mgr.tasks.update(id, |t| {
+            t.phase = Phase::Running;
+            t.interface = Interface::Chat;
+            t.implementer_pane = Some(pane);
+            let mut s = Step::new(StepKind::Implement, None, t.implementer.clone());
+            s.launched = true;
+            s.new_agent = true;
+            s.pane_id = Some(pane);
+            s.chat = Some(old.clone());
+            t.steps.push(s);
+            t.set_limit_wait(Some(LimitWait {
+                id: Uuid::nil(),
+                agent: old.agent,
+                step: Some(0),
+                since: 0,
+                until: reset + resume_delay(),
+                pause: Some(LimitPause {
+                    pane,
+                    chat: old.id,
+                    seq: 1,
+                }),
+            }));
+        });
+        pane
+    };
+    let before = state.read().await.tasks.get(id).unwrap();
+    let action = TaskAction::SwitchProvider {
+        step: 1,
+        hold: before.limit_wait.as_ref().unwrap().id,
+        agent: AgentSpec {
+            cli: AgentCli::Codex,
+            model: Some(" fake ".into()),
+            effort: None,
+        },
+    };
+    let switch = |caller| task_act(&state, from(caller), id, action.clone());
+    assert!(switch(planner)
+        .await
+        .unwrap_err()
+        .contains("doesn't let its planner start"));
+    assert!(switch(pane)
+        .await
+        .unwrap_err()
+        .contains("can't switch providers"));
+    let within = crate::tasks::Within {
+        epic: mine,
+        planner: Some(planner),
+    };
+    let at_write = || crate::tasks::act_within(&state, id, action.clone(), Some(within));
+    assert!(at_write().await.is_err());
+    {
+        let mgr = state.read().await;
+        mgr.epics.update(mine, |e| e.planner_starts = true);
+        mgr.tasks.set_epic(id, Some(other), &mgr.epics).unwrap();
+    }
+    assert!(switch(planner).await.is_err());
+    assert!(at_write().await.unwrap_err().contains("isn't in epic"));
+    {
+        let mgr = state.read().await;
+        mgr.tasks.set_epic(id, Some(mine), &mgr.epics).unwrap();
+        mgr.epics.update(mine, |e| e.state = EpicState::Closed);
+    }
+    assert!(at_write().await.unwrap_err().contains("closed"));
+    state
+        .read()
+        .await
+        .epics
+        .update(mine, |e| e.state = EpicState::Open);
+    assert!(crate::team::acting(Some(Uuid::new_v4()), switch(planner))
+        .await
+        .is_err());
+    state.read().await.workspaces.update(ws, |w| w.owner = None);
+    assert!(at_write().await.unwrap_err().contains("no longer belongs"));
+    state
+        .read()
+        .await
+        .workspaces
+        .update(ws, |w| w.owner = Some(Owner::Epic(mine)));
+    assert_eq!(state.read().await.tasks.get(id).unwrap(), before);
+    let due = state.read().await.chats.review(reset + resume_delay()).due[0];
+    switch(planner).await.unwrap();
+    let mut mgr = state.write().await;
+    assert!(!mgr.chats.begin_launch(&due, reset + resume_delay()));
+    assert!(mgr.chats.stopped_on_limit(pane));
+    let saved = mgr.tasks.get(id).unwrap();
+    assert_eq!(saved.implementer.cli, AgentCli::Codex);
+    assert_eq!(saved.implementer.model.as_deref(), Some("fake"));
+    assert_eq!(saved.implementer_pane, None);
+    assert!(saved.steps[0].restarted && saved.steps[0].chat.is_none());
+    assert_eq!(saved.steps[0].attempts[0].pane_id, Some(pane));
+    assert_eq!(saved.steps[0].waits.len(), 1);
+    assert!(saved.steps[0].waits[0].until.is_some());
+    assert!(saved.limit_wait.is_none());
+    mgr.tasks.load(path);
+    assert_eq!(mgr.tasks.get(id).unwrap(), saved);
+    mgr.find_pane_mut(pane).unwrap().chat = Some(old);
+    crate::tasks::restore_retired_pauses(&mut mgr);
+    let limit = mgr
+        .find_pane(pane)
+        .unwrap()
+        .chat
+        .as_ref()
+        .unwrap()
+        .limit
+        .unwrap();
+    assert!(limit.dont_resume && limit.seq == 1);
+}
+
+#[tokio::test]
 async fn planners_edit_and_close_their_epic_only() {
     let (state, _scratch, pane, mine, other) = app().await;
     let ws = plan_in(&state, pane, mine).await;
@@ -615,6 +768,7 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     assert!(text.contains("oodi epic close E1"), "{text}");
     assert!(text.contains("doesn't let you start tasks"), "{text}");
     assert!(!text.contains("add-review"), "{text}");
+    assert!(!text.contains("switch-provider"), "{text}");
     assert!(text.contains("<doc path=\"index.md\">"), "{text}");
     assert!(text.contains("The epic has no tasks yet."), "{text}");
     state
@@ -626,6 +780,10 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
     assert!(text.starts_with("Lead.\n\nYou are the planner"), "{text}");
     assert!(text.contains("lets you start tasks"), "{text}");
     assert!(text.contains("oodi task add-review N codex"), "{text}");
+    assert!(
+        text.contains("oodi task switch-provider N codex --step S --hold H"),
+        "{text}"
+    );
 }
 
 #[tokio::test]

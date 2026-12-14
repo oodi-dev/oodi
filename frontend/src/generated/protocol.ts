@@ -1726,6 +1726,10 @@ export type ModelWindow = { since: number, until: number | null, };
 // prettier-ignore
 export type Attempt = {
 /**
+ * The agent before a restart or provider switch.
+ */
+agent: AgentSpec | null,
+/**
  * Unix seconds.
  */
 started_at: number, ended_at: number,
@@ -1754,7 +1758,15 @@ since: number,
 until: number | null, reason: AttentionReason, };
 
 // prettier-ignore
-export type LimitWait = { agent: AgentCli,
+export type LimitWait = {
+/**
+ * Identifies this hold for switch_provider.
+ */
+id: string,
+/**
+ * The specific paused turn, including one holding a follow-up.
+ */
+pause: LimitPause | null, agent: AgentCli,
 /**
  * The step whose agent is paused; `None` while launches are held.
  */
@@ -1767,6 +1779,9 @@ since: number,
  * When oodi resumes the agent or launches, in Unix seconds.
  */
 until: number, };
+
+// prettier-ignore
+export type LimitPause = { pane: string, chat: string, seq: number, };
 
 // prettier-ignore
 export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "usage_limit";
@@ -2097,7 +2112,7 @@ export type Epic = { id: number, title: string, state: EpicState,
  */
 repo: string | null,
 /**
- * Let the planner start tasks and add reviews to started tasks in this epic.
+ * Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
  */
 planner_starts: boolean,
 /**
@@ -2265,7 +2280,7 @@ planner_pane: string | null, id: number, title: string, state: EpicState,
  */
 repo: string | null,
 /**
- * Let the planner start tasks and add reviews to started tasks in this epic.
+ * Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
  */
 planner_starts: boolean,
 /**
@@ -2346,7 +2361,7 @@ model?: string,
  */
 effort?: string,
 /**
- * Let the planner start tasks and add reviews to started tasks in this epic.
+ * Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
  */
 planner_starts?: boolean,
 /**
@@ -2624,7 +2639,15 @@ epic_logged: number | null,
 owner: string | null, };
 
 // prettier-ignore
-export type TaskAction = { "type": "cancel", keep_workspace?: boolean, } | { "type": "retry" } | { "type": "restart_step" } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
+export type TaskAction = { "type": "cancel", keep_workspace?: boolean, } | { "type": "retry" } | { "type": "restart_step" } | { "type": "switch_provider",
+/**
+ * Current step number, starting at 1.
+ */
+step: number,
+/**
+ * The current limit_wait.id.
+ */
+hold: string, agent: AgentSpec, } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
 /**
  * The stage list the caller selected from, if it has one.
  */
