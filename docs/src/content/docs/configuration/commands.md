@@ -279,6 +279,14 @@ Print the panes running a coding agent, with their states, as JSON. Inside an oo
 Usage: oodi agents
 ```
 
+### `oodi agent-limits`
+
+Print your agents' subscription limits as JSON, with percent used per window, severity, and reset times. Check updated_at (Unix seconds) and refreshing for cached readings. Missing limits mean unknown capacity
+
+```text
+Usage: oodi agent-limits
+```
+
 ### `oodi wait`
 
 Wait until the agent in PANE is idle, done, or blocked (or a `--state`), then print its status as JSON. Exits 2 on timeout

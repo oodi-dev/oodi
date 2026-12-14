@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Check subscription usage and reset times before assigning work with
+  `oodi agent-limits` or the `agent_limits` MCP tool
+  ([#433](https://github.com/oodi-dev/oodi/pull/433)).
+
 ### Fixed
 
 - On narrow screens, the **New workspace** and **New epic** footers wrap
@@ -17,6 +23,9 @@ actions, saved state, and API types can change in any release.
 - Recent windows keeps the selected tile when another client closes a window,
   so Enter opens the highlighted window
   ([#428](https://github.com/oodi-dev/oodi/pull/428)).
+- Reopening Sessions selects the attached session, clears the last filter,
+  and takes arrow keys, Enter, and `/` right away
+  ([#437](https://github.com/oodi-dev/oodi/pull/437)).
 - The command palette fits short windows and the space above a touch
   keyboard: its search field and footer stay visible and the results scroll
   ([#432](https://github.com/oodi-dev/oodi/pull/432)).

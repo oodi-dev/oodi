@@ -11,6 +11,45 @@ import {
   type Page,
 } from 'playwright';
 
+/** Open an MCP session and read JSON results, with auth per request. */
+export async function mcpClient(url: string, auth: Record<string, string>) {
+  let session: string | null = null;
+  let id = 0;
+  const rpc = async (body: object, headers = auth) => {
+    // Vite doesn't proxy /mcp.
+    const response = await fetch(`${process.env.OODI_TEST_BACKEND_URL ?? url}/mcp`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        Accept: 'application/json, text/event-stream',
+        'Content-Type': 'application/json',
+        ...(session ? { 'mcp-session-id': session } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', ...body }),
+    });
+    assert(response.ok, `mcp: ${response.status}`);
+    session ??= response.headers.get('mcp-session-id');
+    const text = await response.text();
+    const data = text.split('\n').find((line) => line.startsWith('data:') && line.length > 6);
+    return data ? JSON.parse(data.slice(5)).result : null;
+  };
+  await rpc({
+    id: ++id,
+    method: 'initialize',
+    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
+  });
+  assert(session, 'no MCP session');
+  await rpc({ method: 'notifications/initialized' });
+  return {
+    list: async () => (await rpc({ id: ++id, method: 'tools/list' })).tools,
+    call: async (name: string, args: object, headers = auth) => {
+      const result = await rpc({ id: ++id, method: 'tools/call', params: { name, arguments: args } }, headers);
+      assert(result && !result.isError, `MCP tool failed: ${name}`);
+      return JSON.parse(result.content[0].text);
+    },
+  };
+}
+
 /**
  * Poll `predicate` in the page until it returns a truthy value.
  * `page.waitForFunction` treats a returned Promise as truthy, so it can't wait
