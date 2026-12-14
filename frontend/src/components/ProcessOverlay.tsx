@@ -13,8 +13,9 @@ import { getAnimations, getTerminalFontSize } from '@/state/configDefaults';
 import { terminalTypeScale } from '@/lib/astryx-theme';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
+import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import { usePressHint } from '@/hooks/usePressHint';
-import { NARROW_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
+import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
 import { buildUsageRows, isUsageFolded, usageParentIndex, usageScope, type UsageRow } from '@/lib/paneUsage';
 import { buildPortRows, portKey } from '@/lib/portRows';
 import { buildProcessRows } from '@/lib/processTree';
@@ -82,11 +83,15 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const treeMode = useProcessStore((s) => s.treeMode);
   const filterQuery = useProcessStore((s) => s.filterQuery);
   const filterActive = useProcessStore((s) => s.filterActive);
+  const scroll = useSelectedRowInView();
+  const revealRow = scroll.reveal;
   const [pendingKill, setPendingKill] = useState<PendingKill | null>(null);
+  const questionRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(TOUCH_QUERY);
   // Narrow screens show the list or, after a tap on a row, its details.
   const narrow = useMediaQuery(NARROW_QUERY);
+  const short = useMediaQuery(SHORT_QUERY);
   const [detailsShown, setDetailsShown] = useState(false);
   const showDetails = useCallback(() => setDetailsShown(true), []);
   // Touch screens type the filter into an input, which opens the keyboard.
@@ -212,6 +217,9 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           setPendingKill(null);
         } else if (e.key === 'n' || e.key === 'N') {
           setPendingKill(null);
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          // A missing name can leave a whole command to read.
+          questionRef.current?.scrollBy({ top: e.key === 'ArrowUp' ? -fontSize : fontSize });
         }
         return;
       }
@@ -229,6 +237,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
       const focusRow = (index: number) => {
         const row = rows[index];
         if (!row) return;
+        if (store.panel === 'list' && index === focusedIndex) revealRow();
         if ('kind' in row) store.setFocusedUsage(row.key);
         else if ('port' in row) store.setFocusedPort(row.key, row.port.pid);
         else store.setFocusedPid(row.process.pid);
@@ -377,6 +386,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           e.preventDefault();
           if (!row || 'kind' in row) break;
           if (row.process) {
+            revealRow();
             setPendingKill({
               pid: row.process.pid,
               startTime: row.process.start_time,
@@ -396,7 +406,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
 
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [onClose, pendingKill, sendKill, narrow, detailsShown]);
+  }, [onClose, pendingKill, sendKill, narrow, detailsShown, fontSize, revealRow]);
 
   const hints: Hint[] = filterActive
     ? FILTER_HINTS
@@ -426,6 +436,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
               ]
             : [{ keys: ['esc', 'q'], label: 'close' }]),
         ];
+  const oneRow = (touch || narrow || short) && !pendingKill;
 
   return (
     <VStack
@@ -471,12 +482,20 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
               narrow ? 'flex-1' : 'flex-none',
               narrow && detailsShown && 'hidden',
             )}
-            style={narrow ? undefined : { height: `${tableRatio * 100}%` }}
+            // A wrapping question can leave less than a header and one port row.
+            style={
+              narrow
+                ? undefined
+                : {
+                    height: `${tableRatio * 100}%`,
+                    minHeight: pendingKill ? 'min(100%, 5em)' : undefined,
+                  }
+            }
           >
             {viewMode === 'ports' ? (
-              <PortTable rows={portRows} onDetails={narrow ? showDetails : undefined} />
+              <PortTable scroll={scroll} rows={portRows} onDetails={narrow ? showDetails : undefined} />
             ) : (
-              <ProcessTree rows={rows} onDetails={narrow ? showDetails : undefined} />
+              <ProcessTree scroll={scroll} rows={rows} onDetails={narrow ? showDetails : undefined} />
             )}
           </VStack>
           {!narrow && (
@@ -545,21 +564,26 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         </HStack>
       )}
 
+      {/* Hints wrap; on touch, narrow or short screens, one row scrolls, its scrollbar thin for mice. Prompts wrap. */}
       <HStack
         gap={4}
         vAlign="center"
-        wrap={touch ? 'nowrap' : 'wrap'}
-        isScrollable={touch}
-        className="flex-none gap-y-1 border-t border-border px-3 py-1"
+        wrap={oneRow ? 'nowrap' : 'wrap'}
+        isScrollable={oneRow && touch}
+        className={clsx(
+          'flex-none gap-y-1 border-t border-border px-3 py-1',
+          oneRow && !touch && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
+        )}
+        data-process-hints
       >
         {pendingKill ? (
           <>
-            <Text size="sm">
+            <Text ref={questionRef} size="sm" className="min-w-0 max-h-[40dvh] overflow-y-auto leading-tight">
               {pendingKill.signal === 'kill' ? 'Kill (SIGKILL) ' : 'Terminate '}
-              <Text size="sm" color="inherit" className="text-yellow-vivid">
+              <Text type="inherit" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
                 {pendingKill.name}
               </Text>{' '}
-              <Text size="sm" color="secondary">
+              <Text type="inherit" color="secondary">
                 (PID {pendingKill.pid})
               </Text>
               ?

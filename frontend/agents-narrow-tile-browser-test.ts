@@ -1,17 +1,45 @@
 /** Live panes tiles fit their chrome to narrow terminals. Run with `bun browser-test-stack.ts agents-narrow-tile-browser-test.ts`. */
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 
-const navigate = (page: Page, path: string) =>
-  page.evaluate(async (path) => {
+const expectFocus = async (target: Locator) => {
+  assert(await target.evaluate((el) => el === document.activeElement), `expected focus on ${target}`);
+};
+
+const openLive = async (page: Page, pane: string) => {
+  // Leaving Panes freezes the PTY size. Wait for the chat to fill the window and its terminal to fit.
+  await waitForAsync(page, async (pane) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn(path);
-  }, path);
+    const term = useStore.getState().terminals.get(pane);
+    const fit = term?.proposeDimensions();
+    return (
+      fit &&
+      term.element.clientWidth > innerWidth / 2 &&
+      term.element.parentElement?.style.visibility === 'visible' &&
+      term.cols === fit.cols &&
+      term.rows === fit.rows
+    );
+  }, pane);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('a');
+  await page.locator('[data-agents-view]').waitFor();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('l');
+  await page.locator('[data-agents-view="live"]:focus').waitFor();
+};
+
+// An unsized mirror already has a tile, transparent and outside the packed layout.
+const waitForTile = (page: Page, pane: string) =>
+  waitForAsync(
+    page,
+    (pane) => document.querySelector(`[data-agent-tile="${pane}"]`)?.checkVisibility({ opacityProperty: true }),
+    pane,
+  );
 
 /** The tile's chrome: whether its parts fit inside it and what they read. */
 const tileGeometry = (page: Page, pane: string) =>
@@ -79,17 +107,16 @@ try {
   const row = page.locator(`[data-agent-row="${chat}"]`);
   const tile = page.locator(`[data-agent-tile="${chat}"]`);
   await page.setViewportSize({ width: 375, height: 660 });
-  await navigate(page, '/agents/live');
+  await openLive(page, chat);
   await row.waitFor();
   await step('one agent is singular', async () => {
     await view.getByText('1 agent', { exact: true }).waitFor();
   });
 
   await step('Space shows the selected agent in a narrow tile', async () => {
-    await view.focus();
     await page.keyboard.press('1');
     await page.keyboard.press(' ');
-    await tile.waitFor();
+    await waitForTile(page, chat);
     await view.getByText('1 of 1 shown', { exact: true }).waitFor();
     await settled(page);
     const geometry = await tileGeometry(page, chat);
@@ -104,21 +131,22 @@ try {
     );
   });
 
-  await step('the compact menu reaches its actions', async () => {
-    await tile.getByRole('button', { name: 'Agent actions', exact: true }).click();
-    for (const name of ['Open chat', 'Reset agent state', 'Hide live pane', 'Kill agent session'])
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('menuitem', { name: /^Hide live pane/ }).waitFor({ state: 'hidden' });
-    await view.focus();
-  });
-
   await step('Space hides it and shows it again', async () => {
     await page.keyboard.press(' ');
     await tile.waitFor({ state: 'detached' });
     await view.getByText('1 agent', { exact: true }).waitFor();
     await page.keyboard.press(' ');
     await tile.waitFor();
+  });
+
+  await step('the compact menu reaches its actions', async () => {
+    const trigger = tile.getByRole('button', { name: 'Agent actions', exact: true });
+    await trigger.click();
+    for (const name of ['Open chat', 'Reset agent state', 'Hide live pane', 'Kill agent session'])
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Hide live pane/ }).waitFor({ state: 'hidden' });
+    await expectFocus(trigger);
   });
 
   await step('the menu hides the tile', async () => {
@@ -130,25 +158,24 @@ try {
   });
 
   await step('i activates the chat', async () => {
-    await view.focus();
     await page.keyboard.press('i');
     await view.waitFor({ state: 'detached' });
     await page.locator(`[data-chat-pane="${chat}"]`).waitFor();
   });
 
-  await step('at desktop size, a wide agent keeps inline actions beside the narrow one', async () => {
+  const own = await step('at desktop size, a wide agent keeps inline actions beside the narrow one', async () => {
     await page.setViewportSize({ width: 1300, height: 900 });
     const created = await page.request.post(`${url}/api/chats`, { data: { agent: 'codex', pane_id: chat, window: true } });
     assert(created.ok(), await created.text());
     const wide = ((await created.json()) as { pane_id: string }).pane_id;
     await page.locator(`[data-chat-pane="${wide}"]`).waitFor({ timeout: 20_000 });
-    await navigate(page, '/agents/live');
+    await openLive(page, wide);
     // The mirror outlived the visit to the pane.
     await tile.waitFor();
     await view.getByText('1 of 2 shown', { exact: true }).waitFor();
     await view.getByRole('button', { name: 'Show all', exact: true }).click();
     await view.getByText('2 of 2 shown', { exact: true }).waitFor();
-    await page.locator(`[data-agent-tile="${wide}"]`).waitFor();
+    await waitForTile(page, wide);
     await settled(page);
     const narrowTile = await tileGeometry(page, chat);
     const wideTile = await tileGeometry(page, wide);
@@ -175,11 +202,106 @@ try {
     assert(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `tiles overlap: ${JSON.stringify(rects)}`);
     for (const r of rects)
       assert(r.left >= area.left - 0.5 && r.right <= area.right + 0.5 && r.top >= area.top - 0.5 && r.bottom <= area.bottom + 0.5, `outside: ${JSON.stringify({ area, rects })}`);
+    return wide;
   });
 
   await step('several agents are plural', async () => {
     await view.getByRole('button', { name: 'Hide all', exact: true }).click();
     await view.getByText('2 agents', { exact: true }).waitFor();
+  });
+
+  // A resize that swaps the focused action for the menu, or back, gives the keyboard to the view.
+  const ownTile = page.locator(`[data-agent-tile="${own}"]`);
+  const trigger = ownTile.getByRole('button', { name: 'Agent actions', exact: true });
+  const reset = ownTile.getByRole('button', { name: 'Reset agent state', exact: true });
+  const chatItem = page.getByRole('menuitem', { name: /^Open chat/ });
+  const narrow = async () => {
+    await page.setViewportSize({ width: 375, height: 660 });
+    await trigger.waitFor();
+  };
+  const widen = async () => {
+    await page.setViewportSize({ width: 1600, height: 1100 });
+    await reset.waitFor();
+  };
+  const openMenu = async () => {
+    await trigger.click();
+    await page.locator('[role="menu"]:focus-within').waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.locator('[role="menuitem"]:focus').waitFor();
+  };
+  const escapeThenWiden = async () => {
+    await openMenu();
+    await page.keyboard.press('Escape');
+    await chatItem.waitFor({ state: 'hidden' });
+    await expectFocus(trigger);
+    await widen();
+    await expectFocus(view);
+  };
+  const toggleWithSpace = async () => {
+    await page.keyboard.press(' ');
+    await ownTile.waitFor({ state: 'detached' });
+    await page.keyboard.press(' ');
+    await ownTile.waitFor();
+  };
+
+  await step('narrowing leaves an already blurred tile alone', async () => {
+    await page.locator(`[data-agent-row="${own}"] [data-agent-eye]`).click();
+    await view.getByText('1 of 2 shown', { exact: true }).waitFor();
+    await reset.focus();
+    await expectFocus(reset);
+    await reset.blur();
+    await expectFocus(page.locator('body'));
+    await narrow();
+    await expectFocus(page.locator('body'));
+  });
+
+  await step('Escape then widening leaves Space to toggle the selected tile', async () => {
+    await escapeThenWiden();
+    await toggleWithSpace();
+  });
+
+  await step('narrowing removes a focused inline action and keeps Space working', async () => {
+    await reset.focus();
+    await expectFocus(reset);
+    await narrow();
+    await expectFocus(view);
+    await toggleWithSpace();
+  });
+
+  await step('the open menu keeps focus until widening replaces it', async () => {
+    await openMenu();
+    await expectFocus(chatItem);
+    await page.setViewportSize({ width: 390, height: 660 });
+    await settled(page);
+    await expectFocus(chatItem);
+    await widen();
+    await chatItem.waitFor({ state: 'detached' });
+    await expectFocus(view);
+    await toggleWithSpace();
+  });
+
+  await step('narrowing behind the broadcast dialog leaves focus in the prompt', async () => {
+    await reset.focus();
+    await page.keyboard.press('b');
+    const broadcast = page.getByRole('dialog', { name: 'Broadcast prompt' });
+    const prompt = broadcast.getByRole('textbox', { name: 'Prompt' });
+    await broadcast.locator('textarea:focus').waitFor();
+    await narrow();
+    await expectFocus(prompt);
+    await page.keyboard.press('Escape');
+    await broadcast.waitFor({ state: 'hidden' });
+    await page.locator('[data-agents-view]:focus').waitFor();
+  });
+
+  await step('Escape then widening leaves i to open the selected chat', async () => {
+    await escapeThenWiden();
+    await page.keyboard.press('i');
+    await view.waitFor({ state: 'detached' });
+    const chat = page.locator(`[data-chat-pane="${own}"]`);
+    await chat.locator('[role="combobox"]:focus').waitFor();
+    await page.setViewportSize({ width: 375, height: 660 });
+    await settled(page);
+    await expectFocus(chat.getByRole('combobox', { name: 'Message', exact: true }));
   });
 
   assert.deepEqual(errors, []);

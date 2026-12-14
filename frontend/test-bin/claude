@@ -124,6 +124,22 @@ turn() {
   hook UserPromptSubmit
   telemetry
   case "$1" in
+  *"Resolve conflicts via "*)
+    id=$(cat "$dir/conflicting-task")
+    via=$(printf '%s\n' "$1" | sed -n 's/.*Resolve conflicts via \([A-Z]*\).*/\1/p')
+    case "$via" in
+      CLI)
+        "$OODI_BIN" task resolve-conflicts "$id" >"$dir/resolve.tmp" 2>&1 || true ;;
+      REST)
+        curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \
+          --data-binary '{"type":"resolve_conflicts"}' "$OODI_API_URL/api/tasks/$id/action" >"$dir/resolve.tmp" ;;
+      MCP)
+        session=$(mcp_session)
+        mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"task_action","arguments":{"task_id":'"$id"',"action":"resolve_conflicts"}}}' \
+          -H "Mcp-Session-Id: $session" >"$dir/resolve.tmp" ;;
+    esac
+    mv "$dir/resolve.tmp" "$dir/resolve-$epic-$via"
+    ;;
   *"Switch the held providers"*)
     # Switch held launches first, while the paused implementation still holds them.
     "$OODI_BIN" task list --epic "E$epic" | bun -e '

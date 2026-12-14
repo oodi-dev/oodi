@@ -532,6 +532,8 @@ pub struct Changes {
     pub shown: Option<Shown>,
     pub session_id: Option<Option<String>>,
     pub context: Option<PaneContext>,
+    /// Permission requests this batch left newly pending.
+    pub permissions: Vec<String>,
 }
 
 /// A launch waiting for its `oodi agent-host` to ask for it.
@@ -1024,6 +1026,14 @@ impl Chats {
         let mut kept = Vec::with_capacity(events.len());
         let mut changes = Changes::default();
         let enabled = self.enabled();
+        let was_pending: HashSet<String> = chat
+            .transcript
+            .state()
+            .pending
+            .iter()
+            .filter_map(request_id_of)
+            .cloned()
+            .collect();
         for mut event in events {
             if event.seq <= chat.transcript.last_seq() || event.seq > (1_u64 << 53) - 1 {
                 continue;
@@ -1075,6 +1085,21 @@ impl Chats {
         if kept.is_empty() {
             return Some(changes);
         }
+        // Only requests still open after the batch, once per request.
+        let first = kept[0].seq;
+        changes.permissions = chat
+            .transcript
+            .state()
+            .pending
+            .iter()
+            .filter(|pending| pending.seq >= first)
+            .filter_map(|pending| match &pending.event {
+                ChatEvent::Permission { request_id, .. } if !was_pending.contains(request_id) => {
+                    Some(request_id.clone())
+                }
+                _ => None,
+            })
+            .collect();
         chat.send_viewers(&ChatServerMessage::Events { events: kept });
         chat.sync_pause(enabled);
         changes.context = chat.context_change(pane);

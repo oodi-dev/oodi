@@ -214,55 +214,62 @@ export function ChatSurface({
         ['--btm-chat-background' as string]: theme.background,
       }}
     >
-      <HStack gap={2} vAlign="start" className="shrink-0 px-2 py-1" data-chat-header>
-        {/* Wraps rather than truncating; the actions stay top right. */}
-        <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 [&>*]:max-w-full [&>*]:shrink-0">
-          {meta && <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} />}
+      <HStack gap={2} vAlign="start" wrap="wrap" className="shrink-0 gap-y-1 px-2 py-1" data-chat-header>
+        {/* Normally the logo wraps with the menus. In narrow panes it shares the actions row. */}
+        <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 @max-3xs:contents">
+          {meta && <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} className="shrink-0 self-center" />}
           <Text weight="semibold" maxLines={1} className="@max-sm:hidden">
             {cliLabel(agent)}
           </Text>
-          {view && (
-            <ModelMenu
-              view={view}
-              canSend={canSend}
-              onPick={(model) => connection.send({ type: 'set_model', model })}
-            />
-          )}
-          {(efforts.length > 0 || effort) && (
-            <DropdownMenu
-              button={{
-                label: effortLabel(effort),
-                size: 'sm',
-                variant: 'ghost',
-                isDisabled: !canSend || !efforts.length,
-              }}
-              items={effortItems(effort, efforts, pickEffort)}
-            />
-          )}
-          {view && view.info.modes.length > 0 && (
-            <DropdownMenu
-              button={{ label: modeLabel(view), size: 'sm', variant: 'ghost', isDisabled: !canSend }}
-              items={view.info.modes.map((mode) => ({
-                label: mode.name,
-                onClick: () => connection.send({ type: 'set_mode', mode: mode.id }),
-              }))}
-            />
-          )}
-          <StateToken view={view} connected={connected} />
-          {/* Apart from each other, as each has its own " · ". */}
-          {view && (view.context || view.totals.input + view.totals.output > 0) && (
-            <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
-              {view.context && <ChatContext context={view.context} />}
-              {view.totals.input + view.totals.output > 0 && (
-                <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
-                  {shortCount(view.totals.input + view.totals.output)} tokens
-                  {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
-                </Text>
-              )}
-            </HStack>
-          )}
+          <HStack
+            gap={2}
+            vAlign="center"
+            wrap="wrap"
+            className="order-last w-full gap-y-1 @3xs:contents [&>*]:max-w-full [&>*]:shrink-0"
+          >
+            {view && (
+              <ModelMenu
+                view={view}
+                canSend={canSend}
+                onPick={(model) => connection.send({ type: 'set_model', model })}
+              />
+            )}
+            {(efforts.length > 0 || effort) && (
+              <DropdownMenu
+                button={{
+                  label: effortLabel(effort),
+                  size: 'sm',
+                  variant: 'ghost',
+                  isDisabled: !canSend || !efforts.length,
+                }}
+                items={effortItems(effort, efforts, pickEffort)}
+              />
+            )}
+            {view && view.info.modes.length > 0 && (
+              <DropdownMenu
+                button={{ label: modeLabel(view), size: 'sm', variant: 'ghost', isDisabled: !canSend }}
+                items={view.info.modes.map((mode) => ({
+                  label: mode.name,
+                  onClick: () => connection.send({ type: 'set_mode', mode: mode.id }),
+                }))}
+              />
+            )}
+            <StateToken view={view} connected={connected} />
+            {/* Apart from each other, as each has its own " · ". */}
+            {view && (view.context || view.totals.input + view.totals.output > 0) && (
+              <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
+                {view.context && <ChatContext context={view.context} />}
+                {view.totals.input + view.totals.output > 0 && (
+                  <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
+                    {shortCount(view.totals.input + view.totals.output)} tokens
+                    {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
+                  </Text>
+                )}
+              </HStack>
+            )}
+          </HStack>
         </HStack>
-        <HStack gap={1} vAlign="center" className="shrink-0">
+        <HStack gap={1} vAlign="center" hAlign="end" wrap="wrap" className="ml-auto max-w-full shrink-0">
           <ToggleButton
             label="Render LaTeX"
             tooltip="Render LaTeX"

@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Epic planners with start permission can ask the implementer to resolve
+  conflicts once more when a task in their open epic needs help, using
+  `oodi task resolve-conflicts`, REST or MCP
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A103-planner-conflict-resolution)).
 - Switch providers when a usage limit holds a task launch or pauses a step
   with `oodi task switch-provider`, REST or MCP
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A97-switch-held-provider)).
@@ -22,9 +26,16 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Codex chats, epic planners included, alert you about permission requests
+  only when one waits for your answer, not for commands Codex reviews and
+  approves itself. Alerts no longer quote the command
+  ([#435](https://github.com/oodi-dev/oodi/pull/435)).
 - Narrow Live panes tiles keep the pane name readable and move their actions
   into a menu, and a single agent is counted as “1 agent”
   ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- In Live panes, Space and i keep working when a resize replaces a focused
+  tile button with the actions menu or vice versa
+  ([#450](https://github.com/oodi-dev/oodi/pull/450)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
   closes early, as with `| head`, instead of panicking.
@@ -44,6 +55,9 @@ actions, saved state, and API types can change in any release.
 - On narrow screens with a mouse, the pane map sits beside a chat's
   composer rather than covering its text, Send, and dictation buttons
   ([#431](https://github.com/oodi-dev/oodi/pull/431)).
+- In narrow split panes, chat menus wrap below the action buttons so
+  you can read the current model, effort, and mode
+  ([#448](https://github.com/oodi-dev/oodi/pull/448)).
 - Reopening Sessions selects the attached session, clears the last filter,
   and takes arrow keys, Enter, and `/` right away
   ([#437](https://github.com/oodi-dev/oodi/pull/437)).
@@ -61,7 +75,11 @@ actions, saved state, and API types can change in any release.
   ([#445](https://github.com/oodi-dev/oodi/pull/445)).
 - Git history keeps the selected commit's HEAD badge, branch and tag labels,
   hash, author, and date legible in both default themes
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A108-git-history-contrast)).
+  ([#451](https://github.com/oodi-dev/oodi/pull/451)).
+- In short or narrow windows, the process viewer shows its keyboard hints in
+  one scrollable row. The selected process or port stays visible when the
+  window shrinks or a confirmation wraps a long process name
+  ([#449](https://github.com/oodi-dev/oodi/pull/449)).
 
 ## [0.0.251] - 2026-12-13
 

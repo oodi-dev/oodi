@@ -42,6 +42,85 @@ const surface = (page: Page, pane: string) => page.locator(`[data-chat-pane="${p
 const composer = (page: Page, pane: string) =>
   surface(page, pane).getByRole('combobox', { name: 'Message', exact: true });
 
+async function checkSplitHeader(page: Page, pane: string, draft: string) {
+  const chat = surface(page, pane);
+  const header = chat.locator('[data-chat-header]');
+  const button = (name: string) => header.getByRole('button', { name, exact: true });
+  const menus = ['fake-gpt', 'high effort', 'Auto'];
+  const actions = ['Render LaTeX', 'Show the terminal', 'Chat actions'];
+  await button('high effort').waitFor();
+  const input = composer(page, pane);
+  const original = await input.elementHandle();
+  await clickInPlace(input);
+  await page.keyboard.type(draft);
+  await page.evaluate(() => document.fonts.ready);
+
+  // At 767px the chat fills the window. One pixel wider, all three panes show.
+  const sizes = [
+    { width: 1280, height: 800 },
+    { width: 767, height: 600 },
+    { width: 768, height: 600 },
+    { width: 800, height: 600 },
+    page.viewportSize()!,
+  ];
+  for (const size of sizes) {
+    const { width } = size;
+    await page.setViewportSize(size);
+    await settled(page);
+    const narrow = width === 768 || width === 800;
+    const box = (await chat.boundingBox())!;
+    assert.equal(box.width < 200, narrow, `chat width ${box.width} at ${width}px`);
+    assert.equal(await chat.locator('[data-pane-minimap="composer"]').isVisible(), width === 767);
+    assert.equal(await header.locator('[data-chat-context]').isVisible(), width === 767);
+    assert(await original.evaluate((el) => el.isConnected && el === document.activeElement), `Message at ${width}px`);
+    assert.equal(await input.textContent(), draft);
+
+    // Check the text itself before focus can reveal a cut label in a tooltip.
+    for (const name of menus) {
+      const [space, text] = await button(name)
+        .getByText(name, { exact: true })
+        .evaluate((el) => [el.clientWidth, el.scrollWidth]);
+      assert(space > 0 && space >= text, `${name} at ${width}px has ${space}px for ${text}px of text`);
+    }
+    for (const name of [...menus, ...actions]) {
+      const fits = await button(name).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const pane = el.closest('[data-chat-pane]')!.getBoundingClientRect();
+        const inside = r.left >= pane.left && r.right <= pane.right && r.top >= pane.top && r.bottom <= pane.bottom;
+        return inside && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      assert(fits, `${name} reachable at ${width}px`);
+    }
+    const model = (await button('fake-gpt').boundingBox())!;
+    const action = (await button('Chat actions').boundingBox())!;
+    if (!narrow) {
+      assert.equal(model.y, action.y, `actions beside the model at ${width}px`);
+      continue;
+    }
+    assert(model.y >= action.y + action.height, `menus below actions at ${width}px`);
+
+    // Skip the transcript, then visit the header in reverse tab order.
+    const visited: string[] = [];
+    for (let i = 0; i < 10 && visited.at(-1) !== 'high effort'; i++) {
+      await page.keyboard.press('Shift+Tab');
+      const name = await header.evaluate((el) => {
+        const focused = el.querySelector(':focus');
+        return focused?.getAttribute('aria-label') ?? focused?.textContent;
+      });
+      if (name) visited.push(name);
+    }
+    assert.deepEqual(visited, [...actions].reverse().concat('Auto', 'high effort'), `Shift+Tab at ${width}px`);
+    await page.keyboard.press('Enter');
+    const high = page.getByRole('menuitem', { name: 'high', exact: true });
+    await high.waitFor();
+    await page.getByRole('menuitem').and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await high.waitFor({ state: 'hidden' });
+    await button('high effort').and(page.locator(':focus')).waitFor();
+    await clickInPlace(input);
+  }
+}
+
 async function checkComposerDock(input: Locator, forcedColors = false) {
   // Guard the CSS selectors against changes to Astryx's dock markup.
   const dock = await input.evaluate((el) => {
@@ -786,9 +865,13 @@ try {
   const tui = async () => (await page.request.get(`${url}/api/panes/${claude}/capture`)).text();
   await until('the TUI', async () => (await tui()).includes(`Resumed claude session ${session.session_id}`));
 
-  // Codex: a prompt during a turn steers it.
-  const codex = await createChat(page, { pane_id: first, agent: 'codex' });
-  await say(page, codex, 'async question');
+  // Split the first pane again with the Claude TUI still beside it.
+  const codex = await createChat(page, { pane_id: first, agent: 'codex', prompt: 'hello' });
+  await shows(page, codex, 'You said: hello');
+  await waitState(page, codex, 'done');
+  await checkSplitHeader(page, codex, 'async question');
+  // Send the surviving draft. A prompt during a turn steers Codex.
+  await page.keyboard.press('Enter');
   await waitState(page, codex, 'blocked');
   await shows(page, codex, 'Sleep for 30s');
   await surface(page, codex).getByRole('button', { name: 'Blue', exact: true }).click();
