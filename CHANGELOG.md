@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- On narrow screens, the **New workspace** and **New epic** footers wrap
+  their submit shortcut onto its own line instead of clipping it or
+  running into Cancel
+  ([task 88 PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A88-narrow-workspace-footer)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
