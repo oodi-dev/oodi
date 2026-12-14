@@ -29,6 +29,12 @@ actions, saved state, and API types can change in any release.
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
+- In Files, Enter and Ctrl+Enter keep an unmatched filter open so you can
+  edit the query or press Escape to restore the previous selection
+  ([#454](https://github.com/oodi-dev/oodi/pull/454)).
+- After you answer a permission request or question with the keyboard,
+  you can keep typing in **Message** without clicking it again
+  ([#452](https://github.com/oodi-dev/oodi/pull/452)).
 - Codex chats, epic planners included, alert you about permission requests
   only when one waits for your answer, not for commands Codex reviews and
   approves itself. Alerts no longer quote the command
@@ -39,12 +45,23 @@ actions, saved state, and API types can change in any release.
 - In Live panes, Space and i keep working when a resize replaces a focused
   tile button with the actions menu or vice versa
   ([#450](https://github.com/oodi-dev/oodi/pull/450)).
+- In short windows, Live panes uses spare row space to keep the pane name,
+  state and actions menu visible above tall, narrow terminals
+  ([#453](https://github.com/oodi-dev/oodi/pull/453)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
-  closes early, as with `| head`, instead of panicking.
+  closes early, as with `| head`, instead of panicking
+  ([#442](https://github.com/oodi-dev/oodi/pull/442)).
+- The remaining `oodi task` and `oodi epic` commands now exit 141 quietly
+  if the reader closes early, including when printing IDs, wait results,
+  report confirmations, docs paths, context, and compaction messages
+  ([#446](https://github.com/oodi-dev/oodi/pull/446)).
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).
+- On narrow screens in Epics and Workspaces, Down moves to the next match,
+  Enter focuses the detail, and Escape returns to the filtered list
+  ([#443](https://github.com/oodi-dev/oodi/pull/443)).
 - On narrow screens, the **New workspace** and **New epic** footers wrap
   their submit shortcut onto its own line instead of clipping it or
   running into Cancel

@@ -1102,12 +1102,77 @@ try {
     const factor = headroom(layout);
     assert(factor > 0.98 && factor < 1.02, `tiles could be ${factor}x at ${viewport.width}: ${JSON.stringify(layout)}`);
   }
-  await resizeTo({ width: 390, height: 600 });
-  const overflowing = await tileLayout();
-  assert(overflowing.scrollH > overflowing.h, `expected overflow: ${JSON.stringify(overflowing)}`);
-  for (const tile of overflowing.tiles) {
-    assert(tile.top >= -0.5 && tile.left >= -0.5, `a tile starts out of reach: ${JSON.stringify(overflowing)}`);
+  const expectDenseTiles = async () => {
+    const layout = await tileLayout();
+    const detail = JSON.stringify(layout);
+    assert.equal(layout.tiles.length, mixed.length, detail);
+    for (const [i, a] of layout.tiles.entries()) {
+      assert(a.top >= -0.5 && a.left >= -0.5 && a.left + a.w <= layout.w + 0.5, `out of reach: ${detail}`);
+      for (const b of layout.tiles.slice(i + 1)) {
+        assert(a.left + a.w <= b.left || a.top + a.h <= b.top, `overlap: ${detail}`);
+      }
+    }
+    for (const tile of await page.locator('[data-agent-tile]').all()) {
+      const action = tile.locator('[data-agent-actions]');
+      // Scroll to each row and hit-test the actual button, including the last row.
+      await action.click({ trial: true, timeout: 5000 });
+      const fits = await tile.evaluate((tile) => {
+        const box = tile.getBoundingClientRect();
+        const inside = (el: HTMLElement, w: number, h: number) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.width >= w &&
+            r.height >= h &&
+            r.left >= box.left &&
+            r.right <= box.right &&
+            r.top >= box.top &&
+            r.bottom <= box.bottom
+          );
+        };
+        const state = tile.querySelector<HTMLElement>('[data-agent-state]')!;
+        return (
+          tile.checkVisibility({ opacityProperty: true }) &&
+          inside(tile.querySelector<HTMLElement>('[data-agent-title]')!, 40, 1) &&
+          inside(tile.querySelector<HTMLElement>('[data-agent-actions]')!, 28, 28) &&
+          inside(state, 1, 1) &&
+          state.innerText.includes('working') &&
+          [state, ...state.querySelectorAll('*')].every((el) => el.scrollWidth <= el.clientWidth + 1)
+        );
+      });
+      assert(fits, `clipped controls: ${detail}`);
+    }
+    return layout;
+  };
+  for (const viewport of [
+    { width: 390, height: 600 },
+    { width: 320, height: 540 },
+  ]) {
+    await resizeTo(viewport);
+    const overflowing = await expectDenseTiles();
+    assert(overflowing.scrollH > overflowing.h, `expected overflow: ${JSON.stringify(overflowing)}`);
   }
+  // Three tall mirrors and one wide mirror can still share a single row.
+  for (const [i, agent] of mixed.entries()) {
+    agent.ws.send(JSON.stringify({ type: 'resize', cols: [10, 12, 8, 95][i], rows: 42 }));
+  }
+  await waitForAsync(page, () => {
+    const terms = [...document.querySelectorAll<HTMLElement>('[data-agent-mirror] .btm-wterm')];
+    return (
+      terms.length === 4 &&
+      terms.every((term) => term.offsetHeight === terms[0].offsetHeight) &&
+      terms.filter((term) => term.offsetWidth < term.offsetHeight / 4).length === 3
+    );
+  });
+  await resizeTo({ width: 900, height: 420 });
+  const rowLayout = await expectDenseTiles();
+  assert(rowLayout.scrollH <= rowLayout.h, `unnecessary extra row: ${JSON.stringify(rowLayout)}`);
+  const heights = await page.$$eval('[data-agent-mirror] .btm-wterm', (terms) =>
+    terms.map((term) => term.getBoundingClientRect().height),
+  );
+  assert(
+    Math.min(...heights) > 0 && Math.max(...heights) - Math.min(...heights) <= 1,
+    `same row count at different scales: ${JSON.stringify(heights)}`,
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The side nav's Views: Agents is selected here, and counts agents waiting on the user.

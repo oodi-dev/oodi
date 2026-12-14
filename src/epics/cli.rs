@@ -1,5 +1,6 @@
 //! `oodi epic`: groups of tasks sharing context docs.
 
+use std::io::stdout;
 use std::time::Duration;
 
 use reqwest::Method;
@@ -7,7 +8,7 @@ use reqwest::Method;
 use super::control::EpicAction;
 use super::EpicId;
 use crate::api_client::request;
-use crate::tasks::cli::{fail, parse_agent, print_line, text_or_stdin};
+use crate::tasks::cli::{fail, parse_agent, print_line, print_raw, text_or_stdin};
 use crate::tasks::AgentSpec;
 
 /// `E3` or `3`.
@@ -353,9 +354,12 @@ pub async fn run(profile: Option<&str>, command: &EpicCommand) -> i32 {
                     .and_then(|epic| epic["compaction"]["number"].as_u64())
                     .map(super::compact::branch)
                     .unwrap_or_else(|| "its branch".into());
-                println!(
-                    "Compacting on {branch}, in window \"E{id} {branch}\" of the epic's session; \
-                     accept or discard it once its agent is done."
+                return print_line(
+                    &mut stdout().lock(),
+                    format_args!(
+                        "Compacting on {branch}, in window \"E{id} {branch}\" of the epic's session; \
+                         accept or discard it once its agent is done."
+                    ),
                 );
             }
             0
@@ -377,7 +381,7 @@ async fn get(profile: Option<&str>, path: &str) -> Result<serde_json::Value, Str
 
 async fn print(profile: Option<&str>, path: &str) -> i32 {
     match request(profile, Method::GET, path, None, Duration::from_secs(30)).await {
-        Ok(body) => print_line(&mut std::io::stdout().lock(), &body),
+        Ok(body) => print_line(&mut stdout().lock(), body),
         Err(error) => fail(&error),
     }
 }
@@ -431,10 +435,7 @@ async fn create(profile: Option<&str>, new: New<'_>) -> i32 {
             .ok()
             .and_then(|epic| epic["id"].as_u64())
         {
-            Some(id) => {
-                println!("E{id}");
-                0
-            }
+            Some(id) => print_line(&mut stdout().lock(), format_args!("E{id}")),
             None => fail("the server did not return an epic number"),
         },
         Err(error) => fail(&error),
@@ -444,10 +445,7 @@ async fn create(profile: Option<&str>, new: New<'_>) -> i32 {
 async fn docs(profile: Option<&str>, id: EpicId) -> i32 {
     match get(profile, &format!("/api/epics/{id}")).await {
         Ok(epic) => match epic["dir"].as_str() {
-            Some(dir) => {
-                println!("{dir}");
-                0
-            }
+            Some(dir) => print_line(&mut stdout().lock(), dir),
             None => fail("the epic has no docs folder"),
         },
         Err(error) => fail(&error),
@@ -457,7 +455,11 @@ async fn docs(profile: Option<&str>, id: EpicId) -> i32 {
 async fn context(profile: Option<&str>, id: EpicId) -> i32 {
     match get(profile, &format!("/api/epics/{id}/context")).await {
         Ok(context) => {
-            print!("{}", context["text"].as_str().unwrap_or_default());
+            let text = context["text"].as_str().unwrap_or_default();
+            let status = print_raw(&mut stdout().lock(), text);
+            if status != 0 {
+                return status;
+            }
             let tokens = context["tokens"].as_u64().unwrap_or(0);
             eprintln!(
                 "~{tokens} tokens of included docs, as of commit {}",

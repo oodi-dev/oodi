@@ -37,6 +37,13 @@ process at the other end of a local connection (`ConnectInfo`,
 its window, and its worktree. If sockets can't be sampled, only the header
 counts.
 
+Task and epic CLI replies use `tasks::cli::print_line` or `print_raw`.
+Both flush stdout and return the exit status. A broken pipe exits 141
+quietly. Other output errors exit 1 with a diagnostic. Return that error
+before applying `task wait`'s timeout status (2). Never retry or undo an
+action on an output error. `tests/task_epic_output.rs` checks the command
+output and request count against an isolated server.
+
 CLI, REST and MCP share `control::act`. For an epic planner, `AddStages`,
 `SwitchProvider` and `ResolveConflicts` require `planner_starts`
 (`TaskAction::planner_work`). Under the tasks lock, `Within::as_planner`

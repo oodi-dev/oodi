@@ -119,6 +119,19 @@ reaches it. Other agents, completion, and terminal-only hooks alert as
 before. Approval policy is unchanged; `chat-permission-alerts-browser-test.ts`
 covers hook-only review against a real request in Auto mode.
 
+## Keyboard focus after a reply
+
+`ChatSurface` tracks the `data-chat-request` card that holds focus and
+forgets it on blur. React can remove the focused card without sending
+blur. After a pending request changes, a layout effect returns focus to
+**Message** only if that card disappeared and focus fell to the document
+body. The chat must be visible, active and ready for input in the focused
+window. Skip touch devices to avoid opening the software keyboard.
+
+Keep the composer mounted so drafts and images survive. Wait for the
+card to resolve before moving focus. A user can move to a different
+control while the answer is in flight, or another client can answer.
+
 ## Questions during a turn
 
 Emit `ChatEvent::Question` for a structured request. While a request is

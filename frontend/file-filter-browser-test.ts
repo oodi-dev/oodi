@@ -26,6 +26,18 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  const actions: [string, string][] = [];
+  page.on('websocket', (socket) => {
+    if (!['/ws/control', '/ws/files'].includes(new URL(socket.url()).pathname)) return;
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const { type, path, text, payload: params } = JSON.parse(payload);
+      if (type === 'change_directory') actions.push([type, path]);
+      if (type === 'write_pane_input') actions.push([type, text]);
+      if (type === 'list_dir' || type === 'list_tree') actions.push([type, params.root]);
+      if (type === 'open_if_binary' || type === 'read_file') actions.push([type, params.path]);
+    });
+  });
   await page.goto(`${url}/s/${encodeURIComponent(session.name)}`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -64,48 +76,58 @@ try {
     assert.match((await focusedRow()) ?? '', new RegExp(name.replace('.', '\\.')));
   };
 
-  await step('open on a file', async () => {
+  const openFiles = async () => {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('f');
     await list.getByText('beta.txt').waitFor();
     await settled(page);
+  };
+
+  await step('open on a file', async () => {
+    await openFiles();
     await focus('beta.txt');
     await previewShows('beta body');
   });
 
-  await step('an unmatched filter says no matches and clears the preview', async () => {
+  const pressWithoutMatch = async (key: string) => {
+    assert.match((await focusedRow()) ?? '', /beta\.txt/);
     await page.keyboard.press('/');
     await page.keyboard.type('qqq');
     await list.getByText('No matches').waitFor();
     assert.equal(await list.getByText('Empty directory').count(), 0);
     await neutral();
-  });
+    const before = actions.length;
+    await page.keyboard.press(key);
+    await settled(page);
+    assert.equal(await list.innerText(), 'No matches');
+    assert(await page.getByText('Filter: qqq', { exact: true }).isVisible());
+    assert.equal(await preview.innerText(), 'Select a file to preview');
+    assert.deepEqual(actions.slice(before), []);
+  };
 
-  await step('a matching query restores its preview', async () => {
-    for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
-    await page.keyboard.type('gam');
-    await previewShows('gamma body');
-    assert.match((await focusedRow()) ?? '', /gamma\.txt/);
-  });
+  for (const key of ['Enter', 'Control+Enter']) {
+    await step(`${key} without a match lets Escape restore the previous file`, async () => {
+      await pressWithoutMatch(key);
+      await page.keyboard.press('Escape');
+      await previewShows('beta body');
+      assert.match((await focusedRow()) ?? '', /beta\.txt/);
+    });
 
-  await step('Escape keeps the matched file', async () => {
-    await page.keyboard.press('Escape');
-    await list.getByText('alpha.txt').waitFor();
-    await previewShows('gamma body');
-    assert.match((await focusedRow()) ?? '', /gamma\.txt/);
-  });
+    await step(`${key} without a match leaves the filter editable`, async () => {
+      await pressWithoutMatch(key);
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+      await page.keyboard.type('gam');
+      await previewShows('gamma body');
+      assert.match((await focusedRow()) ?? '', /gamma\.txt/);
 
-  await step('Escape from no matches restores the previous file', async () => {
-    await page.keyboard.press('k');
-    await previewShows('beta body');
-    await page.keyboard.press('/');
-    await page.keyboard.type('qqq');
-    await list.getByText('No matches').waitFor();
-    await neutral();
-    await page.keyboard.press('Escape');
-    await previewShows('beta body');
-    assert.match((await focusedRow()) ?? '', /beta\.txt/);
-  });
+      await page.keyboard.press('Escape');
+      await list.getByText('alpha.txt').waitFor();
+      await previewShows('gamma body');
+      assert.match((await focusedRow()) ?? '', /gamma\.txt/);
+      await page.keyboard.press('k');
+      await previewShows('beta body');
+    });
+  }
 
   await step('file and content search without results clear the preview', async () => {
     await page.keyboard.press('f');
@@ -149,6 +171,30 @@ try {
     await list.getByText('Empty directory').waitFor();
     assert.equal(await list.getByText('No matches').count(), 0);
     await neutral();
+  });
+
+  await step('Ctrl+Enter inserts the focused match and Enter opens a matching file', async () => {
+    await page.keyboard.press('h');
+    await list.getByText('beta.txt').waitFor();
+    await page.keyboard.press('/');
+    await page.keyboard.type('txt');
+    await page.keyboard.press('ArrowDown');
+    await previewShows('beta body');
+    const beforeInsert = actions.length;
+    await page.keyboard.press('Control+Enter');
+    await list.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.deepEqual(actions.slice(beforeInsert), [['write_pane_input', join(dir, 'beta.txt')]]);
+
+    await openFiles();
+    await page.keyboard.press('/');
+    await page.keyboard.type('gam');
+    await previewShows('gamma body');
+    const beforeOpen = actions.length;
+    await page.keyboard.press('Enter');
+    await list.waitFor({ state: 'hidden' });
+    await settled(page);
+    assert.deepEqual(actions.slice(beforeOpen), [['open_if_binary', join(dir, 'gamma.txt')]]);
   });
 
   assert.deepEqual(errors, []);

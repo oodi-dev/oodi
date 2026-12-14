@@ -210,8 +210,16 @@ const SIDEBAR_WIDTH = 320;
 // Per-tile card chrome around the terminal (padding, border, header and detail rows).
 const CHROME_W = 24;
 const CHROME_H = 84;
+const MIRROR_INSET = 8; // inset-2
 // Below this, a tile's state moves to its detail row and its actions to a menu.
 const COMPACT_TILE_W = 400;
+// Leave room for the full state and the menu before showing the badge or the age.
+const BADGE_TILE_W = 144;
+const AGE_TILE_W = 208;
+// Packing never makes a card narrower than this, so its number, menu and some title fit.
+const MIN_TILE_W = 96;
+// A row's spare width widens narrower cards up to this, for the title and state.
+const READABLE_TILE_W = 240;
 const FALLBACK_SIZE = { w: 640, h: 400 };
 const MIN_SCALE = 0.1;
 // How long a mirror may take to report its size before it gets the fallback.
@@ -235,14 +243,24 @@ interface Packed {
   lines: number[][];
   /** Terminal box size per entry index; `null` is not laid out yet. */
   sizes: (Size | null)[];
+  /** Card width per entry index, at least its terminal box plus `CHROME_W`. */
+  widths: (number | null)[];
 }
+
+/** A card's packed width: its terminal plus chrome, or the floor if that is wider. */
+const tileWidth = (size: Size, width: number) => Math.max(size.w + CHROME_W, Math.min(MIN_TILE_W, width));
 
 /**
  * Splits the sized tiles, in order, into the rows of least total height that fit
  * `width`; ties go to fewer, then fuller first, rows. Unlike greedy wrapping, that
  * height never shrinks as the scale grows, so `pack` can bisect it.
  */
-function flow(naturals: (Size | null)[], scale: number, width: number, gap: number): Packed & { height: number } {
+function flow(
+  naturals: (Size | null)[],
+  scale: number,
+  width: number,
+  gap: number,
+): Omit<Packed, 'widths'> & { height: number } {
   const sizes = naturals.map((n) => n && { w: n.w * scale, h: n.h * scale });
   const order = sizes.flatMap((size, i) => (size ? [i] : []));
   const n = order.length;
@@ -255,7 +273,7 @@ function flow(naturals: (Size | null)[], scale: number, width: number, gap: numb
     let rowH = 0;
     for (let j = k; j < n; j++) {
       const size = sizes[order[j]]!;
-      used += gap + size.w + CHROME_W;
+      used += gap + tileWidth(size, width);
       // A tile wider than any row still gets one of its own.
       if (j > k && used > width) break;
       rowH = Math.max(rowH, size.h + CHROME_H);
@@ -280,13 +298,33 @@ function pack(naturals: (Size | null)[], width: number, height: number, gap: num
   const widest = Math.max(1, ...naturals.map((n) => n?.w ?? 0));
   let lo = MIN_SCALE;
   let hi = Math.max(MIN_SCALE, Math.min(1, (width - CHROME_W) / widest));
-  if (flow(naturals, hi, width, gap).height <= height) return flow(naturals, hi, width, gap);
+  const largest = flow(naturals, hi, width, gap);
+  if (largest.height <= height) return widen(largest, width, gap);
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
     if (flow(naturals, mid, width, gap).height <= height) lo = mid;
     else hi = mid;
   }
-  return flow(naturals, lo, width, gap);
+  return widen(flow(naturals, lo, width, gap), width, gap);
+}
+
+/**
+ * Shares each row's spare width among its narrowest cards, raising them toward
+ * `READABLE_TILE_W`. Rows, heights and the scale stay as packed.
+ */
+function widen({ lines, sizes }: Omit<Packed, 'widths'>, width: number, gap: number): Packed {
+  const widths = sizes.map((size) => size && tileWidth(size, width));
+  for (const line of lines) {
+    // Reserve wider cards first, then divide what's left evenly among the narrower ones.
+    let available = width - gap * (line.length - 1);
+    const widestFirst = [...line].sort((a, b) => widths[b]! - widths[a]!);
+    for (const [position, i] of widestFirst.entries()) {
+      const share = available / (line.length - position);
+      widths[i] = Math.max(widths[i]!, Math.min(share, READABLE_TILE_W));
+      available -= widths[i];
+    }
+  }
+  return { lines, sizes, widths };
 }
 
 /** Each tile's own wait for its mirror's size; a stuck mirror can't affect later tiles. */
@@ -1126,8 +1164,11 @@ export function AgentsView({ route, send, request }: Props) {
           const spent = usage(entry);
           const context = chatContext(entry);
           const time = since(entry);
-          const width = size ? size.w + CHROME_W : FALLBACK_SIZE.w;
+          const width = packed.widths[i] ?? FALLBACK_SIZE.w;
           const compact = width < COMPACT_TILE_W;
+          const brief = width < BADGE_TILE_W;
+          const name = paneLabel(entry);
+          const shortName = entry.paneTitle || entry.agentStatus.agent ? name : entry.sessionName;
           const actions: TileAction[] = [
             ...(entry.chat
               ? [
@@ -1184,7 +1225,7 @@ export function AgentsView({ route, send, request }: Props) {
               className={size ? undefined : 'pointer-events-none absolute opacity-0'}
             >
               <SelectableCard
-                label={`${entry.sessionName} › ${entry.windowName} › ${paneLabel(entry)}`}
+                label={`${entry.sessionName} › ${entry.windowName} › ${name}`}
                 isSelected={entry === selected}
                 onChange={() => select(entry)}
                 padding={2}
@@ -1194,11 +1235,16 @@ export function AgentsView({ route, send, request }: Props) {
                   <HStack gap={2} vAlign="center" className="h-7 min-w-0 shrink-0">
                     {n < 9 && <Kbd keys={String(n + 1)} />}
                     <Text maxLines={1} className="min-w-0 flex-1" data-agent-title>
-                      <Text color="secondary" className="btm-mono">
-                        {entry.sessionName}
-                      </Text>{' '}
-                      <Text className="btm-mono">{entry.windowName}</Text>{' '}
-                      <Text color="secondary">{paneLabel(entry)}</Text>
+                      {brief ? (
+                        shortName
+                      ) : (
+                        <>
+                          <Text color="secondary" className="btm-mono">
+                            {entry.sessionName}
+                          </Text>{' '}
+                          <Text className="btm-mono">{entry.windowName}</Text> <Text color="secondary">{name}</Text>
+                        </>
+                      )}
                     </Text>
                     {!compact && (
                       <HStack gap={1} vAlign="center" className="shrink-0">
@@ -1228,20 +1274,37 @@ export function AgentsView({ route, send, request }: Props) {
                     )}
                   </HStack>
                   {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
-                  <HStack gap={2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
-                    {compact && (
-                      <HStack gap={1} vAlign="center" className="min-w-0 shrink overflow-hidden">
+                  <HStack gap={brief ? 1 : 2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
+                    {brief && (
+                      <Text
+                        type="supporting"
+                        maxLines={1}
+                        className="min-w-0 flex-1"
+                        data-agent-state={entry.agentStatus.state}
+                      >
+                        {entry.agentStatus.state}
+                      </Text>
+                    )}
+                    {compact && !brief && (
+                      <HStack
+                        gap={1}
+                        vAlign="center"
+                        className="min-w-0 shrink overflow-hidden"
+                        data-agent-state={entry.agentStatus.state}
+                      >
                         <AgentStatusBadge status={entry.agentStatus} className="min-w-0" />
-                        {time && (
+                        {time && width >= AGE_TILE_W && (
                           <Text type="supporting" color="secondary" hasTabularNumbers className="shrink-0">
                             {time}
                           </Text>
                         )}
                       </HStack>
                     )}
-                    <Text type="supporting" color="secondary" maxLines={1} className="min-w-0 flex-1">
-                      {detail}
-                    </Text>
+                    {!brief && (
+                      <Text type="supporting" color="secondary" maxLines={1} className="min-w-0 flex-1">
+                        {detail}
+                      </Text>
+                    )}
                     {!compact &&
                       (status ? (
                         <ForgeBadge status={status} size="sm" />
@@ -1303,9 +1366,11 @@ export function AgentsView({ route, send, request }: Props) {
                       />
                     )}
                   </HStack>
+                  {/* Widen the card around the packed terminal and its two insets. */}
                   <VStack
                     data-agent-mirror
-                    className="rounded-card-inset-2 relative min-h-0 flex-1 overflow-hidden"
+                    className="rounded-card-inset-2 relative min-h-0 w-full flex-1 self-center overflow-hidden"
+                    maxWidth={size ? size.w + 2 * MIRROR_INSET : undefined}
                     style={{ background: terminalBg }}
                   >
                     {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}

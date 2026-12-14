@@ -3,13 +3,27 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
+  type RefObject,
 } from 'react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { applies, entriesFor, hintsOf, infoOf, publishTable, type PageHint, type PageKeyTable } from '../lib/agentKeys';
+import {
+  applies,
+  DIALOGS,
+  entriesFor,
+  FILTER_FIELD,
+  hintsOf,
+  infoOf,
+  publishTable,
+  sectionOf,
+  type PageHint,
+  type PageKeyTable,
+} from '../lib/agentKeys';
 
 /** A page's keys as the Agents view takes them: its handler and its footer hints. */
 export interface ShownPageKeys {
@@ -31,6 +45,49 @@ export const PageKeysContext = createContext<PageKeysHost | null>(null);
 
 export function usePageKeysHost(): PageKeysHost | null {
   return useContext(PageKeysContext);
+}
+
+/** The focused section of a page whose list and detail can replace each other. */
+export function usePageFocus(root: RefObject<HTMLElement | null>, showList: boolean, showDetail: boolean) {
+  const host = usePageKeysHost();
+  const [section, setSection] = useState<string | null>(null);
+  const [inFilter, setInFilter] = useState(false);
+  const [inEditorBar, setInEditorBar] = useState(false);
+
+  const updateFocus = (el: Element | null) => {
+    // Dialogs keep the section that opened them.
+    if (el?.closest(DIALOGS)) return;
+    const target = el && root.current?.contains(el) ? el : null;
+    const name = target ? (sectionOf(target)?.dataset.agentSection ?? null) : null;
+    const filter = !!target?.matches(`${FILTER_FIELD} input`);
+    const editorBar = !!target?.closest('[data-epic-editor]') && !target.closest('[data-page-editor]');
+    if (name !== section) setSection(name);
+    if (filter !== inFilter) setInFilter(filter);
+    if (editorBar !== inEditorBar) setInEditorBar(editorBar);
+  };
+
+  // Removing a focused control can skip blur. A panel can also change sections under focus.
+  const visible = section === 'list' ? showList : showDetail;
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) {
+      // A surviving section restores its own focus when a row or control goes away.
+      if (!section || visible) return;
+      host?.focusView();
+    }
+    updateFocus(active);
+  });
+
+  const onBlur = (e: FocusEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) updateFocus(e.relatedTarget);
+  };
+  return {
+    section: visible ? section : null,
+    inFilter: showList && inFilter,
+    inEditorBar: showDetail && inEditorBar,
+    updateFocus,
+    onBlur,
+  };
 }
 
 interface Asking<C> {
