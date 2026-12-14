@@ -86,7 +86,7 @@ struct StartEpicPlannerParams {
     epic_id: crate::epics::EpicId,
     /// Its primary repository (a directory or a URL), if it has none yet.
     repo: Option<String>,
-    /// Let the planner start tasks, add reviews and switch providers on usage holds in this epic. Omit to keep the setting.
+    /// Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic. Omit to keep the setting.
     planner_starts: Option<bool>,
     /// Giving any of agent, model or effort replaces the saved selection.
     agent: Option<crate::tasks::AgentCli>,
@@ -187,7 +187,7 @@ enum TaskActionName {
     Dismiss,
     /// Have the implementer fix the pull request's failed checks.
     FixChecks,
-    /// Have the implementer resolve the pull request's conflicts with its base.
+    /// Request one implementer step to resolve conflicts with the base. Epic planners need planner_starts and attention.reason conflicts in their own open epic. This does not request a merge.
     ResolveConflicts,
     /// Ask GitHub to merge the pull request.
     Merge,
@@ -918,7 +918,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Merge, set_merge to auto, clean up, delete, or start only when the user asked for it."
+        description = "Cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Merge, set_merge to auto, clean up, delete, or start only when the user asked for it."
     )]
     async fn task_action(
         &self,

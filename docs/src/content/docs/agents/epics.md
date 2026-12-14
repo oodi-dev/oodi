@@ -53,7 +53,8 @@ that epic), or the unbound `new-epic` action opens the
 [New dialog](index.md#creating-tasks-epics-and-workspaces) on its **Epic**
 form, which asks for a title, the goal, which becomes `index.md`, and an optional primary repository. Once a repository is given, **Start a planner** starts the
 epic's [planner](#the-planner) there, and **Planner may start tasks** lets
-it start tasks, add reviews and switch providers during usage holds. The **Task** form's **Epic** menu puts a
+it start tasks, add reviews, switch providers during usage holds and request
+another conflict resolution. The **Task** form's **Epic** menu puts a
 task in any open epic; it starts with the epic whose page you opened it
 from.
 
@@ -410,6 +411,7 @@ to you:
 | Start tasks, only with `--planner-starts`      | Promote a workspace to a task                |
 | Add reviews after launch, only with `--planner-starts` | Remove reviews or merge tasks          |
 | [Switch providers](tasks.md#switch-providers) on a usage hold with `--planner-starts` | Restart a healthy step |
+| [Request another conflict resolution](tasks.md#resolve-conflicts) with `--planner-starts` | Change merge settings |
 | Start [compacting](#compacting-docs) its docs  | Accept or discard a compaction               |
 
 Without `--planner-starts`, its tasks wait as drafts for you to review and
@@ -417,11 +419,12 @@ start (`oodi epic start-all E3`). The planner can still choose reviewers in
 a draft. With the permission, it can also run `oodi task add-review 12 codex`
 to [append a review](tasks.md#changing-review-stages) once task 12 is underway.
 It can also [switch providers](tasks.md#switch-providers) when a usage
-limit holds a launch or pauses a task chat. Both actions work only in its
-own open epic. In team mode the task and epic must
-have the same owner.
+limit holds a launch or pauses a task chat. When a task needs help with
+conflicts, `oodi task resolve-conflicts 12` asks the implementer of task 12
+to try once more. These actions work only in the planner's own open epic.
+In team mode the planner, epic and task must have the same owner.
 
-oodi checks again when it applies either action. Moving the task out of the epic,
+oodi checks again when it applies the action. Moving the task out of the epic,
 closing the epic, revoking the permission or finishing the task prevents
 the change. [Task agents](tasks.md#tasks-cant-create-tasks) have their own
 rules.

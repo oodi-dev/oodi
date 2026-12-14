@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Layout,
@@ -577,6 +577,15 @@ export function AgentsView({ route, send, request }: Props) {
     return () => cancelAnimationFrame(id);
   }, [open, view, taskId, epicId, workspaceId]);
 
+  // Swapping inline actions and the compact menu can remove the focused control without a React blur.
+  const tileFocus = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const target = tileFocus.current;
+    if (!target || target.isConnected) return;
+    tileFocus.current = null;
+    if (open && view === 'live' && document.activeElement === document.body) focusDialog();
+  }, [open, view, packed, focusDialog]);
+
   // Selection is by pane, over all agents; a gone agent falls back to the most urgent.
   const selectedIdx = Math.max(
     0,
@@ -1082,6 +1091,12 @@ export function AgentsView({ route, send, request }: Props) {
     <HStack
       ref={areaRef}
       data-agent-tiles
+      onFocusCapture={(e) => {
+        tileFocus.current = e.currentTarget.contains(e.target) ? e.target : null;
+      }}
+      onBlurCapture={() => {
+        tileFocus.current = null;
+      }}
       wrap="wrap"
       vAlign="center"
       isScrollable

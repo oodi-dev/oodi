@@ -2112,7 +2112,7 @@ export type Epic = { id: number, title: string, state: EpicState,
  */
 repo: string | null,
 /**
- * Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
+ * Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic.
  */
 planner_starts: boolean,
 /**
@@ -2280,7 +2280,7 @@ planner_pane: string | null, id: number, title: string, state: EpicState,
  */
 repo: string | null,
 /**
- * Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
+ * Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic.
  */
 planner_starts: boolean,
 /**
@@ -2361,7 +2361,7 @@ model?: string,
  */
 effort?: string,
 /**
- * Let the planner start tasks, add reviews and switch providers on usage holds in this epic.
+ * Let the planner start tasks, add reviews, switch providers on usage holds and request conflict resolution in this epic.
  */
 planner_starts?: boolean,
 /**

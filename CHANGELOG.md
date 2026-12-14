@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Epic planners with start permission can ask the implementer to resolve
+  conflicts once more when a task in their open epic needs help, using
+  `oodi task resolve-conflicts`, REST or MCP
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A103-planner-conflict-resolution)).
 - Switch providers when a usage limit holds a task launch or pauses a step
   with `oodi task switch-provider`, REST or MCP
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A97-switch-held-provider)).
@@ -22,6 +26,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The file browser says “No matches” for an unmatched filter and clears the
+  preview while no filter or search result is focused. Closing a filter keeps
+  the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
 - After you answer a permission request or question with the keyboard,
   you can keep typing in **Message** without clicking it again
   ([#452](https://github.com/oodi-dev/oodi/pull/452)).
@@ -32,6 +39,9 @@ actions, saved state, and API types can change in any release.
 - Narrow Live panes tiles keep the pane name readable and move their actions
   into a menu, and a single agent is counted as “1 agent”
   ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- In Live panes, Space and i keep working when a resize replaces a focused
+  tile button with the actions menu or vice versa
+  ([#450](https://github.com/oodi-dev/oodi/pull/450)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
   closes early, as with `| head`, instead of panicking.
@@ -51,6 +61,9 @@ actions, saved state, and API types can change in any release.
 - On narrow screens with a mouse, the pane map sits beside a chat's
   composer rather than covering its text, Send, and dictation buttons
   ([#431](https://github.com/oodi-dev/oodi/pull/431)).
+- In narrow split panes, chat menus wrap below the action buttons so
+  you can read the current model, effort, and mode
+  ([#448](https://github.com/oodi-dev/oodi/pull/448)).
 - Reopening Sessions selects the attached session, clears the last filter,
   and takes arrow keys, Enter, and `/` right away
   ([#437](https://github.com/oodi-dev/oodi/pull/437)).
@@ -66,6 +79,10 @@ actions, saved state, and API types can change in any release.
 - Status icons, line counts, and change bars stay legible on the selected
   Git row in light and dark themes
   ([#445](https://github.com/oodi-dev/oodi/pull/445)).
+- In short or narrow windows, the process viewer shows its keyboard hints in
+  one scrollable row. The selected process or port stays visible when the
+  window shrinks or a confirmation wraps a long process name
+  ([#449](https://github.com/oodi-dev/oodi/pull/449)).
 
 ## [0.0.251] - 2026-12-13
 

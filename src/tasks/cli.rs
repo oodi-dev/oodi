@@ -121,7 +121,10 @@ pub enum TaskCommand {
     Dismiss { id: TaskId },
     /// Have the implementer fix the pull request's failed checks.
     FixChecks { id: TaskId },
-    /// Have the implementer resolve the pull request's conflicts with its base.
+    /// Ask the implementer to resolve conflicts with the base once.
+    ///
+    /// An epic planner needs --planner-starts and a task waiting for help
+    /// with conflicts in its own open epic. This does not request a merge.
     ResolveConflicts { id: TaskId },
     /// Ask the forge to merge the pull request.
     Merge { id: TaskId },
