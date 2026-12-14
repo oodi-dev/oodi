@@ -12,7 +12,7 @@ use serde::Deserialize;
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::event::{HostCommand, HostMessage, HostSettings, ServerToHost};
+use super::event::{AgentCli, HostCommand, HostMessage, HostSettings, ServerToHost};
 use super::store::{ChatServerMessage, Launch, PaneChat, Shown};
 use crate::ws::control::broadcast_state;
 use crate::ws::control::ServerMessage;
@@ -286,7 +286,7 @@ async fn host_events(
         changes
     };
     let Some(changes) = changes else { return };
-    if changes.shown.is_none() && changes.session_id.is_none() {
+    if changes.shown.is_none() && changes.session_id.is_none() && changes.permissions.is_empty() {
         return;
     }
     let mut mgr = state.write().await;
@@ -304,6 +304,41 @@ async fn host_events(
         }
     }
     broadcast_state(&mgr);
+    alert_permissions(&mut mgr, pane_id, &changes.permissions);
+}
+
+/// Alerts for a Codex chat's permission requests, whose hook
+/// (`PermissionRequest`) also runs for calls Codex reviews by itself.
+fn alert_permissions(
+    mgr: &mut crate::session::manager::SessionManager,
+    pane_id: Uuid,
+    requests: &[String],
+) {
+    if requests.is_empty() || !codex_chat(mgr, pane_id) {
+        return;
+    }
+    // Its status (blocked) tells the runner.
+    if mgr.tasks.handles_agent_alerts(pane_id) {
+        tracing::info!(pane_id = %pane_id, "chat permission left to the task runner");
+        return;
+    }
+    for request_id in requests {
+        tracing::info!(pane_id = %pane_id, request_id = %request_id, "chat permission alert delivered");
+        // Generic: a request's title can quote a command.
+        let alert = crate::session::PaneAlert {
+            level: crate::ws::control::NotificationLevel::Attention,
+            title: Some("Permission needed".into()),
+            body: Some("Codex is waiting for your approval.".into()),
+        };
+        crate::server::alert_pane(mgr, pane_id, "PermissionRequest".into(), alert, None);
+    }
+}
+
+/// The pane shows a Codex chat, whose permission alerts come from its host.
+pub(crate) fn codex_chat(mgr: &crate::session::manager::SessionManager, pane_id: Uuid) -> bool {
+    mgr.find_pane(pane_id)
+        .and_then(|pane| pane.chat.as_ref())
+        .is_some_and(|chat| chat.agent == AgentCli::Codex)
 }
 
 /// Tells control sockets the context of a chat they don't follow.
@@ -1085,6 +1120,133 @@ mod link_tests {
             mgr.find_pane(pane).unwrap().chat.is_none() && mgr.agent_status(pane).is_none()
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn codex_permission_alerts_come_from_pending_requests() {
+        use axum::body::Body;
+        use axum::http::{header, Request};
+        use tower::ServiceExt;
+
+        let (state, _url, pane) = server().await;
+        let app = crate::server::create_app(state.clone());
+        let mut events = state.read().await.events().subscribe();
+        let attach = |agent| {
+            let state = state.clone();
+            async move {
+                let mut mgr = state.write().await;
+                let info = PaneChat {
+                    id: Uuid::new_v4(),
+                    agent,
+                    session_id: None,
+                    limit: None,
+                };
+                let (tx, _) = mpsc::unbounded_channel();
+                let (_, conn, _) = mgr.chats.attach(pane, info.clone(), true, tx);
+                mgr.find_pane_mut(pane).unwrap().chat = Some(info);
+                conn
+            }
+        };
+        let hook = async |body: serde_json::Value| {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::post(format!("/api/panes/{pane}/notify"))
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        };
+        let mut alerts = || {
+            let mut alerts = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+                if event["type"] == "pane_notification" {
+                    alerts.push((
+                        event["title"].as_str().unwrap_or("").to_owned(),
+                        event["body"].as_str().unwrap_or("").to_owned(),
+                    ));
+                }
+            }
+            alerts
+        };
+        let permission = |id: &str| ChatEvent::Permission {
+            request_id: id.into(),
+            title: "Run curl -H 'Authorization: Bearer secret'".into(),
+            detail: Some("secret".into()),
+            tool_call_id: None,
+            options: vec![],
+        };
+        let done = |id: &str| ChatEvent::RequestDone {
+            request_id: id.into(),
+            outcome: None,
+        };
+        let bash = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s",
+            "tool_name": "Bash",
+            "tool_input": {"command": "curl -H 'Authorization: Bearer secret'"},
+        });
+        let prompt = serde_json::json!({
+            "hook_event_name": "Notification",
+            "session_id": "s",
+            "notification_type": "permission_prompt",
+        });
+
+        let conn = attach(crate::tasks::AgentCli::Codex).await;
+        host_events(&state, pane, conn, vec![at(1, ChatEvent::TurnStarted)]).await;
+        // Codex reviewed the call itself: only the hook ran.
+        hook(bash.clone()).await;
+        hook(prompt.clone()).await;
+        assert_eq!(alerts(), []);
+
+        // A request that waits for the user alerts once, without its command.
+        host_events(&state, pane, conn, vec![at(2, permission("7"))]).await;
+        hook(bash.clone()).await;
+        let sent = alerts();
+        assert_eq!(sent.len(), 1);
+        assert!(!sent[0].0.contains("secret") && !sent[0].1.contains("secret"));
+        assert!(state.read().await.find_pane(pane).unwrap().unread.is_some());
+        // Resent after a reconnect, or repeated by the agent.
+        host_events(&state, pane, conn, vec![at(2, permission("7"))]).await;
+        host_events(&state, pane, conn, vec![at(3, permission("7"))]).await;
+        assert_eq!(alerts(), []);
+        // Answered within the batch that asked.
+        host_events(
+            &state,
+            pane,
+            conn,
+            vec![at(4, done("7")), at(5, permission("8")), at(6, done("8"))],
+        )
+        .await;
+        assert_eq!(alerts(), []);
+        // Questions and completion still alert through hooks.
+        hook(serde_json::json!({"hook_event_name": "Stop", "session_id": "s"})).await;
+        assert_eq!(alerts().len(), 1);
+
+        // A task's agent: its runner alerts.
+        let task = crate::tasks::create(&*state.read().await, crate::tasks::tests::spec()).unwrap();
+        state.read().await.tasks.update(task, |task| {
+            task.phase = crate::tasks::Phase::Running;
+            task.implementer_pane = Some(pane);
+        });
+        host_events(&state, pane, conn, vec![at(7, permission("9"))]).await;
+        assert_eq!(alerts(), []);
+        state
+            .read()
+            .await
+            .tasks
+            .update(task, |task| task.phase = crate::tasks::Phase::Done);
+
+        // Other agents keep their hooks' alerts.
+        let conn = attach(crate::tasks::AgentCli::Claude).await;
+        host_events(&state, pane, conn, vec![at(1, permission("1"))]).await;
+        assert_eq!(alerts(), []);
+        hook(bash).await;
+        assert_eq!(alerts().len(), 1);
     }
 
     #[tokio::test]

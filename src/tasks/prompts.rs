@@ -53,7 +53,14 @@ fn place(task: &Placed, step: &Step) -> String {
         task.base().unwrap_or("?"),
         short(task.base_commit()),
     );
-    if step.restarted && step.kind.plans() {
+    if step.restarted && step.switched() {
+        text.push_str(&format!(
+            " A usage limit interrupted this step. You are taking over in a fresh session. \
+Read earlier reports with `oodi task show {}`. Check `git status`, `git diff` and `git log` \
+first. Preserve existing edits and commits and continue the step.",
+            task.id
+        ));
+    } else if step.restarted && step.kind.plans() {
         text.push_str(
             " An earlier agent started this step and was stopped before it finished: start it \
 over.",
@@ -382,7 +389,14 @@ fn implement_steps(task: &Placed, step: &Step) -> String {
     } else {
         " Reviewers will check your work next, and you may be asked to fix what they find."
     };
-    let branch = if names_branch(task) {
+    let branch = if step.restarted && names_branch(task) {
+        format!(
+            "Keep the current branch name if the previous agent renamed it. If it is still \
+{}, rename it to a short descriptive name starting with {}-.",
+            task.branch().unwrap_or("the original name"),
+            task.id
+        )
+    } else if names_branch(task) {
         format!(
             "First rename the branch to a short descriptive name that starts with the task \
 number, for example `git branch -m {}-fix-login-timeout`.",
@@ -966,6 +980,29 @@ mod tests {
         assert!(!start(&task, &step).contains("was stopped"));
         step.restarted = true;
         assert!(start(&task, &step).contains("was stopped before it finished"));
+    }
+
+    #[test]
+    fn only_the_switched_attempt_hears_of_the_usage_limit() {
+        let task = task(Fixer::Reviewer);
+        let mut step = Step::new(StepKind::Implement, None, task.implementer.clone());
+        let old = uuid::Uuid::new_v4();
+        step.launched = true;
+        step.pane_id = Some(old);
+        step.retired_pauses.push(crate::tasks::LimitPause {
+            pane: old,
+            chat: uuid::Uuid::new_v4(),
+            seq: 1,
+        });
+        step.restart();
+        assert!(start(&task, &step).contains("A usage limit interrupted this step"));
+        // A later restart of the replacement is an ordinary one.
+        step.launched = true;
+        step.pane_id = Some(uuid::Uuid::new_v4());
+        step.restart();
+        let text = start(&task, &step);
+        assert!(!text.contains("usage limit"), "{text}");
+        assert!(text.contains("was stopped before it finished"));
     }
 
     fn planned(reviser: Option<Reviser>, planner_implements: bool) -> Placed {

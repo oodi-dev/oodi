@@ -50,7 +50,9 @@ several code points is undone instead, since shells delete those differently
 (fish a grapheme per Backspace, bash a code point).
 Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
 only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
-select another. Phones replace the key bar and status bar with `PhoneDock` in
+select another. Without `PhoneDock` it floats in the pane's corner, except
+over a shown chat, whose composer row docks it (`placement="composer"`) so it
+covers no text or buttons. Phones replace the key bar and status bar with `PhoneDock` in
 the footer: large buttons (the key bar's keys in a panel, `layout="panel"`),
 and the minimap, below the panes so they cover no output. When the full dock
 would leave the panes less than half the height (the keyboard is up), it
@@ -63,8 +65,24 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-session switcher window switches to it.
+session switcher window switches to it. The file browser's
+(`data-file-hints`) and process viewer's (`data-process-hints`) hints wrap,
+but on touch, below 768px wide, or at most 500px tall (`SHORT_QUERY`), they
+scroll in one row so the list keeps its height; confirmations and rename
+still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
+`astryx-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
+
+## Chat headers
+
+`ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
+less room for a chat at 768px than at 767px, where only the active pane
+shows. Below 16rem of pane width (`@max-3xs`), the agent logo shares the
+top row with the actions. The model, effort, and mode menus wrap across
+the full width below them. Keep one set of controls in DOM order so
+resizing preserves focus and Shift+Tab from Message still reaches the
+same menus.
+`chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
 ## Process viewer
 
@@ -85,6 +103,17 @@ Sessions start folded. On the usage side, the list shows only the processes and
 ports of the focused row's panes; going back keeps that scope, so the list doesn't
 change under a click, until Esc clears it or the row goes away (a closed port's
 row hands focus and scope to its pane).
+
+While confirming a signal, reserve space for a header and one row above the
+question. The name wraps. If even the wrapped question is too tall (a missing
+name falls back to the command), Up and Down scroll it with both keys in view.
+
+The process and port lists keep the selected row below the sticky header
+(`useSelectedRowInView`). A change of selection or row index reveals it.
+Resizing the list, wrapping a question or receiving a sample keeps a visible
+row in view without undoing manual scrolling. Pressing `G` again or asking
+to signal the process brings the row back. The ratio of rendered to layout
+height accounts for the dialog's opening animation.
 
 ## Frontend lifetime and routing
 
@@ -114,6 +143,11 @@ before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 The session switcher resets during the render that opens it (no filter,
 collapsed, the URL's session selected and previewed) so focus never sits on
 an input that unmounts; an effect then focuses the dialog.
+While Sessions is open, track the selected session or window by ID and
+remember its position in the visible tree. If the row disappears, select
+the row in that position or the last remaining row. With no rows, clear
+the selection. Filter edits start at the first match. Preview and Enter
+use the current row's backend window index, even when the sort changes.
 
 `/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
@@ -134,7 +168,15 @@ Menu button for the nav drawer, which hands the keyboard to the page picked
 in it. The Agents view has its own footer of the page's key hints
 (`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
-first, so its handler gets the key. Needs you is the Tasks page filtered
+first, so its handler gets the key.
+
+Live panes tiles below 400 px wide put their actions in a menu. Track
+focus inside the tile area and clear it on blur. If repacking removes
+the focused control and leaves focus on `<body>`, focus the visible Live
+panes view so Space and i still work on the selected agent. Leave surviving
+controls, portaled menus, dialogs and chats alone.
+
+Needs you is the Tasks page filtered
 to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
 tasks; a selected task that leaves it hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't

@@ -18,7 +18,9 @@ pub use promote::promote;
 pub mod profiles;
 mod promote;
 mod prompts;
+mod resolution;
 mod runner;
+mod switch;
 mod trust;
 
 use std::collections::HashMap;
@@ -39,6 +41,7 @@ pub use crate::chat::drivers::Permissions;
 #[cfg(test)]
 pub(crate) use runner::clean_up;
 pub use runner::spawn;
+pub(crate) use switch::restore_retired_pauses;
 
 pub type TaskId = u64;
 
@@ -495,6 +498,10 @@ pub struct Step {
     /// Earlier attempts, stopped by restarting the step, oldest first.
     #[serde(default)]
     pub attempts: Vec<Attempt>,
+    /// Pauses retired by a switch, in case the saved panes predate it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(skip))]
+    retired_pauses: Vec<LimitPause>,
     /// When the task waited for the user during the step, oldest first.
     #[serde(default)]
     pub waits: Vec<Wait>,
@@ -532,6 +539,7 @@ impl Step {
             usage: None,
             attempt_usage: None,
             attempts: Vec::new(),
+            retired_pauses: Vec::new(),
             waits: Vec::new(),
             model_window: None,
             model_requests: HashMap::new(),
@@ -550,10 +558,24 @@ impl Step {
         self.restart_from(None);
     }
 
+    /// Whether its latest attempt ended in a pause a provider switch retired.
+    pub(crate) fn switched(&self) -> bool {
+        self.retired_pauses.last().is_some_and(|pause| {
+            self.attempts
+                .last()
+                .is_some_and(|a| a.pane_id == Some(pause.pane))
+        })
+    }
+
     /// As `restart`, for an attempt that ended at `ended`, if not now.
     pub(crate) fn restart_from(&mut self, ended: Option<u64>) {
         // A new agent takes it; the borrowed one's chat stays its workspace's.
-        if std::mem::take(&mut self.adopted) {
+        if std::mem::take(&mut self.adopted)
+            || self
+                .chat
+                .as_ref()
+                .is_some_and(|chat| chat.session_id.is_none())
+        {
             self.chat = None;
         }
         self.stop_model_window();
@@ -561,6 +583,7 @@ impl Step {
         self.started_at = now().max(started_at);
         if self.launched {
             self.attempts.push(Attempt {
+                agent: Some(self.agent.clone()),
                 started_at,
                 ended_at: ended.map_or(self.started_at, |ended| {
                     ended.clamp(started_at, self.started_at)
@@ -587,6 +610,9 @@ impl Step {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Attempt {
+    /// The agent before a restart or provider switch.
+    #[serde(default)]
+    pub agent: Option<AgentSpec>,
     /// Unix seconds.
     #[cfg_attr(test, ts(type = "number"))]
     pub started_at: u64,
@@ -621,6 +647,12 @@ pub struct Wait {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct LimitWait {
+    /// Identifies this hold for switch_provider.
+    #[serde(default = "Uuid::new_v4")]
+    pub id: Uuid,
+    /// The specific paused turn, including one holding a follow-up.
+    #[serde(default)]
+    pub pause: Option<LimitPause>,
     pub agent: AgentCli,
     /// The step whose agent is paused; `None` while launches are held.
     pub step: Option<usize>,
@@ -630,6 +662,21 @@ pub struct LimitWait {
     /// When oodi resumes the agent or launches, in Unix seconds.
     #[cfg_attr(test, ts(type = "number"))]
     pub until: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct LimitPause {
+    pub pane: Uuid,
+    pub chat: Uuid,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub seq: u64,
+}
+
+impl LimitWait {
+    fn same_hold(&self, other: &Self) -> bool {
+        self.agent == other.agent && self.step == other.step && self.pause == other.pause
+    }
 }
 
 /// Merges the two waits with the shortest time between them, counting that
@@ -1116,6 +1163,17 @@ impl Task {
         }
     }
 
+    /// The step's agent, including one waiting for its follow-up prompt.
+    fn step_pane(&self, step: &Step) -> Option<Uuid> {
+        if step.launched {
+            step.pane_id
+        } else if self.follows_up(step) {
+            self.follow_up_pane(step)
+        } else {
+            None
+        }
+    }
+
     /// Who revises the plan with its review's findings.
     fn reviser(&self) -> Option<Reviser> {
         self.plan.as_ref()?.review.as_ref().map(|r| r.reviser)
@@ -1168,9 +1226,11 @@ impl Task {
     /// A wait whose step or agent changes is a new one.
     pub(crate) fn set_limit_wait(&mut self, next: Option<LimitWait>) {
         let next = next.filter(|_| self.phase == Phase::Running);
-        let same = |a: &LimitWait, b: &LimitWait| a.agent == b.agent && a.step == b.step;
         if let (Some(current), Some(next)) = (&mut self.limit_wait, &next) {
-            if same(current, next) {
+            if current.same_hold(next) {
+                if current.until != next.until {
+                    current.id = Uuid::new_v4();
+                }
                 current.until = next.until;
                 return;
             }
@@ -1186,6 +1246,7 @@ impl Task {
             }
         }
         let Some(mut next) = next else { return };
+        next.id = Uuid::new_v4();
         next.since = now;
         let waits = match next.step.and_then(|i| self.steps.get_mut(i)) {
             Some(step) => &mut step.waits,
@@ -1209,6 +1270,7 @@ impl Task {
         // The paused step ended, or the task stopped running.
         if self.limit_wait.as_ref().is_some_and(|wait| {
             self.phase != Phase::Running
+                || self.steps.last().is_none_or(|step| step.report.is_some())
                 || wait.step.is_some_and(|step| step + 1 != self.steps.len())
         }) {
             self.set_limit_wait(None);
@@ -1273,17 +1335,18 @@ impl Task {
     fn record_usage(&mut self, pane: Uuid, agent: &str, at: u64, usage: &AgentUsage) -> bool {
         let mut best: Option<(u64, usize, Option<usize>)> = None;
         for (index, step) in self.steps.iter().enumerate() {
-            if step.agent.cli.program() != agent {
-                continue;
-            }
             let current = step
                 .model_window
                 .as_ref()
-                .filter(|_| step.launched && step.pane_id == Some(pane))
+                .filter(|_| {
+                    step.launched && step.pane_id == Some(pane) && step.agent.cli.program() == agent
+                })
                 .map(|window| (window, None));
             let earlier = step.attempts.iter().enumerate().filter_map(|(i, attempt)| {
                 let window = attempt.model_window.as_ref()?;
-                (attempt.pane_id == Some(pane)).then_some((window, Some(i)))
+                (attempt.pane_id == Some(pane)
+                    && attempt.agent.as_ref().unwrap_or(&step.agent).cli.program() == agent)
+                    .then_some((window, Some(i)))
             });
             for (window, attempt) in current.into_iter().chain(earlier) {
                 let open = window.until.is_none_or(|until| at < until + WIND_DOWN_MS);
@@ -1453,6 +1516,14 @@ pub enum TaskAction {
     Retry,
     /// Start the current step again with a fresh agent.
     RestartStep,
+    /// Give a step held by a usage limit to a fresh agent of another provider.
+    SwitchProvider {
+        /// Current step number, starting at 1.
+        step: usize,
+        /// The current limit_wait.id.
+        hold: Uuid,
+        agent: AgentSpec,
+    },
     /// End the current step as if the agent had reported it done.
     MarkDone { summary: Option<String> },
     /// Remind the current step's agent to report.
@@ -1462,7 +1533,8 @@ pub enum TaskAction {
     Dismiss,
     /// Have the implementer fix the pull request's failed checks.
     FixChecks,
-    /// Have the implementer resolve the pull request's conflicts with its base.
+    /// Ask the implementer to resolve conflicts with the base once.
+    /// Epic planners need start permission and conflict attention in their own open epic.
     ResolveConflicts,
     /// Merge the pull request now.
     Merge,
@@ -1519,6 +1591,16 @@ pub enum TaskAction {
         #[cfg_attr(test, ts(type = "number | null"))]
         epic: Option<EpicId>,
     },
+}
+
+impl TaskAction {
+    /// Work a planner may request after launch with start permission.
+    fn planner_work(&self) -> bool {
+        matches!(
+            self,
+            Self::AddStages { .. } | Self::SwitchProvider { .. } | Self::ResolveConflicts
+        )
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -1702,7 +1784,9 @@ impl Tasks {
         };
         self.update(task.id, |task| {
             if let Some(step) = task.steps.get_mut(index) {
-                if step.pane_id == Some(pane_id) {
+                if step.pane_id == Some(pane_id)
+                    && step.chat.as_ref().is_none_or(|old| old.id == chat.id)
+                {
                     step.chat = Some(chat.clone());
                 }
             }
@@ -2827,7 +2911,7 @@ impl Within {
     fn check_starts(epic: &crate::epics::Epic) -> Result<(), String> {
         if !epic.planner_starts {
             return Err(format!(
-                "E{} doesn't let its planner start tasks or add reviews. Create drafts \
+                "E{} doesn't let its planner start tasks, add reviews, switch providers or request conflict resolution. Create drafts \
 (`--draft`) for the user to start.",
                 epic.id
             ));
@@ -2843,15 +2927,14 @@ impl Within {
         Ok(())
     }
 
-    /// A planner may launch more work only for its own team member.
-    fn as_planner(
+    /// Check the planner's workspace before taking the epic lock.
+    fn planner_task(
         self,
         mgr: &crate::session::manager::SessionManager,
-        tasks: &mut [Task],
+        tasks: &[Task],
         id: TaskId,
         actor: Option<Uuid>,
-        change: impl FnOnce(&mut Task) -> Result<(), String>,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let pane = self
             .planner
             .ok_or("Only a planner can request this change here")?;
@@ -2861,43 +2944,71 @@ impl Within {
                 self.epic
             ));
         }
-        let task = tasks
-            .iter_mut()
-            .find(|t| t.id == id)
+        let index = tasks
+            .iter()
+            .position(|t| t.id == id)
             .ok_or_else(|| format!("No task #{id}"))?;
-        self.check_task(task)?;
+        self.check_task(&tasks[index])?;
+        if tasks[index].owner != actor || mgr.find_pane(pane).map(|p| p.owner) != Some(actor) {
+            return Err("The planner and task must belong to the same team member".into());
+        }
+        if let (Some(team), Some(owner)) = (crate::team::get(), actor) {
+            if !team.enabled(owner) {
+                return Err("The planner's owner is no longer an enabled member".into());
+            }
+        }
+        Ok(index)
+    }
+
+    fn with_start_permission<R>(
+        self,
+        mgr: &crate::session::manager::SessionManager,
+        actor: Option<Uuid>,
+        work: impl FnOnce() -> Result<R, String>,
+    ) -> Result<R, String> {
         mgr.epics.with_open(self.epic, |epic| {
             Self::check_starts(epic)?;
-            if epic.owner != actor
-                || task.owner != actor
-                || mgr.find_pane(pane).map(|p| p.owner) != Some(actor)
-            {
+            if epic.owner != actor {
                 return Err("The planner and task must belong to the same team member".into());
             }
-            change(task)
+            work()
         })
+    }
+
+    /// A planner may launch more work only for its own team member.
+    fn as_planner(
+        self,
+        mgr: &crate::session::manager::SessionManager,
+        tasks: &mut [Task],
+        id: TaskId,
+        actor: Option<Uuid>,
+        change: impl FnOnce(&mut Task) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let index = self.planner_task(mgr, tasks, id, actor)?;
+        self.with_start_permission(mgr, actor, || change(&mut tasks[index]))
     }
 }
 
-/// `act`, limited to draft and blocked task actions and appending reviews.
+/// `act`, limited to the actions permitted in an epic.
 pub async fn act_within(
     state: &AppState,
     id: TaskId,
     action: TaskAction,
     within: Option<Within>,
 ) -> Result<Option<TaskId>, String> {
+    let planner_work = within.is_some() && action.planner_work();
     if within.is_some()
+        && !planner_work
         && !matches!(
             action,
             TaskAction::UpdateDraft { .. }
                 | TaskAction::Start { .. }
                 | TaskAction::SetDependencies { .. }
                 | TaskAction::BackToDraft
-                | TaskAction::AddStages { .. }
         )
     {
         return Err(
-            "Only draft and blocked task actions and adding reviews are allowed here".into(),
+            "Only draft and blocked task actions, adding reviews, switching held providers and requesting conflict resolution are allowed here".into(),
         );
     }
     // A disconnected client must not interrupt a task mutation halfway through.
@@ -2906,18 +3017,37 @@ pub async fn act_within(
     tokio::spawn(async move {
         // As the task's owner, as the runner works: its merges, pushes,
         // and panes are theirs.
-        let owner = state.read().await.tasks.get(id).and_then(|t| t.owner);
-        let planner_review = within.is_some() && matches!(action, TaskAction::AddStages { .. });
-        if planner_review && owner != actor {
-            return Err("A planner can't add reviews for another team member".into());
+        let task = state
+            .read()
+            .await
+            .tasks
+            .get(id)
+            .ok_or_else(|| format!("No task #{id}"))?;
+        let owner = task.owner;
+        // A delayed request must not apply to a later conflict.
+        let conflict =
+            (planner_work && matches!(action, TaskAction::ResolveConflicts)).then_some(task);
+        let switch = matches!(action, TaskAction::SwitchProvider { .. });
+        if planner_work && owner != actor {
+            return Err("A planner can't launch work for another team member".into());
         }
         let available = match crate::team::RunAs::member(owner).await {
             Ok(_) => true,
-            Err(error) if planner_review => return Err(error),
+            Err(error) if planner_work || switch => return Err(error),
             Err(_) => false,
         };
         let acts_as = acts_as(&action, owner, available, actor);
-        crate::team::acting(acts_as, act_inner(&state, id, action, within, actor)).await
+        let task = {
+            let mgr = state.read().await;
+            match conflict {
+                Some(seen) => mgr.tasks.place(&seen),
+                None => mgr
+                    .tasks
+                    .placed(id)
+                    .ok_or_else(|| format!("No task #{id}"))?,
+            }
+        };
+        crate::team::acting(acts_as, act_inner(&state, task, action, within, actor)).await
     })
     .await
     .map_err(|error| format!("Task action failed: {error}"))?
@@ -2942,7 +3072,7 @@ fn acts_as(
 /// `actor` asked for it, and owns a task it creates.
 async fn act_inner(
     state: &AppState,
-    id: TaskId,
+    task: Placed,
     action: TaskAction,
     within: Option<Within>,
     actor: Option<Uuid>,
@@ -2950,12 +3080,7 @@ async fn act_inner(
     let allows = |epics: &crate::epics::Epics, task: &Task, starts: bool| {
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
-    let task = state
-        .read()
-        .await
-        .tasks
-        .placed(id)
-        .ok_or_else(|| format!("No task #{id}"))?;
+    let id = task.id;
     let done: Result<(), String> = match action {
         TaskAction::Cancel { keep_workspace } => {
             let kept = keep_workspace.then(|| task.workspace.clone()).flatten();
@@ -3045,6 +3170,29 @@ async fn act_inner(
             mgr.tasks.wake();
             Ok(())
         }
+        TaskAction::SwitchProvider { step, hold, agent } => {
+            let agent = check_agent(&agent)?;
+            let mut mgr = state.write().await;
+            let workspace = task.task.workspace.and_then(|ws| mgr.workspaces.get(ws));
+            let mut retired = None;
+            let change = |task: &mut Task| {
+                retired = switch::reassign(&mgr, task, workspace.as_ref(), step, hold, agent)?;
+                Ok(())
+            };
+            if let Some(within) = within {
+                mgr.tasks
+                    .try_update_all(|tasks| within.as_planner(&mgr, tasks, id, actor, change))?;
+            } else {
+                mgr.tasks
+                    .update(id, change)
+                    .ok_or_else(|| format!("No task #{id}"))??;
+            }
+            if let Some(pause) = retired {
+                switch::retire(state, &mut mgr, pause);
+            }
+            mgr.tasks.wake();
+            Ok(())
+        }
         TaskAction::RestartStep => {
             let step = task.current_step().ok_or("No step is running")?.clone();
             let follows_up = task.follows_up(&step);
@@ -3056,7 +3204,13 @@ async fn act_inner(
             let _submitting = submitted(&prompting).await;
             let mut mgr = state.write().await;
             let current = mgr.tasks.get(id).filter(|t| t.current_step().is_some());
-            if current.is_none_or(|current| current.steps.len() != task.steps.len()) {
+            if current.is_none_or(|current| {
+                current.steps.len() != task.steps.len()
+                    || current
+                        .steps
+                        .last()
+                        .is_none_or(|s| s.agent != step.agent || s.pane_id != step.pane_id)
+            }) {
                 return Err(STEP_ENDED.into());
             }
             // A TUI follow-up can reuse the implementer's pane. A chat's
@@ -3080,6 +3234,7 @@ async fn act_inner(
                     step.chat = None;
                     step.quoted = None;
                 }
+                task.set_limit_wait(None);
                 // Its new agent takes over the role.
                 if !reuse_pane && task.by_implementer(&step) {
                     task.implementer_pane = None;
@@ -3205,6 +3360,9 @@ async fn act_inner(
             mgr.tasks.wake();
             Ok(())
         }
+        TaskAction::ResolveConflicts if let Some(within) = within => {
+            resolution::request(state, within, actor, &task).await
+        }
         TaskAction::ResolveConflicts => {
             if task.merge_in_flight {
                 return Err(MERGING.into());
@@ -3212,19 +3370,8 @@ async fn act_inner(
             // The resolution isn't to merge by itself.
             runner::disarm(state, &task).await?;
             let mgr = state.read().await;
-            let started = mgr.tasks.update(id, |task| {
-                let Some(pr) = task.pr.as_ref().filter(|_| task.phase == Phase::Ready) else {
-                    return Err("The task has no pull request waiting");
-                };
-                if !matches!(pr.status, PrStatus::Draft | PrStatus::Open) {
-                    return Err("The pull request isn't open");
-                }
-                if !pr.conflicts {
-                    return Err("The pull request doesn't conflict with its base");
-                }
-                if task.merge_in_flight {
-                    return Err(MERGING);
-                }
+            let started = mgr.tasks.update(id, |task| -> Result<(), &'static str> {
+                resolution::conflicting_pr(task)?;
                 runner::resolve_conflicts(task);
                 Ok(())
             });
@@ -3662,7 +3809,10 @@ your latest prompt asks, report with --step {current}"
         if task.steps.len() != index + 1 {
             return false;
         }
-        let Some(step) = task.current_step_mut().filter(|s| s.report.is_none()) else {
+        let Some(step) = task
+            .current_step_mut()
+            .filter(|s| s.report.is_none() && s.pane_id == Some(pane_id))
+        else {
             return false;
         };
         step.report = Some(Report {
@@ -4104,6 +4254,7 @@ pub(crate) mod tests {
             let step = task.current_step_mut().unwrap();
             step.restart();
             assert!(step.models.is_empty() && !step.launched && step.pane_id.is_none());
+            step.agent.cli = AgentCli::Codex;
             step.pane_id = Some(new);
             step.launched = true;
             step.model_window = Some(ModelWindow {
@@ -4111,10 +4262,8 @@ pub(crate) mod tests {
                 until: None,
             });
         });
-        mgr.tasks.record_usage(
-            new,
-            &[sample("claude", now_millis(), tokens(1000.0, 100.0))],
-        );
+        mgr.tasks
+            .record_usage(new, &[sample("codex", now_millis(), tokens(1000.0, 100.0))]);
         // The stopped agent's last export.
         mgr.tasks
             .record_usage(old, &[sample("claude", 12_000, tokens(20.0, 2.0))]);
@@ -4671,7 +4820,7 @@ pub(crate) mod tests {
     }
 
     /// A fake `gh` serving one pull request from files in its directory:
-    /// `state` (OPEN or MERGED), `automerge`, `queued`, `fail`, and
+    /// `state` (OPEN or MERGED), `conflict`, `automerge`, `queued`, `fail`, and
     /// `missing` (no pull request found). While
     /// `hold-NAME` exists, the first `view`, `disable`, or `queue` call waits,
     /// having made `held-NAME`.
@@ -4699,7 +4848,8 @@ case "$*" in
   hold view
   [ -e "$d/missing" ] && {{ echo "no pull requests found for branch \"task-1\"" >&2; exit 1; }}
   auto=null; [ -e "$d/automerge" ] && auto='{{}}'
-  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"a","baseRefName":"main","mergeable":"MERGEABLE","autoMergeRequest":%s,"statusCheckRollup":[]}}\n' "$(cat "$d/state")" "$auto" ;;
+  mergeable=MERGEABLE; [ -e "$d/conflict" ] && mergeable=CONFLICTING
+  printf '{{"number":7,"url":"https://github.com/o/r/pull/7","state":"%s","isDraft":false,"headRefOid":"a","baseRefName":"main","mergeable":"%s","autoMergeRequest":%s,"statusCheckRollup":[]}}\n' "$(cat "$d/state")" "$mergeable" "$auto" ;;
 *--disable-auto*)
   hold disable
   [ -e "$d/fail" ] && {{ echo "disable failed" >&2; exit 1; }}

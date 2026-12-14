@@ -777,6 +777,17 @@ try {
   await keys('Process viewer').tap();
   const processRow = page.locator('[data-process-pid]').first();
   await processRow.waitFor();
+  const expectTouchHints = async () => {
+    const footer = page.locator('[data-process-hints]');
+    assert(
+      await footer.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return style.flexWrap === 'nowrap' && style.overflowX === 'auto' && el.scrollWidth > el.clientWidth;
+      }),
+      'touch hints scroll sideways in one row',
+    );
+  };
+  await expectTouchHints();
   // Moving up from the bottom keeps the selection clear of the sticky header.
   assert(
     await page.locator('[aria-label="Process list"]').evaluate((list) => list.scrollHeight > list.clientHeight),
@@ -805,6 +816,7 @@ try {
   await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
   await page.getByRole('treegrid', { name: 'Pane usage', exact: true }).waitFor();
   assert(!(await processRow.isVisible()));
+  await expectTouchHints();
   await page.getByRole('button', { name: 'tab: processes', exact: true }).tap();
   await processRow.waitFor();
   // The list's scope stays readable, as usage is hidden, and can be cleared.
@@ -856,13 +868,19 @@ try {
   await page.getByRole('button', { name: 'tab: panes', exact: true }).tap();
   await page.getByRole('button', { name: 'esc: close', exact: true }).tap();
   await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
+  // Even a touch viewport large enough for the desktop layout scrolls its hints.
+  await page.setViewportSize({ width: 1000, height: 800 });
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
     state.setFileBrowserOpen(true, null, state.getActivePaneId(state.allSessions[0].id), 'process');
   });
+  await page.getByRole('separator', { name: 'Resize process list' }).waitFor();
+  await expectTouchHints();
   await page.getByRole('button', { name: 'Close process viewer' }).tap();
   await page.getByRole('button', { name: 'Close process viewer' }).waitFor({ state: 'hidden' });
+  await page.setViewportSize(portrait);
+  await settled(page);
 
   // Switcher hints type their keys, and tapping a window switches to it.
   const [firstSession] = await (await api('/api/sessions')).json();

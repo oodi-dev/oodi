@@ -111,11 +111,8 @@ pub fn spawn(state: AppState) {
 /// panes come back with a fresh shell, or none until a tab attaches. After
 /// `oodi upgrade` agents still run, and their steps go on.
 pub(super) async fn resume_interrupted(state: &AppState) {
-    let (tasks, stopped) = {
-        let mgr = state.read().await;
-        (mgr.tasks.list(), mgr.tasks.stopped_at())
-    };
     let mut mgr = state.write().await;
+    let (tasks, stopped) = (mgr.tasks.list(), mgr.tasks.stopped_at());
     let mut killed = false;
     for task in tasks {
         let Some(step) = task.current_step() else {
@@ -186,27 +183,31 @@ fn limit_held(mgr: &SessionManager, cli: AgentCli, owner: Option<Uuid>, now: u64
     }
     let plan = crate::agent_limits::last_exhausted(cli, owner)
         .map(|at| at + crate::chat::store::resume_delay());
-    mgr.chats.exhausted(cli, now).max(plan)
+    mgr.chats
+        .exhausted(cli, now, |pane| {
+            mgr.find_pane(pane)
+                .is_some_and(|p| p.owner == owner && !p.pty.is_guest())
+        })
+        .max(plan)
 }
 
 /// What the step waits for that isn't the user: its agent paused on a
 /// usage limit, or, before it launches (a new agent or a follow-up), its
 /// agent's pause or its CLI's usage limit.
-fn limit_wait(mgr: &SessionManager, task: &Task, index: usize) -> Option<LimitWait> {
+pub(super) fn limit_wait(mgr: &SessionManager, task: &Task, index: usize) -> Option<LimitWait> {
     let step = &task.steps[index];
     if step.report.is_some() || !mgr.chats.resumes_after_limit() {
         return None;
     }
-    let pane = if step.launched {
-        step.pane_id
-    } else {
-        task.follows_up(step)
-            .then(|| task.follow_up_pane(step))
-            .flatten()
-    };
-    if let Some(pane) = pane {
+    if let Some(pane) = task.step_pane(step) {
         if let (Some(pause), Some(chat)) = (mgr.chats.pause_of(pane), mgr.chats.info(pane)) {
             return Some(LimitWait {
+                id: Uuid::nil(),
+                pause: Some(super::LimitPause {
+                    pane,
+                    chat: chat.id,
+                    seq: pause.seq,
+                }),
                 agent: chat.agent,
                 step: step.launched.then_some(index),
                 since: 0,
@@ -219,6 +220,8 @@ fn limit_wait(mgr: &SessionManager, task: &Task, index: usize) -> Option<LimitWa
     }
     let until = limit_held(mgr, step.agent.cli, task.owner, now())?;
     Some(LimitWait {
+        id: Uuid::nil(),
+        pause: None,
         agent: step.agent.cli,
         step: None,
         since: 0,
@@ -418,13 +421,28 @@ resolved, or choose Clean up to discard the worktree's changes."
             return Ok(());
         }
         // A usage limit: waited out, not the user's to answer.
-        let limit = limit_wait(&*state.read().await, task, index);
-        let waits = limit.is_some();
-        state.read().await.tasks.update(task.id, |t| {
-            if t.phase == Phase::Running && t.steps.len() == index + 1 {
-                t.set_limit_wait(limit);
-            }
-        });
+        // Claim the launch by clearing the hold under the same lock as a switch.
+        let waits = {
+            let mgr = state.read().await;
+            mgr.tasks
+                .update(task.id, |t| {
+                    let current = t.current_step()?;
+                    if t.steps.len() != index + 1
+                        || t.owner != task.owner
+                        || current.agent != step.agent
+                        || current.launched != step.launched
+                        || t.step_pane(current) != task.step_pane(step)
+                        || current.report.is_some() != step.report.is_some()
+                    {
+                        return None;
+                    }
+                    let limit = limit_wait(&mgr, t, index);
+                    t.set_limit_wait(limit);
+                    Some(t.limit_wait.is_some())
+                })
+                .flatten()
+        };
+        let Some(waits) = waits else { return Ok(()) };
         if waits {
             // Its next stop counts afresh, with time to start again.
             if let Some(watch) = self.watches.get_mut(&(task.id, index)) {
@@ -2805,15 +2823,19 @@ mod tests {
         let (runner, state, task, pane) = stalled().await;
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let conn = {
-            let mgr = state.read().await;
-            mgr.tasks
-                .update(task.id, |task| task.interface = Interface::Chat);
+            let mut mgr = state.write().await;
+            mgr.tasks.update(task.id, |task| {
+                task.interface = Interface::Chat;
+                task.steps[0].new_agent = true;
+            });
             let chat = crate::chat::store::PaneChat {
                 id: Uuid::new_v4(),
                 agent: AgentCli::Claude,
                 session_id: None,
                 limit: None,
             };
+            mgr.tasks.record_chat(pane, &chat);
+            mgr.find_pane_mut(pane).unwrap().chat = Some(chat.clone());
             mgr.chats.attach(pane, chat, true, tx).1
         };
         let task = get(&state, task.id).await;
@@ -3091,6 +3113,264 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn switch(task: &Task) -> TaskAction {
+        TaskAction::SwitchProvider {
+            step: task.steps.len(),
+            hold: task.limit_wait.as_ref().unwrap().id,
+            agent: agent(AgentCli::Codex),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn switching_a_held_launch_rechecks_the_limit_and_detaches_the_old_role() {
+        let (mut runner, state, task, pane, mut commands, conn) = stalled_chat().await;
+        let id = task.id;
+        let old = Uuid::new_v4();
+        state.read().await.tasks.update(id, |t| {
+            t.interface = Interface::Tui;
+            t.implementer_pane = Some(old);
+            t.steps = vec![
+                reported(t.first_step(), ReportKind::Done),
+                Step::new(StepKind::SelfReview, Some(0), t.implementer.clone()),
+            ];
+            t.stages[0].reviewer = None;
+        });
+        hit_the_limit(&state, pane, conn, 1, now() + 3600).await;
+        runner.step(&state, &get(&state, id).await).await.unwrap();
+        let held = get(&state, id).await;
+        assert!(held.limit_wait.as_ref().unwrap().pause.is_none());
+        let hold = held.limit_wait.as_ref().unwrap().id;
+        let mut invalid = agent(AgentCli::Opencode);
+        invalid.effort = Some("high".into());
+        for (step, hold, agent) in [
+            (1, hold, agent(AgentCli::Codex)),
+            (2, Uuid::new_v4(), agent(AgentCli::Codex)),
+            (2, hold, agent(AgentCli::Claude)),
+            (2, hold, invalid),
+            (
+                2,
+                hold,
+                AgentSpec {
+                    model: Some("--resume".into()),
+                    ..agent(AgentCli::Codex)
+                },
+            ),
+        ] {
+            assert!(
+                act(&state, id, TaskAction::SwitchProvider { step, hold, agent })
+                    .await
+                    .is_err()
+            );
+            assert_eq!(get(&state, id).await.task, held.task);
+        }
+        // The source of a launch hold can disappear between runner passes.
+        state.read().await.chats.dont_resume(pane, 2).unwrap();
+        assert!(act(&state, id, switch(&held)).await.is_err());
+        runner.step(&state, &held).await.unwrap_err(); // no worktree
+        hit_the_limit(&state, pane, conn, 3, now() + 3600).await;
+        runner.step(&state, &get(&state, id).await).await.unwrap();
+        let again = get(&state, id).await;
+        assert!(act(&state, id, switch(&held)).await.is_err());
+        act(&state, id, switch(&again)).await.unwrap();
+        // A pass holding the old snapshot can't put back the hold or launch.
+        runner.step(&state, &again).await.unwrap();
+        let changed = get(&state, id).await;
+        assert_eq!(changed.steps[0], held.steps[0]);
+        assert_eq!(changed.steps[1].agent, agent(AgentCli::Codex));
+        assert!(changed.steps[1].attempts.is_empty());
+        assert_eq!(changed.implementer, changed.steps[1].agent);
+        assert_eq!(changed.implementer_pane, None);
+        assert_eq!(changed.stages, held.stages);
+        assert_eq!(changed.interface, Interface::Tui);
+        assert_eq!(changed.waits.len(), 2);
+        assert_eq!(open_limit_waits(&changed.waits), 0);
+        assert!(changed.limit_wait.is_none());
+        assert!(commands.try_recv().is_err());
+        assert!(state.read().await.chats.paused(pane));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn switching_a_paused_reviewer_preserves_stage_order_and_retires_its_turn() {
+        use crate::chat::event::{HostCommand, ServerToHost};
+        let (mut runner, state, task, pane, mut commands, conn) = stalled_chat().await;
+        let id = task.id;
+        state.read().await.tasks.update(id, |t| {
+            t.implementer_pane = Some(Uuid::new_v4());
+            t.steps
+                .insert(0, reported(t.first_step(), ReportKind::Done));
+            t.stages.push(t.stages[0].clone());
+        });
+        hit_the_limit(&state, pane, conn, 1, now() + 3600).await;
+        runner.step(&state, &get(&state, id).await).await.unwrap();
+        let held = get(&state, id).await;
+        let until = held.limit_wait.as_ref().unwrap().until;
+        let due = state.read().await.chats.review(until).due[0];
+        let action = switch(&held);
+        let (a, b) = tokio::join!(act(&state, id, action.clone()), act(&state, id, action));
+        assert_ne!(a.is_ok(), b.is_ok(), "{a:?}, {b:?}");
+        let changed = get(&state, id).await;
+        let step = &changed.steps[1];
+        assert_eq!(step.kind, StepKind::Review);
+        assert_eq!(step.stage, Some(0));
+        assert_eq!(changed.steps[0], held.steps[0]);
+        assert_eq!(changed.stages[1], held.stages[1]);
+        assert_eq!(changed.stages[0].reviewer.as_ref(), Some(&step.agent));
+        assert_eq!(changed.implementer_pane, held.implementer_pane);
+        assert_eq!(changed.implementer, held.implementer);
+        let findings = reported(step.clone(), ReportKind::Findings);
+        let fix = next_step(&changed, &findings).unwrap();
+        assert_eq!(fix.kind, StepKind::Fix);
+        assert_eq!(fix.agent, held.implementer);
+        assert_eq!(step.attempts[0].pane_id, Some(pane));
+        assert_eq!(step.attempts[0].agent.as_ref(), Some(&held.steps[1].agent));
+        assert!(step.restarted && !step.launched && step.chat.is_none() && step.pane_id.is_none());
+        assert_eq!(open_limit_waits(&step.waits), 0);
+        assert_eq!(step.waits.len(), 1);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(ServerToHost::Command {
+                command: HostCommand::Stop,
+                ..
+            })
+        ));
+        let mgr = state.read().await;
+        assert!(mgr.chats.stopped_on_limit(pane));
+        assert!(!mgr.chats.deliver(&due, until).unwrap());
+        assert!(mgr.chats.resume_now(pane, due.seq, until).is_err());
+        assert!(report(&mgr, pane, ReportKind::Done, "late", None, Some(2)).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn switching_a_held_revision_replaces_the_planner_that_implements() {
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let id = task.id;
+        state.read().await.tasks.update(id, |t| {
+            t.planner_implements = true;
+            t.implementer_pane = Some(pane);
+            t.planner_pane = Some(pane);
+            t.plan = Some(PlanStage {
+                planner: agent(AgentCli::Claude),
+                review: Some(PlanReview {
+                    reviewer: agent(AgentCli::Grok),
+                    reviser: Reviser::Planner,
+                }),
+            });
+            let mut plan = reported(t.steps.pop().unwrap(), ReportKind::Done);
+            plan.kind = StepKind::Plan;
+            plan.stage = None;
+            t.steps = vec![
+                plan,
+                reported(
+                    Step::new(StepKind::PlanReview, None, agent(AgentCli::Grok)),
+                    ReportKind::Findings,
+                ),
+                Step::new(StepKind::Revise, None, agent(AgentCli::Claude)),
+            ];
+        });
+        hit_the_limit(&state, pane, conn, 1, now() + 3600).await;
+        runner.step(&state, &get(&state, id).await).await.unwrap();
+        let held = get(&state, id).await;
+        assert_eq!(held.limit_wait.as_ref().unwrap().step, None);
+        act(&state, id, switch(&held)).await.unwrap();
+        let changed = get(&state, id).await;
+        assert_eq!(changed.steps[..2], held.steps[..2]);
+        assert_eq!(changed.planner_pane, None);
+        assert_eq!(changed.implementer_pane, None);
+        assert_eq!(
+            changed.plan.as_ref().unwrap().planner,
+            agent(AgentCli::Codex)
+        );
+        assert_eq!(
+            next_step(&changed, &changed.steps[2]).unwrap().agent,
+            agent(AgentCli::Codex)
+        );
+        assert!(changed.planner_implements);
+        assert!(state.read().await.chats.stopped_on_limit(pane));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn switching_loses_to_a_resume_or_report_and_leaves_borrowed_chats_alone() {
+        for case in [
+            "automatic",
+            "manual",
+            "hostless",
+            "prompt",
+            "draft",
+            "borrowed",
+            "reported",
+            "finished",
+            "new turn",
+        ] {
+            let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+            hit_the_limit(&state, pane, conn, 1, now() + 3600).await;
+            runner.step(&state, &task).await.unwrap();
+            let held = get(&state, task.id).await;
+            let until = held.limit_wait.as_ref().unwrap().until;
+            let mgr = state.read().await;
+            match case {
+                "automatic" => {
+                    let due = mgr.chats.review(until).due[0];
+                    assert!(mgr.chats.deliver(&due, until).unwrap());
+                }
+                "manual" => {
+                    mgr.chats.resume_now(pane, 2, now()).unwrap();
+                }
+                "hostless" => {
+                    mgr.chats.detach(pane, conn);
+                    let due = mgr.chats.review(until).due[0];
+                    assert!(mgr.chats.begin_launch(&due, until));
+                }
+                "prompt" => mgr
+                    .chats
+                    .send(
+                        pane,
+                        crate::chat::event::HostCommand::prompt("continue"),
+                        false,
+                    )
+                    .unwrap(),
+                "borrowed" => {
+                    mgr.tasks
+                        .set_workspace(task.id, |ws| ws.shell_pane = Some(pane));
+                }
+                "draft" => mgr
+                    .find_pane(pane)
+                    .unwrap()
+                    .pty
+                    .input_tx
+                    .note_typed(b"draft"),
+                "reported" => {
+                    report(&mgr, pane, ReportKind::Done, "done", None, Some(1)).unwrap();
+                }
+                "finished" => {
+                    mgr.tasks.update(task.id, |t| t.phase = Phase::Canceled);
+                }
+                _ => {}
+            }
+            drop(mgr);
+            if case == "new turn" {
+                hit_the_limit(
+                    &state,
+                    pane,
+                    conn,
+                    3,
+                    until - crate::chat::store::resume_delay(),
+                )
+                .await;
+            }
+            let before = get(&state, task.id).await;
+            assert!(act(&state, task.id, switch(&held)).await.is_err(), "{case}");
+            assert_eq!(get(&state, task.id).await.task, before.task, "{case}");
+            if case != "prompt" {
+                assert!(state.read().await.chats.paused(pane), "{case}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn steps_wait_out_usage_limits_without_the_user() {
         let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
@@ -3192,6 +3472,9 @@ mod tests {
             (AgentCli::Claude, None, until)
         );
         assert_eq!(open_limit_waits(&seen.waits), 1);
+        let mut other_owner = held.task.clone();
+        other_owner.owner = Some(Uuid::new_v4());
+        assert!(limit_wait(&*state.read().await, &other_owner, 0).is_none());
         // Not another CLI's.
         let other = next(AgentCli::Codex, StepKind::Implement).await;
         assert!(limit_wait(&*state.read().await, &other, 0).is_none());

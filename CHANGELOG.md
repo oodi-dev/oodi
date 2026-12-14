@@ -10,6 +10,13 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Epic planners with start permission can ask the implementer to resolve
+  conflicts once more when a task in their open epic needs help, using
+  `oodi task resolve-conflicts`, REST or MCP
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A103-planner-conflict-resolution)).
+- Switch providers when a usage limit holds a task launch or pauses a step
+  with `oodi task switch-provider`, REST or MCP
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A97-switch-held-provider)).
 - Epic planners allowed to start tasks can now add reviews after launch
   with `oodi task add-review` in their own open epic
   ([#434](https://github.com/oodi-dev/oodi/pull/434)).
@@ -22,6 +29,19 @@ actions, saved state, and API types can change in any release.
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
+- Codex chats, epic planners included, alert you about permission requests
+  only when one waits for your answer, not for commands Codex reviews and
+  approves itself. Alerts no longer quote the command
+  ([#435](https://github.com/oodi-dev/oodi/pull/435)).
+- Narrow Live panes tiles keep the pane name readable and move their actions
+  into a menu, and a single agent is counted as “1 agent”
+  ([#440](https://github.com/oodi-dev/oodi/pull/440)).
+- In Live panes, Space and i keep working when a resize replaces a focused
+  tile button with the actions menu or vice versa
+  ([#450](https://github.com/oodi-dev/oodi/pull/450)).
+- `oodi task list` and `show`, `oodi epic list` and `show`, and
+  `oodi task profile list` and `show` exit 141 quietly when the reader
+  closes early, as with `| head`, instead of panicking.
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).
@@ -35,12 +55,31 @@ actions, saved state, and API types can change in any release.
 - On narrow screens, Recent windows keeps the selected label and preview
   in view when another client closes a window and the tile moves up a row
   ([#436](https://github.com/oodi-dev/oodi/pull/436)).
+- On narrow screens with a mouse, the pane map sits beside a chat's
+  composer rather than covering its text, Send, and dictation buttons
+  ([#431](https://github.com/oodi-dev/oodi/pull/431)).
+- In narrow split panes, chat menus wrap below the action buttons so
+  you can read the current model, effort, and mode
+  ([#448](https://github.com/oodi-dev/oodi/pull/448)).
 - Reopening Sessions selects the attached session, clears the last filter,
   and takes arrow keys, Enter, and `/` right away
   ([#437](https://github.com/oodi-dev/oodi/pull/437)).
+- Sessions keeps the selected session or window in view when another client
+  adds, closes, or reorders rows, so Enter opens the item you picked
+  ([#441](https://github.com/oodi-dev/oodi/pull/441)).
 - The command palette fits short windows and the space above a touch
   keyboard: its search field and footer stay visible and the results scroll
   ([#432](https://github.com/oodi-dev/oodi/pull/432)).
+- In short or narrow windows, Files and Git show their keyboard hints in one
+  scrollable row, so lists and a long selected path stay visible
+  ([#439](https://github.com/oodi-dev/oodi/pull/439)).
+- Status icons, line counts, and change bars stay legible on the selected
+  Git row in light and dark themes
+  ([#445](https://github.com/oodi-dev/oodi/pull/445)).
+- In short or narrow windows, the process viewer shows its keyboard hints in
+  one scrollable row. The selected process or port stays visible when the
+  window shrinks or a confirmation wraps a long process name
+  ([#449](https://github.com/oodi-dev/oodi/pull/449)).
 
 ## [0.0.251] - 2026-12-13
 

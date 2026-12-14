@@ -15,6 +15,7 @@ import {
 } from '@/lib/portRows';
 import { clsx } from 'clsx';
 import { Placeholder } from '../files/Placeholder';
+import type { RowScroll } from '@/hooks/useSelectedRowInView';
 
 // Short columns take their content's width; ADDRESS and PROCESS share the
 // rest and truncate, down to a minimum below which the table scrolls. Only
@@ -34,9 +35,11 @@ const COLUMNS: Array<{ label: string; mode: PortSortMode; fit?: boolean }> = [
 
 export function PortTable({
   rows,
+  scroll: { viewportRef, select },
   onDetails,
 }: {
   rows: PortRow[];
+  scroll: RowScroll;
   /** Called when a row is tapped, to show its details. */
   onDetails?: () => void;
 }) {
@@ -51,7 +54,6 @@ export function PortTable({
   const expandedPorts = useProcessStore((s) => s.expandedPorts);
   const togglePortExpanded = useProcessStore((s) => s.togglePortExpanded);
   const sortBy = useProcessStore((s) => s.sortPortsBy);
-  const listRef = useRef<HTMLElement>(null);
   const focusIndexRef = useRef(0);
   const portsRef = useRef(snapshot?.ports);
 
@@ -67,16 +69,17 @@ export function PortTable({
     }
     const index = rows.findIndex((item) => item.key === focusedPort);
     if (index >= 0) focusIndexRef.current = index;
-    listRef.current?.querySelector('[data-port-focused="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [snapshot, focusedPort, focusedPid, followFocus, rows, setFocusedPort]);
+    select(index);
+  }, [snapshot, focusedPort, focusedPid, followFocus, rows, setFocusedPort, select]);
 
   if (snapshot?.ports_error) return <Placeholder isError>{snapshot.ports_error}</Placeholder>;
   if (!snapshot?.ports) return <Placeholder isLoading>Loading ports</Placeholder>;
   if (!rows.length) return <Placeholder>No ports</Placeholder>;
 
   return (
-    <VStack ref={listRef} className="min-h-0 flex-1 overflow-hidden">
+    <VStack className="min-h-0 flex-1 overflow-hidden">
       <ScrollableArea
+        ref={viewportRef}
         label="Port list"
         axis="both"
         data-port-list

@@ -661,12 +661,20 @@ fn job(id: EpicId, title: &str, dir: &str, repo: &str, starts: bool) -> String {
             "E{id} lets you start tasks. Create them without `--draft`, or start a draft with \
 `oodi task start N` once its plan is settled. While E{id} is open, you can append a review \
 to a started task here with `oodi task add-review N codex`. A task ready to merge goes back \
-to review. You can't remove reviews or merge tasks."
+to review. Check capacity with `oodi agent-limits`. For a step waiting on a usage limit, \
+you may switch to another provider with `oodi task switch-provider N codex --step S --hold H`. \
+Take S from step.number and H from limit_wait.id in the same `oodi task list --epic E{id}` entry. \
+A fresh agent continues in the same worktree. If the hold changed, check again. Leave it \
+alone to resume automatically.\n\
+- When a task in E{id} has `attention.reason` set to `conflicts`, check its last resolution. \
+If the base moved again, you can ask the implementer for one more attempt with \
+`oodi task resolve-conflicts N`. Check the result before deciding what to do next. Don't loop. \
+Leave pending merges to the user. You can't restart healthy steps, remove reviews or merge tasks."
         )
     } else {
         format!(
             "Create tasks as drafts (`--draft`) for the user to review and start. E{id} \
-doesn't let you start tasks or add reviews after launch."
+doesn't let you start tasks, add reviews after launch, switch providers or request conflict resolution."
         )
     };
     format!(

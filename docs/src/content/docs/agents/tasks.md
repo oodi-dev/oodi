@@ -278,7 +278,7 @@ a draft's mode, edit the draft.
    it. The implementer merges the base into its branch, resolves the
    conflicts, and commits; oodi pushes. Rebasing would need a force push,
    so it doesn't. After 3 rounds in a row, or one that changed nothing, the
-   task waits for you.
+   task waits for you or an [explicit request from the epic's planner](#resolve-conflicts).
 9. **Clean up.** After the merge, oodi removes the worktree, its window, and
    the branch, local and remote. It also closes the session if the task
    created it and nothing else runs there. If you changed files in the
@@ -441,6 +441,47 @@ usage limit**. With `[chat] resume-after-limit = false`, or when you choose
 **Don't resume** in the chat, the limit is an agent error that needs you, as
 for any other. Agents in terminals (`--interface tui`) can't tell oodi about
 the limit, so their steps stop on it as before.
+
+### Switch providers
+
+To keep working before the reset, choose another provider. Check capacity
+with `oodi agent-limits`. In `oodi task list`, find the task and copy
+`step.number` and `limit_wait.id` from the same entry. For example, to
+switch step 2 of task 12 to Codex, replace the example hold ID with yours.
+
+```sh
+oodi task switch-provider 12 codex,effort=high --step 2 --hold 9379857e-fa36-4973-a35e-08a0ef44797e
+```
+
+This works for a launch waiting on a limit and for a task chat paused
+mid-step. The new agent starts a fresh session in the same worktree. It
+keeps the existing changes and can read earlier reports. It takes the
+role's follow-ups too. Switching a reviewer leaves the implementer,
+the other stages and their order alone. The task keeps its interface
+and permissions.
+
+If the hold has changed, the step has reported or a resume is underway,
+oodi refuses the switch. Check the task again before deciding what to do.
+oodi leaves borrowed chats and chats with user input or background work
+alone. Without a switch the normal automatic resume still applies.
+
+For REST, send this body to `POST /api/tasks/12/action` with the values
+from `GET /api/tasks`. Use the one-based `step.number` even when
+`limit_wait.step` is null because the step hasn't launched.
+
+```json
+{
+  "type": "switch_provider",
+  "step": 2,
+  "hold": "9379857e-fa36-4973-a35e-08a0ef44797e",
+  "agent": { "cli": "codex", "effort": "high" }
+}
+```
+
+For MCP, read `list_tasks` and call `task_action` with `task_id`, `action`
+set to `switch_provider`, and the same `step`, `hold` and `agent`. Both
+`model` and `effort` are optional. An [epic planner](epics.md#the-planner)
+needs permission to start tasks in its own open epic.
 
 ## Reporting
 
@@ -677,6 +718,25 @@ Other actions:
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
 | Delete             | Removes a finished task from the list                                     |
 
+### Resolve conflicts
+
+If the base branch moves again, `oodi task resolve-conflicts 12` asks the
+implementer of task 12 to merge the base into the task branch once more.
+The command leaves the task's merge mode alone. It doesn't ask the forge to
+merge the pull request.
+
+An [epic planner](epics.md#what-a-planner-may-do) with `--planner-starts`
+can make this request when `oodi task list --epic E3` shows
+`attention.reason` of `conflicts` for a task in its own open epic.
+Check the last resolution before asking again. The pull request must
+still be open, out of draft and conflicting. A pending merge, including
+forge auto-merge or a queue entry, stays in your hands.
+
+Over REST, send `{"type":"resolve_conflicts"}` to
+`POST /api/tasks/12/action`. With MCP, call `task_action` with
+`{"task_id":12,"action":"resolve_conflicts"}`. Each accepted request
+starts one step and leaves the automatic limit in place.
+
 ### Trusting a repository
 
 Agents ask before working in a folder they don't trust, since a repository's
@@ -765,10 +825,16 @@ epic's tasks.
 | `oodi task wait`                        | `wait_for_task` | `GET /api/tasks/<id>/wait`    | Waits until the task is in one of some states |
 | `oodi task cancel`, `retry`, `merge`, … | `task_action`   | `POST /api/tasks/<id>/action` | Does what the task's buttons do               |
 | `oodi task add-review`, `remove-review` | `task_action`   | `POST /api/tasks/<id>/action` | Changes review stages that haven't started    |
+| `oodi task switch-provider`             | `task_action`   | `POST /api/tasks/<id>/action` | [Switches providers](#switch-providers) during a usage hold |
 | `oodi task profile list`                | `list_task_profiles`  | `GET /api/task-profiles`        | Lists [profiles](#profiles)         |
 | `oodi task profile show`                |                      | `GET /api/task-profiles/<name>` | Returns one                         |
 | `oodi task profile save`                | `save_task_profile`   | `POST /api/task-profiles`       | Saves one, replacing its namesake   |
 | `oodi task profile delete`              | `delete_task_profile` | `DELETE /api/task-profiles/<name>` | Deletes one                      |
+
+`oodi task list` and `show`, `oodi task profile list` and `show`, and
+`oodi epic list` and `show` exit 141, quietly, when their reader closes
+early, as in `oodi task list | head -c 1`, the status a shell gives a
+program ended by `SIGPIPE`. Other output errors exit 1 with a message.
 
 A listed task has a `state`:
 
@@ -821,8 +887,8 @@ to create or start a task, or change a blocked task's dependencies, from a
 pane of an unfinished task: those its agents
 run in, any other in its window, and any in its worktree. They can create
 drafts, which run nothing until you start them, and which join their task's
-epic if it has one, but can't edit, delete, cancel, or move tasks, nor
-promote a workspace. The CLI names its pane, and
+epic if it has one. They can't switch providers, request conflict resolution,
+edit, delete, cancel or move tasks, or promote a workspace. The CLI names its pane, and
 for other local connections, such as from an MCP client or `curl`, oodi
 looks up the connecting process when the operating system can identify it.
 Agents in panes share your access token, so a request forwarded through
