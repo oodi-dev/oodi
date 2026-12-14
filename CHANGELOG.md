@@ -10,8 +10,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
 - The command palette fits short windows and the space above a touch
-  keyboard: its search field and footer stay visible and the results scroll.
+  keyboard: its search field and footer stay visible and the results scroll
+  ([#432](https://github.com/oodi-dev/oodi/pull/432)).
 
 ## [0.0.251] - 2026-12-13
 
