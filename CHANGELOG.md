@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The command palette fits short windows and the space above a touch
+  keyboard: its search field and footer stay visible and the results scroll.
+
 ## [0.0.251] - 2026-12-13
 
 ### Added

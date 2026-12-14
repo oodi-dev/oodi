@@ -9,7 +9,9 @@ resolved terminal palette and font family, including settings previews; semantic
 colors and contrast belong in `lib/astryx-theme.ts`.
 Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
 XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
-fill the screen on narrow ones.
+fill the screen on narrow ones. The command palette keeps a fixed 480px
+height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
+centered in it, so its input stays put and the results scroll.
 Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
