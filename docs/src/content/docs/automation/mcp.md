@@ -11,6 +11,10 @@ like `GET /api/system`. `read_pane_output` returns the rendered screen and
 takes `scrollback` and `lines` like `/capture`. `send_keys` takes `text` and
 tmux-style `keys`.
 
+Call `agent_limits` without arguments to [check your subscription usage](../agents/orchestrating.md#checking-plan-limits)
+before assigning work. It returns the same JSON as `oodi agent-limits` and
+`GET /api/agent-limits`. A missing meter means capacity is unknown.
+
 For [tasks](../agents/tasks.md#automation): `create_task`, `list_tasks`,
 `get_task`, `wait_for_task`, and `task_action`; for their
 [profiles](../agents/tasks.md#profiles): `list_task_profiles`,

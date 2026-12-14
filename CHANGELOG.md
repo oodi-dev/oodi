@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Check subscription usage and reset times before assigning work with
+  `oodi agent-limits` or the `agent_limits` MCP tool
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A96-agent-limits-cli-mcp)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added

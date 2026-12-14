@@ -704,6 +704,17 @@ impl OodiMcpServer {
     }
 
     #[tool(
+        description = "Read the caller's subscription limits as in Agents → Usage. Each window reports percent used, severity and resets_at (Unix seconds or null). Check updated_at (Unix seconds) and refreshing before assigning work. Missing meters mean unknown capacity.",
+        annotations(read_only_hint = true)
+    )]
+    async fn agent_limits(&self) -> Result<CallToolResult, ErrorData> {
+        match crate::agent_limits::limits(axum::extract::State(self.state.clone())).await {
+            Ok(axum::Json(limits)) => ok_json(limits),
+            Err((_, message)) => tool_error(message),
+        }
+    }
+
+    #[tool(
         description = "Wait until a pane's agent reaches one of `states` (default idle, done, or blocked) or exits; status is null once it has exited. A pane with no agent yet is waited on, so this can follow launching one. Returns immediately if the agent is already in such a state; to wait for a reply to a new prompt, use send_prompt."
     )]
     async fn wait_for_agent(

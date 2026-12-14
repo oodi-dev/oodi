@@ -190,6 +190,15 @@ See [Team mode](security.md#team-mode) for sign-in.
 
 ## Plan limits
 
+`oodi agent-limits` makes one authenticated GET through `api_client`.
+The read-only MCP tool `agent_limits` calls the same `agent_limits::limits`
+handler under `call_tool`'s per-request `team::acting` scope. Keep the reader
+keyed by `RunAs::actor()` and accept no member override. Both return the
+unchanged array, including `updated_at` after a failed refresh. Missing
+windows leave capacity unknown. Neither client polls or chooses a provider.
+`team-member-work-browser-test.ts` compares REST, a member's pane CLI, and
+MCP across callers with fake logins.
+
 `agent_limits.rs` serves `GET /api/agent-limits`: the session, weekly, and per-model subscription limits above the Agents view's Usage tab (`AgentLimitsPanel.tsx`). It starts each CLI and asks without a prompt, so the CLI does its own auth and oodi never reads a credential: Claude's undocumented `get_usage` control request (`claude -p --safe-mode`; `--safe-mode` skips hooks, MCP, and plugins, while `--bare` skips OAuth too), Codex's experimental `account/rateLimits/read` (`codex app-server`), and Antigravity's `/usage` (`agy -p /usage --output-format json`, answered without a model turn or hooks from 1.1.11, so the same executable's `--version` is checked first; exit status 2 means no account quota; its process group is killed on timeout), and Grok's `grok usage --json` (one limit for the plan; no JSON and a failed exit means no login). Only an open Usage tab in a visible browser tab polls (`useAgentLimits`), each agent's read is shared for 50 s and refreshed on its own (`Reader`): only a first read is waited for, later ones, and finding the CLIs for them, get 3 s (`REFRESH_WAIT`) and then run in the background behind the last limits; replies mark agents whose read is due or under way `refreshing`, and the tab polls again after 4 s and 12 s (`nextLimitsPoll`), then each minute, so reopening it shows fresh limits within seconds, and drops replies from before it was last hidden; a missing `agy` or `grok` alone asks the shell for its `PATH` only once (`AskShell::Once`), and a failed one keeps the last limits for 10 minutes, with their age shown. A service's `PATH` lacks what shell startup adds, like `~/.local/bin`, so a CLI missing from it runs with the `PATH` of the pane shell, asked for without a terminal (again every 10 minutes while a CLI stays missing). The Health tab finds and runs them the same way. In team mode, reads, readers, and the shell `PATH` are per member (`team::RunAs`, see the Security guide): the CLIs run in the asking member's home. API keys and no login mean no limits, so that agent isn't shown; so does a CLI too old or changed to answer, with a warning logged once per distinct error. Claude's `limits[]` rows are shown in the server's order and severity, so a new meter needs no change; Codex's windows are named by duration, since the weekly one can be `primary` or `secondary`. Antigravity's buckets are named by window and model group, since groups of models share them.
 
 Copilot CLI 1.0.125 accepts the SDK's `models.list` and `account.getQuota`
