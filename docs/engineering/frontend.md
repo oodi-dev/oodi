@@ -103,7 +103,9 @@ transform, so terminals that fit meanwhile keep their size. Until then the
 stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
 popups, modal prompts inside the stage, which would make it inert) checks
 `recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
-switcher, and file browser) and Recent windows own keyboard input while open.
+switcher, and file browser) and Recent windows own keyboard input while open. Its
+selection follows the window ID across live changes; if that window goes,
+the tile now in its slot (or the last) takes it.
 The session switcher resets during the render that opens it (no filter,
 collapsed, the URL's session selected and previewed) so focus never sits on
 an input that unmounts; an effect then focuses the dialog.
