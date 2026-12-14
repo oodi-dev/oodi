@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Narrow Live panes tiles keep the pane name readable and move their actions
+  into a menu, and a single agent is counted as “1 agent”
+  ([#437](https://github.com/oodi-dev/oodi/pull/437)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
