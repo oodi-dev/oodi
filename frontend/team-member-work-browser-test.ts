@@ -105,8 +105,14 @@ try {
 
   await step('the CLI distinguishes no readings from failed authentication', () => {
     const cli = (token: string) =>
-      spawnSync(path.join(import.meta.dir, '..', 'target', 'debug', 'oodi'), ['agent-limits'], {
-        env: { ...process.env, OODI_API_URL: process.env.OODI_TEST_BACKEND_URL, OODI_AUTH_TOKEN: token },
+      spawnSync(path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi'), ['agent-limits'], {
+        // Not as the pane running the tests.
+        env: {
+          ...process.env,
+          OODI_PANE_ID: '',
+          OODI_API_URL: process.env.OODI_TEST_BACKEND_URL ?? url,
+          OODI_AUTH_TOKEN: token,
+        },
         encoding: 'utf8',
       });
     const empty = cli(token);

@@ -53,9 +53,9 @@ the server's logins.
   readings for 50 seconds. A refresh can be due or in progress
   (`refreshing: true`). After a failed refresh, a sample up to 10 minutes
   old can show `refreshing: false`. Check its age before using it.
-- A missing agent or window leaves capacity unknown. An empty array (`[]`)
-  is a successful read with no meters. A failed request makes the CLI exit
-  with status 1. Choose the provider explicitly.
+- A missing agent or window, or an empty array (`[]`), leaves capacity
+  unknown: the request succeeded, but no reading is available. A failed
+  request makes the CLI exit with status 1. Choose the provider explicitly.
 
 To see just the reported Claude Code and Codex readings, use
 
