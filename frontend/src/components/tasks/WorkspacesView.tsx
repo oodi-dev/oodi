@@ -40,7 +40,7 @@ import { AgentSplit } from './AgentSplit';
 import { CollapsibleText } from './TasksView';
 import { RouterLink } from '../RouterLink';
 import { AgentStatusBadge } from '../PaneTitleBar';
-import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
+import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
 import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/agentKeys';
 
 interface Props {
@@ -310,8 +310,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 
   const host = usePageKeysHost();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [section, setSection] = useState<string | null>(null);
-  const [inFilter, setInFilter] = useState(false);
+  const { section, inFilter, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
   const filterRef = useRef<HTMLDivElement>(null);
   const sectionNamed = (name: string) =>
     rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
@@ -320,12 +319,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const moveTo = (next: Workspace | undefined) => {
     if (!next) return;
     onSelect(next.id, true);
+    if (narrow) return;
     requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-workspace-row="${next.id}"]`);
+      const row = rootRef.current?.querySelector<HTMLElement>(`[data-workspace-row="${next.id}"]`);
       row?.scrollIntoView({ block: 'nearest' });
-      const button = row?.querySelector<HTMLElement>('button');
-      if (button) button.focus();
-      else if (!rootRef.current?.contains(document.activeElement)) host?.focusView();
+      row?.querySelector<HTMLElement>('button')?.focus();
     });
   };
   const step = (by: 1 | -1) => () => {
@@ -334,11 +332,11 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   };
   /** From the filter into what it matches, keeping the query: the selected workspace if listed, else the first. */
   const enterResults = () => moveTo(selected && ordered.includes(selected) ? selected : ordered[0]);
-  const tab = (back: boolean) => (_ctx: WorkspacesCtx, e: KeyboardEvent<HTMLElement> | null) => {
+  const tab = (back: boolean) => (ctx: WorkspacesCtx, e: KeyboardEvent<HTMLElement> | null) => {
     const root = rootRef.current;
     const from = (e?.target as Element | undefined) ?? document.activeElement;
     if (!root || !from) return false;
-    if (!back && from.closest('[data-agent-filter]') && ordered.length) return enterResults();
+    if (!back && ctx.inFilter && ordered.length) return enterResults();
     const to = sectionStep(root, from, back);
     if (to === null) {
       if (e?.nativeEvent.isTrusted !== false) return false;
@@ -408,8 +406,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       label: 'results',
       inFilter: true,
       when: (ctx) => ctx.inFilter && ordered.length > 0,
-      // The filter's clear button keeps Enter.
-      run: (_ctx, e) => ((e?.target as Element | undefined)?.closest('button') ? false : enterResults()),
+      run: enterResults,
     },
     {
       action: 'workspace-previous',
@@ -455,7 +452,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'workspace-filter-clear',
       keys: ['esc'],
       label: 'clear filter',
-      when: (ctx) => ctx.filtering,
+      when: (ctx) => ctx.showList && ctx.filtering,
       run: () => setFilter(''),
     },
     {
@@ -764,15 +761,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       className="h-full min-h-0"
       vAlign="stretch"
       data-workspace-view
-      onFocus={(e) => {
-        setSection(e.target.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null);
-        setInFilter(!!e.target.closest('[data-agent-filter]'));
-      }}
-      onBlur={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget)) return;
-        setSection(null);
-        setInFilter(false);
-      }}
+      onFocus={(e) => updateFocus(e.target)}
+      onBlur={onBlur}
     >
       {keys.confirm}
       <NewTaskDialog

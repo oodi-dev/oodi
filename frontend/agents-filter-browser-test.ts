@@ -1,0 +1,176 @@
+/** Run with `bun browser-test-stack.ts agents-filter-browser-test.ts`. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+  agentsHints,
+  expectAgentsHints,
+  focusMatches,
+  launchBrowser,
+  pressKey,
+  settled,
+  step,
+  waitForAsync,
+} from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+const narrow = { width: 700, height: 600 };
+const desktop = { width: 1440, height: 900 };
+const browser = await launchBrowser();
+const page = await browser.newPage({ viewport: narrow });
+const press = (key: string) => pressKey(page, key);
+const filter = page.locator('[data-agent-filter] input');
+const detail = page.locator('[data-agent-section="detail"]');
+const expectEscape = async (action: string) =>
+  assert.deepEqual(
+    (await agentsHints(page)).filter((hint) => hint.startsWith('esc:')),
+    [`esc: ${action}`],
+  );
+const results = ['tab: results', 'down: results'];
+const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-filters-')));
+try {
+  // Workspace filters also match the repository and base branch. Keep both free of "a".
+  const repo = path.join(parent, 'proj');
+  mkdirSync(repo);
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
+  git('init', '-q', '-b', 'trunk');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Initial', '--allow-empty');
+  await page.goto(`${url}/agents/tasks`);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.locator('[data-agents-view="tasks"]').waitFor();
+  await settled(page);
+
+  for (const kind of ['epic', 'workspace'] as const) {
+    const list = `/agents/${kind}s`;
+    const rows = page.locator(`[data-${kind}-row]`);
+    const create = async (title: string) => {
+      const body = kind === 'workspace' ? { title, repo, interface: 'none' } : { title };
+      const response = await fetch(`${url}/api/${kind}s`, { method: 'POST', headers, body: JSON.stringify(body) });
+      assert(response.ok, `create ${title}: ${response.status}`);
+      return (await response.json()).id as number;
+    };
+    const beta = await create('Beta');
+    await create('Other');
+    const alpha = await create('Alpha');
+    if (kind === 'workspace')
+      await waitForAsync(page, async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().workspaces.filter((w: { phase: string }) => w.phase === 'active').length === 3;
+      });
+    const expectSelected = async (id: number, title: string) => {
+      assert.equal(new URL(page.url()).pathname, `${list}/${id}`);
+      assert((await detail.innerText()).includes(title), `${title} detail`);
+    };
+    const filterList = async () => {
+      await press('/');
+      assert(await focusMatches(page, '[data-agent-filter] input'));
+      await press('a');
+      assert.equal(await rows.count(), 2);
+      await expectAgentsHints(page, results);
+      await expectEscape('clear filter');
+    };
+
+    await step(`narrow ${kind} detail releases the filter keys and keeps the query`, async () => {
+      await page.setViewportSize(narrow);
+      await page.keyboard.press('Control+a');
+      await press(kind === 'workspace' ? 'w' : 'e');
+      assert.equal(new URL(page.url()).pathname, list);
+      await filterList();
+      await press('ArrowDown');
+      await expectSelected(alpha, 'Alpha');
+      assert.equal(await filter.count(), 0);
+      assert(await focusMatches(page, '[data-agents-view]'));
+      await expectAgentsHints(
+        page,
+        ['tab: next page', `down: select ${kind}`, 'enter: open'],
+        [...results, '/: filter'],
+      );
+      await expectEscape(`all ${kind}s`);
+      await press('ArrowDown');
+      await expectSelected(beta, 'Beta');
+      assert(await focusMatches(page, '[data-agents-view]'));
+      await press('Enter');
+      assert(await focusMatches(page, '[data-agent-section="detail"]'));
+      await expectAgentsHints(page, ['tab: next control'], [...results, 'enter: open']);
+      await expectEscape(`all ${kind}s`);
+      // A confirmation gets the first Escape and gives focus back to the detail.
+      await press(kind === 'workspace' ? 'X' : 'x');
+      const confirm = page.getByRole('alertdialog');
+      await confirm.waitFor();
+      await press('Escape');
+      await confirm.waitFor({ state: 'hidden' });
+      assert(await focusMatches(page, '[data-agent-section="detail"]'));
+      await expectSelected(beta, 'Beta');
+      await press('Escape');
+      assert.equal(new URL(page.url()).pathname, list);
+      assert(await focusMatches(page, '[data-agents-view]'));
+      assert.equal(await filter.inputValue(), 'a');
+      assert.equal(await rows.count(), 2);
+      await expectAgentsHints(page, ['tab: next page', '/: filter'], [...results, 'tab: next control']);
+      await expectEscape('clear filter');
+      // Return directly from the view, without focusing the detail first.
+      await press('/');
+      await press('Tab');
+      await expectSelected(alpha, 'Alpha');
+      await press('Escape');
+      assert(await focusMatches(page, '[data-agents-view]'));
+      assert.equal(await filter.inputValue(), 'a');
+      await expectAgentsHints(page, ['tab: next page'], results);
+      await press('Escape');
+      assert.equal(await filter.inputValue(), '');
+      assert.equal(await rows.count(), 3);
+    });
+
+    await step(`desktop ${kind} filter hands focus to the selected result`, async () => {
+      await page.setViewportSize(desktop);
+      await detail.waitFor();
+      await filterList();
+      await press('ArrowDown');
+      await expectSelected(alpha, 'Alpha');
+      assert(await focusMatches(page, `[data-${kind}-row="${alpha}"] button`));
+      await expectAgentsHints(page, ['tab: next section', 'enter: open'], results);
+      await press('ArrowDown');
+      await expectSelected(beta, 'Beta');
+      assert(await focusMatches(page, `[data-${kind}-row="${beta}"] button`));
+      await press('/');
+      await expectAgentsHints(page, results);
+      await press('Tab');
+      assert(await focusMatches(page, `[data-${kind}-row="${beta}"] button`));
+      assert.equal(await filter.inputValue(), 'a');
+      await expectEscape('clear filter');
+      await press('Enter');
+      assert(await focusMatches(page, '[data-agent-section="detail"]'));
+      if (kind === 'epic') {
+        await expectEscape('back to list');
+        await press('Escape');
+        assert(await focusMatches(page, `[data-epic-row="${beta}"] button`));
+        assert.equal(await filter.inputValue(), 'a');
+      }
+      await expectEscape('clear filter');
+      await press('Escape');
+      assert.equal(await filter.inputValue(), '');
+      assert.equal(await rows.count(), 3);
+
+      // Resizing can remove the focused filter without a route change.
+      await filterList();
+      await page.setViewportSize(narrow);
+      await filter.waitFor({ state: 'detached' });
+      await settled(page);
+      await expectSelected(beta, 'Beta');
+      assert(await focusMatches(page, '[data-agents-view]'));
+      await expectAgentsHints(page, ['tab: next page'], results);
+      await expectEscape(`all ${kind}s`);
+      await press('Escape');
+      assert.equal(await filter.inputValue(), 'a');
+    });
+  }
+} finally {
+  await browser.close();
+  rmSync(parent, { recursive: true, force: true });
+}

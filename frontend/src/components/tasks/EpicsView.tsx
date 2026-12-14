@@ -31,9 +31,10 @@ import {
 } from '../../lib/epics';
 import { EpicPage, EpicTokens, PLANNER_BADGE, useEpicPage, type EpicPageState, type EpicTab } from './EpicPage';
 import { useEpicActions, usePlannerState, type EpicActions } from './epicActions';
-import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
+import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
 import {
   controlStep,
+  DIALOGS,
   focusSection,
   sectionOf,
   sectionStep,
@@ -127,24 +128,18 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const shownPage = useRef({ epic: selected?.id, tab: epicPage.tab });
   shownPage.current = { epic: selected?.id, tab: epicPage.tab };
   const rootRef = useRef<HTMLDivElement>(null);
-  // The section with focus, for the keys and hints that depend on it.
-  const [section, setSection] = useState<string | null>(null);
-  // Whether the filter field has focus.
-  const [inFilter, setInFilter] = useState(false);
-  // Focus is on the docs editor's toolbar (Go to window, Close), not in the editor.
-  const [inEditorBar, setInEditorBar] = useState(false);
+  const { section, inFilter, inEditorBar, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
   const filterRef = useRef<HTMLDivElement>(null);
 
   /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
   const moveTo = (next: EpicView | undefined) => {
     if (!next) return;
     onSelect(next.id, true);
+    if (narrow) return;
     requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-epic-row="${next.id}"]`);
+      const row = rootRef.current?.querySelector<HTMLElement>(`[data-epic-row="${next.id}"]`);
       row?.scrollIntoView({ block: 'nearest' });
-      const button = row?.querySelector<HTMLElement>('button');
-      if (button) button.focus();
-      else if (!rootRef.current?.contains(document.activeElement)) host?.focusView();
+      row?.querySelector<HTMLElement>('button')?.focus();
     });
   };
   const step = (by: 1 | -1) => () => {
@@ -164,8 +159,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const section = sectionNamed(name);
     if (!section) return;
     focusSection(section);
-    // The panel may have had focus already, as another section: no focus event says so.
-    setSection(name);
   };
   /** Selects a task in the epic page's tasks section, with focus on its row. */
   const selectTask = (task: Task | undefined) => {
@@ -240,7 +233,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     const from = (e?.target as Element | undefined) ?? document.activeElement;
     if (!root || !from) return false;
     // From the filter, Tab goes on to its results.
-    if (!back && from.closest('[data-agent-filter]') && ordered.length) return enterResults();
+    if (!back && ctx.inFilter && ordered.length) return enterResults();
     const to = sectionStep(root, from, back);
     // The epic page's sections: past a section's ends (docs, history, and compaction keep Tab between
     // their controls till then), the next or previous one in key order, whichever shows.
@@ -645,7 +638,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-filter-clear',
       keys: ['esc'],
       label: 'clear filter',
-      when: (ctx) => ctx.filtering,
+      when: (ctx) => ctx.showList && ctx.filtering && !ctx.inDetail && !ctx.missing,
       run: () => setFilter(''),
     },
     {
@@ -805,15 +798,6 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     if (to) focusSection(to);
   });
 
-  // The focused section can change under focus: the epic page's panel takes another section's name (History once a
-  // compaction ends) and keeps focus, with no focus event to say so.
-  useLayoutEffect(() => {
-    const active = document.activeElement;
-    if (!active || !rootRef.current?.contains(active) || active.closest(DIALOGS)) return;
-    const name = sectionOf(active)?.getAttribute('data-agent-section') ?? null;
-    if (name !== section) setSection(name);
-  });
-
   const back = (
     <Button
       label="All epics"
@@ -922,16 +906,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         // The docs editor gives focus back to the docs section once hidden.
         const back = e.target.closest('[data-epic-editor]') ? 'docs' : name;
         lastFocus.current = back ? { el: e.target, section: back } : null;
-        setSection(name);
-        setInFilter(!!e.target.closest('[data-agent-filter]'));
-        setInEditorBar(!!e.target.closest('[data-epic-editor]') && !e.target.closest('[data-page-editor]'));
+        updateFocus(e.target);
       }}
-      onBlur={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget) || e.relatedTarget?.closest(DIALOGS)) return;
-        setSection(null);
-        setInFilter(false);
-        setInEditorBar(false);
-      }}
+      onBlur={onBlur}
     >
       {keys.confirm}
       {showList && (
@@ -1075,9 +1052,6 @@ function EpicRow({
 
 /** The epic page's sections, whose j/k move their own items. */
 const PAGE_SECTIONS: ReadonlySet<string | null> = new Set(['tasks', 'docs', 'history', 'compaction']);
-
-/** Dialogs, whose focus leaves the section that opened them as it was. */
-const DIALOGS = 'dialog, [role="dialog"], [role="alertdialog"]';
 
 /** Whether a key reached a conflict's side, whose radios take their own arrows (and choose, selecting its conflict). */
 const onSide = (e: KeyboardEvent<HTMLElement> | null) =>

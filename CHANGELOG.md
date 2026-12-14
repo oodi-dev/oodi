@@ -16,6 +16,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- On narrow screens in Epics and Workspaces, Down moves to the next match,
+  Enter focuses the detail, and Escape returns to the filtered list
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A101-release-hidden-filter-shortcuts)).
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).

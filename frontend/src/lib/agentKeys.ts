@@ -62,7 +62,7 @@ export const FILTER_FIELD = '[data-agent-filter]';
 /** Where keys belong to an agent's terminal or chat, or an editor. */
 const OTHERS = '[data-task-agent], [data-page-editor]';
 /** Dialogs a page renders inside itself (New doc, confirmations) keep their keys. */
-const DIALOGS = 'dialog, [role="dialog"], [role="alertdialog"]';
+export const DIALOGS = 'dialog, [role="dialog"], [role="alertdialog"]';
 
 /** Whether the event is the key `name` (`shift+tab`, `D`, `space`). */
 export function matchesKey(e: KeyboardEvent<HTMLElement>, name: string): boolean {

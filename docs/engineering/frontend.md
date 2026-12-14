@@ -147,6 +147,17 @@ other actions (as from the palette) after leaving Agents with `showPanes`,
 which navigates in `flushSync` (the router runs without transitions) so
 they find their panes shown. `start-view` picks what `/` opens.
 
+Epics and Workspaces keep the filter text while moving between the list
+and detail. `usePageFocus` in `hooks/usePageKeys.tsx` checks the active
+element after rendering because removing a focused section can skip blur.
+Dialogs keep their opening section. On narrow screens, opening a result
+removes the list and hands the keyboard to Agents. Down selects the next
+match, Enter focuses the detail and Escape returns to the filtered list.
+Only the visible list offers Escape to clear the filter. On desktop, Down
+or Tab from the filter focuses the matching row. Switching pages resets
+these filters. `AgentsView` restores focus after route changes only if
+the browser lost it.
+
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. It can mutate files, so changes to its WebSocket protocol or path
 handling must be reviewed with `ws/files.rs`, `fs_ops.rs`, and
