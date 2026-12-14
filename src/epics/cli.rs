@@ -7,7 +7,7 @@ use reqwest::Method;
 use super::control::EpicAction;
 use super::EpicId;
 use crate::api_client::request;
-use crate::tasks::cli::{fail, parse_agent, text_or_stdin};
+use crate::tasks::cli::{fail, parse_agent, print_line, text_or_stdin};
 use crate::tasks::AgentSpec;
 
 /// `E3` or `3`.
@@ -377,10 +377,7 @@ async fn get(profile: Option<&str>, path: &str) -> Result<serde_json::Value, Str
 
 async fn print(profile: Option<&str>, path: &str) -> i32 {
     match request(profile, Method::GET, path, None, Duration::from_secs(30)).await {
-        Ok(body) => {
-            println!("{body}");
-            0
-        }
+        Ok(body) => print_line(&mut std::io::stdout().lock(), &body),
         Err(error) => fail(&error),
     }
 }

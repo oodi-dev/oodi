@@ -770,6 +770,11 @@ epic's tasks.
 | `oodi task profile save`                | `save_task_profile`   | `POST /api/task-profiles`       | Saves one, replacing its namesake   |
 | `oodi task profile delete`              | `delete_task_profile` | `DELETE /api/task-profiles/<name>` | Deletes one                      |
 
+`oodi task list` and `show`, `oodi task profile list` and `show`, and
+`oodi epic list` and `show` exit 141, quietly, when their reader closes
+early, as in `oodi task list | head -c 1`, the status a shell gives a
+program ended by `SIGPIPE`. Other output errors exit 1 with a message.
+
 A listed task has a `state`:
 
 | State       | The task                                                                          |

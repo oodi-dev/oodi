@@ -19,6 +19,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- `oodi task list` and `show`, `oodi epic list` and `show`, and
+  `oodi task profile list` and `show` exit 141 quietly when the reader
+  closes early, as with `| head`, instead of panicking.
 - Switching Agents pages with a prefix key while a filter has focus keeps the
   keyboard on the view, so the new page's keys, such as n, work right away
   ([#438](https://github.com/oodi-dev/oodi/pull/438)).
