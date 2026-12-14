@@ -153,6 +153,8 @@ pub struct TaskSummary {
     pub window_id: Option<Uuid>,
     /// The step underway.
     pub step: Option<CurrentStep>,
+    /// A usage hold on that step or its launch.
+    pub limit_wait: Option<super::LimitWait>,
     pub merge: MergeMode,
     pub pr: Option<TaskPr>,
     /// Why it waits for the user.
@@ -190,6 +192,7 @@ impl From<&Placed> for TaskSummary {
                 stage: step.stage,
                 pane_id: step.pane_id,
             }),
+            limit_wait: task.limit_wait.clone(),
             merge: task.merge,
             pr: task.pr.clone(),
             attention: task.attention.clone(),
@@ -394,8 +397,7 @@ E{epic}. Suggest the task to the user instead."
     Ok((&task).into())
 }
 
-/// Planners stay in their epic. Starting work and adding reviews need
-/// permission to start tasks.
+/// Planners stay in their epic. Launching work needs start permission.
 async fn planner_may(
     state: &AppState,
     own: crate::epics::EpicId,
@@ -422,8 +424,8 @@ Suggest it to the user instead."
 /// Runs a user action on a task, returning the task it created, if any. A
 /// task's agents may not start, edit, reorder, cancel, delete, or move
 /// tasks. An epic's planner may amend its epic's drafts, set their
-/// dependencies, and turn blocked ones back into drafts. Starting tasks
-/// and adding reviews require `planner_starts`, checked again at the write.
+/// dependencies, and turn blocked ones back into drafts. Starting tasks,
+/// adding reviews and switching providers require `planner_starts` at the write.
 pub async fn act(
     state: &AppState,
     caller: TaskCaller,
@@ -462,7 +464,8 @@ it to the user, or in your report, instead."
                 }
                 TaskAction::SetDependencies { .. }
                 | TaskAction::BackToDraft
-                | TaskAction::AddStages { .. } => true,
+                | TaskAction::AddStages { .. }
+                | TaskAction::SwitchProvider { .. } => true,
                 _ => false,
             };
             if !allowed {
@@ -477,7 +480,11 @@ it to the user, or in your report, instead."
 in an epic."
                 )
             })?;
-            let needs_start = starts || matches!(action, TaskAction::AddStages { .. });
+            let needs_start = starts
+                || matches!(
+                    action,
+                    TaskAction::AddStages { .. } | TaskAction::SwitchProvider { .. }
+                );
             planner_may(state, own, epic, needs_start, "change tasks").await?;
             within = Some(super::Within {
                 epic: own,
@@ -500,6 +507,7 @@ fn changes_tasks(action: &TaskAction) -> Option<&'static str> {
         TaskAction::UpdateDraft { .. } => "edit drafts",
         TaskAction::SetDependencies { .. } => "change dependencies",
         TaskAction::BackToDraft => "turn tasks back into drafts",
+        TaskAction::SwitchProvider { .. } => "switch providers",
         TaskAction::Cancel { .. } => "cancel tasks",
         TaskAction::Delete => "delete tasks",
         TaskAction::Duplicate => "duplicate tasks",

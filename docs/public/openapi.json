@@ -3730,7 +3730,7 @@
           "Tasks"
         ],
         "summary": "Act on a task",
-        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages` on started tasks in its own open epic. It can't remove stages.",
+        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages` and `switch_provider` in its own open epic. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers.",
         "operationId": "act-on-a-task",
         "parameters": [
           {
@@ -8022,6 +8022,17 @@
           "ended_at"
         ],
         "properties": {
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentSpec",
+                "description": "The agent before a restart or provider switch."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "started_at": {
             "type": "integer",
             "format": "int64",
@@ -9707,7 +9718,7 @@
           },
           "planner_starts": {
             "type": "boolean",
-            "description": "Let the planner start tasks and add reviews to started tasks in this epic."
+            "description": "Let the planner start tasks, add reviews and switch providers on usage holds in this epic."
           },
           "planner_agent": {
             "oneOf": [
@@ -9903,7 +9914,7 @@
           },
           {
             "type": "object",
-            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks and add reviews. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
+            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks, add reviews and switch providers on usage holds. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
             "required": [
               "type"
             ],
@@ -11588,6 +11599,29 @@
           }
         ]
       },
+      "LimitPause": {
+        "type": "object",
+        "required": [
+          "pane",
+          "chat",
+          "seq"
+        ],
+        "properties": {
+          "pane": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chat": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "LimitRecord": {
         "type": "object",
         "description": "A usage-limited turn's reset from the plan limits, and whether the user\ncanceled its pause.",
@@ -11633,6 +11667,22 @@
           "until"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identifies this hold for switch_provider."
+          },
+          "pause": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitPause",
+                "description": "The specific paused turn, including one holding a follow-up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "agent": {
             "$ref": "#/components/schemas/AgentCli"
           },
@@ -12087,7 +12137,7 @@
           },
           "planner_starts": {
             "type": "boolean",
-            "description": "Let the planner start tasks and add reviews to started tasks in this epic."
+            "description": "Let the planner start tasks, add reviews and switch providers on usage holds in this epic."
           },
           "from_workspace": {
             "oneOf": [
@@ -14653,6 +14703,13 @@
             },
             "description": "Earlier attempts, stopped by restarting the step, oldest first."
           },
+          "retired_pauses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LimitPause"
+            },
+            "description": "Pauses retired by a switch, in case the saved panes predate it."
+          },
           "waits": {
             "type": "array",
             "items": {
@@ -15228,6 +15285,37 @@
                 "type": "string",
                 "enum": [
                   "restart_step"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Give a step held by a usage limit to a fresh agent of another provider.",
+            "required": [
+              "step",
+              "hold",
+              "agent",
+              "type"
+            ],
+            "properties": {
+              "step": {
+                "type": "integer",
+                "description": "Current step number, starting at 1.",
+                "minimum": 0
+              },
+              "hold": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The current limit_wait.id."
+              },
+              "agent": {
+                "$ref": "#/components/schemas/AgentSpec"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "switch_provider"
                 ]
               }
             }
@@ -16013,6 +16101,17 @@
               {
                 "$ref": "#/components/schemas/CurrentStep",
                 "description": "The step underway."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit_wait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitWait",
+                "description": "A usage hold on that step or its launch."
               },
               {
                 "type": "null"

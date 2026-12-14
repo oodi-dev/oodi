@@ -340,6 +340,7 @@ Commands:
   cancel             Stop a task's agents, keeping its worktree, branch, and pull request
   retry              Try again after an error
   restart-step       Start the current step again with a new agent
+  switch-provider    Give a step held by a usage limit to a fresh agent of another provider. Take the step and hold from the same `oodi task list` entry
   mark-done          End the current step without its agent's report
   nudge              Remind the current step's agent to report
   dismiss            Dismiss the notice that the agent stopped without reporting or on an error, until it works again
@@ -820,6 +821,22 @@ Arguments:
   <ID>
 ```
 
+#### `oodi task switch-provider`
+
+Give a step held by a usage limit to a fresh agent of another provider. Take the step and hold from the same `oodi task list` entry
+
+```text
+Usage: oodi task switch-provider --step <STEP> --hold <HOLD> <ID> <AGENT>
+
+Arguments:
+  <ID>
+  <AGENT>  AGENT[,model=MODEL][,effort=EFFORT]
+
+Options:
+      --step <STEP>  Current step.number, starting at 1
+      --hold <HOLD>  Current limit_wait.id
+```
+
 #### `oodi task mark-done`
 
 End the current step without its agent's report
@@ -1250,7 +1267,7 @@ Options:
       --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>               Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>             Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts              Let the planner start tasks and add reviews to started tasks in this epic
+      --planner-starts              Let the planner start tasks, add reviews and switch providers on usage holds in this epic
       --from-workspace <WORKSPACE>  Make this standalone workspace (`W12` or `12`) its planner's: its agent becomes the planner, keeping its conversation, and its repository the epic's
 ```
 
@@ -1422,8 +1439,8 @@ Options:
       --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>      Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>    Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts     Let the planner start tasks and add reviews to started tasks in this epic
-      --no-planner-starts  Leave tasks as drafts for you to start and prevent adding reviews after launch (the default)
+      --planner-starts     Let the planner start tasks, add reviews and switch providers on usage holds in this epic
+      --no-planner-starts  Keep tasks as drafts and prevent later reviews and provider switches (the default)
 ```
 
 #### `oodi epic reopen`

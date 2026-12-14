@@ -294,10 +294,17 @@ When changing code on a task, finish the step's fixes together. Run the
 repository's local checks, lint, tests, and relevant browser tests before
 reporting. Leave pushing to oodi so the commits start one CI run per step.
 
+When a task waits on a usage limit, leave it to resume automatically or
+switch to a different provider with capacity (`oodi agent-limits`). Use
+`oodi task switch-provider ID codex --step S --hold H` with `step.number`
+and `limit_wait.id` from the same `oodi task list` entry. A fresh agent
+continues in the same worktree and takes that role's follow-ups. If the
+hold changed, read the task again before deciding.
+
 If you work on a task yourself (your first prompt says so), you can't create
 or start tasks: do the work in yours, create a draft for the user to start, or
 suggest others in your report. Drafts join your task's epic, if it has one,
-and you can't edit, delete, or cancel tasks. Don't get around
+and you can't switch providers, edit, delete, or cancel tasks. Don't get around
 that through another pane.
 
 ## Workspaces
@@ -358,8 +365,8 @@ edit`, `oodi task deps`, `oodi task back-to-draft`), and close your epic once
 its goal is met (`oodi epic close E3`, without `--force`). oodi tells you when
 a task finishes.
 
-Only with `--planner-starts` may you start tasks and append reviews to tasks
-already underway in your open epic. For example, `oodi task add-review 12 codex`
+Only with `--planner-starts` may you start tasks, switch providers on usage
+holds and append reviews in your open epic. For example, `oodi task add-review 12 codex`
 adds Codex after any existing reviews. A task ready to merge goes back to
 review. In team mode the task must have the same owner as the epic. Leave
 removing reviews, merging, canceling, deleting and changes to other epics
