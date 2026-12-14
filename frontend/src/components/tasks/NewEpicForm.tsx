@@ -176,7 +176,7 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end" vAlign="center">
+            <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap" data-form-footer>
               <SubmitHint label="create epic" />
               <HStack gap={2} className="ml-auto">
                 <Button label="Cancel" variant="secondary" isDisabled={submitting} onClick={close} />
