@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { launchBrowser, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { launchBrowser, mcpClient, poll, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -386,30 +386,7 @@ try {
   console.log('PASS palette commands');
 
   // MCP: what the editor's language servers report, for agents.
-  const mcpHeaders = { ...headers, Accept: 'application/json, text/event-stream' };
-  const rpc = async (body: object, session?: string) => {
-    // Vite doesn't proxy /mcp.
-    const response = await fetch(`${process.env.OODI_TEST_BACKEND_URL ?? url}/mcp`, {
-      method: 'POST',
-      headers: session ? { ...mcpHeaders, 'mcp-session-id': session } : mcpHeaders,
-      body: JSON.stringify({ jsonrpc: '2.0', ...body }),
-    });
-    assert(response.ok, `mcp: ${response.status}`);
-    const text = await response.text();
-    const data = text.split('\n').find((line) => line.startsWith('data:') && line.length > 6);
-    return { session: response.headers.get('mcp-session-id'), body: data ? JSON.parse(data.slice(5)) : null };
-  };
-  const init = await rpc({
-    id: 1,
-    method: 'initialize',
-    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
-  });
-  const mcpSession = init.session!;
-  await rpc({ method: 'notifications/initialized' }, mcpSession);
-  const call = async (name: string, args: object) => {
-    const { body } = await rpc({ id: 2, method: 'tools/call', params: { name, arguments: args } }, mcpSession);
-    return JSON.parse(body.result.content[0].text);
-  };
+  const { call } = await mcpClient(url, headers);
   const found = await call('editor_diagnostics', { path: dir });
   assert(
     found.some((d: any) => d.path === main && d.line === 3 && d.message === 'worse word' && d.severity === 'error'),

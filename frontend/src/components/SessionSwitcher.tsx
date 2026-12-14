@@ -117,9 +117,10 @@ export function SessionSwitcher({ send }: Props) {
   const activeWindowId = activeSession?.windows[activeSession.active_window]?.id ?? null;
 
   const query = filterQuery.trim();
+  // Re-sorts on open: MRU order lives outside the store.
   const sortedSessions = useMemo(
     () => sortSessions(allSessions, getSessionSort(config)),
-    [allSessions, config?.session_sort],
+    [allSessions, config?.session_sort, open],
   );
   const windowSort = getWindowSort(config);
   const rows = useMemo<Row[]>(() => {
@@ -167,21 +168,6 @@ export function SessionSwitcher({ send }: Props) {
   const statuses = useWorktreeStatuses(worktreeRoots, open);
   const worktreeCounts = (git: PaneGit) => statuses.get(git.worktree_root);
 
-  // On open: reset the filter and select the active session's row (the tree
-  // starts collapsed, so windows aren't shown).
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (open && !wasOpen.current) {
-      setFilterMode(false);
-      setFilterQuery('');
-      setHoveredPaneId(null);
-      setExpanded(new Set());
-      const idx = activeSession ? rows.findIndex((r) => r.kind === 'session' && r.sessionId === activeSession.id) : -1;
-      setSelectedIdx(idx >= 0 ? idx : 0);
-    }
-    wasOpen.current = open;
-  }, [open, rows.length]);
-
   // Keep the selected row scrolled into view as the cursor moves.
   useEffect(() => {
     if (open) selectedRef.current?.scrollIntoView({ block: 'nearest' });
@@ -215,6 +201,32 @@ export function SessionSwitcher({ send }: Props) {
       if (previewDebounceRef.current) clearTimeout(previewDebounceRef.current);
     };
   }, [previewWindow]);
+
+  // On open, render the fresh state right away: no filter, a collapsed tree in
+  // the current sort, the attached session selected, and its active window in
+  // the preview. A stale filter input would otherwise unmount under focus.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      const fresh = sortSessions(allSessions, getSessionSort(config));
+      const idx = activeSession ? fresh.findIndex((s) => s.id === activeSession.id) : -1;
+      const sess = fresh[Math.max(idx, 0)];
+      setFilterMode(false);
+      setFilterQuery('');
+      setHoveredPaneId(null);
+      setExpanded(new Set());
+      setSelectedIdx(Math.max(idx, 0));
+      setDebouncedPreviewWindow(sess?.windows[sess.active_window] ?? sess?.windows[0] ?? null);
+    }
+  }
+
+  // Keys go to the dialog once it shows, wherever focus was left.
+  useEffect(() => {
+    if (!open || overlay) return;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
+  }, [open, overlay]);
 
   // The preview is debounced independently from the tree cursor. Resolve its
   // owning session from the window itself so a click during that short delay
@@ -470,6 +482,8 @@ export function SessionSwitcher({ send }: Props) {
         <ListItem
           key={`s-${row.sessionId}`}
           ref={isSelected ? selectedRef : null}
+          data-switcher-row={sess.name}
+          data-selected={isSelected || undefined}
           label={
             <RowLabel
               name={sess.name}
@@ -511,6 +525,8 @@ export function SessionSwitcher({ send }: Props) {
       <ListItem
         key={`w-${row.windowId}`}
         ref={isSelected ? selectedRef : null}
+        data-switcher-row={`${sess.name}:${win.name}`}
+        data-selected={isSelected || undefined}
         label={
           <RowLabel
             name={win.name}
@@ -601,7 +617,7 @@ export function SessionSwitcher({ send }: Props) {
   const preview = (
     <VStack ref={previewRef} gap={3}>
       <HStack gap={2} vAlign="center">
-        <Text className="btm-mono">
+        <Text className="btm-mono" data-switcher-preview>
           {previewWindowIndex >= 0 ? `${previewWindowIndex}: ` : ''}
           {debouncedPreviewWindow?.name ?? '—'}
         </Text>
