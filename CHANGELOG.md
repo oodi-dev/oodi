@@ -13,10 +13,10 @@ actions, saved state, and API types can change in any release.
 - Epic planners with start permission can ask the implementer to resolve
   conflicts once more when a task in their open epic needs help, using
   `oodi task resolve-conflicts`, REST or MCP
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A103-planner-conflict-resolution)).
+  ([#447](https://github.com/oodi-dev/oodi/pull/447)).
 - Switch providers when a usage limit holds a task launch or pauses a step
   with `oodi task switch-provider`, REST or MCP
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A97-switch-held-provider)).
+  ([#444](https://github.com/oodi-dev/oodi/pull/444)).
 - Epic planners allowed to start tasks can now add reviews after launch
   with `oodi task add-review` in their own open epic
   ([#434](https://github.com/oodi-dev/oodi/pull/434)).
@@ -28,7 +28,7 @@ actions, saved state, and API types can change in any release.
 
 - Starting several workspaces or tasks in one repository no longer fails
   when Git reads another checkout's incomplete worktree metadata
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A118-serialize-worktree-setup)).
+  ([#458](https://github.com/oodi-dev/oodi/pull/458)).
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
   the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
@@ -37,7 +37,7 @@ actions, saved state, and API types can change in any release.
   ([#454](https://github.com/oodi-dev/oodi/pull/454)).
 - When a Files filter or search has no matches, the footer shows only
   available shortcuts so Escape stays visible on narrow screens
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A117-empty-file-hints)).
+  ([#457](https://github.com/oodi-dev/oodi/pull/457)).
 - After you answer a permission request or question with the keyboard,
   you can keep typing in **Message** without clicking it again
   ([#452](https://github.com/oodi-dev/oodi/pull/452)).
