@@ -36,6 +36,10 @@ actions, saved state, and API types can change in any release.
 - In Live panes, Space and i keep working when a resize replaces a focused
   tile button with the actions menu or vice versa
   ([#450](https://github.com/oodi-dev/oodi/pull/450)).
+- Live panes tiles for tall, narrow terminals in short windows widen into
+  spare row space, so the pane name, its state and the actions menu stay
+  readable and inside the card
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A113-live-panes-tall-mirror-tiles)).
 - `oodi task list` and `show`, `oodi epic list` and `show`, and
   `oodi task profile list` and `show` exit 141 quietly when the reader
   closes early, as with `| head`, instead of panicking.

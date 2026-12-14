@@ -209,9 +209,16 @@ function useNow(active: boolean) {
 const SIDEBAR_WIDTH = 320;
 // Per-tile card chrome around the terminal (padding, border, header and detail rows).
 const CHROME_W = 24;
+// The card's horizontal padding, and the terminal's inset in its mirror (`inset-2`).
+const CARD_PAD_W = 16;
+const MIRROR_INSET = 8;
 const CHROME_H = 84;
 // Below this, a tile's state moves to its detail row and its actions to a menu.
 const COMPACT_TILE_W = 400;
+// Packing never makes a card narrower than this, so its number, menu and some title fit.
+const MIN_TILE_W = 96;
+// A row's spare width widens narrower cards up to this, for the title and state.
+const READABLE_TILE_W = 240;
 const FALLBACK_SIZE = { w: 640, h: 400 };
 const MIN_SCALE = 0.1;
 // How long a mirror may take to report its size before it gets the fallback.
@@ -235,14 +242,24 @@ interface Packed {
   lines: number[][];
   /** Terminal box size per entry index; `null` is not laid out yet. */
   sizes: (Size | null)[];
+  /** Card width per entry index, at least its terminal box plus `CHROME_W`. */
+  widths: (number | null)[];
 }
+
+/** A card's packed width: its terminal plus chrome, or the floor if that is wider. */
+const tileWidth = (size: Size, width: number) => Math.max(size.w + CHROME_W, Math.min(MIN_TILE_W, width));
 
 /**
  * Splits the sized tiles, in order, into the rows of least total height that fit
  * `width`; ties go to fewer, then fuller first, rows. Unlike greedy wrapping, that
  * height never shrinks as the scale grows, so `pack` can bisect it.
  */
-function flow(naturals: (Size | null)[], scale: number, width: number, gap: number): Packed & { height: number } {
+function flow(
+  naturals: (Size | null)[],
+  scale: number,
+  width: number,
+  gap: number,
+): Omit<Packed, 'widths'> & { height: number } {
   const sizes = naturals.map((n) => n && { w: n.w * scale, h: n.h * scale });
   const order = sizes.flatMap((size, i) => (size ? [i] : []));
   const n = order.length;
@@ -255,7 +272,7 @@ function flow(naturals: (Size | null)[], scale: number, width: number, gap: numb
     let rowH = 0;
     for (let j = k; j < n; j++) {
       const size = sizes[order[j]]!;
-      used += gap + size.w + CHROME_W;
+      used += gap + tileWidth(size, width);
       // A tile wider than any row still gets one of its own.
       if (j > k && used > width) break;
       rowH = Math.max(rowH, size.h + CHROME_H);
@@ -280,13 +297,37 @@ function pack(naturals: (Size | null)[], width: number, height: number, gap: num
   const widest = Math.max(1, ...naturals.map((n) => n?.w ?? 0));
   let lo = MIN_SCALE;
   let hi = Math.max(MIN_SCALE, Math.min(1, (width - CHROME_W) / widest));
-  if (flow(naturals, hi, width, gap).height <= height) return flow(naturals, hi, width, gap);
+  if (flow(naturals, hi, width, gap).height <= height) return widen(flow(naturals, hi, width, gap), width, gap);
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
     if (flow(naturals, mid, width, gap).height <= height) lo = mid;
     else hi = mid;
   }
-  return flow(naturals, lo, width, gap);
+  return widen(flow(naturals, lo, width, gap), width, gap);
+}
+
+/**
+ * Shares each row's spare width among its narrowest cards, raising them toward
+ * `READABLE_TILE_W`. Rows, heights and the scale stay as packed.
+ */
+function widen({ lines, sizes }: Omit<Packed, 'widths'>, width: number, gap: number): Packed {
+  const widths = sizes.map((size) => size && tileWidth(size, width));
+  for (const line of lines) {
+    let spare = width - line.reduce((sum, i) => sum + widths[i]!, 0) - gap * (line.length - 1);
+    // Fill the narrowest first, evenly, like water.
+    const narrow = line.filter((i) => widths[i]! < READABLE_TILE_W).sort((a, b) => widths[a]! - widths[b]!);
+    while (spare > 0.5 && narrow.length) {
+      const level = widths[narrow[0]]!;
+      let k = 1;
+      while (k < narrow.length && widths[narrow[k]]! - level < 0.5) k++;
+      const next = Math.min(READABLE_TILE_W, k < narrow.length ? widths[narrow[k]]! : READABLE_TILE_W);
+      const raise = Math.min(next - level, spare / k);
+      for (const i of narrow.slice(0, k)) widths[i] = level + raise;
+      spare -= raise * k;
+      if (level + raise >= READABLE_TILE_W - 0.01) narrow.splice(0, k);
+    }
+  }
+  return { lines, sizes, widths };
 }
 
 /** Each tile's own wait for its mirror's size; a stuck mirror can't affect later tiles. */
@@ -1126,7 +1167,19 @@ export function AgentsView({ route, send, request }: Props) {
           const spent = usage(entry);
           const context = chatContext(entry);
           const time = since(entry);
-          const width = size ? size.w + CHROME_W : FALLBACK_SIZE.w;
+          const width = packed.widths[i] ?? FALLBACK_SIZE.w;
+          // A widened card's mirror stays at its packed width, centered, but may grow until its
+          // inset no longer narrows the terminal below the shared scale (a few px for slivers).
+          const mirrorW =
+            size &&
+            width > size.w + CHROME_W &&
+            Math.min(
+              width - CARD_PAD_W,
+              Math.max(
+                size.w + CHROME_W - CARD_PAD_W,
+                ((size.h - 2 * MIRROR_INSET) * size.w) / size.h + 2 * MIRROR_INSET,
+              ),
+            );
           const compact = width < COMPACT_TILE_W;
           const actions: TileAction[] = [
             ...(entry.chat
@@ -1230,7 +1283,7 @@ export function AgentsView({ route, send, request }: Props) {
                   {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
                   <HStack gap={2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
                     {compact && (
-                      <HStack gap={1} vAlign="center" className="min-w-0 shrink overflow-hidden">
+                      <HStack gap={1} vAlign="center" className="min-w-0 shrink overflow-hidden" data-agent-state>
                         <AgentStatusBadge status={entry.agentStatus} className="min-w-0" />
                         {time && (
                           <Text type="supporting" color="secondary" hasTabularNumbers className="shrink-0">
@@ -1305,8 +1358,8 @@ export function AgentsView({ route, send, request }: Props) {
                   </HStack>
                   <VStack
                     data-agent-mirror
-                    className="rounded-card-inset-2 relative min-h-0 flex-1 overflow-hidden"
-                    style={{ background: terminalBg }}
+                    className={`rounded-card-inset-2 relative min-h-0 flex-1 overflow-hidden ${mirrorW ? 'self-center' : ''}`}
+                    style={{ background: terminalBg, width: mirrorW || undefined }}
                   >
                     {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}
                     {open && view === 'live' && !naturals[entry.paneId] && (

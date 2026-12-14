@@ -1108,6 +1108,17 @@ try {
   for (const tile of overflowing.tiles) {
     assert(tile.top >= -0.5 && tile.left >= -0.5, `a tile starts out of reach: ${JSON.stringify(overflowing)}`);
   }
+  // Every title and action stays inside its card.
+  const clippedControls = await page.$$eval('[data-agent-tile]', (tiles) =>
+    tiles.flatMap((tile) => {
+      const box = tile.getBoundingClientRect();
+      return [...tile.querySelectorAll('[data-agent-title], [data-agent-action], [data-agent-actions]')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && (r.left < box.left - 0.5 || r.right > box.right + 0.5))
+        .map((r) => JSON.stringify({ box, r }));
+    }),
+  );
+  assert.deepEqual(clippedControls, []);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The side nav's Views: Agents is selected here, and counts agents waiting on the user.
