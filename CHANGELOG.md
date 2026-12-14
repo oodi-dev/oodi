@@ -12,7 +12,10 @@ actions, saved state, and API types can change in any release.
 
 - The file browser says “No matches” for an unmatched filter and clears the
   preview while no filter or search result is focused. Closing a filter keeps
-  the focused file ([#TBD](https://github.com/oodi-dev/oodi/pull/TBD)).
+  the focused file ([#430](https://github.com/oodi-dev/oodi/pull/430)).
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
 
 ## [0.0.251] - 2026-12-13
 
