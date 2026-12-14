@@ -50,7 +50,9 @@ can't use `RemoveStage`.
 `resolution::request` requires a ready task waiting on `Conflicts`.
 It rechecks the planner before each forge read and again at the write.
 GitHub has a separate merge queue. All forges must still show the same
-open conflicting pull request, head and base without auto-merge. Refuse
+open conflicting pull request, head and base without auto-merge,
+read with `pr_view_mergeable` because a moved base can leave mergeability
+unknown briefly. Refuse
 drafts because finishing a step would mark one ready. The planner path
 never withdraws a merge. The runner handles its own auto-merge before
 asking for help, and task managers retain their usual `disarm` path.

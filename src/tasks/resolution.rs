@@ -99,7 +99,8 @@ pub(super) async fn request(
         }
         authorize().await?;
     }
-    let live = git::pr_view(&shell, &dir, pr.forge, &pr.url)
+    // A moved base can leave mergeability unknown for a moment.
+    let live = git::pr_view_mergeable(&shell, &dir, pr.forge, &pr.url)
         .await?
         .ok_or("The pull request could not be found")?;
     same_conflict(&live, pr)?;
