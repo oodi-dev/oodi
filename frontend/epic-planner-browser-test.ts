@@ -359,6 +359,21 @@ try {
     });
   });
 
+  await step('the planner appends reviews via CLI, REST and MCP but cannot remove one', async () => {
+    await poll(() => existsSync(agentFile('planner-remove')), {
+      timeout: 30_000,
+      message: 'the planner never finished its review commands',
+    });
+    const started = (await tasks()).find((t) => t.epic === 5 && t.title === 'Started')!;
+    const detail = (await rest('GET', `/api/tasks/${started.id}`)).body as TaskView;
+    assert.deepEqual(
+      detail.stages.map((stage) => stage.reviewer?.cli ?? 'self'),
+      ['codex', 'self', 'claude'],
+      [read('planner-add'), read('planner-rest'), read('planner-mcp')].join('\n'),
+    );
+    assert.match(read('planner-remove'), /planner.*can't remove reviews/);
+  });
+
   await step('a closed epic starts no planner', async () => {
     const closed = await rest('POST', '/api/epics/1/action', { type: 'close' });
     assert.equal(closed.status, 200, String(closed.body));

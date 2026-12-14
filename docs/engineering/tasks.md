@@ -35,7 +35,18 @@ takes the caller's pane from the CLI's `X-Oodi-Pane` header, else from the
 process at the other end of a local connection (`ConnectInfo`,
 `Snapshot::client_pane`), and refuses the panes of an unfinished task's agents,
 its window, and its worktree. If sockets can't be sampled, only the header
-counts. `deps.rs` holds dependencies between tasks (`Task::dependencies`,
+counts.
+
+CLI, REST and MCP share `control::act`. For an epic planner, `AddStages`
+requires `planner_starts`. Under the tasks lock, `Within::as_planner`
+rechecks the pane's role against the locked tasks and current workspace,
+then checks task membership. `Epics::with_open` holds the epic lock while
+checking permission and matching the caller, pane, epic and task owners
+and appending the stages. The usual `changing_stages` and `review_again`
+apply, including the runner's handling of ready pull requests. Planners
+can't use `RemoveStage`.
+
+`deps.rs` holds dependencies between tasks (`Task::dependencies`,
 each with `OnCancel`): a started task with unmerged ones is `Blocked`, keeping
 its request for `BackToDraft`; `settle` unblocks or cancels blocked tasks
 (transitively, never drafts) under one lock over all tasks (`update_all`),

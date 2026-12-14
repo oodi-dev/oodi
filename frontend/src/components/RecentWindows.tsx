@@ -148,19 +148,14 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
     return () => cancelAnimationFrame(id);
   }, [open]);
 
-  const clampedIdx = resolveSelection(selection, entries).idx;
-  // Narrow screens scroll the tiles: keep the selected one in view, before
-  // PanesView measures it for the zoom out (a parent's layout effect runs after).
-  const selectedWindowId = entries[clampedIdx]?.windowId;
+  const { idx: clampedIdx, windowId: selectedWindowId } = resolveSelection(selection, entries);
   const selectIdx = (idx: number) => setSelection({ windowId: entries[idx]?.windowId ?? null, idx });
+  // Scroll the whole card before PanesView measures its thumbnail for the zoom.
+  // Follow slot changes, but leave manual scrolling alone on unrelated updates.
+  const selectedRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!open || !selectedWindowId) return;
-    rootRef.current
-      ?.querySelector(`[data-recent-window="${CSS.escape(selectedWindowId)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-    // Not on every update of the tiles, which would undo the user's scrolling.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, selectedWindowId]);
+    if (open) selectedRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open, selectedWindowId, clampedIdx]);
 
   const select = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -247,6 +242,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
                 {entries.map((entry, i) => (
                   <SelectableCard
                     key={entry.windowId}
+                    ref={i === clampedIdx ? selectedRef : null}
                     label={`${entry.sessionName} › ${entry.windowName}`}
                     isSelected={i === clampedIdx}
                     onChange={() => select(entry)}
