@@ -144,10 +144,15 @@ Menu button for the nav drawer, which hands the keyboard to the page picked
 in it. The Agents view has its own footer of the page's key hints
 (`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
-first, so its handler gets the key. Live panes tiles below 400 px wide put
-their actions in a menu; when a resize removes the focused action or menu
-trigger, focus returns from `<body>` to the view, keeping its selection
-and keys. Focus elsewhere (a portaled menu, a dialog, a chat) is left alone. Needs you is the Tasks page filtered
+first, so its handler gets the key.
+
+Live panes tiles below 400 px wide put their actions in a menu. Track
+focus inside the tile area and clear it on blur. If repacking removes
+the focused control and leaves focus on `<body>`, focus the visible Live
+panes view so Space and i still work on the selected agent. Leave surviving
+controls, portaled menus, dialogs and chats alone.
+
+Needs you is the Tasks page filtered
 to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
 tasks; a selected task that leaves it hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't

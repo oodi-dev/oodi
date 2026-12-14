@@ -577,24 +577,14 @@ export function AgentsView({ route, send, request }: Props) {
     return () => cancelAnimationFrame(id);
   }, [open, view, taskId, epicId, workspaceId]);
 
-  // A resize can swap a tile's actions for its menu, or back, removing the focused button without a blur.
-  // Focus in the view (not in a portaled menu or dialog) is tracked, and if it's gone to <body>, it returns.
-  const lastFocused = useRef<Element | null>(null);
-  useEffect(() => {
-    const track = (e: FocusEvent) => {
-      const target = e.target as Element;
-      lastFocused.current = dialogRef.current?.contains(target) ? target : null;
-    };
-    document.addEventListener('focusin', track);
-    return () => document.removeEventListener('focusin', track);
-  }, []);
+  // Swapping inline actions and the compact menu can remove the focused control without a React blur.
+  const tileFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    const last = lastFocused.current;
-    if (!open || !last || last.isConnected) return;
-    lastFocused.current = null;
-    const active = document.activeElement;
-    if (!active || active === document.body) dialogRef.current?.focus();
-  });
+    const target = tileFocus.current;
+    if (!target || target.isConnected) return;
+    tileFocus.current = null;
+    if (open && view === 'live' && document.activeElement === document.body) focusDialog();
+  }, [open, view, packed, focusDialog]);
 
   // Selection is by pane, over all agents; a gone agent falls back to the most urgent.
   const selectedIdx = Math.max(
@@ -1101,6 +1091,12 @@ export function AgentsView({ route, send, request }: Props) {
     <HStack
       ref={areaRef}
       data-agent-tiles
+      onFocusCapture={(e) => {
+        tileFocus.current = e.currentTarget.contains(e.target) ? e.target : null;
+      }}
+      onBlurCapture={() => {
+        tileFocus.current = null;
+      }}
       wrap="wrap"
       vAlign="center"
       isScrollable

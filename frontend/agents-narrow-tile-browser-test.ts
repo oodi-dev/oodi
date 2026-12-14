@@ -1,11 +1,15 @@
 /** Live panes tiles fit their chrome to narrow terminals. Run with `bun browser-test-stack.ts agents-narrow-tile-browser-test.ts`. */
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
+
+const expectFocus = async (target: Locator) => {
+  assert(await target.evaluate((el) => el === document.activeElement), `expected focus on ${target}`);
+};
 
 const openLive = async (page: Page, pane: string) => {
   // Leaving Panes freezes the PTY size. Wait for the chat to fill the window and its terminal to fit.
@@ -142,7 +146,7 @@ try {
       await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('menuitem', { name: /^Hide live pane/ }).waitFor({ state: 'hidden' });
-    assert(await trigger.evaluate((el) => el === document.activeElement));
+    await expectFocus(trigger);
   });
 
   await step('the menu hides the tile', async () => {
@@ -208,79 +212,96 @@ try {
 
   // A resize that swaps the focused action for the menu, or back, gives the keyboard to the view.
   const ownTile = page.locator(`[data-agent-tile="${own}"]`);
-  const focused = () =>
-    page.evaluate(() => {
-      const el = document.activeElement;
-      if (!el || el === document.body) return 'body';
-      if (el.hasAttribute('data-agents-view')) return 'view';
-      return el.getAttribute('aria-label') ?? el.tagName;
-    });
-  const isCompact = (compact: boolean) =>
-    ownTile.locator('[data-agent-actions]').waitFor({ state: compact ? 'attached' : 'detached' });
-
-  await step('the full-width agent shows in a narrow tile', async () => {
-    await page.locator(`[data-agent-row="${own}"] [data-agent-eye]`).click();
-    await ownTile.waitFor();
-    await view.getByText('1 of 2 shown', { exact: true }).waitFor();
+  const trigger = ownTile.getByRole('button', { name: 'Agent actions', exact: true });
+  const reset = ownTile.getByRole('button', { name: 'Reset agent state', exact: true });
+  const chatItem = page.getByRole('menuitem', { name: /^Open chat/ });
+  const narrow = async () => {
     await page.setViewportSize({ width: 375, height: 660 });
-    await isCompact(true);
-  });
-
-  await step('Escape from the menu, then widening, keeps its keys', async () => {
-    await ownTile.getByRole('button', { name: 'Agent actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor();
+    await trigger.waitFor();
+  };
+  const widen = async () => {
+    await page.setViewportSize({ width: 1600, height: 1100 });
+    await reset.waitFor();
+  };
+  const openMenu = async () => {
+    await trigger.click();
+    await page.locator('[role="menu"]:focus-within').waitFor();
     await page.keyboard.press('ArrowDown');
+    await page.locator('[role="menuitem"]:focus').waitFor();
+  };
+  const escapeThenWiden = async () => {
+    await openMenu();
     await page.keyboard.press('Escape');
-    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor({ state: 'hidden' });
-    assert.equal(await focused(), 'Agent actions');
-    await page.setViewportSize({ width: 1600, height: 1100 });
-    await isCompact(false);
-    assert.equal(await focused(), 'view');
+    await chatItem.waitFor({ state: 'hidden' });
+    await expectFocus(trigger);
+    await widen();
+    await expectFocus(view);
+  };
+  const toggleWithSpace = async () => {
     await page.keyboard.press(' ');
     await ownTile.waitFor({ state: 'detached' });
     await page.keyboard.press(' ');
     await ownTile.waitFor();
+  };
+
+  await step('narrowing leaves an already blurred tile alone', async () => {
+    await page.locator(`[data-agent-row="${own}"] [data-agent-eye]`).click();
+    await view.getByText('1 of 2 shown', { exact: true }).waitFor();
+    await reset.focus();
+    await expectFocus(reset);
+    await reset.blur();
+    await expectFocus(page.locator('body'));
+    await narrow();
+    await expectFocus(page.locator('body'));
   });
 
-  await step('narrowing away a focused inline action keeps its keys', async () => {
-    await isCompact(false);
-    await ownTile.getByRole('button', { name: 'Reset agent state', exact: true }).focus();
-    assert.equal(await focused(), 'Reset agent state');
-    await page.setViewportSize({ width: 375, height: 660 });
-    await isCompact(true);
-    assert.equal(await focused(), 'view');
-    await page.keyboard.press(' ');
-    await ownTile.waitFor({ state: 'detached' });
-    await page.keyboard.press(' ');
-    await ownTile.waitFor();
+  await step('Escape then widening leaves Space to toggle the selected tile', async () => {
+    await escapeThenWiden();
+    await toggleWithSpace();
   });
 
-  await step('widening with the menu open keeps its keys', async () => {
-    await ownTile.getByRole('button', { name: 'Agent actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor();
-    await page.setViewportSize({ width: 1600, height: 1100 });
-    await isCompact(false);
-    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor({ state: 'detached' });
-    await waitForAsync(page, () => document.activeElement?.hasAttribute('data-agents-view') ?? false);
-    await page.keyboard.press(' ');
-    await ownTile.waitFor({ state: 'detached' });
-    await page.keyboard.press(' ');
-    await ownTile.waitFor();
-    await page.setViewportSize({ width: 375, height: 660 });
-    await isCompact(true);
+  await step('narrowing removes a focused inline action and keeps Space working', async () => {
+    await reset.focus();
+    await expectFocus(reset);
+    await narrow();
+    await expectFocus(view);
+    await toggleWithSpace();
   });
 
-  await step('Escape, then widening, leaves i to open the chat', async () => {
-    await ownTile.getByRole('button', { name: 'Agent actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor();
+  await step('the open menu keeps focus until widening replaces it', async () => {
+    await openMenu();
+    await expectFocus(chatItem);
+    await page.setViewportSize({ width: 390, height: 660 });
+    await settled(page);
+    await expectFocus(chatItem);
+    await widen();
+    await chatItem.waitFor({ state: 'detached' });
+    await expectFocus(view);
+    await toggleWithSpace();
+  });
+
+  await step('narrowing behind the broadcast dialog leaves focus in the prompt', async () => {
+    await reset.focus();
+    await page.keyboard.press('b');
+    const broadcast = page.getByRole('dialog', { name: 'Broadcast prompt' });
+    const prompt = broadcast.getByRole('textbox', { name: 'Prompt' });
+    await broadcast.locator('textarea:focus').waitFor();
+    await narrow();
+    await expectFocus(prompt);
     await page.keyboard.press('Escape');
-    await page.getByRole('menuitem', { name: /^Open chat/ }).waitFor({ state: 'hidden' });
-    await page.setViewportSize({ width: 1600, height: 1100 });
-    await isCompact(false);
-    assert.equal(await focused(), 'view');
+    await broadcast.waitFor({ state: 'hidden' });
+    await page.locator('[data-agents-view]:focus').waitFor();
+  });
+
+  await step('Escape then widening leaves i to open the selected chat', async () => {
+    await escapeThenWiden();
     await page.keyboard.press('i');
     await view.waitFor({ state: 'detached' });
-    await page.locator(`[data-chat-pane="${own}"]`).waitFor();
+    const chat = page.locator(`[data-chat-pane="${own}"]`);
+    await chat.locator('[role="combobox"]:focus').waitFor();
+    await page.setViewportSize({ width: 375, height: 660 });
+    await settled(page);
+    await expectFocus(chat.getByRole('combobox', { name: 'Message', exact: true }));
   });
 
   assert.deepEqual(errors, []);
