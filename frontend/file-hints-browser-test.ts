@@ -119,10 +119,10 @@ async function expectRowInView(label: string, row: string, text: string) {
   const l = await layout(page, row);
   assert(l.row && l.viewport, `${label}: ${JSON.stringify(l)}`);
   assert(l.text.includes(text), `${label}: selected ${l.text}`);
-  assert(
-    l.row.top >= l.viewport.top - 0.5 && l.row.bottom <= l.viewport.bottom + 0.5,
-    `${label}: row ${JSON.stringify(l.row)} outside ${JSON.stringify(l.viewport)}`,
-  );
+  const where = `${label}: row ${JSON.stringify(l.row)} outside ${JSON.stringify(l.viewport)}`;
+  // A row taller than the list shows its top; others fit whole.
+  if (l.row.height > l.viewport.height) assert(Math.abs(l.row.top - l.viewport.top) <= 1, where);
+  else assert(l.row.top >= l.viewport.top - 0.5 && l.row.bottom <= l.viewport.bottom + 0.5, where);
 }
 
 const scrollTop = (row: string, top?: number) =>
