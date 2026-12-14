@@ -51,9 +51,9 @@ actions, saved state, and API types can change in any release.
   scrollable row, so lists and a long selected path stay visible
   ([#439](https://github.com/oodi-dev/oodi/pull/439)).
 - In short or narrow windows, the process viewer shows its keyboard hints in
-  one scrollable row and keeps the selected process or port in view when the
-  window shrinks or a long name asks for confirmation
-  ([#448](https://github.com/oodi-dev/oodi/pull/448)).
+  one scrollable row. The selected process or port stays visible when the
+  window shrinks or a confirmation wraps a long process name
+  ([#449](https://github.com/oodi-dev/oodi/pull/449)).
 
 ## [0.0.251] - 2026-12-13
 
