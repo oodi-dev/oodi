@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- In short or narrow windows, Files and Git show their keyboard hints in one
+  scrollable row, so lists and a long selected path stay visible
+  ([#434](https://github.com/oodi-dev/oodi/pull/434)).
+
 ## [0.0.251] - 2026-12-13
 
 ### Added

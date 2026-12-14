@@ -6,6 +6,9 @@ export const isTouchPrimary = () => window.matchMedia?.(TOUCH_QUERY).matches ?? 
 /** Phone-width screens, as ConfigPage and SessionSwitcher lay out. */
 export const NARROW_QUERY = '(max-width: 767px)';
 
+/** Windows too short for wrapped footer hints above a usable list. */
+export const SHORT_QUERY = '(max-height: 500px)';
+
 /**
  * Touchscreen phones in either orientation: narrow, or too short for several panes.
  * Never as wide as the nav drawer's breakpoint (`2xl`), where the side nav shows instead.
