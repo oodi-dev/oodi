@@ -3730,7 +3730,7 @@
           "Tasks"
         ],
         "summary": "Act on a task",
-        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task.",
+        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages` on started tasks in its own open epic. It can't remove stages.",
         "operationId": "act-on-a-task",
         "parameters": [
           {
@@ -9707,7 +9707,7 @@
           },
           "planner_starts": {
             "type": "boolean",
-            "description": "Its planner may start the tasks it creates; else they wait as\ndrafts for the user."
+            "description": "Let the planner start tasks and add reviews to started tasks in this epic."
           },
           "planner_agent": {
             "oneOf": [
@@ -9903,7 +9903,7 @@
           },
           {
             "type": "object",
-            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
+            "description": "Start its planner in a new workspace in `repo`, which becomes its\nprimary repository (by default the epic's), or a new planner agent\nin its workspace if the last one is gone. `planner_starts` sets\nwhether it may start tasks and add reviews. Giving agent, model or effort replaces\nthe saved selection. Omit all three to reuse it.",
             "required": [
               "type"
             ],
@@ -12087,7 +12087,7 @@
           },
           "planner_starts": {
             "type": "boolean",
-            "description": "Its planner may start the tasks it creates; else they wait as drafts\nfor the user."
+            "description": "Let the planner start tasks and add reviews to started tasks in this epic."
           },
           "from_workspace": {
             "oneOf": [

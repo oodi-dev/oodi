@@ -1250,7 +1250,7 @@ Options:
       --agent <AGENT>               AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>               Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>             Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts              Let its planner start the tasks it creates, rather than leave them drafts for you to start
+      --planner-starts              Let the planner start tasks and add reviews to started tasks in this epic
       --from-workspace <WORKSPACE>  Make this standalone workspace (`W12` or `12`) its planner's: its agent becomes the planner, keeping its conversation, and its repository the epic's
 ```
 
@@ -1422,8 +1422,8 @@ Options:
       --agent <AGENT>      AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot. Defaults to `[epics] agent`, then `[chat] default-agent`
       --model <MODEL>      Planner model. Overrides `model=` in `--agent`. Defaults to the CLI's
       --effort <EFFORT>    Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's
-      --planner-starts     Let the planner start the tasks it creates
-      --no-planner-starts  Leave the tasks it creates drafts for you to start (the default)
+      --planner-starts     Let the planner start tasks and add reviews to started tasks in this epic
+      --no-planner-starts  Leave tasks as drafts for you to start and prevent adding reviews after launch (the default)
 ```
 
 #### `oodi epic reopen`

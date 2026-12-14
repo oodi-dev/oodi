@@ -354,10 +354,16 @@ oodi epic planner E3 start                              # for an existing epic
 
 If you are an epic's planner (your prompt says so), you may create drafts in
 your epic (`oodi task create --epic E3 --draft`), edit them (`oodi task
-edit`, `oodi task deps`, `oodi task back-to-draft`), start tasks only if
-the epic was created with `--planner-starts`, and close your epic once its
-goal is met (`oodi epic close E3`, without `--force`). You can't cancel or
-delete tasks or touch other epics: ask the user. oodi tells you when a task finishes.
+edit`, `oodi task deps`, `oodi task back-to-draft`), and close your epic once
+its goal is met (`oodi epic close E3`, without `--force`). oodi tells you when
+a task finishes.
+
+Only with `--planner-starts` may you start tasks and append reviews to tasks
+already underway in your open epic. For example, `oodi task add-review 12 codex`
+adds Codex after any existing reviews. A task ready to merge goes back to
+review. In team mode the task must have the same owner as the epic. Leave
+removing reviews, merging, canceling, deleting and changes to other epics
+to the user.
 
 ## Notifying the user
 

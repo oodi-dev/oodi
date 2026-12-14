@@ -61,8 +61,7 @@ pub struct Epic {
     /// The primary repository, for its planner's workspace.
     #[serde(default)]
     pub repo: Option<String>,
-    /// Its planner may start the tasks it creates; else they wait as
-    /// drafts for the user.
+    /// Let the planner start tasks and add reviews to started tasks in this epic.
     #[serde(default)]
     pub planner_starts: bool,
     /// The agent to use again, even after closing and reopening.
@@ -395,15 +394,25 @@ impl Epics {
 
     /// Refuses unless epic `id` exists and is open, for a task joining it.
     pub(crate) fn check_joinable(&self, id: EpicId) -> Result<(), String> {
-        if self.inner.lock().unwrap().claimed.contains(&id) {
+        self.with_open(id, |_| Ok(()))
+    }
+
+    /// Keeps the epic open and its permissions fixed through a task change.
+    pub(crate) fn with_open<R>(
+        &self,
+        id: EpicId,
+        f: impl FnOnce(&Epic) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let inner = self.inner.lock().unwrap();
+        if inner.claimed.contains(&id) {
             return Err(format!("E{id} is being deleted"));
         }
-        match self.get(id) {
+        match inner.saved.epics.iter().find(|e| e.id == id) {
             None => Err(format!("No epic E{id}")),
             Some(epic) if epic.state == EpicState::Closed => {
                 Err(format!("E{id} is closed: reopen it first"))
             }
-            Some(_) => Ok(()),
+            Some(epic) => f(epic),
         }
     }
 

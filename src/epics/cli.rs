@@ -7,7 +7,7 @@ use reqwest::Method;
 use super::control::EpicAction;
 use super::EpicId;
 use crate::api_client::request;
-use crate::tasks::cli::{fail, parse_agent, text_or_stdin};
+use crate::tasks::cli::{fail, parse_agent, print_line, text_or_stdin};
 use crate::tasks::AgentSpec;
 
 /// `E3` or `3`.
@@ -46,8 +46,7 @@ pub enum EpicCommand {
         /// Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's.
         #[arg(long, requires = "planner")]
         effort: Option<String>,
-        /// Let its planner start the tasks it creates, rather than leave them
-        /// drafts for you to start.
+        /// Let the planner start tasks and add reviews to started tasks in this epic.
         #[arg(long)]
         planner_starts: bool,
         /// Make this standalone workspace (`W12` or `12`) its planner's: its
@@ -186,10 +185,10 @@ pub enum PlannerCommand {
         /// Planner effort. Overrides `effort=` in `--agent`. Defaults to the CLI's.
         #[arg(long)]
         effort: Option<String>,
-        /// Let the planner start the tasks it creates.
+        /// Let the planner start tasks and add reviews to started tasks in this epic.
         #[arg(long, conflicts_with = "no_planner_starts")]
         planner_starts: bool,
-        /// Leave the tasks it creates drafts for you to start (the default).
+        /// Leave tasks as drafts for you to start and prevent adding reviews after launch (the default).
         #[arg(long)]
         no_planner_starts: bool,
     },
@@ -378,10 +377,7 @@ async fn get(profile: Option<&str>, path: &str) -> Result<serde_json::Value, Str
 
 async fn print(profile: Option<&str>, path: &str) -> i32 {
     match request(profile, Method::GET, path, None, Duration::from_secs(30)).await {
-        Ok(body) => {
-            println!("{body}");
-            0
-        }
+        Ok(body) => print_line(&mut std::io::stdout().lock(), &body),
         Err(error) => fail(&error),
     }
 }

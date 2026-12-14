@@ -185,6 +185,11 @@ review** in its details to add a stage after the others, with the same fields
 as in the new task form. A pending stage shows a remove button in the task's
 steps.
 
+An [epic planner](epics.md#what-a-planner-may-do) with permission to start
+tasks can append reviews in its own open epic using `oodi task add-review ID
+codex` or `add_stages` over REST or MCP. It can't remove stages. Edit a draft
+to choose its reviewers. A blocked task must start or go back to a draft first.
+
 A task ready to merge goes back to review. oodi turns off auto-merge it
 enabled or takes the pull request out of the merge queue it added it to. If
 oodi marked the pull request ready, it converts it to a draft until the
@@ -764,6 +769,11 @@ epic's tasks.
 | `oodi task profile show`                |                      | `GET /api/task-profiles/<name>` | Returns one                         |
 | `oodi task profile save`                | `save_task_profile`   | `POST /api/task-profiles`       | Saves one, replacing its namesake   |
 | `oodi task profile delete`              | `delete_task_profile` | `DELETE /api/task-profiles/<name>` | Deletes one                      |
+
+`oodi task list` and `show`, `oodi task profile list` and `show`, and
+`oodi epic list` and `show` exit 141, quietly, when their reader closes
+early, as in `oodi task list | head -c 1`, the status a shell gives a
+program ended by `SIGPIPE`. Other output errors exit 1 with a message.
 
 A listed task has a `state`:
 

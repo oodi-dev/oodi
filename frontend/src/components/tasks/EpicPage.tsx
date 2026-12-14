@@ -84,7 +84,7 @@ export const PLANNER_TIP =
   'An agent in a workspace of the primary repository that splits the goal into tasks, keeps the docs current, and hears when the tasks finish. It runs as [epics] interface and agent say.';
 
 export const PLANNER_STARTS_TIP =
-  'Lets the planner start the tasks it creates. Otherwise they wait as drafts for you to start.';
+  'Lets the planner start tasks and add reviews in this epic, even when a task is ready to merge. Leave off to keep new tasks as drafts for you to start.';
 
 interface Props {
   epic: EpicView;
