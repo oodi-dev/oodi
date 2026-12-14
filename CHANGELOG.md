@@ -10,8 +10,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Recent windows keeps the selected tile when another client closes a window,
+  so Enter opens the highlighted window
+  ([#429](https://github.com/oodi-dev/oodi/pull/429)).
 - On narrow screens with a mouse, the pane map sits beside a chat's
-  composer rather than covering its text, Send, and dictation buttons.
+  composer rather than covering its text, Send, and dictation buttons
+  ([#431](https://github.com/oodi-dev/oodi/pull/431)).
 
 ## [0.0.251] - 2026-12-13
 
