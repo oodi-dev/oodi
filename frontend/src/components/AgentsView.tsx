@@ -552,6 +552,20 @@ export function AgentsView({ route, send, request }: Props) {
     if (open && document.activeElement?.closest('.btm-side-nav')) dialogRef.current?.focus();
   }, [open, view, taskId, epicId, workspaceId]);
 
+  // Switching pages (a prefix key, say) may unmount the focused control, a filter, dropping focus to <body>.
+  // A field, dialog or surface the new page focused keeps it.
+  useEffect(() => {
+    if (!open) return;
+    const refocus = () => {
+      const active = document.activeElement;
+      if (!active || active === document.body) dialogRef.current?.focus();
+    };
+    refocus();
+    // A lazily rendered page may replace the focused control a frame later.
+    const id = requestAnimationFrame(refocus);
+    return () => cancelAnimationFrame(id);
+  }, [open, view, taskId, epicId, workspaceId]);
+
   // Selection is by pane, over all agents; a gone agent falls back to the most urgent.
   const selectedIdx = Math.max(
     0,

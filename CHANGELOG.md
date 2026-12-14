@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Switching Agents pages with a prefix key while a filter has focus keeps the
+  keyboard on the view, so the new page's keys, such as n, work right away.
+
 ## [0.0.251] - 2026-12-13
 
 ### Added
