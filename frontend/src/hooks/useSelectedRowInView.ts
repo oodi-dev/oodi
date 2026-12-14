@@ -47,6 +47,8 @@ function watchRow(viewport: HTMLElement, row: HTMLElement, header: HTMLElement |
   let frame = 0;
   const refresh = () => {
     if (shown) reveal();
+    // A later manual scroll back to the row must use the new dimensions.
+    else lastLayout = layout();
   };
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);

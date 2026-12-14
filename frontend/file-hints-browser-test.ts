@@ -240,6 +240,16 @@ try {
       const l = await layout(page, list.row);
       assert(l.row!.top >= l.viewport!.bottom, `${list.name}: row stays out of view`);
 
+      // Scrolling back into view restores tracking for later resizes.
+      await scrollTop(list.row, Number.MAX_SAFE_INTEGER);
+      await settled(page);
+      await expectRowInView(list.name, list.row, list.text);
+      await page.setViewportSize({ width: 640, height: 260 });
+      await settled(page);
+      await expectRowInView(`${list.name} after scrolling back`, list.row, list.text);
+      await scrollTop(list.row, 0);
+      await settled(page);
+
       // Explicit navigation reveals it again, even without moving.
       await page.keyboard.press('G');
       await settled(page);
