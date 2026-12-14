@@ -180,8 +180,14 @@ centered at the packed width. The mirror may grow only by the few pixels its
 `inset-2` would otherwise take from a sliver's width, never past the shared
 scale. Chrome stays 84 px (`CHROME_H`).
 
-Live panes tiles below 400 px wide put their actions in a menu. Track
-focus inside the tile area and clear it on blur. If repacking removes
+Live panes tiles below 400 px wide put their actions in a menu. Below
+208 px omit the age so the state badge fits. Below 144 px give the first
+row to the number and pane name (session name for an unnamed agent).
+Show the state as plain text beside the 28 px menu. Check the badge's
+inner label for clipping as well as the wrapper. Wait for a fitted split
+before leaving Panes and a visible mirror before measuring the tile.
+
+Track focus inside the tile area and clear it on blur. If repacking removes
 the focused control and leaves focus on `<body>`, focus the visible Live
 panes view so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.

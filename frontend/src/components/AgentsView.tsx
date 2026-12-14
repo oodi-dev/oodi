@@ -215,6 +215,9 @@ const MIRROR_INSET = 8;
 const CHROME_H = 84;
 // Below this, a tile's state moves to its detail row and its actions to a menu.
 const COMPACT_TILE_W = 400;
+// Leave room for the full state and the menu before showing the badge or the age.
+const BADGE_TILE_W = 144;
+const AGE_TILE_W = 208;
 // Packing never makes a card narrower than this, so its number, menu and some title fit.
 const MIN_TILE_W = 96;
 // A row's spare width widens narrower cards up to this, for the title and state.
@@ -1181,6 +1184,9 @@ export function AgentsView({ route, send, request }: Props) {
               ),
             );
           const compact = width < COMPACT_TILE_W;
+          const brief = width < BADGE_TILE_W;
+          const name = paneLabel(entry);
+          const shortName = entry.paneTitle || entry.agentStatus.agent ? name : entry.sessionName;
           const actions: TileAction[] = [
             ...(entry.chat
               ? [
@@ -1237,7 +1243,7 @@ export function AgentsView({ route, send, request }: Props) {
               className={size ? undefined : 'pointer-events-none absolute opacity-0'}
             >
               <SelectableCard
-                label={`${entry.sessionName} › ${entry.windowName} › ${paneLabel(entry)}`}
+                label={`${entry.sessionName} › ${entry.windowName} › ${name}`}
                 isSelected={entry === selected}
                 onChange={() => select(entry)}
                 padding={2}
@@ -1247,11 +1253,16 @@ export function AgentsView({ route, send, request }: Props) {
                   <HStack gap={2} vAlign="center" className="h-7 min-w-0 shrink-0">
                     {n < 9 && <Kbd keys={String(n + 1)} />}
                     <Text maxLines={1} className="min-w-0 flex-1" data-agent-title>
-                      <Text color="secondary" className="btm-mono">
-                        {entry.sessionName}
-                      </Text>{' '}
-                      <Text className="btm-mono">{entry.windowName}</Text>{' '}
-                      <Text color="secondary">{paneLabel(entry)}</Text>
+                      {brief ? (
+                        shortName
+                      ) : (
+                        <>
+                          <Text color="secondary" className="btm-mono">
+                            {entry.sessionName}
+                          </Text>{' '}
+                          <Text className="btm-mono">{entry.windowName}</Text> <Text color="secondary">{name}</Text>
+                        </>
+                      )}
                     </Text>
                     {!compact && (
                       <HStack gap={1} vAlign="center" className="shrink-0">
@@ -1281,20 +1292,37 @@ export function AgentsView({ route, send, request }: Props) {
                     )}
                   </HStack>
                   {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
-                  <HStack gap={2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
-                    {compact && (
-                      <HStack gap={1} vAlign="center" className="min-w-0 shrink overflow-hidden" data-agent-state>
+                  <HStack gap={brief ? 1 : 2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
+                    {brief && (
+                      <Text
+                        type="supporting"
+                        maxLines={1}
+                        className="min-w-0 flex-1"
+                        data-agent-state={entry.agentStatus.state}
+                      >
+                        {entry.agentStatus.state}
+                      </Text>
+                    )}
+                    {compact && !brief && (
+                      <HStack
+                        gap={1}
+                        vAlign="center"
+                        className="min-w-0 shrink overflow-hidden"
+                        data-agent-state={entry.agentStatus.state}
+                      >
                         <AgentStatusBadge status={entry.agentStatus} className="min-w-0" />
-                        {time && (
+                        {time && width >= AGE_TILE_W && (
                           <Text type="supporting" color="secondary" hasTabularNumbers className="shrink-0">
                             {time}
                           </Text>
                         )}
                       </HStack>
                     )}
-                    <Text type="supporting" color="secondary" maxLines={1} className="min-w-0 flex-1">
-                      {detail}
-                    </Text>
+                    {!brief && (
+                      <Text type="supporting" color="secondary" maxLines={1} className="min-w-0 flex-1">
+                        {detail}
+                      </Text>
+                    )}
                     {!compact &&
                       (status ? (
                         <ForgeBadge status={status} size="sm" />
