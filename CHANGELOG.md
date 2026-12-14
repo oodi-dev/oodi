@@ -86,7 +86,7 @@ actions, saved state, and API types can change in any release.
 - Files, Git status, and Git history keep the selected row in view when the
   window resizes, including after a fullscreen preview, without undoing
   manual scrolling. Pressing `G` again brings it back
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A109-selected-rows-resize)).
+  ([#455](https://github.com/oodi-dev/oodi/pull/455)).
 
 ## [0.0.251] - 2026-12-13
 
