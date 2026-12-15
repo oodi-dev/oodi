@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- When no commands match your search, the command palette shows only
+  Esc to close it
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A127-empty-command-hints)).
+
 ## [0.0.252] - 2026-12-14
 
 ### Added

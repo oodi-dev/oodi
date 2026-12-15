@@ -143,6 +143,22 @@ function TopHighlightedInput() {
   );
 }
 
+function CommandHints({ pressHint }: { pressHint: (keys: string) => void }) {
+  const palette = useCommandPaletteContext();
+  return (
+    <>
+      {!!palette?.selectableItems.length && (
+        <>
+          <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
+          <KeyHint keys={['ctrl+n', 'ctrl+p']} label="cycle" onPress={pressHint} />
+          <KeyHint keys={['enter']} label="run" onPress={pressHint} />
+        </>
+      )}
+      <KeyHint keys={['esc']} label="close" onPress={pressHint} />
+    </>
+  );
+}
+
 export function Overlay({ sessionId, send, config }: Props) {
   const alertWidth = useAlertWidth();
   const overlay = useStore((state) => state.overlay);
@@ -245,10 +261,7 @@ export function Overlay({ sessionId, send, config }: Props) {
         input={<TopHighlightedInput />}
         footer={
           <CommandPaletteFooter>
-            <KeyHint keys={['up', 'down']} label="navigate" onPress={pressHint} />
-            <KeyHint keys={['ctrl+n', 'ctrl+p']} label="cycle" onPress={pressHint} />
-            <KeyHint keys={['enter']} label="run" onPress={pressHint} />
-            <KeyHint keys={['esc']} label="close" onPress={pressHint} />
+            <CommandHints pressHint={pressHint} />
           </CommandPaletteFooter>
         }
         onOpenChange={(open) => {
