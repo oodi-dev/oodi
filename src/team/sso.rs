@@ -208,7 +208,7 @@ pub(super) enum Answered {
         member: Uuid,
         cookie: String,
         then: String,
-        photo: PhotoSource,
+        photo: photos::PhotoRequest,
     },
     /// Once more through the provider, for a refresh token.
     Consent { url: Url, state: String },
@@ -809,7 +809,7 @@ impl Team {
             return Err(failure);
         }
         let code = answer.code.ok_or(Failure::Rejected)?;
-        let (identity, refresh, photo) = provider.finish(code, &started).await?;
+        let (identity, refresh, source) = provider.finish(code, &started).await?;
         let wants_consent = matches!(provider.config.provider, SsoProvider::Google { .. })
             && refresh.is_none()
             && !started.consent
@@ -824,12 +824,12 @@ impl Team {
                 state: self.seal_for(Purpose::Sso, &again),
             });
         }
-        let (member, cookie) = self.sso_admit(provider, identity, refresh)?;
+        let (member, cookie, turn) = self.sso_admit(provider, identity, refresh)?;
         Ok(Answered::SignedIn {
             member,
             cookie,
             then: started.then,
-            photo,
+            photo: photos::PhotoRequest { source, turn },
         })
     }
 
@@ -851,13 +851,14 @@ impl Team {
 
     /// Signs `identity` in: the member it belongs to, or a new one. Never
     /// one with the same email, which isn't proof of being them. The role is
-    /// the provider's to set, even the last admin's.
+    /// the provider's to set, even the last admin's. Returns the member, their
+    /// cookie, and their photo's turn.
     fn sso_admit(
         &self,
         provider: &Provider,
         identity: Identity,
         refresh: Option<String>,
-    ) -> Result<(Uuid, String), Failure> {
+    ) -> Result<(Uuid, String, u64), Failure> {
         let issuer = provider.issuer();
         let now = session::now();
         let mut store = self.store.lock().unwrap();
@@ -921,9 +922,10 @@ impl Team {
                 Failure::Server
             })?;
         *store = next;
+        let turn = self.next_photo_turn(id);
         drop(store);
         tracing::info!(member = %id, role = ?identity.role, new = known.is_none(), "team: signed in with SSO");
-        Ok((id, cookie))
+        Ok((id, cookie, turn))
     }
 }
 

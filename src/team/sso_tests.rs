@@ -896,11 +896,34 @@ async fn entra_photos_follow_each_sign_in() {
         fake.set(|state| state.photo = Some((status, png(3))));
         assert_eq!(photo_after(&team, &fake).await.1, Some(png(2)), "{status}");
     }
-    // A restart keeps it, and clears what no member has.
-    std::fs::write(dir.join("state.avatars/stray"), "x").unwrap();
+    // A restart keeps it, and clears photos no member has, half-written
+    // ones too, but nothing else: a profile can have this directory.
+    let avatars = dir.join("state.avatars");
+    let orphan = format!("{}-{}", Uuid::new_v4(), "0a".repeat(16));
+    let upper = orphan.to_uppercase();
+    let others = [
+        "state.json",
+        "state.users",
+        "state.session-key",
+        "state.json.tmp",
+        &orphan[..36],
+        &format!("{orphan}0"),
+        &format!("{orphan}.bak"),
+        &format!("{upper}-x"),
+    ];
+    for name in others
+        .into_iter()
+        .chain([&*orphan, &format!("{orphan}.tmp")])
+    {
+        std::fs::write(avatars.join(name), "x").unwrap();
+    }
     let team = team_with(&dir, &fake, "");
     assert_eq!(shown(&team, member).await, Some(png(2)));
-    assert_eq!(photo_files(&dir), 1);
+    assert_eq!(photo_files(&dir), 1 + others.len());
+    for name in others {
+        assert!(avatars.join(name).exists(), "{name}");
+        std::fs::remove_file(avatars.join(name)).unwrap();
+    }
     // What oodi doesn't take leaves none, and the sign-in works.
     let mut large = png(0);
     large.resize(photos::MAX_PHOTO + 1, 0);
@@ -994,9 +1017,68 @@ async fn photos_are_served_to_members_only() {
     );
     let answer = team.avatar(someone.as_ref(), &headers, member).await;
     assert_eq!(answer.ok().unwrap().status(), StatusCode::NOT_MODIFIED);
-    // Members' shells could write to the file: still never a page.
+    // Members' shells could write to the file: only the photo is served, and
+    // the next sign-in puts it back.
     let file = std::fs::read_dir(dir.join("state.avatars")).unwrap().next();
-    std::fs::write(file.unwrap().unwrap().path(), "<script>").unwrap();
-    assert_eq!(shown(&team, member).await, None);
+    let file = file.unwrap().unwrap().path();
+    let mut large = png(1);
+    large.resize(photos::MAX_PHOTO + 1, 0);
+    for other in [b"<script>".to_vec(), png(2), large] {
+        std::fs::write(&file, other).unwrap();
+        assert_eq!(shown(&team, member).await, None);
+        assert_eq!(photo_after(&team, &fake).await, (member, Some(png(1))));
+        assert_eq!(std::fs::read(&file).unwrap(), png(1));
+    }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Two sign-ins, most likely within a second: the later one's photo stays,
+/// also when the earlier one's fetch starts or ends after it.
+#[tokio::test]
+async fn the_latest_sign_ins_photo_stays() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    let provider = team.sso().unwrap();
+    let admit = || async {
+        let (url, cookie) = begin(&team, None).await.unwrap();
+        match finish(&team, &cookie, fake.authorize(&url)).await {
+            Ok(Answered::SignedIn { member, photo, .. }) => (member, photo),
+            _ => panic!("not signed in"),
+        }
+    };
+    for (newer, older) in [(Some(png(2)), Some(png(1))), (None, Some(png(3)))] {
+        let answer = |photo: &Option<Vec<u8>>| {
+            let photo = photo.clone().map(|photo| (StatusCode::OK, photo));
+            fake.set(|state| state.photo = photo);
+        };
+        let (member, first) = admit().await;
+        let (_, second) = admit().await;
+        answer(&newer);
+        team.fetch_photo(provider, member, second).await;
+        assert_eq!(shown(&team, member).await, newer);
+        answer(&older);
+        team.fetch_photo(provider, member, first).await;
+        assert_eq!(shown(&team, member).await, newer);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a link in the directory's place leads to is left alone.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_photo_directory_is_refused() {
+    let dir = temp();
+    let elsewhere = temp();
+    let orphan = elsewhere.join(format!("{}-{}", Uuid::new_v4(), "0a".repeat(16)));
+    std::fs::write(&orphan, "x").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, dir.join("state.avatars")).unwrap();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
+    assert_eq!(photo_after(&team, &fake).await.1, None);
+    assert!(orphan.exists());
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(elsewhere).unwrap();
 }

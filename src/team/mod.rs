@@ -153,6 +153,8 @@ pub struct Team {
     path: PathBuf,
     /// Where members' photos are.
     photos: PathBuf,
+    /// Each member's latest sign-in with a photo to fetch.
+    photo_turns: Mutex<HashMap<Uuid, u64>>,
     /// Written under this lock, so concurrent sign-ins can't roll a counter back.
     store: Mutex<Store>,
     keys: Keys,
@@ -307,6 +309,7 @@ impl Team {
             token: token.to_owned(),
             path,
             photos,
+            photo_turns: Mutex::default(),
             store: Mutex::new(store),
             keys,
             sso: None,
