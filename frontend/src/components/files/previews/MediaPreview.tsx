@@ -21,7 +21,7 @@ export function MediaPreview() {
 
   if (mediaType === 'video') {
     return (
-      <div className="flex-1 flex items-center justify-center p-4">
+      <div className="flex-1 min-h-0 min-w-0 flex items-center justify-center p-4">
         <video src={src} controls className="max-w-full max-h-full rounded-lg" />
       </div>
     );

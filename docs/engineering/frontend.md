@@ -298,6 +298,10 @@ result leaves only Escape in the footer. Empty file and content searches
 also show Tab to switch modes. Show navigation when rows return and
 row actions when a row has focus.
 
+Video and raster image previews shrink to fit the panel in split and maximized
+views while keeping their aspect ratio. Their wrappers need `min-h-0 min-w-0`
+so the media's natural size can't force the panel to clip it.
+
 The file browser can mutate files, so changes to its WebSocket protocol or path
 handling must be reviewed with `ws/files.rs`, `fs_ops.rs`, and
 `frontend/src/protocol/file-messages.ts` together.
