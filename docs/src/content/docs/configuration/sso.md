@@ -121,14 +121,15 @@ their tasks, epics, panes, and home.
   their passkeys here are removed.
 - **Admins** still sign in with their passkey. They link in **Settings →
   Account** and keep their passkeys if the provider makes them an admin too.
-  Otherwise they become a member. oodi refuses a link that would leave no
+  Otherwise they become a member. Linking replaces that browser's session, so
+  its other tabs reconnect. oodi refuses a link that would leave no
   admin with a passkey.
 
-Tell members to use their passkey first. Someone who starts with **Sign in with
-Microsoft** gets a second, separate account, even with the same email. The
-company account then belongs to that one, so linking it is refused. To fix
-this, remove the new member in **Settings → Members**, and have them sign in
-with their passkey.
+Tell everyone, admins included, to use their passkey first. Someone who starts
+with **Sign in with Microsoft** gets a second, separate account, even with the
+same email. The company account then belongs to that one, so linking it is
+refused. To fix this, remove the new member in **Settings → Members**, and have
+them sign in with their passkey.
 
 A link can't be undone. If you later turn `[sso]` off or change the provider,
 members without a passkey can't get back into their accounts.
