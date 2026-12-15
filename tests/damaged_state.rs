@@ -60,7 +60,7 @@ async fn a_personal_server_starts_and_keeps_old_chats() {
     fixture.start().await;
     until("the old chat to go", async || !chat.exists()).await;
     fixture.stop();
-
+    let mut fixture = Fixture::new();
     let chat = old_chat(&fixture);
     let path = fixture.state().join("tasks.json");
     std::fs::write(&path, "{\"next_id\": 3, \"tasks\": [").unwrap();
@@ -98,7 +98,12 @@ async fn a_steps_old_chat_survives_unreadable_tasks() {
     let chat = old_chat(&fixture);
     let chat_id = chat.file_stem().unwrap().to_str().unwrap().to_owned();
     let path = fixture.state().join("tasks.json");
-    let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let db = rusqlite::Connection::open(fixture.state().join("oodi.db")).unwrap();
+    let row: String = db
+        .query_row("SELECT record FROM tasks", [], |r| r.get(0))
+        .unwrap();
+    drop(db);
+    let mut saved = json!({"next_id":id+1,"tasks":[serde_json::from_str::<Value>(&row).unwrap()]});
     saved["tasks"][0]["phase"] = json!("canceled");
     saved["tasks"][0]["steps"] = json!([{
         "kind": "implement", "stage": null, "agent": agent, "pane_id": null,
@@ -110,7 +115,7 @@ async fn a_steps_old_chat_survives_unreadable_tasks() {
     let (disk, gone) = (fixture.dir.join("disk"), fixture.dir.join("gone"));
     std::fs::create_dir(&gone).unwrap();
     std::fs::write(gone.join("tasks.json"), &saved).unwrap();
-    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(fixture.state().join("oodi.db")).unwrap();
     std::os::unix::fs::symlink(disk.join("tasks.json"), &path).unwrap();
 
     let url = format!("/api/tasks/{id}");
@@ -152,22 +157,24 @@ async fn failed_saves_are_reported_until_they_work() {
     assert!(create("First").await.status().is_success());
     assert_ne!(saving().await["status"], "error");
 
-    // Its temporary file can't be created, not even by root.
-    let path = fixture.state().join("tasks.json");
-    let blocker = fixture.state().join("tasks.json.tmp");
-    let saved = std::fs::read(&path).unwrap();
-    std::fs::create_dir(&blocker).unwrap();
+    let blocker = rusqlite::Connection::open(fixture.state().join("oodi.db")).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
     let refused = create("Second").await;
     assert_eq!(refused.status(), 500);
     let error = refused.text().await.unwrap();
     assert!(error.contains("couldn't save its tasks"), "{error}");
     let tasks = fixture.request("GET", "/api/tasks", None).await.unwrap();
     assert_eq!(tasks.as_array().unwrap().len(), 1, "{tasks}");
-    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert_eq!(
+        blocker
+            .query_row("SELECT count(*) FROM tasks", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
     let check = saving().await;
     assert_eq!(check["status"], "error", "{check}");
     assert!(
-        check["note"].as_str().unwrap().contains("tasks.json"),
+        check["note"].as_str().unwrap().contains("oodi.db"),
         "{check}"
     );
     // An upgrade would lose what isn't saved.
@@ -180,7 +187,7 @@ async fn failed_saves_are_reported_until_they_work() {
     assert_eq!(output.status.code(), Some(3), "{error}");
     assert!(error.contains("couldn't save its tasks"), "{error}");
 
-    std::fs::remove_dir(&blocker).unwrap();
+    drop(blocker);
     until("saving to work again", async || {
         saving().await["status"] != "error"
     })
@@ -247,16 +254,10 @@ async fn a_refused_upgrade_keeps_its_shells() {
         async || fixture.request("GET", "/api/info", None).await.unwrap()["instance"].clone();
     let before = instance().await;
 
-    for name in ["tasks.json", "workspaces.json", "oodi.db"] {
-        let path = fixture.state().join(name);
-        if name == "oodi.db" {
-            let db = rusqlite::Connection::open(&path).unwrap();
-            db.execute_batch("PRAGMA user_version=999").unwrap();
-        }
-        let good = std::fs::read(&path).ok();
-        if name != "oodi.db" {
-            std::fs::write(&path, "{ damaged").unwrap();
-        }
+    {
+        let path = fixture.state().join("oodi.db");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA user_version=999").unwrap();
         let mut upgrade = fixture.command();
         upgrade.arg("upgrade");
         let output = tokio::task::spawn_blocking(move || output(upgrade))
@@ -266,19 +267,8 @@ async fn a_refused_upgrade_keeps_its_shells() {
         // The server keeps running unchanged.
         assert_eq!(output.status.code(), Some(3), "{error}");
         assert!(error.contains(&path.display().to_string()), "{error}");
-        if name == "oodi.db" {
-            assert!(error.contains("newer"), "{error}");
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute_batch("PRAGMA user_version=1")
-                .unwrap();
-            continue;
-        }
-        assert_eq!(std::fs::read(&path).unwrap(), b"{ damaged");
-        match good {
-            Some(good) => std::fs::write(&path, good).unwrap(),
-            None => std::fs::remove_file(&path).unwrap(),
-        }
+        assert!(error.contains("newer"), "{error}");
+        db.execute_batch("PRAGMA user_version=2").unwrap();
     }
     assert_eq!(instance().await, before);
     assert_eq!(say(&fixture.dir.join("again")).await, shell);
@@ -384,6 +374,16 @@ async fn failed_first_import_keeps_personal_epics_readable_until_restart() {
     assert_eq!(output(check).status.code(), Some(4));
 
     fixture.start().await;
+    let status = fixture
+        .request("GET", "/api/server/automation", None)
+        .await
+        .unwrap();
+    assert!(status["blocked"].as_str().unwrap().contains("restart"));
+    let resume = fixture
+        .send("POST", "/api/server/automation/resume", None)
+        .await
+        .unwrap();
+    assert_eq!(resume.status(), 500);
     let epic = fixture.request("GET", "/api/epics/3", None).await.unwrap();
     assert_eq!(epic["title"], "Keep");
     let health = fixture.request("GET", "/api/health", None).await.unwrap();

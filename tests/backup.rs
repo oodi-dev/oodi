@@ -137,9 +137,13 @@ fn epic_ids(dir: &Path) -> BTreeSet<u64> {
         .unwrap()
 }
 
-fn ids(store: &Value, key: &str) -> BTreeSet<u64> {
-    let records = store[key].as_array().unwrap();
-    records.iter().map(|r| r["id"].as_u64().unwrap()).collect()
+fn tasks(dir: &Path) -> Vec<Value> {
+    let db = rusqlite::Connection::open(dir.join("state/oodi.db")).unwrap();
+    let mut stmt = db.prepare("SELECT record FROM tasks").unwrap();
+    stmt.query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| serde_json::from_str(&r.unwrap()).unwrap())
+        .collect()
 }
 
 #[tokio::test]
@@ -193,17 +197,16 @@ async fn backs_up_a_running_and_a_stopped_server() {
     let unpacked = fixture.dir.clone();
     let check = |bytes: &[u8], name: &str| {
         let archive = Archive::read(bytes);
-        assert_eq!(archive.manifest["format"], 2);
+        assert_eq!(archive.manifest["format"], 3);
         assert_eq!(archive.manifest["oodi"], env!("CARGO_PKG_VERSION"));
         assert!(archive.manifest["profile"].is_null());
-        let mut top: BTreeSet<_> = archive
+        let top: BTreeSet<_> = archive
             .files
             .keys()
             .chain(&archive.dirs)
             .filter_map(|path| path.strip_prefix("state/")?.split('/').next())
             .collect();
-        // Its file is made with the first workspace.
-        top.insert("workspaces.json");
+
         let expected = [
             "chats",
             "epics",
@@ -213,12 +216,9 @@ async fn backs_up_a_running_and_a_stopped_server() {
             "state.passkeys",
             "state.session-key",
             "state.users",
-            "tasks.json",
-            "workspaces.json",
         ];
         assert_eq!(top, BTreeSet::from(expected));
         assert!(archive.json("state.json").to_string().contains("kept"));
-        assert_eq!(ids(&archive.json("tasks.json"), "tasks"), [task].into());
 
         assert_eq!(archive.files[&format!("state/{chat}")], b"{\"a chat\":1}\n");
         assert_eq!(archive.files["state/state.users"], b"members");
@@ -226,6 +226,13 @@ async fn backs_up_a_running_and_a_stopped_server() {
         let dir = unpacked.join(name);
         Archive::unpack(bytes, &dir);
         assert_eq!(epic_ids(&dir), [epic].into());
+        assert_eq!(
+            tasks(&dir)
+                .iter()
+                .map(|t| t["id"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [task]
+        );
         let docs = dir.join(format!("state/epics/{epic}"));
         git(&docs, &["fsck", "--strict"]);
         assert_eq!(git(&docs, &["log", "--format=%s"]), "Create the epic");
@@ -291,11 +298,11 @@ async fn records_agree_while_tasks_change() {
         for n in 0..12 {
             let made = run(backup(fixture, "-")).await;
             assert!(made.status.success(), "{made:?}");
-            let archive = Archive::read(&made.stdout);
+            Archive::read(&made.stdout);
             let dir = fixture.dir.join(format!("unpacked-{n}"));
             Archive::unpack(&made.stdout, &dir);
             let epics = epic_ids(&dir);
-            for task in archive.json("tasks.json")["tasks"].as_array().unwrap() {
+            for task in tasks(&dir) {
                 let epic = task["epic"].as_u64();
                 assert!(epic.is_none_or(|epic| epics.contains(&epic)), "{task}");
             }
@@ -320,11 +327,14 @@ async fn records_agree_while_tasks_change() {
 #[tokio::test]
 async fn a_full_disk_leaves_no_archive() {
     let mut fixture = Fixture::new();
-    // Doesn't compress, so the archive passes the limit.
-    let mut noise = vec![0; 200_000];
-    aws_lc_rs::rand::fill(&mut noise).unwrap();
-    let chat = format!("chats/{}.jsonl", uuid::Uuid::new_v4());
-    std::fs::write(fixture.state().join(chat), noise).unwrap();
+    // The SQLite snapshot and each chat must fit while staging. Only the
+    // archive should exceed the limit (128 or 256 KiB depending on the shell).
+    let mut noise = vec![0; 64 * 1024];
+    for _ in 0..6 {
+        aws_lc_rs::rand::fill(&mut noise).unwrap();
+        let chat = format!("chats/{}.jsonl", uuid::Uuid::new_v4());
+        std::fs::write(fixture.state().join(chat), &noise).unwrap();
+    }
     let path = fixture.dir.join("backup.tar.gz");
     let limited = |fixture: &Fixture| {
         let plain = backup(fixture, path.to_str().unwrap());
@@ -337,7 +347,7 @@ async fn a_full_disk_leaves_no_archive() {
         }
         command.arg("version");
         shell
-            .args(["-c", "trap '' XFSZ; ulimit -f 100; exec \"$@\"", "sh"])
+            .args(["-c", "trap '' XFSZ; ulimit -f 256; exec \"$@\"", "sh"])
             .arg(plain.get_program())
             .args(plain.get_args());
         shell

@@ -2,8 +2,8 @@
 //! linked Git worktree on its own branch with a window for it in the
 //! repository's local session. Tasks own one each (`Task::workspace`), set up
 //! in their setup phase and cleaned up with them; users create standalone
-//! ones (`control.rs`), usually with an agent. Saved to `workspaces.json`
-//! beside `tasks.json` and broadcast to control sockets on every change.
+//! ones (`control.rs`), usually with an agent. Saved to `oodi.db`
+//! and broadcast to control sockets on every change.
 
 pub mod api;
 pub mod cli;
@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::epics::EpicId;
-use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored, Unsaved};
+use crate::saved_state::{Saver, Saving, Staged, Store, Stored};
 use crate::tasks::TaskId;
 
 pub type WorkspaceId = u64;
@@ -297,7 +297,7 @@ impl Workspace {
     }
 }
 
-/// What `workspaces.json` holds.
+/// Workspace records and the next unused number.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 pub struct Saved {
     // Required: a file without its records or their count is damaged.
@@ -317,7 +317,7 @@ impl Saved {
     /// Adds the workspace `make` returns, given its number.
     pub fn insert(&mut self, make: impl FnOnce(WorkspaceId) -> Workspace) -> WorkspaceId {
         let id = self.next_id.max(1);
-        self.next_id = id + 1;
+        self.next_id = id.saturating_add(1);
         self.workspaces.push(make(id));
         id
     }
@@ -332,6 +332,9 @@ pub(crate) struct Inner {
 }
 
 impl Store for Inner {
+    fn persist(&mut self) -> Result<(), String> {
+        Workspaces::save(self)
+    }
     type Records = Saved;
     const WHAT: &'static str = "workspaces";
 
@@ -431,12 +434,10 @@ impl Workspaces {
         })
     }
 
-    /// Takes the workspaces `stored`, and saves changes to its file from now
-    /// on; `changed` if it differs from the file, for `ensure_saved`.
-    pub(crate) fn set_loaded(&self, stored: Stored<Saved>, changed: bool) {
+    pub(crate) fn set_loaded(&self, stored: Stored<Saved>) {
         let mut inner = self.inner.lock().unwrap();
         inner.saved = stored.value;
-        inner.saver = Saver::new(stored.file, changed);
+        inner.saver = Saver::new(stored.file, false);
         inner.incomplete = !stored.complete;
         drop(inner);
         self.publish();
@@ -448,35 +449,19 @@ impl Workspaces {
         self.inner.lock().unwrap().incomplete
     }
 
-    /// What `workspaces.json` would hold now.
-    pub(crate) fn backup(&self) -> Result<Vec<u8>, String> {
-        let inner = self.inner.lock().unwrap();
-        inner.saver.check()?;
-        serde_json::to_vec_pretty(&inner.saved).map_err(|e| e.to_string())
-    }
-
-    /// Saves what the file lacks, so it holds every workspace, which
-    /// tasks.json, naming them, waits for.
-    pub(crate) fn ensure_saved(&self) -> Result<(), String> {
+    pub(crate) fn with_saved<R>(&self, f: impl FnOnce(&Saved, &mut Saver) -> R) -> R {
         let mut inner = self.inner.lock().unwrap();
-        if inner.saver.pending() {
-            return Self::save(&mut inner);
-        }
-        Ok(())
+        let (saved, saver) = inner.parts();
+        f(saved, saver)
     }
 
-    /// Saves what the file lacks, unless saving is off.
+    /// Reports unsaved changes even when saving is blocked.
     pub(crate) fn save_pending(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        if !inner.saver.can_retry() {
+        if !inner.saver.pending() {
             return Ok(());
         }
         Self::save(&mut inner).map_err(not_saved)
-    }
-
-    /// Saves them as they are, to see whether that works.
-    pub(crate) fn check_saving(&self) -> Result<(), String> {
-        Self::save(&mut self.inner.lock().unwrap()).map_err(|e| unsaved("workspaces", &e))
     }
 
     pub(crate) fn turn_off_saving(&self, why: &str) {
@@ -534,48 +519,6 @@ impl Workspaces {
         self.inner.lock().unwrap().saved.get(id).cloned()
     }
 
-    /// Gives the workspaces `from` created (of `only`, if given) to `to`,
-    /// in one save, or as `on_failure` says. Returns those changed.
-    pub fn reassign(
-        &self,
-        only: Option<&[WorkspaceId]>,
-        from: Option<Uuid>,
-        to: Option<Uuid>,
-        on_failure: Unsaved,
-    ) -> Result<Vec<WorkspaceId>, String> {
-        let mut inner = self.inner.lock().unwrap();
-        let chosen =
-            |w: &Workspace| w.created_by == from && only.is_none_or(|ids| ids.contains(&w.id));
-        let ids: Vec<_> = inner
-            .saved
-            .workspaces
-            .iter()
-            .filter(|w| chosen(w))
-            .map(|w| w.id)
-            .collect();
-        if ids.is_empty() {
-            return Ok(ids);
-        }
-        let set = |inner: &mut Inner, owner| {
-            for w in inner
-                .saved
-                .workspaces
-                .iter_mut()
-                .filter(|w| ids.contains(&w.id))
-            {
-                w.created_by = owner;
-            }
-        };
-        set(&mut inner, to);
-        if let (Err(error), Unsaved::Undo) = (Self::save(&mut inner), on_failure) {
-            set(&mut inner, from);
-            return Err(unsaved("workspaces", &error));
-        }
-        drop(inner);
-        self.publish();
-        Ok(ids)
-    }
-
     /// Changes a workspace for the server itself, then saves and broadcasts
     /// if `f` changed it (see `transact`).
     pub fn update<R>(&self, id: WorkspaceId, f: impl FnOnce(&mut Workspace) -> R) -> Option<R> {
@@ -629,6 +572,7 @@ impl Workspaces {
         let before = inner.saved.clone();
         let result = f(&mut inner.saved);
         if inner.saved != before {
+            inner.saver.changed();
             let _ = Self::save(&mut inner);
             drop(inner);
             self.publish();
@@ -649,7 +593,7 @@ impl Workspaces {
     }
 
     fn save(inner: &mut Inner) -> Result<(), String> {
-        inner.saver.save(&inner.saved)
+        inner.saver.commit(None, None, Some(&inner.saved))
     }
 }
 
@@ -665,19 +609,18 @@ mod tests {
     fn numbers_from_one_and_saves_changes() {
         let dir = std::env::temp_dir().join(format!("oodi-ws-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(FILE_NAME);
+
         let (events, mut rx) = broadcast::channel(16);
         let workspaces = Workspaces::new(events);
-        workspaces.set_loaded(crate::saved_state::load(&dir).workspaces, false);
-        let id = workspaces.transact(|saved| {
-            saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), Some(Owner::Task(4))))
-        });
+        workspaces.set_loaded(crate::saved_state::load(&dir).workspaces);
+        let id = workspaces
+            .transact(|saved| saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), None)));
         assert_eq!(id, 1);
         workspaces.update(id, |w| w.branch = Some("task-4".into()));
-        let saved: Saved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let saved = crate::saved_state::load(&dir).workspaces.value;
         assert_eq!(saved.next_id, 2);
         assert_eq!(saved.workspaces[0].branch.as_deref(), Some("task-4"));
-        assert_eq!(saved.workspaces[0].owner, Some(Owner::Task(4)));
+        assert_eq!(saved.workspaces[0].owner, None);
         let mut last = None;
         while let Ok(message) = rx.try_recv() {
             last = Some(message);

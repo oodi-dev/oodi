@@ -63,6 +63,11 @@ fn scaled_secs(delay: u64) -> u64 {
     delay.div_ceil(u64::from(timer_speed()))
 }
 
+async fn flush(state: &AppState) {
+    let state = state.clone();
+    let _ = tokio::task::spawn_blocking(move || state.blocking_read().tasks.flush()).await;
+}
+
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         let (wake, mut statuses, mut changes) = {
@@ -76,6 +81,9 @@ pub fn spawn(state: AppState) {
         let mut tick = tokio::time::interval(TICK / timer_speed());
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let automation = state.read().await.automation.clone();
+        if automation.blocked() {
+            return;
+        }
         if automation.paused() {
             // Now, so the user sees them before resuming, and again then,
             // when some may be back.
@@ -83,7 +91,7 @@ pub fn spawn(state: AppState) {
             loop {
                 tokio::select! {
                     () = automation.resumed() => break,
-                    _ = tick.tick() => state.read().await.tasks.flush(),
+                    _ = tick.tick() => flush(&state).await,
                 }
             }
             check_places(&state).await;
@@ -115,7 +123,7 @@ pub fn spawn(state: AppState) {
             runner.pass(&state).await;
             // Usage arrives with every export, so it goes out on the tick.
             if ticked {
-                state.read().await.tasks.flush();
+                flush(&state).await;
             }
         }
     });
@@ -545,11 +553,6 @@ Retry once they're elsewhere, or choose Clean up, which keeps the branch."
 resolved, or choose Clean up to discard the worktree's changes."
                     )
                 })?;
-                state.read().await.tasks.update(task.id, |task| {
-                    task.phase = Phase::Done;
-                    task.finished_at = Some(now());
-                    task.attention = None;
-                });
                 Ok(())
             }
             Phase::Draft | Phase::Blocked | Phase::Done | Phase::Canceled => Ok(()),
@@ -3945,7 +3948,7 @@ mod tests {
         announce(&state, id, ready).await;
         assert_eq!(notifications(&mut events).len(), 1);
 
-        // Back at a head it announced, also after a restart: saved in tasks.json.
+        // Back at a head it announced, also after a restart: saved in oodi.db.
         let again = crate::tasks::tests::loaded_from(&dir);
         again.tasks.update(id, at("abc"));
         let mut events = again.events().subscribe();
@@ -4974,7 +4977,6 @@ mod tests {
         let scratch = crate::epics::Scratch::new();
         let path = scratch.path().join(super::super::FILE_NAME);
         let mut mgr = manager();
-        mgr.tasks.load(path.clone());
         let session = mgr.create_session(None).await;
         mgr.create_session(Some("other".into())).await;
         let found = mgr.sessions.iter().find(|s| s.id == session).unwrap();
@@ -4992,6 +4994,11 @@ mod tests {
             task.steps = vec![step];
         });
         mgr.tasks.update(merged, |task| task.phase = Phase::Merged);
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&mgr.tasks.inner.lock().unwrap().saved).unwrap(),
+        )
+        .unwrap();
         std::fs::write(scratch.path().join(workspaces::FILE_NAME), "{").unwrap();
         // Also at a later start, with the damage only in the copy.
         for _ in 0..2 {

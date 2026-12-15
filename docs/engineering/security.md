@@ -186,8 +186,8 @@ changes roles, disables, and removes (`Team::remove_member`, `team/removal.rs`,
 spawned so a dropped request still finishes, all under the manager's write
 lock: the plan is checked again, tasks, epics, and workspaces' creators pass
 to the remover or with the access token the first enabled admin
-(`Store::successor`) in one fallible save per store (`reassign`), given back
-if that or the users store fails; then their panes close, acting as the
+(`Store::successor`) in one SQLite transaction (`Tasks::reassign`). A failed
+member file save reverses that transfer. On success their panes close, acting as the
 successor, and `homes::archive` moves their home to
 `<homes>/.archived/<handle>-<date>`, refusing a linked or open `.archived`
 and remembering it so no queued `ensure` makes it again. Work published

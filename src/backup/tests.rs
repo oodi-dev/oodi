@@ -372,7 +372,13 @@ async fn an_epic_without_its_folder_refuses_a_backup() {
     let state = server();
     let source = source(&dir);
     let epics = state.read().await.epics.clone();
-    epics.load(dir.path().join(crate::epics::FILE_NAME));
+    let loaded = crate::saved_state::load(dir.path());
+    state
+        .read()
+        .await
+        .tasks
+        .restore(dir.path(), loaded.tasks, loaded.workspaces);
+    epics.restore(dir.path(), loaded.epics);
     let id = epics.insert(|id| crate::epics::new_epic(id, "Ship".into(), None));
     epics.claim(id).unwrap();
     let running = async || {
@@ -461,7 +467,7 @@ fn epics_of(captured: &capture::Captured) -> (usize, usize) {
         .unwrap()
         .unwrap();
     let folders = captured.staging.path().join(crate::epics::DIR_NAME);
-    (saved.epics.len(), names(&folders).len())
+    (saved.0.epics.len(), names(&folders).len())
 }
 
 #[tokio::test]
@@ -473,7 +479,13 @@ async fn waits_for_commits_and_deletions_without_the_manager_lock() {
         profile: None,
     };
     let epics = state.read().await.epics.clone();
-    epics.load(dir.path().join(crate::epics::FILE_NAME));
+    let loaded = crate::saved_state::load(dir.path());
+    state
+        .read()
+        .await
+        .tasks
+        .restore(dir.path(), loaded.tasks, loaded.workspaces);
+    epics.restore(dir.path(), loaded.epics);
     let make = |id| crate::epics::new_epic(id, "Ship".into(), None);
     let (kept, deleted) = (epics.insert(make), epics.insert(make));
     for id in [kept, deleted] {
@@ -496,7 +508,7 @@ async fn waits_for_commits_and_deletions_without_the_manager_lock() {
     drop(git);
     let remove = async {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        epics.remove(deleted);
+        state.read().await.tasks.forget_epic(&epics, deleted);
     };
     let (captured, ()) = tokio::join!(backup, remove);
     assert_eq!(epics_of(&captured.unwrap()), (1, 1));

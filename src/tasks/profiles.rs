@@ -1,5 +1,5 @@
 //! Task profiles: a task's settings and stages saved under a name, for new
-//! tasks to start from. Kept in `task-profiles.json` beside `tasks.json`.
+//! tasks to start from. Kept in `task-profiles.json` beside `oodi.db`.
 
 use std::path::PathBuf;
 use std::sync::Mutex;

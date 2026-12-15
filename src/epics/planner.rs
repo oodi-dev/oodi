@@ -267,13 +267,7 @@ async fn start_as_owner(
             crate::tasks::MAX_TITLE,
         );
         let ws_id = together(&mgr, id, |e, places| {
-            let taken = places
-                .workspaces
-                .iter()
-                .find(|w| !w.cleaned_up() && w.owner == Some(Owner::Epic(id)));
-            if let Some(ws) = taken {
-                return Err(format!("E{id}'s planner works in W{} already", ws.id));
-            }
+            check_vacant(places, id)?;
             e.repo = Some(repo.clone());
             choose(e, starts, spec);
             // Its first prompt has its job and the context as of then.
@@ -296,16 +290,29 @@ fn together<R>(
     id: EpicId,
     f: impl FnOnce(&mut super::Epic, &mut crate::workspaces::Saved) -> Result<R, String>,
 ) -> Result<R, String> {
-    let mut epics = mgr.epics.stage();
+    let mut epics = mgr.epics.stage_planner(id)?;
+    let epic = epics.records().get_mut(id)?;
+    if epic.state != EpicState::Open {
+        return Err(format!("E{id} isn't open"));
+    }
     let mut places = mgr.workspaces.stage();
-    let result = f(epics.records().get_mut(id)?, places.records())?;
-    // The epic first: should a crash leave it alone on disk, it starts
-    // nothing, as a workspace in setup would.
-    epics.save()?;
-    places.save()?;
+    let result = f(epic, places.records())?;
+    epics.save_with_places(&mut places)?;
     mgr.workspaces.finish(places);
     mgr.epics.finish(epics);
     Ok(result)
+}
+
+/// Check under both locks so adoption and starting a planner can't race.
+fn check_vacant(places: &crate::workspaces::Saved, id: EpicId) -> Result<(), String> {
+    if let Some(ws) = places
+        .workspaces
+        .iter()
+        .find(|w| !w.cleaned_up() && w.owner == Some(Owner::Epic(id)))
+    {
+        return Err(format!("E{id}'s planner works in W{} already", ws.id));
+    }
+    Ok(())
 }
 
 fn planners(
@@ -611,9 +618,6 @@ async fn adopt_as_owner(state: &AppState, id: EpicId, ws_id: WorkspaceId) -> Res
         if !wanted(&mgr, id) {
             return Err(format!("E{id} isn't open"));
         }
-        if let Some(ws) = workspace(&mgr, id) {
-            return Err(format!("E{id}'s planner works in W{} already", ws.id));
-        }
         let repo = adoptable(&mgr, ws_id)?;
         let ws = mgr
             .workspaces
@@ -629,6 +633,7 @@ async fn adopt_as_owner(state: &AppState, id: EpicId, ws_id: WorkspaceId) -> Res
             effort: a.effort.clone(),
         });
         together(&mgr, id, |e, places| {
+            check_vacant(places, id)?;
             let w = planners(places, ws_id)?;
             if w.owner.is_some() {
                 return Err(format!("W{ws_id} already belongs to another"));

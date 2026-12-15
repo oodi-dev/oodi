@@ -48,6 +48,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- oodi saves tasks, steps, and workspaces in `oodi.db`. A task and its workspace
+  now change together, even if the server stops during a save. oodi keeps
+  the original JSON files with an `.imported` suffix
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A140-sqlite-tasks)).
 - oodi imports epics into `oodi.db` on first start and keeps the original
   `epics.json.imported`. Epic docs stay in Git. Backups include the database,
   and older archives still restore

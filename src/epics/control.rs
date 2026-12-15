@@ -913,7 +913,7 @@ fn refuse_unknown(mgr: &SessionManager, id: EpicId) -> Result<(), String> {
     };
     Err(format!(
         "{file} is damaged or can't be read, so E{id} may have tasks or a planner that didn't \
-         load. Restore that file, or delete its damaged copy if you don't need it (Health \
+         load. Restore a backup, or delete its damaged copy if you don't need it (Health \
          lists it), then restart oodi"
     ))
 }
@@ -1050,12 +1050,6 @@ fn joined(errors: Vec<String>) -> Result<(), String> {
 /// task is unfinished, or its planner's workspace is still there.
 pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
     refuse_unknown(&*state.read().await, id)?;
-    if let Some(ws) = planner::workspace(&*state.read().await, id) {
-        return Err(format!(
-            "E{id}'s planner works in W{}: close the epic first, which cleans it up",
-            ws.id
-        ));
-    }
     let refuse = |tasks: &[Task]| {
         let open = listed(tasks, id, unfinished);
         if open.is_empty() {
@@ -1071,9 +1065,18 @@ pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
     // the epic is gone or the deletion failed.
     let epics = {
         let mgr = state.read().await;
-        mgr.tasks.with_tasks(|tasks| {
+        mgr.tasks.with_tasks(|tasks| -> Result<(), String> {
             refuse(tasks)?;
-            mgr.epics.claim(id)
+            mgr.epics.claim(id)?;
+            // A planner may have started before the claim.
+            if let Some(ws) = planner::workspace(&mgr, id) {
+                mgr.epics.release(id);
+                return Err(format!(
+                    "E{id}'s planner works in W{}: close the epic first, which cleans it up",
+                    ws.id
+                ));
+            }
+            Ok(())
         })?;
         mgr.epics.clone()
     };
@@ -1096,20 +1099,7 @@ pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
         return Err(error);
     }
     let mgr = state.read().await;
-    // Its folder is gone, so this is kept even if it can't be saved at once.
-    mgr.tasks.update_all(|tasks| {
-        for task in tasks.iter_mut().filter(|t| t.epic == Some(id)) {
-            task.epic = None;
-        }
-        mgr.epics.remove(id);
-        ((), true)
-    });
-    let owned = Some(crate::workspaces::Owner::Epic(id));
-    mgr.workspaces.transact(|saved| {
-        saved
-            .workspaces
-            .retain(|w| !(w.owner == owned && w.cleaned_up()));
-    });
+    mgr.tasks.forget_epic(&mgr.epics, id);
     drop(mgr);
     let mut mgr = state.write().await;
     if mgr

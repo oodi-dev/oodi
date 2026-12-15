@@ -48,6 +48,7 @@ pub fn write(state_file: &Path, pause: &AutomationPause) -> Result<(), String> {
 #[derive(Default)]
 pub struct Automation {
     file: Option<PathBuf>,
+    blocked: std::sync::OnceLock<String>,
     pause: watch::Sender<Option<AutomationPause>>,
 }
 
@@ -67,6 +68,7 @@ impl Automation {
         };
         Self {
             file: Some(file),
+            blocked: Default::default(),
             pause: watch::Sender::new(pause),
         }
     }
@@ -75,12 +77,26 @@ impl Automation {
         *self.pause.borrow()
     }
 
+    /// A failed import cannot be resumed in this process.
+    pub fn block(&self, reason: &str) {
+        let _ = self.blocked.set(format!(
+            "Automation is blocked until restart because oodi can't save changes ({reason})"
+        ));
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.blocked.get().is_some()
+    }
+
     pub fn paused(&self) -> bool {
-        self.pause.borrow().is_some()
+        self.blocked() || self.pause.borrow().is_some()
     }
 
     /// Refuses what would start work, with the reason, while paused.
     pub fn check(&self) -> Result<(), String> {
+        if let Some(reason) = self.blocked.get() {
+            return Err(reason.clone());
+        }
         if !self.paused() {
             return Ok(());
         }
@@ -93,12 +109,18 @@ impl Automation {
 
     /// Resolves once automation isn't paused.
     pub async fn resumed(&self) {
+        if self.blocked() {
+            return std::future::pending().await;
+        }
         // The sender lives as long as `self`.
         let _ = self.pause.subscribe().wait_for(Option::is_none).await;
     }
 
     /// Ends the pause for good; it stays if the file does.
     fn resume(&self) -> Result<(), String> {
+        if let Some(reason) = self.blocked.get() {
+            return Err(reason.clone());
+        }
         if let Some(file) = &self.file {
             match std::fs::remove_file(file) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -155,8 +177,11 @@ pub async fn resume(
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub(crate) struct AutomationStatus {
-    /// Set while automation is paused.
+    /// Set while paused after a restore.
     paused: Option<AutomationPause>,
+    /// Why automation cannot run until restart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked: Option<String>,
 }
 
 pub fn routes() -> Router<AppState> {
@@ -177,8 +202,10 @@ pub fn routes() -> Router<AppState> {
     ),
 ))]
 pub(crate) async fn api_automation(State(state): State<AppState>) -> Json<AutomationStatus> {
+    let mgr = state.read().await;
     Json(AutomationStatus {
-        paused: state.read().await.automation.pause(),
+        paused: mgr.automation.pause(),
+        blocked: mgr.automation.blocked.get().cloned(),
     })
 }
 
@@ -192,7 +219,7 @@ pub(crate) async fn api_automation(State(state): State<AppState>) -> Json<Automa
     responses(
         (status = 204, description = "Automation runs"),
         (status = 403, description = "In team mode, only admins may resume it", body = String, content_type = "text/plain"),
-        (status = 500, description = "The pause couldn't be removed from disk, so it stays", body = String, content_type = "text/plain"),
+        (status = 500, description = "The pause couldn't be removed or automation is blocked until restart", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn api_resume(
@@ -250,6 +277,9 @@ async fn automation(
     }
     let reply = request(Method::GET, "/api/server/automation").await?;
     let status: AutomationStatus = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
+    if let Some(reason) = status.blocked {
+        return Ok(reason);
+    }
     Ok(match status.paused {
         None => "Automation runs.".into(),
         Some(pause) => {

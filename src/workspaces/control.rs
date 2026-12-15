@@ -684,7 +684,7 @@ pub async fn act(
             if cleans && mgr.epics.incomplete() && mgr.epics.get(epic).is_none() {
                 return Err(ActError::conflict(format!(
                     "W{id} belongs to E{epic}'s planner, and {} is damaged or can't be read, so \
-                     E{epic} may still be open. Restore that file, or delete its damaged copy if \
+                     E{epic} may still be open. Restore a backup, or delete its damaged copy if \
                      you don't need it (Health lists it), then restart oodi",
                     crate::epics::FILE_NAME
                 )));
@@ -1988,37 +1988,20 @@ mod tests {
         };
         let state: AppState = load().await;
         let ws = standalone(&state, &repo, |_| {}).await;
-        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
-        let write = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
         let owner =
             async |state: &AppState| state.read().await.workspaces.get(ws.id).unwrap().owner;
-        // tasks.json can't be written: refused, still standalone.
-        let blocker = dir.join("tasks.json.tmp");
-        std::fs::create_dir_all(&blocker).unwrap();
+        let blocker = crate::database::block(&dir);
         let error = promote(&state, ws.id, "Fix").await.unwrap_err();
         assert!(error.contains("couldn't save its tasks"), "{error}");
         assert_eq!(owner(&state).await, None);
         assert!(state.read().await.tasks.list().is_empty());
-        std::fs::remove_dir(&blocker).unwrap();
-        let (tasks_before, workspaces_before) = (read("tasks.json"), read("workspaces.json"));
+        drop(blocker);
         let task = promote(&state, ws.id, "Fix").await.unwrap();
-        // Saved before workspaces.json: the task gets it back.
-        let (tasks_after, workspaces_after) = (read("tasks.json"), read("workspaces.json"));
-        write("workspaces.json", &workspaces_before);
         assert_eq!(owner(&load().await).await, Some(Owner::Task(task)));
-        // A task tasks.json never had leaves it standalone.
-        write("tasks.json", &tasks_before);
-        write("workspaces.json", &workspaces_after);
-        let reloaded = load().await;
-        assert_eq!(owner(&reloaded).await, None);
-        assert!(reloaded.read().await.tasks.get(task).is_none());
-        write("tasks.json", &tasks_after);
-
-        // A release tasks.json didn't take is undone.
         let keep = crate::tasks::TaskAction::Cancel {
             keep_workspace: true,
         };
-        std::fs::create_dir_all(&blocker).unwrap();
+        let blocker = crate::database::block(&dir);
         let error = crate::tasks::act(&state, task, keep.clone())
             .await
             .unwrap_err();
@@ -2029,11 +2012,9 @@ mod tests {
             (crate::tasks::Phase::Running, Some(ws.id))
         );
         assert_eq!(owner(&state).await, Some(Owner::Task(task)));
-        std::fs::remove_dir(&blocker).unwrap();
-        // Saved before workspaces.json: the release goes on.
-        let owned = read("workspaces.json");
+        drop(blocker);
+        assert_eq!(owner(&load().await).await, Some(Owner::Task(task)));
         crate::tasks::act(&state, task, keep).await.unwrap();
-        write("workspaces.json", &owned);
         let reloaded = load().await;
         assert_eq!(owner(&reloaded).await, None);
         let canceled = reloaded.read().await.tasks.get(task).unwrap();
@@ -2078,11 +2059,9 @@ mod tests {
             let spec = crate::tasks::TaskRequest::Explicit(spec);
             crate::tasks::promote(&state, ws.id, spec).await
         };
-        let read = |name: &str| std::fs::read(dir.join(name)).ok();
-        let files = || (read("tasks.json"), read("workspaces.json"));
+        let files = || crate::database::inspect(&dir).unwrap().unwrap().1.unwrap();
         let before = files();
-        let blocker = dir.join("workspaces.json.tmp");
-        std::fs::create_dir(&blocker).unwrap();
+        let blocker = crate::database::block(&dir);
         let mut events = state.read().await.events().subscribe();
         let error = promote().await.unwrap_err();
         assert!(error.contains("couldn't save"), "{error}");
@@ -2095,7 +2074,7 @@ mod tests {
             assert!(mgr.workspaces.get(ws.id).unwrap() == ws);
         }
 
-        std::fs::remove_dir(&blocker).unwrap();
+        drop(blocker);
         let task = promote().await.unwrap();
         let placed = state.read().await.workspaces.get(ws.id).unwrap();
         assert_eq!(placed.branch.as_deref(), Some("fix"));
@@ -2118,13 +2097,13 @@ mod tests {
                 .map(|p| p.id)
                 .collect::<Vec<_>>()
         };
-        let blocker = dir.join("workspaces.json.tmp");
+
         let refused = async |action: WorkspaceAction| {
             let before = state.read().await.workspaces.get(ws.id).unwrap();
             let open = panes().await;
-            std::fs::create_dir(&blocker).unwrap();
+            let blocker = crate::database::block(&dir);
             let result = act(&state, ws.id, action, Caller::default()).await;
-            std::fs::remove_dir(&blocker).unwrap();
+            drop(blocker);
             let error = result.map(drop).unwrap_err().message();
             assert!(error.contains("couldn't save"), "{error}");
             assert!(state.read().await.workspaces.get(ws.id).unwrap() == before);

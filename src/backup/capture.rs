@@ -357,14 +357,9 @@ fn records(
     if mgr.epics.deleting() {
         return Ok(None);
     }
-    let saved = mgr
-        .tasks
+    mgr.tasks
         .backup(&mgr.epics, staging.path())
         .map_err(Error::Unreadable)?;
-    let mut files: Vec<_> = saved
-        .into_iter()
-        .map(|(name, json)| (name.to_owned(), json))
-        .collect();
     let take = || {
         let keys = keys(source)?;
         Ok((
@@ -380,10 +375,9 @@ fn records(
             .ok_or(Error::Refused)?,
         None => take(),
     }?;
-    files.extend(keys);
     Ok(Some(Records {
         at: tasks::now(),
-        files,
+        files: keys,
         sessions: (mgr.all_snapshots(), mgr.command_panes()),
         taken,
     }))
@@ -406,8 +400,10 @@ pub(super) fn stopped_with(
     if let Some(error) = super::restore::cut_short(dir) {
         return Err(Error::Unreadable(error));
     }
-    let database =
-        crate::database::present(dir).map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
+    let db =
+        crate::database::inspect(dir).map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
+    let database = db.is_some();
+    let imported = db.is_some_and(|(_, pair)| pair.is_some());
     let mut files = keys(source)?;
     for name in [
         "state.json",
@@ -415,7 +411,7 @@ pub(super) fn stopped_with(
         crate::workspaces::FILE_NAME,
         epics::FILE_NAME,
     ] {
-        if database && name == epics::FILE_NAME {
+        if database && name == epics::FILE_NAME || imported && name != "state.json" {
             continue;
         }
         let path = dir.join(name);
@@ -615,7 +611,7 @@ fn check_folders(files: &[(String, Vec<u8>)], staging: &Path) -> Result<(), Erro
     let saved: epics::Saved = if let Some(saved) =
         crate::database::inspect(staging).map_err(|e| Error::Failed(format!("oodi.db: {e}")))?
     {
-        saved
+        saved.0
     } else if let Some((name, json)) = files.iter().find(|(name, _)| name == epics::FILE_NAME) {
         serde_json::from_slice(json).map_err(|e| Error::Failed(format!("{name}: {e}")))?
     } else {

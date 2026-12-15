@@ -6,7 +6,6 @@ use serde::Serialize;
 use webauthn_rs::prelude::Uuid;
 
 use super::MemberName;
-use crate::saved_state::Unsaved::{Keep, Undo};
 use crate::session::manager::SessionManager;
 
 /// What removing a member affects, or did.
@@ -76,49 +75,17 @@ pub struct Handed {
     pub workspaces: Vec<crate::workspaces::WorkspaceId>,
 }
 
-/// Passes `from`'s tasks, epics, and workspaces (as their creator; a task's
-/// or epic's workspace runs as its owner) to `to`, each list in one save.
-/// All or nothing: what one failed save left changed is given back. Run
-/// under the manager's write lock, so no pass of the runner comes between.
+/// Transfer ownership in one commit under the manager write lock.
 pub fn hand_over(mgr: &SessionManager, from: Uuid, to: Option<Uuid>) -> Result<Handed, String> {
-    let mut handed = Handed::default();
-    let result = (|| {
-        // Workspaces first: tasks.json is saved only after them.
-        handed.workspaces = mgr.workspaces.reassign(None, Some(from), to, Undo)?;
-        handed.tasks = mgr.tasks.reassign(None, Some(from), to, Undo)?;
-        handed.epics = mgr.epics.reassign(None, Some(from), to, Undo)?;
-        Ok(())
-    })();
-    match result {
-        Ok(()) => Ok(handed),
-        Err(error) => {
-            give_back(mgr, &handed, from, to);
-            Err(error)
-        }
-    }
+    mgr.tasks.reassign(&mgr.epics, None, Some(from), to)
 }
 
-/// Undoes `hand_over`, as when removing the member then fails. What can't
-/// be saved now is later.
+/// Undo the transfer if the separate member save failed.
 pub fn give_back(mgr: &SessionManager, handed: &Handed, from: Uuid, to: Option<Uuid>) {
-    let results = [
-        mgr.epics
-            .reassign(Some(&handed.epics), to, Some(from), Keep)
-            .map(drop),
-        mgr.tasks
-            .reassign(Some(&handed.tasks), to, Some(from), Keep)
-            .map(drop),
-        mgr.workspaces
-            .reassign(Some(&handed.workspaces), to, Some(from), Keep)
-            .map(drop),
-    ];
-    for error in results.into_iter().filter_map(Result::err) {
-        tracing::warn!(member = %from, "team: giving back a removed member's work: {error}");
-    }
+    let _ = mgr.tasks.reassign(&mgr.epics, Some(handed), to, Some(from));
 }
 
-/// Closes `member`'s panes; returns how many. As `to`, who owns the
-/// session that replaces the last one, never the removed member.
+/// Closes `member`'s panes as the successor, who owns any replacement session.
 pub async fn close_panes(mgr: &mut SessionManager, member: Uuid, to: Option<Uuid>) -> usize {
     let panes = owned_panes(mgr, member);
     super::acting(to, async {
@@ -182,8 +149,9 @@ mod tests {
         }
 
         let mut mgr = manager();
-        mgr.tasks.load(dir.join("tasks.json"));
-        mgr.epics.load(dir.join("epics.json"));
+        let saved = crate::saved_state::load(&dir);
+        mgr.tasks.restore(&dir, saved.tasks, saved.workspaces);
+        mgr.epics.restore(&dir, saved.epics);
         let task = |owner| {
             let request = crate::tasks::TaskRequest::Explicit(spec());
             let id = crate::tasks::submit(&mgr, request, &[], true).unwrap();
@@ -204,7 +172,7 @@ mod tests {
             })
         };
         let standalone = workspace(None);
-        let promoted = workspace(Some(crate::workspaces::Owner::Task(his)));
+        let promoted = mgr.tasks.set_workspace(his, |w| w.created_by = Some(bob));
         let unowned = mgr.create_session(None).await;
         crate::team::acting(Some(bob), async {
             mgr.create_session(None).await;

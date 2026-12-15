@@ -12,7 +12,10 @@ write only changed rows. The Git folders stay on disk. The server
 broadcasts `ServerMessage::Epics` on connect and every change, with each
 doc's token estimate (bytes / 4, `docs.rs`) and the folder's head, computed
 by `refresh`, never saved. Take locks in order, tasks, epics,
-then workspaces. Git runs off every lock, serialized
+workspaces, then the shared database. Planner setup and adoption commit
+the epic and its workspace together. After trashing an epic's folder,
+`Tasks::forget_epic` detaches its tasks, removes cleaned planner workspaces
+and deletes the epic in one transaction. Git runs off every lock, serialized
 by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
 startup) and recounts. Prompts quote the epic after the task's body
 (`context.rs`): included docs in full, in link order from `index.md`, others
@@ -46,8 +49,9 @@ quote commits edits the watcher hasn't yet (`commit_pending`).
 REST (`/api/epics`), MCP, and `oodi epic`; group actions (start, cancel,
 close with `cancel_tasks`, delete) are refused from task panes, as creating
 tasks is, and delete trashes the folder and detaches the tasks. Deleting
-claims the epic under the tasks lock (`Epics::claim`, which `check_joinable`
-refuses) until it's gone or trashing failed; a new epic is listed only after
+claims the epic under the tasks lock and then checks for a planner workspace.
+Until deletion finishes or fails, `check_joinable` and `stage_planner` refuse
+new tasks and planner workspaces under the epics lock. A new epic is listed only after
 its folder's first commit (`reserve`, then `add`). Both run detached from
 the request, as task actions do.
 
@@ -127,7 +131,9 @@ changes from the base to `conflicts_at` (`folder::range_commit`).
 
 An epic's planner (`planner.rs`) is an agent in a workspace whose `owner` is
 `Owner::Epic` (`Workspace::owner` is `Option<Owner>`, a bare number loading
-as a task). The epic keeps `Planner { briefed, unheard }` (the latter the
+as a task). Starting and adopting check for an existing planner under both
+store locks. The partial unique index `planner_workspace` allows one workspace
+per epic until cleanup, after which it stays in history. The epic keeps `Planner { briefed, unheard }` (the latter the
 committed log entries, `Heard`) while it has a planner. Its separate
 `planner_agent: Option<AgentSpec>` survives closing. Creation with a planner
 and `start_planner` accept `agent`, `model`, and `effort` through REST and MCP.

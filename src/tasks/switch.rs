@@ -154,7 +154,7 @@ pub(super) fn retire(state: &AppState, mgr: &mut SessionManager, pause: LimitPau
     broadcast_state(mgr);
 }
 
-/// tasks.json may have been saved before the pane snapshot. Restore the
+/// The task may have been saved before the pane snapshot. Restore the
 /// cancellation before the startup resumer loads any chats.
 pub(crate) fn restore_retired_pauses(mgr: &mut SessionManager) {
     for pause in mgr

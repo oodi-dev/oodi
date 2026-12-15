@@ -11,9 +11,9 @@ use super::{Task, TaskId};
 use crate::workspaces::{Saved, Workspace, WorkspacePhase};
 
 /// A task's place as saved before workspaces.
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(default)]
-struct OldPlace {
+pub(crate) struct OldPlace {
     id: TaskId,
     repo_root: Option<String>,
     repo_name: Option<String>,
@@ -57,26 +57,59 @@ pub(super) fn rename_fields(raw: &mut serde_json::Value) {
     }
 }
 
-/// Gives each task of `raw`, the saved file, that kept its own place the
-/// workspace holding it. Tasks that own one already (`reattach`, after a
-/// crash between writing `workspaces` and the tasks) keep it. Returns
-/// whether any task changed.
-pub(super) fn convert(raw: &serde_json::Value, tasks: &mut [Task], workspaces: &mut Saved) -> bool {
-    let Some(old) = raw.get("tasks").and_then(|t| t.as_array()) else {
-        return false;
-    };
-    let mut places: HashMap<TaskId, OldPlace> = old
-        .iter()
-        .filter_map(|task| OldPlace::deserialize(task).ok())
-        .filter(OldPlace::is_set)
-        .map(|place| (place.id, place))
-        .collect();
-    let mut changed = false;
+/// Interpret interrupted legacy promotions, releases and setup only at import.
+pub(super) fn ownership(saved: &mut super::Saved, places: &mut Saved, complete: bool) {
+    use crate::workspaces::Owner;
+    for t in &saved.tasks {
+        if let Some(w) = t.workspace.and_then(|id| places.get_mut(id)) {
+            w.owner.get_or_insert(Owner::Task(t.id));
+        }
+    }
+    for w in &mut places.workspaces {
+        let Some(id) = w.owner.and_then(Owner::task) else {
+            continue;
+        };
+        if let Some(t) = saved.tasks.iter_mut().find(|t| t.id == id) {
+            if t.released_workspace == Some(w.id) {
+                w.owner = None;
+            } else {
+                t.workspace.get_or_insert(w.id);
+                // Old servers wrote the cleaned workspace before finishing the task.
+                if w.cleaned_up() && matches!(t.phase, super::Phase::Ready | super::Phase::Merged) {
+                    super::Tasks::finish_cleanup(t, w.cleaned_up_at);
+                }
+            }
+        } else if complete && id >= saved.next_id && w.phase == WorkspacePhase::Active {
+            w.owner = None;
+        }
+    }
+}
+
+/// Validate embedded workspace fields before accepting the task file.
+/// Ignoring a malformed place would lose the worktree on import.
+pub(super) fn places(raw: &serde_json::Value) -> serde_json::Result<HashMap<TaskId, OldPlace>> {
+    let mut places = HashMap::new();
+    if let Some(tasks) = raw.get("tasks").and_then(|t| t.as_array()) {
+        for task in tasks.iter().filter(|t| t["workspace"].is_null()) {
+            let place = OldPlace::deserialize(task)?;
+            if place.is_set() {
+                places.insert(place.id, place);
+            }
+        }
+    }
+    Ok(places)
+}
+
+/// Give tasks from before workspaces a place.
+pub(super) fn convert(
+    mut places: HashMap<TaskId, OldPlace>,
+    tasks: &mut [Task],
+    workspaces: &mut Saved,
+) {
     for task in tasks.iter_mut().filter(|t| t.workspace.is_none()) {
         let Some(place) = places.remove(&task.id) else {
             continue;
         };
-        changed = true;
         let phase = if place.cleaned_up {
             WorkspacePhase::CleanedUp
         } else if place.worktree.is_some() {
@@ -110,7 +143,6 @@ pub(super) fn convert(raw: &serde_json::Value, tasks: &mut [Task], workspaces: &
         });
         task.workspace = Some(id);
     }
-    changed
 }
 
 #[cfg(test)]
@@ -281,9 +313,16 @@ mod tests {
         assert_eq!(ids, [1, 2, 3, 4]);
         assert_eq!(create(&mgr, spec()).unwrap(), 7);
 
-        // Both files are in the new shape, and loading them changes nothing.
-        let tasks: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(old.dir.join("tasks.json")).unwrap()).unwrap();
+        assert!(old.dir.join("tasks.json.imported").is_file());
+        let tasks = serde_json::to_value(
+            crate::database::inspect(&old.dir)
+                .unwrap()
+                .unwrap()
+                .1
+                .unwrap()
+                .tasks,
+        )
+        .unwrap();
         let first = &tasks["tasks"][old.running as usize - 1];
         assert!(first.get("worktree").is_none() && first.get("cleaned_up").is_none());
         let again = loaded_from(&old.dir);
@@ -298,9 +337,21 @@ mod tests {
         let tasks_json = std::fs::read(old.dir.join("tasks.json")).unwrap();
         let first = loaded_from(&old.dir);
         let workspaces = first.workspaces.list();
-        // As if the server stopped before it wrote tasks.json.
-        std::fs::write(old.dir.join("tasks.json"), tasks_json).unwrap();
-        let again = loaded_from(&old.dir);
+        let places = crate::database::inspect(&old.dir)
+            .unwrap()
+            .unwrap()
+            .1
+            .unwrap()
+            .places;
+        let legacy = crate::epics::Scratch::new();
+        std::fs::write(legacy.path().join("tasks.json"), tasks_json).unwrap();
+        std::fs::write(
+            legacy.path().join(FILE_NAME),
+            serde_json::to_vec(&places).unwrap(),
+        )
+        .unwrap();
+
+        let again = loaded_from(legacy.path());
         assert_eq!(again.workspaces.list(), workspaces);
         for id in [old.running, old.cleaned, old.kept, old.unplaced] {
             assert_eq!(
@@ -308,9 +359,7 @@ mod tests {
                 first.tasks.get(id).unwrap().workspace
             );
         }
-        let saved: crate::workspaces::Saved =
-            serde_json::from_slice(&std::fs::read(old.dir.join(FILE_NAME)).unwrap()).unwrap();
-        assert_eq!(saved.workspaces.len(), 4);
+        assert_eq!(again.workspaces.list().len(), 4);
         std::fs::remove_dir_all(old.dir).unwrap();
     }
 
@@ -319,25 +368,39 @@ mod tests {
         let old = old_file();
         let tasks_json = old.dir.join("tasks.json");
         let before = std::fs::read(&tasks_json).unwrap();
-        // workspaces.json can't be written.
-        let blocker = old.dir.join(format!("{FILE_NAME}.tmp"));
+        let blocker = old.dir.join(FILE_NAME);
         std::fs::create_dir(&blocker).unwrap();
         let mgr = loaded_from(&old.dir);
         assert!(mgr.tasks.placed(old.kept).unwrap().worktree().is_some());
-        mgr.tasks
-            .update(old.running, |t| t.title = "Renamed".into());
+        assert!(create(&mgr, spec()).is_err());
         mgr.tasks.stop();
         assert_eq!(std::fs::read(&tasks_json).unwrap(), before);
-        assert!(!old.dir.join(FILE_NAME).exists());
-
-        // Saved once it can be: workspaces.json first.
+        assert!(!old.dir.join("oodi.db").exists());
         std::fs::remove_dir(&blocker).unwrap();
-        mgr.tasks.stop();
         let again = loaded_from(&old.dir);
         let kept = again.tasks.placed(old.kept).unwrap();
         let worktree = format!("/src/repo-task-{}", old.kept);
         assert_eq!(kept.worktree(), Some(worktree.as_str()));
-        assert_eq!(again.tasks.get(old.running).unwrap().title, "Renamed");
+        assert!(old.dir.join("tasks.json.imported").exists());
+        std::fs::remove_dir_all(old.dir).unwrap();
+    }
+
+    #[test]
+    fn import_detects_a_damaged_embedded_workspace() {
+        let old = old_file();
+        let path = old.dir.join("tasks.json");
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        file["tasks"][old.running as usize - 1]["window_id"] = "bad uuid".into();
+        let bytes = serde_json::to_vec(&file).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let error = crate::saved_state::check_upgrade(&old.dir).unwrap_err();
+        assert!(error.contains("tasks.json"));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let loaded = crate::saved_state::load(&old.dir);
+        assert!(!loaded.tasks.complete);
+        assert_eq!(std::fs::read(&loaded.report.kept[0]).unwrap(), bytes);
+        drop(loaded);
         std::fs::remove_dir_all(old.dir).unwrap();
     }
 }
