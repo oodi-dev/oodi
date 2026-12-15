@@ -61,15 +61,18 @@ const rest = async (method: string, route: string, body?: unknown) => {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null };
+  // Errors are plain text.
+  const json = response.headers.get('content-type')?.includes('json');
+  return { status: response.status, body: json ? JSON.parse(text) : text || null };
 };
 /** A chat's state, as `GET /api/panes/{id}/chat` gives it. */
 const chat = async (pane: string) => (await rest('GET', `/api/panes/${pane}/chat`)).body;
 /** Once the chat in `pane` ended a turn and runs none. */
 const turnEnded = (pane: string, what: string) =>
   until(async () => {
-    const { live, state } = await chat(pane);
-    return live && state.last_turn && !state.running;
+    const { status, body } = await rest('GET', `/api/panes/${pane}/chat`);
+    // No chat until its host attaches.
+    return status === 200 && body.live && body.state.last_turn && !body.state.running;
   }, what);
 /** What the fake Claude chats were sent, in order. */
 const chatLog = (): Record<string, any>[] =>
