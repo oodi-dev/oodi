@@ -160,11 +160,19 @@ pub fn save(
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let json = renew_ids(&serialize_snapshots(snapshots)?, commands);
+    let json = session_json(snapshots, commands)?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// What `save` writes.
+pub fn session_json(
+    snapshots: &[SessionSnapshot],
+    commands: &std::collections::HashSet<uuid::Uuid>,
+) -> Result<String, String> {
+    Ok(renew_ids(&serialize_snapshots(snapshots)?, commands))
 }
 
 /// `json` with every one of `ids` replaced by a new ID, wherever it appears

@@ -511,6 +511,8 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
         })
     };
     if let Err(error) = added {
+        // Not while a backup copies it.
+        let _git = epics.git.lock().await;
         // Just made, so it holds nothing else.
         if let Err(error) = tokio::fs::remove_dir_all(&dir).await {
             tracing::warn!("cannot remove {}: {error}", dir.display());

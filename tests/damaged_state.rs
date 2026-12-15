@@ -1,154 +1,24 @@
 //! Runs the server with damaged saved state, or state it can't save.
 #![cfg(unix)]
 
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant, SystemTime};
+mod common;
 
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use common::{output, until, Fixture};
 use serde_json::{json, Value};
 
-const TOKEN: &str = "test-token-for-damaged-state";
 const FILES: [&str; 3] = ["tasks.json", "workspaces.json", "epics.json"];
 
-struct Fixture {
-    dir: PathBuf,
-    port: u16,
-    server: Option<Child>,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.stop();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-impl Fixture {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("oodi-damaged-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("state/oodi/chats")).unwrap();
-        std::fs::create_dir_all(dir.join("config/oodi")).unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        Self {
-            dir,
-            port,
-            server: None,
-        }
-    }
-
-    fn state(&self) -> PathBuf {
-        self.dir.join("state/oodi")
-    }
-
-    fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_oodi"));
-        command
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("HOME", &self.dir)
-            .env("XDG_STATE_HOME", self.dir.join("state"))
-            .env("XDG_CONFIG_HOME", self.dir.join("config"))
-            .env("OODI_AUTH_TOKEN", TOKEN)
-            .env("OODI_NO_UPDATE_CHECK", "1")
-            .current_dir(&self.dir)
-            .stdin(Stdio::null());
-        command
-    }
-
-    fn serve(&self) -> Command {
-        let mut command = self.command();
-        command.args(["--no-browser", "--shell", "/bin/sh", "--port"]);
-        command.arg(self.port.to_string());
-        command
-    }
-
-    async fn start(&mut self) {
-        let log = std::fs::File::create(self.dir.join("log")).unwrap();
-        let child = self
-            .serve()
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .spawn()
-            .unwrap();
-        self.server = Some(child);
-        until("the server to start", async || {
-            self.request("GET", "/api/info", None).await.is_some()
-        })
-        .await;
-    }
-
-    fn stop(&mut self) {
-        if let Some(mut server) = self.server.take() {
-            unsafe { libc::kill(server.id() as libc::pid_t, libc::SIGTERM) };
-            server.wait().unwrap();
-        }
-    }
-
-    async fn request(&self, method: &str, path: &str, body: Option<Value>) -> Option<Value> {
-        let url = format!("http://127.0.0.1:{}{path}", self.port);
-        let mut request = reqwest::Client::new()
-            .request(method.parse().unwrap(), url)
-            .bearer_auth(TOKEN);
-        if let Some(body) = body {
-            request = request
-                .header("content-type", "application/json")
-                .body(body.to_string());
-        }
-        let response = request.send().await.ok()?.error_for_status().ok()?;
-        let body = response.text().await.ok()?;
-        Some(serde_json::from_str(&body).unwrap_or(Value::Null))
-    }
-
-    /// A chat's file last changed long ago.
-    fn old_chat(&self) -> PathBuf {
-        let name = format!("{}.jsonl", uuid::Uuid::new_v4());
-        let path = self.state().join("chats").join(name);
-        let file = std::fs::File::create(&path).unwrap();
-        let old = SystemTime::now() - Duration::from_secs(60 * 24 * 60 * 60);
-        file.set_modified(old).unwrap();
-        path
-    }
-}
-
-async fn until(what: &str, done: impl AsyncFn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !done().await {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
-/// `command`'s output, killed if it runs on.
-fn output(mut command: Command) -> Output {
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() > deadline {
-            child.kill().unwrap();
-            panic!("{command:?} kept running");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    child.stdout.unwrap().read_to_end(&mut stdout).unwrap();
-    child.stderr.unwrap().read_to_end(&mut stderr).unwrap();
-    Output {
-        status,
-        stdout,
-        stderr,
-    }
+/// A chat's file last changed long ago.
+fn old_chat(fixture: &Fixture) -> PathBuf {
+    let name = format!("{}.jsonl", uuid::Uuid::new_v4());
+    let path = fixture.state().join("chats").join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    let old = SystemTime::now() - Duration::from_secs(60 * 24 * 60 * 60);
+    file.set_modified(old).unwrap();
+    path
 }
 
 fn kept(dir: &Path, name: &str) -> Vec<PathBuf> {
@@ -186,12 +56,12 @@ fn team_mode_refuses_to_start() {
 async fn a_personal_server_starts_and_keeps_old_chats() {
     let mut fixture = Fixture::new();
     // Pruned while the tasks, none here, are known.
-    let chat = fixture.old_chat();
+    let chat = old_chat(&fixture);
     fixture.start().await;
     until("the old chat to go", async || !chat.exists()).await;
     fixture.stop();
 
-    let chat = fixture.old_chat();
+    let chat = old_chat(&fixture);
     let path = fixture.state().join("tasks.json");
     std::fs::write(&path, "{\"next_id\": 3, \"tasks\": [").unwrap();
     // Also once the damage is only in the file set aside.
@@ -225,7 +95,7 @@ async fn a_steps_old_chat_survives_unreadable_tasks() {
     let id = task["id"].as_u64().unwrap();
     fixture.stop();
 
-    let chat = fixture.old_chat();
+    let chat = old_chat(&fixture);
     let chat_id = chat.file_stem().unwrap().to_str().unwrap().to_owned();
     let path = fixture.state().join("tasks.json");
     let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -247,7 +117,7 @@ async fn a_steps_old_chat_survives_unreadable_tasks() {
     fixture.start().await;
     assert!(fixture.request("GET", &url, None).await.is_none());
     // Unreferenced as far as oodi knows, but kept, like the file.
-    let other = fixture.old_chat();
+    let other = old_chat(&fixture);
     fixture.stop();
     assert!(chat.exists() && other.exists());
     assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
@@ -276,14 +146,8 @@ async fn failed_saves_are_reported_until_they_work() {
             "title": title, "body": "", "repo": fixture.dir, "draft": true,
             "implementer": { "cli": "claude", "model": null, "effort": null },
         });
-        reqwest::Client::new()
-            .post(format!("http://127.0.0.1:{}/api/tasks", fixture.port))
-            .bearer_auth(TOKEN)
-            .header("content-type", "application/json")
-            .body(task.to_string())
-            .send()
-            .await
-            .unwrap()
+        let reply = fixture.send("POST", "/api/tasks", Some(task)).await;
+        reply.unwrap()
     };
     assert!(create("First").await.status().is_success());
     assert_ne!(saving().await["status"], "error");
@@ -329,16 +193,7 @@ async fn nothing_is_accepted_without_a_state_directory() {
     let mut fixture = Fixture::new();
     let mut command = fixture.serve();
     command.env_remove("HOME").env_remove("XDG_STATE_HOME");
-    let child = command
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    fixture.server = Some(child);
-    until("the server to start", async || {
-        fixture.request("GET", "/api/info", None).await.is_some()
-    })
-    .await;
+    fixture.start_as(command).await;
     let task = json!({
         "title": "T", "body": "", "repo": fixture.dir, "draft": true,
         "implementer": { "cli": "claude", "model": null, "effort": null },
@@ -347,14 +202,7 @@ async fn nothing_is_accepted_without_a_state_directory() {
         ("/api/tasks", task),
         ("/api/workspaces", json!({ "repo": fixture.dir })),
     ] {
-        let reply = reqwest::Client::new()
-            .post(format!("http://127.0.0.1:{}{path}", fixture.port))
-            .bearer_auth(TOKEN)
-            .header("content-type", "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .unwrap();
+        let reply = fixture.send("POST", path, Some(body)).await.unwrap();
         assert_eq!(reply.status(), 500, "{path}");
         let error = reply.text().await.unwrap();
         assert!(error.contains("no state directory"), "{error}");

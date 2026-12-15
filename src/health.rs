@@ -560,6 +560,30 @@ fn local_time(seconds: u64) -> String {
         .unwrap_or_default()
 }
 
+/// When the last backup was made. In team mode, an admin should make one daily.
+fn backup_check(last: Option<u64>, team: bool, now: u64) -> HealthCheck {
+    let purpose = "The last copy of oodi's saved state made with `oodi backup`.";
+    let value = last.map_or_else(|| "Never".into(), crate::backup::local_time);
+    let old = last.is_none_or(|at| now.saturating_sub(at) > crate::backup::OLD.as_secs());
+    let status = match last {
+        _ if team && old => HealthStatus::Warning,
+        Some(_) => HealthStatus::Ok,
+        None => HealthStatus::Missing,
+    };
+    let result = check("Backup", purpose, status, value);
+    match (team && old, last) {
+        (true, None) => result.note(
+            "Nothing protects the team's tasks, epics, and accounts if this disk fails. An \
+             admin should schedule `oodi backup` daily.",
+        ),
+        (true, Some(_)) => result.note(
+            "The last backup is more than two days old. If one is scheduled, check why it \
+             stopped.",
+        ),
+        _ => result,
+    }
+}
+
 async fn shell_check(shell: String) -> HealthCheck {
     let purpose = "What new panes run.";
     let argv = crate::shell::argv(&shell);
@@ -933,6 +957,13 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
                     });
                     saving_check(&saving, state_dir.as_deref(), free.await.ok().flatten())
                 }),
+                planned("Backup", |_| async move {
+                    backup_check(
+                        crate::backup::last(),
+                        crate::team::get().is_some(),
+                        crate::tasks::now(),
+                    )
+                }),
                 planned("Default shell", |_| shell_check(shell.clone())),
             ],
         ),
@@ -1135,6 +1166,22 @@ pub(crate) mod tests {
             saving_check(&Saving::default(), None, None).status,
             HealthStatus::Warning
         );
+    }
+
+    #[test]
+    fn teams_are_warned_without_a_recent_backup() {
+        let day = 24 * 60 * 60;
+        let now = 100 * day;
+        let status = |last, team| backup_check(last, team, now).status;
+        assert_eq!(status(None, false), HealthStatus::Missing);
+        assert_eq!(status(Some(day), false), HealthStatus::Ok);
+        assert_eq!(status(None, true), HealthStatus::Warning);
+        assert_eq!(status(Some(now - 3 * day), true), HealthStatus::Warning);
+        assert_eq!(status(Some(now - day), true), HealthStatus::Ok);
+        // The clock was set back.
+        assert_eq!(status(Some(now + day), true), HealthStatus::Ok);
+        assert!(backup_check(None, true, now).note.is_some());
+        assert!(backup_check(None, false, now).note.is_none());
     }
 
     #[test]

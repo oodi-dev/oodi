@@ -8,6 +8,7 @@ mod api;
 mod api_client;
 mod auth;
 mod automation;
+mod backup;
 mod browser;
 mod capture;
 mod chat;
@@ -236,6 +237,9 @@ async fn main() {
         Some(config::SubCommand::ConnectPasskeys(passkeys)) => std::process::exit(
             connect::passkeys::passkeys_cli(passkeys, args.profile.as_deref()).await,
         ),
+        Some(config::SubCommand::Backup(backup)) => {
+            std::process::exit(backup::run(args.profile.as_deref(), backup).await)
+        }
         Some(config::SubCommand::Confirm {
             message,
             default_yes,
@@ -596,6 +600,9 @@ async fn main() {
             );
             std::process::exit(2);
         }
+    }
+    if let Some(path) = &state_file {
+        backup::configure(path, args.profile.clone());
     }
     let auth = auth::load_token(state_file.as_deref())
         .and_then(|token| auth::Auth::new(token, &args.host, args.port, &args.public_url))

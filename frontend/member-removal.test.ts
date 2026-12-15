@@ -10,6 +10,7 @@ describe('removalSummary', () => {
     to: { id: 'a', name: 'Ada' },
     home: '/m/bob',
     sso: false,
+    linked: false,
     archived: null,
     archive_error: null,
   };
@@ -33,7 +34,9 @@ describe('removalSummary', () => {
   });
   test('says who can come back without an invite', () => {
     expect(returnNote(removal, false)).toContain('Invite them again');
-    expect(returnNote({ ...removal, sso: true }, false)).toContain('To keep them out, disable them instead.');
-    expect(returnNote({ ...removal, sso: true }, true)).toContain('leave them disabled instead');
+    const sso = { ...removal, sso: true };
+    expect(returnNote(sso, false)).toContain('To keep them out, remove their access there.');
+    expect(returnNote({ ...sso, linked: true }, false)).toContain('To keep them out, disable them instead.');
+    expect(returnNote({ ...sso, linked: true }, true)).toContain('leave them disabled instead');
   });
 });

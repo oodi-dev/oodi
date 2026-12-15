@@ -101,24 +101,57 @@ reached, oodi starts, and signing in works once it can be.
 ## Signing in
 
 The sign-in page shows **Sign in with Microsoft** or **Sign in with Google**,
-and **Sign in with a passkey** below it. Passkeys and invites keep working.
+and **Sign in with a passkey** below it, for admins and for
+[members who joined before](#members-who-joined-before).
 
-- The provider sets a person's role each time they sign in through it. A role
-  changed in **Settings → Members** lasts until then.
+- The provider sets a person's role each time they sign in through it, so
+  their role can't be changed in **Settings → Members**.
 - Their name and email come from the provider the first time. They can change
   both in **Settings → Account**, and later sign-ins don't change them back.
-- People are recognized by their account at the provider, not by their
-  address. Someone who already has a passkey here and signs in with their
-  company account gets a second, separate account, even with the same email.
+- People are recognized by their account at the provider, never by their
+  address.
+- Invites are off: `oodi invite` is refused, and pending invites are dropped
+  when oodi starts with `[sso]`.
 
-Signing in through the provider lasts up to `session-hours`. Members can also
-add a passkey in **Settings → Account**. Signing in with it doesn't ask the
-provider: it works whatever the provider says by then, with the role they last
-had here, and lasts 7 days.
+Signing in through the provider lasts up to `session-hours`.
 
-Keep one admin with a passkey, so you can still get in when the provider is
-down or the client secret has expired. The first admin can also be set up with
-`oodi team-setup` on the server (see [The first admin](access.md#the-first-admin)).
+## Members who joined before
+
+Members who joined with a passkey link their company account once. They keep
+their tasks, epics, panes, and home.
+
+- **Members** are signed out when oodi restarts with `[sso]`. They select
+  **Sign in with a passkey**, then **Continue with Microsoft** (or **Google**),
+  and sign in there. From then on they use only their company account, and
+  their passkeys here are removed.
+- **Admins** still sign in with their passkey. They link in **Settings →
+  Account** and keep their passkeys if the provider makes them an admin too.
+  Otherwise they become a member. Linking replaces that browser's session, so
+  its other tabs reconnect. oodi refuses a link that would leave no
+  admin with a passkey.
+
+Tell everyone, admins included, to use their passkey first. Someone who starts
+with **Sign in with Microsoft** gets a second, separate account, even with the
+same email. The company account then belongs to that one, so linking it is
+refused. To fix this, remove the new member in **Settings → Members**, and have
+them sign in with their passkey.
+
+A link can't be undone. If you later turn `[sso]` off or change the provider,
+members without a passkey can't get back into their accounts.
+
+## Keep an admin with a passkey
+
+Only admins have passkeys. Signing in with one doesn't ask the provider, so it
+works when the provider is down or the client secret has expired. The session
+lasts 7 days.
+
+Keep one admin who isn't linked, with a passkey stored somewhere safe. The
+provider can't demote that admin, whatever changes there. An admin it demotes
+loses their passkeys, even the last admin.
+
+If no admin has a passkey, the sign-in page stays as it is, and doesn't take
+the access token. Run `oodi team-setup` on the server for a link that sets up a
+new admin with a passkey (see [The first admin](access.md#the-first-admin)).
 
 ## Profile photos
 
@@ -139,8 +172,10 @@ removing their access at the provider. Disabling ends their sessions at once
 and refuses both their company account and their passkeys.
 
 - Removing access only at the provider stops their next sign-in through it.
-  Sessions they already have go on until they expire, and a passkey they added
-  here still signs them in.
+  Sessions they already have go on until they expire, and an admin's passkey
+  still signs them in.
+- Disabling a member who isn't linked yet doesn't cover their company account:
+  the provider could still let them in as a new member.
 - Removing the member here isn't enough either: for as long as the provider
   lets them in, they can come back as a new member.
 
@@ -153,6 +188,8 @@ The sign-in page says what kind of problem it was, and oodi's log says more.
 | The identity provider didn't sign you in | They canceled, or aren't assigned to the app |
 | Your account has no access to this server | They lack the member role, or belong to another tenant or domain |
 | oodi couldn't finish signing you in | The client ID or secret is wrong, or the secret has expired |
+| That company account already belongs to another member | They signed in with it before linking. See [Members who joined before](#members-who-joined-before) |
+| That company account isn't an admin's | Give the account the admin role, or add its address to `admins`, then link it |
 | The identity provider can't be reached | The server's network, and the tenant ID in `issuer` |
 
 If the provider itself reports a redirect URI that doesn't match, register

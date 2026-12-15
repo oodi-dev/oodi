@@ -1330,7 +1330,11 @@ export type TeamMe = {
 /**
  * `null` for the access token.
  */
-id: string | null, name: string, email: string | null, role: Role, };
+id: string | null, name: string, email: string | null, role: Role,
+/**
+ * The identity provider members sign in through, if any.
+ */
+sso: string | null, };
 
 // prettier-ignore
 export type MemberName = { id: string, name: string,
@@ -1355,9 +1359,15 @@ invited_by: string | null,
  */
 last_sign_in: number | null, disabled: boolean,
 /**
- * How many passkeys they can sign in with.
+ * How many passkeys they can sign in with. With single sign-on, only
+ * admins can; others use theirs once, to link their account.
  */
-passkeys: number, };
+passkeys: number,
+/**
+ * Whether they sign in through the identity provider, which then sets
+ * their role.
+ */
+linked: boolean, };
 
 // prettier-ignore
 export type MemberRemoval = {
@@ -1379,10 +1389,14 @@ to: MemberName | null,
  */
 home: string | null,
 /**
- * Whether they sign in through the identity provider, and so can come
- * back as a new member for as long as it lets them in.
+ * Whether the team signs in through an identity provider, so they can
+ * come back as a new member for as long as it lets them in.
  */
 sso: boolean,
+/**
+ * Whether they sign in through it, so disabling them keeps them out.
+ */
+linked: boolean,
 /**
  * Where their home was archived to (once removed).
  */
@@ -1427,7 +1441,16 @@ handle: string,
 /**
  * Their home, which their panes start with as `HOME`.
  */
-home: string | null, passkeys: Array<AccountPasskey>, };
+home: string | null,
+/**
+ * The identity provider's name with single sign-on (Microsoft, Google).
+ * Only admins have passkeys then.
+ */
+sso: string | null,
+/**
+ * Whether they sign in through it.
+ */
+linked: boolean, passkeys: Array<AccountPasskey>, };
 
 // prettier-ignore
 export type AccountPasskey = {

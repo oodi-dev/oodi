@@ -448,6 +448,13 @@ impl Workspaces {
         self.inner.lock().unwrap().incomplete
     }
 
+    /// What `workspaces.json` would hold now.
+    pub(crate) fn backup(&self) -> Result<Vec<u8>, String> {
+        let inner = self.inner.lock().unwrap();
+        inner.saver.check()?;
+        serde_json::to_vec_pretty(&inner.saved).map_err(|e| e.to_string())
+    }
+
     /// Saves what the file lacks, so it holds every workspace, which
     /// tasks.json, naming them, waits for.
     pub(crate) fn ensure_saved(&self) -> Result<(), String> {

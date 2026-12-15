@@ -139,6 +139,7 @@ use crate::{
         crate::team::api::revoke_invite,
         crate::team::api::get_account,
         crate::team::api::change_account,
+        crate::team::api::link_account,
         crate::team::api::start_passkey,
         crate::team::api::finish_passkey,
         crate::team::api::rename_passkey,
@@ -148,6 +149,8 @@ use crate::{
         crate::team::api::set_up_agents,
         server::api_upgrade,
         server::api_shutdown,
+        crate::backup::api_backup,
+        crate::backup::api_backup_saved,
         server::api_openapi,
     )
 )]
@@ -945,6 +948,20 @@ mod tests {
                 "/api/windows/{window_id}/rename",
                 format!("/api/windows/{window}/rename"),
                 Some(json!({"name": ""})),
+            ),
+            (
+                S::CONFLICT,
+                M::POST,
+                "/api/server/backup",
+                "/api/server/backup".into(),
+                None,
+            ),
+            (
+                S::NOT_FOUND,
+                M::POST,
+                "/api/server/backup/{id}/saved",
+                format!("/api/server/backup/{NIL}/saved"),
+                None,
             ),
             (
                 S::UNPROCESSABLE_ENTITY,

@@ -1,10 +1,14 @@
 // browser-test-stack: team sso
 /**
  * Team mode with single sign-on, in Chromium and WebKit: signing in through a
- * fake Entra tenant on another site, roles, refusals, photos, and passkeys
- * beside it.
+ * fake Entra tenant on another site, roles, refusals, photos, and members from
+ * before it, who link their account with a passkey.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { chromium, webkit, type BrowserContext, type Page } from 'playwright';
 import { addAuthenticator, launchBrowser, provider, step, teamMembers, trustStack, waitForAsync } from './browser-test-utils';
 
@@ -17,7 +21,10 @@ const root = { id: 'oid-root', name: 'Root', email: 'root@example.com', roles: [
 // Has the address of Bob, a member with a passkey.
 const bob = { id: 'oid-bob', name: 'Robert', email: 'bob@example.com', roles: ['oodi.member'] };
 const stranger = { id: 'oid-stranger', name: 'Stranger', email: 'stranger@example.com', roles: [] };
-await provider({ users: [grace, root, bob, stranger] });
+// The company accounts of Bob and Ada, members with passkeys.
+const bobs = { id: 'oid-bobs', name: 'Bob Ross', email: 'ross@example.com', roles: ['oodi.member'] };
+const adas = { id: 'oid-adas', name: 'Ada Lovelace', email: 'ada@example.com', roles: ['oodi.member'] };
+await provider({ users: [grace, root, bob, stranger, bobs, adas] });
 
 // Two 1x1 PNGs, told apart by their bytes.
 const photos = [
@@ -47,7 +54,11 @@ for (const type of [chromium, webkit]) {
       // WebKit drops some of Vite's thousand module requests over HTTPS, so
       // Playwright makes those; the app's own requests stay the browser's.
       await context.route(/^https:[/][/][^/]+[/](src|node_modules|@[^/]+)[/]/, async (route) => {
-        const response = await route.fetch().catch(() => undefined);
+        // Once more: on a busy machine, some of so many at once fail.
+        const response = await route
+          .fetch()
+          .catch(() => route.fetch())
+          .catch(() => undefined);
         // The page may be gone by now.
         await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
       });
@@ -231,18 +242,30 @@ for (const type of [chromium, webkit]) {
   }
 }
 
+const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-team-sso-')));
 const browser = await launchBrowser(chromium, trustStack());
 try {
   const { Ada, Bob } = teamMembers();
   const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
 
-  await step('passkeys still sign members in', async () => {
-    const authenticator = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
-    await addAuthenticator(authenticator, Ada);
-    await authenticator.goto(url);
-    await authenticator.getByRole('button', { name: 'Sign in with a passkey' }).click();
-    await terminal(authenticator);
-    assert.equal((await me(authenticator)).id, Ada.id);
+  const passkeyButton = (page: Page) => page.getByRole('button', { name: 'Sign in with a passkey' });
+  const openSettings = async (page: Page, tab: string) => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: tab, exact: true }).click();
+    return settings;
+  };
+  const wide = { viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true };
+  const ada = await (await browser.newContext(wide)).newPage();
+
+  await step('an admin signs in with a passkey while the provider is down', async () => {
+    await provider({ down: true });
+    await addAuthenticator(ada, Ada);
+    await ada.goto(url);
+    await passkeyButton(ada).click();
+    await terminal(ada);
+    assert.equal((await me(ada)).id, Ada.id);
+    await provider({ down: false });
   });
 
   await step('an account with a member’s address is someone else', async () => {
@@ -255,14 +278,31 @@ try {
   });
 
   await step('removing a member says they can come back through the provider', async () => {
-    const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true });
+    const context = await browser.newContext(wide);
     const admin = await context.newPage();
     await admin.goto(url);
     await pick(admin, root.name);
     await terminal(admin);
-    await admin.getByRole('button', { name: 'Settings', exact: true }).first().click();
-    const settings = admin.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: 'Members', exact: true }).click();
+    const settings = await openSettings(admin, 'Members');
+    // How each signs in; nobody is invited.
+    await settings.locator(`[data-member="${bob.name}"]`).getByText('· Microsoft').waitFor();
+    await settings.locator(`[data-member="${Bob.name}"]`).getByText('1 passkey, not linked to Microsoft').waitFor();
+    assert.equal(await settings.getByRole('button', { name: 'Create invite link' }).count(), 0);
+    const invited = await admin.evaluate(() =>
+      fetch('/api/team/invites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).then((r) => r.status),
+    );
+    assert.equal(invited, 409);
+    // The provider sets the role of those it signs in.
+    await settings.getByRole('button', { name: `Manage ${bob.name}` }).click();
+    const role = admin.getByRole('menuitem', { name: 'Make admin' });
+    await role.getByText('Microsoft sets their role').waitFor();
+    assert.equal(await role.getAttribute('aria-disabled'), 'true');
+    await admin.keyboard.press('Escape');
+    await role.waitFor({ state: 'detached' });
     const remove = async (name: string) => {
       await settings.getByRole('button', { name: `Manage ${name}` }).click();
       await admin.getByRole('menuitem', { name: 'Remove' }).click();
@@ -273,10 +313,132 @@ try {
     await dialog.getByText('To keep them out, disable them instead.').waitFor();
     assert.equal(await dialog.getByText('Invite them again').count(), 0);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    // A member with only a passkey does need an invite.
+    // Disabling wouldn't keep out one the provider isn't linked to.
     await remove(Bob.name);
-    await dialog.getByText('Invite them again to bring them back').waitFor();
+    await dialog.getByText('To keep them out, remove their access there.').waitFor();
     await context.close();
+  });
+
+  await step('a member’s passkey leads only to linking their account', async () => {
+    const context = await browser.newContext(wide);
+    const member = await context.newPage();
+    await addAuthenticator(member, Bob);
+    // Work of his from before: made an admin for a moment, he gets a session.
+    const setRole = async (role: string) => {
+      const response = await fetch(`${url}/api/team/members/${Bob.id}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      assert.equal(response.status, 200);
+    };
+    await setRole('admin');
+    await member.goto(url);
+    await passkeyButton(member).click();
+    await terminal(member);
+    const home = async () =>
+      ((await (await member.request.get(`${url}/api/team/account`)).json()) as { home: string }).home;
+    const before = await home();
+    const marker = path.join(before, 'marker');
+    writeFileSync(marker, 'from before');
+    const repo = path.join(scratch, 'hello');
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Initial', '--allow-empty');
+    const created = await member.request.post(`${url}/api/tasks`, {
+      data: {
+        title: 'Say hello',
+        repo,
+        implementer: { cli: 'claude' },
+        stages: [],
+        merge: 'manual',
+        interface: 'tui',
+        draft: true,
+      },
+    });
+    assert(created.ok(), await created.text());
+    const task = (await created.json()) as { id: number };
+    const owner = async () =>
+      ((await (await member.request.get(`${url}/api/tasks/${task.id}`)).json()) as { owner: string | null }).owner;
+    assert.equal(await owner(), Bob.id);
+    // His session ends with the role, and the app goes to the sign-in page.
+    await Promise.all([member.waitForURL(/\/connect\/login/), setRole('member')]);
+    await member.goto(`${url}/s/0?from=link`);
+    // The app goes on to the sign-in page, whose requests the route must see.
+    await member.waitForURL(/\/connect\/login/);
+    await passkeyButton(member).waitFor();
+    // Left until it expires, the link step leads back to the passkey.
+    await member.route('**/team/link', (route) => route.fulfill({ status: 401, body: 'This sign-in expired.' }), {
+      times: 1,
+    });
+    await passkeyButton(member).click();
+    await member.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await member.getByText('This sign-in expired.').waitFor();
+    const link = async (name: string) => {
+      await passkeyButton(member).click();
+      await member.getByRole('heading', { name: 'Link your Microsoft account' }).waitFor();
+      assert.equal(await status(member), 401);
+      await member.getByRole('button', { name: 'Continue with Microsoft' }).click();
+      await member.getByRole('link', { name, exact: true }).click();
+    };
+    await link(bob.name);
+    await refused(member, 'already belongs to another member');
+    assert.equal(await status(member), 401);
+    const visited: string[] = [];
+    member.on('framenavigated', (frame) => visited.push(frame.url()));
+    await link(bobs.name);
+    await terminal(member);
+    assert(visited.includes(`${url}/s/0?from=link`), visited.join(', '));
+    const { id, name, role } = await me(member);
+    assert.deepEqual({ id, name, role }, { id: Bob.id, name: 'Bob', role: 'member' });
+    assert.equal(await owner(), Bob.id);
+    assert.equal(await home(), before);
+    assert.equal(readFileSync(marker, 'utf8'), 'from before');
+    const settings = await openSettings(member, 'Account');
+    await settings.getByText('You sign in with Microsoft.').waitFor();
+    assert.equal(await settings.getByRole('button', { name: 'Add a passkey' }).count(), 0);
+    await context.close();
+    // From now on the provider signs them in.
+    const again = await browser.newContext(wide);
+    const next = await again.newPage();
+    await next.goto(url);
+    await pick(next, bobs.name);
+    await terminal(next);
+    assert.equal((await me(next)).id, Bob.id);
+    await again.close();
+  });
+
+  await step('an admin links from Settings, and keeps their passkey', async () => {
+    const link = async () => {
+      const settings = await openSettings(ada, 'Account');
+      await settings.getByRole('button', { name: 'Link Microsoft account' }).click();
+      await ada.getByRole('alertdialog').getByRole('button', { name: 'Continue' }).click();
+      await ada.getByRole('link', { name: adas.name, exact: true }).click();
+    };
+    // Ada is the only admin with a passkey, and not one at the provider.
+    await link();
+    await refused(ada, 'leave this team without an admin');
+    await ada.getByRole('link', { name: 'Continue to oodi' }).click();
+    await terminal(ada);
+    assert.equal((await me(ada)).role, 'admin');
+    await provider({ users: [{ ...adas, roles: ['oodi.admin'] }] });
+    const tab = await ada.context().newPage();
+    await tab.goto(url);
+    await terminal(tab);
+    await link();
+    await terminal(ada);
+    assert.equal((await me(ada)).id, Ada.id);
+    const settings = await openSettings(ada, 'Account');
+    await settings.getByText('You sign in with Microsoft.').waitFor();
+    await settings.getByRole('list', { name: 'Your passkeys' }).getByRole('listitem').waitFor();
+    // Signing out leaves no session behind, in the other tab either.
+    await terminal(tab);
+    await Promise.all([
+      tab.waitForURL(/\/connect\/login/),
+      ada.evaluate(() => void fetch('/team/logout', { method: 'POST' })),
+    ]);
+    assert.equal(await status(tab), 401);
   });
 
   await step('a member disabled here stays out, whatever the provider says', async () => {
@@ -294,4 +456,5 @@ try {
   });
 } finally {
   await browser.close();
+  rmSync(scratch, { recursive: true, force: true });
 }

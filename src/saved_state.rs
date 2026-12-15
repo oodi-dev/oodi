@@ -42,6 +42,14 @@ impl StoreFile {
         }
     }
 
+    /// Why the records in memory may lack some in the file, if they do.
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Blocked(why) => Err(why.clone()),
+            Self::Memory | Self::At(_) => Ok(()),
+        }
+    }
+
     pub fn is_blocked(&self) -> bool {
         matches!(self, Self::Blocked(_))
     }
@@ -143,6 +151,11 @@ impl Saver {
 
     pub fn failing(&self) -> bool {
         self.failure.is_some()
+    }
+
+    /// `StoreFile::check`.
+    pub fn check(&self) -> Result<(), String> {
+        self.file.check()
     }
 
     /// Whether it saves to a file.
@@ -508,6 +521,15 @@ fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     std::fs::rename(path, &kept)?;
     crate::persistence::sync_parent(path);
     Ok(kept)
+}
+
+/// Every damaged copy in `dir`.
+pub(crate) fn all_kept(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut all = Vec::new();
+    for name in [tasks::FILE_NAME, workspaces::FILE_NAME, epics::FILE_NAME] {
+        all.extend(kept_files(&dir.join(name))?);
+    }
+    Ok(all)
 }
 
 /// The damaged copies of `path`.
@@ -888,6 +910,11 @@ mod tests {
             };
             assert_eq!(titles(&mgr), ["Pushed"; 3]);
             assert_ne!(titles(&start(dir.path()).0), ["Pushed"; 3], "{name}");
+            // A backup has what the file lacks.
+            for (file, json) in mgr.tasks.backup(&mgr.epics).unwrap() {
+                let json = String::from_utf8(json).unwrap();
+                assert!(json.contains("Pushed"), "{file}");
+            }
 
             let failures = mgr.saving().failures;
             assert_eq!(failures.len(), 1, "{failures:?}");

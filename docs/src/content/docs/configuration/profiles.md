@@ -19,7 +19,8 @@ shells in their saved directories.
 scrollback.
 
 Tasks, workspaces, and epics are saved beside it, in `tasks.json`,
-`workspaces.json`, and `epics.json`.
+`workspaces.json`, and `epics.json`. [`oodi backup`](backup.md) writes a copy of
+all saved state to one file.
 
 ### Damaged files
 

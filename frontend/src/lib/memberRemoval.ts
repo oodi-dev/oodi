@@ -5,9 +5,11 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** How a removed member could come back, and how to keep them out. */
 export function returnNote(removal: MemberRemoval, disabled: boolean): string {
   if (!removal.sso) return 'Invite them again to bring them back, with a new home.';
-  return `They can come back through single sign-on, as a new member with a new home, for as long as your identity provider lets them in. To keep them out, ${
-    disabled ? 'leave them disabled' : 'disable them'
-  } instead.`;
+  const back =
+    'They can come back through single sign-on, as a new member with a new home, for as long as your identity provider lets them in.';
+  // Disabling keeps out only an account known to be theirs.
+  if (!removal.linked) return `${back} To keep them out, remove their access there.`;
+  return `${back} To keep them out, ${disabled ? 'leave them disabled' : 'disable them'} instead.`;
 }
 
 /** What the remove confirmation says removing a member affects. */
