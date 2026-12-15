@@ -327,11 +327,14 @@ async fn records_agree_while_tasks_change() {
 #[tokio::test]
 async fn a_full_disk_leaves_no_archive() {
     let mut fixture = Fixture::new();
-    // Doesn't compress, so the archive passes the limit.
-    let mut noise = vec![0; 200_000];
-    aws_lc_rs::rand::fill(&mut noise).unwrap();
-    let chat = format!("chats/{}.jsonl", uuid::Uuid::new_v4());
-    std::fs::write(fixture.state().join(chat), noise).unwrap();
+    // The SQLite snapshot and each chat must fit while staging. Only the
+    // archive should exceed the limit (128 or 256 KiB depending on the shell).
+    let mut noise = vec![0; 64 * 1024];
+    for _ in 0..6 {
+        aws_lc_rs::rand::fill(&mut noise).unwrap();
+        let chat = format!("chats/{}.jsonl", uuid::Uuid::new_v4());
+        std::fs::write(fixture.state().join(chat), &noise).unwrap();
+    }
     let path = fixture.dir.join("backup.tar.gz");
     let limited = |fixture: &Fixture| {
         let plain = backup(fixture, path.to_str().unwrap());
@@ -344,7 +347,7 @@ async fn a_full_disk_leaves_no_archive() {
         }
         command.arg("version");
         shell
-            .args(["-c", "trap '' XFSZ; ulimit -f 100; exec \"$@\"", "sh"])
+            .args(["-c", "trap '' XFSZ; ulimit -f 256; exec \"$@\"", "sh"])
             .arg(plain.get_program())
             .args(plain.get_args());
         shell
