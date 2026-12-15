@@ -539,7 +539,8 @@ impl Team {
 
     /// Broadcasts the directory once a name, email, or role differs from what
     /// tabs were told. The message holds only names; on it, each tab asks
-    /// `/api/team/me` about its own member. Runs under the store lock, so broadcasts follow the store's order.
+    /// `/api/team/me` about its own member. Runs under the store lock, so
+    /// broadcasts follow the store's order.
     fn announce(&self, store: &Store) {
         let current = Self::announced_of(store);
         let mut announced = self.announced.lock().unwrap();

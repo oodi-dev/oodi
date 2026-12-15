@@ -173,9 +173,9 @@ Members sign in at the team URL with their passkey; the browser or password
 manager offers the right one. The session lasts 7 days. To sign out, use
 your avatar's menu or **Settings → Account**, or run **Sign out** from the
 command palette (`<prefix> + :`). This ends the session on the server, so a
-copy of its cookie no longer works; your other browsers stay signed in. On a phone, use
-a synced passkey, or the QR code the browser offers to use one from another
-device.
+copy of its cookie no longer works; your other browsers stay signed in. On a
+phone, use a synced passkey, or the QR code the browser offers to use one
+from another device.
 
 When a session ends (signing out, a removed passkey, a disabled or removed
 member, or expiry), oodi closes the connections it opened, so its terminals

@@ -11,11 +11,6 @@ import { command, launchBrowser, settled, signInAs, step, teamMembers, waitForAs
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const { Ada, Bob } = teamMembers();
-// Screenshots to look at, when set.
-const shots = process.env.OODI_TEST_SHOTS;
-const shot = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
-};
 
 const nav = (page: Page) => page.locator('nav.btm-side-nav');
 const trigger = (page: Page) => page.locator('[data-account-menu]');
@@ -62,7 +57,6 @@ try {
     assert(box.y - rail.y < 16, 'the avatar is at the top');
     const centered = box.x + box.width / 2 - (rail.x + rail.width / 2);
     assert(Math.abs(centered) <= 1, `the avatar is ${centered}px off the rail's center`);
-    await shot(ada, 'rail');
   });
 
   await step('the menu works by keyboard', async () => {
@@ -81,7 +75,6 @@ try {
     await focused(ada, 'Account settings');
     await settled(ada);
     assert.equal(await ada.getByRole('tooltip').filter({ visible: true }).count(), 0, 'a tooltip behind the menu');
-    await shot(ada, 'menu');
     await ada.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await waitForAsync(ada, () => !!document.activeElement?.matches('[data-account-menu]'));
@@ -101,7 +94,6 @@ try {
       await settings.locator(`[data-member="${name}"] [data-member-avatar]`).waitFor();
     }
     await settled(ada);
-    await shot(ada, 'members');
     await ada.keyboard.press('Escape');
     await settings.waitFor({ state: 'hidden' });
     // Opened any other way, Settings starts on General.
@@ -169,7 +161,6 @@ try {
     await nav(bob).getByRole('button', { name: 'Expand sidebar' }).click();
     await trigger(bob).getByText('Bob van der Berg').waitFor();
     await settled(bob);
-    await shot(bob, 'expanded');
     assert.equal(await post(bob, '/api/team/account', { name, email: 'berg@example.com' }), 200);
     await trigger(bob).getByText(name).waitFor();
     await settled(bob);
@@ -196,7 +187,6 @@ try {
         .evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
       const ratio = contrastRatio(rgbHex(ink), rgbHex(fill));
       assert(ratio >= 4.5, `${appearance}: initials ${ink} on ${fill} have contrast ${ratio}`);
-      await shot(bob, `expanded-${appearance}`);
     }
   });
 
@@ -219,7 +209,6 @@ try {
         // Reachable either way.
         await trigger(bob).scrollIntoViewIfNeeded();
         assert(await trigger(bob).isVisible(), at);
-        if (height === 320) await shot(bob, rail ? 'short-rail' : 'short-expanded');
       }
     }
     await trigger(bob).click();
@@ -228,7 +217,6 @@ try {
     await settled(bob);
     const box = (await signOut.boundingBox())!;
     assert(box.y >= 0 && box.y + box.height <= 320, 'the menu fits a short window');
-    await shot(bob, 'short-menu');
     await bob.keyboard.press('Escape');
   });
 
@@ -245,7 +233,6 @@ try {
     await ada.keyboard.press('Enter');
     await focused(ada, 'Account settings');
     await settled(ada);
-    await shot(ada, 'short-long');
     // All in view at once, with no scrolling.
     for (const item of await ada.getByRole('menuitem').all()) {
       const box = (await item.boundingBox())!;
@@ -276,7 +263,6 @@ try {
     await trigger(phone).tap();
     await details(phone).waitFor();
     await settled(phone);
-    await shot(phone, 'sheet-long');
     // Demoted with Members focused, as with a phone's keyboard.
     const item = (name: string) => phone.getByRole('button', { name, exact: true });
     const { id } = before as { id: string };
@@ -311,7 +297,6 @@ try {
     const account = drawer.getByRole('button', { name: 'Account: Ada', exact: true });
     await account.getByText('Ada').waitFor();
     await settled(phone);
-    await shot(phone, 'drawer');
     const row = (await account.boundingBox())!;
     const close = (await drawer.getByRole('button', { name: 'Close navigation' }).boundingBox())!;
     assert(row.x < 16, 'the avatar is at the left');
@@ -320,7 +305,6 @@ try {
     await account.tap();
     await details(phone).getByText('ada@example.com').waitFor();
     await settled(phone);
-    await shot(phone, 'drawer-menu');
     await phone.getByText('Account settings', { exact: true }).tap();
     const settings = phone.getByRole('dialog', { name: 'Settings' });
     await settings.waitFor();
@@ -330,10 +314,29 @@ try {
     await context.close();
   });
 
+  await step('the drawer of a narrow desktop window opens the menu over it', async () => {
+    await ada.setViewportSize({ width: 600, height: 800 });
+    await settled(ada);
+    await ada.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setMobileNavOpen(true);
+    });
+    const drawer = ada.getByRole('dialog', { name: 'Navigation' });
+    await drawer.getByRole('button', { name: 'Account: Ada', exact: true }).click();
+    await ada.getByRole('menuitem', { name: 'Members' }).click();
+    const settings = ada.getByRole('dialog', { name: 'Settings' });
+    await settings.locator('[data-member="Ada"]').waitFor();
+    await drawer.waitFor({ state: 'hidden' });
+    await ada.keyboard.press('Escape');
+    await settings.waitFor({ state: 'hidden' });
+    await ada.setViewportSize({ width: 1200, height: 800 });
+  });
+
   await step('Sign out ends the session', async () => {
     await trigger(ada).click();
     await ada.getByRole('menuitem', { name: 'Sign out' }).click();
-    await ada.waitForURL(/\/connect\/login/);
+    // Not waitForURL: the app's own 401 redirect may abort this one's.
+    await ada.getByRole('button', { name: 'Sign in with a passkey' }).waitFor();
     assert.equal(await ada.evaluate(() => fetch('/api/sessions').then((r) => r.status)), 401);
   });
 } finally {

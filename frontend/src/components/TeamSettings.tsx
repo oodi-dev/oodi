@@ -65,11 +65,10 @@ const REFRESH_MS = 5000;
  * Calls `refresh` every few seconds while the tab is visible, and when it is
  * shown or focused again, so what others change shows up.
  */
-function useRefresh(refresh: () => void, enabled = true) {
+function useRefresh(refresh: () => void) {
   const latest = useRef(refresh);
   latest.current = refresh;
   useEffect(() => {
-    if (!enabled) return;
     const tick = () => {
       if (document.visibilityState === 'visible') latest.current();
     };
@@ -81,7 +80,7 @@ function useRefresh(refresh: () => void, enabled = true) {
       window.removeEventListener('focus', tick);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [enabled]);
+  }, []);
 }
 
 /**
