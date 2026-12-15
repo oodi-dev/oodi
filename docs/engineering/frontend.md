@@ -249,6 +249,16 @@ or Tab from the filter focuses the matching row. Switching pages resets
 these filters. `AgentsView` restores focus after route changes only if
 the browser lost it.
 
+Agents sections draw a 2px focus outline 6px outside the section. Keep
+8px clear in the gutter. The epic tab panel scrolls with the details, so
+both the stacked grid and the side-by-side details column extend into
+that gutter with matching negative margins and padding. Clip the epic
+vertically while the detail itself has focus so scrolling rows stay clear
+of its outline. Usage focuses the scroller so Page Down and Home work.
+Its parent draws the ring around the content. Clip the full-width
+table dividers only while that ring shows. Charts reserve 4px of
+scroll margin for their own outlines.
+
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. In Files, the preview, Enter and Ctrl+Enter use the focused row from
 `listedEntries`. Without a match, both keys leave the filter open and the

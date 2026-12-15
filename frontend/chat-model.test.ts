@@ -125,3 +125,33 @@ test('a suggestion from before a prompt this tab sent never shows', () => {
   applySnapshot(v, { id: 'c', agent: 'claude', session_id: null, live: true, last_seq: seq, state, events: [], partial: true });
   expect(v.suggestion).toBe('kept');
 });
+
+test('reconnecting with a reused request ID keeps only the current card open', () => {
+  const v = view();
+  apply(v, [{ seq: 2, at: 0, type: 'request_done', request_id: 'r1', outcome: 'Allowed' }]);
+  const current = {
+    seq: 3, at: 0, type: 'permission' as const, request_id: 'r1', title: 'Run pwd',
+    detail: null, tool_call_id: null, options: [],
+  };
+  const state = { running: true, info: v.info, background: [], pending: [current], last_turn: null, prompts: 1, context: null, suggestion: null };
+  applySnapshot(v, { id: 'c', agent: 'claude', session_id: null, live: true, pause: null, last_seq: 3, state, events: [current], partial: true });
+  expect(v.pending.map((row) => row.key)).toEqual(['3']);
+  expect(outcome(v)).toEqual({ done: true, outcome: 'Allowed' });
+  apply(v, [{ ...current, seq: 4, title: 'Run date' }]);
+  expect(v.pending.map((row) => row.key)).toEqual(['4']);
+  expect(settle(v, 'r1', 'Denied')).toBe(true);
+  expect(v.pending).toEqual([]);
+});
+
+test('a pending request older than the snapshot events keeps its place before them', () => {
+  const v = emptyView({ id: 'c', agent: 'codex', session_id: null, live: true } as ChatSnapshot);
+  const older = { seq: 1, at: 0, type: 'question' as const, request_id: 'older', questions: [] };
+  const newer = { ...older, seq: 3, request_id: 'newer' };
+  const state = { running: true, info: v.info, background: [], pending: [older, newer], last_turn: null, prompts: 1, context: null, suggestion: null };
+  applySnapshot(v, { id: 'c', agent: 'codex', session_id: null, live: true, pause: null, last_seq: 3, state, events: [
+    { seq: 2, at: 0, type: 'assistant_message', id: 'msg', text: 'Later output' },
+    newer,
+  ], partial: false });
+  expect(v.rows.map((row) => row.key)).toEqual(['1', '2', '3']);
+  expect(v.pending.map((row) => row.requestId)).toEqual(['older', 'newer']);
+});

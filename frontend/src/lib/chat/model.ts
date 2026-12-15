@@ -71,6 +71,12 @@ export type Row = Base &
     | { kind: 'reset'; reset: ResetKind; trigger: string | null }
   );
 
+export type RequestRow = Extract<Row, { kind: 'permission' | 'question' }>;
+
+function openRequests(rows: Row[]) {
+  return rows.filter((row): row is RequestRow => (row.kind === 'permission' || row.kind === 'question') && !row.done);
+}
+
 export interface Totals {
   input: number;
   output: number;
@@ -89,7 +95,7 @@ export interface ChatView {
   hidden: number;
   plan: PlanEntry[] | null;
   /** Requests waiting for an answer, oldest first. */
-  pending: Row[];
+  pending: RequestRow[];
   lastTurn: ChatState['last_turn'];
   /** Paused on a usage limit until oodi resumes it. */
   pause: ChatPause | null;
@@ -196,27 +202,26 @@ export function applySnapshot(view: ChatView, snapshot: ChatSnapshot) {
   // Not echoed by now, a prompt sent before a reconnect was lost.
   view.prompted = false;
   view.background = snapshot.state.background;
-  const pending = new Set(snapshot.state.pending.map((event) => requestOf(event)));
+  // An agent can reuse request IDs. Only the exact pending event is open.
+  const pending = new Map(snapshot.state.pending.map((event) => [String(event.seq), event]));
   for (const row of view.rows) {
     if (row.kind !== 'permission' && row.kind !== 'question') continue;
-    const done = !pending.has(row.requestId);
+    const done = !pending.delete(row.key);
+    if (!done) indexOf(view).set(`r:${row.requestId}`, row);
     if (row.done !== done) {
       row.done = done;
       if (!done) row.outcome = null;
       row.rev++;
     }
   }
-  // Pending requests older than the events sent.
-  for (const event of snapshot.state.pending) {
-    if (!indexOf(view).has(`r:${requestOf(event)}`)) push(view, event);
+  // Pending requests can predate the retained events. Restore their markers in order.
+  if (pending.size) {
+    for (const event of pending.values()) push(view, event);
+    view.rows.sort((a, b) => Number(a.key) - Number(b.key));
   }
-  view.pending = view.rows.filter((row) => (row.kind === 'permission' || row.kind === 'question') && !row.done);
+  view.pending = openRequests(view.rows);
   view.lastSeq = snapshot.last_seq;
   view.version++;
-}
-
-function requestOf(event: SeqEvent): string | null {
-  return event.type === 'permission' || event.type === 'question' ? event.request_id : null;
 }
 
 /** Applies events after the view's last; returns whether anything changed. */
@@ -230,7 +235,7 @@ export function apply(view: ChatView, events: SeqEvent[]): boolean {
   }
   if (changed) {
     trim(view);
-    view.pending = view.rows.filter((row) => (row.kind === 'permission' || row.kind === 'question') && !row.done);
+    view.pending = openRequests(view.rows);
     view.version++;
   }
   return changed;
@@ -239,7 +244,15 @@ export function apply(view: ChatView, events: SeqEvent[]): boolean {
 function add(view: ChatView, row: Row) {
   view.rows.push(row);
   const id = rowId(row);
-  if (id) indexOf(view).set(id, row);
+  if (!id) return;
+  const index = indexOf(view);
+  const previous = index.get(id);
+  if ((previous?.kind === 'permission' || previous?.kind === 'question') && !previous.done) {
+    // The host replaces an outstanding request with the same ID.
+    previous.done = true;
+    previous.rev++;
+  }
+  index.set(id, row);
 }
 
 function trim(view: ChatView) {
