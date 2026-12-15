@@ -128,22 +128,31 @@ export function PaneTitleBar({
   );
 }
 
-/** Opaque: the secondary fill is translucent, and the button sits over output. */
-function ShowChatButton({ onClick }: { onClick: () => void }) {
+/** Opaque: the secondary fill is translucent, which wallpapers would show through. */
+function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact?: boolean }) {
   return (
-    <span className="pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]">
+    <span
+      className={clsx(
+        'pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]',
+        isCompact && 'min-w-0 shrink!',
+      )}
+    >
       <Button
         size="sm"
         variant="secondary"
         label="Show chat"
         onClick={onClick}
+        className={isCompact ? 'h-5! min-w-0' : undefined}
         onMouseDown={(e) => e.preventDefault()}
       />
     </span>
   );
 }
 
-/** The pane's badges without a title bar; only its controls take the pointer. */
+/** Insets of a terminal under `PaneCorner`, which must fit in it to cover no output. */
+export const PANE_CORNER_INSET = 'top-6 bottom-2';
+
+/** The pane's badges without a title bar, above its output; only its controls take the pointer. */
 export function PaneCorner({
   index,
   status,
@@ -163,9 +172,15 @@ export function PaneCorner({
   onShowChat?: () => void;
   owner?: string;
 }) {
+  // Labels truncate before the controls do; the narrowest panes drop the owner and pull request.
   return (
-    <HStack gap={2} vAlign="center" className="pointer-events-none absolute top-2 right-2 z-3">
-      {onShowChat && <ShowChatButton onClick={onShowChat} />}
+    <HStack
+      gap={1}
+      vAlign="center"
+      justify="end"
+      className="pointer-events-none @container absolute inset-x-3 top-0.5 z-3 h-5 *:flex-none"
+    >
+      {onShowChat && <ShowChatButton onClick={onShowChat} isCompact />}
       {latexCount > 0 && (
         <ToggleButton
           size="sm"
@@ -174,19 +189,23 @@ export function PaneCorner({
           isPressed={false}
           onPressedChange={onToggleLatex}
           onMouseDown={(e) => e.preventDefault()}
-          className="pointer-events-auto"
+          className="pointer-events-auto h-5!"
         />
       )}
       {owner && (
-        <span className="pointer-events-auto">
+        <span className="pointer-events-auto flex min-w-0 shrink-999! @max-3xs:hidden">
           <OwnerToken name={owner} />
         </span>
       )}
-      {forge && <ForgeBadge status={forge} />}
-      <span className="pointer-events-auto">
-        <AgentStatusBadge status={status} />
+      {forge && (
+        <span className="flex min-w-0 shrink-999! @max-3xs:hidden">
+          <ForgeBadge status={forge} size="sm" />
+        </span>
+      )}
+      <span className="pointer-events-auto flex min-w-0 shrink-999! overflow-hidden empty:hidden">
+        <AgentStatusBadge status={status} className="min-w-0" />
       </span>
-      <Token color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
+      <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
     </HStack>
   );
 }

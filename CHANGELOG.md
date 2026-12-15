@@ -25,6 +25,9 @@ actions, saved state, and API types can change in any release.
 - When no commands match your search, the command palette shows only
   Esc to close it
   ([#463](https://github.com/oodi-dev/oodi/pull/463)).
+- The pane number and the badges beside it no longer cover the end of the
+  terminal's first row. They sit in a slim strip above the output
+  ([#467](https://github.com/oodi-dev/oodi/pull/467)).
 
 ## [0.0.252] - 2026-12-14
 
