@@ -69,9 +69,15 @@ message can go to it two ways:
   button does the same. With no turn running, `Ctrl+Enter` sends as Enter
   does.
 - Esc in the message box, or **Stop**, interrupts the turn.
-- A permission request shows the options the agent offers, and a question
-  its choices and a box for another answer. The first answer from any client
-  wins; the pane also takes a number.
+- Questions and permission requests stay above the message box, oldest
+  first. Use the arrows to switch requests, or collapse the panel to one
+  line. Select a request in the transcript to reopen it. Your draft stays
+  with the question.
+- Choose a permission option. For a question, pick an option, type an
+  answer or select **Skip**. Sending a message leaves an open Codex
+  question marked **Needs you** until you answer or skip it. The first
+  answer from any client wins. In the terminal, type an option number
+  to answer the oldest request.
 
 Work a Claude Code, Codex, or Grok Build agent leaves running after its
 turn, such as a background shell, a monitor, or a background subagent, makes

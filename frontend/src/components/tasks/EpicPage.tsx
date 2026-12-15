@@ -262,6 +262,7 @@ export function EpicPage({
   return (
     <AgentSplit
       data-epic-page={epic.id}
+      details={{ 'data-epic-details': '' }}
       scrollsToAgent
       agent={
         // Not once its agent is gone, though its pane may stay.

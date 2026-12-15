@@ -8,11 +8,20 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Chat keeps open questions and permission requests above the message box.
+  You can switch between requests, collapse them, or skip a question.
+  Sending a message leaves open Codex questions pending
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A121-pin-chat-requests)).
+
 ### Fixed
 
+- Keyboard focus rings in Agents no longer cover text and step bars
+  ([#462](https://github.com/oodi-dev/oodi/pull/462)).
 - On narrow screens, empty lists in Tasks and Needs you keep the active
   filter visible so you can tap to clear it
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A125-keep-task-filter-visible)).
+  ([#465](https://github.com/oodi-dev/oodi/pull/465)).
 
 ## [0.0.252] - 2026-12-14
 
