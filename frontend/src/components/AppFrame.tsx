@@ -143,6 +143,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     closeSurfaces();
     setOverlay({ mode: 'prompt', title: 'New session', value: '', action: 'new-session' });
   };
+  const agentsRoute = parseAgentsPath(location.pathname);
+  const agentsTab = agentsRoute?.tab;
   const [pinTop, setPinTop] = useState(true);
   const [topEl, setTopEl] = useState<HTMLDivElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -153,15 +155,19 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     const measure = () => {
       // The list's room with them pinned: unpinned, it shares the scroller.
       const room = pinTop ? scroller.clientHeight : scroller.clientHeight - topEl.offsetHeight;
-      setPinTop(room >= MIN_SESSION_LIST_HEIGHT + (pinTop ? 0 : PIN_HYSTERESIS));
+      const pin = room >= MIN_SESSION_LIST_HEIGHT + (pinTop ? 0 : PIN_HYSTERESIS);
+      setPinTop(pin);
+      // Wait for Views to settle. The scroller's scroll padding clears both fades.
+      if (pin === pinTop && agentsTab) {
+        scroller.querySelector(`[data-agents-page="${agentsTab}"]`)?.scrollIntoView({ block: 'nearest' });
+      }
     };
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
     observer.observe(topEl);
     return () => observer.disconnect();
-  }, [scroller, topEl, pinTop]);
+  }, [scroller, topEl, pinTop, agentsTab]);
   const agentsShown = isAgentsPath(location.pathname);
-  const agentsRoute = parseAgentsPath(location.pathname);
   // The drawer is expanded whatever the saved setting.
   const statusScrolls = collapsed && !drawer ? shortRail : shortNav;
   const needsYou = useNeedsYou();

@@ -1531,6 +1531,51 @@ try {
   await setTailscale(null);
   await expanded(true);
 
+  const prefixKey = async (key: string) => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press(key);
+  };
+  // Usage is the last page. Keep the entire link clear of the scroll fades and fixed controls.
+  const expectUsageInView = async () => {
+    await settled(page);
+    await waitForAsync(page, () => {
+      const body = document.querySelector('.btm-nav-body')!.parentElement!;
+      const link = body.querySelector('[data-agents-page="usage"][aria-current="page"]');
+      if (!link) return false;
+      const view = body.getBoundingClientRect();
+      const row = link.getBoundingClientRect();
+      const style = getComputedStyle(body);
+      const top = Math.min(body.scrollTop, parseFloat(style.scrollPaddingTop));
+      const bottom = Math.min(body.scrollHeight - body.clientHeight - body.scrollTop, parseFloat(style.scrollPaddingBottom));
+      const x = row.left + row.width / 2;
+      return (
+        row.top >= view.top + top - 1 &&
+        row.bottom <= view.bottom - bottom + 1 &&
+        link.contains(document.elementFromPoint(x, row.top + 1)) &&
+        link.contains(document.elementFromPoint(x, row.bottom - 1))
+      );
+    });
+  };
+  for (const expand of [true, false]) {
+    await expanded(expand);
+    await page.setViewportSize({ width: 1150, height: 530 });
+    await settled(page);
+    await prefixKey('u');
+    await page.waitForURL(/\/agents\/usage$/);
+    await expectUsageInView();
+    await page.setViewportSize({ width: 900, height: 330 });
+    await expectUsageInView();
+    assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
+    await navBody.evaluate((body) => (body.scrollTop = 0));
+    await settled(page);
+    assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expectUsageInView();
+    await pageLink('live').click();
+    await page.waitForURL(/\/agents\/live$/);
+  }
+  await expanded(true);
+
   // Many cores: the CPU plot groups them so its bars stay left of the average.
   const cores = await context.newPage();
   await cores.routeWebSocket(/\/ws\/sysstat/, (ws) => {
@@ -1655,10 +1700,6 @@ try {
       throw new Error(`${step} at ${page.url()} (${page.viewportSize()?.width}px): focus on ${at}`);
     });
   const viewHasFocus = (step: string) => focusOn('[data-agents-view]', step);
-  const prefixKey = async (key: string) => {
-    await page.keyboard.press('Control+a');
-    await page.keyboard.press(key);
-  };
   const filterThenSwitch = async (key: string, query: string, to: RegExp) => {
     await page.keyboard.press('/');
     await focusOn('[data-agent-filter] input', `/ before prefix ${key}`);
