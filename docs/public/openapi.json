@@ -5970,7 +5970,7 @@
           "Team"
         ],
         "summary": "List members",
-        "description": "Team mode's members, with their roles and how many passkeys each has. Admins only.",
+        "description": "Team mode's members, with their roles and how many passkeys each has. With single sign-on, also whether the identity provider still admits them (`suspended` if not), when it last said so (`checked`), and why the latest check failed (`check_error`). Admins only.",
         "operationId": "list-members",
         "responses": {
           "200": {
@@ -12151,6 +12151,7 @@
           "role",
           "created",
           "disabled",
+          "suspended",
           "passkeys",
           "linked"
         ],
@@ -12196,6 +12197,10 @@
           "disabled": {
             "type": "boolean"
           },
+          "suspended": {
+            "type": "boolean",
+            "description": "Whether the identity provider no longer admits them: they have no\naccess until they sign in through it again."
+          },
           "passkeys": {
             "type": "integer",
             "description": "How many passkeys they can sign in with. With single sign-on, only\nadmins can; others use theirs once, to link their account.",
@@ -12204,6 +12209,22 @@
           "linked": {
             "type": "boolean",
             "description": "Whether they sign in through the identity provider, which then sets\ntheir role."
+          },
+          "checked": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last said it admits them, at a sign-in or an hourly check, in\nUnix seconds. `null` if never, or for anyone not linked.",
+            "minimum": 0
+          },
+          "check_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the latest check got no answer, if it didn't. That suspends\nnobody."
           }
         }
       },

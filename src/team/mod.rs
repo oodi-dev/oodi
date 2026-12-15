@@ -15,6 +15,7 @@ pub mod photos;
 pub mod removal;
 mod run_as;
 pub mod sso;
+pub mod sso_checks;
 #[cfg(test)]
 mod sso_tests;
 pub mod users;
@@ -105,7 +106,7 @@ pub fn actor() -> Option<Uuid> {
 }
 
 /// Runs `work` until it ends or, for a pane token, its pane closes or its
-/// owner is disabled; `None` then. For what outlives its request's check:
+/// owner is disabled or suspended; `None` then. For what outlives its request's check:
 /// WebSockets and streamed or long-polled replies.
 pub async fn while_valid<F: std::future::Future>(
     principal: Option<Principal>,
@@ -167,6 +168,8 @@ pub struct Team {
     /// Single-use setup codes (`oodi team-setup`), which stand in for the
     /// token where it can't be used: at a relayed team URL.
     setup_codes: Mutex<Vec<(String, Instant)>>,
+    /// Members the provider gave no answer about, and why.
+    check_failures: Mutex<HashMap<Uuid, sso_checks::Failed>>,
     /// Connections members opened, to cut once what signed them in ends.
     /// Weak, so finished connections drop out.
     connections: Mutex<HashMap<usize, (Holder, std::sync::Weak<Live>)>>,
@@ -330,6 +333,7 @@ impl Team {
             used: Mutex::default(),
             starts: Default::default(),
             setup_codes: Mutex::default(),
+            check_failures: Mutex::default(),
             connections: Mutex::default(),
             #[cfg(test)]
             between: Mutex::default(),
@@ -387,7 +391,7 @@ impl Team {
     }
 
     /// Registers a connection acting for `member`: cut once the member is
-    /// disabled or removed, or `session` (if any) ends. The latest request
+    /// disabled, suspended, or removed, or `session` (if any) ends. The latest request
     /// on a connection decides, as proxies reuse them. Callers that checked
     /// the store hold its lock (lock order: store, then connections).
     pub fn track(&self, member: Uuid, session: Option<[u8; 16]>, connection: &Connection) {
@@ -416,7 +420,7 @@ impl Team {
                 Some(id) => store
                     .signed_in(id, now)
                     .is_some_and(|m| m.id == holder.member),
-                None => store.member(holder.member).is_some_and(|m| !m.disabled),
+                None => store.member(holder.member).is_some_and(Member::active),
             };
             if valid {
                 return true;
@@ -560,12 +564,18 @@ impl Team {
     }
 
     /// The home new work for `member` runs in: an error for a member who is
-    /// gone, disabled, or has no valid handle, so it never runs as the server.
+    /// gone, disabled, suspended, or has no valid handle, so it never runs as the server.
     pub fn work_home(&self, member: Uuid) -> Result<(PathBuf, homes::Profile), String> {
         let store = self.store.lock().unwrap();
         let member = store.member(member).ok_or("that member no longer exists")?;
         if member.disabled {
             return Err(format!("{} is disabled", member.name));
+        }
+        if member.suspended {
+            return Err(format!(
+                "{} is suspended until they sign in through the identity provider again",
+                member.name
+            ));
         }
         let home = homes::home_of(&member.handle)
             .ok_or_else(|| format!("{} has no valid home", member.name))?;
@@ -638,7 +648,7 @@ impl Team {
     }
 
     /// What a pane token acts as: its pane's owner, while the pane exists
-    /// and its owner is an enabled member.
+    /// and its owner is an active member.
     pub async fn pane_principal(&self, token: &str) -> Option<Principal> {
         let pane = self.keys.verify_pane_token(token)?;
         let owner = self.state.get()?.read().await.find_pane(pane)?.owner?;
@@ -670,7 +680,7 @@ impl Team {
         tokio::time::timeout(REVOKE_GRACE, work).await.ok()
     }
 
-    /// Whether `pane` exists and is still `owner`'s, an enabled member.
+    /// Whether `pane` exists and is still `owner`'s, an active member.
     async fn pane_holds(&self, pane: Uuid, owner: Uuid) -> bool {
         let Some(state) = self.state.get() else {
             return false;
@@ -688,12 +698,12 @@ impl Team {
             .lock()
             .unwrap()
             .member(owner)
-            .is_some_and(|m| !m.disabled)
+            .is_some_and(Member::active)
     }
 
     /// Resolves once a pane token for `pane` no longer acts as `owner`:
     /// checked on each state broadcast (panes closing) and every few
-    /// seconds (members disabled).
+    /// seconds (members disabled or suspended).
     pub(crate) async fn pane_revoked(&self, pane: Uuid, owner: Uuid) {
         let Some(state) = self.state.get() else {
             return;
@@ -724,7 +734,7 @@ impl Team {
                 .lock()
                 .unwrap()
                 .member(*id)
-                .is_some_and(|m| m.role == Role::Admin && !m.disabled),
+                .is_some_and(|m| m.role == Role::Admin && m.active()),
             Principal::Guest(_) => false,
         }
     }
@@ -860,6 +870,9 @@ impl Team {
                     "This member is disabled. Ask an admin.".into(),
                 ));
             }
+            if member.suspended {
+                return Err(self.suspended());
+            }
             let passkey = member
                 .passkeys()
                 .find(|p| p.id == credential_id)
@@ -877,7 +890,7 @@ impl Team {
         let mut store = self.store.lock().unwrap();
         let entry = store
             .member_mut(member)
-            .filter(|m| !m.disabled)
+            .filter(|m| m.active())
             .ok_or_else(unknown)?;
         let links = self.sso.is_some() && entry.role != Role::Admin;
         if !links {
@@ -1046,6 +1059,7 @@ impl Team {
                 last_sign_in: Some(now),
                 photo: None,
                 disabled: false,
+                suspended: false,
                 sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                     id: id.clone(),
                     label,
@@ -1142,6 +1156,7 @@ impl Team {
             last_sign_in: Some(now),
             photo: None,
             disabled: false,
+            suspended: false,
             sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                 id: id.clone(),
                 label,
@@ -1424,6 +1439,7 @@ impl Team {
             last_sign_in: None,
             photo: None,
             disabled: false,
+            suspended: false,
             sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                 id: b64().encode(credential),
                 label: "Seeded".into(),
@@ -1739,8 +1755,12 @@ pub fn routes() -> Router {
         .merge(sso::routes())
 }
 
-/// Cuts members' connections whose sessions expired, every minute.
+/// Cuts members' connections whose sessions expired, every minute, and asks
+/// the identity provider about its members.
 pub fn spawn_maintenance(team: Arc<Team>) {
+    if team.sso.is_some() {
+        tokio::spawn(sso_checks::run(team.clone()));
+    }
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
@@ -1836,6 +1856,7 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
                 last_sign_in: None,
                 photo: None,
                 disabled: false,
+                suspended: false,
                 sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                     id: seed.credential_id,
                     label: "Seeded".into(),

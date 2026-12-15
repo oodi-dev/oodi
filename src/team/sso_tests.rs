@@ -42,6 +42,10 @@ struct State {
     key_id: String,
     /// What its photo endpoints answer: 404 if `None`.
     photo: Option<(StatusCode, Vec<u8>)>,
+    /// Sends no ID token with a refresh.
+    silent: bool,
+    /// Refresh tokens it was asked with.
+    refreshes: Vec<String>,
     exchanges: usize,
     discoveries: usize,
 }
@@ -209,6 +213,9 @@ impl State {
         other: &rsa::KeyPair,
     ) -> Response {
         self.exchanges += 1;
+        if let Some(token) = form.get("refresh_token") {
+            self.refreshes.push(token.clone());
+        }
         if let Some((status, error)) = self.fails {
             let status = StatusCode::from_u16(status).unwrap();
             let answer = json!({ "error": error, "error_description": "ada@example.com" });
@@ -216,19 +223,29 @@ impl State {
         }
         assert_eq!(form["client_id"], CLIENT);
         assert_eq!(form["client_secret"], SECRET);
-        assert_eq!(form["redirect_uri"], format!("{ORIGIN}/sso/callback"));
-        let challenge = b64().encode(digest::digest(
-            &digest::SHA256,
-            form["code_verifier"].as_bytes(),
-        ));
-        let Some((nonce, expected)) = self.codes.remove(&form["code"]) else {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid_grant" })),
-            )
-                .into_response();
+        let refreshing = form["grant_type"] == "refresh_token";
+        let nonce = if refreshing {
+            // Entra sends an ID token only if asked for `openid` again.
+            let scopes = form.get("scope").map(String::as_str);
+            let entra = "openid profile email offline_access User.Read";
+            assert_eq!(scopes, (!google).then_some(entra));
+            None
+        } else {
+            assert_eq!(form["redirect_uri"], format!("{ORIGIN}/sso/callback"));
+            let challenge = b64().encode(digest::digest(
+                &digest::SHA256,
+                form["code_verifier"].as_bytes(),
+            ));
+            let Some((nonce, expected)) = self.codes.remove(&form["code"]) else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": "invalid_grant" })),
+                )
+                    .into_response();
+            };
+            assert_eq!(challenge, expected, "PKCE");
+            Some(nonce)
         };
-        assert_eq!(challenge, expected, "PKCE");
         let mut claims = json!({
             "iss": self.issuer,
             "aud": CLIENT,
@@ -253,6 +270,9 @@ impl State {
                 }
             }
         }
+        if refreshing {
+            claims.as_object_mut().unwrap().remove("nonce");
+        }
         let signer = if self.forge { other } else { key };
         let mut answer = json!({
             "access_token": "access",
@@ -260,6 +280,9 @@ impl State {
             "expires_in": 3600,
             "id_token": jwt(signer, &self.key_id, &claims),
         });
+        if refreshing && self.silent {
+            answer.as_object_mut().unwrap().remove("id_token");
+        }
         if let Some(refresh) = &self.refresh {
             answer["refresh_token"] = json!(refresh);
         }
@@ -889,6 +912,7 @@ impl Authenticator {
             last_sign_in: None,
             photo: None,
             disabled: false,
+            suspended: false,
             sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                 id: id.clone(),
                 label: "Test".into(),
@@ -1563,4 +1587,297 @@ async fn a_linked_photo_directory_is_refused() {
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(elsewhere).unwrap();
+}
+
+/// Checks `team`'s members as if `minutes` had passed.
+async fn check_after(team: &Team, minutes: u64) {
+    team.check_members(team.sso().unwrap(), now() + minutes * 60)
+        .await;
+}
+
+fn view(team: &Team, id: Uuid) -> api::MemberView {
+    team.members().into_iter().find(|m| m.id == id).unwrap()
+}
+
+#[tokio::test]
+async fn a_refused_member_is_suspended_until_they_sign_in_again() {
+    use crate::session::manager::SessionManager;
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    let (member, session) = sign_in(&team, &fake).await.unwrap();
+    let (exits, _) = tokio::sync::mpsc::unbounded_channel();
+    let (meta, _) = tokio::sync::mpsc::unbounded_channel();
+    let config = FileConfig::default();
+    let mut mgr = SessionManager::new("/bin/sh".into(), config, exits, meta, 8044, None);
+    let theirs = acting(Some(member), mgr.create_session(None)).await;
+    let pane = mgr.snapshot_by_id(theirs).unwrap().windows[0].panes[0].id;
+    let events = mgr.events().clone();
+    let state: crate::AppState = Arc::new(tokio::sync::RwLock::new(mgr));
+    team.set_state(state.clone(), events);
+    let token = team.test_pane_token(pane);
+    let terminal = opened(&team, &session);
+    assert!(team.pane_principal(&token).await.is_some());
+
+    // Not asked about again within the hour, then with the token kept.
+    check_after(&team, 49).await;
+    assert!(fake.state.lock().unwrap().refreshes.is_empty());
+    fake.set(|state| state.refresh = Some("refresh-2".into()));
+    check_after(&team, 60).await;
+    assert_eq!(refresh_token(&team, member).as_deref(), Some("refresh-2"));
+    assert!(!terminal.is_cut() && view(&team, member).checked > Some(now()));
+
+    // Whether or not they have a session; disabled at the provider now.
+    fake.set(|state| state.fails = Some((400, "invalid_grant")));
+    check_after(&team, 120).await;
+    assert_eq!(
+        fake.state.lock().unwrap().refreshes,
+        ["refresh-1", "refresh-2"]
+    );
+    let after = view(&team, member);
+    assert!(after.suspended && !after.disabled && after.check_error.is_none());
+    assert!(terminal.is_cut() && team.session(&session).is_none());
+    assert!(team.pane_principal(&token).await.is_none());
+    assert!(team.work_home(member).unwrap_err().contains("suspended"));
+    assert_eq!(refresh_token(&team, member), None);
+    // Their pane runs on.
+    assert!(state.read().await.find_pane(pane).is_some());
+    // A restart doesn't lift it.
+    assert!(view(&team_with(&dir, &fake, ""), member).suspended);
+
+    fake.set(|state| state.fails = None);
+    check_after(&team, 240).await;
+    assert!(view(&team, member).suspended);
+    let (again, new) = sign_in(&team, &fake).await.unwrap();
+    assert_eq!(again, member);
+    assert!(!view(&team, member).suspended);
+    assert_eq!(team.session(&new), Some(member));
+    // Only the new session.
+    assert!(team.session(&session).is_none());
+    assert!(team.pane_principal(&token).await.is_some());
+    assert!(team.work_home(member).is_ok());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn only_refusals_of_the_person_suspend() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    let (member, session) = sign_in(&team, &fake).await.unwrap();
+    let terminal = opened(&team, &session);
+    let signed_in = view(&team, member).checked;
+    let mut hours = 0;
+    for (status, error, says) in [
+        (401, "invalid_client", "secret may have expired"),
+        (400, "unauthorized_client", "refused oodi's request"),
+        (400, "made_up", "refused oodi's request"),
+        (400, "temporarily_unavailable", "can't be reached"),
+        // Whatever a failing server says.
+        (500, "invalid_grant", "can't be reached"),
+        (429, "invalid_grant", "can't be reached"),
+    ] {
+        hours += 1;
+        fake.set(|state| state.fails = Some((status, error)));
+        check_after(&team, hours * 60).await;
+        let after = view(&team, member);
+        assert!(!after.suspended && !terminal.is_cut(), "{error}");
+        assert!(after.check_error.unwrap().contains(says), "{error}");
+        assert_eq!(after.checked, signed_in);
+    }
+    // An answer that proves nothing, whose new token is kept all the same.
+    fake.set(|state| {
+        state.fails = None;
+        state.forge = true;
+        state.refresh = Some("refresh-2".into());
+    });
+    check_after(&team, (hours + 1) * 60).await;
+    assert!(!view(&team, member).suspended);
+    assert!(view(&team, member).check_error.unwrap().contains("log"));
+    assert_eq!(refresh_token(&team, member).as_deref(), Some("refresh-2"));
+    fake.set(|state| state.forge = false);
+    fake.claims(json!({ "oid": "oid-other" }));
+    check_after(&team, (hours + 2) * 60).await;
+    assert!(view(&team, member).check_error.is_some());
+    fake.claims(json!({}));
+    // Asked again within minutes rather than an hour.
+    check_after(&team, (hours + 2) * 60 + 10).await;
+    let after = view(&team, member);
+    assert!(after.check_error.is_none() && after.checked > signed_in);
+
+    // Down altogether, with nothing cached.
+    fake.set(|state| state.down = true);
+    let team = team_with(&dir, &fake, "");
+    check_after(&team, 24 * 60).await;
+    let after = view(&team, member);
+    assert!(!after.suspended && after.check_error.is_some());
+    // Interactions the provider wants do count.
+    fake.set(|state| {
+        state.down = false;
+        state.fails = Some((400, "interaction_required"));
+    });
+    check_after(&team, 25 * 60).await;
+    assert!(view(&team, member).suspended);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn checks_follow_roles() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let roles = "admin-role = \"oodi.admin\"\nmember-role = \"oodi.member\"";
+    let team = team_with(&dir, &fake, roles);
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    fake.claims(json!({ "roles": ["oodi.admin"] }));
+    let (url, cookie) = team
+        .link_by_session(team.sso().unwrap(), &grace.session(&team), None)
+        .await
+        .ok()
+        .unwrap();
+    assert!(finish(&team, &cookie, fake.authorize(&url)).await.is_ok());
+    let member = grace.member;
+
+    // Suspended, an admin's passkey is no way around it.
+    let before = grace.session(&team);
+    let terminal = opened(&team, &before);
+    fake.set(|state| state.fails = Some((400, "invalid_grant")));
+    check_after(&team, 60).await;
+    assert!(terminal.is_cut() && !team.is_admin(&Principal::Member(member)));
+    let Err(Refusal(status, says)) = grace.sign_in(&team) else {
+        panic!("a suspended admin's passkey works");
+    };
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(says.contains("Sign in with Microsoft"), "{says}");
+    fake.set(|state| state.fails = None);
+    sign_in(&team, &fake).await.unwrap();
+    grace.session(&team);
+
+    // An answer without an ID token says nothing of their role.
+    fake.claims(json!({ "roles": ["oodi.member"] }));
+    fake.set(|state| state.silent = true);
+    check_after(&team, 60).await;
+    assert!(team.is_admin(&Principal::Member(member)));
+    // Demoted, though the last admin: their passkey and its sessions go.
+    let by_passkey = grace.session(&team);
+    let terminal = opened(&team, &by_passkey);
+    fake.set(|state| state.silent = false);
+    check_after(&team, 120).await;
+    let after = view(&team, member);
+    assert!(after.role == Role::Member && after.passkeys == 0 && !after.suspended);
+    assert!(terminal.is_cut() && grace.sign_in(&team).is_err());
+    // Without any role, out.
+    fake.claims(json!({}));
+    check_after(&team, 180).await;
+    assert!(view(&team, member).suspended);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Google doesn't promise these claims in a refreshed ID token.
+#[tokio::test]
+async fn claims_google_leaves_out_change_nothing() {
+    let dir = temp();
+    let fake = Fake::start(true).await;
+    let rest = "hosted-domain = \"example.com\"\nadmins = [\"ada@example.com\"]";
+    let team = team_with(&dir, &fake, rest);
+    let (member, _) = sign_in(&team, &fake).await.unwrap();
+    for (hours, claims) in [
+        (1, json!({ "hd": null })),
+        (2, json!({ "email": null, "email_verified": null })),
+        (3, json!({ "email_verified": null })),
+    ] {
+        fake.claims(claims);
+        check_after(&team, hours * 60).await;
+        let after = view(&team, member);
+        assert!(!after.suspended && after.role == Role::Admin);
+        assert!(after.checked >= Some(now() + (hours * 60 - 1) * 60));
+    }
+    fake.claims(json!({ "email": "other@example.com" }));
+    check_after(&team, 240).await;
+    assert_eq!(view(&team, member).role, Role::Member);
+    fake.claims(json!({ "hd": "elsewhere.com" }));
+    check_after(&team, 300).await;
+    assert!(view(&team, member).suspended);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn without_a_refresh_token_access_ends_with_the_last_session() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    fake.set(|state| state.refresh = None);
+    fake.claims(json!({ "roles": ["oodi.admin"] }));
+    let rest = "admin-role = \"oodi.admin\"\nsession-hours = 2";
+    let team = team_with(&dir, &fake, rest);
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    let (url, cookie) = team
+        .link_by_session(team.sso().unwrap(), &grace.session(&team), None)
+        .await
+        .ok()
+        .unwrap();
+    assert!(finish(&team, &cookie, fake.authorize(&url)).await.is_ok());
+    // A passkey session, which the provider never hears of, doesn't add to it.
+    let by_passkey = grace.session(&team);
+    check_after(&team, 119).await;
+    assert!(!view(&team, grace.member).suspended);
+    check_after(&team, 121).await;
+    assert!(view(&team, grace.member).suspended);
+    assert!(team.session(&by_passkey).is_none());
+    assert!(fake.state.lock().unwrap().refreshes.is_empty());
+    // Signing out ends it too.
+    let (member, session) = sign_in(&team, &fake).await.unwrap();
+    assert!(!view(&team, member).suspended);
+    team.sign_out(&session, None).ok().unwrap();
+    check_after(&team, 0).await;
+    assert!(view(&team, member).suspended);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What the provider said of an older refresh token, or before the latest
+/// sign-in, doesn't undo that sign-in.
+#[tokio::test]
+async fn signing_in_during_a_check_wins() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    let provider = team.sso().unwrap();
+    let (member, _) = sign_in(&team, &fake).await.unwrap();
+    let later = now() + 3600;
+    let refused = || sso::Checked {
+        refresh: None,
+        outcome: Err(sso::CheckFailure::Refused),
+    };
+    let asked = team.due(provider, later).remove(0);
+    fake.set(|state| state.refresh = Some("refresh-2".into()));
+    let (_, session) = sign_in(&team, &fake).await.unwrap();
+    team.settle_check(provider, &asked, refused(), later);
+    assert_eq!(team.session(&session), Some(member));
+    assert_eq!(refresh_token(&team, member).as_deref(), Some("refresh-2"));
+
+    // The same token still held: it is spent, but the sign-in stands.
+    let asked = team.due(provider, later).remove(0);
+    {
+        let mut store = team.store.lock().unwrap();
+        let entry = store.member_mut(member).unwrap();
+        entry.identities_mut().next().unwrap().last_used = Some(later);
+    }
+    team.settle_check(provider, &asked, refused(), later);
+    assert_eq!(team.session(&session), Some(member));
+    assert_eq!(refresh_token(&team, member), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Without the provider they were refused by, nothing would lift a
+/// suspension, nor may turning it off let them back in.
+#[tokio::test]
+async fn turning_sso_off_disables_the_suspended() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let mut team = team_with(&dir, &fake, "");
+    let (member, _) = sign_in(&team, &fake).await.unwrap();
+    fake.set(|state| state.fails = Some((400, "invalid_grant")));
+    check_after(&team, 60).await;
+    team.use_sso(None).unwrap();
+    let after = view(&team, member);
+    assert!(after.disabled && !after.suspended);
+    std::fs::remove_dir_all(dir).unwrap();
 }

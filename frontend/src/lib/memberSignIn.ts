@@ -15,3 +15,36 @@ export function disableNote(member: Pick<MemberView, 'linked'>, sso: string | nu
   if (!sso || member.linked) return note;
   return `${note} They aren’t linked to ${sso}, so it could still let them in as a new member: remove their access there too.`;
 }
+
+export type CheckSummary = {
+  /** The last successful check: of the members in `failed`, if any, the oldest. */
+  at: number | null;
+  /** Whom the provider gave no answer about, and why. */
+  failed: { names: string[]; reason: string } | null;
+};
+
+/** The hourly checks with the identity provider, summed up; `null` with nobody to check. */
+export function checkSummary(
+  members: Pick<MemberView, 'name' | 'linked' | 'suspended' | 'checked' | 'check_error'>[],
+): CheckSummary | null {
+  const checked = members.filter((member) => member.linked && !member.suspended);
+  if (!checked.length) return null;
+  const failed = checked.filter((member) => member.check_error !== null);
+  const times = (failed.length ? failed : checked).map((member) => member.checked ?? 0);
+  const at = failed.length ? Math.min(...times) : Math.max(...times);
+  return {
+    at: at || null,
+    failed: failed.length
+      ? {
+          names: failed.map((member) => member.name),
+          reason: [...new Set(failed.map((member) => member.check_error))].join(' '),
+        }
+      : null,
+  };
+}
+
+/** Names the members a check failed for, or counts more than two. */
+export function failedTitle(names: string[], sso: string): string {
+  const who = names.length > 2 ? `${names.length} members` : names.join(' and ');
+  return `Couldn’t check ${who} with ${sso}`;
+}

@@ -136,9 +136,12 @@ to the provider. Its menu on each member:
 | Enable | Lets them sign in again; their old sessions stay ended |
 | Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home. With [single sign-on](sso.md#removing-access), they can come back as a new member while the provider lets them in |
 
+With single sign-on, a member marked **Suspended** was refused by the provider.
+They have no access until they [sign in through it again](sso.md#losing-access).
+
 At least one enabled admin with a passkey must remain, so the last one can't
 be demoted, disabled, or removed here. A single sign-on provider can still
-[demote them](sso.md#keep-an-admin-with-a-passkey) when they sign in.
+[demote](sso.md#keep-an-admin-with-a-passkey) or suspend them.
 Invites an admin sent are revoked when they are demoted, disabled, or
 removed; those `oodi invite` printed with the access token stay.
 
@@ -199,8 +202,8 @@ cookie no longer works; your other browsers stay signed in. On a phone, use
 a synced passkey, or the QR code the browser offers to use one from another
 device.
 
-When a session ends (signing out, a removed passkey, a disabled or removed
-member, or expiry), oodi closes the connections it opened, so its terminals
+When a session ends (signing out, a removed passkey, a disabled, suspended, or
+removed member, or expiry), oodi closes the connections it opened, so its terminals
 stop at once rather than when the tab reloads.
 
 Sign-in and enrollment attempts are limited per client address (20 a
@@ -242,7 +245,7 @@ or MCP. Its shell, and popups over it, get a pane token in
 `OODI_AUTH_TOKEN` in place of the access token, so `oodi` and the agents in
 it act as that member: they can do what the member can, but not what only
 admins can. A pane token works only while its pane exists and its owner
-isn't disabled; connections it opened, such as `oodi events`, end then too. It is sent only as `Authorization: Bearer`, from the server's
+isn't disabled or [suspended](sso.md#losing-access); connections it opened, such as `oodi events`, end then too. It is sent only as `Authorization: Bearer`, from the server's
 machine, never through oodi connect.
 
 The pane's title bar (or its corner, with `show-pane-titles` off) names its
@@ -369,7 +372,7 @@ in their home, with the same variables:
   worktrees) runs `git` as the member who asked, so a push uses their
   credentials, Git config, and hooks.
 
-Work for a member who has since been removed or disabled fails rather than
+Work for a member who has since been removed, disabled, or suspended fails rather than
 run as the server.
 
 The native editor's language servers stay shared and run as the server.
@@ -421,7 +424,7 @@ Their work runs as their owner:
   starts in a pane of the owner's.
 - Epic docs are still committed as `oodi`.
 
-If the owner is disabled, their tasks and epics stop with an error rather
+If the owner is disabled or suspended, their tasks and epics stop with an error rather
 than running as the server. Canceling or cleaning up such a task runs as
 whoever does it. Removing a member passes their tasks and epics to whoever
 removes them (see [Removing a member](#removing-a-member)).
