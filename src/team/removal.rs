@@ -6,6 +6,7 @@ use serde::Serialize;
 use webauthn_rs::prelude::Uuid;
 
 use super::MemberName;
+use crate::saved_state::Unsaved::{Keep, Undo};
 use crate::session::manager::SessionManager;
 
 /// What removing a member affects, or did.
@@ -81,9 +82,9 @@ pub fn hand_over(mgr: &SessionManager, from: Uuid, to: Option<Uuid>) -> Result<H
     let mut handed = Handed::default();
     let result = (|| {
         // Workspaces first: tasks.json is saved only after them.
-        handed.workspaces = mgr.workspaces.reassign(None, Some(from), to)?;
-        handed.tasks = mgr.tasks.reassign(None, Some(from), to)?;
-        handed.epics = mgr.epics.reassign(None, Some(from), to)?;
+        handed.workspaces = mgr.workspaces.reassign(None, Some(from), to, Undo)?;
+        handed.tasks = mgr.tasks.reassign(None, Some(from), to, Undo)?;
+        handed.epics = mgr.epics.reassign(None, Some(from), to, Undo)?;
         Ok(())
     })();
     match result {
@@ -95,17 +96,18 @@ pub fn hand_over(mgr: &SessionManager, from: Uuid, to: Option<Uuid>) -> Result<H
     }
 }
 
-/// Undoes `hand_over`, as when removing the member then fails.
+/// Undoes `hand_over`, as when removing the member then fails. What can't
+/// be saved now is later.
 pub fn give_back(mgr: &SessionManager, handed: &Handed, from: Uuid, to: Option<Uuid>) {
     let results = [
         mgr.epics
-            .reassign(Some(&handed.epics), to, Some(from))
+            .reassign(Some(&handed.epics), to, Some(from), Keep)
             .map(drop),
         mgr.tasks
-            .reassign(Some(&handed.tasks), to, Some(from))
+            .reassign(Some(&handed.tasks), to, Some(from), Keep)
             .map(drop),
         mgr.workspaces
-            .reassign(Some(&handed.workspaces), to, Some(from))
+            .reassign(Some(&handed.workspaces), to, Some(from), Keep)
             .map(drop),
     ];
     for error in results.into_iter().filter_map(Result::err) {

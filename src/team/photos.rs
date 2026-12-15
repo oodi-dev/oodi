@@ -177,7 +177,7 @@ impl Team {
                 if !exists {
                     crate::ws::nvim::create_private_dir(&self.photos)?;
                 }
-                crate::connect::write_private(&path, photo)?;
+                crate::persistence::write_private(&path, photo)?;
             }
         }
         if changed {

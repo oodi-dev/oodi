@@ -467,6 +467,96 @@ fn state_check(report: &crate::saved_state::Report) -> HealthCheck {
     }
 }
 
+/// Free space below this is low: saving writes whole files, and agents fill
+/// disks with builds.
+const LOW_SPACE: u64 = 1 << 30;
+
+/// Whether tasks, workspaces, and epics can be saved in `dir`, as of the last
+/// save, and whether `free` bytes on its disk are enough.
+fn saving_check(
+    saving: &crate::saved_state::Saving,
+    dir: Option<&Path>,
+    free: Option<u64>,
+) -> HealthCheck {
+    let result = |status, value: String| {
+        let check = check(
+            "Saving",
+            "Saving tasks, workspaces, and epics, and free space on that disk.",
+            status,
+            value,
+        );
+        HealthCheck {
+            path: dir.map(display),
+            ..check
+        }
+    };
+    if dir.is_none() {
+        return result(HealthStatus::Warning, "Off".into())
+            .note("oodi found no state directory, so nothing is kept when it stops.");
+    }
+    let space = free.map(|free| {
+        let (gib, mib) = (free as f64 / (1u64 << 30) as f64, free >> 20);
+        if free < 1 << 30 {
+            format!("{mib} MiB free")
+        } else {
+            format!("{gib:.0} GiB free")
+        }
+    });
+    let low = free.is_some_and(|free| free < LOW_SPACE);
+    let mut notes: Vec<String> = saving
+        .failures
+        .iter()
+        .map(|failure| {
+            format!(
+                "Last error, {}: {}. Failing since {}.",
+                local_time(failure.at),
+                failure.error,
+                local_time(failure.since)
+            )
+        })
+        .collect();
+    if !saving.failures.is_empty() {
+        notes.push(
+            "Until saving works, your changes to them are refused. Changes oodi makes itself, as \
+             tasks go on, are kept in memory and lost if it stops. It keeps retrying."
+                .into(),
+        );
+    }
+    notes.extend(saving.off.iter().map(|why| {
+        format!("Saving some of them is off until you fix the file and restart oodi: {why}.")
+    }));
+    if low {
+        notes.push("The disk is almost full. Free some space, or saving will fail.".into());
+    }
+    let (status, value) = if !saving.failures.is_empty() {
+        (HealthStatus::Error, Some("Failing"))
+    } else if !saving.off.is_empty() {
+        (HealthStatus::Error, Some("Off"))
+    } else if low {
+        (HealthStatus::Warning, None)
+    } else {
+        (HealthStatus::Ok, Some("Working"))
+    };
+    let value = value.map(str::to_string).into_iter().chain(space);
+    let result = result(status, value.collect::<Vec<_>>().join(", "));
+    if notes.is_empty() {
+        result
+    } else {
+        result.note(notes.join(" "))
+    }
+}
+
+/// `seconds` since the Unix epoch, as the server's clock shows it.
+fn local_time(seconds: u64) -> String {
+    jiff::Timestamp::from_second(seconds as i64)
+        .map(|time| {
+            time.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S %Z")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 async fn shell_check(shell: String) -> HealthCheck {
     let purpose = "What new panes run.";
     let argv = crate::shell::argv(&shell);
@@ -722,7 +812,7 @@ fn language_servers() -> Vec<(String, LanguageServerConfig, String)> {
 /// Every check, named, none started.
 /// Agents and Git are found and run as `run_as`, the member asking.
 async fn plan(state: &AppState, run_as: RunAs) -> Plan {
-    let (shell, editor, vscode_kind, config_error, config_file, state_report) = {
+    let (shell, editor, vscode_kind, config_error, config_file, state_report, saving, state_dir) = {
         let state = state.read().await;
         let config = state.config();
         (
@@ -732,6 +822,11 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
             config.config_error.clone(),
             crate::config::config_path().map(|path| display(&path)),
             state.state_report().clone(),
+            state.saving(),
+            state
+                .epics
+                .root()
+                .and_then(|dir| dir.parent().map(Path::to_path_buf)),
         )
     };
     let vscode_name = match vscode_kind {
@@ -828,6 +923,13 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
                     config_check(config_file.as_deref(), config_error.as_deref())
                 }),
                 planned("Saved tasks", |_| async move { state_check(&state_report) }),
+                planned("Saving", |_| async move {
+                    let dir = state_dir.clone();
+                    let free = tokio::task::spawn_blocking(move || {
+                        crate::persistence::free_space(&dir?).ok()
+                    });
+                    saving_check(&saving, state_dir.as_deref(), free.await.ok().flatten())
+                }),
                 planned("Default shell", |_| shell_check(shell.clone())),
             ],
         ),
@@ -982,6 +1084,54 @@ pub(crate) mod tests {
         assert!(result.note.unwrap().contains(&display(&file)));
         std::fs::remove_file(&file).unwrap();
         assert_eq!(state_check(&report).status, HealthStatus::Ok);
+    }
+
+    #[test]
+    fn saving_shows_failures_and_low_space() {
+        use crate::saved_state::{Failure, Saving};
+        let dir = Some(Path::new("/state"));
+        let plenty = Some(50 << 30);
+        let ok = saving_check(&Saving::default(), dir, plenty);
+        assert_eq!(ok.status, HealthStatus::Ok);
+        assert_eq!(ok.value, "Working, 50 GiB free");
+        assert_eq!(ok.note, None);
+
+        let low = saving_check(&Saving::default(), dir, Some(300 << 20));
+        assert_eq!(low.status, HealthStatus::Warning);
+        assert_eq!(low.value, "300 MiB free");
+
+        let failing = Saving {
+            failures: vec![Failure {
+                error: "/state/tasks.json: No space left on device".into(),
+                since: 1_765_800_000,
+                at: 1_765_800_060,
+            }],
+            off: Vec::new(),
+        };
+        let failed = saving_check(&failing, dir, Some(0));
+        assert_eq!(failed.status, HealthStatus::Error);
+        assert_eq!(failed.value, "Failing, 0 MiB free");
+        let note = failed.note.unwrap();
+        for part in [
+            "No space left on device",
+            &local_time(1_765_800_000),
+            &local_time(1_765_800_060),
+            "almost full",
+        ] {
+            assert!(note.contains(part), "{note}");
+        }
+
+        let off = Saving {
+            off: vec!["oodi can't read /state/tasks.json when it started".into()],
+            failures: Vec::new(),
+        };
+        let off = saving_check(&off, dir, plenty);
+        assert_eq!(off.status, HealthStatus::Error);
+        assert!(off.note.unwrap().contains("/state/tasks.json"));
+        assert_eq!(
+            saving_check(&Saving::default(), None, None).status,
+            HealthStatus::Warning
+        );
     }
 
     #[test]

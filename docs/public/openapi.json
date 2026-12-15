@@ -3564,6 +3564,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "The task couldn't be saved, so it wasn't created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -3803,7 +3813,7 @@
             }
           },
           "409": {
-            "description": "The task's state doesn't allow it now, or Git or the forge failed",
+            "description": "The task's state doesn't allow it now, it couldn't be saved, or Git or the forge failed",
             "content": {
               "text/plain": {
                 "schema": {
@@ -4235,6 +4245,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "The workspace couldn't be saved, so it wasn't created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -4385,7 +4405,7 @@
             }
           },
           "409": {
-            "description": "Refused, with what a cleanup would lose, or Git failed, or an invalid task",
+            "description": "Refused, with what a cleanup would lose, or Git failed, it couldn't be saved, or an invalid task",
             "content": {
               "application/json": {
                 "schema": {
@@ -4849,7 +4869,7 @@
             }
           },
           "409": {
-            "description": "Refused",
+            "description": "Refused, or it couldn't be saved",
             "content": {
               "text/plain": {
                 "schema": {
@@ -7512,7 +7532,7 @@
             }
           },
           "423": {
-            "description": "An upgrade is in progress, the built-in Neovim has unsaved changes, or saved tasks, workspaces, or epics don't load",
+            "description": "An upgrade is in progress, the built-in Neovim has unsaved changes, or tasks, workspaces, or epics don't load or can't be saved",
             "content": {
               "text/plain": {
                 "schema": {

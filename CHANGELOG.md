@@ -31,6 +31,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- A change to a task, workspace, or epic that can't be saved, for example on a
+  full disk, now fails with an error instead of being lost at the next restart.
+  oodi keeps retrying the changes it makes itself, and Health shows failed
+  saves and low disk space
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A136-report-failed-saves)).
 - oodi no longer replaces a damaged or unreadable tasks, workspaces, or epics
   file with an empty one. It keeps the file and tells you where it is. In team
   mode the server doesn't start until the file is fixed, and `oodi upgrade`

@@ -32,10 +32,11 @@ use tokio::sync::{broadcast, watch, Notify};
 use uuid::Uuid;
 
 use crate::epics::EpicId;
-use crate::saved_state::{StoreFile, Stored};
+use crate::saved_state::{unsaved, Saver, Saving, Stored, Unsaved};
 use crate::telemetry::{Accepted, AgentUsage};
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase, Workspaces};
 use crate::AppState;
+use control::CreateError;
 
 pub use crate::agents::AgentCli;
 pub use crate::chat::drivers::Permissions;
@@ -1264,6 +1265,15 @@ impl Task {
         self.limit_wait = Some(next);
     }
 
+    /// Whether it differs from `before` in what's saved and sent.
+    fn differs(&self, before: &Task) -> bool {
+        let before = Task {
+            merge_in_flight: self.merge_in_flight,
+            ..before.clone()
+        };
+        before != *self
+    }
+
     /// Records what it waits for: closes the open wait when its attention
     /// cleared or changed, or the step it was in ended, and opens one for a
     /// new attention, in the current step or, outside one, the task.
@@ -1637,11 +1647,11 @@ impl File {
 #[derive(Default)]
 struct Inner {
     saved: Saved,
-    file: StoreFile,
+    saver: Saver,
     /// Tasks may be missing from `saved` (`Stored::complete`).
     incomplete: bool,
-    /// Usage was recorded since the last save, which `flush` saves and sends.
-    unsaved: bool,
+    /// Usage was recorded that clients don't have, which `flush` sends.
+    unsent: bool,
     /// When the previous server shut down, if it did so cleanly.
     stopped_at: Option<u64>,
     /// Repositories' names by `Task::repo`, for tasks without a workspace
@@ -1727,12 +1737,12 @@ impl Tasks {
         let mut inner = self.inner.lock().unwrap();
         inner.saved = saved;
         inner.stopped_at = inner.saved.stopped_at.take();
-        inner.file = tasks.file;
+        inner.saver = Saver::new(tasks.file, changed);
         inner.incomplete = !tasks.complete;
         if changed {
             self.save(&mut inner);
         } else if unsaved {
-            self.workspaces.ensure_saved();
+            let _ = self.workspaces.ensure_saved();
         }
         drop(inner);
         self.publish();
@@ -1966,12 +1976,13 @@ impl Tasks {
     }
 
     /// Gives the tasks owned by `from` (of `only`, if given) to `to`, in
-    /// one save: nothing changes if it fails. Returns those changed.
+    /// one save, or as `on_failure` says. Returns those changed.
     pub fn reassign(
         &self,
         only: Option<&[TaskId]>,
         from: Option<Uuid>,
         to: Option<Uuid>,
+        on_failure: Unsaved,
     ) -> Result<Vec<TaskId>, String> {
         let mut inner = self.inner.lock().unwrap();
         let chosen = |t: &Task| t.owner == from && only.is_none_or(|ids| ids.contains(&t.id));
@@ -1991,7 +2002,7 @@ impl Tasks {
             }
         };
         set(&mut inner, to);
-        if let Err(error) = self.try_save(&mut inner) {
+        if let (Err(error), Unsaved::Undo) = (self.try_save(&mut inner), on_failure) {
             set(&mut inner, from);
             return Err(error);
         }
@@ -2000,19 +2011,32 @@ impl Tasks {
         Ok(ids)
     }
 
-    /// Changes a task, then saves and broadcasts if `f` changed it.
+    /// Changes a task as a user asked, then saves and broadcasts if `f`
+    /// changed it. Nothing changes if `f` refuses or saving fails.
+    pub fn try_update<R, E: Into<String>>(
+        &self,
+        id: TaskId,
+        f: impl FnOnce(&mut Task) -> Result<R, E>,
+    ) -> Result<R, String> {
+        self.try_update_all(|tasks| {
+            let task = tasks
+                .iter_mut()
+                .find(|t| t.id == id)
+                .ok_or_else(|| format!("No task #{id}"))?;
+            f(task).map_err(Into::into)
+        })
+    }
+
+    /// Changes a task for the server itself, then saves and broadcasts if
+    /// `f` changed it. A change that can't be saved stays in memory, to be
+    /// saved later.
     pub fn update<R>(&self, id: TaskId, f: impl FnOnce(&mut Task) -> R) -> Option<R> {
         let mut inner = self.inner.lock().unwrap();
         let task = inner.saved.tasks.iter_mut().find(|t| t.id == id)?;
         let before = task.clone();
         let result = f(task);
         task.sync_waits(before.attention.as_ref());
-        // Neither saved nor sent.
-        let changed = Task {
-            merge_in_flight: task.merge_in_flight,
-            ..before
-        } != *task;
-        if changed {
+        if task.differs(&before) {
             self.save(&mut inner);
             drop(inner);
             self.publish();
@@ -2023,7 +2047,7 @@ impl Tasks {
     /// Cancels task `id` with `f`, which refuses or changes it. With
     /// `release`, its workspace, which must be active and claimed by the
     /// caller, becomes a standalone one in the same change, so the two never
-    /// disagree; a release tasks.json didn't take is undone and refused.
+    /// disagree; a change tasks.json didn't take is undone and refused.
     fn cancel<R>(
         &self,
         id: TaskId,
@@ -2063,8 +2087,7 @@ impl Tasks {
         }
         // Saved first: a crash before the workspace's change leaves it
         // naming the task as owner, and `load` gives it back.
-        let saved = self.try_save(&mut inner);
-        if let (Err(error), true) = (saved, release) {
+        if let Err(error) = self.try_save(&mut inner) {
             let task = inner.saved.tasks.iter_mut().find(|t| t.id == id)?;
             *task = before;
             return Some(Err(format!("The task wasn't canceled: {error}")));
@@ -2081,23 +2104,15 @@ impl Tasks {
         Some(result)
     }
 
-    /// Changes every task under one lock, so checks across tasks hold when
-    /// written, then saves and broadcasts if `f` says it changed them.
-    fn update_all<R>(&self, f: impl FnOnce(&mut Vec<Task>) -> (R, bool)) -> R {
+    /// Changes every task for the server itself, under one lock, so checks
+    /// across tasks hold when written, then saves and broadcasts if `f`
+    /// changed them. A change that can't be saved stays in memory, to be
+    /// saved later.
+    pub(crate) fn update_all<R>(&self, f: impl FnOnce(&mut Vec<Task>) -> R) -> R {
         let mut inner = self.inner.lock().unwrap();
-        let before: Vec<_> = inner
-            .saved
-            .tasks
-            .iter()
-            .map(|task| (task.id, task.attention.clone()))
-            .collect();
-        let (result, changed) = f(&mut inner.saved.tasks);
-        for task in &mut inner.saved.tasks {
-            if let Some((_, attention)) = before.iter().find(|(id, _)| *id == task.id) {
-                task.sync_waits(attention.as_ref());
-            }
-        }
-        if changed {
+        let before = inner.saved.tasks.clone();
+        let result = f(&mut inner.saved.tasks);
+        if settled(&before, &mut inner.saved.tasks) {
             self.save(&mut inner);
             drop(inner);
             self.publish();
@@ -2105,17 +2120,47 @@ impl Tasks {
         result
     }
 
-    /// Adds the task `make` returns, given its number and the other tasks.
+    /// `update_all` as a user asked: nothing changes if `f` refuses or
+    /// saving fails.
+    pub(crate) fn try_update_all<R>(
+        &self,
+        f: impl FnOnce(&mut Vec<Task>) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let before = inner.saved.tasks.clone();
+        let mut changed = false;
+        let result = f(&mut inner.saved.tasks).and_then(|value| {
+            changed = settled(&before, &mut inner.saved.tasks);
+            if changed {
+                self.try_save(&mut inner)?;
+            }
+            Ok(value)
+        });
+        if result.is_err() {
+            inner.saved.tasks = before;
+        } else if changed {
+            drop(inner);
+            self.publish();
+        }
+        result
+    }
+
+    /// Adds the task `make` returns, given its number and the other tasks,
+    /// unless it can't be saved.
     fn insert(
         &self,
         make: impl FnOnce(TaskId, &[Task]) -> Result<Task, String>,
-    ) -> Result<TaskId, String> {
+    ) -> Result<TaskId, CreateError> {
         let mut inner = self.inner.lock().unwrap();
         let id = inner.saved.next_id.max(1);
-        let task = make(id, &inner.saved.tasks)?;
-        inner.saved.next_id = id + 1;
+        let task = make(id, &inner.saved.tasks).map_err(CreateError::Invalid)?;
+        let next_id = std::mem::replace(&mut inner.saved.next_id, id + 1);
         inner.saved.tasks.push(task);
-        self.save(&mut inner);
+        if let Err(error) = self.try_save(&mut inner) {
+            inner.saved.tasks.pop();
+            inner.saved.next_id = next_id;
+            return Err(CreateError::Unsaved(error));
+        }
         drop(inner);
         self.publish();
         self.wake();
@@ -2160,29 +2205,18 @@ impl Tasks {
         epic: Option<EpicId>,
         epics: &crate::epics::Epics,
     ) -> Result<(), String> {
-        let mut inner = self.inner.lock().unwrap();
-        let task = inner
-            .saved
-            .tasks
-            .iter_mut()
-            .find(|t| t.id == id)
-            .ok_or_else(|| format!("No task #{id}"))?;
-        if task.epic == epic {
-            return Ok(());
-        }
-        if let Some(epic) = epic {
-            epics.check_joinable(epic)?;
-        }
-        task.epic = epic;
-        self.save(&mut inner);
-        drop(inner);
-        self.publish();
-        Ok(())
+        self.try_update(id, |task| {
+            if let Some(epic) = epic.filter(|_| task.epic != epic) {
+                epics.check_joinable(epic)?;
+            }
+            task.epic = epic;
+            Ok::<_, String>(())
+        })
     }
 
     /// Cancels draft `id` as it is, as its epic's group cancel does.
     pub fn cancel_draft(&self, id: TaskId, reason: &str) -> Result<(), String> {
-        let canceled = self.update(id, |task| {
+        let canceled = self.try_update(id, |task| {
             if task.phase != Phase::Draft {
                 return Err("The task isn't a draft".to_string());
             }
@@ -2192,7 +2226,6 @@ impl Tasks {
             task.cancel_reason = Some(reason.to_string());
             Ok(())
         });
-        let canceled = canceled.unwrap_or_else(|| Err(format!("No task #{id}")));
         if canceled.is_ok() {
             self.wake();
         }
@@ -2206,25 +2239,10 @@ impl Tasks {
         f(&inner.saved.tasks)
     }
 
-    /// `update_all` with a change that succeeds or changes nothing.
-    pub(crate) fn try_update_all<R>(
-        &self,
-        f: impl FnOnce(&mut Vec<Task>) -> Result<R, String>,
-    ) -> Result<R, String> {
-        self.update_all(|tasks| {
-            let result = f(tasks);
-            let changed = result.is_ok();
-            (result, changed)
-        })
-    }
-
     /// Unblocks tasks whose dependencies were merged and cancels those whose
     /// dependencies were canceled. Returns whether any changed.
     pub fn settle_dependencies(&self) -> bool {
-        self.update_all(|tasks| {
-            let changed = deps::settle(tasks);
-            (changed, changed)
-        })
+        self.update_all(|tasks| deps::settle(tasks))
     }
 
     /// The task whose current step runs in `pane_id`, and that step.
@@ -2323,16 +2341,22 @@ impl Tasks {
                 .iter_mut()
                 .any(|task| task.record_usage(pane, sample.agent, sample.at, &sample.usage));
         }
-        inner.unsaved |= recorded;
+        if recorded {
+            inner.unsent = true;
+            inner.saver.changed();
+        }
     }
 
     /// Saves and sends usage recorded since the last save.
     pub fn flush(&self) {
         let mut inner = self.inner.lock().unwrap();
-        if !inner.unsaved {
+        // A failed save is retried apart from this (`saved_state::spawn`).
+        if inner.saver.can_retry() && !inner.saver.failing() {
+            let _ = self.try_save(&mut inner);
+        }
+        if !std::mem::take(&mut inner.unsent) {
             return;
         }
-        self.save(&mut inner);
         drop(inner);
         // Not a change the runner or waiters need.
         let _ = self.events.send(self.message());
@@ -2376,25 +2400,69 @@ impl Tasks {
         let _ = self.events.send(self.message());
     }
 
-    /// Writes tasks.json once workspaces.json holds every workspace it
-    /// names; until then it's retried with the next change or `flush`.
+    /// Saves a change the caller then publishes and keeps either way.
     fn save(&self, inner: &mut Inner) {
         let _ = self.try_save(inner);
+        inner.unsent = false;
     }
 
-    /// `save`, saying whether tasks.json now holds the change.
+    /// Writes tasks.json once workspaces.json holds every workspace it
+    /// names. An error is for a change that's undone.
     fn try_save(&self, inner: &mut Inner) -> Result<(), String> {
-        inner.unsaved = false;
-        if matches!(inner.file, StoreFile::At(_)) && !self.workspaces.ensure_saved() {
-            tracing::warn!("not saving tasks before their workspaces");
-            inner.unsaved = true;
-            return Err("oodi couldn't save its workspaces".into());
+        if inner.saver.is_file() {
+            if let Err(error) = self.workspaces.ensure_saved() {
+                inner.saver.failed(error.clone());
+                return Err(unsaved("workspaces", &error));
+            }
         }
         inner
-            .file
-            .write(&inner.saved)
+            .saver
+            .save(&inner.saved)
+            .map_err(|error| unsaved("tasks", &error))
+    }
+
+    /// Saves what the file lacks, unless saving is off.
+    pub(crate) fn save_pending(&self) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        if !inner.saver.can_retry() {
+            return Ok(());
+        }
+        let inner = &mut *inner;
+        self.workspaces.save_pending()?;
+        inner
+            .saver
+            .save(&inner.saved)
             .map_err(|error| format!("oodi couldn't save its tasks ({error})"))
     }
+
+    /// Saves them and their workspaces as they are, to see whether that
+    /// works.
+    pub(crate) fn check_saving(&self) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        self.workspaces.check_saving()?;
+        self.try_save(&mut inner)
+    }
+
+    pub(crate) fn describe_saving(&self, saving: &mut Saving) {
+        self.inner.lock().unwrap().saver.describe(saving);
+    }
+}
+
+/// Follows up on a change of tasks from `before`: syncs their waits.
+/// Returns whether any changed.
+fn settled(before: &[Task], tasks: &mut [Task]) -> bool {
+    let mut changed = before.len() != tasks.len();
+    for (index, task) in tasks.iter_mut().enumerate() {
+        let old = before
+            .get(index)
+            .filter(|old| old.id == task.id)
+            .or_else(|| before.iter().find(|old| old.id == task.id));
+        if let Some(old) = old {
+            task.sync_waits(old.attention.as_ref());
+        }
+        changed |= old.is_none_or(|old| task.differs(old));
+    }
+    changed
 }
 
 /// Gives tasks the workspaces naming them as owner that they lost to a
@@ -2848,7 +2916,7 @@ pub fn submit(
     dependencies: &[Dependency],
     draft: bool,
 ) -> Result<TaskId, String> {
-    submit_in(state, request, dependencies, draft, None, None)
+    submit_in(state, request, dependencies, draft, None, None).map_err(CreateError::message)
 }
 
 /// `submit`, in `epic`, which must be open, owned by `owner`.
@@ -2859,14 +2927,18 @@ pub fn submit_in(
     draft: bool,
     epic: Option<EpicId>,
     owner: Option<Uuid>,
-) -> Result<TaskId, String> {
+) -> Result<TaskId, CreateError> {
     let profiles = &state.tasks.profiles;
     let config = state.tasks_config();
     let task = if draft {
-        draft_of(profiles, request.clone(), config)?
+        draft_of(profiles, request.clone(), config)
     } else {
-        checked(request.clone().resolve(profiles)?, config)?
-    };
+        request
+            .clone()
+            .resolve(profiles)
+            .and_then(|spec| checked(spec, config))
+    }
+    .map_err(CreateError::Invalid)?;
     state.tasks.insert(|id, tasks| {
         crate::team::check_owner(owner)?;
         let dependencies = deps::check(id, dependencies, &[], tasks)?;
@@ -3145,6 +3217,18 @@ async fn act_inner(
     ) {
         state.read().await.tasks.check_workspace(&task)?;
     }
+    // Before effects on the forge or the worktree, which stay even if the
+    // outcome can't be saved.
+    if matches!(
+        action,
+        TaskAction::FixChecks
+            | TaskAction::ResolveConflicts
+            | TaskAction::Merge
+            | TaskAction::SetMerge { .. }
+            | TaskAction::CleanUp { .. }
+    ) {
+        state.read().await.check_saving()?;
+    }
     let done: Result<(), String> = match action {
         TaskAction::Cancel { keep_workspace } => {
             let kept = keep_workspace.then(|| task.workspace.clone()).flatten();
@@ -3230,7 +3314,10 @@ async fn act_inner(
         }
         TaskAction::Retry => {
             let mgr = state.read().await;
-            mgr.tasks.update(id, |task| task.attention = None);
+            mgr.tasks.try_update(id, |task| {
+                task.attention = None;
+                Ok::<_, String>(())
+            })?;
             mgr.tasks.wake();
             Ok(())
         }
@@ -3247,9 +3334,7 @@ async fn act_inner(
                 mgr.tasks
                     .try_update_all(|tasks| within.as_planner(&mgr, tasks, id, actor, change))?;
             } else {
-                mgr.tasks
-                    .update(id, change)
-                    .ok_or_else(|| format!("No task #{id}"))??;
+                mgr.tasks.try_update(id, change)?;
             }
             if let Some(pause) = retired {
                 switch::retire(state, &mut mgr, pause);
@@ -3285,13 +3370,7 @@ async fn act_inner(
             };
             // A borrowed agent stays, without the step.
             let halting = old.filter(|pane| task.borrowed(*pane));
-            if let Some(pane) = old.filter(|_| halting.is_none()) {
-                if mgr.find_pane(pane).is_some() && !reuse_pane {
-                    close_agent_pane(state, &mut mgr, pane);
-                    crate::ws::control::broadcast_state(&mgr);
-                }
-            }
-            mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 if let Some(step) = task.current_step_mut() {
                     // A fresh chat, not the old one resumed, quoting the
                     // epic's docs as they are now.
@@ -3312,7 +3391,14 @@ async fn act_inner(
                     step.reported_at = None;
                 }
                 task.attention = None;
-            });
+                Ok::<_, String>(())
+            })?;
+            if let Some(pane) = old.filter(|_| halting.is_none()) {
+                if mgr.find_pane(pane).is_some() && !reuse_pane {
+                    close_agent_pane(state, &mut mgr, pane);
+                    crate::ws::control::broadcast_state(&mgr);
+                }
+            }
             drop(mgr);
             // Before its new agent starts, so the two don't edit together.
             halt_agents(state, &Vec::from_iter(halting)).await;
@@ -3328,7 +3414,7 @@ async fn act_inner(
             let _submitting = submitted(&prompting).await;
             let steps = task.steps.len();
             let mgr = state.read().await;
-            let marked = mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 if task.steps.len() != steps || task.phase != Phase::Running {
                     return Err(STEP_ENDED);
                 }
@@ -3351,8 +3437,7 @@ async fn act_inner(
                 }
                 task.attention = None;
                 Ok(())
-            });
-            marked.ok_or_else(|| format!("No task #{id}"))??;
+            })?;
             mgr.tasks.wake();
             Ok(())
         }
@@ -3380,7 +3465,7 @@ async fn act_inner(
         }
         TaskAction::Dismiss => {
             let mgr = state.read().await;
-            let dismissed = mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 if !task
                     .attention
                     .as_ref()
@@ -3392,8 +3477,7 @@ async fn act_inner(
                 step.dismissed = true;
                 task.attention = None;
                 Ok(())
-            });
-            dismissed.ok_or_else(|| format!("No task #{id}"))??;
+            })?;
             mgr.tasks.wake();
             Ok(())
         }
@@ -3404,7 +3488,7 @@ async fn act_inner(
             // The fix isn't to merge by itself.
             runner::disarm(state, &task).await?;
             let mgr = state.read().await;
-            let started = mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 let Some(pr) = task.pr.as_ref().filter(|_| task.phase == Phase::Ready) else {
                     return Err("The task has no pull request waiting");
                 };
@@ -3419,8 +3503,7 @@ async fn act_inner(
                 }
                 runner::fix_checks(task);
                 Ok(())
-            });
-            started.ok_or_else(|| format!("No task #{id}"))??;
+            })?;
             mgr.tasks.wake();
             Ok(())
         }
@@ -3434,12 +3517,12 @@ async fn act_inner(
             // The resolution isn't to merge by itself.
             runner::disarm(state, &task).await?;
             let mgr = state.read().await;
-            let started = mgr.tasks.update(id, |task| -> Result<(), &'static str> {
-                resolution::conflicting_pr(task)?;
-                runner::resolve_conflicts(task);
-                Ok(())
-            });
-            started.ok_or_else(|| format!("No task #{id}"))??;
+            mgr.tasks
+                .try_update(id, |task| -> Result<(), &'static str> {
+                    resolution::conflicting_pr(task)?;
+                    runner::resolve_conflicts(task);
+                    Ok(())
+                })?;
             mgr.tasks.wake();
             Ok(())
         }
@@ -3472,9 +3555,7 @@ async fn act_inner(
                 mgr.tasks
                     .try_update_all(|tasks| within.as_planner(&mgr, tasks, id, actor, add))?;
             } else {
-                mgr.tasks
-                    .update(id, add)
-                    .ok_or_else(|| format!("No task #{id}"))??;
+                mgr.tasks.try_update(id, add)?;
             }
             mgr.tasks.wake();
             Ok(())
@@ -3484,7 +3565,7 @@ async fn act_inner(
             expected_stages,
         } => {
             let mgr = state.read().await;
-            let removed = mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 changing_stages(task)?;
                 if expected_stages.is_some_and(|stages| stages != task.stages) {
                     return Err("Review stages changed; choose a stage again".into());
@@ -3497,8 +3578,7 @@ async fn act_inner(
                 }
                 task.stages.remove(index);
                 Ok(())
-            });
-            removed.ok_or_else(|| format!("No task #{id}"))??;
+            })?;
             mgr.tasks.wake();
             Ok(())
         }
@@ -3509,7 +3589,7 @@ async fn act_inner(
         TaskAction::SetMerge { merge } => {
             let cleaned_up = task.cleaned_up();
             let mgr = state.read().await;
-            let claimed = mgr.tasks.update(id, |task| {
+            let claimed = mgr.tasks.try_update(id, |task| {
                 if task.phase == Phase::Draft {
                     return Err("Edit the draft instead");
                 }
@@ -3535,8 +3615,7 @@ async fn act_inner(
                 // mode changes with it, so an interrupted one can be retried.
                 task.merge_in_flight = true;
                 Ok(Some(task.clone()))
-            });
-            let claimed = claimed.ok_or_else(|| format!("No task #{id}"))??;
+            })?;
             mgr.tasks.wake();
             drop(mgr);
             let Some(claimed) = claimed else {
@@ -3603,7 +3682,7 @@ async fn act_inner(
         TaskAction::UpdateDraft { request, epic } => {
             let mgr = state.read().await;
             let draft = draft_of(&mgr.tasks.profiles, *request, mgr.tasks_config())?;
-            let updated = mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 if task.phase != Phase::Draft {
                     return Err(NOT_DRAFT.to_string());
                 }
@@ -3625,9 +3704,8 @@ async fn act_inner(
                     owner: task.owner,
                     ..draft
                 };
-                Ok(())
-            });
-            updated.ok_or_else(|| format!("No task #{id}"))??;
+                Ok::<_, String>(())
+            })?;
             Ok(())
         }
         TaskAction::Start { request, epic } => {
@@ -3711,7 +3789,7 @@ async fn act_inner(
         }
         TaskAction::BackToDraft => {
             let mgr = state.read().await;
-            let moved = mgr.tasks.update(id, |task| {
+            mgr.tasks.try_update(id, |task| {
                 if task.phase != Phase::Blocked {
                     return Err("Only a blocked task can go back to a draft".to_string());
                 }
@@ -3722,9 +3800,8 @@ async fn act_inner(
                 if task.request.is_none() {
                     task.request = Some(TaskRequest::Explicit(spec_of(task, None)));
                 }
-                Ok(())
-            });
-            moved.ok_or_else(|| format!("No task #{id}"))??;
+                Ok::<_, String>(())
+            })?;
             Ok(())
         }
         TaskAction::Duplicate => {
@@ -3748,38 +3825,40 @@ fn duplicate(
 ) -> Result<TaskId, String> {
     let profiles = &mgr.tasks.profiles;
     let config = mgr.tasks_config();
-    mgr.tasks.insert(|new, tasks| {
-        crate::team::check_owner(owner)?;
-        let task = tasks
-            .iter()
-            .find(|t| t.id == id)
-            .ok_or_else(|| format!("No task #{id}"))?;
-        if !task.phase.finished() {
-            return Err("Only a finished task can be duplicated".into());
-        }
-        let workspace = task.workspace.and_then(|w| mgr.workspaces.get(w));
-        let spec = spec_of(task, workspace.as_ref());
-        let draft = draft_of(profiles, TaskRequest::Explicit(spec), config)?;
-        let dependencies = task
-            .dependencies
-            .iter()
-            .filter(|d| {
-                tasks.iter().any(|t| t.id == d.task)
-                    && !matches!(deps::link(d, tasks), deps::Link::Dead(_))
+    mgr.tasks
+        .insert(|new, tasks| {
+            crate::team::check_owner(owner)?;
+            let task = tasks
+                .iter()
+                .find(|t| t.id == id)
+                .ok_or_else(|| format!("No task #{id}"))?;
+            if !task.phase.finished() {
+                return Err("Only a finished task can be duplicated".into());
+            }
+            let workspace = task.workspace.and_then(|w| mgr.workspaces.get(w));
+            let spec = spec_of(task, workspace.as_ref());
+            let draft = draft_of(profiles, TaskRequest::Explicit(spec), config)?;
+            let dependencies = task
+                .dependencies
+                .iter()
+                .filter(|d| {
+                    tasks.iter().any(|t| t.id == d.task)
+                        && !matches!(deps::link(d, tasks), deps::Link::Dead(_))
+                })
+                .copied()
+                .collect();
+            Ok(Task {
+                id: new,
+                dependencies,
+                // Its epic, unless closed or gone.
+                epic: task
+                    .epic
+                    .filter(|epic| mgr.epics.check_joinable(*epic).is_ok()),
+                owner,
+                ..draft
             })
-            .copied()
-            .collect();
-        Ok(Task {
-            id: new,
-            dependencies,
-            // Its epic, unless closed or gone.
-            epic: task
-                .epic
-                .filter(|epic| mgr.epics.check_joinable(*epic).is_ok()),
-            owner,
-            ..draft
         })
-    })
+        .map_err(CreateError::message)
 }
 
 const NOT_DRAFT: &str = "The task isn't a draft";
@@ -3869,15 +3948,15 @@ your latest prompt asks, report with --step {current}"
     } else {
         summary
     };
-    let recorded = mgr.tasks.update(task.id, |task| {
+    mgr.tasks.try_update(task.id, |task| {
         if task.steps.len() != index + 1 {
-            return false;
+            return Err(ENDED);
         }
         let Some(step) = task
             .current_step_mut()
             .filter(|s| s.report.is_none() && s.pane_id == Some(pane_id))
         else {
-            return false;
+            return Err(ENDED);
         };
         step.report = Some(Report {
             kind,
@@ -3890,11 +3969,8 @@ your latest prompt asks, report with --step {current}"
         if task.attention.as_ref().is_some_and(|a| !a.reason.holds()) {
             task.attention = None;
         }
-        true
-    });
-    if recorded != Some(true) {
-        return Err(ENDED.into());
-    }
+        Ok(())
+    })?;
     mgr.tasks.wake();
     Ok(task.id)
 }

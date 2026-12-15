@@ -902,6 +902,31 @@ impl SessionManager {
         self.config.state_errors = self.state_report.errors.clone();
     }
 
+    /// Saves the tasks, workspaces, and epics their files lack, trying each.
+    pub fn save_pending(&self) -> Result<(), String> {
+        // Tasks save the workspaces first.
+        let tasks = self.tasks.save_pending();
+        let workspaces = self.workspaces.save_pending();
+        self.epics.save_pending().and(workspaces).and(tasks)
+    }
+
+    /// Saves every store as it is, for a user's action whose effects can't be
+    /// undone: refused if that fails, and then its outcome is kept in memory
+    /// even if it can't be saved at once.
+    pub fn check_saving(&self) -> Result<(), String> {
+        self.tasks.check_saving()?;
+        self.epics.check_saving()
+    }
+
+    /// Whether tasks, workspaces, and epics can be saved.
+    pub fn saving(&self) -> crate::saved_state::Saving {
+        let mut saving = Default::default();
+        self.workspaces.describe_saving(&mut saving);
+        self.tasks.describe_saving(&mut saving);
+        self.epics.describe_saving(&mut saving);
+        saving
+    }
+
     pub fn state_report(&self) -> &crate::saved_state::Report {
         &self.state_report
     }

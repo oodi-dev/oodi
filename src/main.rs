@@ -707,6 +707,7 @@ async fn main() {
         chat::store::spawn_saver(state.clone());
         chat::resume::spawn(state.clone());
     }
+    saved_state::spawn(state.clone());
     tasks::spawn(state.clone());
     workspaces::spawn(state.clone());
     epics::spawn(state.clone());
@@ -887,6 +888,9 @@ async fn main() {
             let mgr = state.write().await;
             mgr.chats.save_all();
             mgr.tasks.stop();
+            if let Err(error) = mgr.save_pending() {
+                tracing::error!("changes since the last save are lost: {error}");
+            }
             (mgr.all_snapshots(), mgr.command_panes())
         };
         if let Err(error) = persistence::save(&path, &snapshots, &commands) {

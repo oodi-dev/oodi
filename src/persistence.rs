@@ -105,6 +105,35 @@ pub fn write_private(path: &Path, contents: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Bytes free for this user on the disk holding `dir`.
+pub fn free_space(dir: &Path) -> std::io::Result<u64> {
+    #[cfg(unix)]
+    {
+        let disk = nix::sys::statvfs::statvfs(dir)?;
+        // Their types differ by platform.
+        #[allow(clippy::unnecessary_cast)]
+        Ok((disk.blocks_available() as u64).saturating_mul(disk.fragment_size() as u64))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let dir: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        let mut free = 0;
+        let found = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                dir.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if found == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(free)
+    }
+}
+
 /// Syncs the directory holding `path`, so a rename in it survives a crash.
 /// The rename took effect either way, and some filesystems can't sync one.
 pub fn sync_parent(path: &Path) {

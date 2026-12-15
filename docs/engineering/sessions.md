@@ -38,12 +38,34 @@ overwritten:
 `persistence::write_private` saves these stores and other owner-only files:
 it syncs a temporary file, renames it, then syncs the directory on Unix.
 
+Who makes a change decides what happens when it can't be saved:
+
+- A user's (WebSocket, REST, MCP, CLI, an agent's report) goes through
+  `try_update`, `try_update_all`, or `try_transact`. It's saved before it's
+  broadcast; if that fails, memory is as before and the caller gets an error.
+- The server's own (the runner, setup, a closed window) goes through `update`,
+  `update_all`, or `transact`. It can't always be undone, so it stays in
+  memory. `saved_state::spawn` retries every 5 s.
+- A user's action with effects that can't be undone (a merge, a cleanup,
+  deleting an epic) first calls `SessionManager::check_saving`, which writes
+  every store and refuses the action if that fails. Its outcome is then saved
+  like the server's own changes.
+
+`Saver` holds each store's file, whether it lacks changes, and the last
+`Failure`. A refused change counts as a failure too, so the retry finds out
+when saving works again. Shutdown saves what's pending. An upgrade is refused
+if that fails, as the new server only knows what was saved. Health's Saving
+row shows the last error with its time, and warns below 1 GiB free on the
+state directory's disk. Like Health's other server rows, every team member
+sees it. Tests make a save fail with a directory named `<file>.tmp`, which
+also stops root.
+
 `oodi upgrade` (`handoff.rs`) keeps them instead: it asks the profile's server
 (`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
 process, after running that binary's hidden `handoff-version` with the
 server's arguments, which the exec passes on. It refuses
-while the built-in Neovim has unsaved changes, or if `handoff-version` can't
-load the saved tasks, workspaces, or epics (`saved_state::check`, which changes
+while the built-in Neovim has unsaved changes or tasks, workspaces, or epics
+can't be saved, or if `handoff-version` can't load the saved tasks, workspaces, or epics (`saved_state::check`, which changes
 nothing; exit status 4). The server holds the state
 lock, quits Neovim (`:qall`) and stops VS Code, stops every PTY reader (unread
 output stays in the kernel), and writes session snapshots, replay

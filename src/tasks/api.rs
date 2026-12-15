@@ -85,6 +85,7 @@ pub(crate) struct ListQuery {
         (status = 200, description = "The new task", body = TaskSummary),
         (status = 400, description = "An invalid task", body = String, content_type = "text/plain"),
         (status = 409, description = "The caller is in a task's pane", body = String, content_type = "text/plain"),
+        (status = 500, description = "The task couldn't be saved, so it wasn't created", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn create_task(
@@ -110,6 +111,9 @@ pub(crate) async fn create_task(
         Ok(task) => Json(task).into_response(),
         Err(CreateError::TaskPane(error)) => (StatusCode::CONFLICT, error).into_response(),
         Err(CreateError::Invalid(error)) => (StatusCode::BAD_REQUEST, error).into_response(),
+        Err(CreateError::Unsaved(error)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
+        }
     }
 }
 
@@ -191,7 +195,7 @@ pub(crate) async fn wait_for_task(
         (status = 200, description = "The draft `duplicate` created", body = TaskSummary),
         (status = 204, description = "Done; a merge may only be queued"),
         (status = 404, description = "No such task", body = String, content_type = "text/plain"),
-        (status = 409, description = "The task's state doesn't allow it now, or Git or the forge failed", body = String, content_type = "text/plain"),
+        (status = 409, description = "The task's state doesn't allow it now, it couldn't be saved, or Git or the forge failed", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn task_action(

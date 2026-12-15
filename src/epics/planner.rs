@@ -264,7 +264,7 @@ async fn start_as_owner(
             &format!("E{id} planner: {}", epic.title),
             crate::tasks::MAX_TITLE,
         );
-        let ws_id = mgr.workspaces.transact(|saved| {
+        let ws_id = mgr.workspaces.try_transact(|saved| {
             let taken = saved
                 .workspaces
                 .iter()
@@ -277,10 +277,21 @@ async fn start_as_owner(
                 ..Workspace::new(ws, title, repo.clone(), Some(Owner::Epic(id)))
             }))
         })?;
-        mgr.epics.update(id, |e| e.repo = Some(repo));
-        // Its first prompt has its job and the context as of then.
-        set_starts(&mgr, id, starts);
-        note_planner(&mgr, id, true, spec);
+        let noted = mgr.epics.try_update(id, |e| {
+            e.repo = Some(repo);
+            if let Some(starts) = starts {
+                e.planner_starts = starts;
+            }
+            // Its first prompt has its job and the context as of then.
+            has_planner(e, true, spec);
+            Ok(())
+        });
+        if let Err(error) = noted {
+            // Nothing was set up in it yet.
+            mgr.workspaces
+                .transact(|saved| saved.workspaces.retain(|w| w.id != ws_id));
+            return Err(error);
+        }
         (mgr.workspaces.clone(), ws_id)
     };
     ws_control::spawn_setup(state, &workspaces, ws_id);
@@ -288,22 +299,39 @@ async fn start_as_owner(
 }
 
 /// Sets whether epic `id`'s planner may start tasks, if `starts` says;
-/// returns what it was, to undo it.
-fn set_starts(mgr: &SessionManager, id: EpicId, starts: Option<bool>) -> Option<bool> {
-    let starts = starts?;
+/// returns what it was, for `undo_starts`.
+fn set_starts(
+    mgr: &SessionManager,
+    id: EpicId,
+    starts: Option<bool>,
+) -> Result<Option<bool>, String> {
+    let Some(starts) = starts else {
+        return Ok(None);
+    };
     mgr.epics
-        .update(id, |e| std::mem::replace(&mut e.planner_starts, starts))
+        .try_update(id, |e| Ok(std::mem::replace(&mut e.planner_starts, starts)))
+        .map(Some)
 }
 
-/// Records that epic `id` has a planner, `briefed` or yet to be, keeping
-/// what it's yet to hear.
+fn undo_starts(mgr: &SessionManager, id: EpicId, before: Option<bool>) {
+    if let Some(before) = before {
+        mgr.epics.update(id, |e| e.planner_starts = before);
+    }
+}
+
+/// Records that epic `id`'s planner started, kept even if it can't be saved
+/// at once.
 fn note_planner(mgr: &SessionManager, id: EpicId, briefed: bool, spec: Option<AgentSpec>) {
-    mgr.epics.update(id, |e| {
-        if spec.is_some() {
-            e.planner_agent = spec;
-        }
-        e.planner.get_or_insert_with(Planner::default).briefed = briefed;
-    });
+    mgr.epics.update(id, |e| has_planner(e, briefed, spec));
+}
+
+/// Records that `epic` has a planner, `briefed` or yet to be, keeping what
+/// it's yet to hear.
+fn has_planner(epic: &mut super::Epic, briefed: bool, spec: Option<AgentSpec>) {
+    if spec.is_some() {
+        epic.planner_agent = spec;
+    }
+    epic.planner.get_or_insert_with(Planner::default).briefed = briefed;
 }
 
 /// Starts a new planner agent in the epic's workspace `ws`, unless one
@@ -330,9 +358,9 @@ async fn restart(
         WorkspacePhase::Error => {
             let agent = agent(&*state.read().await)?;
             // Set first: the agent's prompt, once set up, says it.
-            let before = set_starts(&*state.read().await, id, starts);
+            let before = set_starts(&*state.read().await, id, starts)?;
             if let Err(error) = ws_control::retry(state, &ws, Some(agent)).await {
-                set_starts(&*state.read().await, id, before);
+                undo_starts(&*state.read().await, id, before);
                 return Err(error.message());
             }
             note_planner(&*state.read().await, id, true, spec);
@@ -355,13 +383,20 @@ async fn restart(
         (ws, agent(&mgr)?)
     };
     let target = target_pane(state, &ws).await?;
-    let before = set_starts(&*state.read().await, id, starts);
-    workspaces.update(ws.id, |w| w.agent = Some(agent));
+    let before = set_starts(&*state.read().await, id, starts)?;
+    let set = workspaces.try_update(ws.id, |w| {
+        w.agent = Some(agent);
+        Ok(())
+    });
+    if let Err(error) = set {
+        undo_starts(&*state.read().await, id, before);
+        return Err(error);
+    }
     ws_control::launch_agent_in(state, ws.id, Some(target)).await;
     let error = workspaces.get(ws.id).and_then(|w| w.agent?.error);
     let mgr = state.read().await;
     if let Some(error) = error {
-        set_starts(&mgr, id, before);
+        undo_starts(&mgr, id, before);
         // A workspace retry must use the saved choice too.
         if let (Some(_), Some(epic)) = (spec, mgr.epics.get(id)) {
             let mut retry = new_agent(mgr.file_config(), epic.planner_agent.as_ref());
@@ -538,27 +573,35 @@ async fn adopt_as_owner(state: &AppState, id: EpicId, ws_id: WorkspaceId) -> Res
         // `adopt` acts as the epic's owner.
         let found = found_agent(&mgr, &ws, crate::team::actor());
         let agent = found.clone();
-        mgr.workspaces
-            .update(ws_id, |w| {
-                if w.owner.is_some() {
-                    return Err(format!("W{ws_id} already belongs to another"));
-                }
-                w.owner = Some(Owner::Epic(id));
-                // An agent that ended isn't the planner, nor is what runs
-                // in its pane now.
-                w.agent = agent;
-                w.quiet_since = None;
-                Ok(())
-            })
-            .unwrap_or_else(|| Err(format!("No workspace W{ws_id}")))?;
-        mgr.epics.update(id, |e| e.repo = Some(repo));
+        let before = mgr.workspaces.try_update(ws_id, |w| {
+            if w.owner.is_some() {
+                return Err(format!("W{ws_id} already belongs to another"));
+            }
+            let before = (w.agent.take(), w.quiet_since.take());
+            w.owner = Some(Owner::Epic(id));
+            // An agent that ended isn't the planner, nor is what runs
+            // in its pane now.
+            w.agent = agent;
+            Ok(before)
+        })?;
         // A new agent gets its job in its first prompt.
         let spec = found.as_ref().map(|a| AgentSpec {
             cli: a.cli,
             model: a.model.clone(),
             effort: a.effort.clone(),
         });
-        note_planner(&mgr, id, found.is_none(), spec);
+        let noted = mgr.epics.try_update(id, |e| {
+            e.repo = Some(repo);
+            has_planner(e, found.is_none(), spec);
+            Ok(())
+        });
+        if let Err(error) = noted {
+            mgr.workspaces.update(ws_id, |w| {
+                w.owner = None;
+                (w.agent, w.quiet_since) = before;
+            });
+            return Err(error);
+        }
         found
     };
     if found.is_none() {

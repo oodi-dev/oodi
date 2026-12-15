@@ -316,6 +316,7 @@ impl super::Tasks {
             inner.saved.next_id = next_id;
             return Err(format!("W{ws} wasn't made a task: {error}"));
         }
+        // `load` finishes this too, should it never be saved.
         self.workspaces.update(ws, |w| {
             place(w);
             w.owner = Some(workspaces::Owner::Task(id));

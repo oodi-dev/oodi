@@ -29,7 +29,7 @@ oodi never overwrites a tasks, workspaces, or epics file that it can't load:
   to `tasks.json.damaged-1765800000`. oodi starts without it and shows where it
   is.
 - A file oodi can't read, for example because of its permissions, stays where
-  it is. Changes to those records aren't saved until you fix the file and
+  it is. Your changes to those records are refused until you fix the file and
   restart oodi. If either the tasks or the workspaces file can't be read,
   neither is saved.
 - In [team mode](access.md), the server doesn't start until you repair the file,
@@ -42,6 +42,16 @@ belong to it, and lists it in Health. You can't close or delete epics while a
 tasks or workspaces copy is there. Tasks whose workspace didn't load wait until
 you restore the file, or delete the copy and restart oodi. If the copy doesn't
 show which numbers were used, new ones start from a large number.
+
+### Failed saves
+
+If oodi can't save a change you make to a task, workspace, or epic, for example
+because the disk is full, it shows an error and doesn't make the change. Changes
+oodi makes itself as tasks go on are kept in memory and saved once that works
+again. Stopping oodi before then loses them, and `oodi upgrade` is refused.
+
+Health's Saving row shows the last error and when it happened, and warns when
+the disk is almost full.
 
 ## Profiles
 

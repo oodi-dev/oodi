@@ -380,7 +380,10 @@ work as part of the task, or suggest it in your report."
     let mgr = state.read().await;
     crate::team::check_owner(crate::team::actor()).map_err(CreateError::Invalid)?;
     let make = checked(new, mgr.file_config()).map_err(CreateError::Invalid)?;
-    let id = mgr.workspaces.transact(|saved| saved.insert(make));
+    let id = mgr
+        .workspaces
+        .try_transact(|saved| Ok(saved.insert(make)))
+        .map_err(CreateError::Unsaved)?;
     let ws = mgr
         .workspaces
         .get(id)
@@ -668,6 +671,9 @@ pub async fn act(
         WorkspaceAction::Retry => retry(state, &ws, None).await?,
         WorkspaceAction::Refresh => state.read().await.workspaces.request_check(id),
         WorkspaceAction::CleanUp { force, keep_branch } => {
+            // What it removes can't come back if the outcome isn't saved.
+            let saving = state.read().await.check_saving();
+            saving.map_err(ActError::conflict)?;
             // Its own task, so it finishes when it closes the caller's pane.
             let state = state.clone();
             let owner = ws.owner;
@@ -789,7 +795,7 @@ pub(crate) async fn retry(
             // Not while a setup runs; it ends in an error or active.
             let claimed = workspaces.claim(ws.id).ok_or_else(|| busy(ws.id))?;
             // Saved before it starts, so a restart goes on with it.
-            let setting_up = workspaces.update(ws.id, |w| {
+            let setting_up = workspaces.try_update(ws.id, |w| {
                 let retried = matches!(w.phase, WorkspacePhase::Error | WorkspacePhase::Setup);
                 if retried {
                     if let Some(agent) = agent {
@@ -798,9 +804,9 @@ pub(crate) async fn retry(
                     w.phase = WorkspacePhase::Setup;
                     w.error = None;
                 }
-                retried
+                Ok(retried)
             });
-            if setting_up != Some(true) {
+            if !setting_up.map_err(ActError::conflict)? {
                 return Err(ActError::conflict(format!(
                     "W{} has nothing to retry",
                     ws.id
