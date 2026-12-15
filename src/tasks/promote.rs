@@ -239,6 +239,8 @@ pub async fn promote(
         )
     };
     task.owner = owner;
+    // Before its agent's chat changes mode, which stays.
+    state.read().await.check_saving()?;
     // Only as the task's agents run, and in its approval mode.
     let adopted = match adopted {
         Some(adopted)
@@ -286,11 +288,9 @@ pub async fn promote(
 impl super::Tasks {
     /// Adds the task `make` returns, given its number, as the owner of
     /// workspace `ws`, which must still be `usable`, changed by `place`.
-    /// The two change
-    /// under one lock. tasks.json is written first: until workspaces.json
-    /// is, `load` gives the workspace to the task naming it, and a task
-    /// that never reached the disk leaves the workspace standalone, as one
-    /// whose save failed is undone and refused.
+    /// The two change under one lock, or not at all. workspaces.json is
+    /// written first: until tasks.json is, `restore` takes the workspace as
+    /// standalone, on the branch it's on.
     fn adopt(
         &self,
         ws: WorkspaceId,
@@ -299,11 +299,14 @@ impl super::Tasks {
     ) -> Result<TaskId, String> {
         let mut inner = self.inner.lock().unwrap();
         let id = inner.saved.next_id.max(1);
-        let workspace = self
-            .workspaces
-            .get(ws)
+        let mut places = self.workspaces.stage();
+        let workspace = places
+            .records()
+            .get_mut(ws)
             .ok_or_else(|| format!("No workspace W{ws}"))?;
-        usable(&workspace)?;
+        usable(workspace)?;
+        place(workspace);
+        workspace.owner = Some(workspaces::Owner::Task(id));
         let task = Task {
             workspace: Some(ws),
             ..make(id)
@@ -311,15 +314,15 @@ impl super::Tasks {
         let next_id = inner.saved.next_id;
         inner.saved.next_id = id + 1;
         inner.saved.tasks.push(task);
-        if let Err(error) = self.try_save(&mut inner) {
+        let saved = places
+            .save()
+            .and_then(|()| Self::save_with_places(&mut inner));
+        if let Err(error) = saved {
             inner.saved.tasks.pop();
             inner.saved.next_id = next_id;
             return Err(format!("W{ws} wasn't made a task: {error}"));
         }
-        self.workspaces.update(ws, |w| {
-            place(w);
-            w.owner = Some(workspaces::Owner::Task(id));
-        });
+        self.workspaces.finish(places);
         drop(inner);
         self.publish();
         self.wake();

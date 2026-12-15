@@ -29,7 +29,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch as tokio_watch};
 
-use crate::saved_state::{StoreFile, Stored};
+use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored, Unsaved};
 use crate::tasks::now;
 
 pub type EpicId = u64;
@@ -170,16 +170,34 @@ pub(crate) struct Saved {
     epics: Vec<Epic>,
 }
 
+impl Saved {
+    pub(super) fn get_mut(&mut self, id: EpicId) -> Result<&mut Epic, String> {
+        self.epics
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or_else(|| format!("No epic E{id}"))
+    }
+}
+
 #[derive(Default)]
-struct Inner {
+pub(crate) struct Inner {
     saved: Saved,
-    file: StoreFile,
+    saver: Saver,
     /// Epics may be missing from `saved` (`Stored::complete`).
     incomplete: bool,
     /// `<state dir>/epics`, where folders go.
     dir: Option<PathBuf>,
     /// Epics being deleted, which no task may join.
     claimed: HashSet<EpicId>,
+}
+
+impl Store for Inner {
+    type Records = Saved;
+    const WHAT: &'static str = "epics";
+
+    fn parts(&mut self) -> (&mut Saved, &mut Saver) {
+        (&mut self.saved, &mut self.saver)
+    }
 }
 
 /// Every epic, saved to `epics.json` on each change and broadcast.
@@ -221,10 +239,10 @@ impl Epics {
         let raised = stored.next_id > inner.saved.next_id;
         inner.saved.next_id = inner.saved.next_id.max(stored.next_id);
         inner.dir = Some(dir.join(DIR_NAME));
-        inner.file = stored.file;
+        inner.saver = Saver::new(stored.file, raised);
         inner.incomplete = !stored.complete;
         if raised {
-            Self::save(&inner);
+            let _ = Self::save(&mut inner);
         }
         drop(inner);
         self.publish();
@@ -271,14 +289,14 @@ impl Epics {
     /// Adds the epic `make` returns, given its number.
     #[cfg(test)]
     pub(crate) fn insert(&self, make: impl FnOnce(EpicId) -> Epic) -> EpicId {
-        let id = self.reserve();
-        self.add(make(id));
+        let id = self.reserve().unwrap();
+        self.add(make(id)).unwrap();
         id
     }
 
     /// Takes the next number, saved so it's never given out again, for an
     /// epic `add` publishes once its folder is ready.
-    pub(crate) fn reserve(&self) -> EpicId {
+    pub(crate) fn reserve(&self) -> Result<EpicId, String> {
         let mut inner = self.inner.lock().unwrap();
         // Past every listed epic and folder, should epics.json be lost.
         let listed = inner.saved.epics.iter().map(|e| e.id).max().unwrap_or(0);
@@ -290,18 +308,26 @@ impl Epics {
         {
             id += 1;
         }
-        inner.saved.next_id = id + 1;
-        Self::save(&inner);
-        id
+        let before = std::mem::replace(&mut inner.saved.next_id, id + 1);
+        if let Err(error) = Self::save(&mut inner) {
+            inner.saved.next_id = before;
+            return Err(unsaved("epics", &error));
+        }
+        Ok(id)
     }
 
-    /// Lists `epic`, which tasks may join from now on.
-    pub(crate) fn add(&self, epic: Epic) {
+    /// Lists `epic`, which tasks may join from now on, unless it can't be
+    /// saved.
+    pub(crate) fn add(&self, epic: Epic) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
         inner.saved.epics.push(epic);
-        Self::save(&inner);
+        if let Err(error) = Self::save(&mut inner) {
+            inner.saved.epics.pop();
+            return Err(unsaved("epics", &error));
+        }
         drop(inner);
         self.publish();
+        Ok(())
     }
 
     /// Claims epic `id` for deletion: tasks can't join it until `release`
@@ -330,7 +356,7 @@ impl Epics {
     /// What `epics.json` would hold now.
     pub(crate) fn backup(&self) -> Result<Vec<u8>, String> {
         let inner = self.inner.lock().unwrap();
-        inner.file.check()?;
+        inner.saver.check()?;
         serde_json::to_vec_pretty(&inner.saved).map_err(|e| e.to_string())
     }
 
@@ -338,24 +364,26 @@ impl Epics {
         self.inner.lock().unwrap().claimed.remove(&id);
     }
 
-    /// Forgets epic `id`.
+    /// Forgets epic `id`, whose folder is gone, even if that can't be saved
+    /// at once.
     pub(crate) fn remove(&self, id: EpicId) {
         let mut inner = self.inner.lock().unwrap();
         inner.claimed.remove(&id);
         inner.saved.epics.retain(|e| e.id != id);
-        Self::save(&inner);
+        let _ = Self::save(&mut inner);
         drop(inner);
         self.computed.lock().unwrap().remove(&id);
         self.publish();
     }
 
     /// Gives the epics owned by `from` (of `only`, if given) to `to`, in
-    /// one save: nothing changes if it fails. Returns those changed.
+    /// one save, or as `on_failure` says. Returns those changed.
     pub fn reassign(
         &self,
         only: Option<&[EpicId]>,
         from: Option<uuid::Uuid>,
         to: Option<uuid::Uuid>,
+        on_failure: Unsaved,
     ) -> Result<Vec<EpicId>, String> {
         let mut inner = self.inner.lock().unwrap();
         let chosen = |e: &Epic| e.owner == from && only.is_none_or(|ids| ids.contains(&e.id));
@@ -375,23 +403,52 @@ impl Epics {
             }
         };
         set(&mut inner, to);
-        if let Err(error) = Self::try_save(&inner) {
+        if let (Err(error), Unsaved::Undo) = (Self::save(&mut inner), on_failure) {
             set(&mut inner, from);
-            return Err(error);
+            return Err(unsaved("epics", &error));
         }
         drop(inner);
         self.publish();
         Ok(ids)
     }
 
-    /// Changes an epic, then saves and broadcasts if `f` changed it.
+    /// Changes an epic as a user asked, then saves and broadcasts if `f`
+    /// changed it. Nothing changes if `f` refuses or saving fails.
+    pub fn try_update<R>(
+        &self,
+        id: EpicId,
+        f: impl FnOnce(&mut Epic) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut staged = self.stage();
+        let result = f(staged.records().get_mut(id)?)?;
+        staged.save()?;
+        self.finish(staged);
+        Ok(result)
+    }
+
+    /// Starts a user's change, for one made together with another store's.
+    /// `finish` it once both are saved.
+    pub(crate) fn stage(&self) -> Staged<'_, Inner> {
+        Staged::new(self.inner.lock().unwrap())
+    }
+
+    /// Keeps and broadcasts a staged change.
+    pub(crate) fn finish(&self, staged: Staged<'_, Inner>) {
+        if staged.finish() {
+            self.publish();
+        }
+    }
+
+    /// Changes an epic for the server itself, then saves and broadcasts if
+    /// `f` changed it. A change that can't be saved stays in memory, to be
+    /// saved later.
     pub fn update<R>(&self, id: EpicId, f: impl FnOnce(&mut Epic) -> R) -> Option<R> {
         let mut inner = self.inner.lock().unwrap();
         let epic = inner.saved.epics.iter_mut().find(|e| e.id == id)?;
         let before = epic.clone();
         let result = f(epic);
         if *epic != before {
-            Self::save(&inner);
+            let _ = Self::save(&mut inner);
             drop(inner);
             self.publish();
         }
@@ -512,15 +569,30 @@ impl Epics {
         let _ = self.events.send(self.message());
     }
 
-    fn save(inner: &Inner) {
-        let _ = Self::try_save(inner);
+    fn save(inner: &mut Inner) -> Result<(), String> {
+        inner.saver.save(&inner.saved)
     }
 
-    fn try_save(inner: &Inner) -> Result<(), String> {
-        inner
-            .file
-            .write(&inner.saved)
-            .map_err(|error| format!("oodi couldn't save its epics ({error})"))
+    /// Saves what the file lacks, unless saving is off.
+    pub(crate) fn save_pending(&self) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        if !inner.saver.can_retry() {
+            return Ok(());
+        }
+        Self::save(&mut inner).map_err(|e| format!("oodi couldn't save its epics ({e})"))
+    }
+
+    /// Saves them as they are, to see whether that works.
+    pub(crate) fn check_saving(&self) -> Result<(), String> {
+        Self::save(&mut self.inner.lock().unwrap()).map_err(|e| unsaved("epics", &e))
+    }
+
+    pub(crate) fn turn_off_saving(&self, why: &str) {
+        self.inner.lock().unwrap().saver = Saver::off(why);
+    }
+
+    pub(crate) fn describe_saving(&self, saving: &mut Saving) {
+        self.inner.lock().unwrap().saver.describe(saving);
     }
 }
 

@@ -365,6 +365,17 @@ pub async fn context(state: &AppState, id: EpicId) -> Result<EpicContext, String
 pub struct CreateError {
     pub message: String,
     pub created: Option<EpicId>,
+    /// It couldn't be saved, so it wasn't created.
+    pub unsaved: bool,
+}
+
+impl CreateError {
+    fn unsaved(message: String) -> Self {
+        Self {
+            unsaved: true,
+            ..message.into()
+        }
+    }
 }
 
 impl From<String> for CreateError {
@@ -372,6 +383,7 @@ impl From<String> for CreateError {
         Self {
             message,
             created: None,
+            unsaved: false,
         }
     }
 }
@@ -477,7 +489,7 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
     let title = title.to_string();
     // Listed only once its folder has its first commit, so no task joins an
     // epic without docs.
-    let id = epics.reserve();
+    let id = epics.reserve().map_err(CreateError::unsaved)?;
     let dir = epics.dir(id).ok_or("No folder for the epic")?;
     let created = {
         let _git = epics.git.lock().await;
@@ -487,7 +499,7 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
         return Err(format!("Can't create the epic's docs: {error}").into());
     }
     refresh(&epics, id).await;
-    {
+    let added = {
         // Its creator may have been removed while its folder was made.
         let _mgr = state.read().await;
         crate::team::check_owner(crate::team::actor())
@@ -496,7 +508,16 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
             planner_agent,
             planner_starts: new.planner_starts,
             ..super::new_epic(id, title, repo)
-        });
+        })
+    };
+    if let Err(error) = added {
+        // Not while a backup copies it.
+        let _git = epics.git.lock().await;
+        // Just made, so it holds nothing else.
+        if let Err(error) = tokio::fs::remove_dir_all(&dir).await {
+            tracing::warn!("cannot remove {}: {error}", dir.display());
+        }
+        return Err(CreateError::unsaved(error));
     }
     let started = match new.from_workspace {
         Some(ws) => planner::adopt(state, id, ws).await,
@@ -507,6 +528,7 @@ async fn create_inner(state: &AppState, new: NewEpic) -> Result<EpicSummary, Cre
         return Err(CreateError {
             message: format!("E{id} was created, but its planner didn't start: {error}"),
             created: Some(id),
+            unsaved: false,
         });
     }
     let mgr = state.read().await;
@@ -624,6 +646,17 @@ async fn act_inner(
         return Err(format!("No epic E{id}"));
     }
     let planner = check_role(state, caller, id, &action).await?;
+    // Before effects on its folder or planner's worktree, which stay even if
+    // the outcome can't be saved.
+    if matches!(
+        action,
+        EpicAction::Accept { .. }
+            | EpicAction::Discard { .. }
+            | EpicAction::Close { .. }
+            | EpicAction::Delete
+    ) {
+        state.read().await.check_saving()?;
+    }
     match action {
         EpicAction::Include { doc } => set_included(&epics, id, &doc, true)?,
         EpicAction::Reference { doc } => set_included(&epics, id, &doc, false)?,
@@ -661,15 +694,14 @@ async fn act_inner(
             super::compact::discard(state, id, number).await?
         }
         EpicAction::Reopen => {
-            let reopened = epics.update(id, |epic| {
+            epics.try_update(id, |epic| {
                 if epic.state != EpicState::Closed {
                     return Err(format!("E{id} isn't closed"));
                 }
                 epic.state = EpicState::Open;
                 epic.closed_at = None;
                 Ok(())
-            });
-            reopened.unwrap_or_else(|| Err(format!("No epic E{id}")))?;
+            })?;
         }
         EpicAction::Close {
             cancel_tasks,
@@ -849,14 +881,14 @@ where
 
 fn set_included(epics: &Epics, id: EpicId, doc: &str, included: bool) -> Result<(), String> {
     let doc = check_doc(doc)?;
-    epics.update(id, |epic| {
+    epics.try_update(id, |epic| {
         if included {
             epic.by_reference.remove(&doc);
         } else {
             epic.by_reference.insert(doc);
         }
-    });
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The epic's tasks `which` picks, for refusals.
@@ -924,16 +956,14 @@ pub async fn close(state: &AppState, id: EpicId, canceled: bool) -> Result<(), S
             }
         }
         refuse_close(tasks, id)?;
-        mgr.epics
-            .update(id, |epic| {
-                if epic.state == EpicState::Closed {
-                    return Err(format!("E{id} is already closed"));
-                }
-                epic.state = EpicState::Closed;
-                epic.closed_at = Some(crate::tasks::now());
-                Ok(())
-            })
-            .unwrap_or_else(|| Err(format!("No epic E{id}")))
+        mgr.epics.try_update(id, |epic| {
+            if epic.state == EpicState::Closed {
+                return Err(format!("E{id} is already closed"));
+            }
+            epic.state = EpicState::Closed;
+            epic.closed_at = Some(crate::tasks::now());
+            Ok(())
+        })
     })
 }
 
@@ -1064,13 +1094,14 @@ pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
         return Err(error);
     }
     let mgr = state.read().await;
-    mgr.tasks.try_update_all(|tasks| {
+    // Its folder is gone, so this is kept even if it can't be saved at once.
+    mgr.tasks.update_all(|tasks| {
         for task in tasks.iter_mut().filter(|t| t.epic == Some(id)) {
             task.epic = None;
         }
         mgr.epics.remove(id);
-        Ok(())
-    })?;
+        ((), true)
+    });
     let owned = Some(crate::workspaces::Owner::Epic(id));
     mgr.workspaces.transact(|saved| {
         saved

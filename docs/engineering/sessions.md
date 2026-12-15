@@ -38,6 +38,39 @@ overwritten:
 `persistence::write_private` saves these stores and other owner-only files:
 it syncs a temporary file, renames it, then syncs the directory on Unix.
 
+Who makes a change decides what happens when it can't be saved:
+
+- A user's (WebSocket, REST, MCP, CLI, an agent's report) goes through
+  `try_update`, `try_update_all`, or `try_transact`. It's saved before it's
+  broadcast; if that fails, memory is as before and the caller gets an error.
+- The server's own (the runner, setup, a closed window) goes through `update`,
+  `update_all`, or `transact`. It can't always be undone, so it stays in
+  memory. `saved_state::spawn` retries failed saves every 5 s.
+- A user's action with effects that can't be undone (a merge, a cleanup,
+  deleting an epic) first calls `SessionManager::check_saving`, which writes
+  every store and refuses the action if that fails. Its outcome is then saved
+  like the server's own changes.
+- A user's change to two stores (a promotion, a release, a planner) stages both
+  (`stage`, `Staged`) under their locks, saves both, then publishes. A failed
+  second save undoes the first, also on disk. The order is chosen so that a
+  crash in between is harmless: workspaces before tasks, as `Tasks::restore`
+  settles the owner, and epics before workspaces, as a saved workspace in setup
+  would start a planner.
+- Opening a window or starting an agent for a user takes `Unsaved::Undo`, which
+  refuses if it can't be recorded. The runner and startup take `Unsaved::Keep`.
+
+Without a state directory (neither `HOME` nor `XDG_STATE_HOME`), users' changes
+are refused too (`turn_off_saving`).
+
+`Saver` holds each store's file, whether it lacks changes, and the last
+`Failure`. A refused change counts as a failure too, so the retry finds out
+when saving works again. Shutdown saves what's pending. An upgrade is refused
+if that fails, as the new server only knows what was saved. Health's Saving
+row shows the last error with its time, and warns below 1 GiB free on the
+state directory's disk. Like Health's other server rows, every team member
+sees it. Tests make a save fail with a directory named `<file>.tmp`, which
+also stops root.
+
 ## Backup
 
 `src/backup/` is `oodi backup`: one tar.gz of a profile's state.
@@ -90,10 +123,10 @@ Manager module's `service-*` files, and other profiles' directories.
 `oodi upgrade` (`handoff.rs`) keeps panes and their programs running: it asks the profile's server
 (`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
 process, after running that binary's hidden `handoff-version` with the
-server's arguments, which the exec passes on. It refuses
-while the built-in Neovim has unsaved changes, or if `handoff-version` can't
-load the saved tasks, workspaces, or epics (`saved_state::check`, which changes
-nothing; exit status 4). The server holds the state
+server's arguments, which the exec passes on. It refuses while the built-in
+Neovim has unsaved changes, while tasks, workspaces, or epics can't be saved,
+or if `handoff-version` can't load the saved ones (`saved_state::check`, which
+changes nothing; exit status 4). The server holds the state
 lock, quits Neovim (`:qall`) and stops VS Code, stops every PTY reader (unread
 output stays in the kernel), and writes session snapshots, replay
 journals, title/cwd, program-set colors, kitty keyboard flags, OSC 133 prompt state, agent telemetry, the native editor's unsaved buffers, any partly read escape sequence, and

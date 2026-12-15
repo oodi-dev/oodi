@@ -68,7 +68,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 tar = { version = "0.4.47", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", features = ["term"] }
+nix = { version = "0.32", features = ["fs", "term"] }
 
 [target.'cfg(windows)'.dependencies]
 dunce = "1"

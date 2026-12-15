@@ -969,7 +969,14 @@ async fn a_failed_cleanup_is_retried_by_closing_again() {
         .message();
     assert!(refused.contains("isn't open"), "{refused}");
     // Nor does a restart's resume start one.
-    crate::workspaces::control::launch_agent_in(&state, ws, None).await;
+    crate::workspaces::control::launch_agent_in(
+        &state,
+        ws,
+        None,
+        crate::saved_state::Unsaved::Keep,
+    )
+    .await
+    .unwrap();
     let agent = state
         .read()
         .await

@@ -1,4 +1,4 @@
-//! Runs the server with damaged saved state.
+//! Runs the server with damaged saved state, or state it can't save.
 #![cfg(unix)]
 
 mod common;
@@ -130,6 +130,85 @@ async fn a_steps_old_chat_survives_unreadable_tasks() {
     // Pruning is back, sparing the step's.
     until("the unreferenced chat to go", async || !other.exists()).await;
     assert!(chat.exists());
+}
+
+#[tokio::test]
+async fn failed_saves_are_reported_until_they_work() {
+    let mut fixture = Fixture::new();
+    fixture.start().await;
+    let saving = async || {
+        let health = fixture.request("GET", "/api/health", None).await.unwrap();
+        let checks = health["groups"][0]["checks"].as_array().unwrap().clone();
+        checks.into_iter().find(|c| c["name"] == "Saving").unwrap()
+    };
+    let create = async |title: &str| {
+        let task = json!({
+            "title": title, "body": "", "repo": fixture.dir, "draft": true,
+            "implementer": { "cli": "claude", "model": null, "effort": null },
+        });
+        let reply = fixture.send("POST", "/api/tasks", Some(task)).await;
+        reply.unwrap()
+    };
+    assert!(create("First").await.status().is_success());
+    assert_ne!(saving().await["status"], "error");
+
+    // Its temporary file can't be created, not even by root.
+    let path = fixture.state().join("tasks.json");
+    let blocker = fixture.state().join("tasks.json.tmp");
+    let saved = std::fs::read(&path).unwrap();
+    std::fs::create_dir(&blocker).unwrap();
+    let refused = create("Second").await;
+    assert_eq!(refused.status(), 500);
+    let error = refused.text().await.unwrap();
+    assert!(error.contains("couldn't save its tasks"), "{error}");
+    let tasks = fixture.request("GET", "/api/tasks", None).await.unwrap();
+    assert_eq!(tasks.as_array().unwrap().len(), 1, "{tasks}");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    let check = saving().await;
+    assert_eq!(check["status"], "error", "{check}");
+    assert!(
+        check["note"].as_str().unwrap().contains("tasks.json"),
+        "{check}"
+    );
+    // An upgrade would lose what isn't saved.
+    let mut upgrade = fixture.command();
+    upgrade.arg("upgrade");
+    let output = tokio::task::spawn_blocking(move || output(upgrade))
+        .await
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{error}");
+    assert!(error.contains("couldn't save its tasks"), "{error}");
+
+    std::fs::remove_dir(&blocker).unwrap();
+    until("saving to work again", async || {
+        saving().await["status"] != "error"
+    })
+    .await;
+    assert!(create("Second").await.status().is_success());
+}
+
+#[tokio::test]
+async fn nothing_is_accepted_without_a_state_directory() {
+    let mut fixture = Fixture::new();
+    let mut command = fixture.serve();
+    command.env_remove("HOME").env_remove("XDG_STATE_HOME");
+    fixture.start_as(command).await;
+    let task = json!({
+        "title": "T", "body": "", "repo": fixture.dir, "draft": true,
+        "implementer": { "cli": "claude", "model": null, "effort": null },
+    });
+    for (path, body) in [
+        ("/api/tasks", task),
+        ("/api/workspaces", json!({ "repo": fixture.dir })),
+    ] {
+        let reply = fixture.send("POST", path, Some(body)).await.unwrap();
+        assert_eq!(reply.status(), 500, "{path}");
+        let error = reply.text().await.unwrap();
+        assert!(error.contains("no state directory"), "{error}");
+        let list = fixture.request("GET", path, None).await.unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+    }
 }
 
 #[tokio::test]

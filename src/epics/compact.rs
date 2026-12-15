@@ -233,7 +233,7 @@ pub async fn start(state: &AppState, id: EpicId, doc: Option<String>) -> Result<
     if docs.is_empty() {
         return Err(format!("E{id} has no included doc to compact"));
     }
-    let started = epics.update(id, |epic| {
+    epics.try_update(id, |epic| {
         if epic.compaction.is_some() {
             return Err(format!("E{id} has a compaction already"));
         }
@@ -261,8 +261,7 @@ pub async fn start(state: &AppState, id: EpicId, doc: Option<String>) -> Result<
             started_at: now(),
         });
         Ok(())
-    });
-    started.unwrap_or_else(|| Err(format!("No epic E{id}")))
+    })
 }
 
 /// What Accept merges: the compaction the user reviewed.

@@ -67,9 +67,13 @@ impl Fixture {
     }
 
     pub async fn start(&mut self) {
+        self.start_as(self.serve()).await;
+    }
+
+    /// Starts the server with `command`, from `serve`.
+    pub async fn start_as(&mut self, mut command: Command) {
         let log = std::fs::File::create(self.dir.join("log")).unwrap();
-        let child = self
-            .serve()
+        let child = command
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
@@ -88,7 +92,13 @@ impl Fixture {
         }
     }
 
-    pub async fn request(&self, method: &str, path: &str, body: Option<Value>) -> Option<Value> {
+    /// The server's reply, if it gives one.
+    pub async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Option<reqwest::Response> {
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut request = reqwest::Client::new()
             .request(method.parse().unwrap(), url)
@@ -98,7 +108,11 @@ impl Fixture {
                 .header("content-type", "application/json")
                 .body(body.to_string());
         }
-        let response = request.send().await.ok()?;
+        request.send().await.ok()
+    }
+
+    pub async fn request(&self, method: &str, path: &str, body: Option<Value>) -> Option<Value> {
+        let response = self.send(method, path, body).await?;
         let status = response.status();
         let body = response.text().await.ok()?;
         if !status.is_success() {
