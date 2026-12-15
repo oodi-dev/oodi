@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   expectActionKeys,
   expectAgentsHints,
+  expectSectionRing,
   launchBrowser,
   poll,
   pressKey,
@@ -245,13 +246,21 @@ try {
     const terminal = panel.locator(`[data-task-agent="${pane}"]`);
     await terminal.evaluate((el) => el.setAttribute('data-kept', ''));
     // Beside: to the details' right, at the page's full height.
-    const whole = await box(epicPage);
+    const whole = await box(page.locator('[data-agent-section="detail"]'));
     const section = await box(epicPage.locator('[data-epic-planner]'));
     const tabs = await box(epicPage.getByRole('tablist', { name: 'Epic sections' }));
     const agent = await box(panel);
     assert(agent.x >= section.x + section.width && agent.x >= tabs.x + tabs.width, JSON.stringify({ agent, section }));
     assert(Math.abs(agent.y - whole.y) < 1, JSON.stringify({ agent, whole }));
     assert(Math.abs(agent.y + agent.height - (whole.y + whole.height)) < 1, JSON.stringify({ agent, whole }));
+    const checkTasks = async () => {
+      await page.locator('[data-agents-view]').focus();
+      await pressKey(page, '1');
+      // A populated tab normally gives focus to its selected row.
+      await epicPage.locator('[data-agent-section="tasks"]').focus();
+      await expectSectionRing(page, 'tasks');
+    };
+    await checkTasks();
     // Narrow: one column, between the planner's section and the tabs.
     await page.setViewportSize({ width: 760, height: 900 });
     await page.waitForFunction(() => {
@@ -264,6 +273,7 @@ try {
     const stacked = await box(panel);
     const details = await box(epicPage.locator('[data-epic-planner]'));
     assert(Math.abs(stacked.x - details.x) < 1, JSON.stringify({ stacked, details }));
+    await checkTasks();
     // One tree for both: the same terminal.
     assert.equal(await panel.locator('[data-kept]').count(), 1);
     await page.setViewportSize({ width: 1400, height: 900 });

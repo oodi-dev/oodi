@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { agentsHints, expectActionKeys, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
+import { agentsHints, expectActionKeys, expectSectionRing, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -309,6 +309,9 @@ try {
   await waitForAsync(page, () => document.querySelectorAll('[data-agent-chart]').length === 4);
   assert.equal(await page.locator('[data-usage-total="Tokens"]').textContent(), '73.9K');
   assert.match((await page.locator('[data-usage-total="Reported cost"]').textContent()) ?? '', /0\.25/);
+  await page.keyboard.press('Shift');
+  await page.locator('[data-agent-section="usage"]').focus();
+  await expectSectionRing(page, 'usage');
   // Tab moves on from a Usage control, while the Tab hint still changes the view.
   const selectedView = () => page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page');
   await page.getByRole('radio', { checked: true }).first().click();

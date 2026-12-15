@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { agentsHints, expectActionKeys, expectAgentsHints, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { agentsHints, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -1960,6 +1960,7 @@ try {
     const timelineAll = page.locator('[data-task-timeline-all]');
     await timelineAll.waitFor();
     assert(await focused('[data-agent-section="timeline"]'), 't focuses the timeline');
+    await expectSectionRing(page, 'timeline');
     const dayLabel = timelineAll.locator('[data-timeline-day-label]');
     assert.equal(await dayLabel.textContent(), 'Today');
     await expectHints(['left: day', 'right: day', '+: time scale', 't: list'], ['.:', 's:', 'space:']);
@@ -2032,6 +2033,9 @@ try {
     await page.locator('[data-task-list]').waitFor();
     assert(await focused('[data-agent-section="list"] *, [data-agent-section="list"]'), 't focuses the list');
 
+    await page.locator('[data-task-list]').focus();
+    await expectSectionRing(page, 'list');
+
     // Narrow screens keep a cursor in the list: Up and Down move it, space folds its group, Enter opens it.
     await page.setViewportSize({ width: 500, height: 800 });
     await page.evaluate(async () => {
@@ -2063,6 +2067,7 @@ try {
     await settled(page);
     await press('Enter');
     await page.waitForURL(new RegExp(`/agents/tasks/${rowIds[0]}$`));
+    await expectSectionRing(page, 'detail');
     await press('Escape');
     await page.locator('[data-task-list]').waitFor();
     await settled(page);
@@ -2133,6 +2138,7 @@ try {
     await heldAgent.locator('[data-pane-terminal]').waitFor();
     await settled(page);
     assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
+    await expectSectionRing(page, 'detail');
     await expectHints(
       ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'o: open in Panes', 'c: cancel'],
       ['g:', 'C:', 'M:', 'p:'],
