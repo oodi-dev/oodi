@@ -48,7 +48,7 @@ use crate::{
         (name = "Popups", description = "Programs in a popup over a pane."),
         (name = "Events", description = "Changes to sessions, windows, panes, and agents, as they happen."),
         (name = "Notifications"),
-        (name = "Team", description = "Team mode's members, invites, and your own account. Members sign in with passkeys; the access token acts as an admin without an account."),
+        (name = "Team", description = "Team mode's members, invites, and your own account. Members sign in with passkeys; their personal access tokens act as them, but can't manage members, invites, passkeys, or tokens. The access token acts as an admin without an account."),
         (name = "Server"),
     ),
     paths(
@@ -145,6 +145,9 @@ use crate::{
         crate::team::api::rename_passkey,
         crate::team::api::remove_passkey,
         crate::team::api::sign_out_everywhere,
+        crate::team::tokens::list_tokens,
+        crate::team::tokens::create_token,
+        crate::team::tokens::revoke_token,
         crate::team::api::agent_status,
         crate::team::api::set_up_agents,
         server::api_upgrade,
@@ -234,7 +237,7 @@ impl Modify for Errors {
             SecurityScheme::Http(
                 HttpBuilder::new()
                     .scheme(HttpAuthScheme::Bearer)
-                    .description(Some("The profile's access token (`state.token`)."))
+                    .description(Some("The profile's access token (`state.token`), or in team mode a member's personal access token."))
                     .build(),
             ),
         );
@@ -466,7 +469,9 @@ fn api_routes_are_documented() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 sources(&path, files);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && !path.to_string_lossy().ends_with("tests.rs")
+            {
                 let text = std::fs::read_to_string(&path).unwrap();
                 files.push(without_test_modules(&text));
             }
@@ -550,6 +555,7 @@ mod tests {
                 pid: 0,
             }))
             .merge(crate::team::api::routes())
+            .merge(crate::team::tokens::routes())
     }
 
     /// Behind `auth.rs`, as `main` serves it.

@@ -260,13 +260,24 @@ pub struct Launch {
 
 impl Launch {
     /// Request fields for the pane's program, run with this process's
-    /// environment, as `oodi popup` runs one.
-    fn fields(&self, cwd: Option<String>) -> Result<Value, String> {
+    /// environment, as `oodi popup` runs one, or if the server is `elsewhere`
+    /// with the server's.
+    fn fields(&self, cwd: Option<String>, elsewhere: bool) -> Result<Value, String> {
         if self.command.is_empty() {
-            return Ok(json!({ "cwd": absolute(cwd)?, "keep_open": self.keep_open }));
+            return Ok(json!({ "cwd": absolute(cwd, elsewhere)?, "keep_open": self.keep_open }));
+        }
+        if elsewhere {
+            if !self.env.is_empty() {
+                return Err(crate::popup::NO_ENV_ELSEWHERE.into());
+            }
+            return Ok(json!({
+                "cwd": absolute(cwd, true)?,
+                "command": crate::popup::command_of(&self.command),
+                "keep_open": self.keep_open,
+            }));
         }
         let extra = crate::popup::parse_env(&self.env)?;
-        let cwd = match absolute(cwd)? {
+        let cwd = match absolute(cwd, false)? {
             Some(cwd) => cwd,
             None => std::env::current_dir()
                 .map_err(|e| e.to_string())?
@@ -343,6 +354,10 @@ struct Client<'a> {
 }
 
 impl Client<'_> {
+    fn elsewhere(&self) -> bool {
+        crate::send_notification::elsewhere(self.profile)
+    }
+
     async fn execute(&self, command: TmuxCommand) -> Result<Reply, String> {
         use TmuxCommand::*;
         match command {
@@ -356,7 +371,7 @@ impl Client<'_> {
                 ..
             } => {
                 let session = self.target(target.as_deref()).await?.session_id;
-                let mut body = launch.fields(cwd)?;
+                let mut body = launch.fields(cwd, self.elsewhere())?;
                 body["name"] = json!(name);
                 body["select"] = json!(!detached);
                 let path = format!("/api/sessions/{session}/windows");
@@ -381,7 +396,7 @@ impl Client<'_> {
                     (false, false) => "down",
                     (false, true) => "up",
                 };
-                let mut body = launch.fields(cwd)?;
+                let mut body = launch.fields(cwd, self.elsewhere())?;
                 body["direction"] = json!(direction);
                 body["select"] = json!(!detached);
                 let path = format!("/api/panes/{pane}/split");
@@ -460,8 +475,7 @@ impl Client<'_> {
                 format,
                 ..
             } => {
-                let body =
-                    json!({ "name": name, "window_name": window_name, "cwd": absolute(cwd)? });
+                let body = json!({ "name": name, "window_name": window_name, "cwd": absolute(cwd, self.elsewhere())? });
                 let created = self.call(Method::POST, "/api/sessions", Some(body)).await?;
                 Ok(self
                     .print_created(&created, format.as_deref(), false)
@@ -851,8 +865,16 @@ fn history_rows(start: Option<&str>) -> Result<usize, String> {
 }
 
 /// `-c` relative to the caller's directory, not the server's.
-fn absolute(dir: Option<String>) -> Result<Option<String>, String> {
+fn absolute(dir: Option<String>, elsewhere: bool) -> Result<Option<String>, String> {
     dir.map(|dir| {
+        if elsewhere {
+            return match crate::tasks::cli::absolute_there(&dir) {
+                true => Ok(dir),
+                false => Err(format!(
+                    "{dir}: the server is another machine, so give an absolute path there"
+                )),
+            };
+        }
         std::path::absolute(&dir)
             .map(|path| path.to_string_lossy().into_owned())
             .map_err(|e| format!("{dir}: {e}"))

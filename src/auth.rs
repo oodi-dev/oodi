@@ -264,6 +264,12 @@ pub fn is_pane_token(token: &str) -> bool {
     token.starts_with("p1.")
 }
 
+/// Whether a token is one only a team server gives out, so never a server's
+/// own.
+fn is_team_token(token: &str) -> bool {
+    is_pane_token(token) || crate::team::tokens::is_personal_token(token)
+}
+
 fn is_guest(headers: &HeaderMap) -> bool {
     let Some(token) = guest_token() else {
         return false;
@@ -289,6 +295,14 @@ pub enum Principal {
     Member(uuid::Uuid),
     /// A pane token (team mode): acts as the pane's owner.
     Pane { pane: uuid::Uuid, owner: uuid::Uuid },
+    /// A personal access token (team mode), by its ID: acts as its member,
+    /// but can't manage members, invites, passkeys, or tokens. What it has
+    /// open ends with `grant` (`team::tokens`).
+    Token {
+        token: uuid::Uuid,
+        owner: uuid::Uuid,
+        grant: u64,
+    },
     /// The profile token (outside team mode, every browser; in team mode,
     /// Bearer only), or the owner's passkey over oodi connect.
     Admin,
@@ -300,7 +314,9 @@ impl Principal {
     /// The member it acts as, who owns the panes it creates.
     pub fn member(&self) -> Option<uuid::Uuid> {
         match self {
-            Self::Member(id) | Self::Pane { owner: id, .. } => Some(*id),
+            Self::Member(id) | Self::Pane { owner: id, .. } | Self::Token { owner: id, .. } => {
+                Some(*id)
+            }
             Self::Admin | Self::Guest(_) => None,
         }
     }
@@ -397,8 +413,8 @@ fn guest_request(mut request: Request, pane: Option<uuid::Uuid>) -> Request {
 }
 
 /// Team mode: browsers sign in as members with passkeys (`crate::team`);
-/// the token works only as Bearer, for the CLI and automation, never over a
-/// relay. Pairing links are refused.
+/// the token, and members' own, work only as Bearer, for the CLI and
+/// automation, never over a relay. Pairing links are refused.
 async fn protect_team(
     team: &crate::team::Team,
     auth: &Auth,
@@ -437,6 +453,8 @@ async fn protect_team(
     }
     // Relayed requests take only member sessions. Those are tracked, so
     // ending one cuts this connection.
+    let personal =
+        bearer_token(request.headers()).filter(|t| crate::team::tokens::is_personal_token(t));
     let principal = if !relayed && auth.bearer(request.headers()) {
         Some(Principal::Admin)
     } else if let Some(token) =
@@ -444,6 +462,8 @@ async fn protect_team(
     {
         // A pane token is only ever a pane's, never a browser's.
         team.pane_principal(token).await
+    } else if let Some(token) = personal {
+        (!relayed).then(|| team.token_principal(token)).flatten()
     } else {
         team.sign_in_request(request.headers(), connection.as_ref())
             .map(Principal::Member)
@@ -452,10 +472,11 @@ async fn protect_team(
         let mut request = request;
         request.extensions_mut().insert(principal);
         let run = crate::team::acting(principal.member(), next.run(request));
-        if !matches!(principal, Principal::Pane { .. }) {
+        if !matches!(principal, Principal::Pane { .. } | Principal::Token { .. }) {
             return finish(run.await);
         }
-        // A pane token's request, and what it streams, end with its pane.
+        // A pane token's request, and what it streams, end with its pane; a
+        // personal token's, with the token.
         let Some(response) = team.while_valid(Some(principal), run).await else {
             return StatusCode::UNAUTHORIZED.into_response();
         };
@@ -473,13 +494,15 @@ async fn protect_team(
             team.while_valid(Some(principal), std::future::pending::<()>())
                 .await;
         };
-        let body = futures_util::StreamExt::take_until(body.into_data_stream(), Box::pin(ended));
-        return finish(Response::from_parts(
-            parts,
-            axum::body::Body::from_stream(body),
-        ));
+        let body = cut_when(body, ended);
+        return finish(Response::from_parts(parts, body));
     }
-    let mut response = if is_navigation(&request) {
+    let mut response = if personal.is_some() && relayed {
+        "Personal access tokens don't work over oodi connect.".into_response()
+    } else if personal.is_some() {
+        "This personal access token was revoked or has expired, or its member has no access now."
+            .into_response()
+    } else if is_navigation(&request) {
         team.login_page(None)
     } else {
         "Sign in at the team's URL.".into_response()
@@ -487,6 +510,24 @@ async fn protect_team(
     *response.status_mut() = StatusCode::UNAUTHORIZED;
     mark_relayed_unauthorized(response.headers_mut());
     response
+}
+
+/// `body`, failing once `ended` resolves: a normal end would pass what was
+/// sent off as the whole.
+fn cut_when(
+    body: axum::body::Body,
+    ended: impl std::future::Future<Output = ()> + Send + 'static,
+) -> axum::body::Body {
+    use futures_util::{stream, StreamExt};
+    let open = Some((body.into_data_stream(), Box::pin(ended)));
+    axum::body::Body::from_stream(stream::unfold(open, |open| async move {
+        let (mut body, mut ended) = open?;
+        tokio::select! {
+            biased;
+            () = &mut ended => Some((Err(axum::Error::new("access ended")), None)),
+            chunk = body.next() => chunk.map(|chunk| (chunk, Some((body, ended)))),
+        }
+    }))
 }
 
 /// Requests through an oodi connect relay. The access token never works here,
@@ -746,12 +787,12 @@ pub fn routes(auth: Arc<Auth>) -> Router {
     )
 }
 
-/// `OODI_AUTH_TOKEN`, unless it's a pane token: that is a shell's in team
-/// mode, not a server's.
+/// `OODI_AUTH_TOKEN`, unless it's a pane token or a personal one: those are a
+/// team server's clients', not a server's.
 pub fn env_token() -> Option<String> {
     std::env::var("OODI_AUTH_TOKEN")
         .ok()
-        .filter(|token| !is_pane_token(token))
+        .filter(|token| !is_team_token(token))
 }
 
 /// Persist a per-profile random credential with owner-only permissions. Never

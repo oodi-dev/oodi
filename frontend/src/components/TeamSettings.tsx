@@ -28,37 +28,17 @@ import type {
   Role,
   TeamMe,
 } from '../generated/protocol';
+import { useActions } from '../hooks/useActions';
 import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
 import { checkSummary, disableNote, failedTitle, signInMethods } from '../lib/memberSignIn';
 import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
-import { needsPasskey } from './AuthGate';
+import { call, Failed, message } from '../lib/teamApi';
+import { AccessTokens } from './AccessTokens';
 import { MemberAvatar } from './MemberAvatar';
 import { QrCode } from './QrCode';
-
-/** A failed request, with the server's message. */
-class Failed extends Error {}
-
-/** A team API request; JSON in and out. Passkey 401s go to the sign-in page. */
-async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method,
-      cache: 'no-store',
-      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-  } catch {
-    throw new Failed("Couldn't reach oodi.");
-  }
-  if (needsPasskey(response)) throw new Failed('Sign in again.');
-  if (!response.ok) throw new Failed((await response.text()) || response.statusText);
-  return (response.status === 204 ? null : await response.json()) as T;
-}
-
-const message = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
 
 const REFRESH_MS = 5000;
 
@@ -82,32 +62,6 @@ function useRefresh(refresh: () => void) {
       document.removeEventListener('visibilitychange', tick);
     };
   }, []);
-}
-
-/**
- * Runs one request at a time (others are dropped), keeping its name while
- * busy and its error.
- */
-function useActions() {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const running = useRef(false);
-  const run = useCallback(async <T,>(name: string, action: () => Promise<T>): Promise<T | undefined> => {
-    if (running.current) return undefined;
-    running.current = true;
-    setBusy(name);
-    setError(null);
-    try {
-      return await action();
-    } catch (failure) {
-      setError(message(failure));
-      return undefined;
-    } finally {
-      running.current = false;
-      setBusy(null);
-    }
-  }, []);
-  return { busy, error, run };
 }
 
 const ROLE_OPTIONS = [
@@ -598,7 +552,7 @@ function HomeSection({ home }: { home: string }) {
   );
 }
 
-/** Settings → Account (members): name, email, home, passkeys, and signing out. */
+/** Settings → Account (members): name, email, home, passkeys, access tokens, and signing out. */
 export function AccountSettings() {
   const alertWidth = useAlertWidth();
   const { busy, error, run } = useActions();
@@ -757,6 +711,8 @@ export function AccountSettings() {
         </VStack>
       )}
 
+      <AccessTokens />
+
       <VStack gap={3}>
         <Heading level={3}>Sessions</Heading>
         <HStack gap={2} wrap="wrap">
@@ -796,7 +752,7 @@ export function AccountSettings() {
         onOpenChange={setSigningOut}
         width={alertWidth}
         title="Sign out everywhere?"
-        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}`}
+        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}${account.sso ? ` Your access tokens aren’t revoked, but if ${account.sso} gave oodi no way to check on you, they stop working until you sign in again.` : ' Your access tokens keep working.'}`}
         actionLabel="Sign out everywhere"
         isActionLoading={busy === 'sign-out'}
         onAction={() => void signOutEverywhere()}

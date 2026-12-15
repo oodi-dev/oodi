@@ -18,6 +18,7 @@ pub mod sso;
 pub mod sso_checks;
 #[cfg(test)]
 mod sso_tests;
+pub mod tokens;
 pub mod users;
 
 pub use run_as::RunAs;
@@ -57,13 +58,19 @@ const MAX_EMAIL: usize = 254;
 const MAX_LABEL: usize = 64;
 /// Passkeys per member.
 const MAX_PASSKEYS: usize = 10;
-/// How often live pane-token connections recheck their owner.
-const PANE_RECHECK: Duration = Duration::from_secs(5);
+/// How often what pane and personal tokens keep open rechecks them.
+const RECHECK: Duration = Duration::from_secs(5);
 /// How long a pane token's work may finish once its pane is gone.
 const REVOKE_GRACE: Duration = Duration::from_secs(1);
 
 static URL: OnceLock<String> = OnceLock::new();
 static TEAM: OnceLock<Arc<Team>> = OnceLock::new();
+#[cfg(test)]
+thread_local! {
+    /// A test's own team: its runtime has one thread.
+    static TEST_TEAM: std::cell::Cell<Option<&'static Arc<Team>>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// Turns team mode on for this process, from `[team] url` at startup.
 pub fn set_url(url: &str) {
@@ -76,6 +83,10 @@ pub fn url() -> Option<&'static str> {
 }
 
 pub fn get() -> Option<&'static Arc<Team>> {
+    #[cfg(test)]
+    if let Some(team) = TEST_TEAM.get() {
+        return Some(team);
+    }
     TEAM.get()
 }
 
@@ -106,14 +117,15 @@ pub fn actor() -> Option<Uuid> {
 }
 
 /// Runs `work` until it ends or, for a pane token, its pane closes or its
-/// owner is disabled or suspended; `None` then. For what outlives its
-/// request's check: WebSockets and streamed or long-polled replies.
+/// owner is disabled or suspended, or a personal token ends; `None` then. For
+/// what outlives its request's check: WebSockets, MCP tools, and streamed or
+/// long-polled replies. It drops `work`, so cleanup goes after it.
 pub async fn while_valid<F: std::future::Future>(
     principal: Option<Principal>,
     work: F,
 ) -> Option<F::Output> {
     match get() {
-        Some(team) => team.while_valid(principal, work).await,
+        Some(team) => team.while_valid(principal, Box::pin(work)).await,
         None => Some(work.await),
     }
 }
@@ -173,6 +185,8 @@ pub struct Team {
     /// Connections members opened, to cut once what signed them in ends.
     /// Weak, so finished connections drop out.
     connections: Mutex<HashMap<usize, (Holder, std::sync::Weak<Live>)>>,
+    /// What personal tokens have open ends with their grant (`tokens`).
+    grants: tokio::sync::watch::Sender<tokens::Grants>,
     /// Runs between a request's sign-in check and its registration.
     #[cfg(test)]
     between: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -335,6 +349,7 @@ impl Team {
             setup_codes: Mutex::default(),
             check_failures: Mutex::default(),
             connections: Mutex::default(),
+            grants: Default::default(),
             #[cfg(test)]
             between: Mutex::default(),
             #[cfg(test)]
@@ -416,8 +431,10 @@ impl Team {
     /// Cuts tracked connections whose member or session `store` no longer
     /// signs in, but `keep`: the connection asking, which carries only its
     /// own reply (HTTP/1.1 runs one request at a time). It closes once that
-    /// reply is sent (`Connection::close_after_reply`).
+    /// reply is sent (`Connection::close_after_reply`). What personal tokens
+    /// keep open ends too (`end_grants`).
     fn cut_ended(&self, store: &Store, keep: Option<&Connection>) -> usize {
+        self.end_grants(store);
         let now = session::now();
         let keep = keep.map(Connection::key);
         let mut connections = self.connections.lock().unwrap();
@@ -677,13 +694,26 @@ impl Team {
         principal: Option<Principal>,
         work: F,
     ) -> Option<F::Output> {
+        let mut work = Box::pin(work);
+        if let Some(Principal::Token {
+            token,
+            owner,
+            grant,
+        }) = principal
+        {
+            return tokio::select! {
+                // First, so nothing runs on once it ended.
+                biased;
+                () = self.grant_ended(token, owner, grant) => None,
+                output = work => Some(output),
+            };
+        }
         let watch = async {
             match principal {
                 Some(Principal::Pane { pane, owner }) => self.pane_revoked(pane, owner).await,
                 _ => std::future::pending().await,
             }
         };
-        let mut work = Box::pin(work);
         tokio::select! {
             // Work that's done wins, as when it closed its own pane.
             biased;
@@ -719,7 +749,7 @@ impl Team {
             return;
         };
         let mut events = state.read().await.events().subscribe();
-        let mut tick = tokio::time::interval(PANE_RECHECK);
+        let mut tick = tokio::time::interval(RECHECK);
         loop {
             if !self.pane_holds(pane, owner).await {
                 return;
@@ -746,6 +776,9 @@ impl Team {
             Principal::Member(id) | Principal::Pane { owner: id, .. } => store
                 .member(*id)
                 .is_some_and(|m| m.role == Role::Admin && m.active()),
+            Principal::Token { token, owner, .. } => store.member(*owner).is_some_and(|m| {
+                m.role == Role::Admin && m.token_until(*token, None, session::now()).is_some()
+            }),
             Principal::Guest(_) => false,
         }
     }
@@ -759,7 +792,9 @@ impl Team {
                 role: Role::Admin,
                 sso: self.provider_name(),
             }),
-            Principal::Member(id) | Principal::Pane { owner: id, .. } => {
+            Principal::Member(id)
+            | Principal::Pane { owner: id, .. }
+            | Principal::Token { owner: id, .. } => {
                 let store = self.store();
                 let member = store.member(*id)?;
                 Some(TeamMe {
@@ -1090,6 +1125,7 @@ impl Team {
                     passkey: passkey.clone(),
                 })],
                 sessions: Vec::new(),
+                tokens: Vec::new(),
             });
             let saved = self.new_passkey_session(&mut store, enrollment.member, &id, now);
             if saved.is_err() {
@@ -1185,6 +1221,7 @@ impl Team {
                 passkey,
             })],
             sessions: Vec::new(),
+            tokens: Vec::new(),
         });
         // Saved with the session, or not at all: the invite stays usable.
         let cookie = self.new_passkey_session(&mut next, enrollment.member, &id, now)?;
@@ -1472,6 +1509,7 @@ impl Team {
                 passkey: users::passkey_from_p256(credential, &[1; 32], &[2; 32]).unwrap(),
             })],
             sessions: Vec::new(),
+            tokens: Vec::new(),
         });
         let mut store = self.store.lock().unwrap();
         let cookie = self
@@ -1776,6 +1814,7 @@ pub fn routes() -> Router {
         )
         .merge(ceremonies)
         .merge(api::routes())
+        .merge(tokens::routes())
         .merge(sso::routes())
 }
 
@@ -1889,6 +1928,7 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
                     passkey,
                 })],
                 sessions: Vec::new(),
+                tokens: Vec::new(),
             });
         }
         store.save(&path)

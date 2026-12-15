@@ -176,6 +176,8 @@ longer qualify, is **suspended**:
 - Their sessions end, and their tabs, terminals, and other connections close.
 - The tokens in their panes' shells stop working, so `oodi` and agents there
   can't use oodi's API.
+- Their [personal access tokens](access.md#personal-access-tokens) stop working
+  until they have access again.
 - An admin's passkeys are refused too.
 - Nothing new starts for them. Their tasks and epics stop with an error.
 
@@ -211,7 +213,8 @@ provider again, so ask everyone to.
 If the provider gave oodi no refresh token for someone, there is nothing to
 check with. They are suspended once their last session through the provider
 ends: when they sign out, or at most `session-hours` after they signed in. An
-admin's passkey session doesn't prolong this.
+admin's passkey session doesn't prolong this, and their personal access tokens
+stop working then too.
 
 If you turn `[sso]` off or change the provider, suspended members become
 disabled, and an admin can enable them.

@@ -6730,7 +6730,7 @@
           "Team"
         ],
         "summary": "Your account",
-        "description": "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account.",
+        "description": "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account. For a personal access token, `passkeys` is always empty.",
         "operationId": "get-account",
         "responses": {
           "200": {
@@ -6785,6 +6785,7 @@
           "Team"
         ],
         "summary": "Change your name or email",
+        "description": "For a personal access token, the reply's `passkeys` is always empty.",
         "operationId": "change-account",
         "requestBody": {
           "content": {
@@ -7442,6 +7443,253 @@
         ]
       }
     },
+    "/api/team/account/tokens": {
+      "get": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "List your personal access tokens",
+        "description": "Their names, expiry, and last use, never the tokens themselves. Only from a browser you are signed in with.",
+        "operationId": "list-access-tokens",
+        "responses": {
+          "200": {
+            "description": "Your tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountToken"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member signed in with a browser; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Create a personal access token",
+        "description": "Makes a token for using the CLI, REST API, and MCP server as yourself from another machine, as `Authorization: Bearer`. It's only in this reply. It can't manage members, invites, passkeys, or access tokens, and doesn't work over oodi connect. At most 20 per member. Only from a browser you are signed in with.",
+        "operationId": "create-an-access-token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No name, one too long, or an expiry out of range; or a malformed JSON body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member signed in with a browser; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "You have 20 tokens, the most there can be",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "No `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A body that doesn't match its schema",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
+    "/api/team/account/tokens/{token_id}": {
+      "delete": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Revoke a personal access token",
+        "description": "It stops working at once, and what it keeps open closes. Only from a browser you are signed in with.",
+        "operationId": "revoke-an-access-token",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "description": "Token ID, from the list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "400": {
+            "description": "A malformed ID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member signed in with a browser; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such token, or team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
     "/api/team/account/agents": {
       "get": {
         "tags": [
@@ -8009,6 +8257,46 @@
           "current": {
             "type": "boolean",
             "description": "Whether this browser signed in with it: removing it signs it out."
+          }
+        }
+      },
+      "AccountToken": {
+        "type": "object",
+        "description": "One of your personal access tokens, without the token itself.",
+        "required": [
+          "id",
+          "label",
+          "created",
+          "expires"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds.",
+            "minimum": 0
+          },
+          "expires": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds. An expired token stays listed until it's removed.",
+            "minimum": 0
+          },
+          "last_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds, to about a minute.",
+            "minimum": 0
           }
         }
       },
@@ -9934,6 +10222,23 @@
           },
           "invite": {
             "$ref": "#/components/schemas/InviteView"
+          }
+        }
+      },
+      "CreatedToken": {
+        "type": "object",
+        "description": "A new token, which can't be shown again.",
+        "required": [
+          "token",
+          "info"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token, for `Authorization: Bearer`."
+          },
+          "info": {
+            "$ref": "#/components/schemas/AccountToken"
           }
         }
       },
@@ -12874,6 +13179,27 @@
           }
         ],
         "description": "A task to create: its settings or a profile, whether it's a draft, and the tasks it waits for."
+      },
+      "NewToken": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What it's for, at most 64 characters."
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days until it expires, from 1 to 365; 90 if left out.",
+            "minimum": 0
+          }
+        }
       },
       "NewWorkspace": {
         "type": "object",
@@ -17423,7 +17749,7 @@
       "token": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The profile's access token (`state.token`)."
+        "description": "The profile's access token (`state.token`), or in team mode a member's personal access token."
       }
     }
   },
@@ -17484,7 +17810,7 @@
     },
     {
       "name": "Team",
-      "description": "Team mode's members, invites, and your own account. Members sign in with passkeys; the access token acts as an admin without an account."
+      "description": "Team mode's members, invites, and your own account. Members sign in with passkeys; their personal access tokens act as them, but can't manage members, invites, passkeys, or tokens. The access token acts as an admin without an account."
     },
     {
       "name": "Server"

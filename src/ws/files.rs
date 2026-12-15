@@ -51,41 +51,48 @@ async fn handle_socket(socket: WebSocket, state: Arc<FilesState>, member: Option
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (tx, mut rx) = mpsc::channel::<String>(64);
 
-    // Writer task: drains the mpsc channel into the WebSocket
-    tokio::spawn(async move {
+    let write = async {
         while let Some(msg) = rx.recv().await {
             if ws_tx.send(Message::Text(msg.into())).await.is_err() {
                 break;
             }
         }
-    });
+    };
 
-    // Reader loop: spawns one task per message so dispatch runs concurrently
-    while let Some(Ok(msg)) = ws_rx.next().await {
-        let Message::Text(text) = msg else {
-            continue;
-        };
-
-        let request: ClientMessage = match serde_json::from_str(&text) {
-            Ok(r) => r,
-            Err(e) => {
-                let err = ServerMessage {
-                    id: String::new(),
-                    msg_type: "error".to_string(),
-                    payload: serde_json::json!({ "message": format!("Invalid message: {}", e) }),
-                };
-                let _ = tx.send(serde_json::to_string(&err).unwrap()).await;
+    // Dropped, as when its token ends, this socket takes them along.
+    let mut requests = tokio::task::JoinSet::new();
+    // Spawns one task per message so dispatch runs concurrently
+    let read = async {
+        while let Some(Ok(msg)) = ws_rx.next().await {
+            while requests.try_join_next().is_some() {}
+            let Message::Text(text) = msg else {
                 continue;
-            }
-        };
+            };
 
-        let state = state.clone();
-        let tx = tx.clone();
-        tokio::spawn(crate::team::acting(member, async move {
-            let response = dispatch(&request, &state).await;
-            let _ = tx.send(serde_json::to_string(&response).unwrap()).await;
-        }));
-    }
+            let request: ClientMessage = match serde_json::from_str(&text) {
+                Ok(r) => r,
+                Err(e) => {
+                    let err = ServerMessage {
+                        id: String::new(),
+                        msg_type: "error".to_string(),
+                        payload: serde_json::json!({ "message": format!("Invalid message: {}", e) }),
+                    };
+                    let _ = tx.send(serde_json::to_string(&err).unwrap()).await;
+                    continue;
+                }
+            };
+
+            let state = state.clone();
+            let tx = tx.clone();
+            requests.spawn(crate::team::acting(member, async move {
+                let response = dispatch(&request, &state).await;
+                let _ = tx.send(serde_json::to_string(&response).unwrap()).await;
+            }));
+        }
+    };
+    tokio::select! { () = write => {}, () = read => {} }
+    // A tab that left doesn't stop what it asked for.
+    requests.detach_all();
 }
 
 async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage {

@@ -1332,6 +1332,7 @@ impl Team {
                     suspended: false,
                     sign_in: vec![SignInMethod::Sso(account)],
                     sessions: Vec::new(),
+                    tokens: Vec::new(),
                 });
                 id
             }

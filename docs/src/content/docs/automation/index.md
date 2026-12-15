@@ -37,9 +37,15 @@ one, read the token from its file:
 export OODI_AUTH_TOKEN="$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/oodi/state.token")"
 ```
 
+To use a [team server](../configuration/access.md#team-mode) from your own
+machine, make a
+[personal access token](../configuration/access.md#personal-access-tokens) and
+set both variables yourself. With them, the `oodi` commands use that server too.
+
 A [profile](../configuration/profiles.md) has its own
 [token file](../configuration/access.md#token-files).
 
 :::caution
-The token gives full control of your shells and access to your files.
+The token gives full control of your shells and access to your files. Send it
+only in the header, never in a URL.
 :::

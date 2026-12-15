@@ -35,6 +35,10 @@ actions, saved state, and API types can change in any release.
   sessions, terminals, and passkeys until they sign in through it again;
   outages change nothing. Settings → Members shows the last check
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A130-suspend-refused-members)).
+- Team mode: personal access tokens let members use the `oodi` CLI, REST API,
+  and MCP server as themselves from their own machines. Create, list, and revoke
+  them in Settings → Account
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A131-personal-access-tokens)).
 
 ### Changed
 

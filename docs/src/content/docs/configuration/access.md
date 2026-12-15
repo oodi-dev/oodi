@@ -184,11 +184,85 @@ for admins, **Members**, and signs you out.
   out the browsers that signed in with it. With single sign-on, only admins
   have passkeys, and one linked to the provider can remove their last while
   another admin has one.
+- **Access tokens** let your own machines use oodi as you (see
+  [Personal access tokens](#personal-access-tokens)).
 - **Company account**, with single sign-on, shows whether you sign in through
   the provider. Admins link their account there
   (see [Members who joined before](sso.md#members-who-joined-before)).
 - **Sign out** ends this browser's session. **Sign out everywhere** ends
-  every session of yours, this one too, and closes their tabs.
+  every session of yours, this one too, and closes their tabs. Neither
+  revokes your access tokens. With single sign-on, ending your last session can
+  suspend you, which stops them until you sign in again, if the provider gave
+  oodi [no refresh token](sso.md#losing-access).
+
+### Personal access tokens
+
+With a personal access token you can use the [CLI](../automation/cli.md), the
+[REST API](../automation/rest-api.md), and the [MCP server](../automation/mcp.md)
+as yourself from your own laptop or a script. Inside a pane you don't need one.
+
+In **Settings → Account**, under **Access tokens**, name the token, choose when
+it expires (90 days by default, a year at most), and select **Create token**.
+Copy it then: oodi keeps only a hash and can't show it again. Keep it in a
+password manager or a file only you can read:
+
+```sh
+mkdir -p ~/.config/oodi
+(umask 077 && cat > ~/.config/oodi/team-token)   # paste it, Enter, Ctrl+D
+```
+
+The CLI takes the server's address from `OODI_API_URL` and the token from
+`OODI_AUTH_TOKEN`. Use the team URL, starting with `https://`. Set both for one
+command, for example with a function in your shell's startup file. Don't export
+them there: that would replace the ones the panes of an oodi on your own machine
+need.
+
+```sh
+team() {
+  OODI_API_URL=https://oodi.example.com \
+  OODI_AUTH_TOKEN="$(cat ~/.config/oodi/team-token)" oodi "$@"
+}
+
+team list-panes -a
+team send-keys -t work:1 'npm test' Enter
+team task create --repo https://github.com/example/app 'Fix the login timeout'
+```
+
+From another machine, a few things differ:
+
+- There is no current pane, so name one with `-t`.
+- Paths are the server's: give absolute ones to `-c` and `--repo`, or a URL to
+  `--repo`.
+- Commands you start with `new-window` and `split-window` run in your
+  environment on the server, and a `popup` in that of its pane's owner. Nothing
+  from this machine's environment is sent, and `-e` isn't available.
+- Run `oodi upgrade` on the server itself.
+
+For scripts and MCP clients, send it as `Authorization: Bearer <token>`. See
+[connecting MCP clients to a team server](../automation/mcp.md#a-team-server).
+
+:::caution
+Whoever has the token can type into every pane on the server. Never put it in a
+URL, where logs and browser history would keep it, or in a repository. Revoking
+one that leaked doesn't undo what was done with it: programs started in panes
+keep running, and could have read the server's own credentials.
+:::
+
+A token does what you can do, including what your role as an admin allows, such
+as [backups](backup.md). It can't manage members, invites, passkeys, or access
+tokens, and it doesn't work over oodi connect.
+
+The list shows when each token expires and when it was last used. A token
+stops working at once, and the connections it opened close, when:
+
+- you revoke it, or it expires
+- you are removed from the team
+- single sign-on is turned on and you aren't an admin. It works again once you
+  [link your company account](sso.md#members-who-joined-before).
+- you are disabled or [suspended](sso.md#losing-access). It works again once you
+  have access again, unless it has expired or you revoked it.
+
+You can have 20 at most, including expired ones you haven't removed.
 
 ### Signing in and out
 
@@ -232,7 +306,7 @@ trusted-proxies = ["127.0.0.1", "::1"]
 | | Outside team mode | Team mode |
 | --- | --- | --- |
 | Browsers | Access token (password prompt, token form, pairing links) | A member's passkey, or their [company account](sso.md) |
-| CLI, REST, MCP | Access token as `Authorization: Bearer` | The token works as before, acting as an admin. Shells in a member's pane get a pane token instead (see below) |
+| CLI, REST, MCP | Access token as `Authorization: Bearer` | The token works as before, acting as an admin. Shells in a member's pane get a pane token instead (see below), and members make [personal access tokens](#personal-access-tokens) for their own machines |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
 | [Backups](backup.md) (`oodi backup`) | Anyone signed in, but not over oodi connect | Admins, and the token, but not over oodi connect |
@@ -440,5 +514,6 @@ the worktree in the member's own config (`~/.claude.json`,
 for one session. A repository neither trusts still asks, as it would
 anywhere. `[tasks] trust-worktrees = false` turns this off.
 
-Members, their passkeys and provider accounts, and pending invites are kept in
-`state.users` beside `state.json`, readable only by the server's account.
+Members, their passkeys and provider accounts, hashes of their access tokens, and
+pending invites are kept in `state.users` beside `state.json`, readable only by
+the server's account.

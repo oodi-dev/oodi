@@ -41,9 +41,9 @@ pub async fn handle(
     let principal = principal.map(|Extension(p)| p);
     let member = principal.and_then(|p| p.member());
     ws.on_upgrade(move |socket| async move {
-        let socket = handle_socket(socket, state, query.color_mode, relayed, caller);
-        // A pane token's socket ends with its pane.
-        crate::team::while_valid(principal, crate::team::acting(member, socket)).await;
+        let mode = query.color_mode;
+        let socket = handle_socket(socket, state, mode, relayed, caller, principal);
+        crate::team::acting(member, socket).await;
     })
 }
 
@@ -197,6 +197,7 @@ async fn handle_socket(
     color_mode: Option<ColorMode>,
     relayed: bool,
     caller: TaskCaller,
+    principal: Option<crate::auth::Principal>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     // Subscribe and snapshot under one guard; never hold it during socket I/O.
@@ -211,7 +212,8 @@ async fn handle_socket(
     let off = crate::surfaces::Off::client(relayed);
     let (reply_tx, mut replies) = tokio::sync::mpsc::channel::<String>(32);
     let keepalive = super::keepalive::Keepalive::new();
-    let send = async {
+    // Boxed, as moving such big futures around overflows the stack.
+    let send = Box::pin(async {
         let mut ping = super::keepalive::ticker();
         let mut pending =
             vec![serde_json::to_string(&ServerMessage::Client { id: client }).unwrap()];
@@ -260,8 +262,8 @@ async fn handle_socket(
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
             }
         }
-    };
-    let receive = async {
+    });
+    let receive = Box::pin(async {
         while let Some(Ok(msg)) = ws_rx.next().await {
             keepalive.seen();
             if matches!(msg, Message::Close(_)) {
@@ -321,10 +323,14 @@ async fn handle_socket(
                 break;
             }
         }
-    };
+    });
     // Cancelling either half drops the other, so failures cannot leave a socket
     // that still accepts commands but has stopped delivering state.
-    tokio::select! { _ = send => {}, _ = receive => {} }
+    let talk = async {
+        tokio::select! { _ = send => {}, _ = receive => {} }
+    };
+    // A token's socket ends with it.
+    crate::team::while_valid(principal, talk).await;
     state.write().await.release_client(client);
 }
 
