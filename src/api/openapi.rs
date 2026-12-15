@@ -154,7 +154,7 @@ use crate::{
 struct ApiDoc;
 
 /// Raw bytes, for clients to read as a buffer or stream.
-pub(super) struct Binary;
+pub(crate) struct Binary;
 
 impl utoipa::PartialSchema for Binary {
     fn schema() -> RefOr<utoipa::openapi::schema::Schema> {

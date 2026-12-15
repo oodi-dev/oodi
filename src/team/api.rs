@@ -17,6 +17,8 @@ use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
 use super::removal::{self, MemberRemoval};
 use super::users::{Role, SessionMethod, Store, INVITE_LIFETIME};
 use super::{not_a_member, session, team, Team, MAX_LABEL, MEMBER_COOKIE};
+#[cfg(test)]
+use crate::api::Binary;
 use crate::auth::Principal;
 use crate::connect::passkeys::Refusal;
 use crate::connection::Connection;
@@ -657,7 +659,7 @@ pub(crate) async fn preview_removal(
     description = "Their profile photo, which oodi fetched from the identity provider when they last signed in through it: a PNG, JPEG, or WebP of at most 1 MiB. For every member, not only admins. Revalidate it with its `ETag`.",
     params(("member_id", description = "Member ID")),
     responses(
-        (status = 200, description = "The photo", content((Vec<u8> = "image/png"), (Vec<u8> = "image/jpeg"), (Vec<u8> = "image/webp"))),
+        (status = 200, description = "The photo", content((inline(Binary) = "image/png"), (inline(Binary) = "image/jpeg"), (inline(Binary) = "image/webp"))),
         (status = 304, description = "The one `If-None-Match` names is current"),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
         (status = 404, description = "No such member, no photo of them, or team mode is off", body = String, content_type = "text/plain"),
