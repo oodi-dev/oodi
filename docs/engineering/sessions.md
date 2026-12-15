@@ -112,7 +112,6 @@ a path.
   `/api/server/backup/{id}/saved`, which records the time in
   `state.last-backup` for Health (`health::backup_check`), under its own file
   lock, as a stopped backup no longer holds the profile's.
-
 - A link in an epic's folder that leaves the state directory (`capture::leaves`,
   by its text alone) fails the backup, as a restore would refuse it.
 

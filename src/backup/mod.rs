@@ -1,7 +1,7 @@
 //! `oodi backup`: one archive of a profile's saved state, as of one moment,
 //! and `oodi restore` (`restore.rs`). `capture.rs` copies the state,
-//! `archive.rs` writes it as a tar.gz, and `cli.rs` is the backup command, which asks the running server for the archive
-//! or makes it itself while none runs.
+//! `archive.rs` writes it as a tar.gz, and `cli.rs` is the backup command, which
+//! asks the running server for the archive or makes it itself while none runs.
 
 mod archive;
 mod capture;
