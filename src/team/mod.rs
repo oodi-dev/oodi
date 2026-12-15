@@ -736,6 +736,12 @@ impl Team {
         Ok(())
     }
 
+    /// Runs `f` while neither the users store nor the photos change.
+    pub(crate) fn unchanged<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _store = self.store.lock().unwrap();
+        f()
+    }
+
     /// Bounds unauthenticated ceremony starts.
     fn admit(&self, client: Client) -> Result<(), Refusal> {
         if self.starts.admit(client) {

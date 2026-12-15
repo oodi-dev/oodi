@@ -38,6 +38,44 @@ overwritten:
 `persistence::write_private` saves these stores and other owner-only files:
 it syncs a temporary file, renames it, then syncs the directory on Unix.
 
+## Backup
+
+`src/backup/` is `oodi backup`: one tar.gz of a profile's state.
+`cli.rs` asks the pane's server, or the one holding the profile's lock, through
+`POST /api/server/backup`; if it can take the lock itself, it reads the files. The client
+always writes the archive: to a `.partial` file that's synced and renamed, or
+to stdout. The server never takes a path.
+
+- `capture.rs` copies the state to `state.backup-<uuid>` (0700) beside
+  `state.json`, so a slow client holds no lock. It first takes `Epics::git`,
+  which it keeps until the epics' folders are copied. Then, under the manager's
+  write lock, it serializes the records from memory (`Tasks::backup`, under the
+  tasks lock), reads key files, and hard-links chats and photos (users store
+  locked). Chats may lack their last 2 s, as the saver hasn't run. Nothing is
+  compressed or copied under the manager lock, and no Git runs.
+- While an epic is being deleted (`Epics::deleting`), it lets go and retries,
+  as the folder goes before the record.
+- Agents run their own Git in epics' folders, so `.git` is copied refs first,
+  loose objects next, and packs last, again if a file vanished. oodi's Git runs
+  `gc` in the foreground (`folder::command`), so under `Epics::git`.
+- A store that's `StoreFile::Blocked`, or damaged while no server runs, refuses
+  the backup. `.damaged-` copies go along.
+- `archive.rs` writes `state/…`, then `manifest.json`: format, version, time,
+  profile, state directory, and each file's size and SHA-256. Raise `FORMAT`
+  when an older oodi couldn't restore the archive.
+- A body cut short can end cleanly (a pane token's does when its pane closes),
+  so the client also decompresses what it writes, which tells.
+- Only once the file has its name does the client post to
+  `/api/server/backup/{id}/saved`, which records the time in
+  `state.last-backup` for Health (`health::backup_check`).
+
+A new file beside `state.json` that a restored server needs goes into
+`capture::KEYS`. Left out: the lock, `state.server`, `state.tailscale` (this
+machine's route), `state.last-backup`, logs, `browser/`, `vscode/`, the Home
+Manager module's `service-*` files, and other profiles' directories.
+
+## Upgrade
+
 `oodi upgrade` (`handoff.rs`) keeps them instead: it asks the profile's server
 (`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
 process, after running that binary's hidden `handoff-version` with the

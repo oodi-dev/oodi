@@ -81,6 +81,17 @@ Move the running server to this binary in place, keeping its shells and scrollba
 Usage: oodi upgrade
 ```
 
+### `oodi backup`
+
+Write the profile's saved state to one archive: sessions, tasks, workspaces, epics and their docs, chats, members, and keys. Works with the server running or stopped; in team mode only admins may. The archive isn't encrypted and holds credentials, so keep it private
+
+```text
+Usage: oodi backup [FILE]
+
+Arguments:
+  [FILE]  The file to write, which mustn't exist, a directory to write a file named by the time to (the current one by default), or - for stdout
+```
+
 ### `oodi connect`
 
 Connect this server to oodi connect with an invite code, to reach it from anywhere at its own `*.btmux.net` address
