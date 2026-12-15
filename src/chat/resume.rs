@@ -27,7 +27,7 @@ pub fn spawn(state: AppState) {
 
 /// One pass: statuses, lookups, and due resumes. Returns seconds until the
 /// next pass is needed.
-async fn pass(state: &AppState) -> Option<u64> {
+pub(crate) async fn pass(state: &AppState) -> Option<u64> {
     let Review {
         shown,
         due,
@@ -90,6 +90,10 @@ async fn pass(state: &AppState) -> Option<u64> {
         });
     }
     for due in due {
+        // Checked again each pass.
+        if !due.manual && !crate::tasks::may_prompt(&*state.read().await, due.pane) {
+            continue;
+        }
         resume(state, &due).await;
     }
     next
@@ -102,13 +106,6 @@ async fn resume(state: &AppState, due: &Due) {
         if let Err(error) = state.read().await.chats.deliver(due, now) {
             tracing::warn!("cannot resume the chat in pane {pane}: {error}");
         }
-        return;
-    }
-    // Not in some other directory: its worktree may not be on this machine.
-    let gone = crate::workspaces::control::of_pane(&*state.read().await, pane)
-        .and_then(|ws| ws.worktree)
-        .is_some_and(|worktree| !std::path::Path::new(&worktree).is_dir());
-    if gone {
         return;
     }
     // The host is gone (oodi restarted): start one, and resume once it's

@@ -325,11 +325,12 @@ async fn tasks_without_their_worktree_or_repository_need_the_user() {
     // Retrying doesn't make it again either.
     let action = format!("/api/tasks/{id}/action");
     let retry = Some(json!({ "type": "retry" }));
-    fixture.request("POST", &action, retry.clone()).await;
-    until("it to be missed again", async || {
-        missing(&fixture).await.is_some()
-    })
-    .await;
+    let (status, body) = reply(&fixture, "POST", &action, retry.clone()).await;
+    assert!(
+        status >= 400 && body.contains("worktree"),
+        "{status} {body}"
+    );
+    assert!(missing(&fixture).await.is_some());
     assert!(!worktree.exists());
     assert_eq!(lines(&launched), ["wait"]);
     // Once it's back, it goes on.
@@ -337,6 +338,63 @@ async fn tasks_without_their_worktree_or_repository_need_the_user() {
     fixture.request("POST", &action, retry).await.unwrap();
     until("the agent to start again", async || {
         lines(&launched) == ["wait", "wait"]
+    })
+    .await;
+}
+
+/// Its checks passed, so only the hold keeps it from merging.
+#[tokio::test]
+async fn an_auto_merge_waits_for_its_worktree() {
+    let (mut fixture, repo) = with_agents();
+    let dir = fixture.dir.clone();
+    fixture.start().await;
+    let new = Some(task("Hello", "Say hello.", &repo));
+    let made = fixture.request("POST", "/api/tasks", new).await;
+    let id = made.unwrap()["id"].as_u64().unwrap();
+    until("the pull request", async || {
+        let task = get(&fixture, id).await;
+        task["phase"] == "ready" && task["pr"]["status"] == "open"
+    })
+    .await;
+    oodi(&fixture, &["backup", "backup.tar.gz"]).await;
+    fixture.stop();
+    std::fs::rename(dir.join("state"), dir.join("old-state")).unwrap();
+    let listed = git(&repo, &["worktree", "list", "--porcelain"]);
+    let mut worktrees = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+    let worktree = PathBuf::from(worktrees.next_back().unwrap());
+    let away = dir.join("worktree-away");
+    std::fs::rename(&worktree, &away).unwrap();
+    std::fs::write(dir.join("passed"), "").unwrap();
+    std::fs::remove_file(dir.join("gh-log")).unwrap();
+    oodi(&fixture, &["restore", "backup.tar.gz"]).await;
+
+    fixture.start().await;
+    until("the worktree to be missed", async || {
+        get(&fixture, id).await["attention"]["reason"] == "missing"
+    })
+    .await;
+    oodi(&fixture, &["automation", "resume"]).await;
+    let action = format!("/api/tasks/{id}/action");
+    let retry = Some(json!({ "type": "retry" }));
+    // Also after a restart, which isn't paused.
+    for _ in 0..2 {
+        let (status, body) = reply(&fixture, "POST", &action, retry.clone()).await;
+        assert!(
+            status >= 400 && body.contains("worktree"),
+            "{status} {body}"
+        );
+        // Many of the runner's ticks.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(get(&fixture, id).await["phase"], "ready");
+        let calls = lines(&dir.join("gh-log"));
+        assert!(!calls.iter().any(|c| c.starts_with("pr ")), "{calls:?}");
+        fixture.stop();
+        fixture.start().await;
+    }
+    std::fs::rename(&away, &worktree).unwrap();
+    fixture.request("POST", &action, retry).await.unwrap();
+    until("the merge", async || {
+        get(&fixture, id).await["phase"] == "merged"
     })
     .await;
 }

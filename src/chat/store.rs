@@ -114,6 +114,8 @@ pub struct Due {
     pub seq: u64,
     /// A host runs the chat; else one must start first.
     pub live: bool,
+    /// The user resumes it, rather than its time having come.
+    pub manual: bool,
 }
 
 /// `RESUME_DELAY`, or the hidden `OODI_LIMIT_RESUME_DELAY` (seconds) for
@@ -725,6 +727,7 @@ impl Chats {
                     chat: chat.info.id,
                     seq,
                     live: hosted,
+                    manual: forced,
                 }),
             }
         }
@@ -882,6 +885,7 @@ impl Chats {
             chat: chat.info.id,
             seq,
             live: false,
+            manual: true,
         };
         chat.attempted(seq, None, now);
         Ok(Some(due))
@@ -2032,6 +2036,7 @@ mod tests {
             chat: chat.id,
             seq: 2,
             live: true,
+            manual: false,
         };
         assert_eq!(chats.review(now, false).due, [due]);
         assert_eq!(chats.deliver(&due, now), Ok(true));
@@ -2077,7 +2082,11 @@ mod tests {
         // once.
         assert!(chats.resume_now(pane, 2, 0).is_err());
         assert_eq!(chats.resume_now(pane, 4, 0), Ok(None));
-        let due = Due { seq: 4, ..due };
+        let due = Due {
+            seq: 4,
+            manual: true,
+            ..due
+        };
         // The user asked, so also while automation is paused.
         assert_eq!(chats.review(0, true).due, [due]);
         // Don't resume cancels it, and the status stays waiting.

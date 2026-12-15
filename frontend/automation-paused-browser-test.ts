@@ -2,10 +2,13 @@
 // browser-test-stack: restarts
 /**
  * Automation paused after `oodi restore`: everyone sees the banner, starting a
- * task says why it's refused, and only an admin can resume.
+ * task says why it's refused, and only an admin can resume. Then a task whose
+ * worktree was gone goes on once it's back and retried.
  */
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
 import { launchBrowser, poll, signInAs, step, teamMembers } from './browser-test-utils';
@@ -14,7 +17,8 @@ const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
 const token = process.env.OODI_AUTH_TOKEN;
 const configHome = process.env.OODI_TEST_CONFIG_HOME;
-assert(token && configHome, 'OODI_AUTH_TOKEN and OODI_TEST_CONFIG_HOME are required');
+const agents = process.env.OODI_TEST_AGENTS;
+assert(token && configHome && agents, 'run through browser-test-stack.ts');
 const { Ada, Bob } = teamMembers();
 
 const headers = { Authorization: `Bearer ${token}` };
@@ -25,14 +29,57 @@ const paused = async () => {
 const title = (page: Page) => page.getByText('Automation is paused', { exact: true });
 const resume = (page: Page) => page.getByRole('button', { name: 'Resume', exact: true });
 
+type Task = { phase: string; attention: { reason: string } | null; workspace: number | null };
+const api = async <T>(route: string, body?: object) => {
+  const response = await fetch(`${backend}/api/${route}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  const text = await response.text();
+  assert(response.ok, `${route}: ${text}`);
+  return (text ? JSON.parse(text) : null) as T;
+};
+
+const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-automation-paused-')));
+const repo = path.join(parent, 'repo');
+const away = path.join(parent, 'away');
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+
 const browser = await launchBrowser();
 try {
+  const { task, worktree } = await step('a task works in its worktree', async () => {
+    mkdirSync(repo);
+    git('init', '-q', '-b', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'Initial');
+    // Its agent works until the server stops.
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(path.join(agents, 'hold-implementer'), '');
+    const { id } = await api<{ id: number }>('tasks', {
+      title: 'Say hello',
+      repo,
+      implementer: { cli: 'claude' },
+      stages: [],
+      merge: 'manual',
+      interface: 'tui',
+    });
+    await poll(async () => (await api<Task>(`tasks/${id}`)).phase === 'running' || undefined, { timeout: 30_000 });
+    const listed = git('worktree', 'list', '--porcelain').match(/^worktree .*$/gm)!;
+    return { task: id, worktree: listed.at(-1)!.slice('worktree '.length) };
+  });
+  assert.notEqual(worktree, repo);
+
   await step('a server whose state was restored starts paused', async () => {
     const state = path.join(path.dirname(configHome), 'state', 'oodi');
     const backup = Date.UTC(2026, 0, 2, 12) / 1000;
     writeFileSync(path.join(state, 'state.paused'), JSON.stringify({ restored_at: backup + 60, backup_at: backup }));
     const stopped = await fetch(`${backend}/api/server/shutdown`, { method: 'POST', headers });
     assert(stopped.ok, await stopped.text());
+    renameSync(worktree, away);
     await poll(async () => (await paused()) || undefined, { timeout: 30_000 });
   });
 
@@ -80,6 +127,26 @@ try {
     await title(bob).waitFor({ state: 'hidden' });
     assert.equal(await paused(), false);
   });
+
+  await step("a task whose worktree is gone is retried once it's back", async () => {
+    await ada.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(`/agents/tasks/${id}`);
+    }, task);
+    const detail = ada.locator(`[data-task-detail="${task}"]`);
+    const retry = detail.getByRole('button', { name: 'Retry', exact: true });
+    await detail.getByText(/Its worktree .* is gone/).first().waitFor();
+    await retry.click();
+    // Refused, as it's still gone.
+    await ada.locator('.astryx-toast').getByText(/Its worktree .* is gone/).first().waitFor();
+    assert.equal((await api<Task>(`tasks/${task}`)).attention?.reason, 'missing');
+    renameSync(away, worktree);
+    await retry.click();
+    await retry.waitFor({ state: 'hidden' });
+    rmSync(path.join(agents, 'hold-implementer'));
+    await poll(async () => (await api<Task>(`tasks/${task}`)).phase === 'ready' || undefined, { timeout: 60_000 });
+  });
 } finally {
   await browser.close();
+  rmSync(parent, { recursive: true, force: true });
 }

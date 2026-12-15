@@ -190,8 +190,9 @@ After a restore the runner waits until automation is resumed (Paused automation 
 meanwhile. A task whose repository is gone, or whose worktree a step needs,
 gets `AttentionReason::Missing` and holds until the user retries it
 (`missing_place`), as making a worktree again would redo work that may be lost. A
-restore also marks `Ready` tasks without their worktree (`check_places`), which the
-user can retry without it.
+restore also marks `Ready` tasks without their worktree (`check_places`), but never
+replaces another hold. Retry looks again before it clears any hold
+(`check_place`), as a `Ready` task would merge.
 The fake `gh` serves one pull request for `tasks-checks-browser-test.ts`.
 The new task form's model menus come from `GET /api/agent-models/{cli}`
 (`agent_models.rs`), which, like plan limits, asks each CLI without a prompt:

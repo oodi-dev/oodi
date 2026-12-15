@@ -42,6 +42,7 @@ pub use crate::agents::AgentCli;
 pub use crate::chat::drivers::Permissions;
 #[cfg(test)]
 pub(crate) use runner::clean_up;
+pub(crate) use runner::may_prompt;
 pub use runner::spawn;
 pub(crate) use switch::restore_retired_pauses;
 
@@ -3419,12 +3420,15 @@ async fn act_inner(
             Ok(())
         }
         TaskAction::Retry => {
+            runner::check_place(state, &task).await?;
             let mgr = state.read().await;
             mgr.tasks.try_update(id, |task| {
                 task.attention = None;
                 Ok::<_, String>(())
             })?;
             mgr.tasks.wake();
+            // Its chat may be due, which the hold kept.
+            mgr.chats.waker().notify_one();
             Ok(())
         }
         TaskAction::SwitchProvider { step, hold, agent } => {
