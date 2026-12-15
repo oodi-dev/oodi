@@ -109,6 +109,9 @@ to one member, with a unique issuer and subject for provider accounts.
 The photo version belongs to the member. Images stay in `state.avatars`
 and the signing key stays in `state.session-key`.
 
+Restore writes compact legacy member JSON and checks the 16 MiB import
+limit before swapping profiles. New default fields can grow an older file.
+
 Personal startup leaves an unimported `state.users` alone. A damaged or
 unreadable member file cannot block terminals, automation or other saves.
 The first team start imports the owner-only file, assigns missing handles

@@ -1,7 +1,9 @@
 //! Team records. A retired handle keeps its row with no member or credentials.
 use super::Result;
 use crate::team::tokens::PersonalToken;
-use crate::team::users::{code_hash, Invite, Member, MemberSession, SignInMethod, Store};
+use crate::team::users::{
+    code_hash, Invite, Member, MemberSession, SignInMethod, Store, LEGACY_LIMIT,
+};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::collections::HashMap;
 use std::path::Path;
@@ -55,7 +57,7 @@ pub(super) fn source(dir: &Path, team: bool) -> Result<Option<std::path::PathBuf
 }
 
 pub(super) fn import(tx: &Transaction, path: &Path) -> Result<String> {
-    let json = crate::discovery::read_private_file(path, 16 * 1024 * 1024).map_err(|e| {
+    let json = crate::discovery::read_private_file(path, LEGACY_LIMIT).map_err(|e| {
         format!(
             "state.users: {e}. Check ownership and permissions or move the file somewhere private"
         )
@@ -87,7 +89,7 @@ pub(super) fn cleanup(db: &Connection, dir: &Path, check_only: bool) -> Result<(
     };
     let present = super::exists(&path)?;
     if present {
-        let json = crate::discovery::read_private_file(&path, 16 * 1024 * 1024)
+        let json = crate::discovery::read_private_file(&path, LEGACY_LIMIT)
             .map_err(|e| format!("cannot verify state.users after import: {e}"))?;
         if code_hash(&json) != hash {
             return Err("state.users changed after import. Move it to a secure location".into());

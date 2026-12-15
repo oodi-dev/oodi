@@ -154,6 +154,9 @@ pub struct Store {
     pub retired_handles: Vec<String>,
 }
 
+/// Both legacy import and restore must fit the same file limit.
+pub const LEGACY_LIMIT: u64 = 16 * 1024 * 1024;
+
 pub fn path(state_file: &Path) -> PathBuf {
     state_file.with_extension("users")
 }
@@ -333,7 +336,10 @@ impl Store {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let json = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        if json.len() as u64 > LEGACY_LIMIT {
+            return Err("restored state.users exceeds the 16 MiB import limit".into());
+        }
         crate::persistence::write_private(path, &json)
     }
 
@@ -876,6 +882,21 @@ mod tests {
             .invite(Role::Admin, None, 2_000 + INVITE_LIFETIME)
             .unwrap();
         assert_eq!(store.invites.len(), 1);
+    }
+
+    #[test]
+    fn restored_legacy_store_stays_within_the_import_limit() {
+        let dir = Scratch::new();
+        let path = dir.path().join("state.users");
+        let mut store = Store::empty("");
+        let limit = LEGACY_LIMIT as usize;
+        store.rp_id = "a".repeat(limit - serde_json::to_vec(&store).unwrap().len());
+        store.end_access();
+        store.save(&path).unwrap();
+        assert_eq!(path.metadata().unwrap().len(), LEGACY_LIMIT);
+        store.rp_id.push('a');
+        assert!(store.save(&path).is_err());
+        assert_eq!(path.metadata().unwrap().len(), LEGACY_LIMIT);
     }
 
     #[test]
