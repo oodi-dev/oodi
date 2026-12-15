@@ -448,13 +448,15 @@ mod tests {
     use std::fs;
 
     fn example() -> Saved {
-        Saved {
-            next_id: 8,
-            epics: vec![
-                new_epic(3, "Ship".into(), None),
-                new_epic(6, "Fix".into(), None),
-            ],
+        let mut epics = vec![
+            new_epic(3, "Ship".into(), None),
+            new_epic(6, "Fix".into(), None),
+        ];
+        // Rebuilding the expected rows can cross a second boundary.
+        for epic in &mut epics {
+            epic.created_at = 1_700_000_000;
         }
+        Saved { next_id: 8, epics }
     }
 
     #[test]
