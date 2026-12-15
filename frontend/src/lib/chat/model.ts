@@ -74,10 +74,7 @@ export type Row = Base &
 export type RequestRow = Extract<Row, { kind: 'permission' | 'question' }>;
 
 function openRequests(rows: Row[]) {
-  // A snapshot can append pending requests older than its first event.
-  return rows
-    .filter((row): row is RequestRow => (row.kind === 'permission' || row.kind === 'question') && !row.done)
-    .sort((a, b) => Number(a.key) - Number(b.key));
+  return rows.filter((row): row is RequestRow => (row.kind === 'permission' || row.kind === 'question') && !row.done);
 }
 
 export interface Totals {
@@ -217,8 +214,11 @@ export function applySnapshot(view: ChatView, snapshot: ChatSnapshot) {
       row.rev++;
     }
   }
-  // Pending requests older than the events sent.
-  for (const event of pending.values()) push(view, event);
+  // Pending requests can predate the retained events. Restore their markers in order.
+  if (pending.size) {
+    for (const event of pending.values()) push(view, event);
+    view.rows.sort((a, b) => Number(a.key) - Number(b.key));
+  }
   view.pending = openRequests(view.rows);
   view.lastSeq = snapshot.last_seq;
   view.version++;

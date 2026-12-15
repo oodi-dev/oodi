@@ -142,3 +142,16 @@ test('reconnecting with a reused request ID keeps only the current card open', (
   expect(settle(v, 'r1', 'Denied')).toBe(true);
   expect(v.pending).toEqual([]);
 });
+
+test('a pending request older than the snapshot events keeps its place before them', () => {
+  const v = emptyView({ id: 'c', agent: 'codex', session_id: null, live: true } as ChatSnapshot);
+  const older = { seq: 1, at: 0, type: 'question' as const, request_id: 'older', questions: [] };
+  const newer = { ...older, seq: 3, request_id: 'newer' };
+  const state = { running: true, info: v.info, background: [], pending: [older, newer], last_turn: null, prompts: 1, context: null, suggestion: null };
+  applySnapshot(v, { id: 'c', agent: 'codex', session_id: null, live: true, pause: null, last_seq: 3, state, events: [
+    { seq: 2, at: 0, type: 'assistant_message', id: 'msg', text: 'Later output' },
+    newer,
+  ], partial: false });
+  expect(v.rows.map((row) => row.key)).toEqual(['1', '2', '3']);
+  expect(v.pending.map((row) => row.requestId)).toEqual(['older', 'newer']);
+});
