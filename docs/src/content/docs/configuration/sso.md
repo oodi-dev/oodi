@@ -91,33 +91,41 @@ reached, oodi starts, and signing in works once it can be.
 | `member-role` | Entra: if set, only people with this role or the admin role can sign in |
 | `hosted-domain` | Google: your Workspace domain |
 | `admins` | Google: the admins' addresses |
-| `session-hours` | How long a sign-in lasts, from 1 to 168 hours; 12 by default |
+| `session-hours` | How long a sign-in through the provider lasts, from 1 to 168 hours; 12 by default |
 
 ## Signing in
 
 The sign-in page shows **Sign in with Microsoft** or **Sign in with Google**,
 and **Sign in with a passkey** below it. Passkeys and invites keep working.
 
-- The provider sets a person's role each time they sign in. A role changed in
-  **Settings → Members** lasts until then.
+- The provider sets a person's role each time they sign in through it. A role
+  changed in **Settings → Members** lasts until then.
 - Their name and email come from the provider the first time. They can change
   both in **Settings → Account**, and later sign-ins don't change them back.
 - People are recognized by their account at the provider, not by their
   address. Someone who already has a passkey here and signs in with their
   company account gets a second, separate account, even with the same email.
-- Disabling a member in **Settings → Members** keeps them out, whatever the
-  provider says. A member you remove can come back as a new one for as long as
-  the provider lets them in, so disable people to keep them out.
 
-:::note
-Removing someone's access at the provider stops their next sign-in. It doesn't
-end a session they already have, which lasts up to `session-hours`. To end it
-now, disable them in **Settings → Members**.
-:::
+Signing in through the provider lasts up to `session-hours`. Members can also
+add a passkey in **Settings → Account**. Signing in with it doesn't ask the
+provider: it works whatever the provider says by then, with the role they last
+had here, and lasts 7 days.
 
 Keep one admin with a passkey, so you can still get in when the provider is
 down or the client secret has expired. The first admin can also be set up with
 `oodi team-setup` on the server (see [The first admin](access.md#the-first-admin)).
+
+## Removing access
+
+To keep someone out, disable them in **Settings → Members**, as well as
+removing their access at the provider. Disabling ends their sessions at once
+and refuses both their company account and their passkeys.
+
+- Removing access only at the provider stops their next sign-in through it.
+  Sessions they already have go on until they expire, and a passkey they added
+  here still signs them in.
+- Removing the member here isn't enough either: for as long as the provider
+  lets them in, they can come back as a new member.
 
 ## When it doesn't work
 
