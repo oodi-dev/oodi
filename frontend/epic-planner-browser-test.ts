@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   expectActionKeys,
   expectAgentsHints,
+  expectEpicScrollClear,
   expectSectionRing,
   launchBrowser,
   poll,
@@ -259,6 +260,7 @@ try {
       // A populated tab normally gives focus to its selected row.
       await epicPage.locator('[data-agent-section="tasks"]').focus();
       await expectSectionRing(page, 'tasks');
+      await expectEpicScrollClear(page);
     };
     await checkTasks();
     // Narrow: one column, between the planner's section and the tabs.

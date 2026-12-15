@@ -789,8 +789,18 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   padding: 8px;
 }
 
+/* Keep scrolling rows inside the detail while its own outline is visible. */
+[data-agent-section='detail']:focus-visible > [data-epic-page][data-agent-split] {
+  clip-path: inset(8px 0);
+}
+
 [data-agent-section][role='tabpanel'] {
   scroll-margin: 8px;
+}
+
+/* Let table dividers reach the card edges until the section has focus. */
+[data-agent-section='usage']:focus-visible > [data-usage-scroller] {
+  clip-path: inset(0 16px);
 }
 
 /* A Usage chart with the keyboard, whose arrows move through time. */

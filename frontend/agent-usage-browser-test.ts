@@ -310,8 +310,39 @@ try {
   assert.equal(await page.locator('[data-usage-total="Tokens"]').textContent(), '73.9K');
   assert.match((await page.locator('[data-usage-total="Reported cost"]').textContent()) ?? '', /0\.25/);
   await page.keyboard.press('Shift');
-  await page.locator('[data-agent-section="usage"]').focus();
-  await expectSectionRing(page, 'usage');
+  const usageSection = page.locator('[data-agent-section="usage"]');
+  for (const width of [500, 900, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await usageSection.focus();
+    await expectSectionRing(page, 'usage');
+    const clear = await usageSection.evaluate((el) => {
+      const scroller = el.querySelector('[data-usage-scroller]')!;
+      const box = el.getBoundingClientRect();
+      const y = box.top + box.height / 2;
+      return (
+        [el, scroller].every((node) => node.scrollWidth === node.clientWidth) &&
+        [box.left - 7, box.right + 7].every((x) => !document.elementsFromPoint(x, y).includes(scroller))
+      );
+    });
+    assert(clear, 'Usage overflows its focus ring at ' + width);
+  }
+  const chart = usageSection.locator('.btm-usage-chart').first();
+  await chart.focus();
+  assert(
+    await chart.evaluate((el) => {
+      el.scrollIntoView({ block: 'center' });
+      const box = el.getBoundingClientRect();
+      const scroller = el.closest('[data-usage-scroller]')!;
+      const bounds = scroller.getBoundingClientRect();
+      return (
+        el.matches(':focus-visible') &&
+        box.left - bounds.left >= 4 &&
+        bounds.right - box.right >= 4 &&
+        document.elementsFromPoint(box.left - 3, box.top + box.height / 2).includes(scroller)
+      );
+    }),
+    'Usage clips the focused chart',
+  );
   // Tab moves on from a Usage control, while the Tab hint still changes the view.
   const selectedView = () => page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page');
   await page.getByRole('radio', { checked: true }).first().click();

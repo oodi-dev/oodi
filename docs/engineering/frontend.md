@@ -244,7 +244,11 @@ the browser lost it.
 Agents sections draw a 2px focus outline 6px outside the section. Keep
 8px clear in the gutter. The epic tab panel scrolls with the details, so
 both the stacked grid and the side-by-side details column extend into
-that gutter with matching negative margins and padding.
+that gutter with matching negative margins and padding. Clip the epic
+vertically while the detail itself has focus so scrolling rows stay clear
+of its outline. Usage positions its scroller against the page to fit
+chart outlines and full-width table dividers. Clip the dividers at the
+section edges only while the section outline shows.
 
 The file browser has a separate `fileStore` for directory/search/Git selection
 state. In Files, the preview, Enter and Ctrl+Enter use the focused row from

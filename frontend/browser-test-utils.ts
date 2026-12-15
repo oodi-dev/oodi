@@ -505,3 +505,36 @@ export async function expectSectionRing(page: Page, name: string) {
   assert.deepEqual(result.focused, result.blurred, name + ' content moved');
   assert.deepEqual(result.clipped, [], name + ' ring clipped');
 }
+
+/** Scroll the epic itself while the outer detail has the keyboard. */
+export async function expectEpicScrollClear(page: Page) {
+  const detail = page.locator('[data-agent-section="detail"]');
+  await detail.focus();
+  await expectSectionRing(page, 'detail');
+  const result = await detail.evaluate((el) => {
+    const epic = el.querySelector<HTMLElement>('[data-epic-page]')!;
+    const column = epic.querySelector<HTMLElement>('[data-epic-details]')!;
+    const scroller = getComputedStyle(column).display === 'contents' ? epic : column;
+    // Fill the grid without creating more tasks on the server.
+    const row = epic.querySelector('[data-task-row]')!;
+    const copies = Array.from({ length: 25 }, () => row.cloneNode(true));
+    const saved = scroller.scrollTop;
+    row.after(...copies);
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    const { top, bottom } = el.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const crossed: number[] = [];
+    for (const offset of [max / 2, max]) {
+      scroller.scrollTop = offset;
+      for (const y of [top - 7, top - 1, bottom + 1, bottom + 7]) {
+        if (document.elementsFromPoint(x, y).some((node) => epic.contains(node))) crossed.push(y);
+      }
+    }
+    for (const copy of copies) copy.parentNode!.removeChild(copy);
+    scroller.scrollTop = saved;
+    return { max, crossed };
+  });
+  assert(result.max > 0, 'epic must scroll');
+  assert.deepEqual(result.crossed, [], 'epic paints in the detail gutter');
+}
