@@ -509,7 +509,7 @@ function EpicField({ value, onChange }: { value: number | null; onChange: (epic:
       label="Epic"
       isOptional
       labelTooltip="An epic groups tasks toward one outcome. Its agents get the epic's docs in every prompt, and may edit them."
-      width={360}
+      width="min(360px, 100%)"
       hasSearch={options.length >= SEARCH_FROM}
       options={[
         { value: NO_EPIC, label: 'None' },
@@ -909,7 +909,7 @@ export function NewTaskForm({
                         ? 'Fills in the saved agents, review stages, questions, and merging. While you leave them as they are, a draft takes them from the profile when it starts, so changes to the profile meanwhile apply; once you change them, the draft keeps yours.'
                         : "Fills in the saved agents, review stages, questions, and merging. A saved repository uses its saved base branch or the remote's default. You can edit the form after applying a profile."
                     }
-                    width={360}
+                    width="min(360px, 100%)"
                     placeholder="Pick a saved profile"
                     hasSearch={profiles.length >= SEARCH_FROM}
                     options={profiles.map((p) => ({ value: p.name, label: p.name, description: describeProfile(p) }))}
@@ -988,7 +988,7 @@ export function NewTaskForm({
                     value={spec.base ?? ''}
                     onChange={(base) => update({ base })}
                     placeholder="The remote's default branch"
-                    width={320}
+                    width="min(320px, 100%)"
                   />
                 )}
                 <Selector
@@ -1177,7 +1177,7 @@ export function NewTaskForm({
                   <Selector
                     label="Reviewers' questions"
                     labelTooltip="For the plan reviewer and every review stage. Don't ask me: reviewers whose findings another agent fixes put questions in their findings, for it to settle; the others decide themselves. The implementer reviewing its own work follows its own setting."
-                    width={320}
+                    width="min(320px, 100%)"
                     options={[
                       { value: 'ask', label: 'Ask me' },
                       { value: 'decide', label: "Don't ask me" },
@@ -1194,7 +1194,7 @@ export function NewTaskForm({
               >
                 <Selector
                   label="Merging"
-                  width={320}
+                  width="min(320px, 100%)"
                   options={[
                     { value: 'manual', label: 'I merge the pull request' },
                     { value: 'auto', label: 'Merge once checks pass' },

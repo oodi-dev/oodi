@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the New task form's dropdowns, including Reviewers' questions and
+  Merging, inside the dialog on small phones
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A124-fit-new-task-dropdowns)).
+
 ## [0.0.252] - 2026-12-14
 
 ### Added
