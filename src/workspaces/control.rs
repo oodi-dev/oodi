@@ -600,9 +600,12 @@ pub(super) async fn resume(state: &AppState) {
     let workspaces = state.read().await.workspaces.clone();
     let mine = |w: &Workspace| w.owner.is_none_or(|o| o.epic().is_some());
     for ws in workspaces.list().into_iter().filter(mine) {
-        // Not in some other directory instead.
+        // Not in some other directory instead, nor without its repository.
         let gone = ws.phase == WorkspacePhase::Active
-            && ws.worktree.as_ref().is_none_or(|w| !Path::new(w).is_dir());
+            && ws
+                .worktree
+                .as_ref()
+                .is_none_or(|w| !crate::tasks::has_git(Path::new(w)));
         match ws.phase {
             WorkspacePhase::Active if gone => {}
             WorkspacePhase::Setup => spawn_setup(state, &workspaces, ws.id),
@@ -1540,6 +1543,36 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(opened.workspace.shell_pane.is_some());
+    }
+
+    #[tokio::test]
+    async fn no_agent_starts_at_startup_without_the_repository() {
+        let (state, repo) = repo().await;
+        let ws = standalone(&state, &repo, |_| {}).await;
+        state.read().await.workspaces.update(ws.id, |w| {
+            w.agent = Some(WorkspaceAgent {
+                cli: AgentCli::Claude,
+                model: None,
+                effort: None,
+                prompt: None,
+                interface: WorkspaceInterface::None,
+                pane_id: None,
+                chat_id: None,
+                launched_at: None,
+                error: None,
+            });
+        });
+        let launched = async || {
+            resume(&state).await;
+            let ws = state.read().await.workspaces.get(ws.id).unwrap();
+            ws.agent.unwrap().launched_at.is_some()
+        };
+        let away = repo.with_extension("away");
+        std::fs::rename(&repo, &away).unwrap();
+        assert!(Path::new(ws.worktree.as_ref().unwrap()).is_dir());
+        assert!(!launched().await);
+        std::fs::rename(&away, &repo).unwrap();
+        assert!(launched().await);
     }
 
     #[tokio::test]

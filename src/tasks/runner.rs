@@ -122,7 +122,7 @@ pub fn spawn(state: AppState) {
 }
 
 /// Whether Git has a repository or worktree at `dir`, without running it.
-fn has_git(dir: &Path) -> bool {
+pub(crate) fn has_git(dir: &Path) -> bool {
     let git = dir.join(".git");
     match std::fs::read_to_string(&git) {
         // A worktree's names its part of the repository.
@@ -3593,6 +3593,29 @@ mod tests {
         let resumed = state.read().await.chats.resume_now(pane, 4, now());
         assert!(resumed.unwrap().is_none());
         assert!(prompted().await);
+        std::fs::remove_dir_all(parent).unwrap();
+    }
+
+    /// As its attention suggests, also if the repository never comes back.
+    #[tokio::test]
+    async fn a_task_without_its_repository_can_be_canceled_and_deleted() {
+        let (parent, state, id) = repository().await;
+        std::fs::rename(parent.join("repo"), parent.join("away")).unwrap();
+        check_places(&state).await;
+        let reason = get(&state, id).await.attention.as_ref().map(|a| a.reason);
+        assert_eq!(reason, Some(AttentionReason::Missing));
+        for action in [
+            TaskAction::Cancel {
+                keep_workspace: false,
+            },
+            TaskAction::CleanUp { keep_branch: false },
+            TaskAction::Delete,
+        ] {
+            let what = format!("{action:?}");
+            act(&state, id, action).await.expect(&what);
+        }
+        // What may have held work stays.
+        assert!(parent.join("worktree").is_dir());
         std::fs::remove_dir_all(parent).unwrap();
     }
 

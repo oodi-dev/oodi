@@ -42,8 +42,8 @@ pub use crate::agents::AgentCli;
 pub use crate::chat::drivers::Permissions;
 #[cfg(test)]
 pub(crate) use runner::clean_up;
-pub(crate) use runner::may_prompt;
 pub use runner::spawn;
+pub(crate) use runner::{has_git, may_prompt};
 pub(crate) use switch::restore_retired_pauses;
 
 pub type TaskId = u64;
