@@ -465,6 +465,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audit_canceling_an_epic_draft_does_not_start_it() {
+        let f = fixture().await;
+        let mgr = f.state.read().await;
+        mgr.tasks.cancel_draft(f.his, "Canceled with epic").unwrap();
+        let page = f
+            .team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&crate::audit::Filter {
+                subject: Some(format!("task:{}", f.his)),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            page.entries
+                .iter()
+                .map(|e| e.action.as_str())
+                .collect::<Vec<_>>(),
+            ["task.canceled", "task.created"]
+        );
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn audit_retries_the_latest_task_with_a_pending_workspace() {
         let f = fixture().await;
         let mgr = f.state.read().await;

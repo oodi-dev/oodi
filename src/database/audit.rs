@@ -599,7 +599,10 @@ pub(super) fn tasks(
         if before.is_none() {
             log("task.created");
         }
-        if t.phase != Phase::Draft && before.is_none_or(|t| t.phase == Phase::Draft) {
+        // Group cancellation can end a draft without starting it.
+        if t.phase != Phase::Draft
+            && before.is_none_or(|old| old.phase == Phase::Draft && t.phase != Phase::Canceled)
+        {
             log("task.started");
         }
         if before.map(|t| t.phase) != Some(t.phase) {
