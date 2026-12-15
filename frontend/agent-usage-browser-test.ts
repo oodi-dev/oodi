@@ -326,16 +326,20 @@ try {
     });
     assert(clear, 'Usage overflows its focus ring at ' + width);
   }
+  // At this height the first chart is partly visible. Let focus reveal its outline.
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await settled(page);
   const chart = usageSection.locator('.btm-usage-chart').first();
   await chart.focus();
   assert(
     await chart.evaluate((el) => {
-      el.scrollIntoView({ block: 'center' });
       const box = el.getBoundingClientRect();
       const scroller = el.closest('[data-usage-scroller]')!;
       const bounds = scroller.getBoundingClientRect();
       return (
         el.matches(':focus-visible') &&
+        Math.round(box.top - bounds.top) >= 4 &&
+        Math.round(bounds.bottom - box.bottom) >= 4 &&
         box.left - bounds.left >= 4 &&
         bounds.right - box.right >= 4 &&
         document.elementsFromPoint(box.left - 3, box.top + box.height / 2).includes(scroller)
@@ -343,6 +347,7 @@ try {
     }),
     'Usage clips the focused chart',
   );
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // Tab moves on from a Usage control, while the Tab hint still changes the view.
   const selectedView = () => page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page');
   await page.getByRole('radio', { checked: true }).first().click();

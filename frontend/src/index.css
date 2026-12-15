@@ -804,6 +804,10 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 }
 
 /* A Usage chart with the keyboard, whose arrows move through time. */
+.btm-usage-chart {
+  scroll-margin-block: 4px;
+}
+
 .btm-usage-chart:focus-visible {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 2px;
