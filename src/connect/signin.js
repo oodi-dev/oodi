@@ -20,7 +20,10 @@ async function post(path, body) {
     body: JSON.stringify(body ?? {}),
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error((await response.text()) || `HTTP ${response.status}`);
+    throw Object.assign(error, { status: response.status });
+  }
   return response.status === 204 ? null : response.json();
 }
 
@@ -154,8 +157,13 @@ async function login(button) {
         ceremony: started.ceremony,
         credential: credentialJSON(credential),
       });
-      if (answer?.link) linkAccount(answer.link);
-      else proceed();
+      if (answer?.link) {
+        linkAccount(answer.link);
+        // For when that expires, which leads back here.
+        button.disabled = false;
+      } else {
+        proceed();
+      }
     } catch (error) {
       failed(error);
       button.disabled = false;
@@ -172,10 +180,14 @@ function headedTo() {
 // With a provider, a passkey signs in only admins; it leads others here, to
 // link their account there.
 function linkAccount(link) {
-  document.getElementById('sign-in').hidden = true;
-  document.getElementById('link').hidden = false;
+  const show = (linking) => {
+    document.getElementById('sign-in').hidden = linking;
+    document.getElementById('link').hidden = !linking;
+  };
+  show(true);
   const button = document.getElementById('link-start');
-  button.addEventListener('click', async () => {
+  // Replaces an expired link's.
+  button.onclick = async () => {
     button.disabled = true;
     showStatus('');
     try {
@@ -183,10 +195,12 @@ function linkAccount(link) {
       location.assign(url);
     } catch (error) {
       failed(error);
+      // The passkey sign-in expired: only another gets further.
+      if (error.status === 401) show(false);
     }
     // Also for coming back here from the provider's page.
     button.disabled = false;
-  });
+  };
   button.focus();
 }
 
