@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Chat keeps open questions and permission requests above the message box.
+  You can switch between requests, collapse them, or skip a question.
+  Sending a message leaves open Codex questions pending
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A121-pin-chat-requests)).
+
 ### Fixed
 
 - When no commands match your search, the command palette shows only
