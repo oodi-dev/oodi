@@ -46,6 +46,57 @@ try {
   await page.locator('[data-agents-view="tasks"]').waitFor();
   await settled(page);
 
+  const phone = { width: 390, height: 680 };
+  const clear = page.getByRole('button', { name: 'Clear Filter tasks' });
+  const emptyTasks = page.getByRole('heading', { name: 'No tasks yet' });
+  await step('resize keeps the active task filter clearable on an empty list', async () => {
+    await page.setViewportSize(desktop);
+    await filter.fill('zzzz');
+    await page.setViewportSize(phone);
+    await settled(page);
+    assert(await emptyTasks.isVisible());
+    assert.equal(await filter.inputValue(), 'zzzz');
+    await expectEscape('clear filter');
+    await clear.click();
+    await settled(page);
+    assert.equal(await filter.count(), 0);
+    assert(await emptyTasks.isVisible());
+    await expectAgentsHints(page, ['t: timeline'], ['esc: clear filter', '/: filter']);
+  });
+
+  await step('switching from Timeline to List keeps the query through task arrivals and Needs you', async () => {
+    await press('t');
+    await filter.fill('zzzz');
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await settled(page);
+    assert(await emptyTasks.isVisible());
+    assert.equal(await filter.inputValue(), 'zzzz');
+    assert(await clear.isVisible());
+    await filter.focus();
+    const response = await fetch(`${url}/api/tasks`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'Other', repo, implementer: { cli: 'claude' }, draft: true }),
+    });
+    assert(response.ok, `create draft: ${response.status}`);
+    await page.getByText('No tasks match the filter.').waitFor();
+    assert(await focusMatches(page, '[data-agent-filter] input'));
+    assert.equal(await filter.inputValue(), 'zzzz');
+    assert.equal(await page.locator('[data-task-row]').count(), 0);
+    await page.locator('[data-agents-view]').focus();
+    await page.keyboard.press('Control+a');
+    await press('n');
+    await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+    assert.equal(await filter.inputValue(), 'zzzz');
+    assert(await clear.isVisible());
+    await press('Escape');
+    assert.equal(await filter.count(), 0);
+    await page.keyboard.press('Control+a');
+    await press('t');
+    await page.locator('[data-task-row]').waitFor();
+    assert.equal(await filter.inputValue(), '');
+  });
+
   for (const kind of ['epic', 'workspace'] as const) {
     const list = `/agents/${kind}s`;
     const rows = page.locator(`[data-${kind}-row]`);

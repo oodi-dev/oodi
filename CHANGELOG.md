@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- On narrow screens, empty lists in Tasks and Needs you keep the active
+  filter visible so you can tap to clear it
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A125-keep-task-filter-visible)).
+
 ## [0.0.252] - 2026-12-14
 
 ### Added

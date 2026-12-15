@@ -439,11 +439,11 @@ export function TasksView({
   const nothing = listed.length === 0;
   const navigate = useNavigate();
   const tasksLoaded = useStore((s) => s.tasksLoaded);
-  // With no tasks, the detail's empty state takes the full width.
-  const showList = !timeline && !nothing && (!narrow || !selected);
+  // Keep the narrow toolbar available to clear a filter even before any tasks arrive.
+  const showList = !timeline && (!nothing || (narrow && filtering)) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
-  const showDetail = timeline ? !!selected : !narrow || !!selected || nothing;
+  const showDetail = timeline ? !!selected : !narrow || !showList;
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(null);
@@ -506,6 +506,11 @@ export function TasksView({
       document.removeEventListener('focusout', focusOut);
     };
   }, []);
+
+  // Resizing or clearing an empty list can remove the focused filter.
+  useLayoutEffect(() => {
+    if (inFilter && document.activeElement === document.body) host?.focusView();
+  });
 
   // Focus dropped from a row that moved comes back to it.
   useEffect(() => {
@@ -1361,6 +1366,7 @@ export function TasksView({
           data-agent-section="list"
         >
           {list}
+          {nothing && empty}
         </VStack>
       )}
       {showTimeline && (

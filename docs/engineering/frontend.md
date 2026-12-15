@@ -212,6 +212,10 @@ the focused control and leaves focus on `<body>`, focus the visible Live
 panes view so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
 
+Tasks and Needs you share a text filter across layouts. On narrow screens
+an empty List keeps the toolbar while the filter is active. Clearing it
+returns to the compact empty state. Timeline always keeps the layout switch.
+
 Needs you is the Tasks page filtered
 to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
 tasks; a selected task that leaves it hands the selection to its neighbor
