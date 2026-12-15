@@ -75,7 +75,7 @@ pub enum SessionMethod {
 }
 
 /// Sessions kept per member; the oldest go first.
-const MAX_SESSIONS: usize = 32;
+pub(super) const MAX_SESSIONS: usize = 32;
 /// Invites last 72 hours.
 pub const INVITE_LIFETIME: u64 = 72 * 60 * 60;
 /// Pending invites at most.
@@ -482,11 +482,6 @@ impl Store {
             m.sessions.retain(|s| s.id != id);
             m.sessions.len() != before
         })
-    }
-
-    /// Forgets a session `start_session` just recorded.
-    pub fn forget_session(&mut self, id: &[u8; 16]) {
-        self.end_session(id);
     }
 
     /// Ends every session, personal access token, and pending invite, as after a

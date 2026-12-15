@@ -165,7 +165,9 @@ per-client start rate limit. `seal_for` binds each ceremony to its
 purpose. The `__Host-oodi_member` cookie is signed with `state.session-key`
 under the label `team:<host>`. It names a random session ID that the
 [member store](sessions.md#sqlite) maps to an enabled member whose passkey
-is still enrolled. Signing out (`/team/logout`) removes that session first.
+is still enrolled. The server stages passkey updates and session eviction
+together. A failed sign-in save leaves all existing sessions unchanged.
+Signing out (`/team/logout`) removes that session first.
 Team mode turns off oodi connect's owner passkeys (409), since signing out everywhere
 rotates `state.session-key`, which must never rotate in team mode. `protect_team` resolves each request to
 an `auth::Principal` in its extensions: `Member` by that cookie, `Admin` by

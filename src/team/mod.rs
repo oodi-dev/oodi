@@ -569,9 +569,7 @@ impl Team {
         self.new_session(store, member, method, now, lifetime)
     }
 
-    /// Records a session for `member` of `lifetime` seconds, saves the store,
-    /// and returns the session cookie's value. A session that can't be saved
-    /// is dropped.
+    /// Saves the staged store with its new session. Discard it on failure.
     fn new_session(
         &self,
         store: &mut Store,
@@ -588,10 +586,8 @@ impl Team {
                     "Couldn't start a session.".into(),
                 )
             })?;
-        if let Err(error) = self.save(store) {
-            store.forget_session(&id);
-            return Err(Refusal(StatusCode::INTERNAL_SERVER_ERROR, error));
-        }
+        self.save(store)
+            .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
         Ok(self.keys.sign(id, now))
     }
 
@@ -952,7 +948,6 @@ impl Team {
         credential: &PublicKeyCredential,
     ) -> Result<PasskeySignIn, Refusal> {
         let expired = || Refusal::unauthorized("This sign-in expired. Try again.");
-        let unknown = || Refusal::unauthorized("This passkey isn't enrolled for a member here.");
         let ceremony: SignIn = self.open_for(Purpose::SignIn, sealed).ok_or_else(expired)?;
         if ceremony.expires <= session::now() {
             return Err(expired());
@@ -964,7 +959,7 @@ impl Team {
         let credential_id = b64().encode(credential_id);
         let passkey = {
             let store = self.store();
-            let member = store.member(member).ok_or_else(unknown)?;
+            let member = store.member(member).ok_or_else(unknown_passkey)?;
             if member.disabled {
                 return Err(Refusal(
                     StatusCode::FORBIDDEN,
@@ -977,7 +972,7 @@ impl Team {
             let passkey = member
                 .passkeys()
                 .find(|p| p.id == credential_id)
-                .ok_or_else(unknown)?;
+                .ok_or_else(unknown_passkey)?;
             passkey.passkey.clone()
         };
         let result = self
@@ -987,12 +982,24 @@ impl Team {
         if !self.spend(ceremony.id, ceremony.expires) {
             return Err(expired());
         }
+        self.record_passkey_sign_in(member, &credential_id, |passkey| {
+            passkey.update_credential(&result);
+        })
+    }
+
+    fn record_passkey_sign_in(
+        &self,
+        member: Uuid,
+        credential_id: &str,
+        update: impl FnOnce(&mut Passkey),
+    ) -> Result<PasskeySignIn, Refusal> {
         let now = session::now();
         let mut store = self.store();
-        let entry = store
+        let mut next = store.clone();
+        let entry = next
             .member_mut(member)
             .filter(|m| m.active())
-            .ok_or_else(unknown)?;
+            .ok_or_else(unknown_passkey)?;
         let links = self.sso.is_some() && entry.role != Role::Admin;
         if !links {
             entry.last_sign_in = Some(now);
@@ -1000,16 +1007,18 @@ impl Team {
         let passkey = entry
             .passkeys_mut()
             .find(|p| p.id == credential_id)
-            .ok_or_else(unknown)?;
-        passkey.passkey.update_credential(&result);
+            .ok_or_else(unknown_passkey)?;
+        update(&mut passkey.passkey);
         passkey.last_used = Some(now);
         if links {
-            self.save(&store)
+            self.save(&next)
                 .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-            let link = sso::Link::by_passkey(member, &credential_id);
+            *store = next;
+            let link = sso::Link::by_passkey(member, credential_id);
             return Ok(PasskeySignIn::Link(self.seal_for(Purpose::Link, &link)));
         }
-        let cookie = self.new_passkey_session(&mut store, member, &credential_id, now)?;
+        let cookie = self.new_passkey_session(&mut next, member, credential_id, now)?;
+        *store = next;
         drop(store);
         tracing::info!(%member, "team: signed in");
         Ok(PasskeySignIn::SignedIn { member, cookie })
@@ -1149,7 +1158,8 @@ impl Team {
             if store.enrolled(&id) {
                 return Err(Refusal::unauthorized("This passkey is already enrolled."));
             }
-            store.add(Member {
+            let mut next = store.clone();
+            next.add(Member {
                 handle: String::new(),
                 id: enrollment.member,
                 name: enrollment.name.clone(),
@@ -1171,11 +1181,9 @@ impl Team {
                 sessions: Vec::new(),
                 tokens: Vec::new(),
             });
-            let saved = self.new_passkey_session(&mut store, enrollment.member, &id, now);
-            if saved.is_err() {
-                store.members.pop();
-            }
-            saved?
+            let cookie = self.new_passkey_session(&mut next, enrollment.member, &id, now)?;
+            *store = next;
+            cookie
         };
         tracing::info!(name = enrollment.name, "team: first admin enrolled");
         Ok((enrollment.member, cookie))
@@ -1561,6 +1569,10 @@ impl Team {
             .unwrap();
         (id, cookie)
     }
+}
+
+fn unknown_passkey() -> Refusal {
+    Refusal::unauthorized("This passkey isn't enrolled for a member here.")
 }
 
 /// A member's name and email, trimmed and checked.
@@ -2306,13 +2318,6 @@ mod tests {
             header::COOKIE,
             format!("{MEMBER_COOKIE}={cookie}").parse().unwrap(),
         );
-        let writer = crate::database::block(&dir);
-        assert!(team.sign_out(&headers, None).is_err());
-        assert_eq!(
-            team.session(&headers),
-            Some(ada),
-            "an unsaved sign-out held"
-        );
         let mut store = team.store.lock().unwrap();
         let passkey = store
             .member(ada)
@@ -2322,12 +2327,41 @@ mod tests {
             .unwrap()
             .id
             .clone();
-        let sessions = store.member(ada).unwrap().sessions.len();
-        assert!(team
-            .new_passkey_session(&mut store, ada, &passkey, session::now())
-            .is_err());
-        assert_eq!(store.member(ada).unwrap().sessions.len(), sessions);
+        for _ in 1..users::MAX_SESSIONS {
+            store
+                .start_session(
+                    ada,
+                    SessionMethod::Passkey(passkey.clone()),
+                    session::now(),
+                    3600,
+                )
+                .unwrap();
+        }
+        team.save(&store).unwrap();
         drop(store);
+        let writer = crate::database::block(&dir);
+        assert!(team.sign_out(&headers, None).is_err());
+        assert_eq!(
+            team.session(&headers),
+            Some(ada),
+            "an unsaved sign-out held"
+        );
+        assert!(team.record_passkey_sign_in(ada, &passkey, |_| {}).is_err());
+        let store = team.store();
+        assert!(store
+            .member(ada)
+            .unwrap()
+            .passkeys()
+            .next()
+            .unwrap()
+            .last_used
+            .is_none());
+        assert_eq!(
+            store.member(ada).unwrap().sessions.len(),
+            users::MAX_SESSIONS
+        );
+        drop(store);
+        assert_eq!(team.session(&headers), Some(ada));
         drop(writer);
         team.sign_out(&headers, None).unwrap();
         assert_eq!(team.session(&headers), None);
