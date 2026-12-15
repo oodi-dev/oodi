@@ -353,3 +353,34 @@ async fn a_full_disk_leaves_no_archive() {
     let made = run(backup(&fixture, path.to_str().unwrap())).await;
     assert!(made.status.success(), "{made:?}");
 }
+
+/// Interrupted while it copies: nothing it made is left.
+#[tokio::test]
+async fn an_interrupted_backup_cleans_up() {
+    let fixture = Fixture::new();
+    let state = fixture.state();
+    let docs = state.join("epics/1");
+    std::fs::create_dir_all(&docs).unwrap();
+    for n in 0..10_000 {
+        std::fs::write(docs.join(n.to_string()), "x").unwrap();
+    }
+    let path = fixture.dir.join("backup.tar.gz");
+    let mut command = backup(&fixture, path.to_str().unwrap());
+    let mut child = command.stderr(std::process::Stdio::null()).spawn().unwrap();
+    until("copying to start", async || {
+        let copies = leftovers(&state).pop();
+        copies.is_some_and(|name| state.join(name).join("state/epics/1").exists())
+    })
+    .await;
+    let killed = Command::new("kill").arg(child.id().to_string()).status();
+    assert!(killed.unwrap().success());
+    let ended = tokio::task::spawn_blocking(move || child.wait().unwrap());
+    let status = tokio::time::timeout(Duration::from_secs(60), ended)
+        .await
+        .expect("the command ends")
+        .unwrap();
+    assert_eq!(status.code(), Some(130));
+    assert!(!path.exists());
+    assert!(leftovers(&fixture.dir).is_empty());
+    assert!(leftovers(&state).is_empty());
+}

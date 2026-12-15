@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use super::Source;
+use super::{Source, CANCELED};
 use crate::auth::Principal;
 use crate::discovery::SMALL_FILE;
 use crate::team::Team;
@@ -164,6 +165,13 @@ fn marked(dir: &Path) -> bool {
     !profile
         && std::fs::symlink_metadata(&marker).is_ok_and(|meta| meta.is_file())
         && std::fs::read(&marker).is_ok_and(|text| text == MARKED)
+}
+
+fn check_canceled() -> Result<(), Error> {
+    if CANCELED.load(Ordering::Relaxed) {
+        return Err(Error::Failed("interrupted".into()));
+    }
+    Ok(())
 }
 
 fn failed(path: &Path, error: std::io::Error) -> Error {
@@ -502,6 +510,7 @@ impl Taken {
     /// Copies the files held open; returns the linked ones.
     fn copy(self) -> Result<HashMap<PathBuf, Extent>, Error> {
         for (file, extent, to) in self.held {
+            check_canceled()?;
             let mut copy = File::create(&to).map_err(|e| failed(&to, e))?;
             let copied = std::io::copy(&mut file.take(extent.size), &mut copy)
                 .map_err(|e| failed(&to, e))?;
@@ -652,6 +661,7 @@ fn copy_tree(from: &Path, to: &Path, place: Place) -> Result<(), CopyError> {
         (last, name)
     });
     for entry in entries {
+        check_canceled().map_err(CopyError::Failed)?;
         let (name, path) = (entry.file_name(), entry.path());
         let copy = to.join(&name);
         // Git that held it isn't running where this is restored.
@@ -689,7 +699,7 @@ fn copy_tree(from: &Path, to: &Path, place: Place) -> Result<(), CopyError> {
         })();
         match copied {
             // Deleted while it was copied, so as if just before.
-            Err(CopyError::Gone(gone)) if place == Place::Docs && !in_git(&gone) => {}
+            Err(CopyError::Gone(gone)) if place == Place::Docs && !in_git(&gone, from) => {}
             Err(error) => return Err(error),
             Ok(()) => {}
         }
@@ -697,6 +707,8 @@ fn copy_tree(from: &Path, to: &Path, place: Place) -> Result<(), CopyError> {
     Ok(())
 }
 
-fn in_git(path: &Path) -> bool {
+/// Whether `path` is in a `.git` below `dir`.
+fn in_git(path: &Path, dir: &Path) -> bool {
+    let path = path.strip_prefix(dir).unwrap_or(path);
     path.components().any(|part| part.as_os_str() == ".git")
 }

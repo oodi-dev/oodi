@@ -42,8 +42,8 @@ it syncs a temporary file, renames it, then syncs the directory on Unix.
 
 `src/backup/` is `oodi backup`: one tar.gz of a profile's state.
 `cli.rs` asks the pane's server, or the one holding the profile's lock, through
-`POST /api/server/backup`; if it can take the lock itself, it reads the files. The client
-always writes the archive: to a `.partial` file that's synced and renamed, or
+`POST /api/server/backup`; if it can take the lock itself, it reads the files.
+The client always writes the archive: to a `.partial` file that's synced and renamed, or
 to stdout. Naming it never replaces a file (`publish`). The server never takes
 a path.
 
@@ -55,11 +55,14 @@ a path.
   locked, and the caller's role checked again). Their sizes are taken too, as
   saves append to the same files. Where there are no links, and for damaged
   copies, it holds files open and copies them later. `open` never waits and
-  takes only regular files. Chats may lack their last 2 s, as the saver hasn't run. Nothing is
-  compressed or copied under the manager lock, and no Git runs.
+  takes only regular files. Chats may lack their last 2 s, as the saver
+  hasn't run. Nothing is compressed or copied under the manager lock, and no
+  Git runs.
 - While an epic is being deleted (`Epics::deleting`), it lets go and retries
   for 10 s, then fails, as the folder goes before the record. An epic without
   its folder fails any backup.
+- Ctrl-C and SIGTERM stop the command at the next file or write (`CANCELED`),
+  so it removes what it made.
 - A copy a crash left is removed after a day (`remove_abandoned`), told from a
   profile of such a name by its marker file.
 - Agents run their own Git in epics' folders, so `.git` is copied refs first,
@@ -79,12 +82,12 @@ a path.
 
 A new file beside `state.json` that a restored server needs goes into
 `capture::KEYS`. Left out: the lock, `state.server`, `state.tailscale` (this
-machine's route), `state.last-backup`, logs, `browser/`, `vscode/`, the Home
+machine's route), `state.last-backup` and its lock, logs, `browser/`, `vscode/`, the Home
 Manager module's `service-*` files, and other profiles' directories.
 
 ## Upgrade
 
-`oodi upgrade` (`handoff.rs`) keeps them instead: it asks the profile's server
+`oodi upgrade` (`handoff.rs`) keeps panes and their programs running: it asks the profile's server
 (`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
 process, after running that binary's hidden `handoff-version` with the
 server's arguments, which the exec passes on. It refuses

@@ -2,10 +2,10 @@
 
 use std::io::{ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::{archive, capture, Source};
+use super::{archive, capture, Source, CANCELED};
 use crate::persistence::ProfileLock;
 
 /// The server may first wait for Git and copy large folders.
@@ -26,8 +26,8 @@ pub async fn run(profile: Option<&str>, args: &BackupArgs) -> i32 {
             0
         }
         Ok(None) => 0,
-        Err(error) if CANCELED.load(Ordering::Relaxed) => {
-            eprintln!("oodi: backup canceled: {error}");
+        Err(_) if CANCELED.load(Ordering::Relaxed) => {
+            eprintln!("oodi: backup canceled");
             INTERRUPTED
         }
         Err(error) => {
@@ -36,9 +36,6 @@ pub async fn run(profile: Option<&str>, args: &BackupArgs) -> i32 {
         }
     }
 }
-
-/// Set on Ctrl-C or SIGTERM, so writing stops and cleans up.
-static CANCELED: AtomicBool = AtomicBool::new(false);
 
 async fn interrupted() {
     #[cfg(unix)]
@@ -170,7 +167,7 @@ async fn from_files(
     let done = tokio::select! {
         done = &mut work => done,
         () = interrupted() => {
-            // It stops at the next write.
+            // It stops at the next file or write, and cleans up.
             match tokio::time::timeout(Duration::from_secs(5), &mut work).await {
                 Ok(done) => done,
                 Err(_) => return Err("interrupted".into()),

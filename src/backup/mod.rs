@@ -8,6 +8,7 @@ mod capture;
 pub mod cli;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -47,6 +48,10 @@ impl Source {
         self.state_file.parent().unwrap_or(Path::new("."))
     }
 }
+
+/// Set on Ctrl-C or SIGTERM in `oodi backup`, never in a server, so copying
+/// and writing stop and clean up.
+static CANCELED: AtomicBool = AtomicBool::new(false);
 
 /// The profile this server runs.
 static SERVED: OnceLock<Source> = OnceLock::new();
