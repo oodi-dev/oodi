@@ -234,7 +234,7 @@ impl Team {
     }
 
     pub(crate) fn members(&self) -> Vec<MemberView> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         store
             .members
             .iter()
@@ -243,7 +243,7 @@ impl Team {
     }
 
     pub(crate) fn invites(&self) -> Vec<InviteView> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         let now = session::now();
         store
             .invites
@@ -341,7 +341,7 @@ impl Team {
         id: Uuid,
         by: Option<Uuid>,
     ) -> Result<(MemberRemoval, Option<Uuid>, Option<std::path::PathBuf>), Refusal> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         // Checked again under the manager's lock: they may have changed.
         if let Some(by) = by {
             if !store
@@ -494,7 +494,7 @@ impl Team {
     }
 
     pub(crate) fn account(&self, member: Uuid, headers: &HeaderMap) -> Result<Account, Refusal> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         self.account_in(&store, member, headers)
             .ok_or_else(not_a_member)
     }

@@ -170,14 +170,20 @@ stops a sign-in; oodi's log says what it was.
 ## Losing access
 
 About once an hour, oodi asks the provider whether it still admits each linked
-member, signed in or not. Someone it refuses is **suspended**, so removing
-their access at the provider ends it here within about an hour:
+member, signed in or not. Someone it refuses, or whose answer shows they no
+longer qualify, is **suspended**:
 
 - Their sessions end, and their tabs, terminals, and other connections close.
 - The tokens in their panes' shells stop working, so `oodi` and agents there
   can't use oodi's API.
 - An admin's passkeys are refused too.
 - Nothing new starts for them. Their tasks and epics stop with an error.
+
+So access ends here within about an hour of when the provider starts refusing
+them. That can be later than when you remove their access there: the provider
+decides when a change reaches the apps people have signed in to, and oodi goes
+by its answer. When timing matters, also [disable them
+here](#removing-access).
 
 What already runs in their panes keeps running, as the server's account. To
 stop it, close the panes, or [remove the member](access.md#removing-a-member).
@@ -198,9 +204,13 @@ minutes. **Settings → Members** shows admins the error and the last successful
 check. Access isn't checked until this is fixed, so look at it soon, and disable
 anyone who has to be out meanwhile.
 
+If you change `client-id`, the permissions oodi holds were given to the old one.
+Nobody is suspended, but oodi can't check anyone until they sign in through the
+provider again, so ask everyone to.
+
 If the provider gave oodi no refresh token for someone, there is nothing to
 check with. They are suspended once their last session through the provider
-ends, at most `session-hours` after they signed in. An admin's passkey session
+ends: when they sign out, or at most `session-hours` after they signed in. An admin's passkey session
 doesn't prolong this.
 
 If you turn `[sso]` off or change the provider, suspended members become
@@ -212,8 +222,8 @@ To keep someone out at once, disable them in **Settings → Members**, as well a
 removing their access at the provider. Disabling ends their sessions within
 seconds and refuses both their company account and their passkeys.
 
-- Removing access only at the provider takes [up to about an
-  hour](#losing-access).
+- Removing access only at the provider takes [up to about an hour from when the
+  provider starts refusing them](#losing-access), which may not be at once.
 - Disabling a member who isn't linked yet doesn't cover their company account:
   the provider could still let them in as a new member.
 - Removing the member here isn't enough either: for as long as the provider

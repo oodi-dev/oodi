@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use webauthn_rs::prelude::Uuid;
 
 use super::sso::{CheckFailure, Checked, Provider};
-use super::users::{Role, SessionMethod, SsoIdentity, Store};
+use super::users::{Role, SsoIdentity, Store};
 use super::{session, Refusal, Team};
 
 /// Seconds between checks, plus up to `jitter`, so that together they stay
@@ -87,7 +87,12 @@ pub(super) async fn run(team: Arc<Team>) {
 impl Team {
     /// Checks every member due at `now`.
     pub(super) async fn check_members(&self, provider: &Provider, now: u64) {
-        self.suspend_without_token(provider, now);
+        {
+            let mut store = self.store();
+            if self.suspend_ended(&mut store, now) {
+                self.cut_ended(&store, None);
+            }
+        }
         futures_util::stream::iter(self.due(provider, now))
             .for_each_concurrent(PARALLEL, |asked| async move {
                 let checked = provider.check(&asked.subject, &asked.token).await;
@@ -97,7 +102,7 @@ impl Team {
     }
 
     pub(super) fn due(&self, provider: &Provider, now: u64) -> Vec<Asked> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         let mut failures = self.check_failures.lock().unwrap();
         failures.retain(|id, _| store.member(*id).is_some());
         // Disabled members too: enabling one doesn't bring back access the
@@ -109,6 +114,11 @@ impl Team {
                     .identities()
                     .find(|i| i.issuer == provider.issuer())?;
                 let token = identity.refresh_token.clone()?;
+                if identity.client_id.as_deref() != Some(provider.client_id()) {
+                    let why = CheckFailure::OtherClient;
+                    failures.insert(member.id, Failed { at: now, why });
+                    return None;
+                }
                 let due = match (failures.get(&member.id), identity.checked) {
                     (Some(failed), _) => {
                         passed(member.id, failed.at, now, PACE.retry, PACE.retry_jitter)
@@ -126,36 +136,16 @@ impl Team {
             .collect()
     }
 
-    /// Without a refresh token there is nobody to ask, so access ends with
-    /// the last session the provider gave. A passkey session doesn't prolong
-    /// it.
-    fn suspend_without_token(&self, provider: &Provider, now: u64) {
-        let issuer = provider.issuer();
-        let mut store = self.store.lock().unwrap();
-        let ended: Vec<Uuid> = store
-            .members
-            .iter()
-            .filter(|m| !m.suspended)
-            .filter(|m| {
-                m.identities()
-                    .any(|i| i.issuer == issuer && i.refresh_token.is_none())
-            })
-            .filter(|m| {
-                !m.sessions.iter().any(|s| {
-                    s.expires > now && matches!(&s.method, SessionMethod::Sso { issuer: from, .. } if from == issuer)
-                })
-            })
-            .map(|m| m.id)
-            .collect();
-        if ended.is_empty() {
-            return;
+    /// `Store::suspend_ended`, on the current store. Returns whether there
+    /// were any. Applied as `apply_check` does, but cuts nothing.
+    pub(super) fn suspend_ended(&self, store: &mut Store, now: u64) -> bool {
+        if store.ended(self.issuer(), now).is_empty() {
+            return false;
         }
         let mut next = store.clone();
-        for id in ended {
-            next.suspend(id);
-            tracing::info!(member = %id, "team: suspended: their last session ended, and there is no refresh token to check them with");
-        }
-        self.apply_check(&mut store, next);
+        next.suspend_ended(self.issuer(), now);
+        self.apply(store, next);
+        true
     }
 
     /// Records what the provider said about `asked`, at `now`.
@@ -166,7 +156,7 @@ impl Team {
         checked: Checked,
         now: u64,
     ) {
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         let mut next = store.clone();
         let Some(identity) = identity_mut(&mut next, provider, asked) else {
             return;
@@ -211,15 +201,19 @@ impl Team {
         self.apply_check(&mut store, next);
     }
 
-    /// Makes `next` the store, and cuts the connections it ends. Applied even
-    /// if it can't be saved: access must end, and after a restart the next
-    /// check finds the same.
+    /// Makes `next` the store, and cuts the connections it ends.
     fn apply_check(&self, store: &mut Store, next: Store) {
+        self.apply(store, next);
+        self.cut_ended(store, None);
+    }
+
+    /// Makes `next` the store, even if it can't be saved: access must end, and
+    /// after a restart the next check finds the same.
+    fn apply(&self, store: &mut Store, next: Store) {
         if let Err(error) = self.save(&next) {
             tracing::error!("team: saving what the identity provider said: {error}");
         }
         *store = next;
-        self.cut_ended(store, None);
     }
 
     pub(super) fn forget_check_failure(&self, member: Uuid) {
@@ -235,7 +229,10 @@ impl Team {
             CheckFailure::App => format!(
                 "{name} refused oodi's request. Check the client ID and secret; the secret may have expired."
             ),
-            CheckFailure::Rejected | CheckFailure::Refused => {
+            CheckFailure::OtherClient => format!(
+                "The client ID in [sso] changed. oodi can check them again once they sign in with {name}."
+            ),
+            CheckFailure::Rejected | CheckFailure::OtherAccount | CheckFailure::Refused => {
                 format!("{name}'s answer wasn't valid. oodi's log says why.")
             }
             CheckFailure::Unavailable => format!("{name} can't be reached."),

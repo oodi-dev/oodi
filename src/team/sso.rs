@@ -422,6 +422,10 @@ impl Provider {
         &self.config.issuer
     }
 
+    pub(super) fn client_id(&self) -> &str {
+        &self.config.client_id
+    }
+
     /// What the sign-in button calls it.
     pub fn name(&self) -> &'static str {
         match self.config.provider {
@@ -594,11 +598,15 @@ impl Provider {
                 }
             }
         };
+        let outcome = self.recheck(subject, &tokens).await;
         Checked {
             // Kept even if the rest of the answer isn't readable, as the one
-            // it replaces may be spent.
-            refresh: tokens.refresh_token().map(|token| token.secret().clone()),
-            outcome: self.recheck(subject, &tokens).await,
+            // it replaces may be spent; never another account's.
+            refresh: tokens
+                .refresh_token()
+                .filter(|_| outcome != Err(CheckFailure::OtherAccount))
+                .map(|token| token.secret().clone()),
+            outcome,
         }
     }
 
@@ -641,7 +649,7 @@ impl Provider {
         };
         if !theirs {
             tracing::warn!("sso: a refreshed ID token is another account's");
-            return Err(CheckFailure::Rejected);
+            return Err(CheckFailure::OtherAccount);
         }
         if silent && extra.hd.is_none() {
             return Ok(None);
@@ -870,6 +878,11 @@ pub(super) enum CheckFailure {
     /// It refuses oodi itself, as once the client secret expired.
     App,
     Rejected,
+    /// The answer was about someone else.
+    OtherAccount,
+    /// Not asked: the refresh token was issued to another client ID, so the
+    /// provider would refuse it whoever it is for.
+    OtherClient,
 }
 
 /// What the provider said about an account.
@@ -1081,9 +1094,7 @@ impl Team {
     ) -> Result<(Url, String), Refusal> {
         let (member, session) = self.signed_in(headers).ok_or_else(not_a_member)?;
         let linked = self
-            .store
-            .lock()
-            .unwrap()
+            .store()
             .member(member)
             .is_some_and(|m| m.linked(provider.issuer()));
         if linked {
@@ -1102,7 +1113,7 @@ impl Team {
         link: Link,
         then: Option<&str>,
     ) -> Result<(Url, String), Failure> {
-        link.check(&self.store.lock().unwrap(), provider.issuer(), None)?;
+        link.check(&self.store(), provider.issuer(), None)?;
         let then = return_to(&self.origin, then);
         let (url, started) = provider.begin(then, Some(link), None).await?;
         Ok((url, self.seal_for(Purpose::Sso, &started)))
@@ -1216,7 +1227,7 @@ impl Team {
         })
     }
 
-    /// Whether no refresh token is held for this account; refused for a
+    /// Whether no refresh token we can use is held for this account; refused for a
     /// disabled member, or an account that can't be linked, who needn't
     /// consent first.
     fn lacks_refresh(
@@ -1225,7 +1236,7 @@ impl Team {
         identity: &Identity,
         link: Option<&Link>,
     ) -> Result<bool, Failure> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         if let Some(link) = link {
             link.check(&store, provider.issuer(), Some(identity))?;
         }
@@ -1235,9 +1246,11 @@ impl Team {
         if member.disabled {
             return Err(Failure::Disabled);
         }
-        let held = member
-            .identities()
-            .any(|i| i.is(provider.issuer(), &identity.subject) && i.refresh_token.is_some());
+        let held = member.identities().any(|i| {
+            i.is(provider.issuer(), &identity.subject)
+                && i.refresh_token.is_some()
+                && i.client_id.as_deref() == Some(provider.client_id())
+        });
         Ok(!held)
     }
 
@@ -1256,7 +1269,7 @@ impl Team {
     ) -> Result<(Uuid, String, u64), Failure> {
         let issuer = provider.issuer();
         let now = session::now();
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         let mut next = store.clone();
         if let Some(link) = link {
             link.check(&store, issuer, Some(&identity))?;
@@ -1268,6 +1281,7 @@ impl Team {
             created: now,
             last_used: Some(now),
             refresh_token: refresh.clone(),
+            client_id: Some(provider.client_id().to_owned()),
             checked: Some(now),
         };
         let id = match (known, link) {
@@ -1285,8 +1299,12 @@ impl Team {
                 {
                     account.last_used = Some(now);
                     account.checked = Some(now);
-                    if refresh.is_some() {
+                    // One issued to another client is no use, even if there
+                    // is none to replace it.
+                    let client = Some(provider.client_id());
+                    if refresh.is_some() || account.client_id.as_deref() != client {
                         account.refresh_token = refresh;
+                        account.client_id = client.map(str::to_owned);
                     }
                 }
                 id

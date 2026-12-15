@@ -262,8 +262,15 @@ then. A refreshed ID token, if any, sets the role as a sign-in does, past the
 last-admin check; it has no nonce to match, and must be the same subject's.
 Google doesn't promise `hd` or `email` in it, so missing ones change nothing.
 Answers to an older token, or from before a newer sign-in, don't undo it
-(`settle_check`). Without a refresh token, a member is suspended when their last
-SSO session ends; passkey sessions don't count. What a check finds applies even
+(`settle_check`). Another subject's
+replacement token is never kept. `SsoIdentity::client_id` is the client a token
+was issued to: after `client-id` changes, old tokens aren't sent, since the
+provider would refuse them as it does people, but reported, until a sign-in (for
+Google, with consent) replaces them. Without a refresh token, a member is
+suspended when their last SSO session ends; passkey sessions don't count
+(`Store::suspend_ended`). Signing out applies that at once, and after expiry
+`Team::store`, the only way to lock the store outside tests, does before anyone
+reads it; `cut_expired` then closes connections, apart from provider requests. What a check finds applies even
 if the store can't be saved. At startup, suspended members not linked at the
 configured issuer become disabled (`disable_stranded`), as nothing could lift it.
 After the callback answers, a task fetches the member's photo

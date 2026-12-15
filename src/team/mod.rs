@@ -24,7 +24,7 @@ pub use run_as::RunAs;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::{
@@ -349,6 +349,16 @@ impl Team {
         &self.origin
     }
 
+    /// The store, locked, with access that ended by now taken away
+    /// (`Store::suspend_ended`): whatever asks who may do what goes through
+    /// here. Connections are left to `cut_expired`, as this request may be on
+    /// one, such as a new sign-in's.
+    fn store(&self) -> MutexGuard<'_, Store> {
+        let mut store = self.store.lock().unwrap();
+        self.suspend_ended(&mut store, session::now());
+        store
+    }
+
     /// The session ID a request's cookie signs. Member cookies sign a
     /// session ID where connect's sign a credential digest.
     fn session_id(&self, headers: &HeaderMap) -> Option<[u8; 16]> {
@@ -364,7 +374,7 @@ impl Team {
     /// `session`, with the session's ID.
     fn signed_in(&self, headers: &HeaderMap) -> Option<(Uuid, [u8; 16])> {
         let id = self.session_id(headers)?;
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         store.signed_in(&id, session::now()).map(|m| (m.id, id))
     }
 
@@ -378,7 +388,7 @@ impl Team {
         let session = self.session_id(headers)?;
         // Checked and registered under the store lock, which revocations
         // hold while they cut: none can fall between the two.
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         let member = store.signed_in(&session, session::now())?.id;
         #[cfg(test)]
         if let Some(between) = self.between.lock().unwrap().as_ref() {
@@ -441,7 +451,7 @@ impl Team {
 
     /// Cuts connections whose sessions expired; run periodically.
     fn cut_expired(&self) {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         self.cut_ended(&store, None);
     }
 
@@ -454,7 +464,7 @@ impl Team {
         keep: Option<&Connection>,
         change: impl FnOnce(&mut Store) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         let mut next = store.clone();
         let value = change(&mut next)?;
         next.drop_orphaned_invites();
@@ -462,6 +472,8 @@ impl Team {
             next.settle_sso(issuer);
         }
         self.keeps_admin(&store, &next)?;
+        // After that check, or an admin couldn't sign out everywhere.
+        next.suspend_ended(self.issuer(), session::now());
         self.save(&next)
             .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
         *store = next;
@@ -489,13 +501,14 @@ impl Team {
         let Some(id) = self.session_id(headers) else {
             return Ok(());
         };
-        let mut store = self.store.lock().unwrap();
-        if let Some((member, ended)) = store.end_session(&id) {
+        let mut store = self.store();
+        let mut next = store.clone();
+        if next.end_session(&id) {
+            next.suspend_ended(self.issuer(), session::now());
             // Unsaved, it would come back after a restart: keep it, and fail.
-            if let Err(error) = self.save(&store) {
-                store.restore_session(member, ended);
-                return Err(Refusal(StatusCode::INTERNAL_SERVER_ERROR, error));
-            }
+            self.save(&next)
+                .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+            *store = next;
             self.cut_ended(&store, keep);
         }
         Ok(())
@@ -543,7 +556,7 @@ impl Team {
     /// `check_owner` for this team.
     pub fn check_owner(&self, owner: Option<Uuid>) -> Result<(), String> {
         match owner {
-            Some(id) if self.store.lock().unwrap().member(id).is_none() => {
+            Some(id) if self.store().member(id).is_none() => {
                 Err("Its owner was removed from the team".into())
             }
             _ => Ok(()),
@@ -552,7 +565,7 @@ impl Team {
 
     /// A member's home, and what its Git identity is made from.
     pub fn home_profile(&self, member: Uuid) -> Option<(PathBuf, homes::Profile)> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         let member = store.member(member)?;
         Some((
             homes::home_of(&member.handle)?,
@@ -566,7 +579,7 @@ impl Team {
     /// The home new work for `member` runs in: an error for a member who is
     /// gone, disabled, suspended, or has no valid handle, so it never runs as the server.
     pub fn work_home(&self, member: Uuid) -> Result<(PathBuf, homes::Profile), String> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         let member = store.member(member).ok_or("that member no longer exists")?;
         if member.disabled {
             return Err(format!("{} is disabled", member.name));
@@ -600,7 +613,7 @@ impl Team {
 
     /// Every member, as tabs know them.
     pub fn directory(&self) -> Vec<MemberName> {
-        Self::directory_of(&self.store.lock().unwrap())
+        Self::directory_of(&self.store())
     }
 
     fn directory_of(store: &Store) -> Vec<MemberName> {
@@ -694,11 +707,7 @@ impl Team {
     }
 
     pub(crate) fn enabled(&self, owner: Uuid) -> bool {
-        self.store
-            .lock()
-            .unwrap()
-            .member(owner)
-            .is_some_and(Member::active)
+        self.store().member(owner).is_some_and(Member::active)
     }
 
     /// Resolves once a pane token for `pane` no longer acts as `owner`:
@@ -730,9 +739,7 @@ impl Team {
         match principal {
             Principal::Admin => true,
             Principal::Member(id) | Principal::Pane { owner: id, .. } => self
-                .store
-                .lock()
-                .unwrap()
+                .store()
                 .member(*id)
                 .is_some_and(|m| m.role == Role::Admin && m.active()),
             Principal::Guest(_) => false,
@@ -749,7 +756,7 @@ impl Team {
                 sso: self.provider_name(),
             }),
             Principal::Member(id) | Principal::Pane { owner: id, .. } => {
-                let store = self.store.lock().unwrap();
+                let store = self.store();
                 let member = store.member(*id)?;
                 Some(TeamMe {
                     id: Some(member.id),
@@ -764,7 +771,7 @@ impl Team {
     }
 
     pub fn needs_bootstrap(&self) -> bool {
-        self.store.lock().unwrap().needs_bootstrap()
+        self.store().needs_bootstrap()
     }
 
     /// Saves `store`, which is about to become the store, and tells tabs
@@ -862,7 +869,7 @@ impl Team {
             .map_err(Refusal::from)?;
         let credential_id = b64().encode(credential_id);
         let passkey = {
-            let store = self.store.lock().unwrap();
+            let store = self.store();
             let member = store.member(member).ok_or_else(unknown)?;
             if member.disabled {
                 return Err(Refusal(
@@ -887,7 +894,7 @@ impl Team {
             return Err(expired());
         }
         let now = session::now();
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         let entry = store
             .member_mut(member)
             .filter(|m| m.active())
@@ -1040,7 +1047,7 @@ impl Team {
         let id = b64().encode(passkey.cred_id());
         let now = session::now();
         let cookie = {
-            let mut store = self.store.lock().unwrap();
+            let mut store = self.store();
             // Another browser may have finished first.
             if !store.needs_bootstrap() {
                 return Err(already_set_up());
@@ -1089,9 +1096,7 @@ impl Team {
         self.admit(client)?;
         self.takes_invites()?;
         let invite = self
-            .store
-            .lock()
-            .unwrap()
+            .store()
             .pending_invite(&request.code, session::now())
             .map(|invite| invite.code_hash.clone())
             .ok_or_else(invite_gone)?;
@@ -1139,7 +1144,7 @@ impl Team {
         }
         let id = b64().encode(passkey.cred_id());
         let now = session::now();
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         if store.enrolled(&id) {
             return Err(Refusal::unauthorized("This passkey is already enrolled."));
         }
@@ -1177,7 +1182,7 @@ impl Team {
     /// Starts adding a passkey for a signed-in member.
     fn passkey_start(&self, member: Uuid) -> Result<(String, serde_json::Value), Refusal> {
         let (name, user, existing) = {
-            let store = self.store.lock().unwrap();
+            let store = self.store();
             let member = store.member(member).ok_or_else(not_a_member)?;
             self.may_add_passkey(member)?;
             if member.passkeys().count() >= MAX_PASSKEYS {
@@ -1340,7 +1345,7 @@ impl Team {
             };
             let name = provider.name();
             let [members, admins] = {
-                let store = self.store.lock().unwrap();
+                let store = self.store();
                 [Role::Member, Role::Admin].map(|role| store.awaits_links(provider.issuer(), role))
             };
             // Starting with the provider would make them a second account.

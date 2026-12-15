@@ -145,7 +145,7 @@ impl Team {
                 return;
             }
         };
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         // Signed in again meanwhile, which fetches its own.
         if self.photo_turns.lock().unwrap().get(&member) != Some(&request.turn) {
             return;
@@ -203,7 +203,7 @@ impl Team {
         }
         let none = || Refusal(StatusCode::NOT_FOUND, "No photo of that member.".into());
         let (path, version) = {
-            let store = self.store.lock().unwrap();
+            let store = self.store();
             let member = store.member(member).ok_or_else(none)?;
             let name = file_name(member).ok_or_else(none)?;
             (

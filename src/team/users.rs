@@ -99,6 +99,10 @@ pub struct SsoIdentity {
     /// returned from the API; `None` if the provider gave none.
     #[serde(default)]
     pub refresh_token: Option<String>,
+    /// The client ID `refresh_token` was issued to: another's would be
+    /// refused as if the member were.
+    #[serde(default)]
+    pub client_id: Option<String>,
     /// When the provider last said it admits them: a sign-in or a check, in
     /// Unix seconds.
     #[serde(default)]
@@ -374,6 +378,38 @@ impl Store {
         }
     }
 
+    /// Suspends members whose access at `issuer` ended with their last session
+    /// from it, as there is no refresh token to ask about them with. A passkey
+    /// session doesn't prolong it. Returns them.
+    pub fn suspend_ended(&mut self, issuer: Option<&str>, now: u64) -> Vec<Uuid> {
+        let ended = self.ended(issuer, now);
+        for id in &ended {
+            self.suspend(*id);
+            tracing::info!(member = %id, "team: suspended: their last session ended, and there is no refresh token to check them with");
+        }
+        ended
+    }
+
+    /// Whom `suspend_ended` would suspend.
+    pub fn ended(&self, issuer: Option<&str>, now: u64) -> Vec<Uuid> {
+        let Some(issuer) = issuer else {
+            return Vec::new();
+        };
+        self.members
+            .iter()
+            .filter(|m| {
+                !m.suspended
+                    && m.identities()
+                        .any(|i| i.issuer == issuer && i.refresh_token.is_none())
+                    && !m.sessions.iter().any(|s| {
+                        s.expires > now
+                            && matches!(&s.method, SessionMethod::Sso { issuer: from, .. } if from == issuer)
+                    })
+            })
+            .map(|m| m.id)
+            .collect()
+    }
+
     /// Disables suspended members whom signing in at `issuer` can't restore,
     /// as the provider changed or SSO is off, so that only an admin lets them
     /// back in. Returns whether there were any.
@@ -426,21 +462,14 @@ impl Store {
         Some(id)
     }
 
-    /// Ends session `id`, returning it and its member to put back if the
-    /// store can't be saved.
-    pub fn end_session(&mut self, id: &[u8; 16]) -> Option<(Uuid, MemberSession)> {
+    /// Ends session `id`. Returns whether there was one.
+    pub fn end_session(&mut self, id: &[u8; 16]) -> bool {
         let id = b64().encode(id);
-        self.members.iter_mut().find_map(|m| {
-            let index = m.sessions.iter().position(|s| s.id == id)?;
-            Some((m.id, m.sessions.remove(index)))
+        self.members.iter_mut().any(|m| {
+            let before = m.sessions.len();
+            m.sessions.retain(|s| s.id != id);
+            m.sessions.len() != before
         })
-    }
-
-    /// Drops session `id`, or puts one `end_session` took back.
-    pub fn restore_session(&mut self, member: Uuid, session: MemberSession) {
-        if let Some(member) = self.member_mut(member) {
-            member.sessions.push(session);
-        }
     }
 
     /// Forgets a session `start_session` just recorded.
@@ -759,8 +788,8 @@ mod tests {
         let phone = store
             .start_session(id, passkey.clone(), 1_000, lifetime)
             .unwrap();
-        assert!(store.end_session(&laptop).is_some());
-        assert!(store.end_session(&laptop).is_none());
+        assert!(store.end_session(&laptop));
+        assert!(!store.end_session(&laptop));
         assert!(store.signed_in(&laptop, 1_000).is_none());
         assert!(store.signed_in(&phone, 1_000).is_some());
         // Expired, or its passkey removed.
@@ -873,6 +902,7 @@ mod tests {
             created: 0,
             last_used: None,
             refresh_token: None,
+            client_id: None,
             checked: None,
         }));
         store.members.push(ada);
