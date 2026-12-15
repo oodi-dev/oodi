@@ -1575,7 +1575,7 @@ export function AgentsView({ route, send, request }: Props) {
                 </VStack>
               )}
               {view === 'usage' && open && (
-                <VStack id="agents-usage" data-tab-panel role="region" aria-label="Usage" className="h-full">
+                <VStack id="agents-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
                   <AgentUsageView />
                 </VStack>
               )}

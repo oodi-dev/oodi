@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { agentsHints, expectActionKeys, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
+import { agentsHints, expectActionKeys, expectSectionRing, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -309,6 +309,48 @@ try {
   await waitForAsync(page, () => document.querySelectorAll('[data-agent-chart]').length === 4);
   assert.equal(await page.locator('[data-usage-total="Tokens"]').textContent(), '73.9K');
   assert.match((await page.locator('[data-usage-total="Reported cost"]').textContent()) ?? '', /0\.25/);
+  await page.keyboard.press('Shift');
+  const usageSection = page.locator('[data-agent-section="usage"]');
+  for (const width of [500, 900, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await usageSection.focus();
+    await expectSectionRing(page, 'usage');
+    const clear = await usageSection.evaluate((scroller) => {
+      const box = scroller.parentElement!.getBoundingClientRect();
+      const y = box.top + box.height / 2;
+      return (
+        scroller.scrollWidth === scroller.clientWidth &&
+        [box.left - 7, box.right + 7].every((x) => !document.elementsFromPoint(x, y).includes(scroller))
+      );
+    });
+    assert(clear, 'Usage overflows its focus ring at ' + width);
+  }
+  await page.keyboard.press('PageDown');
+  await poll(() => usageSection.evaluate((el) => el.scrollTop > 0), { message: 'PageDown did not scroll Usage' });
+  await page.keyboard.press('Home');
+  await poll(() => usageSection.evaluate((el) => el.scrollTop === 0), { message: 'Home did not scroll Usage' });
+  // At this height the first chart is partly visible. Let focus reveal its outline.
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await settled(page);
+  const chart = usageSection.locator('.btm-usage-chart').first();
+  await chart.focus();
+  assert(
+    await chart.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const scroller = el.closest('[data-agent-section="usage"]')!;
+      const bounds = scroller.getBoundingClientRect();
+      return (
+        el.matches(':focus-visible') &&
+        Math.round(box.top - bounds.top) >= 4 &&
+        Math.round(bounds.bottom - box.bottom) >= 4 &&
+        box.left - bounds.left >= 4 &&
+        bounds.right - box.right >= 4 &&
+        document.elementsFromPoint(box.left - 3, box.top + box.height / 2).includes(scroller)
+      );
+    }),
+    'Usage clips the focused chart',
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // Tab moves on from a Usage control, while the Tab hint still changes the view.
   const selectedView = () => page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page');
   await page.getByRole('radio', { checked: true }).first().click();
