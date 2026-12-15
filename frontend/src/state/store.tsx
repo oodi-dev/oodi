@@ -11,6 +11,7 @@ import type {
   EpicView,
   ForgeStatus,
   MemberName,
+  TeamMe,
   PaneContext,
   TaskView as Task,
   TaskProfile,
@@ -39,6 +40,8 @@ interface AppStore {
   // cleared when the settings overlay unmounts.
   configPreview: ClientConfig | null;
   settingsOpen: boolean;
+  /** The tab Settings opens on; null for General. */
+  settingsTab: 'account' | 'members' | null;
   prefixActive: boolean;
   overlay: Overlay | null;
   // The panes view's recent windows (prefix + w). `recentWindowsMounted` flips true on
@@ -78,6 +81,8 @@ interface AppStore {
   /** Team members' names by id, to name pane owners (team mode only). */
   memberNames: Map<string, string>;
   setMembers: (members: MemberName[]) => void;
+  /** Who this tab is signed in as; null until known (team mode only, `useTeamMe`). */
+  teamMe: TeamMe | null;
   setForges: (statuses: ForgeStatus[]) => void;
   agentTelemetry: Record<string, AgentTelemetry>;
   updateAgentTelemetry: (panes: AgentTelemetry[], replace?: boolean, removed?: string[]) => void;
@@ -169,7 +174,7 @@ interface AppStore {
   setAllSessions: (allSessions: SessionState[]) => void;
   setConfig: (config: ClientConfig) => void;
   setConfigPreview: (config: ClientConfig | null) => void;
-  setSettingsOpen: (open: boolean) => void;
+  setSettingsOpen: (open: boolean, tab?: 'account' | 'members') => void;
   setControlConnectionState: (state: ConnectionState, outage?: ControlOutage | null) => void;
   registerTerminal: (paneId: string, term: Terminal) => void;
   unregisterTerminal: (paneId: string, term: Terminal) => void;
@@ -334,6 +339,7 @@ export const useStore = create<AppStore>((set, get) => ({
   config: null,
   configPreview: null,
   settingsOpen: false,
+  settingsTab: null,
   prefixActive: false,
   overlay: null,
   recentWindowsOpen: false,
@@ -365,6 +371,7 @@ export const useStore = create<AppStore>((set, get) => ({
   taskProfiles: [],
   setTaskProfiles: (taskProfiles) => set({ taskProfiles }),
   memberNames: new Map(),
+  teamMe: null,
   setMembers: (members) => set({ memberNames: new Map(members.map((m) => [m.id, m.name])) }),
   setForges: (statuses) => set({ forges: new Map(statuses.map((s) => [forgeKey(s.repo_id, s.branch), s])) }),
   agentTelemetry: {},
@@ -445,7 +452,7 @@ export const useStore = create<AppStore>((set, get) => ({
     cacheThemes(config.appearance, config.dark_theme, config.light_theme);
   },
   setConfigPreview: (configPreview) => set({ configPreview }),
-  setSettingsOpen: (settingsOpen) => set({ settingsOpen, prefixActive: false }),
+  setSettingsOpen: (settingsOpen, tab) => set({ settingsOpen, settingsTab: tab ?? null, prefixActive: false }),
   setControlConnectionState: (controlConnectionState, controlOutage = null) =>
     set({ controlConnectionState, controlOutage }),
   registerTerminal: (paneId, term) => {

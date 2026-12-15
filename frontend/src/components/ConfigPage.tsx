@@ -49,7 +49,8 @@ import {
 import { useStore } from '../state/store';
 import { actionAvailable } from '../lib/actionAvailable';
 import { ConnectSettings, ConnectSetup } from './ConnectSettings';
-import { AccountSettings, MembersSettings, useTeamMe } from './TeamSettings';
+import { AccountSettings, MembersSettings } from './TeamSettings';
+import { useTeamMe } from '../hooks/useTeamMe';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
@@ -581,7 +582,7 @@ function KeyBindField({
 
 export function ConfigPage({ config, send, request }: Props) {
   const isNarrow = useMediaQuery(NARROW_QUERY);
-  const [tab, setTab] = useState<SettingsView>('general');
+  const [tab, setTab] = useState<SettingsView>(() => useStore.getState().settingsTab ?? 'general');
   const connect = useStore((state) => state.connect);
   // Team mode: Account for members, Members for admins.
   const me = useTeamMe();

@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- In team mode, your avatar in the top-left corner shows who is signed in.
+  Its menu opens your account settings and, for admins, Members, and signs
+  you out. Settings → Members shows avatars too
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A132-account-menu-avatar)).
 - Team mode: members can sign in with Microsoft Entra ID or Google Workspace.
   Set up `[sso]` and their accounts are made on first sign-in, with admins
   named by an Entra app role or by address

@@ -190,6 +190,18 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
+In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
+`SideNav`'s `header` slot. Without room for the list it moves into the
+scroller with Views (`pinTop`), which measures the two together; the drawer
+keeps it beside its close button. `useTeamMe` reads who is signed in from the store;
+`useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`
+message. Draw members with `MemberAvatar`. Initials use the theme's accent and
+its ink, which `astryx-theme.ts` keeps readable in every palette.
+Long names and emails scroll within the menu's details, so its items stay in
+view in short windows. The items have IDs, so a live role change doesn't
+remount the focused one; if Members goes while focused, the first item takes
+over.
+
 In `AppFrame`, changing the Agents page, resizing the window or toggling the
 sidebar reveals the selected link. Keep following it as Views and the status
 move in or out of the scroller. Scroll padding clears both fades. Scrolling
