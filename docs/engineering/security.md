@@ -206,12 +206,15 @@ provider anything, so a replay never does, trades the code (the
 checks the ID token's signature (RS256, PS256, or ES256, never HMAC), issuer,
 audience, nonce, expiry, and `nbf` (ours: the crate skips it; a minute's
 leeway), then the provider's rules (`identify`): Entra's `tid` and, if set,
-`member-role`; Google's `hd`. The answer is a page of our own whose `Refresh` goes on into the app, as a redirect from the provider's
-site would arrive without the `Strict` session cookie; it replaces the
-callback, which holds the code, in the history. Failures redirect to
-`/connect/login?sso=<code>`, which shows `Failure`'s fixed text; the log has
-the provider's error code, never its text, tokens, or codes. Discovery and keys
-are fetched on demand and kept an hour, or until a token names an unknown key.
+`member-role`; Google's `hd`. The answer is a page of our own whose `Refresh`
+goes on into the app, as a redirect from the provider's site would arrive
+without the `Strict` session cookie; it replaces the callback, which holds the
+code, in the history. Failures redirect to `/connect/login?sso=<code>`, which
+shows `Failure`'s fixed text; the log has the provider's error code, never its
+text, tokens, or codes. They clear the state cookie, unless the answer was to
+another start (an older tab's), so that the latest one can still finish.
+Discovery and keys are fetched on demand and kept an hour, or until a token
+names an unknown key.
 An account is `SignInMethod::Sso`, found by issuer and subject (Entra's `oid`,
 Google's `sub`), never by email: a member with the same address is someone
 else. The first sign-in makes the member; each one sets the role from the

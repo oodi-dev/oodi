@@ -8,7 +8,6 @@
 //! first time. The provider's account is known by issuer and subject, never
 //! by its email.
 
-use std::borrow::Cow;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
@@ -202,6 +201,17 @@ pub(super) enum Answered {
     },
     /// Once more through the provider, for a refresh token.
     Consent { url: Url, state: String },
+}
+
+/// A callback that signed nobody in.
+#[derive(Debug, PartialEq)]
+pub(super) struct Unanswered {
+    pub failure: Failure,
+    /// Where the sign-in was going, if known.
+    pub then: Option<String>,
+    /// Whether the cookie's sign-in is still waiting: this answered another,
+    /// such as an older tab's, or was made up by some site.
+    pub waiting: bool,
 }
 
 #[derive(Debug)]
@@ -653,37 +663,49 @@ impl Team {
         Ok((url, self.seal_for(Purpose::Sso, &started)))
     }
 
-    /// Finishes the sign-in `cookie` carries with the provider's answer. A
-    /// failure comes with where the sign-in was going, if known.
+    /// Finishes the sign-in `cookie` carries with the provider's answer.
     pub(super) async fn sso_finish(
         &self,
         provider: &Provider,
         cookie: Option<&str>,
         answer: Callback,
-    ) -> Result<Answered, (Failure, Option<String>)> {
+    ) -> Result<Answered, Unanswered> {
         let started: Started = cookie
             .and_then(|cookie| self.open_for(Purpose::Sso, cookie))
-            .ok_or((Failure::Expired, None))?;
-        let then = started.then.clone();
+            .ok_or(Unanswered {
+                failure: Failure::Expired,
+                then: None,
+                waiting: false,
+            })?;
+        let then = Some(started.then.clone());
+        let same = answer.state.as_ref().is_some_and(|state| {
+            crate::auth::constant_time_eq(state.as_bytes(), started.state.as_bytes())
+        });
+        if !same {
+            return Err(Unanswered {
+                failure: Failure::Expired,
+                then,
+                waiting: true,
+            });
+        }
         self.sso_answer(provider, started, answer)
             .await
-            .map_err(|failure| (failure, Some(then)))
+            .map_err(|failure| Unanswered {
+                failure,
+                then,
+                waiting: false,
+            })
     }
 
+    /// `sso_finish`, once `answer` is known to be to `started`.
     async fn sso_answer(
         &self,
         provider: &Provider,
         started: Started,
         answer: Callback,
     ) -> Result<Answered, Failure> {
-        let same = answer.state.as_ref().is_some_and(|state| {
-            crate::auth::constant_time_eq(state.as_bytes(), started.state.as_bytes())
-        });
-        if !same || started.expires <= session::now() {
-            return Err(Failure::Expired);
-        }
         // Before anything else, so a replay never reaches the provider.
-        if !self.spend(started.id.clone(), started.expires) {
+        if started.expires <= session::now() || !self.spend(started.id.clone(), started.expires) {
             return Err(Failure::Expired);
         }
         if let Some(error) = answer.error {
@@ -833,29 +855,37 @@ fn clear_state_cookie() -> String {
 }
 
 /// On to `location`, keeping this URL, which may hold a code, to ourselves.
-fn redirect(location: &str, cookie: &str) -> Response {
-    (
+fn redirect(location: &str, cookie: Option<&str>) -> Response {
+    let mut response = (
         StatusCode::SEE_OTHER,
         [
-            (header::LOCATION, Cow::Borrowed(location)),
-            (header::SET_COOKIE, cookie.into()),
-            (header::CACHE_CONTROL, "no-store".into()),
-            (header::REFERRER_POLICY, "no-referrer".into()),
+            (header::LOCATION, location),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
         ]
-        .map(|(name, value)| (name, value.into_owned())),
+        .map(|(name, value)| (name, value.to_owned())),
     )
-        .into_response()
+        .into_response();
+    if let Some(cookie) = cookie {
+        response.headers_mut().insert(
+            header::SET_COOKIE,
+            HeaderValue::from_str(cookie).expect("cookies are ASCII"),
+        );
+    }
+    response
 }
 
 /// Back to the sign-in page, which says what went wrong and offers another
-/// try, or goes on if this browser is signed in after all.
-pub(super) fn back_to_sign_in(failure: Failure, then: Option<&str>) -> Response {
+/// try, or goes on if this browser is signed in after all. A sign-in still
+/// `waiting` for its answer keeps its cookie.
+pub(super) fn back_to_sign_in(failure: Failure, then: Option<&str>, waiting: bool) -> Response {
     let mut url = Url::parse("http://localhost/connect/login").expect("a valid URL");
     url.query_pairs_mut()
         .append_pair("sso", failure.code())
         .extend_pairs(then.map(|then| ("then", then)));
     let location = format!("{}?{}", url.path(), url.query().unwrap_or_default());
-    redirect(&location, &clear_state_cookie())
+    let clear = (!waiting).then(clear_state_cookie);
+    redirect(&location, clear.as_deref())
 }
 
 /// The callback's page. The provider's site led here, so a redirect into the
@@ -917,10 +947,11 @@ async fn start(
     let then = query.ok().and_then(|Query(query)| query.then);
     Ok(
         match team.sso_start(provider, client, then.as_deref()).await {
-            Ok((url, state)) => redirect(url.as_str(), &state_cookie(&state)),
+            Ok((url, state)) => redirect(url.as_str(), Some(&state_cookie(&state))),
             Err(failure) => {
                 let then = return_to(team.origin(), then.as_deref());
-                back_to_sign_in(failure, Some(&then))
+                // Another tab's may still be waiting.
+                back_to_sign_in(failure, Some(&then), true)
             }
         },
     )
@@ -943,8 +974,8 @@ async fn callback(
             make_home(member).await;
             handoff(&cookie, &then)
         }
-        Ok(Answered::Consent { url, state }) => redirect(url.as_str(), &state_cookie(&state)),
-        Err((failure, then)) => back_to_sign_in(failure, then.as_deref()),
+        Ok(Answered::Consent { url, state }) => redirect(url.as_str(), Some(&state_cookie(&state))),
+        Err(no) => back_to_sign_in(no.failure, no.then.as_deref(), no.waiting),
     })
 }
 

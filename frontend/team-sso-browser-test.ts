@@ -108,6 +108,21 @@ for (const type of [chromium, webkit]) {
       await Promise.all([otherContext.close(), thiefContext.close()]);
     });
 
+    await step(`${name}: an older tab's answer leaves the latest sign-in waiting`, async () => {
+      const [older, tabs] = await open();
+      const latest = await tabs.newPage();
+      for (const tab of [older, latest]) {
+        await tab.goto(url);
+        await ssoButton(tab).click();
+        await tab.getByText('Pick an account').waitFor();
+      }
+      await older.getByRole('link', { name: grace.name }).click();
+      await refused(older, 'This sign-in expired or was already used.');
+      await latest.getByRole('link', { name: grace.name }).click();
+      await terminal(latest);
+      await tabs.close();
+    });
+
     await step(`${name}: the provider's refusals are told in oodi's words`, async () => {
       const [denied, deniedContext] = await open();
       await provider({ users: [{ ...stranger, disabled: true }] });

@@ -15,7 +15,7 @@ use axum::{
 use base64::Engine;
 use serde_json::{json, Value};
 
-use super::sso::{self, Answered, Callback, Failure, Provider};
+use super::sso::{self, Answered, Callback, Failure, Provider, Unanswered};
 use super::users::{Role, SignInMethod};
 use super::*;
 use crate::config::{FileConfig, SsoConfig};
@@ -271,7 +271,7 @@ async fn begin(team: &Team, then: Option<&str>) -> Result<(Url, String), Failure
 async fn finish(team: &Team, cookie: &str, answer: Callback) -> Result<Answered, Failure> {
     team.sso_finish(team.sso().unwrap(), Some(cookie), answer)
         .await
-        .map_err(|(failure, _)| failure)
+        .map_err(|unanswered| unanswered.failure)
 }
 
 /// A whole sign-in: the member, and their session cookie as headers.
@@ -457,15 +457,27 @@ async fn callbacks_answer_one_start_once() {
     let expired = Some(Failure::Expired);
     // Another start's state, none, or no cookie.
     let (_, other) = begin(&team, None).await.unwrap();
-    assert_eq!(finish(&team, &other, copy(&answer)).await.err(), expired);
+    let provider = team.sso().unwrap();
+    let crossed = team.sso_finish(provider, Some(&other), copy(&answer)).await;
+    // That start still waits for its own answer.
+    let waits = Unanswered {
+        failure: Failure::Expired,
+        then: Some(format!("{ORIGIN}/")),
+        waiting: true,
+    };
+    assert_eq!(crossed.err(), Some(waits));
     let stateless = Callback {
         state: None,
         ..copy(&answer)
     };
     assert_eq!(finish(&team, &cookie, stateless).await.err(), expired);
-    let provider = team.sso().unwrap();
     let cookieless = team.sso_finish(provider, None, copy(&answer)).await;
-    assert_eq!(cookieless.err(), Some((Failure::Expired, None)));
+    let gone = Unanswered {
+        failure: Failure::Expired,
+        then: None,
+        waiting: false,
+    };
+    assert_eq!(cookieless.err(), Some(gone));
     // State sealed for another purpose.
     let sealed = team.seal_for(Purpose::SignIn, &json!({}));
     assert_eq!(finish(&team, &sealed, copy(&answer)).await.err(), expired);
@@ -711,12 +723,19 @@ fn the_handoff_page_is_ours_and_leaves_at_once() {
     assert!(cookies[1].starts_with("__Host-oodi_sso=;") && cookies[1].contains("Max-Age=0"));
     // The callback is cross-site.
     assert!(sso::state_cookie("x").ends_with("HttpOnly; Secure; SameSite=Lax"));
-    let back = sso::back_to_sign_in(Failure::Refused, Some("https://a/?b=c&d"));
+    let back = sso::back_to_sign_in(Failure::Refused, Some("https://a/?b=c&d"), false);
     assert_eq!(back.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         back.headers()[header::LOCATION],
         "/connect/login?sso=refused&then=https%3A%2F%2Fa%2F%3Fb%3Dc%26d"
     );
+    assert!(back.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+    // Another tab's sign-in goes on.
+    let back = sso::back_to_sign_in(Failure::Expired, None, true);
+    assert!(!back.headers().contains_key(header::SET_COOKIE));
     assert_eq!(Failure::from_code("refused"), Some(Failure::Refused));
     assert_eq!(Failure::from_code("<b>"), None);
 }
