@@ -389,11 +389,19 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    /// Reads the files in `dir`, changing nothing.
+    /// Startup holds the profile lock, so SQLite can recover a hot journal.
     pub fn read(dir: &Path) -> Result<Self, String> {
-        let db = database::inspect(dir)
-            .map_err(|e| format!("{}: {e}", dir.join(database::NAME).display()))?;
-        Ok(Self {
+        let db = database::startup(dir).map_err(|e| database::message(dir, e))?;
+        Ok(Self::records(dir, db))
+    }
+
+    fn inspect(dir: &Path) -> Result<Self, String> {
+        let db = database::inspect(dir).map_err(|e| database::message(dir, e))?;
+        Ok(Self::records(dir, db))
+    }
+
+    fn records(dir: &Path, db: Option<epics::Saved>) -> Self {
+        Self {
             database: db.is_some(),
             tasks: Read::of(&dir.join(tasks::FILE_NAME), tasks::File::parse),
             workspaces: Read::of(&dir.join(workspaces::FILE_NAME), |b| {
@@ -403,24 +411,44 @@ impl Files {
                 Some(value) => Read::Parsed(value),
                 None => Read::of(&dir.join(epics::FILE_NAME), |b| serde_json::from_slice(b)),
             },
-        })
+        }
     }
 }
 
 /// Whether every file in `dir` loads or is missing, changing nothing.
 pub fn check(dir: &Path) -> Result<(), String> {
-    Files::read(dir)?.check()
+    Files::inspect(dir)?.check()
+}
+
+/// The old server still owns the profile. Never write its database.
+pub fn check_upgrade(dir: &Path) -> Result<(), String> {
+    let files = Files::inspect(dir)?;
+    files.check_json()?;
+    if !files.database {
+        let saved = match files.epics {
+            Read::Parsed(saved) => saved,
+            Read::Missing => epics::Saved::default(),
+            _ => unreachable!("checked above"),
+        };
+        database::try_import(dir, &saved).map_err(|e| {
+            format!(
+                "cannot create {} from epics.json: {e}",
+                dir.join(database::NAME).display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// Reads and loads the files in `dir`.
 #[cfg(test)]
 pub(crate) fn load(dir: &Path) -> Loaded {
-    Files::read(dir).unwrap().load(dir).unwrap()
+    Files::read(dir).unwrap().load(dir, false).unwrap()
 }
 
 impl Files {
     /// Whether every file loaded or is missing. The error is one line.
-    pub fn check(&self) -> Result<(), String> {
+    fn check_json(&self) -> Result<(), String> {
         let errors: Vec<_> = [
             self.tasks.error(),
             self.workspaces.error(),
@@ -430,21 +458,26 @@ impl Files {
         .flatten()
         .collect();
         if errors.is_empty() {
-            if !self.database {
-                if let Read::Parsed(saved) = &self.epics {
-                    database::check_import(saved)
-                        .map_err(|e| format!("cannot import epics.json into oodi.db: {e}"))?;
-                }
-            }
             Ok(())
         } else {
             Err(errors.join("; ").replace('\n', " "))
         }
     }
 
+    pub fn check(&self) -> Result<(), String> {
+        self.check_json()?;
+        if !self.database {
+            if let Read::Parsed(saved) = &self.epics {
+                database::check_import(saved)
+                    .map_err(|e| format!("cannot import epics.json into oodi.db: {e}"))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Settles what didn't load, read from `dir`, which the caller has held
     /// the profile lock for since.
-    pub fn load(self, dir: &Path) -> Result<Loaded, String> {
+    pub fn load(self, dir: &Path, team: bool) -> Result<Loaded, String> {
         let files = self;
         let mut report = Report::default();
         let pair = "tasks or workspaces";
@@ -463,24 +496,24 @@ impl Files {
         );
         if !epics.file.is_blocked() {
             let initial = (!files.database).then_some(&epics.value);
-            let db = database::Database::open(dir, initial)
-                .map_err(|e| format!("{}: {e}", dir.join(database::NAME).display()))?;
-            epics.value = db.saved().clone();
-            epics.file = StoreFile::Database(Box::new(db));
-            // Also finish a rename interrupted after publishing the database.
-            let legacy = dir.join(epics::FILE_NAME);
-            if legacy.is_file() {
-                let mut to = dir.join("epics.json.imported");
-                if to.symlink_metadata().is_ok() {
-                    to = dir.join(format!("epics.json.imported-{}", uuid::Uuid::new_v4()));
+            match database::Database::open(dir, initial) {
+                Ok(db) => {
+                    epics.value = db.saved().clone();
+                    epics.file = StoreFile::Database(Box::new(db));
+                    archive_legacy_epics(dir, &mut report);
                 }
-                match std::fs::rename(&legacy, &to) {
-                    Ok(()) => crate::persistence::sync_parent(&legacy),
-                    Err(e) => report.errors.push(format!(
-                        "oodi.db is in use but oodi couldn't rename {}: {e}",
-                        legacy.display()
-                    )),
+                Err(e) if !team && !files.database => {
+                    let reason = format!(
+                        "oodi couldn't initialize {}: {e}",
+                        dir.join(database::NAME).display()
+                    );
+                    report.errors.push(format!(
+                        "{reason}. Saving epics is off. Fix the problem and restart oodi to retry."
+                    ));
+                    epics.file = StoreFile::Blocked(reason);
+                    epics.complete = false;
                 }
+                Err(e) => return Err(database::message(dir, e)),
             }
         }
         // Each names the other's records by number, so one saved without the
@@ -504,6 +537,24 @@ impl Files {
             epics,
             report,
         })
+    }
+}
+
+/// Also finish a rename interrupted after publishing the database.
+fn archive_legacy_epics(dir: &Path, report: &mut Report) {
+    let legacy = dir.join(epics::FILE_NAME);
+    if legacy.is_file() {
+        let mut to = dir.join("epics.json.imported");
+        if to.symlink_metadata().is_ok() {
+            to = dir.join(format!("epics.json.imported-{}", uuid::Uuid::new_v4()));
+        }
+        match std::fs::rename(&legacy, &to) {
+            Ok(()) => crate::persistence::sync_parent(&legacy),
+            Err(e) => report.errors.push(format!(
+                "oodi.db is in use but oodi couldn't rename {}: {e}",
+                legacy.display()
+            )),
+        }
     }
 }
 
@@ -1324,7 +1375,7 @@ mod tests {
         let files = Files::read(dir.path()).unwrap();
         assert_eq!(files.check(), Ok(()));
         std::fs::write(dir.path().join(tasks::FILE_NAME), "").unwrap();
-        let loaded = files.load(dir.path()).unwrap();
+        let loaded = files.load(dir.path(), false).unwrap();
         assert!(loaded.tasks.complete && loaded.report.kept.is_empty());
         let mgr = manager();
         mgr.tasks

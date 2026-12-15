@@ -457,7 +457,7 @@ async fn main() {
         // Found now, the running server keeps its shells.
         let state_file = persistence::state_path(args.profile.as_deref());
         if let Some(dir) = state_file.ok().flatten().as_deref().and_then(Path::parent) {
-            if let Err(error) = saved_state::check(dir) {
+            if let Err(error) = saved_state::check_upgrade(dir) {
                 eprintln!("{error}");
                 std::process::exit(saved_state::DAMAGED_STATUS);
             }
@@ -716,7 +716,9 @@ async fn main() {
         );
     }
     if let Some((dir, files)) = state_dir.zip(saved_files) {
-        let saved = files.load(dir).unwrap_or_else(state_error);
+        let saved = files
+            .load(dir, team_url.is_some())
+            .unwrap_or_else(state_error);
         {
             let mut mgr = state.write().await;
             mgr.set_state_report(saved.report);
@@ -1350,9 +1352,7 @@ async fn install_config(
 }
 
 fn state_error<T>(error: String) -> T {
-    eprintln!(
-        "oodi: not starting: {error}. Repair the database or restore a backup, then restart oodi"
-    );
+    eprintln!("oodi: not starting: {error}");
     std::process::exit(2);
 }
 

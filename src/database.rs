@@ -5,6 +5,9 @@ use crate::{
 };
 use rusqlite::{Connection, OpenFlags, Transaction};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub const NAME: &str = "oodi.db";
 pub const SIDECARS: [&str; 3] = ["oodi.db-wal", "oodi.db-shm", "oodi.db-journal"];
@@ -15,6 +18,28 @@ const MIGRATIONS: &[&str] = &[
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+pub fn message(dir: &Path, error: Box<dyn std::error::Error>) -> String {
+    use rusqlite::ErrorCode;
+    let code = error
+        .downcast_ref::<rusqlite::Error>()
+        .and_then(|e| e.sqlite_error_code());
+    let full = error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+    let advice = match code {
+        None if full => "Free space and restart oodi",
+        Some(ErrorCode::DiskFull) => "Free space and restart oodi",
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+            "Release the database lock and restart oodi"
+        }
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
+            "Repair the database or restore a backup before restarting oodi"
+        }
+        _ => "Resolve this before restarting oodi",
+    };
+    format!("{}: {error}. {advice}", dir.join(NAME).display())
+}
 
 pub struct Database {
     path: PathBuf,
@@ -63,7 +88,9 @@ fn private(path: &Path) -> Result<()> {
 fn integrity(db: &Connection) -> Result<usize> {
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version > MIGRATIONS.len() as i64 {
-        return Err(format!("schema {version} needs a newer oodi").into());
+        return Err(
+            format!("schema {version} needs a newer oodi. Install a compatible version").into(),
+        );
     }
     if version < 1 {
         return Err("missing or invalid schema version".into());
@@ -113,25 +140,17 @@ fn sync_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn migrate(
-    db: &mut Connection,
-    path: &Path,
-    version: usize,
-    migrations: &[&str],
-    initial: Option<&Saved>,
-) -> Result<()> {
+fn migrate(db: &mut Connection, path: &Path, version: usize, migrations: &[&str]) -> Result<()> {
     if version == migrations.len() {
         return Ok(());
     }
-    if version != 0 {
-        let copy = path.with_file_name(format!(
-            "{NAME}.before-v{}-{}",
-            migrations.len(),
-            uuid::Uuid::new_v4()
-        ));
-        snapshot(db, &copy)?;
-    }
-    apply(db, version, migrations, initial)
+    let copy = path.with_file_name(format!(
+        "{NAME}.before-v{}-{}",
+        migrations.len(),
+        uuid::Uuid::new_v4()
+    ));
+    snapshot(db, &copy)?;
+    apply(db, version, migrations, None)
 }
 
 fn apply(
@@ -140,7 +159,7 @@ fn apply(
     migrations: &[&str],
     initial: Option<&Saved>,
 ) -> Result<()> {
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for sql in &migrations[version..] {
         tx.execute_batch(sql)?;
     }
@@ -195,59 +214,127 @@ fn write(tx: &Transaction, before: &Saved, saved: &Saved) -> Result<()> {
     Ok(())
 }
 
-/// Build the first database privately. Only a complete, synced database
-/// takes precedence over JSON, even after a crash before the rename below.
-fn create(path: &Path, saved: &Saved) -> Result<()> {
-    let temp = path.with_file_name(format!("{NAME}.new-{}", uuid::Uuid::new_v4()));
-    discovery::create_private_file(&temp)?;
-    let result = (|| -> Result<()> {
-        let mut db = Connection::open(&temp)?;
-        db.execute_batch("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON")?;
-        migrate(&mut db, &temp, 0, MIGRATIONS, Some(saved))?;
-        drop(db);
-        std::fs::rename(&temp, path)?;
-        sync_dir(path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(temp);
-    }
-    result
+fn settings(db: &Connection) -> Result<()> {
+    db.busy_timeout(OPEN_TIMEOUT)?;
+    db.execute_batch(
+        "PRAGMA fullfsync=ON;
+         PRAGMA checkpoint_fullfsync=ON;
+         PRAGMA synchronous=FULL;
+         PRAGMA foreign_keys=ON;
+         PRAGMA trusted_schema=OFF",
+    )?;
+    Ok(())
 }
 
-fn connect(path: &Path) -> Result<Connection> {
-    // Windows sidecars inherit directory permissions, unlike SQLite on Unix.
+fn wal(db: &Connection) -> Result<()> {
+    // SQLite can skip its busy handler when upgrading a read lock.
+    let deadline = std::time::Instant::now() + OPEN_TIMEOUT;
+    loop {
+        match db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)) {
+            Ok(mode) if mode == "wal" => return Ok(()),
+            Ok(_) => return Err("WAL unavailable".into()),
+            Err(error)
+                if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(25));
+                db.busy_timeout(deadline.saturating_duration_since(std::time::Instant::now()))?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+fn writable(path: &Path) -> Result<Connection> {
+    // Windows sidecars inherit directory permissions.
     #[cfg(windows)]
-    for name in &SIDECARS[..2] {
-        let side = path.with_file_name(name);
+    for suffix in ["-wal", "-shm"] {
+        let side = sidecar(path, suffix);
         if !exists(&side)? {
             discovery::create_private_file(&side)?;
         }
     }
-    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    // A busy writer should surface through Saver without blocking the manager.
-    db.busy_timeout(std::time::Duration::ZERO)?;
-    let version = integrity(&db)?;
-    db.execute_batch("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF")?;
-    migrate(&mut db, path, version, MIGRATIONS, None)?;
-    let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
-    if mode != "wal" {
-        return Err("WAL unavailable".into());
-    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    settings(&db)?;
     Ok(db)
 }
 
-/// Preflight legacy records against SQLite's constraints before an exec.
+/// Build and checkpoint a private sibling. Preflight discards it instead of
+/// publishing it. JSON remains authoritative until the rename.
+fn build(path: &Path, saved: &Saved, publish: bool) -> Result<()> {
+    let temp = path.with_file_name(format!("{NAME}.new-{}", uuid::Uuid::new_v4()));
+    discovery::create_private_file(&temp)?;
+    let result = (|| -> Result<()> {
+        let mut db = writable(&temp)?;
+        wal(&db)?;
+        apply(&mut db, 0, MIGRATIONS, Some(saved))?;
+        // Close alone can silently fail to checkpoint a full disk.
+        let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        if busy != 0 {
+            return Err("couldn't checkpoint the imported database".into());
+        }
+        db.close().map_err(|(_, error)| error)?;
+        if publish {
+            std::fs::rename(&temp, path)?;
+        } else {
+            std::fs::remove_file(&temp)?;
+        }
+        sync_dir(path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(sidecar(&temp, suffix));
+    }
+    result
+}
+
+pub fn try_import(dir: &Path, saved: &Saved) -> Result<()> {
+    build(&dir.join(NAME), saved, false)
+}
+
+fn connect(path: &Path) -> Result<Connection> {
+    let mut db = writable(path)?;
+    let version = integrity(&db)?;
+    migrate(&mut db, path, version, MIGRATIONS)?;
+    wal(&db)?;
+    // A busy writer should surface through Saver without blocking the manager.
+    db.busy_timeout(Duration::ZERO)?;
+    Ok(db)
+}
+
+/// Check legacy records against SQLite's constraints without writing files.
 pub fn check_import(saved: &Saved) -> Result<()> {
     let mut db = Connection::open_in_memory()?;
     apply(&mut db, 0, MIGRATIONS, Some(saved))
 }
 
 pub fn inspect(dir: &Path) -> Result<Option<Saved>> {
+    inspect_with(dir, OpenFlags::SQLITE_OPEN_READ_ONLY)
+}
+
+/// Only startup holds the profile lock and may recover a hot rollback journal.
+pub fn startup(dir: &Path) -> Result<Option<Saved>> {
+    if exists(&dir.join("oodi.db-journal"))? {
+        inspect_with(dir, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    } else {
+        inspect(dir)
+    }
+}
+
+fn inspect_with(dir: &Path, flags: OpenFlags) -> Result<Option<Saved>> {
     if !present(dir)? {
         return Ok(None);
     }
-    let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    db.execute_batch("PRAGMA trusted_schema=OFF")?;
+    let db = Connection::open_with_flags(dir.join(NAME), flags)?;
+    settings(&db)?;
     let version = integrity(&db)?;
     Ok(Some(preflight(&db, version, MIGRATIONS)?))
 }
@@ -271,7 +358,7 @@ impl Database {
     pub fn open(dir: &Path, initial: Option<&Saved>) -> Result<Self> {
         let path = dir.join(NAME);
         if let Some(initial) = initial {
-            create(&path, initial)?;
+            build(&path, initial, true)?;
         }
         private(&path)?;
         for name in SIDECARS {
@@ -310,6 +397,7 @@ impl Database {
         snapshot(self.connection.as_ref().ok_or("database closed")?, &path)?;
         if &self.committed != saved {
             let mut copy = Connection::open(path)?;
+            settings(&copy)?;
             let tx = copy.transaction()?;
             write(&tx, &self.committed, saved)?;
             tx.commit()?;
@@ -372,9 +460,14 @@ mod tests {
             fs::write(&path, &json).unwrap();
             if published {
                 saved.next_id = 10;
-                create(&dir.join(NAME), &saved).unwrap();
+                build(&dir.join(NAME), &saved, true).unwrap();
             } else {
-                create(&dir.join("oodi.db.new-interrupted"), &Saved::default()).unwrap();
+                build(
+                    &dir.join("oodi.db.new-interrupted"),
+                    &Saved::default(),
+                    true,
+                )
+                .unwrap();
             }
             saved_state::check(dir).unwrap();
             assert!(path.exists());
@@ -389,6 +482,70 @@ mod tests {
     }
 
     #[test]
+    fn publication_already_uses_wal_and_preflight_leaves_no_files() {
+        let dir = Scratch::new();
+        let path = dir.path().join(NAME);
+        try_import(dir.path(), &example()).unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        build(&path, &example(), true).unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            db.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "wal"
+        );
+        assert!(read(&db).unwrap() == example());
+    }
+
+    #[test]
+    fn only_startup_recovers_a_hot_journal() {
+        let source = Scratch::new();
+        let path = source.path().join(NAME);
+        let mut db = Connection::open(&path).unwrap();
+        apply(&mut db, 0, MIGRATIONS, Some(&example())).unwrap();
+        // Spill uncommitted pages, then freeze the files as at a crash.
+        db.execute_batch(
+            "PRAGMA journal_mode=DELETE;
+                          PRAGMA cache_size=1;
+                          BEGIN IMMEDIATE;
+                          UPDATE counters SET next_id=100;
+                          DELETE FROM epics;
+                          CREATE TABLE spill(x);
+                          INSERT INTO spill VALUES(zeroblob(131072))",
+        )
+        .unwrap();
+        let dir = Scratch::new();
+        for name in [NAME, "oodi.db-journal"] {
+            fs::copy(source.path().join(name), dir.path().join(name)).unwrap();
+        }
+        db.execute_batch("ROLLBACK").unwrap();
+        assert!(saved_state::check_upgrade(dir.path()).is_err());
+        assert!(dir.path().join("oodi.db-journal").exists());
+        let loaded = saved_state::load(dir.path());
+        assert!(loaded.epics.value == example());
+        assert!(!dir.path().join("oodi.db-journal").exists());
+    }
+
+    #[test]
+    fn opening_waits_for_a_brief_writer_before_enabling_wal() {
+        let dir = Scratch::new();
+        let path = dir.path().join(NAME);
+        let mut writer = Connection::open(&path).unwrap();
+        apply(&mut writer, 0, MIGRATIONS, Some(&example())).unwrap();
+        writer
+            .execute_batch("PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE")
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+        let opened = connect(&path).unwrap();
+        release.join().unwrap();
+        assert!(read(&opened).unwrap() == example());
+    }
+
+    #[test]
     fn failed_import_keeps_json_in_charge() {
         let scratch = Scratch::new();
         let dir = scratch.path();
@@ -397,7 +554,14 @@ mod tests {
         let json = serde_json::to_vec(&saved).unwrap();
         fs::write(dir.join("epics.json"), &json).unwrap();
         assert!(saved_state::check(dir).is_err());
-        assert!(saved_state::Files::read(dir).unwrap().load(dir).is_err());
+        assert!(saved_state::Files::read(dir)
+            .unwrap()
+            .load(dir, true)
+            .is_err());
+        let loaded = saved_state::load(dir);
+        assert!(loaded.epics.value == saved);
+        assert!(loaded.epics.file.is_blocked());
+        assert!(loaded.report.errors[0].contains(NAME));
         assert_eq!(fs::read(dir.join("epics.json")).unwrap(), json);
         assert!(!dir.join(NAME).exists());
     }
@@ -416,7 +580,7 @@ mod tests {
             .epics
             .is_empty());
         assert!(read(conn).unwrap() == example());
-        assert!(migrate(conn, &dir.join(NAME), 1, &migrations, None).is_err());
+        assert!(migrate(conn, &dir.join(NAME), 1, &migrations).is_err());
         let copy = fs::read_dir(dir)
             .unwrap()
             .flatten()
@@ -439,7 +603,13 @@ mod tests {
         let mut saved = example();
         let mut db = Database::open(scratch.path(), Some(&saved)).unwrap();
         let conn = db.connection.as_ref().unwrap();
-        for (pragma, value) in [("synchronous", 2), ("foreign_keys", 1)] {
+        for (pragma, value) in [
+            ("synchronous", 2),
+            ("foreign_keys", 1),
+            ("fullfsync", 1),
+            ("checkpoint_fullfsync", 1),
+            ("busy_timeout", 0),
+        ] {
             assert_eq!(
                 conn.pragma_query_value(None, pragma, |r| r.get::<_, i64>(0))
                     .unwrap(),

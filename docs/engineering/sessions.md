@@ -76,16 +76,29 @@ also stops root. For SQLite they hold the writer lock with `BEGIN IMMEDIATE`.
 
 `database.rs` opens one owner-only `oodi.db` per profile. Keep the state
 directory on a local disk. WAL requires shared memory. Connections use
-`synchronous=FULL` and `foreign_keys=ON`. Both personal and team servers
-refuse a newer schema, a failed `quick_check`, or unreadable rows. Repair or
-restore the database before restarting. Keep its WAL with it.
+`synchronous=FULL` and `foreign_keys=ON`. On macOS, `fullfsync=ON` and
+`checkpoint_fullfsync=ON` request a drive cache flush for commits and
+checkpoints. Opening waits up to five seconds for a lock, including when
+switching to WAL. Normal saves fail immediately on contention so the
+manager can release its lock.
+
+Startup holds the profile lock and can recover a hot rollback journal.
+Both personal and team servers refuse a newer schema, a failed `quick_check`,
+or unreadable rows. Use a newer oodi for a newer schema. Repair or restore
+a damaged database. Keep its WAL with it.
 
 The first start creates the schema and imports epics in one transaction in a
-private sibling file. Only after commit and close does it rename that file to
-`oodi.db` and sync the directory on Unix. It then renames `epics.json` to
+private sibling file in WAL mode. After committing, checkpointing and closing
+the database, oodi renames it to `oodi.db` and syncs the directory on Unix.
+It then renames `epics.json` to
 `epics.json.imported`. A restart ignores an unfinished sibling and uses the
 published database even if the JSON rename was interrupted. Damaged legacy
 copies still count toward `incomplete` and the number floor.
+
+If the first import fails, team mode refuses startup. A personal server
+keeps the loaded epics in memory with saving blocked and reports the
+reason in the banner and Health. It leaves the JSON in place and tries
+again on restart.
 
 Append migrations to `MIGRATIONS`. The count applied is `PRAGMA user_version`.
 Before migrating an existing database, SQLite's backup API writes a private
@@ -203,15 +216,17 @@ removes the file first and stays paused if that fails. Tabs learn of it through 
 process, after running that binary's hidden `handoff-version` with the
 server's arguments, which the exec passes on. It refuses while the built-in
 Neovim has unsaved changes, while tasks, workspaces, or epics can't be saved,
-or if `handoff-version` can't load the saved ones (`saved_state::check`, which
-changes nothing; exit status 4). The server holds the state
+or if `handoff-version` can't load the saved ones (`saved_state::check_upgrade`,
+exit status 4). The server holds the state
 lock, quits Neovim (`:qall`) and stops VS Code, stops every PTY reader (unread
 output stays in the kernel), and writes session snapshots, replay
 journals, title/cwd, program-set colors, kitty keyboard flags, OSC 133 prompt state, agent telemetry, the native editor's unsaved buffers, any partly read escape sequence, and
 accepted input not yet written to the PTY (the writer stops too)
 to an unlinked file. PTY masters, the listener, the profile lock, and that
 file survive `execve`; shells stay its children. The new binary validates the
-database schema or rehearses JSON import in memory during preflight.
+existing database read-only, rehearsing any migration in memory. For a
+first import it builds and discards a private sibling on the profile's
+disk to test space, permissions and WAL support.
 `Database::handoff` closes the connection before exec. Startup reopens it on
 success, and the original server reopens it on failure. The new process takes them
 over through `OODI_HANDOFF` before anything spawns; browsers reconnect and

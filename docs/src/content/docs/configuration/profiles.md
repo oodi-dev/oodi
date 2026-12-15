@@ -24,6 +24,11 @@ start imports `epics.json` and keeps it as `epics.json.imported`. Epic docs
 stay in their Git folders. [`oodi backup`](backup.md) writes a copy of
 all saved state to one file.
 
+If oodi can't create the first database, a personal server still starts
+with epic changes disabled. Check Health for the cause, fix it, then
+restart to retry the import. A team server waits for a successful import
+before starting.
+
 ### Damaged files
 
 If `oodi.db` is damaged or needs a newer version, oodi refuses to start.

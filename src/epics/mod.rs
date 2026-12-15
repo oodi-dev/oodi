@@ -301,6 +301,7 @@ impl Epics {
     /// epic `add` publishes once its folder is ready.
     pub(crate) fn reserve(&self) -> Result<EpicId, String> {
         let mut inner = self.inner.lock().unwrap();
+        inner.saver.check().map_err(|e| unsaved("epics", &e))?;
         // Past every listed epic and folder, should oodi.db be lost.
         let listed = inner.saved.epics.iter().map(|e| e.id).max().unwrap_or(0);
         let mut id = inner.saved.next_id.max(listed + 1).max(1);
