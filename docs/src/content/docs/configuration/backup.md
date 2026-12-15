@@ -196,7 +196,9 @@ token is the backup's too.
 
 Symbolic links in epics' docs that lead outside the state directory can't be
 restored, so `oodi backup` fails and names them. Remove the link, or copy the
-file it leads to.
+file it leads to. `chats`, `epics`, and `state.avatars` in the state directory must
+be directories, not links to some elsewhere: `oodi restore` refuses to replace
+what's behind a link.
 
 ### Automation is paused
 
@@ -212,7 +214,8 @@ A banner says so in every tab. First look through the tasks and epics:
 - Cancel tasks that were finished, canceled, or redone since the backup.
 - Tasks whose repository or worktree isn't on this machine are marked
   **Repository or worktree gone**. Put it back at the path shown, then retry the
-  task, or cancel it. oodi doesn't make the worktree again, as it may have held
+  task once automation is resumed, or cancel it. Retrying is refused while it's
+  gone. oodi doesn't make the worktree again, as it may have held
   work that wasn't pushed.
 
 Then choose **Resume** in the banner or run `oodi automation resume`. In team
@@ -222,20 +225,28 @@ whether it's paused.
 ### Try it: a restore drill
 
 A backup you've never restored may not be one. Every few months, restore the
-latest into a profile of its own, beside the running server:
+latest into a new directory, beside the running server. Open a terminal outside
+oodi, with bash or zsh, and use it for the whole drill:
 
 ```sh
-oodi --profile drill restore oodi-backup-20261215-030000.tar.gz
-rm -f ~/.local/state/oodi/drill/state.connect
-XDG_CONFIG_HOME=$(mktemp -d) oodi --profile drill --port 8099
+drill=$(mktemp -d) && export XDG_STATE_HOME="$drill/state" XDG_CONFIG_HOME="$drill/config"
+oodi restore oodi-backup-20261215-030000.tar.gz
+rm -f "$drill/state/oodi/state.connect"
+oodi --port 8099
 ```
 
-The second command keeps the copy off oodi connect, where it would compete with
-the real server. The third starts it with default settings and without team mode,
-on a port of its own, and you sign in with the access token. **Don't resume
-automation in it**: its tasks are your real ones.
+The first command keeps everything the drill writes, and its settings, apart from
+the real server's. The third keeps the copy off oodi connect, where it would
+compete with the real server. The last starts it with default settings and without
+team mode, on a port of its own, and you sign in with the access token in
+`$drill/state/oodi/state.token`. **Don't resume automation in it**: its tasks are
+your real ones.
 
 Check that the latest tasks, epics, and chats are there, and open an epic's docs.
 Note how long it took, and whether you found the archive, its key, and
-`config.toml` without the server's disk. Then stop it and delete
-`~/.local/state/oodi/drill`.
+`config.toml` without the server's disk. Then stop it with Ctrl-C, delete the
+copy, which holds credentials, and close the terminal:
+
+```sh
+rm -rf "${drill:?}"
+```
