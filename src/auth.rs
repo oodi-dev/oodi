@@ -408,7 +408,7 @@ async fn protect_team(
     if path == "/pair" || path == "/api/pair" {
         return (
             StatusCode::FORBIDDEN,
-            "Pairing links are off in team mode; sign in with a passkey.",
+            "Pairing links are off in team mode; sign in at the team's URL.",
         )
             .into_response();
     }

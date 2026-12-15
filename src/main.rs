@@ -512,7 +512,8 @@ async fn main() {
     if team_url.is_none() && file_config.sso.is_some() {
         tracing::warn!("[sso] is ignored without [team] url");
     }
-    let sso_on = sso.is_some();
+    // Whether the provider can make admins, with SSO.
+    let sso_admins = sso.as_ref().map(config::SsoConfig::names_admins);
     if team_url.is_none() && team_was_on && config_path.is_none() {
         eprintln!("oodi: team mode: no config directory to read [team] url from; not starting");
         std::process::exit(2);
@@ -601,12 +602,19 @@ async fn main() {
             team.set_state(state.clone(), events);
         }
         tracing::info!("team mode at {url}");
-        // With SSO, the provider makes admins.
-        if !sso_on && team::get().is_some_and(|team| team.needs_bootstrap()) {
-            eprintln!(
-                "oodi: team mode has no admin yet: open {url} with the access token, \
-                 or run `oodi team-setup` for a one-time setup link"
-            );
+        if team::get().is_some_and(|team| team.needs_bootstrap()) {
+            match sso_admins {
+                Some(true) => {}
+                Some(false) => eprintln!(
+                    "oodi: team mode has no admin with a passkey, and [sso] names none: set \
+                     admin-role (Microsoft Entra ID) or admins (Google), or run \
+                     `oodi team-setup` for a one-time setup link"
+                ),
+                None => eprintln!(
+                    "oodi: team mode has no admin yet: open {url} with the access token, \
+                     or run `oodi team-setup` for a one-time setup link"
+                ),
+            }
         }
     }
     let auth = Arc::new(auth);

@@ -1885,6 +1885,16 @@ pub struct SsoConfig {
     pub session_hours: u64,
 }
 
+impl SsoConfig {
+    /// Whether anyone can become an admin through the provider.
+    pub fn names_admins(&self) -> bool {
+        match &self.provider {
+            SsoProvider::Entra { admin_role, .. } => admin_role.is_some(),
+            SsoProvider::Google { admins, .. } => !admins.is_empty(),
+        }
+    }
+}
+
 /// The provider's own rules for who gets in, and who is an admin.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SsoProvider {
@@ -2087,9 +2097,10 @@ fn team_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<
 /// Reads config.toml once at startup: the config, and `[team] url` and
 /// `[sso]`, which decide how browsers sign in, so they fail closed. A file that
 /// won't load still yields both when it parses as TOML; an invalid team URL,
-/// or with one an invalid `[sso]`, is an error. When it exists but can't be read or parsed and `team_was_on` (a
-/// users store exists), it's an error too, so a mistake elsewhere can't turn team mode off
-/// and let the token sign browsers in again; oodi must not start.
+/// or with one an invalid `[sso]`, is an error. When it exists but can't be
+/// read or parsed and `team_was_on` (a users store exists), it's an error too,
+/// so a mistake elsewhere can't turn team mode off and let the token sign
+/// browsers in again; oodi must not start.
 pub async fn load_at_startup(
     path: &std::path::Path,
     team_was_on: bool,
@@ -4917,6 +4928,8 @@ palette:
         let entra = parse(ENTRA, "admin-role = \"a\"\nmember-role = \"m\"").unwrap();
         assert_eq!(entra.issuer, ENTRA);
         assert!(matches!(entra.provider, SsoProvider::Entra { .. }));
+        assert!(entra.names_admins());
+        assert!(!parse(ENTRA, "member-role = \"m\"").unwrap().names_admins());
         // However it's spelled, it's matched as Entra spells it.
         for spelled in [
             "https://login.microsoftonline.com/8C4C21F6-9D61-4B2F-A1AB-0C4A1F6D3A55/v2.0/",
@@ -4938,6 +4951,9 @@ palette:
                 admins: vec!["ada@example.com".into()],
             }
         );
+        assert!(sso.names_admins());
+        let adminless = parse(google, "hosted-domain = \"example.com\"").unwrap();
+        assert!(!adminless.names_admins());
         for issuer in [
             "https://login.microsoftonline.com/common/v2.0",
             "https://login.microsoftonline.com/organizations/v2.0",
