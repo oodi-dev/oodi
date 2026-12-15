@@ -222,7 +222,7 @@ export function DependencyPicker({
           // Typing filters, rather than picking the first match.
           hasSearch={candidates.length > 0}
           emptyText="No unfinished tasks"
-          width={320}
+          width="min(320px, 100%)"
           options={candidates.map((t) => ({ value: String(t.id), label: `#${t.id} ${t.title}` }))}
           key={picks}
           onChange={pick}

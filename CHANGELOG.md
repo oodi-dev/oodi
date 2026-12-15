@@ -14,6 +14,10 @@ actions, saved state, and API types can change in any release.
   Its menu opens your account settings and, for admins, Members, and signs
   you out. Settings → Members shows avatars too
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A132-account-menu-avatar)).
+- Team mode: members can sign in with Microsoft Entra ID or Google Workspace.
+  Set up `[sso]` and their accounts are made on first sign-in, with admins
+  named by an Entra app role or by address
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A128-team-sso-sign-in)).
 
 ### Changed
 
@@ -38,6 +42,9 @@ actions, saved state, and API types can change in any release.
 - The pane number and the badges beside it no longer cover the end of the
   terminal's first row. They sit in a slim strip above the output
   ([#467](https://github.com/oodi-dev/oodi/pull/467)).
+- Keep the New task form's dropdowns, including Reviewers' questions and
+  Merging, inside the dialog on small phones
+  ([#466](https://github.com/oodi-dev/oodi/pull/466)).
 
 ## [0.0.252] - 2026-12-14
 

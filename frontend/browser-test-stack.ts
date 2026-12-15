@@ -17,6 +17,10 @@
  * two members, Ada (admin) and Bob (member), whose passkeys tests put in
  * Chromium's virtual authenticator (`signInAs` in `browser-test-utils.ts`);
  * `team bootstrap` makes both plain members, so no admin can sign in yet.
+ * `team sso` adds sign-in through a fake Entra tenant (`test-sso-provider.ts`),
+ * which tests change with `provider` (`browser-test-utils.ts`), and serves the
+ * app over HTTPS with a certificate of its own (`trustStack`); `team sso
+ * bootstrap` leaves out the admin.
  * Members' homes are made in the stack's `homes` directory from its `skel`,
  * and the server's own `HOME` is its empty `account` directory.
  * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
@@ -59,6 +63,7 @@ import { createServer } from 'node:net';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { shardRuns, type Run } from './browser-test-shards';
+import { startProvider } from './test-sso-provider';
 
 const frontend = import.meta.dir;
 const root = path.dirname(frontend);
@@ -188,17 +193,39 @@ function baseEnv() {
   return env;
 }
 
-type Team = 'admin' | 'bootstrap' | undefined;
-type StackRun = (url: string, backendUrl: string, token: string, configHome: string, team?: string) => Promise<number>;
+type Team = 'admin' | 'bootstrap' | 'sso' | 'sso bootstrap' | undefined;
+type StackRun = (
+  url: string,
+  backendUrl: string,
+  token: string,
+  configHome: string,
+  team?: string,
+  sso?: { provider: string; tls: string },
+) => Promise<number>;
+
+/** A certificate for localhost in `dir`, as `cert.pem` and `key.pem`. */
+function makeCertificate(dir: string) {
+  mkdirSync(dir);
+  const made = spawnSync(
+    'openssl',
+    [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost'],
+      ...['-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'],
+      ...['-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem')],
+    ],
+    { encoding: 'utf8' },
+  );
+  if (made.status !== 0) throw new Error(`openssl: ${made.error ?? made.stderr}`);
+}
 
 /**
  * Team members for a stack at `url`: each a P-256 key pair whose public half
  * `oodi team-seed` enrolls and whose private half tests give the virtual
  * authenticator, with the member's ID as the credential's user handle.
  */
-function teamMembers(url: string, team: 'admin' | 'bootstrap') {
+function teamMembers(url: string, team: NonNullable<Team>) {
   return [
-    { name: 'Ada', role: team === 'admin' ? 'admin' : 'member' },
+    { name: 'Ada', role: team.endsWith('bootstrap') ? 'member' : 'admin' },
     { name: 'Bob', role: 'member' },
   ].map(({ name, role }) => {
     const id = randomUUID();
@@ -241,11 +268,11 @@ function checkProcess(child: ChildProcess, name: string, log: string, token: str
   throw new Error(message);
 }
 
-async function checkClient(origin: string, signal: AbortSignal) {
+async function checkClient(origin: string, signal: AbortSignal, ca?: string) {
   const url = `${origin}/@vite/client`;
   let detail = url;
   try {
-    const response = await fetch(url, { signal, redirect: 'manual' });
+    const response = await fetch(url, { signal, redirect: 'manual', tls: { ca } });
     detail += ` ${response.status}`;
     const matched = (await response.text()).includes('[vite]');
     return { ok: response.ok && matched, detail: `${detail} [vite]=${matched}` };
@@ -255,11 +282,11 @@ async function checkClient(origin: string, signal: AbortSignal) {
 }
 
 // Check both routes to Vite before sending the token to its IPv4 proxy.
-async function checkStack(viteUrl: string, pageUrl: string, token: string, signal: AbortSignal) {
-  const direct = await checkClient(viteUrl, signal);
+async function checkStack(viteUrl: string, pageUrl: string, token: string, signal: AbortSignal, ca?: string) {
+  const direct = await checkClient(viteUrl, signal, ca);
   if (!direct.ok) return `${direct.detail}, /api/sessions skipped`;
 
-  const page = await checkClient(pageUrl, signal);
+  const page = await checkClient(pageUrl, signal, ca);
   const clients = `${direct.detail}, ${page.detail}`;
   if (!page.ok) {
     const detail = `${clients}, /api/sessions skipped`;
@@ -276,6 +303,7 @@ async function checkStack(viteUrl: string, pageUrl: string, token: string, signa
       signal,
       redirect: 'error',
       headers: { Authorization: `Bearer ${token}` },
+      tls: { ca },
     });
     return response.ok ? null : `${clients}, ${api} ${response.status}`;
   } catch (error) {
@@ -330,8 +358,13 @@ async function withPorts(
   surfaceStubs: boolean,
 ) {
   const token = randomBytes(18).toString('base64url');
-  const url = `http://localhost:${vitePort}`;
-  const viteUrl = `http://127.0.0.1:${vitePort}`;
+  const sso = team?.startsWith('sso');
+  const tls = sso ? path.join(dir, 'tls') : undefined;
+  if (tls) makeCertificate(tls);
+  const ca = tls && readFileSync(path.join(tls, 'cert.pem'), 'utf8');
+  const scheme = tls ? 'https' : 'http';
+  const url = `${scheme}://localhost:${vitePort}`;
+  const viteUrl = `${scheme}://127.0.0.1:${vitePort}`;
   const xdg = Object.fromEntries(
     ['CONFIG', 'STATE', 'DATA', 'CACHE'].map((name) => {
       const home = path.join(dir, name.toLowerCase());
@@ -392,9 +425,11 @@ async function withPorts(
   const teamConfig = team
     ? `[team]\nurl = "${url}"\nhomes = "${path.join(dir, 'homes')}"\nskeleton = "${skeleton}"\n`
     : '';
+  const provider = sso ? startProvider(`${url}/sso/callback`) : undefined;
+  const ssoConfig = provider?.config(path.join(dir, 'sso-secret')) ?? '';
   writeFileSync(
     path.join(xdg.XDG_CONFIG_HOME, 'oodi', 'config.toml'),
-    (chatTest ? `${baseConfig}[chat]\ndefault-agent = "codex"\n` : baseConfig) + teamConfig,
+    (chatTest ? `${baseConfig}[chat]\ndefault-agent = "codex"\n` : baseConfig) + teamConfig + ssoConfig,
   );
   const members = team ? teamMembers(url, team) : [];
   if (team) {
@@ -497,7 +532,12 @@ async function withPorts(
     {
       cwd: frontend,
       // `VITE_OODI_TEST` installs the page's test hook (`settled`).
-      env: { ...baseEnv(), OODI_BACKEND_PORT: String(backendPort), VITE_OODI_TEST: '1' },
+      env: {
+        ...baseEnv(),
+        OODI_BACKEND_PORT: String(backendPort),
+        VITE_OODI_TEST: '1',
+        ...(tls ? { OODI_TEST_TLS: tls } : {}),
+      },
       log: viteLog,
     },
   );
@@ -507,7 +547,7 @@ async function withPorts(
       checkProcess(backend, 'backend', backendLog, token);
       checkProcess(vite, 'Vite', viteLog, token);
       const signal = AbortSignal.timeout(Math.min(5000, Math.max(1, deadline - Date.now())));
-      const failure = await checkStack(viteUrl, url, token, signal);
+      const failure = await checkStack(viteUrl, url, token, signal, ca);
       if (!failure) break;
       if (Date.now() + 200 >= deadline) {
         throw new Error(`stack did not become ready within 60s: ${failure}`);
@@ -518,11 +558,13 @@ async function withPorts(
     // Chromium may choose IPv6 even if Bun reached localhost over IPv4.
     if (!(await probePort('::1', vitePort))) throw new PortConflict(`[::1]:${vitePort} became busy during startup`);
     const teamJson = team ? JSON.stringify(members.map((member) => member.test)) : undefined;
-    return await run(url, `http://127.0.0.1:${backendPort}`, token, xdg.XDG_CONFIG_HOME, teamJson);
+    const ssoTest = provider && tls ? { provider: provider.url, tls } : undefined;
+    return await run(url, `http://127.0.0.1:${backendPort}`, token, xdg.XDG_CONFIG_HOME, teamJson, ssoTest);
   } finally {
     stopping = true;
     await Promise.all([stop(vite), stop(backend)]);
     releases.stop(true);
+    provider?.stop();
   }
 }
 
@@ -596,14 +638,14 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
   const source = readFileSync(path.resolve(frontend, test), 'utf8');
   const animations = process.env.OODI_TEST_ANIMATIONS === '1' || /^\/\/ browser-test-stack: animations$/m.test(source);
   const baseConfig = animations ? '' : 'animations = false\n';
-  const teamLine = /^\/\/ browser-test-stack: team( bootstrap)?$/m.exec(source);
-  const team: Team = teamLine ? (teamLine[1] ? 'bootstrap' : 'admin') : undefined;
+  const teamLine = /^\/\/ browser-test-stack: team(?: (bootstrap|sso|sso bootstrap))?$/m.exec(source);
+  const team: Team = teamLine ? ((teamLine[1] as Team) ?? 'admin') : undefined;
   let code: number;
   let error = '';
   try {
     code = await withStack(
       dir,
-      async (url, backendUrl, token, configHome, teamJson) => {
+      async (url, backendUrl, token, configHome, teamJson, sso) => {
         const child = spawn('bun', [test], {
           cwd: frontend,
           detached: true,
@@ -627,6 +669,13 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
             OODI_TEST_TRACES: path.join(dir, 'traces'),
             OODI_TEST_BASE_CONFIG: baseConfig,
             ...(teamJson ? { OODI_TEST_TEAM: teamJson } : {}),
+            ...(sso
+              ? {
+                  OODI_TEST_SSO_PROVIDER: sso.provider,
+                  OODI_TEST_TLS: sso.tls,
+                  NODE_EXTRA_CA_CERTS: path.join(sso.tls, 'cert.pem'),
+                }
+              : {}),
           },
         });
         live.add(child);

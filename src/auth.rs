@@ -408,7 +408,7 @@ async fn protect_team(
     if path == "/pair" || path == "/api/pair" {
         return (
             StatusCode::FORBIDDEN,
-            "Pairing links are off in team mode; sign in with a passkey.",
+            "Pairing links are off in team mode; sign in at the team's URL.",
         )
             .into_response();
     }
@@ -478,9 +478,9 @@ async fn protect_team(
         ));
     }
     let mut response = if is_navigation(&request) {
-        team.login_page()
+        team.login_page(None)
     } else {
-        "Sign in with your passkey.".into_response()
+        "Sign in at the team's URL.".into_response()
     };
     *response.status_mut() = StatusCode::UNAUTHORIZED;
     mark_relayed_unauthorized(response.headers_mut());

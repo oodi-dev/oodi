@@ -2,6 +2,7 @@
 //! passkey at the team's URL. The users store (`users.rs`) holds members,
 //! roles, passkeys, and invites; sign-in is discoverable, so the
 //! authenticator picks the credential and its user handle names the member.
+//! With `[sso]`, they sign in through an identity provider too (`sso.rs`).
 //!
 //! Members share one Unix account: identities keep outsiders out and say who
 //! did what, not walls between members. The access token no longer signs
@@ -12,6 +13,9 @@ pub mod api;
 pub mod homes;
 pub mod removal;
 mod run_as;
+pub mod sso;
+#[cfg(test)]
+mod sso_tests;
 pub mod users;
 
 pub use run_as::RunAs;
@@ -37,7 +41,7 @@ use crate::connect::passkeys::{escape, page_with, Refusal};
 use crate::connect::session::{self, Keys};
 use crate::connection::{Connection, Live};
 use crate::sign_in_limit::Client;
-use users::{Member, MemberPasskey, Role, SignInMethod, Store};
+use users::{Member, MemberPasskey, Role, SessionMethod, SignInMethod, Store};
 
 /// The member session cookie. `__Host-`, so `Secure`: browsers accept that on
 /// HTTPS and on `http://localhost`, the only team URLs allowed.
@@ -120,12 +124,21 @@ pub fn shell_token_for(pane: Uuid, owner: Option<Uuid>) -> Option<String> {
 }
 
 /// Loads the users store and sign-in keys; team mode needs a state file.
-pub fn init(state_file: Option<&Path>, token: &str) -> Result<Option<Arc<Team>>, String> {
+pub fn init(
+    state_file: Option<&Path>,
+    token: &str,
+    sso: Option<crate::config::SsoConfig>,
+) -> Result<Option<Arc<Team>>, String> {
     let Some(url) = url() else {
         return Ok(None);
     };
     let state_file = state_file.ok_or("team mode needs a state directory for its users store")?;
-    let team = Arc::new(Team::new(url, state_file, token)?);
+    let mut team = Team::new(url, state_file, token)?;
+    let provider = sso
+        .map(|sso| sso::Provider::new(sso, team.origin()))
+        .transpose()?;
+    team.use_sso(provider)?;
+    let team = Arc::new(team);
     let _ = TEAM.set(team.clone());
     Ok(Some(team))
 }
@@ -140,6 +153,8 @@ pub struct Team {
     /// Written under this lock, so concurrent sign-ins can't roll a counter back.
     store: Mutex<Store>,
     keys: Keys,
+    /// The identity provider members sign in through (`[sso]`).
+    sso: Option<sso::Provider>,
     /// Ceremonies already finished, until they expire.
     used: Mutex<HashMap<String, u64>>,
     /// Unauthenticated ceremony starts, per client.
@@ -197,6 +212,7 @@ enum Purpose {
     Bootstrap,
     Join,
     AddPasskey,
+    Sso,
 }
 
 /// Sign-in state the browser hands back, sealed (`Keys::seal`).
@@ -273,6 +289,7 @@ impl Team {
             path,
             store: Mutex::new(store),
             keys,
+            sso: None,
             used: Mutex::default(),
             starts: Default::default(),
             setup_codes: Mutex::default(),
@@ -427,21 +444,38 @@ impl Team {
         Ok(())
     }
 
-    /// Records a session for `member`, saves the store, and returns the
-    /// session cookie's value. A session that can't be saved is dropped.
-    fn new_session(
+    /// `new_session` for a passkey sign-in, by credential ID.
+    fn new_passkey_session(
         &self,
         store: &mut Store,
         member: Uuid,
         passkey: &str,
         now: u64,
     ) -> Result<String, Refusal> {
-        let id = store.start_session(member, passkey, now).ok_or_else(|| {
-            Refusal(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Couldn't start a session.".into(),
-            )
-        })?;
+        let method = SessionMethod::Passkey(passkey.to_owned());
+        let lifetime = session::SESSION_LIFETIME.as_secs();
+        self.new_session(store, member, method, now, lifetime)
+    }
+
+    /// Records a session for `member` of `lifetime` seconds, saves the store,
+    /// and returns the session cookie's value. A session that can't be saved
+    /// is dropped.
+    fn new_session(
+        &self,
+        store: &mut Store,
+        member: Uuid,
+        method: SessionMethod,
+        now: u64,
+        lifetime: u64,
+    ) -> Result<String, Refusal> {
+        let id = store
+            .start_session(member, method, now, lifetime)
+            .ok_or_else(|| {
+                Refusal(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Couldn't start a session.".into(),
+                )
+            })?;
         if let Err(error) = self.save(store) {
             store.forget_session(&id);
             return Err(Refusal(StatusCode::INTERNAL_SERVER_ERROR, error));
@@ -796,7 +830,7 @@ impl Team {
             .ok_or_else(unknown)?;
         entry.passkey.update_credential(&result);
         entry.last_used = Some(now);
-        let cookie = self.new_session(&mut store, member, &credential_id, now)?;
+        let cookie = self.new_passkey_session(&mut store, member, &credential_id, now)?;
         drop(store);
         tracing::info!(%member, "team: signed in");
         Ok((member, cookie))
@@ -948,7 +982,7 @@ impl Team {
                 })],
                 sessions: Vec::new(),
             });
-            let saved = self.new_session(&mut store, enrollment.member, &id, now);
+            let saved = self.new_passkey_session(&mut store, enrollment.member, &id, now);
             if saved.is_err() {
                 store.members.pop();
             }
@@ -1043,7 +1077,7 @@ impl Team {
             sessions: Vec::new(),
         });
         // Saved with the session, or not at all: the invite stays usable.
-        let cookie = self.new_session(&mut next, enrollment.member, &id, now)?;
+        let cookie = self.new_passkey_session(&mut next, enrollment.member, &id, now)?;
         *store = next;
         drop(store);
         tracing::info!(name = enrollment.name, role = ?invite.role, "team: member joined");
@@ -1159,19 +1193,22 @@ impl Team {
         )
     }
 
-    /// The sign-in page: the first admin's setup until one can sign in.
-    pub fn login_page(&self) -> Response {
+    /// The sign-in page: the first admin's setup until one can sign in, or
+    /// with SSO, the provider's button first. `failure` is why a sign-in
+    /// through the provider didn't work.
+    pub fn login_page(&self, failure: Option<sso::Failure>) -> Response {
         let origin = escape(&self.origin);
         let host = escape(&self.host);
-        if self.needs_bootstrap() {
-            return page_with(
-                "Set up team mode",
-                &format!(
-                    " data-origin=\"{origin}\" data-bootstrap-start=\"/team/bootstrap/start\" \
-                     data-bootstrap-finish=\"/team/bootstrap/finish\""
-                ),
-                &format!(
-                    "<h1>Set up team mode for {host}</h1>\
+        let endpoints = format!(
+            " data-origin=\"{origin}\" data-session=\"/team/session\" \
+             data-login-start=\"/team/login/start\" data-login-finish=\"/team/login/finish\" \
+             data-bootstrap-start=\"/team/bootstrap/start\" \
+             data-bootstrap-finish=\"/team/bootstrap/finish\""
+        );
+        let bootstrap = |hidden: &str| {
+            format!(
+                "<section id=\"setup\"{hidden}>\
+                    <h1>Set up team mode for {host}</h1>\
                      <p>No admin can sign in yet. Enter the access token from the server \
                      (the file <code>oodi</code> names when it starts), or open a setup \
                      link from <code>oodi team-setup</code>, then name the first admin and \
@@ -1184,16 +1221,38 @@ impl Team {
                      maxlength=\"{MAX_NAME}\" required></label>\
                      <label>Email (optional)<input name=\"email\" type=\"email\" \
                      autocomplete=\"email\" maxlength=\"{MAX_EMAIL}\"></label>\
-                     <button type=\"submit\">Create the admin's passkey</button></form>"
+                     <button type=\"submit\">Create the admin's passkey</button></form></section>"
+            )
+        };
+        if let Some(provider) = &self.sso {
+            let failure = failure.map_or_else(String::new, |failure| {
+                format!("<p role=\"alert\">{}</p>", escape(failure.message()))
+            });
+            // A setup link (`oodi team-setup`) reveals the setup form.
+            let setup = if self.needs_bootstrap() {
+                bootstrap(" hidden")
+            } else {
+                String::new()
+            };
+            return page_with(
+                "Sign in",
+                &endpoints,
+                &format!(
+                    "<section id=\"sign-in\"><h1>Sign in to {host}</h1>{failure}\
+                     <p>Use your company account.</p>\
+                     <p><a id=\"sso\" class=\"button\" href=\"/sso/start\">Sign in with {}</a></p>\
+                     <p><button id=\"login\" class=\"secondary\" type=\"button\">\
+                     Sign in with a passkey</button></p></section>{setup}",
+                    provider.name()
                 ),
             );
         }
+        if self.needs_bootstrap() {
+            return page_with("Set up team mode", &endpoints, &bootstrap(""));
+        }
         page_with(
             "Sign in",
-            &format!(
-                " data-origin=\"{origin}\" data-session=\"/team/session\" \
-                 data-login-start=\"/team/login/start\" data-login-finish=\"/team/login/finish\""
-            ),
+            &endpoints,
             &format!(
                 "<h1>Sign in to {host}</h1>\
                  <p>Use your passkey for this team.</p>\
@@ -1249,7 +1308,7 @@ impl Team {
         });
         let mut store = self.store.lock().unwrap();
         let cookie = self
-            .new_session(&mut store, id, &b64().encode(credential), session::now())
+            .new_passkey_session(&mut store, id, &b64().encode(credential), session::now())
             .unwrap();
         (id, cookie)
     }
@@ -1317,7 +1376,7 @@ fn invite_gone() -> Refusal {
 fn not_a_member() -> Refusal {
     Refusal(
         StatusCode::FORBIDDEN,
-        "Only a team member signed in with a passkey can do this.".into(),
+        "Only a signed-in team member can do this.".into(),
     )
 }
 
@@ -1333,7 +1392,12 @@ pub fn public_route(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET => matches!(
             path,
-            "/connect/login" | "/connect/signin.js" | "/team/session" | "/team/join"
+            "/connect/login"
+                | "/connect/signin.js"
+                | "/team/session"
+                | "/team/join"
+                | "/sso/start"
+                | "/sso/callback"
         ),
         Method::POST => matches!(
             path,
@@ -1541,6 +1605,7 @@ pub fn routes() -> Router {
         )
         .merge(ceremonies)
         .merge(api::routes())
+        .merge(sso::routes())
 }
 
 /// Cuts members' connections whose sessions expired, every minute.
@@ -1995,7 +2060,7 @@ mod tests {
             .clone();
         let sessions = store.member(ada).unwrap().sessions.len();
         assert!(team
-            .new_session(&mut store, ada, &passkey, session::now())
+            .new_passkey_session(&mut store, ada, &passkey, session::now())
             .is_err());
         assert_eq!(store.member(ada).unwrap().sessions.len(), sessions);
         drop(store);

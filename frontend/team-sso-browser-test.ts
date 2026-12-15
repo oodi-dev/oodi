@@ -1,0 +1,234 @@
+// browser-test-stack: team sso
+/**
+ * Team mode with single sign-on, in Chromium and WebKit: signing in through a
+ * fake Entra tenant on another site, roles, refusals, and passkeys beside it.
+ */
+import assert from 'node:assert/strict';
+import { chromium, webkit, type BrowserContext, type Page } from 'playwright';
+import { addAuthenticator, launchBrowser, provider, step, teamMembers, trustStack } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL!;
+const token = process.env.OODI_AUTH_TOKEN!;
+const providerUrl = process.env.OODI_TEST_SSO_PROVIDER!;
+
+const grace = { id: 'oid-grace', name: 'Grace Hopper', email: 'grace@example.com', roles: ['oodi.member'] };
+const root = { id: 'oid-root', name: 'Root', email: 'root@example.com', roles: ['oodi.admin'] };
+// Has the address of Bob, a member with a passkey.
+const bob = { id: 'oid-bob', name: 'Robert', email: 'bob@example.com', roles: ['oodi.member'] };
+const stranger = { id: 'oid-stranger', name: 'Stranger', email: 'stranger@example.com', roles: [] };
+await provider({ users: [grace, root, bob, stranger] });
+
+type Me = { id: string; name: string; email: string; role: string };
+const me = (page: Page) =>
+  page.evaluate(() => fetch('/api/team/me', { cache: 'no-store' }).then((r) => r.json())) as Promise<Me>;
+const status = (page: Page) => page.evaluate(() => fetch('/api/sessions', { cache: 'no-store' }).then((r) => r.status));
+const terminal = (page: Page) => page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
+const ssoButton = (page: Page) => page.getByRole('link', { name: 'Sign in with Microsoft' });
+const pick = async (page: Page, name: string) => {
+  await ssoButton(page).click();
+  await page.getByRole('link', { name, exact: true }).click();
+};
+const refused = (page: Page, text: string) => page.getByRole('alert').filter({ hasText: text }).waitFor();
+
+for (const type of [chromium, webkit]) {
+  const name = type.name();
+  const browser = await launchBrowser(type, type === chromium ? trustStack() : {});
+  const open = async (): Promise<[Page, BrowserContext]> => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true });
+    if (type === webkit) {
+      // WebKit drops some of Vite's thousand module requests over HTTPS, so
+      // Playwright makes those; the app's own requests stay the browser's.
+      await context.route(/^https:[/][/][^/]+[/](src|node_modules|@[^/]+)[/]/, async (route) => {
+        const response = await route.fetch().catch(() => undefined);
+        // The page may be gone by now.
+        await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
+      });
+    }
+    return [await context.newPage(), context];
+  };
+  try {
+    const [page, context] = await open();
+    await step(`${name}: signing in through the provider returns where it started`, async () => {
+      await page.goto(`${url}/s/0?from=${name}`);
+      await ssoButton(page).waitFor();
+      const callbacks: string[] = [];
+      const visited: string[] = [];
+      page.on('framenavigated', (frame) => visited.push(frame.url()));
+      page.on('request', (r) => {
+        // Nothing after the callback may carry the code along.
+        if (r.url().includes('code=') && !r.url().startsWith(`${url}/sso/callback?`)) callbacks.push(r.url());
+        if (r.headers().referer?.includes('code=')) callbacks.push(`referer of ${r.url()}`);
+      });
+      await ssoButton(page).click();
+      await page.getByText('Pick an account').waitFor();
+      assert(page.url().startsWith(`${providerUrl}/authorize?`), page.url());
+      const cookies = await context.cookies(url);
+      const state = cookies.find((c) => c.name === '__Host-oodi_sso');
+      assert(state?.httpOnly && state.secure && state.sameSite === 'Lax', JSON.stringify(cookies));
+      assert(!cookies.some((c) => c.name === '__Host-oodi_member'));
+      await page.getByRole('link', { name: grace.name }).click();
+      await terminal(page);
+      const callback = visited.findIndex((visit) => visit.startsWith(`${url}/sso/callback?`));
+      assert(callback >= 0, `no callback in ${visited.length} pages`);
+      assert.equal(visited[callback + 1], `${url}/s/0?from=${name}`);
+      assert.deepEqual(callbacks, []);
+      const { name: who, email, role } = await me(page);
+      assert.deepEqual({ who, email, role }, { who: grace.name, email: grace.email, role: 'member' });
+      const after = await context.cookies(url);
+      assert(!after.some((c) => c.name === '__Host-oodi_sso'), 'the state cookie stayed');
+      const session = after.find((c) => c.name === '__Host-oodi_member');
+      assert(session?.httpOnly && session.secure && session.sameSite === 'Strict');
+    });
+
+    await step(`${name}: the callback isn't left in the history, and can't be replayed`, async () => {
+      let callback = '';
+      page.on('response', (r) => {
+        if (r.url().startsWith(`${url}/sso/callback?`)) callback = r.url();
+      });
+      const { id } = await me(page);
+      await page.goto(`${url}/connect/login`);
+      // Signed in already, so the page goes on by itself.
+      await terminal(page);
+      const [other, otherContext] = await open();
+      other.on('response', (r) => {
+        if (r.url().startsWith(`${url}/sso/callback?`)) callback = r.url();
+      });
+      await other.goto(url);
+      await pick(other, grace.name);
+      await terminal(other);
+      assert.equal((await me(other)).id, id, 'a second sign-in made another member');
+      assert(callback, 'saw no callback');
+      await other.goBack();
+      assert(!other.url().includes('/sso/callback'), `back leads to ${other.url()}`);
+      const [thief, thiefContext] = await open();
+      await thief.goto(callback);
+      await refused(thief, 'This sign-in expired or was already used.');
+      assert(!thief.url().includes('code='), thief.url());
+      assert.equal(await status(thief), 401);
+      await Promise.all([otherContext.close(), thiefContext.close()]);
+    });
+
+    await step(`${name}: an older tab's answer leaves the latest sign-in waiting`, async () => {
+      const [older, tabs] = await open();
+      const latest = await tabs.newPage();
+      for (const tab of [older, latest]) {
+        await tab.goto(url);
+        await ssoButton(tab).click();
+        await tab.getByText('Pick an account').waitFor();
+      }
+      await older.getByRole('link', { name: grace.name }).click();
+      await refused(older, 'This sign-in expired or was already used.');
+      await latest.getByRole('link', { name: grace.name }).click();
+      await terminal(latest);
+      await tabs.close();
+    });
+
+    await step(`${name}: the provider's refusals are told in oodi's words`, async () => {
+      const [denied, deniedContext] = await open();
+      await provider({ users: [{ ...stranger, disabled: true }] });
+      await denied.goto(url);
+      await pick(denied, stranger.name);
+      await refused(denied, "The identity provider didn't sign you in.");
+      assert.equal(await denied.getByText('AADSTS').count(), 0, "the provider's text is echoed");
+      // Let in by the tenant, but without a role here.
+      await provider({ users: [stranger] });
+      await pick(denied, stranger.name);
+      await refused(denied, 'Your account has no access to this server.');
+      await provider({ tokenError: 'invalid_client' });
+      await pick(denied, grace.name);
+      await refused(denied, "oodi couldn't finish signing you in.");
+      await provider({ tokenError: null });
+      assert.equal(await status(denied), 401);
+      // The page it was on before still leads back there.
+      await pick(denied, grace.name);
+      await terminal(denied);
+      await deniedContext.close();
+    });
+
+    await step(`${name}: an app role makes an admin, and losing it ends that`, async () => {
+      const [admin, adminContext] = await open();
+      await admin.goto(url);
+      await pick(admin, root.name);
+      await terminal(admin);
+      assert.equal((await me(admin)).role, 'admin');
+      await provider({ users: [{ ...root, roles: ['oodi.member'] }] });
+      // Its socket closes, and the app goes to the sign-in page by itself.
+      await Promise.all([
+        admin.waitForURL(/\/connect\/login/),
+        admin.evaluate(() => void fetch('/team/logout', { method: 'POST' })),
+      ]);
+      await pick(admin, root.name);
+      await terminal(admin);
+      assert.equal((await me(admin)).role, 'member');
+      await provider({ users: [root] });
+      await adminContext.close();
+    });
+  } finally {
+    await browser.close();
+  }
+}
+
+const browser = await launchBrowser(chromium, trustStack());
+try {
+  const { Ada, Bob } = teamMembers();
+  const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+
+  await step('passkeys still sign members in', async () => {
+    const authenticator = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+    await addAuthenticator(authenticator, Ada);
+    await authenticator.goto(url);
+    await authenticator.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await terminal(authenticator);
+    assert.equal((await me(authenticator)).id, Ada.id);
+  });
+
+  await step('an account with a member’s address is someone else', async () => {
+    await page.goto(url);
+    await pick(page, bob.name);
+    await terminal(page);
+    const { id, email } = await me(page);
+    assert.equal(email, bob.email);
+    assert.notEqual(id, Bob.id);
+  });
+
+  await step('removing a member says they can come back through the provider', async () => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true });
+    const admin = await context.newPage();
+    await admin.goto(url);
+    await pick(admin, root.name);
+    await terminal(admin);
+    await admin.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    const settings = admin.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: 'Members', exact: true }).click();
+    const remove = async (name: string) => {
+      await settings.getByRole('button', { name: `Manage ${name}` }).click();
+      await admin.getByRole('menuitem', { name: 'Remove' }).click();
+    };
+    const dialog = admin.getByRole('alertdialog');
+    await remove(bob.name);
+    await dialog.getByText('They can come back through single sign-on').waitFor();
+    await dialog.getByText('To keep them out, disable them instead.').waitFor();
+    assert.equal(await dialog.getByText('Invite them again').count(), 0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    // A member with only a passkey does need an invite.
+    await remove(Bob.name);
+    await dialog.getByText('Invite them again to bring them back').waitFor();
+    await context.close();
+  });
+
+  await step('a member disabled here stays out, whatever the provider says', async () => {
+    const { id } = await me(page);
+    const response = await fetch(`${url}/api/team/members/${id}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ disabled: true }),
+    });
+    assert.equal(response.status, 200);
+    // Their connections are cut, so the app shows the sign-in page by itself.
+    await pick(page, bob.name);
+    await refused(page, 'This member is disabled.');
+    assert.equal(await status(page), 401);
+  });
+} finally {
+  await browser.close();
+}
