@@ -66,6 +66,7 @@ tower = { version = "0.5.3", features = ["util"] }
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 tar = { version = "0.4.47", default-features = false }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", features = ["fs", "term"] }

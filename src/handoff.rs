@@ -472,16 +472,18 @@ async fn execute_frozen(
         }
     }
     let error = match manager.save_pending() {
-        Ok(()) => exec(
-            context,
-            exe,
-            sessions,
-            popups,
-            &panes,
-            exits,
-            manager.telemetry.clone(),
-            crate::native_editor::seal(editor),
-        ),
+        Ok(()) => manager.epics.handoff(|| {
+            exec(
+                context,
+                exe,
+                sessions,
+                popups,
+                &panes,
+                exits,
+                manager.telemetry.clone(),
+                crate::native_editor::seal(editor),
+            )
+        }),
         // The new server wouldn't know the changes.
         Err(error) => error,
     };

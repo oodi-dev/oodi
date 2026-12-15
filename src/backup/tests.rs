@@ -457,17 +457,11 @@ fn server() -> AppState {
 
 /// The epics in `captured`: those listed, and those with a folder.
 fn epics_of(captured: &capture::Captured) -> (usize, usize) {
-    let (_, json) = captured
-        .files
-        .iter()
-        .find(|(name, _)| name == crate::epics::FILE_NAME)
+    let saved = crate::database::inspect(captured.staging.path())
+        .unwrap()
         .unwrap();
-    let saved: serde_json::Value = serde_json::from_slice(json).unwrap();
     let folders = captured.staging.path().join(crate::epics::DIR_NAME);
-    (
-        saved["epics"].as_array().unwrap().len(),
-        names(&folders).len(),
-    )
+    (saved.epics.len(), names(&folders).len())
 }
 
 #[tokio::test]
