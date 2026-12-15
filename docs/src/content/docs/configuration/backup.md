@@ -12,12 +12,13 @@ would hurt.
 oodi backup                    # a file named by the time, in this directory
 oodi backup /backups           # the same, in /backups
 oodi backup today.tar.gz       # this file, which mustn't exist yet
-oodi backup - | ssh nas 'cat > oodi.tar.gz'
 ```
 
 It works while the server runs and while it's stopped, and you can keep
 working. Use `--profile NAME` for another [profile](profiles.md). The file gets
-its name only once it's complete, and only your account can read it.
+its name only once it's complete, and only your account can read it. With `-`
+it goes to stdout, for another program to
+[encrypt](#encrypted-where-members-cant-delete-it).
 
 :::caution
 A backup holds access tokens, keys, and in team mode everyone's sign-in

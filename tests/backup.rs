@@ -152,6 +152,13 @@ async fn backs_up_a_running_and_a_stopped_server() {
         std::fs::create_dir_all(state.join(dir)).unwrap();
         std::fs::write(state.join(dir).join("state.json"), "[]").unwrap();
     }
+    // A profile that only looks like a backup's copies, long unchanged.
+    let lookalike = state.join(format!("state.backup-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&lookalike).unwrap();
+    std::fs::write(lookalike.join("state.json"), "[]").unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(30 * 24 * 60 * 60);
+    let dir = std::fs::File::open(&lookalike).unwrap();
+    dir.set_modified(old).unwrap();
     fixture.start().await;
     let session = json!({ "name": "kept" });
     fixture
@@ -232,7 +239,9 @@ async fn backs_up_a_running_and_a_stopped_server() {
     assert_eq!(path.parent(), Some(dir.as_path()));
     check(&std::fs::read(&path).unwrap(), "from-directory");
 
-    assert!(leftovers(&state).is_empty());
+    let name = lookalike.file_name().unwrap().to_str().unwrap();
+    assert_eq!(leftovers(&state), [name]);
+    assert!(lookalike.join("state.json").exists());
     assert!(leftovers(&fixture.dir).is_empty());
     // The profile is free again.
     fixture.start().await;

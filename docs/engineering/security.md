@@ -39,7 +39,8 @@ Never print credentials, put them in URLs, or bypass this middleware for new API
 
 A backup (`src/backup/`, `POST /api/server/backup` and `…/{id}/saved`) holds the
 token, `state.session-key`, the members, and their sessions, so both routes
-refuse non-admins (`auth::refuse_non_admin`; an admin's pane token may) and
+refuse non-admins (`auth::refuse_non_admin`; an admin's pane token may; checked
+again as the keys are read, `Team::unchanged_for_admin`) and
 guests, and refuse every request marked `Tunneled`, also the owner's. The
 archive is streamed to the client, not written to a path it names, and isn't
 encrypted. Copies made on the way are in an owner-only directory, removed when

@@ -1,6 +1,6 @@
 //! `oodi backup [FILE]`.
 
-use std::io::{IsTerminal, Write};
+use std::io::{ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -203,9 +203,34 @@ fn target(file: Option<&Path>, profile: Option<&str>) -> Result<Option<PathBuf>,
 
 fn refuse_existing(path: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(path) {
-        Ok(_) => Err(format!("{} exists already", path.display())),
+        Ok(_) => Err(exists(path)),
         Err(_) => Ok(()),
     }
+}
+
+fn exists(path: &Path) -> String {
+    format!("{} exists already", path.display())
+}
+
+/// Gives the whole file `partial` the name `path`, unless something has it.
+pub(super) fn publish(partial: &Path, path: &Path) -> std::io::Result<()> {
+    match std::fs::hard_link(partial, path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(partial);
+            Ok(())
+        }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
+        Err(_) => publish_unlinked(partial, path),
+    }
+}
+
+/// `publish` on a filesystem without links: claims the name with an empty
+/// file, then replaces it.
+pub(super) fn publish_unlinked(partial: &Path, path: &Path) -> std::io::Result<()> {
+    drop(crate::discovery::create_private_file(path)?);
+    std::fs::rename(partial, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
 }
 
 /// Where the archive goes. A file has another name until it's complete, and
@@ -277,8 +302,10 @@ impl Out {
         let synced = file.take().map_or(Ok(()), |file| file.sync_all());
         let failed = |e: std::io::Error| format!("can't write {}: {e}", path.display());
         synced.map_err(failed)?;
-        refuse_existing(path)?;
-        std::fs::rename(&*partial, &*path).map_err(failed)?;
+        publish(partial, path).map_err(|e| match e.kind() {
+            ErrorKind::AlreadyExists => exists(path),
+            _ => failed(e),
+        })?;
         crate::persistence::sync_parent(path);
         Ok(Some(path.clone()))
     }

@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::auth::Principal;
+use crate::auth::{Principal, NOT_ADMIN};
 use crate::connect::Tunneled;
 use crate::AppState;
 
@@ -86,8 +86,19 @@ pub fn last() -> Option<u64> {
     last_of(&SERVED.get()?.state_file)
 }
 
-/// Records a backup made at `at`, unless a later one is.
+/// Records a backup made at `at`, unless a later one is. Others may at the
+/// same time, also in other processes.
 fn record(state_file: &Path, at: u64) -> Result<(), String> {
+    let lock = state_file.with_extension("last-backup-lock");
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    // Held until closed; never unlinked, or two could hold it.
+    let _held = options
+        .open(&lock)
+        .and_then(|file| file.lock().map(|()| file))
+        .map_err(|e| format!("{}: {e}", lock.display()))?;
     if last_of(state_file).is_some_and(|last| last >= at) {
         return Ok(());
     }
@@ -149,11 +160,16 @@ pub(crate) async fn api_backup(
     let Some(source) = SERVED.get() else {
         return (StatusCode::CONFLICT, "This server keeps no saved state.").into_response();
     };
-    match capture::running(&state, source).await {
+    let access = capture::Access {
+        team: crate::team::get().cloned(),
+        principal: principal.map(|Extension(principal)| principal),
+    };
+    match capture::running(&state, source, access).await {
         Ok(captured) => send(captured),
         Err(capture::Error::Unreadable(error)) => {
             (StatusCode::CONFLICT, format!("Can't back up: {error}.")).into_response()
         }
+        Err(capture::Error::Refused) => (StatusCode::FORBIDDEN, NOT_ADMIN).into_response(),
         Err(capture::Error::Failed(error)) => {
             tracing::warn!("backup failed: {error}");
             (

@@ -2,15 +2,16 @@
 //! then `manifest.json`, last as it lists the others' checksums, so an archive
 //! without it is incomplete.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use aws_lc_rs::digest::{Context, SHA256};
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
 use tar::{EntryType, Header};
 
-use super::capture::Captured;
+use super::capture::{Captured, Extent};
 
 /// Raised when an older oodi couldn't restore the archive.
 pub const FORMAT: u32 = 1;
@@ -57,7 +58,7 @@ pub fn write(captured: Captured, out: impl Write) -> Result<(), String> {
         let path = format!("{STATE}/{name}");
         archive.file(&path, &bytes[..], bytes.len() as u64, 0o600, captured.at)?;
     }
-    archive.tree(captured.staging.path(), STATE)?;
+    archive.tree(captured.staging.path(), STATE, &captured.linked)?;
     let manifest = Manifest {
         format: FORMAT,
         oodi: crate::config::VERSION.into(),
@@ -112,7 +113,7 @@ impl<W: Write> Archive<W> {
     ) -> Result<(), String> {
         let mut header = Self::header(EntryType::Regular, size, mode, modified);
         let mut from = Hashed {
-            // A chat may grow while it's read.
+            // A chat may have grown since.
             from: from.take(size),
             hash: Context::new(&SHA256),
             read: 0,
@@ -132,8 +133,28 @@ impl<W: Write> Archive<W> {
         Ok(())
     }
 
-    /// Everything in `dir`, under `path`.
-    fn tree(&mut self, dir: &Path, path: &str) -> Result<(), String> {
+    /// The target as it is: `append_link` would tidy it, changing what Git
+    /// tracks.
+    fn link(&mut self, path: &str, target: &str, modified: u64) -> std::io::Result<()> {
+        let mut header = Self::header(EntryType::Symlink, 0, 0o700, modified);
+        if header.set_link_name_literal(target).is_err() {
+            // Too long for the header: GNU tar's entry before it.
+            let name = [target.as_bytes(), b"\0"].concat();
+            let mut long = Self::header(EntryType::GNULongLink, name.len() as u64, 0o644, 0);
+            long.set_path("././@LongLink")?;
+            long.set_cksum();
+            self.tar.append(&long, &name[..])?;
+        }
+        self.tar.append_data(&mut header, path, std::io::empty())
+    }
+
+    /// Everything in `dir`, under `path`; of `linked` files, what they held.
+    fn tree(
+        &mut self,
+        dir: &Path,
+        path: &str,
+        linked: &HashMap<PathBuf, Extent>,
+    ) -> Result<(), String> {
         let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
         let mut entries = std::fs::read_dir(dir)
             .and_then(|entries| entries.collect::<Result<Vec<_>, _>>())
@@ -145,22 +166,21 @@ impl<W: Write> Archive<W> {
             let unnamable = || format!("{path}/{} isn't UTF-8: rename it", name.to_string_lossy());
             let path = format!("{path}/{}", name.to_str().ok_or_else(unnamable)?);
             let meta = entry.metadata().map_err(|e| failed(&from, e))?;
-            let modified = meta
-                .modified()
-                .ok()
+            let extent = linked.get(&from);
+            let modified = extent
+                .map(|extent| extent.modified)
+                .or_else(|| meta.modified().ok())
                 .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(self.at, |at| at.as_secs());
             if meta.is_dir() {
                 self.dir(&path, Some(modified))?;
-                self.tree(&from, &path)?;
+                self.tree(&from, &path, linked)?;
             } else if meta.is_symlink() {
                 let target = std::fs::read_link(&from).map_err(|e| failed(&from, e))?;
                 let target = target
                     .to_str()
                     .ok_or_else(|| format!("{path} links to a name that isn't UTF-8"))?;
-                let mut header = Self::header(EntryType::Symlink, 0, 0o700, modified);
-                self.tar
-                    .append_link(&mut header, &path, target)
+                self.link(&path, target, modified)
                     .map_err(|e| format!("{path}: {e}"))?;
                 self.files.push(Entry {
                     path,
@@ -170,7 +190,7 @@ impl<W: Write> Archive<W> {
                 });
             } else {
                 let file = std::fs::File::open(&from).map_err(|e| failed(&from, e))?;
-                let size = file.metadata().map_err(|e| failed(&from, e))?.len();
+                let size = extent.map_or(meta.len(), |extent| extent.size);
                 self.file(&path, file, size, owner_mode(&meta), modified)?;
             }
         }

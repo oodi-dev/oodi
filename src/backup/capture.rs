@@ -2,44 +2,58 @@
 //! and photos as hard links, which later changes don't reach, and epics'
 //! folders while no Git runs in them.
 
-use std::io::ErrorKind;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use super::Source;
+use crate::auth::Principal;
+use crate::discovery::SMALL_FILE;
+use crate::team::Team;
 use crate::{epics, tasks, AppState};
 
-/// Files beside `state.json` copied as they are, by extension: tokens, keys,
-/// oodi connect's registration, and the members.
-const KEYS: [&str; 7] = [
-    "token",
-    "guest-token",
-    "connect",
-    "acme",
-    "passkeys",
-    "session-key",
-    "users",
+/// Files beside `state.json` copied as they are, by extension, and the most
+/// each may hold: tokens, keys, oodi connect's registration, and the members.
+/// Links are followed where what loads the file does.
+const KEYS: [(&str, u64, Links); 7] = [
+    ("token", SMALL_FILE, Links::Refuse),
+    ("guest-token", SMALL_FILE, Links::Refuse),
+    ("connect", MEBIBYTE, Links::Follow),
+    ("acme", MEBIBYTE, Links::Follow),
+    ("passkeys", MEBIBYTE, Links::Refuse),
+    ("session-key", SMALL_FILE, Links::Refuse),
+    ("users", 16 * MEBIBYTE, Links::Refuse),
 ];
+const MEBIBYTE: u64 = 1024 * 1024;
 const CHATS: &str = "chats";
 const AVATARS: &str = "state.avatars";
 /// Where a backup copies to: `state.backup-<uuid>` beside `state.json`.
 const STAGING: &str = "state.backup-";
+/// In a staging directory, tells it from a profile's.
+const MARKER: &str = "oodi-backup-copies";
+const MARKED: &[u8] = b"Copies for an oodi backup being made.\n";
 /// No backup runs this long, so one that left a directory is gone.
 const ABANDONED: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long a backup waits for an epic being deleted.
-const DELETION: Duration = Duration::from_secs(10);
+const DELETION: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
 
 #[derive(Debug)]
 pub enum Error {
     /// A saved file didn't load, so a backup would lack its records.
     Unreadable(String),
     Failed(String),
+    /// Who asked stopped being an admin.
+    Refused,
 }
 
 impl Error {
     pub fn text(self) -> String {
         match self {
             Self::Unreadable(error) | Self::Failed(error) => error,
+            Self::Refused => super::NOT_ADMIN.into(),
         }
     }
 }
@@ -52,32 +66,69 @@ pub struct Captured {
     pub state_dir: PathBuf,
     /// Small files, by name in the state directory.
     pub files: Vec<(String, Vec<u8>)>,
+    /// Linked files as of the capture, by path in `staging`: they may have
+    /// grown since.
+    pub linked: HashMap<PathBuf, Extent>,
     /// Holds the rest of the state directory.
     pub staging: Staging,
 }
 
-/// An owner-only directory, removed with this.
-pub struct Staging(PathBuf);
+/// How much of a file to archive, and when that was written.
+#[derive(Clone, Copy, Debug)]
+pub struct Extent {
+    pub size: u64,
+    pub modified: SystemTime,
+}
+
+impl Extent {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        Self {
+            size: meta.len(),
+            modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        }
+    }
+}
+
+/// Who asked the server for a backup, checked again as the keys are read.
+pub struct Access {
+    pub team: Option<Arc<Team>>,
+    pub principal: Option<Principal>,
+}
+
+/// An owner-only directory, removed with this: `MARKER`, and `state/` with the
+/// copies.
+pub struct Staging {
+    root: PathBuf,
+    copies: PathBuf,
+}
 
 impl Staging {
     fn new(state_dir: &Path) -> Result<Self, Error> {
-        let path = state_dir.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
+        let root = state_dir.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&path).map_err(|e| failed(&path, e))?;
-        Ok(Self(path))
+        builder.create(&root).map_err(|e| failed(&root, e))?;
+        let staging = Self {
+            copies: root.join("state"),
+            root,
+        };
+        let marker = staging.root.join(MARKER);
+        std::fs::write(&marker, MARKED).map_err(|e| failed(&marker, e))?;
+        std::fs::create_dir(&staging.copies).map_err(|e| failed(&staging.copies, e))?;
+        Ok(staging)
     }
 
+    /// Where the copies are.
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.copies
     }
 }
 
 impl Drop for Staging {
     fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_dir_all(&self.0) {
-            tracing::warn!("cannot remove {}: {error}", self.0.display());
+        if let Err(error) = std::fs::remove_dir_all(&self.root) {
+            tracing::warn!("cannot remove {}: {error}", self.root.display());
         }
     }
 }
@@ -98,10 +149,21 @@ pub fn remove_abandoned(state_dir: &Path) {
             made.and_then(|made| made.elapsed().ok())
                 .is_some_and(|age| age > ABANDONED)
         };
-        if ours && old() {
+        if ours && old() && marked(&entry.path()) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
+}
+
+/// Whether a backup made `dir`, rather than a profile of such a name.
+fn marked(dir: &Path) -> bool {
+    let marker = dir.join(MARKER);
+    let profile = ["state.json", "state.lock"]
+        .iter()
+        .any(|name| std::fs::symlink_metadata(dir.join(name)).is_ok());
+    !profile
+        && std::fs::symlink_metadata(&marker).is_ok_and(|meta| meta.is_file())
+        && std::fs::read(&marker).is_ok_and(|text| text == MARKED)
 }
 
 fn failed(path: &Path, error: std::io::Error) -> Error {
@@ -110,7 +172,8 @@ fn failed(path: &Path, error: std::io::Error) -> Error {
 
 /// Captures the running server's state. The manager lock is held only to
 /// copy records in memory, read small files, and link the others.
-pub async fn running(state: &AppState, source: &Source) -> Result<Captured, Error> {
+pub async fn running(state: &AppState, source: &Source, access: Access) -> Result<Captured, Error> {
+    let access = Arc::new(access);
     let epics = state.read().await.epics.clone();
     let dir = source.dir().to_owned();
     let mut staging = blocking({
@@ -126,10 +189,9 @@ pub async fn running(state: &AppState, source: &Source) -> Result<Captured, Erro
         // Held until the folders are copied, so none has a commit the records
         // don't know of, or lacks one they name. Taken off the manager lock.
         let git = epics.git.lock().await;
-        let late = tokio::time::Instant::now() >= deadline;
-        let (state, source) = (state.clone(), source.clone());
+        let (state, source, access) = (state.clone(), source.clone(), access.clone());
         let (back, taken) = blocking(move || {
-            let taken = records(&state, &source, &staging, late)?;
+            let taken = records(&state, &source, &access, &staging)?;
             Ok((staging, taken))
         })
         .await?;
@@ -138,6 +200,11 @@ pub async fn running(state: &AppState, source: &Source) -> Result<Captured, Erro
             break (git, records);
         }
         drop(git);
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Error::Failed(
+                "an epic is still being deleted: try again once it's gone".into(),
+            ));
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
     let source = source.clone();
@@ -146,19 +213,21 @@ pub async fn running(state: &AppState, source: &Source) -> Result<Captured, Erro
             at,
             mut files,
             sessions,
-            unlinked,
+            taken,
         } = records;
         let (snapshots, commands) = sessions;
         let sessions =
             crate::persistence::session_json(&snapshots, &commands).map_err(Error::Failed)?;
         files.push(("state.json".into(), sessions.into_bytes()));
         copy_epics(&dir, staging.path())?;
-        copy_unlinked(unlinked)?;
+        check_folders(&files, staging.path())?;
+        let linked = taken.copy()?;
         Ok(Captured {
             at,
             profile: source.profile,
             state_dir: dir,
             files,
+            linked,
             staging,
         })
     })
@@ -184,21 +253,20 @@ struct Records {
     at: u64,
     files: Vec<(String, Vec<u8>)>,
     sessions: Sessions,
-    /// Files that can't be linked, to copy off the lock.
-    unlinked: Vec<(PathBuf, PathBuf)>,
+    taken: Taken,
 }
 
 /// What must agree, taken under the manager's lock. None while an epic is
-/// being deleted, unless `late`: its folder goes before its record does.
+/// being deleted: its folder goes before its record does.
 fn records(
     state: &AppState,
     source: &Source,
+    access: &Access,
     staging: &Staging,
-    late: bool,
 ) -> Result<Option<Records>, Error> {
     // For writing, as changes across stores hold it for reading.
     let mgr = state.blocking_write();
-    if mgr.epics.deleting() && !late {
+    if mgr.epics.deleting() {
         return Ok(None);
     }
     let saved = mgr.tasks.backup(&mgr.epics).map_err(Error::Unreadable)?;
@@ -207,28 +275,54 @@ fn records(
         .map(|(name, json)| (name.to_owned(), json))
         .collect();
     let take = || {
-        let files = small_files(source)?;
-        Ok((files, link_files(source.dir(), staging.path())?))
+        let keys = keys(source)?;
+        Ok((
+            keys,
+            Taken::take(source.dir(), staging.path(), |from, to| {
+                std::fs::hard_link(from, to)
+            })?,
+        ))
     };
-    let (small, unlinked) = match crate::team::get() {
-        Some(team) => team.unchanged(take),
+    let (keys, taken) = match &access.team {
+        Some(team) => {
+            let pane_gone = match access.principal {
+                Some(Principal::Pane { pane, owner }) => mgr
+                    .find_pane(pane)
+                    .is_none_or(|pane| pane.owner != Some(owner)),
+                _ => false,
+            };
+            if pane_gone {
+                return Err(Error::Refused);
+            }
+            team.unchanged_for_admin(access.principal.as_ref(), take)
+                .ok_or(Error::Refused)?
+        }
         None => take(),
     }?;
-    files.extend(small);
+    files.extend(keys);
     Ok(Some(Records {
         at: tasks::now(),
         files,
         sessions: (mgr.all_snapshots(), mgr.command_panes()),
-        unlinked,
+        taken,
     }))
 }
 
 /// Captures the state of a profile no server runs, whose lock the caller
 /// holds.
 pub fn stopped(source: &Source) -> Result<Captured, Error> {
+    stopped_with(source, |from, to| std::fs::hard_link(from, to), || {})
+}
+
+/// `stopped`, linking files with `link`, and calling `taken` (for tests) once
+/// they're taken.
+pub(super) fn stopped_with(
+    source: &Source,
+    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    taken: impl FnOnce(),
+) -> Result<Captured, Error> {
     let dir = source.dir();
-    crate::saved_state::check(dir).map_err(Error::Unreadable)?;
-    let mut files = small_files(source)?;
+    let mut files = keys(source)?;
     for name in [
         "state.json",
         tasks::FILE_NAME,
@@ -236,104 +330,221 @@ pub fn stopped(source: &Source) -> Result<Captured, Error> {
         epics::FILE_NAME,
     ] {
         let path = dir.join(name);
-        if let Some(bytes) = read(&path)? {
+        if let Some((mut file, _)) = open(&path, Links::Follow)? {
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(|e| failed(&path, e))?;
             files.push((name.to_owned(), bytes));
         }
     }
-    if files.is_empty() {
+    crate::saved_state::check(dir).map_err(Error::Unreadable)?;
+    remove_abandoned(dir);
+    let staging = Staging::new(dir)?;
+    let files_taken = Taken::take(dir, staging.path(), link)?;
+    let none = files.is_empty() && files_taken.linked.is_empty() && files_taken.held.is_empty();
+    if none && !dir.join(epics::DIR_NAME).exists() {
         return Err(Error::Failed(format!(
             "no saved state in {}",
             dir.display()
         )));
     }
-    remove_abandoned(dir);
-    let staging = Staging::new(dir)?;
-    copy_unlinked(link_files(dir, staging.path())?)?;
+    taken();
+    let linked = files_taken.copy()?;
     copy_epics(dir, staging.path())?;
+    check_folders(&files, staging.path())?;
     Ok(Captured {
         at: tasks::now(),
         profile: source.profile.clone(),
         state_dir: dir.to_owned(),
         files,
+        linked,
         staging,
     })
 }
 
-/// `path`'s contents, if it exists.
-fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
+#[derive(Clone, Copy, PartialEq)]
+enum Links {
+    Follow,
+    Refuse,
+}
+
+/// Opens `path` if it exists. Never waits, as for a pipe's writer: anything
+/// but a regular file is an error.
+fn open(path: &Path, links: Links) -> Result<Option<(File, Extent)>, Error> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        let refuse = match links {
+            Links::Follow => 0,
+            Links::Refuse => libc::O_NOFOLLOW,
+        };
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK | refuse);
+    }
+    #[cfg(windows)]
+    if links == Links::Refuse {
+        std::os::windows::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
+        );
+    }
+    let opened = options
+        .open(path)
+        .and_then(|file| file.metadata().map(|meta| (file, meta)));
+    match opened {
+        Ok((file, meta)) if meta.is_file() => Ok(Some((file, Extent::of(&meta)))),
+        Ok(_) => Err(Error::Failed(format!(
+            "{} isn't a regular file",
+            path.display()
+        ))),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(failed(path, error)),
     }
 }
 
-/// Keys, members, task profiles, and damaged files set aside, which the
-/// server must keep knowing of.
-fn small_files(source: &Source) -> Result<Vec<(String, Vec<u8>)>, Error> {
-    let dir = source.dir();
-    let kept = crate::saved_state::all_kept(dir).map_err(|e| failed(dir, e))?;
-    let paths = KEYS
-        .iter()
-        .map(|extension| source.state_file.with_extension(extension))
-        .chain([dir.join(tasks::profiles::FILE_NAME)])
-        .chain(kept);
+/// The tokens, keys, and members.
+fn keys(source: &Source) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let mut files = Vec::new();
-    for path in paths {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if let Some(bytes) = read(&path)? {
-            files.push((name.into_owned(), bytes));
+    for (extension, limit, links) in KEYS {
+        let path = source.state_file.with_extension(extension);
+        let Some((file, extent)) = open(&path, links)? else {
+            continue;
+        };
+        if extent.size > limit {
+            return Err(failed(&path, ErrorKind::FileTooLarge.into()));
         }
+        let mut bytes = Vec::new();
+        file.take(limit)
+            .read_to_end(&mut bytes)
+            .map_err(|e| failed(&path, e))?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        files.push((name.into_owned(), bytes));
     }
     Ok(files)
 }
 
-/// Links chats and members' photos from `dir` into `staging`; returns those
-/// to copy instead, as some filesystems have no links.
-fn link_files(dir: &Path, staging: &Path) -> Result<Vec<(PathBuf, PathBuf)>, Error> {
-    let mut unlinked = Vec::new();
-    for (name, ours) in [
-        (CHATS, (|name| name.ends_with(".jsonl")) as fn(&str) -> bool),
-        // `<member>-<version>`; a profile of that name keeps its state here.
-        (AVATARS, |name| {
-            name.get(..36)
-                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-        }),
-    ] {
-        let from = dir.join(name);
-        let entries = match std::fs::read_dir(&from) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => return Err(failed(&from, error)),
-        };
-        let to = staging.join(name);
-        std::fs::create_dir(&to).map_err(|e| failed(&to, e))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| failed(&from, e))?;
-            let file = entry.file_type().map_err(|e| failed(&entry.path(), e))?;
-            if !file.is_file() || !entry.file_name().to_str().is_some_and(ours) {
-                continue;
-            }
-            let copy = to.join(entry.file_name());
-            match std::fs::hard_link(entry.path(), &copy) {
-                Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(_) => unlinked.push((entry.path(), copy)),
-            }
-        }
-    }
-    Ok(unlinked)
+/// Files taken as of one moment, whatever becomes of them after.
+#[derive(Default)]
+struct Taken {
+    linked: HashMap<PathBuf, Extent>,
+    /// Open, to copy to a path off the locks.
+    held: Vec<(File, Extent, PathBuf)>,
 }
 
-fn copy_unlinked(files: Vec<(PathBuf, PathBuf)>) -> Result<(), Error> {
-    for (from, to) in files {
-        match copy_file(&from, &to) {
-            // Its pane closed since.
-            Ok(()) | Err(CopyError::Gone(_)) => {}
-            Err(CopyError::Failed(error)) => return Err(error),
+impl Taken {
+    fn take(
+        dir: &Path,
+        staging: &Path,
+        link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> Result<Self, Error> {
+        let mut taken = Self::default();
+        taken.link(dir, staging, link)?;
+        // Damaged files set aside, which the server must keep knowing of.
+        let kept = crate::saved_state::all_kept(dir).map_err(|e| failed(dir, e))?;
+        // These may be links, as what loads them follows them.
+        for path in kept.iter().chain([&dir.join(tasks::profiles::FILE_NAME)]) {
+            match open(path, Links::Follow)? {
+                Some((file, extent)) => {
+                    let to = staging.join(path.file_name().unwrap_or_default());
+                    taken.held.push((file, extent, to));
+                }
+                None if kept.contains(path) => {
+                    return Err(failed(path, ErrorKind::NotFound.into()))
+                }
+                None => {}
+            }
         }
+        Ok(taken)
     }
-    Ok(())
+
+    /// Links chats and members' photos into `staging` with `link`, or holds
+    /// them open, as some filesystems have no links.
+    fn link(
+        &mut self,
+        dir: &Path,
+        staging: &Path,
+        link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> Result<(), Error> {
+        for (name, ours) in [
+            (CHATS, (|name| name.ends_with(".jsonl")) as fn(&str) -> bool),
+            // `<member>-<version>`; a profile of that name keeps its state here.
+            (AVATARS, |name| {
+                name.get(..36)
+                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            }),
+        ] {
+            let from = dir.join(name);
+            let entries = match std::fs::read_dir(&from) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(error) => return Err(failed(&from, error)),
+            };
+            let to = staging.join(name);
+            std::fs::create_dir(&to).map_err(|e| failed(&to, e))?;
+            for entry in entries {
+                let entry = entry.map_err(|e| failed(&from, e))?;
+                let kind = entry.file_type().map_err(|e| failed(&entry.path(), e))?;
+                if !kind.is_file() || !entry.file_name().to_str().is_some_and(ours) {
+                    continue;
+                }
+                let copy = to.join(entry.file_name());
+                if link(&entry.path(), &copy).is_ok() {
+                    let meta = std::fs::metadata(&copy).map_err(|e| failed(&copy, e))?;
+                    self.linked.insert(copy, Extent::of(&meta));
+                // None if an old chat was pruned just now.
+                } else if let Some((file, extent)) = open(&entry.path(), Links::Refuse)? {
+                    self.held.push((file, extent, copy));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Copies the files held open; returns the linked ones.
+    fn copy(self) -> Result<HashMap<PathBuf, Extent>, Error> {
+        for (file, extent, to) in self.held {
+            let mut copy = File::create(&to).map_err(|e| failed(&to, e))?;
+            let copied = std::io::copy(&mut file.take(extent.size), &mut copy)
+                .map_err(|e| failed(&to, e))?;
+            if copied != extent.size {
+                return Err(Error::Failed(format!(
+                    "{} got shorter while it was copied",
+                    to.file_name().unwrap_or_default().to_string_lossy()
+                )));
+            }
+            // Old chats are pruned by it.
+            let _ = copy.set_modified(extent.modified);
+        }
+        Ok(self.linked)
+    }
+}
+
+/// Refuses unless every epic in `files` has its folder in `staging`.
+fn check_folders(files: &[(String, Vec<u8>)], staging: &Path) -> Result<(), Error> {
+    #[derive(serde::Deserialize)]
+    struct Saved {
+        epics: Vec<Epic>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Epic {
+        id: epics::EpicId,
+    }
+    let Some((name, json)) = files.iter().find(|(name, _)| name == epics::FILE_NAME) else {
+        return Ok(());
+    };
+    let saved: Saved =
+        serde_json::from_slice(json).map_err(|e| Error::Failed(format!("{name}: {e}")))?;
+    let root = staging.join(epics::DIR_NAME);
+    match saved
+        .epics
+        .iter()
+        .find(|epic| !epics::folder_of(&root, epic.id).is_dir())
+    {
+        Some(epic) => Err(Error::Failed(format!(
+            "the docs folder of epic E{} is missing: restore it, or delete the epic",
+            epic.id
+        ))),
+        None => Ok(()),
+    }
 }
 
 enum CopyError {
@@ -373,7 +584,11 @@ fn copy_epics(dir: &Path, staging: &Path) -> Result<(), Error> {
         let ours = name.to_str().is_some_and(|name| {
             name == epics::folder::COMPACTIONS || name.parse::<epics::EpicId>().is_ok()
         });
-        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        if !ours {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|e| failed(&entry.path(), e))?;
+        if kind.is_dir() {
             copy_folder(&entry.path(), &to.join(&name))?;
         }
     }

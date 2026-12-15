@@ -44,17 +44,24 @@ it syncs a temporary file, renames it, then syncs the directory on Unix.
 `cli.rs` asks the pane's server, or the one holding the profile's lock, through
 `POST /api/server/backup`; if it can take the lock itself, it reads the files. The client
 always writes the archive: to a `.partial` file that's synced and renamed, or
-to stdout. The server never takes a path.
+to stdout. Naming it never replaces a file (`publish`). The server never takes
+a path.
 
 - `capture.rs` copies the state to `state.backup-<uuid>` (0700) beside
   `state.json`, so a slow client holds no lock. It first takes `Epics::git`,
   which it keeps until the epics' folders are copied. Then, under the manager's
   write lock, it serializes the records from memory (`Tasks::backup`, under the
   tasks lock), reads key files, and hard-links chats and photos (users store
-  locked). Chats may lack their last 2 s, as the saver hasn't run. Nothing is
+  locked, and the caller's role checked again). Their sizes are taken too, as
+  saves append to the same files. Where there are no links, and for damaged
+  copies, it holds files open and copies them later. `open` never waits and
+  takes only regular files. Chats may lack their last 2 s, as the saver hasn't run. Nothing is
   compressed or copied under the manager lock, and no Git runs.
-- While an epic is being deleted (`Epics::deleting`), it lets go and retries,
-  as the folder goes before the record.
+- While an epic is being deleted (`Epics::deleting`), it lets go and retries
+  for 10 s, then fails, as the folder goes before the record. An epic without
+  its folder fails any backup.
+- A copy a crash left is removed after a day (`remove_abandoned`), told from a
+  profile of such a name by its marker file.
 - Agents run their own Git in epics' folders, so `.git` is copied refs first,
   loose objects next, and packs last, again if a file vanished. oodi's Git runs
   `gc` in the foreground (`folder::command`), so under `Epics::git`.
@@ -67,7 +74,8 @@ to stdout. The server never takes a path.
   so the client also decompresses what it writes, which tells.
 - Only once the file has its name does the client post to
   `/api/server/backup/{id}/saved`, which records the time in
-  `state.last-backup` for Health (`health::backup_check`).
+  `state.last-backup` for Health (`health::backup_check`), under its own file
+  lock, as a stopped backup no longer holds the profile's.
 
 A new file beside `state.json` that a restored server needs goes into
 `capture::KEYS`. Left out: the lock, `state.server`, `state.tailscale` (this
