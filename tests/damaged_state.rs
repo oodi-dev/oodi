@@ -208,6 +208,60 @@ async fn a_personal_server_starts_and_keeps_old_chats() {
     }
 }
 
+/// The chat of a step in a tasks file on a disk that's gone for now, which
+/// not even root can read.
+#[tokio::test]
+async fn a_steps_old_chat_survives_unreadable_tasks() {
+    let mut fixture = Fixture::new();
+    fixture.start().await;
+    let agent = json!({ "cli": "claude", "model": null, "effort": null });
+    let task = json!({
+        "title": "T", "body": "", "repo": fixture.dir, "implementer": agent, "draft": true,
+    });
+    let task = fixture
+        .request("POST", "/api/tasks", Some(task))
+        .await
+        .unwrap();
+    let id = task["id"].as_u64().unwrap();
+    fixture.stop();
+
+    let chat = fixture.old_chat();
+    let chat_id = chat.file_stem().unwrap().to_str().unwrap().to_owned();
+    let path = fixture.state().join("tasks.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["tasks"][0]["phase"] = json!("canceled");
+    saved["tasks"][0]["steps"] = json!([{
+        "kind": "implement", "stage": null, "agent": agent, "pane_id": null,
+        "launched": true, "started_at": 1, "ended_at": 2, "report": null,
+        "reported_at": null, "head": null,
+        "chat": { "id": chat_id, "agent": "claude" },
+    }]);
+    let saved = serde_json::to_vec(&saved).unwrap();
+    let (disk, gone) = (fixture.dir.join("disk"), fixture.dir.join("gone"));
+    std::fs::create_dir(&gone).unwrap();
+    std::fs::write(gone.join("tasks.json"), &saved).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(disk.join("tasks.json"), &path).unwrap();
+
+    let url = format!("/api/tasks/{id}");
+    fixture.start().await;
+    assert!(fixture.request("GET", &url, None).await.is_none());
+    // Unreferenced as far as oodi knows, but kept, like the file.
+    let other = fixture.old_chat();
+    fixture.stop();
+    assert!(chat.exists() && other.exists());
+    assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+    assert_eq!(std::fs::read(gone.join("tasks.json")).unwrap(), saved);
+
+    std::fs::rename(&gone, &disk).unwrap();
+    fixture.start().await;
+    let task = fixture.request("GET", &url, None).await.unwrap();
+    assert_eq!(task["steps"][0]["chat"]["id"], chat_id, "{task}");
+    // Pruning is back, sparing the step's.
+    until("the unreferenced chat to go", async || !other.exists()).await;
+    assert!(chat.exists());
+}
+
 #[tokio::test]
 async fn a_refused_upgrade_keeps_its_shells() {
     let mut fixture = Fixture::new();

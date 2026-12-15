@@ -112,7 +112,7 @@ pub fn spawn(state: AppState) {
 /// `oodi upgrade` agents still run, and their steps go on.
 pub(super) async fn resume_interrupted(state: &AppState) {
     let mut mgr = state.write().await;
-    let (tasks, stopped) = (mgr.tasks.list(), mgr.tasks.stopped_at());
+    let (tasks, stopped) = (mgr.tasks.list_placed(), mgr.tasks.stopped_at());
     let mut killed = false;
     for task in tasks {
         let Some(step) = task.current_step() else {
@@ -124,6 +124,10 @@ pub(super) async fn resume_interrupted(state: &AppState) {
         else {
             continue;
         };
+        // It may be its workspace's own; the runner holds the task.
+        if mgr.tasks.check_workspace(&task).is_err() {
+            continue;
+        }
         // A closed pane is the runner's to report.
         match mgr.find_pane(pane) {
             Some(found) if found.pty.foreground_program().is_none() => {}
@@ -134,8 +138,7 @@ pub(super) async fn resume_interrupted(state: &AppState) {
             continue;
         }
         // Only the fresh shell goes, never its workspace's own.
-        let ws = task.workspace.and_then(|ws| mgr.workspaces.get(ws));
-        if !super::borrowed(ws.as_ref(), pane) {
+        if !task.borrowed(pane) {
             let _ = mgr.kill_pane_by_id(pane);
         }
         killed = true;
@@ -352,7 +355,13 @@ impl Runner {
                 continue;
             }
             let advanced = match crate::team::RunAs::member(task.owner).await {
-                Ok(_) => crate::team::acting(task.owner, self.advance(state, &task)).await,
+                Ok(_) => {
+                    let loaded = state.read().await.tasks.check_workspace(&task);
+                    match loaded {
+                        Ok(()) => crate::team::acting(task.owner, self.advance(state, &task)).await,
+                        Err(error) => Err(error),
+                    }
+                }
                 Err(error) => Err(format!("Its owner can't run it: {error}")),
             };
             // Nor is an old owner's failure the new one's.
@@ -4670,5 +4679,62 @@ mod tests {
             judge_checks(&task, &none, seen, 3, seen + CHECKS_GRACE),
             Checks::Passed
         );
+    }
+
+    /// With workspaces.json damaged, what belongs to a task's workspace isn't
+    /// known: its own pane stays, and a merged task isn't finished.
+    #[tokio::test]
+    async fn tasks_whose_workspace_did_not_load_are_held() {
+        use super::super::tests::{manager, spec};
+        let scratch = crate::epics::Scratch::new();
+        let path = scratch.path().join(super::super::FILE_NAME);
+        let mut mgr = manager();
+        mgr.tasks.load(path.clone());
+        let session = mgr.create_session(None).await;
+        mgr.create_session(Some("other".into())).await;
+        let found = mgr.sessions.iter().find(|s| s.id == session).unwrap();
+        let pane = found.windows[0].panes[0].id;
+        let promoted = create(&mgr, spec()).unwrap();
+        let merged = create(&mgr, spec()).unwrap();
+        mgr.tasks
+            .set_workspace(promoted, |w| w.shell_pane = Some(pane));
+        mgr.tasks.set_workspace(merged, |_| {});
+        mgr.tasks.update(promoted, |task| {
+            task.phase = Phase::Running;
+            let mut step = Step::new(StepKind::Implement, None, agent(AgentCli::Claude));
+            step.pane_id = Some(pane);
+            step.launched = true;
+            task.steps = vec![step];
+        });
+        mgr.tasks.update(merged, |task| task.phase = Phase::Merged);
+        std::fs::write(scratch.path().join(workspaces::FILE_NAME), "{").unwrap();
+        // Also at a later start, with the damage only in the copy.
+        for _ in 0..2 {
+            mgr.tasks.load(path.clone());
+        }
+        let state: AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        resume_interrupted(&state).await;
+        Runner::default().pass(&state).await;
+        for id in [promoted, merged] {
+            for action in [
+                TaskAction::CleanUp { keep_branch: false },
+                TaskAction::Cancel {
+                    keep_workspace: false,
+                },
+                TaskAction::Delete,
+            ] {
+                let refused = act(&state, id, action).await.unwrap_err();
+                assert!(refused.contains("didn't load"), "{refused}");
+            }
+        }
+        let mgr = state.read().await;
+        assert!(mgr.find_pane(pane).is_some());
+        assert!(mgr.tasks.get(promoted).unwrap().steps[0].launched);
+        for (id, phase) in [(promoted, Phase::Running), (merged, Phase::Merged)] {
+            let task = mgr.tasks.get(id).unwrap();
+            assert_eq!(task.phase, phase);
+            let message = task.attention.unwrap().message.unwrap();
+            assert!(message.contains("didn't load"), "{message}");
+        }
     }
 }

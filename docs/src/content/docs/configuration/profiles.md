@@ -38,7 +38,10 @@ oodi never overwrites a tasks, workspaces, or epics file that it can't load:
 To restore a damaged file, stop oodi and put a repaired copy back under its old
 name. This replaces anything added since. Delete the `.damaged-` file once you
 don't need it. While it's there, oodi keeps old chats and other records that may
-belong to it, and lists it in Health.
+belong to it, and lists it in Health. You can't close or delete epics while a
+tasks or workspaces copy is there. Tasks whose workspace didn't load wait until
+you restore the file, or delete the copy and restart oodi. If the copy doesn't
+show which numbers were used, new ones start from a large number.
 
 ## Profiles
 

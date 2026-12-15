@@ -675,6 +675,7 @@ async fn act_inner(
             cancel_tasks,
             force,
         } => {
+            refuse_unknown(&*state.read().await, id)?;
             let cleanup = crate::workspaces::control::Caller {
                 pane: caller.pane,
                 pgrp: None,
@@ -867,6 +868,23 @@ fn listed(tasks: &[Task], id: EpicId, which: fn(&Task) -> bool) -> Vec<TaskId> {
         .collect()
 }
 
+/// Refuses to close or delete epic `id` while tasks or workspaces may be
+/// missing: unfinished tasks or its planner could be among them.
+fn refuse_unknown(mgr: &SessionManager, id: EpicId) -> Result<(), String> {
+    let file = if mgr.tasks.incomplete() {
+        crate::tasks::FILE_NAME
+    } else if mgr.workspaces.incomplete() {
+        crate::workspaces::FILE_NAME
+    } else {
+        return Ok(());
+    };
+    Err(format!(
+        "{file} is damaged or can't be read, so E{id} may have tasks or a planner that didn't \
+         load. Restore that file, or delete its damaged copy if you don't need it (Health \
+         lists it), then restart oodi"
+    ))
+}
+
 fn refuse_close(tasks: &[Task], id: EpicId) -> Result<(), String> {
     let open = listed(tasks, id, in_progress);
     if open.is_empty() {
@@ -999,6 +1017,7 @@ fn joined(errors: Vec<String>) -> Result<(), String> {
 /// leave it, and its planners' cleaned-up workspaces go. Refused while a
 /// task is unfinished, or its planner's workspace is still there.
 pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
+    refuse_unknown(&*state.read().await, id)?;
     if let Some(ws) = planner::workspace(&*state.read().await, id) {
         return Err(format!(
             "E{id}'s planner works in W{}: close the epic first, which cleans it up",

@@ -51,7 +51,8 @@ pub(crate) struct Stored<T> {
     /// False while records may be missing: the file couldn't be read, or a
     /// damaged one set aside, now or at an earlier start, is still there.
     pub complete: bool,
-    /// The next number according to files set aside, never to be reused.
+    /// New records are numbered from here at least, past any in a file that
+    /// didn't load (`floor`).
     pub next_id: u64,
 }
 
@@ -108,14 +109,16 @@ impl<T> Read<T> {
     }
 }
 
-struct Files {
+/// The files as read once, so what's checked is what loads.
+pub(crate) struct Files {
     tasks: Read<tasks::File>,
     workspaces: Read<workspaces::Saved>,
     epics: Read<epics::Saved>,
 }
 
 impl Files {
-    fn read(dir: &Path) -> Self {
+    /// Reads the files in `dir`, changing nothing.
+    pub fn read(dir: &Path) -> Self {
         Self {
             tasks: Read::of(&dir.join(tasks::FILE_NAME), tasks::File::parse),
             workspaces: Read::of(&dir.join(workspaces::FILE_NAME), |b| {
@@ -126,63 +129,75 @@ impl Files {
     }
 }
 
-/// Whether every file in `dir` loads or is missing, changing nothing. The
-/// error is one line.
+/// Whether every file in `dir` loads or is missing, changing nothing.
 pub fn check(dir: &Path) -> Result<(), String> {
-    let files = Files::read(dir);
-    let errors: Vec<_> = [
-        files.tasks.error(),
-        files.workspaces.error(),
-        files.epics.error(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("; ").replace('\n', " "))
-    }
+    Files::read(dir).check()
 }
 
-/// Loads the files in `dir`, which the caller holds the profile lock for.
+/// Reads and loads the files in `dir`.
+#[cfg(test)]
 pub(crate) fn load(dir: &Path) -> Loaded {
-    let files = Files::read(dir);
-    let mut report = Report::default();
-    let pair = "tasks or workspaces";
-    let mut tasks = settle(dir.join(tasks::FILE_NAME), files.tasks, pair, &mut report);
-    let mut workspaces = settle(
-        dir.join(workspaces::FILE_NAME),
-        files.workspaces,
-        pair,
-        &mut report,
-    );
-    let epics = settle(
-        dir.join(epics::FILE_NAME),
-        files.epics,
-        "epics",
-        &mut report,
-    );
-    // Each names the other's records by number, so one saved without the
-    // other could claim a number the unread file uses.
-    let blocked = [&tasks.file, &workspaces.file]
+    Files::read(dir).load(dir)
+}
+
+impl Files {
+    /// Whether every file loaded or is missing. The error is one line.
+    pub fn check(&self) -> Result<(), String> {
+        let errors: Vec<_> = [
+            self.tasks.error(),
+            self.workspaces.error(),
+            self.epics.error(),
+        ]
         .into_iter()
-        .find_map(|file| match file {
-            StoreFile::Blocked(why) => Some(why.clone()),
-            _ => None,
-        });
-    if let Some(why) = blocked {
-        tasks.file = StoreFile::Blocked(why.clone());
-        workspaces.file = StoreFile::Blocked(why);
+        .flatten()
+        .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; ").replace('\n', " "))
+        }
     }
-    for error in &report.errors {
-        tracing::error!("{error}");
-    }
-    Loaded {
-        tasks,
-        workspaces,
-        epics,
-        report,
+
+    /// Settles what didn't load, read from `dir`, which the caller has held
+    /// the profile lock for since.
+    pub fn load(self, dir: &Path) -> Loaded {
+        let files = self;
+        let mut report = Report::default();
+        let pair = "tasks or workspaces";
+        let mut tasks = settle(dir.join(tasks::FILE_NAME), files.tasks, pair, &mut report);
+        let mut workspaces = settle(
+            dir.join(workspaces::FILE_NAME),
+            files.workspaces,
+            pair,
+            &mut report,
+        );
+        let epics = settle(
+            dir.join(epics::FILE_NAME),
+            files.epics,
+            "epics",
+            &mut report,
+        );
+        // Each names the other's records by number, so one saved without the
+        // other could claim a number the unread file uses.
+        let blocked = [&tasks.file, &workspaces.file]
+            .into_iter()
+            .find_map(|file| match file {
+                StoreFile::Blocked(why) => Some(why.clone()),
+                _ => None,
+            });
+        if let Some(why) = blocked {
+            tasks.file = StoreFile::Blocked(why.clone());
+            workspaces.file = StoreFile::Blocked(why);
+        }
+        for error in &report.errors {
+            tracing::error!("{error}");
+        }
+        Loaded {
+            tasks,
+            workspaces,
+            epics,
+            report,
+        }
     }
 }
 
@@ -227,13 +242,14 @@ fn settle<T: Default>(path: PathBuf, read: Read<T>, what: &str, report: &mut Rep
     let stored = Stored {
         value,
         complete: listed && kept.is_empty() && !file.is_blocked(),
-        file,
         next_id: kept
             .iter()
-            .filter_map(|file| std::fs::read(file).ok())
-            .map(|bytes| next_id(&bytes))
+            .map(|file| floor(file))
+            // Its numbers are unknown for now.
+            .chain(file.is_blocked().then(tasks::now))
             .max()
             .unwrap_or(0),
+        file,
     };
     report.kept.extend(kept);
     stored
@@ -279,17 +295,88 @@ fn kept_files(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(kept)
 }
 
-/// The `next_id` a damaged store starts with, or 0.
-fn next_id(bytes: &[u8]) -> u64 {
-    let text = String::from_utf8_lossy(bytes);
-    text.split_once(r#""next_id":"#)
-        .map(|(_, rest)| rest.trim_start())
-        .and_then(|rest| {
-            // The number may be cut off without what ends it.
-            let end = rest.find(|c: char| !c.is_ascii_digit())?;
-            rest[..end].parse::<u32>().ok()
-        })
-        .map_or(0, u64::from)
+/// A number past every record's in the damaged copy `kept`: its `next_id`.
+/// Without one, records may be lost that nothing tells of, so the number is
+/// the Unix time it was set aside. That is past any number given out
+/// before, and numbers from there stay behind the clock.
+fn floor(kept: &Path) -> u64 {
+    let numbers = std::fs::read(kept)
+        .map(|bytes| Numbers::of(&bytes))
+        .unwrap_or_default();
+    let past_records = numbers.last.map_or(0, |id| id + 1);
+    let next = numbers.next.unwrap_or_else(|| {
+        let name = kept.file_name().unwrap_or_default().to_string_lossy();
+        name.rsplit_once(".damaged-")
+            .and_then(|(_, time)| time.split('-').next()?.parse().ok())
+            .filter(|time| *time <= MAX_ID)
+            .unwrap_or_else(tasks::now)
+    });
+    next.max(past_records)
+}
+
+/// The largest number JavaScript holds exactly; more is damage.
+const MAX_ID: u64 = (1 << 53) - 1;
+
+/// What a damaged store says of its numbers, as far as it's JSON.
+#[derive(Default, Debug, PartialEq)]
+struct Numbers {
+    /// The top-level `next_id`.
+    next: Option<u64>,
+    /// The highest `id` of a record: an object in a top-level array.
+    last: Option<u64>,
+}
+
+impl Numbers {
+    /// Reads `bytes` token by token, as a parser gives up at the damage.
+    fn of(bytes: &[u8]) -> Self {
+        let mut found = Self::default();
+        let mut open = Vec::new();
+        let (mut text, mut key): (&[u8], &[u8]) = (b"", b"");
+        let mut at = 0;
+        while let Some(&byte) = bytes.get(at) {
+            let start = at;
+            at += 1;
+            match byte {
+                b'"' => {
+                    while bytes.get(at).is_some_and(|b| *b != b'"') {
+                        at += if bytes[at] == b'\\' { 2 } else { 1 };
+                    }
+                    text = bytes.get(start + 1..at).unwrap_or_default();
+                    at += 1;
+                }
+                b':' => key = std::mem::take(&mut text),
+                b',' => key = b"",
+                b'{' | b'[' => {
+                    open.push(byte);
+                    key = b"";
+                }
+                b'}' | b']' => {
+                    open.pop();
+                    key = b"";
+                }
+                b'0'..=b'9' | b'-' => {
+                    while bytes
+                        .get(at)
+                        .is_some_and(|b| b.is_ascii_alphanumeric() || b"+-.".contains(b))
+                    {
+                        at += 1;
+                    }
+                    let number = std::str::from_utf8(&bytes[start..at])
+                        .ok()
+                        .and_then(|number| number.parse().ok())
+                        // Cut off at the end, it may lack digits.
+                        .filter(|number| at < bytes.len() && *number <= MAX_ID);
+                    match (&open[..], key) {
+                        (b"{", b"next_id") => found.next = found.next.max(number),
+                        (b"{[{", b"id") => found.last = found.last.max(number),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        found
+    }
 }
 
 #[cfg(test)]
@@ -342,6 +429,16 @@ mod tests {
             .collect()
     }
 
+    /// The records under another name, as from another version.
+    fn renamed(bytes: &[u8]) -> Vec<u8> {
+        let mut value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        let file = value.as_object_mut().unwrap();
+        let name = file.keys().find(|key| *key != "next_id").unwrap().clone();
+        let records = file.remove(&name).unwrap();
+        file.insert(format!("{name}z"), records);
+        serde_json::to_vec(&value).unwrap()
+    }
+
     fn truncated(bytes: &[u8]) -> Vec<u8> {
         bytes[..bytes.len() / 2].to_vec()
     }
@@ -356,7 +453,7 @@ mod tests {
     #[test]
     fn damaged_files_are_kept_through_later_changes() {
         for name in NAMES {
-            for damage in [truncated, incompatible] {
+            for damage in [truncated, incompatible, renamed] {
                 let dir = saved();
                 let path = dir.path().join(name);
                 let good = std::fs::read(&path).unwrap();
@@ -408,19 +505,18 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreadable_files_stay_and_are_not_saved_to() {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |path: &Path, mode| {
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
-        };
         for name in NAMES {
             let dir = saved();
             let path = dir.path().join(name);
             let good = std::fs::read(&path).unwrap();
             let before = others(dir.path(), name);
-            mode(&path, 0o000);
-            if std::fs::read(&path).is_ok() {
-                return; // Root reads anything.
-            }
+            // On a disk that's gone for now: unreadable even to root.
+            let disk = dir.path().join("disk");
+            let gone = dir.path().join("gone");
+            std::fs::create_dir(&disk).unwrap();
+            std::fs::rename(&path, disk.join(name)).unwrap();
+            std::os::unix::fs::symlink(disk.join(name), &path).unwrap();
+            std::fs::rename(&disk, &gone).unwrap();
             assert!(check(dir.path()).unwrap_err().contains("can't read"));
             let (mgr, report) = start(dir.path());
             assert!(report.kept.is_empty());
@@ -428,7 +524,8 @@ mod tests {
             change(&mgr);
             mgr.tasks.flush();
             mgr.tasks.stop();
-            mode(&path, 0o600);
+            std::fs::rename(&gone, &disk).unwrap();
+            assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
             assert_eq!(std::fs::read(&path).unwrap(), good, "{name}");
             // Tasks and workspaces name each other, so neither is saved alone.
             let after = others(dir.path(), name);
@@ -472,21 +569,98 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(start(dir.path()).0.workspaces.list().len(), 1);
         }
-        // Even with no number in the file, its task's isn't reused.
         let (mgr, report) = start(dir.path());
-        assert_eq!(create(&mgr, spec()).unwrap(), 8);
+        assert!(create(&mgr, spec()).unwrap() > 7);
         std::fs::remove_file(&report.kept[0]).unwrap();
         assert!(start(dir.path()).0.workspaces.list().is_empty());
     }
 
     #[test]
-    fn the_next_number_is_read_from_damaged_files() {
-        assert_eq!(next_id(b"{\n  \"next_id\": 136,\n  \"tasks\": [{"), 136);
-        assert_eq!(next_id(b"{\"next_id\":5}"), 5);
+    fn numbers_are_read_from_damaged_files() {
+        let of = |text: &str| {
+            let numbers = Numbers::of(text.as_bytes());
+            (numbers.next, numbers.last)
+        };
+        assert_eq!(
+            of("{\n  \"next_id\": 136,\n  \"tasks\": [{"),
+            (Some(136), None)
+        );
+        assert_eq!(of("{\"next_id\" :\t5}"), (Some(5), None));
+        assert_eq!(of("{\"next_id\": 4294967300, "), (Some(4294967300), None));
         // Cut off in the number, or nonsense.
-        assert_eq!(next_id(b"{\"next_id\": 13"), 0);
-        assert_eq!(next_id(b"{\"next_id\": 99999999999999999999, "), 0);
-        assert_eq!(next_id(b"{\"title\": \"\\\"next_id\\\": 9,\""), 0);
-        assert_eq!(next_id(b""), 0);
+        assert_eq!(of("{\"next_id\": 13"), (None, None));
+        assert_eq!(of("{\"next_id\": 99999999999999999999, "), (None, None));
+        assert_eq!(of("{\"next_id\": \"5\", "), (None, None));
+        // Records' own numbers, not those in text or deeper.
+        let records = r#"{"next_id": -2, "tasks": [{"id": 3, "title": "\"id\": 9, {[\\", "steps": [{"id": 70}]}, {"id": 8, "workspace": {"id": 90}, "x": [{"next_id": 80}"#;
+        assert_eq!(of(records), (None, Some(8)));
+        assert_eq!(of(""), (None, None));
+        assert_eq!(of("]}\"\\"), (None, None));
+    }
+
+    /// Alone, so no other file tells of the numbers used.
+    #[test]
+    fn numbers_are_not_reused_after_damage() {
+        let standalone = |mgr: &SessionManager| {
+            mgr.workspaces.transact(|saved| {
+                saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), None))
+            })
+        };
+        let path = |dir: &Scratch| dir.path().join(workspaces::FILE_NAME);
+        for (damaged, next) in [
+            (r#"{"next_id" : 2, "workspaces": [{"id": "x"}]}"#, Some(2)),
+            (
+                r#"{"next_id": 4294967300, "workspaces": [{"#,
+                Some(4294967300),
+            ),
+            (r#"{"next_id": 2, "workspaces": [{"id": 6, "#, Some(7)),
+            (r#"{"next_id": "x", "workspaces": [{"id": 1}]}"#, None),
+            ("", None),
+        ] {
+            let dir = Scratch::new();
+            std::fs::write(path(&dir), damaged).unwrap();
+            let before = tasks::now();
+            let (mgr, report) = start(dir.path());
+            let id = standalone(&mgr);
+            match next {
+                Some(next) => assert_eq!(id, next, "{damaged}"),
+                None => assert!(id >= before, "{damaged}"),
+            }
+            // Saved, so also once the copy is gone.
+            std::fs::remove_file(&report.kept[0]).unwrap();
+            assert_eq!(standalone(&start(dir.path()).0), id + 1);
+        }
+        // A copy that can't be read.
+        let dir = Scratch::new();
+        std::fs::create_dir(dir.path().join("workspaces.json.damaged-1700000000")).unwrap();
+        assert_eq!(standalone(&start(dir.path()).0), 1_700_000_000);
+    }
+
+    #[test]
+    fn a_released_workspaces_number_is_not_reused() {
+        let dir = Scratch::new();
+        let (mgr, _) = start(dir.path());
+        let task = create(&mgr, spec()).unwrap();
+        mgr.tasks.update(task, |t| t.released_workspace = Some(5));
+        // Lost without a copy, so only the task tells.
+        std::fs::remove_file(dir.path().join(workspaces::FILE_NAME)).ok();
+        let (mgr, _) = start(dir.path());
+        let next = create(&mgr, spec()).unwrap();
+        assert_eq!(mgr.tasks.set_workspace(next, |_| {}), 6);
+    }
+
+    /// What a team's start checked is what it loads.
+    #[test]
+    fn files_are_read_once() {
+        let dir = saved();
+        let files = Files::read(dir.path());
+        assert_eq!(files.check(), Ok(()));
+        std::fs::write(dir.path().join(tasks::FILE_NAME), "").unwrap();
+        let loaded = files.load(dir.path());
+        assert!(loaded.tasks.complete && loaded.report.kept.is_empty());
+        let mgr = manager();
+        mgr.tasks
+            .restore(dir.path(), loaded.tasks, loaded.workspaces);
+        assert_eq!(mgr.tasks.list().len(), 3);
     }
 }

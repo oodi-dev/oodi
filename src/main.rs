@@ -587,8 +587,9 @@ async fn main() {
     };
     let state_dir = state_file.as_deref().and_then(Path::parent);
     // A team's records are others' too, so an admin fixes them first.
-    if let Some(dir) = state_dir.filter(|_| team_url.is_some()) {
-        if let Err(error) = saved_state::check(dir) {
+    let saved_files = state_dir.map(saved_state::Files::read);
+    if let Some(files) = saved_files.as_ref().filter(|_| team_url.is_some()) {
+        if let Err(error) = files.check() {
             eprintln!(
                 "oodi: team mode: not starting, to keep the team's saved state: {error}. Repair \
                  the file or restore a copy of it, or move it away to start without it"
@@ -677,8 +678,8 @@ async fn main() {
     spawn_meta_change_handler(meta_rx, state.clone());
     update_check::spawn(state.clone());
     forge::status::spawn(state.clone());
-    if let Some(dir) = state_dir {
-        let saved = saved_state::load(dir);
+    if let Some((dir, files)) = state_dir.zip(saved_files) {
+        let saved = files.load(dir);
         {
             let mut mgr = state.write().await;
             mgr.set_state_report(saved.report);

@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::epics::EpicId;
-use crate::saved_state::StoreFile;
+use crate::saved_state::{StoreFile, Stored};
 use crate::tasks::TaskId;
 
 pub type WorkspaceId = u64;
@@ -300,9 +300,8 @@ impl Workspace {
 /// What `workspaces.json` holds.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 pub struct Saved {
-    #[serde(default)]
+    // Required: a file without its records or their count is damaged.
     pub next_id: WorkspaceId,
-    #[serde(default)]
     pub workspaces: Vec<Workspace>,
 }
 
@@ -328,6 +327,8 @@ impl Saved {
 struct Inner {
     saved: Saved,
     file: StoreFile,
+    /// Workspaces may be missing from `saved` (`Stored::complete`).
+    incomplete: bool,
     /// The last save failed, so the file lacks changes.
     unsaved: bool,
 }
@@ -423,15 +424,22 @@ impl Workspaces {
         })
     }
 
-    /// Takes `saved` as loaded from `file`, and saves changes there from
-    /// now on; `changed` if it differs from the file, for `ensure_saved`.
-    pub(crate) fn set_loaded(&self, file: StoreFile, saved: Saved, changed: bool) {
+    /// Takes the workspaces `stored`, and saves changes to its file from now
+    /// on; `changed` if it differs from the file, for `ensure_saved`.
+    pub(crate) fn set_loaded(&self, stored: Stored<Saved>, changed: bool) {
         let mut inner = self.inner.lock().unwrap();
-        inner.saved = saved;
-        inner.file = file;
+        inner.saved = stored.value;
+        inner.file = stored.file;
+        inner.incomplete = !stored.complete;
         inner.unsaved = changed;
         drop(inner);
         self.publish();
+    }
+
+    /// Whether workspaces may be missing as their file was damaged or
+    /// unreadable, so an unknown one isn't known to be gone.
+    pub fn incomplete(&self) -> bool {
+        self.inner.lock().unwrap().incomplete
     }
 
     /// Saves what the file lacks. Returns whether it holds every workspace,
@@ -580,7 +588,7 @@ mod tests {
         let path = dir.join(FILE_NAME);
         let (events, mut rx) = broadcast::channel(16);
         let workspaces = Workspaces::new(events);
-        workspaces.set_loaded(StoreFile::At(path.clone()), Saved::default(), false);
+        workspaces.set_loaded(crate::saved_state::load(&dir).workspaces, false);
         let id = workspaces.transact(|saved| {
             saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), Some(Owner::Task(4))))
         });

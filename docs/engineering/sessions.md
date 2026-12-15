@@ -11,7 +11,8 @@ profile.
 `saved_state.rs` loads `tasks.json`, `workspaces.json`, and `epics.json`
 beside `state.json`. All three are read before anything is repaired
 (`reattach`, `drop_orphans`), pruned (epic sessions, old chats), or saved. A
-missing file is a new store. One that exists but doesn't load is never
+missing file is a new store. One without its records or `next_id` is damaged,
+so both are required fields. One that exists but doesn't load is never
 overwritten:
 
 - In team mode the server doesn't start (exit status 2) and names the file.
@@ -21,9 +22,15 @@ overwritten:
   each other by number, so if either can't be read, neither saves.
 - While a damaged copy is there, now or at later starts, the store is
   incomplete (`Stored::complete`): nothing is pruned or deleted for lack of
-  its records, and new records are numbered from the copy's `next_id`. Check
-  `Tasks::incomplete` or `Epics::incomplete` before treating an unknown record
-  as gone, and use `Tasks::keeps_chat` before deleting a chat.
+  its records. Check `incomplete` on `Tasks`, `Workspaces`, or `Epics` before
+  treating an unknown record as gone, and use `Tasks::keeps_chat` before
+  deleting a chat. The runner holds tasks whose workspace didn't load, and
+  actions that could touch its panes or worktree are refused
+  (`Tasks::check_workspace`). Epics can't be closed or deleted while tasks or
+  workspaces are incomplete.
+- New records are numbered past the copy's `next_id` and records, read token by
+  token as the file may be cut off (`Numbers`). If `next_id` can't be read,
+  numbering goes on from the Unix time the file was set aside.
 - Tabs show a banner (`ClientConfig::state_errors`) for that run. Health's
   Saved tasks row also lists copies from earlier starts until they're deleted.
 

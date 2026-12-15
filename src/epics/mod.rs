@@ -165,9 +165,8 @@ pub struct EpicView {
 /// What `epics.json` holds.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 pub(crate) struct Saved {
-    #[serde(default)]
+    // Required: a file without its records or their count is damaged.
     next_id: EpicId,
-    #[serde(default)]
     epics: Vec<Epic>,
 }
 
@@ -219,10 +218,14 @@ impl Epics {
     pub(crate) fn restore(&self, dir: &Path, stored: Stored<Saved>) {
         let mut inner = self.inner.lock().unwrap();
         inner.saved = stored.value;
+        let raised = stored.next_id > inner.saved.next_id;
         inner.saved.next_id = inner.saved.next_id.max(stored.next_id);
         inner.dir = Some(dir.join(DIR_NAME));
         inner.file = stored.file;
         inner.incomplete = !stored.complete;
+        if raised {
+            Self::save(&inner);
+        }
         drop(inner);
         self.publish();
     }
@@ -676,7 +679,6 @@ mod tests {
         restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), Some(session));
         // Nor at later starts, until the user removes the file set aside.
-        assert!(!path.exists());
         restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), Some(session));
         assert_eq!(
@@ -692,6 +694,7 @@ mod tests {
         for kept in crate::saved_state::load(dir.path()).report.kept {
             std::fs::remove_file(kept).unwrap();
         }
+        std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), Some(session));

@@ -1606,9 +1606,8 @@ impl TaskAction {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Saved {
-    #[serde(default)]
+    // Required: a file without its records or their count is damaged.
     next_id: TaskId,
-    #[serde(default)]
     tasks: Vec<Task>,
     /// Unix seconds when the server last shut down, which ends the attempts
     /// it stopped; cleared once loaded.
@@ -1684,37 +1683,46 @@ impl Tasks {
         &self,
         dir: &Path,
         tasks: Stored<File>,
-        workspaces: Stored<crate::workspaces::Saved>,
+        mut workspaces: Stored<crate::workspaces::Saved>,
     ) {
         let File { mut saved, raw } = tasks.value;
         let Stored {
-            value: mut places,
-            file: places_file,
+            value: places,
             next_id,
             ..
-        } = workspaces;
+        } = &mut workspaces;
         let before = places.clone();
-        let mut changed = reattach(&mut saved.tasks, &mut places);
-        if migrate::convert(&raw, &mut saved.tasks, &mut places) {
+        // Never an id a task names or a workspace has, as when the file was
+        // lost or set aside. Before any is added.
+        let used = saved
+            .tasks
+            .iter()
+            .flat_map(|t| [t.workspace, t.released_workspace])
+            .flatten()
+            .chain(places.workspaces.iter().map(|w| w.id));
+        let past = used.max().map_or(0, |id| id + 1);
+        places.next_id = places.next_id.max(*next_id).max(past);
+        let mut changed = reattach(&mut saved.tasks, places);
+        if migrate::convert(&raw, &mut saved.tasks, places) {
             tracing::info!("giving saved tasks their workspaces");
             changed = true;
         }
         if tasks.complete {
-            drop_orphans(&saved.tasks, saved.next_id, &mut places);
+            drop_orphans(&saved.tasks, saved.next_id, places);
         }
-        // Never an id a workspace or task names, as when the other file was
-        // lost or set aside.
-        let owners = places.workspaces.iter().filter_map(|w| w.owner?.task());
-        let named = owners.max().map_or(0, |id| id + 1);
-        saved.next_id = saved.next_id.max(tasks.next_id).max(named);
-        let named = saved.tasks.iter().filter_map(|t| t.workspace).max();
-        places.next_id = places
-            .next_id
-            .max(next_id)
-            .max(named.map_or(0, |id| id + 1));
+        // Nor one a workspace names, for a task.
+        let used = places
+            .workspaces
+            .iter()
+            .filter_map(|w| w.owner?.task())
+            .chain(saved.tasks.iter().map(|t| t.id));
+        let past = used.max().map_or(0, |id| id + 1);
+        let next_id = saved.next_id.max(tasks.next_id).max(past);
+        changed |= next_id != saved.next_id;
+        saved.next_id = next_id;
         // Saved before tasks.json, which names them (`save`).
-        let unsaved = places != before;
-        self.workspaces.set_loaded(places_file, places, unsaved);
+        let unsaved = *places != before;
+        self.workspaces.set_loaded(workspaces, unsaved);
         self.profiles.load(dir.join(profiles::FILE_NAME));
         let mut inner = self.inner.lock().unwrap();
         inner.saved = saved;
@@ -1742,6 +1750,20 @@ impl Tasks {
     /// so a record no task names isn't known to be unused.
     pub fn incomplete(&self) -> bool {
         self.inner.lock().unwrap().incomplete
+    }
+
+    /// Refuses if `task`'s workspace is one that didn't load: which panes,
+    /// worktree, and branch are its own isn't known.
+    pub fn check_workspace(&self, task: &Placed) -> Result<(), String> {
+        match task.task.workspace {
+            Some(id) if task.workspace.is_none() && self.workspaces.incomplete() => Err(format!(
+                "Its workspace W{id} didn't load, as {} is damaged or can't be read. Restore \
+                 that file, or delete its damaged copy if you don't need it (Health lists it), \
+                 then restart oodi",
+                crate::workspaces::FILE_NAME
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// Whether chat `id`'s file must stay once no pane has the chat: a step
@@ -3110,6 +3132,19 @@ async fn act_inner(
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
     let id = task.id;
+    if matches!(
+        action,
+        TaskAction::Cancel { .. }
+            | TaskAction::RestartStep
+            | TaskAction::SwitchProvider { .. }
+            | TaskAction::FixChecks
+            | TaskAction::ResolveConflicts
+            | TaskAction::Merge
+            | TaskAction::CleanUp { .. }
+            | TaskAction::Delete
+    ) {
+        state.read().await.tasks.check_workspace(&task)?;
+    }
     let done: Result<(), String> = match action {
         TaskAction::Cancel { keep_workspace } => {
             let kept = keep_workspace.then(|| task.workspace.clone()).flatten();

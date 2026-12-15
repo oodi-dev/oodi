@@ -1870,7 +1870,8 @@ mod tests {
         let (_, repo) = repo().await;
         let dir = repo.with_file_name("state");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("tasks.json"), "{}").unwrap();
+        let empty = r#"{"next_id": 1, "tasks": []}"#;
+        std::fs::write(dir.join("tasks.json"), empty).unwrap();
         let load = async || {
             let mut mgr = crate::tasks::tests::loaded_from(&dir);
             mgr.create_session(Some("other".into())).await;
