@@ -75,6 +75,14 @@ still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
 `astryx-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
+Without pane titles, `PaneCorner` shows the pane's number, agent status, and
+other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
+cover no output. The strip is always there: badges coming and going mustn't
+resize the PTY. Keep them within its height. As panes narrow, status, owner,
+and pull request truncate first, and below 16rem the owner and pull request go,
+so Show chat, the LaTeX toggle, and the number stay inside the pane
+(`pane-corner-browser-test.ts`).
+
 ## Chat headers
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
@@ -182,6 +190,14 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
+In `AppFrame`, changing the Agents page, resizing the window or toggling the
+sidebar reveals the selected link. Keep following it as Views and the status
+move in or out of the scroller. Scroll padding clears both fades. Scrolling
+away suspends tracking through background changes (including extra rows
+of task dots on the rail). Scrolling the link fully back into view resumes it.
+Compare only the observed sizes to distinguish reflow from manual scrolling.
+A reconnect indicator below the link can change the scroll height alone.
+
 Live panes uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
 Showing a mirror or shrinking the list keeps a visible selection in view.
@@ -213,6 +229,13 @@ Track focus inside the tile area and clear it on blur. If repacking removes
 the focused control and leaves focus on `<body>`, focus the visible Live
 panes view so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
+
+Tasks and Needs you share a text filter across layouts. On narrow screens
+an empty List keeps the toolbar while the query is active or the field is
+focused. Deleting the last character keeps the field editable until blur.
+Escape and the clear button collapse the empty toolbar immediately. If a
+resize or layout switch removes the focused section, Agents takes focus
+so page keys still work. Timeline always keeps the layout switch.
 
 Needs you is the Tasks page filtered
 to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only

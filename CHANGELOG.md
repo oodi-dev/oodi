@@ -17,11 +17,20 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The Agents sidebar keeps the selected page visible when you resize the
+  window, including when the sidebar is collapsed
+  ([#464](https://github.com/oodi-dev/oodi/pull/464)).
+- On narrow screens, empty lists in Tasks and Needs you keep the active
+  filter visible so you can tap to clear it
+  ([#465](https://github.com/oodi-dev/oodi/pull/465)).
 - Keyboard focus rings in Agents no longer cover text and step bars
   ([#462](https://github.com/oodi-dev/oodi/pull/462)).
 - When no commands match your search, the command palette shows only
   Esc to close it
   ([#463](https://github.com/oodi-dev/oodi/pull/463)).
+- The pane number and the badges beside it no longer cover the end of the
+  terminal's first row. They sit in a slim strip above the output
+  ([#467](https://github.com/oodi-dev/oodi/pull/467)).
 - Keep the New task form's dropdowns, including Reviewers' questions and
   Merging, inside the dialog on small phones
   ([#466](https://github.com/oodi-dev/oodi/pull/466)).

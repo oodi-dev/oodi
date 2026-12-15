@@ -46,6 +46,132 @@ try {
   await page.locator('[data-agents-view="tasks"]').waitFor();
   await settled(page);
 
+  const phone = { width: 390, height: 680 };
+  const clear = page.getByRole('button', { name: 'Clear Filter tasks' });
+  const emptyTasks = page.getByRole('heading', { name: 'No tasks yet' });
+  await step('resize keeps the active task filter clearable on an empty list', async () => {
+    await page.setViewportSize(desktop);
+    await filter.fill('zzzz');
+    await page.setViewportSize(phone);
+    await settled(page);
+    assert(await emptyTasks.isVisible());
+    assert.equal(await filter.inputValue(), 'zzzz');
+    await expectEscape('clear filter');
+    await clear.click();
+    await settled(page);
+    assert.equal(await filter.count(), 0);
+    assert(await focusMatches(page, '[data-agents-view]'));
+    assert(await emptyTasks.isVisible());
+    await expectAgentsHints(page, ['t: timeline'], ['esc: clear filter', '/: filter']);
+  });
+
+  const filterTimelineThenList = async () => {
+    await press('t');
+    assert(await page.getByRole('radio', { name: 'Timeline', exact: true }).isChecked());
+    await filter.fill('zzzz');
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await settled(page);
+    assert(await emptyTasks.isVisible());
+    assert.equal(await filter.inputValue(), 'zzzz');
+    assert(await clear.isVisible());
+  };
+  const escapeEmptyFilter = async () => {
+    await expectEscape('clear filter');
+    await press('Escape');
+    assert.equal(await filter.count(), 0);
+    assert(await focusMatches(page, '[data-agents-view]'));
+  };
+
+  await step('Escape works when resizing removes the focused empty detail', async () => {
+    await page.setViewportSize(desktop);
+    await filter.fill('zzzz');
+    await detail.focus();
+    await page.setViewportSize(phone);
+    await settled(page);
+    await escapeEmptyFilter();
+  });
+
+  await step('Escape works immediately after switching from Timeline to List', async () => {
+    await filterTimelineThenList();
+    await escapeEmptyFilter();
+    await filterTimelineThenList();
+    await press('/');
+    assert(await focusMatches(page, '[data-agent-filter] input'));
+    await escapeEmptyFilter();
+  });
+
+  await step('clicks on empty list controls survive deleting the last character', async () => {
+    await filterTimelineThenList();
+    await filter.fill('z');
+    await press('Backspace');
+    assert.equal(await filter.inputValue(), '');
+    const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
+    await timeline.click();
+    await settled(page);
+    assert(await timeline.isChecked());
+
+    await filter.fill('z');
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await settled(page);
+    await press('/');
+    await press('Backspace');
+    assert.equal(await filter.inputValue(), '');
+    await page.locator('[data-task-view]').getByRole('button', { name: 'New task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New task' });
+    await dialog.waitFor();
+    await press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('editing through an empty query keeps typing in the field until blur', async () => {
+    await filterTimelineThenList();
+    await filter.fill('zz');
+    await press('Backspace');
+    await press('Backspace');
+    await press('n');
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await filter.inputValue(), 'n');
+    await filter.fill(' ');
+    assert(await focusMatches(page, '[data-agent-filter] input'));
+    await filter.blur();
+    await settled(page);
+    assert.equal(await filter.count(), 0);
+  });
+
+  await step('a task arriving keeps the query and focus, and Needs you shares the query', async () => {
+    await page.setViewportSize(desktop);
+    await filter.fill('zzzz');
+    await page.setViewportSize(phone);
+    await settled(page);
+    await press('/');
+    assert(await focusMatches(page, '[data-agent-filter] input'));
+    const response = await fetch(`${url}/api/tasks`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'Other', repo, implementer: { cli: 'claude' }, draft: true }),
+    });
+    assert(response.ok, `create draft: ${response.status}`);
+    await page.getByText('No tasks match the filter.').waitFor();
+    assert(await focusMatches(page, '[data-agent-filter] input'));
+    assert.equal(await filter.inputValue(), 'zzzz');
+    assert.equal(await page.locator('[data-task-row]').count(), 0);
+    await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await settled(page);
+    assert(await focusMatches(page, '[data-agents-view]'));
+    await page.keyboard.press('Control+a');
+    await press('n');
+    await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+    assert.equal(await filter.inputValue(), 'zzzz');
+    assert(await clear.isVisible());
+    await press('Escape');
+    assert.equal(await filter.count(), 0);
+    await page.keyboard.press('Control+a');
+    await press('t');
+    await page.locator('[data-task-row]').waitFor();
+    assert.equal(await filter.inputValue(), '');
+  });
+
   for (const kind of ['epic', 'workspace'] as const) {
     const list = `/agents/${kind}s`;
     const rows = page.locator(`[data-${kind}-row]`);
