@@ -35,6 +35,11 @@ actions, saved state, and API types can change in any release.
   company account and keep their tasks and home. Only admins keep passkeys,
   invites are off, and Settings → Members shows how each person signs in
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A129-link-members-to-sso)).
+- Team mode: with single sign-on, oodi checks hourly whether the provider still
+  admits each member and follows their role. Someone it refuses loses their
+  sessions, terminals, and passkeys until they sign in through it again;
+  outages change nothing. Settings → Members shows the last check
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A130-suspend-refused-members)).
 
 ### Changed
 
@@ -45,6 +50,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- A change to a task, workspace, or epic that can't be saved, for example on a
+  full disk, now fails with an error instead of being lost at the next restart.
+  oodi keeps retrying the changes it makes itself, and Health shows failed
+  saves and low disk space
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A136-report-failed-saves)).
 - oodi no longer replaces a damaged or unreadable tasks, workspaces, or epics
   file with an empty one. It keeps the file and tells you where it is. In team
   mode the server doesn't start until the file is fixed, and `oodi upgrade`

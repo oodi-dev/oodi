@@ -37,7 +37,7 @@ impl RunAs {
 
     /// As `member`, as `actor` does. Only no member, team mode off, and
     /// platforms without homes give the server: a member who is gone,
-    /// disabled, or without a valid handle is an error.
+    /// disabled, suspended, or without a valid handle is an error.
     pub async fn member(member: Option<Uuid>) -> Result<Self, String> {
         let (Some(id), Some(team)) = (member, super::get()) else {
             return Ok(Self::server());

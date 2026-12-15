@@ -828,7 +828,7 @@ impl PtyHandle {
 
         // Before anything is taken, so a pane whose home can't be made yet
         // can start once an admin fixes it.
-        // An owner who is gone or disabled fails it, rather than run it as
+        // An owner who is gone, disabled, or suspended fails it, rather than run it as
         // the server.
         let member_home = match (&self.guest, self.owner, crate::team::get()) {
             (None, Some(owner), Some(team)) if cfg!(unix) => Some(team.work_home(owner)?),

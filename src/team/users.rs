@@ -35,6 +35,11 @@ pub struct Member {
     pub photo: Option<String>,
     #[serde(default)]
     pub disabled: bool,
+    /// The identity provider no longer admits them (`sso_checks.rs`), or can't
+    /// be asked and their last session ended (`Store::suspend_ended`), until
+    /// they sign in through it again. Disabling is an admin's act instead.
+    #[serde(default)]
+    pub suspended: bool,
     #[serde(default)]
     pub sign_in: Vec<SignInMethod>,
     /// Signed-in browsers; a session cookie names one, so signing out ends
@@ -95,6 +100,14 @@ pub struct SsoIdentity {
     /// returned from the API; `None` if the provider gave none.
     #[serde(default)]
     pub refresh_token: Option<String>,
+    /// The client ID `refresh_token` was issued to: another's would be
+    /// refused as if the member were.
+    #[serde(default)]
+    pub client_id: Option<String>,
+    /// When the provider last said it admits them: a sign-in or a check, in
+    /// Unix seconds.
+    #[serde(default)]
+    pub checked: Option<u64>,
 }
 
 impl SsoIdentity {
@@ -147,6 +160,11 @@ fn b64() -> base64::engine::GeneralPurpose {
 }
 
 impl Member {
+    /// Neither disabled here nor suspended by the provider.
+    pub fn active(&self) -> bool {
+        !self.disabled && !self.suspended
+    }
+
     pub fn passkeys(&self) -> impl Iterator<Item = &MemberPasskey> {
         self.sign_in.iter().filter_map(|method| match method {
             SignInMethod::Passkey(passkey) => Some(passkey),
@@ -237,16 +255,16 @@ impl Store {
         Some(member)
     }
 
-    /// Who `removed`'s work passes to: `by`, an enabled member other than
-    /// them, else the first enabled admin other than them.
+    /// Who `removed`'s work passes to: `by`, an active member other than
+    /// them, else the first active admin other than them.
     pub fn successor(&self, removed: Uuid, by: Option<Uuid>) -> Option<Uuid> {
-        let enabled = |m: &&Member| m.id != removed && !m.disabled;
+        let active = |m: &&Member| m.id != removed && m.active();
         by.and_then(|by| self.member(by))
-            .filter(enabled)
+            .filter(active)
             .or_else(|| {
                 self.members
                     .iter()
-                    .filter(enabled)
+                    .filter(active)
                     .find(|m| m.role == Role::Admin)
             })
             .map(|m| m.id)
@@ -352,12 +370,68 @@ impl Store {
         changed
     }
 
-    /// The enabled member whose live session `id` is, while what it signed
+    /// Ends `id`'s access until they sign in through the provider again.
+    pub fn suspend(&mut self, id: Uuid) {
+        if let Some(member) = self.member_mut(id) {
+            member.suspended = true;
+            // Signing in again doesn't revive them.
+            member.sessions.clear();
+        }
+    }
+
+    /// Suspends members whose access at `issuer` ended with their last session
+    /// from it, as there is no refresh token to ask about them with. A passkey
+    /// session doesn't prolong it. Returns them.
+    pub fn suspend_ended(&mut self, issuer: Option<&str>, now: u64) -> Vec<Uuid> {
+        let ended = self.ended(issuer, now);
+        for id in &ended {
+            self.suspend(*id);
+            tracing::info!(member = %id, "team: suspended: their last session ended, and there is no refresh token to check them with");
+        }
+        ended
+    }
+
+    /// Whom `suspend_ended` would suspend.
+    pub fn ended(&self, issuer: Option<&str>, now: u64) -> Vec<Uuid> {
+        let Some(issuer) = issuer else {
+            return Vec::new();
+        };
+        self.members
+            .iter()
+            .filter(|m| {
+                !m.suspended
+                    && m.identities()
+                        .any(|i| i.issuer == issuer && i.refresh_token.is_none())
+                    && !m.sessions.iter().any(|s| {
+                        s.expires > now
+                            && matches!(&s.method, SessionMethod::Sso { issuer: from, .. } if from == issuer)
+                    })
+            })
+            .map(|m| m.id)
+            .collect()
+    }
+
+    /// Disables suspended members whom signing in at `issuer` can't restore,
+    /// as the provider changed or SSO is off, so that only an admin lets them
+    /// back in. Returns whether there were any.
+    pub fn disable_stranded(&mut self, issuer: Option<&str>) -> bool {
+        let mut changed = false;
+        for member in self.members.iter_mut().filter(|m| m.suspended) {
+            if !issuer.is_some_and(|issuer| member.linked(issuer)) {
+                member.suspended = false;
+                member.disabled = true;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The active member whose live session `id` is, while what it signed
     /// in with is still theirs.
     pub fn signed_in(&self, id: &[u8; 16], now: u64) -> Option<&Member> {
         let id = b64().encode(id);
         self.members.iter().find(|m| {
-            !m.disabled
+            m.active()
                 && m.sessions
                     .iter()
                     .any(|s| s.id == id && s.expires > now && m.has_method(&s.method))
@@ -389,21 +463,14 @@ impl Store {
         Some(id)
     }
 
-    /// Ends session `id`, returning it and its member to put back if the
-    /// store can't be saved.
-    pub fn end_session(&mut self, id: &[u8; 16]) -> Option<(Uuid, MemberSession)> {
+    /// Ends session `id`. Returns whether there was one.
+    pub fn end_session(&mut self, id: &[u8; 16]) -> bool {
         let id = b64().encode(id);
-        self.members.iter_mut().find_map(|m| {
-            let index = m.sessions.iter().position(|s| s.id == id)?;
-            Some((m.id, m.sessions.remove(index)))
+        self.members.iter_mut().any(|m| {
+            let before = m.sessions.len();
+            m.sessions.retain(|s| s.id != id);
+            m.sessions.len() != before
         })
-    }
-
-    /// Drops session `id`, or puts one `end_session` took back.
-    pub fn restore_session(&mut self, member: Uuid, session: MemberSession) {
-        if let Some(member) = self.member_mut(member) {
-            member.sessions.push(session);
-        }
     }
 
     /// Forgets a session `start_session` just recorded.
@@ -473,48 +540,49 @@ impl Store {
         Some(self.invites.remove(index))
     }
 
-    /// Drops invites whose creator is no longer an enabled admin, so
+    /// Drops invites whose creator is no longer an active admin, so
     /// disabling, removing, or demoting an admin revokes the links they
     /// sent. The access token's (`created_by: None`) stay.
     pub fn drop_orphaned_invites(&mut self) {
         let admins: Vec<Uuid> = self
             .members
             .iter()
-            .filter(|m| m.role == Role::Admin && !m.disabled)
+            .filter(|m| m.role == Role::Admin && m.active())
             .map(|m| m.id)
             .collect();
         self.invites
             .retain(|i| i.created_by.is_none_or(|by| admins.contains(&by)));
     }
 
-    /// Whether an enabled member with `role` has a passkey but no account
+    /// Whether an active member with `role` has a passkey but no account
     /// linked at `issuer`.
     pub fn awaits_links(&self, issuer: &str, role: Role) -> bool {
         self.members.iter().any(|m| {
-            m.role == role && !m.disabled && !m.linked(issuer) && m.passkeys().next().is_some()
+            m.role == role && m.active() && !m.linked(issuer) && m.passkeys().next().is_some()
         })
     }
 
-    /// Whether an enabled admin has a passkey.
+    /// Whether an active admin has a passkey.
     pub fn has_admin(&self) -> bool {
         !self.needs_bootstrap()
     }
 
-    /// Whether an enabled admin can sign in, by passkey or, with SSO, at the
+    /// Whether an active admin can sign in, by passkey or, with SSO, at the
     /// provider `issuer`.
     pub fn has_any_admin(&self, issuer: Option<&str>) -> bool {
         self.has_admin()
-            || self.members.iter().any(|m| {
-                m.role == Role::Admin && !m.disabled && issuer.is_some_and(|i| m.linked(i))
-            })
+            || self
+                .members
+                .iter()
+                .any(|m| m.role == Role::Admin && m.active() && issuer.is_some_and(|i| m.linked(i)))
     }
 
-    /// Until an enabled admin has a passkey, one can be set up.
+    /// Until an active admin has a passkey, one can be set up.
     pub fn needs_bootstrap(&self) -> bool {
         !self
             .members
             .iter()
-            .any(|m| m.role == Role::Admin && !m.disabled && m.passkeys().next().is_some())
+            .any(|m| m.role == Role::Admin && m.active() && m.passkeys().next().is_some())
     }
 }
 
@@ -597,6 +665,7 @@ mod tests {
             last_sign_in: None,
             photo: None,
             disabled: false,
+            suspended: false,
             sign_in: if passkey {
                 vec![SignInMethod::Passkey(MemberPasskey {
                     id: b64().encode(b"credential"),
@@ -729,8 +798,8 @@ mod tests {
         let phone = store
             .start_session(id, passkey.clone(), 1_000, lifetime)
             .unwrap();
-        assert!(store.end_session(&laptop).is_some());
-        assert!(store.end_session(&laptop).is_none());
+        assert!(store.end_session(&laptop));
+        assert!(!store.end_session(&laptop));
         assert!(store.signed_in(&laptop, 1_000).is_none());
         assert!(store.signed_in(&phone, 1_000).is_some());
         // Expired, or its passkey removed.
@@ -843,6 +912,8 @@ mod tests {
             created: 0,
             last_used: None,
             refresh_token: None,
+            client_id: None,
+            checked: None,
         }));
         store.members.push(ada);
         assert_eq!(store.sso_member("https://idp", "ada").unwrap().id, id);

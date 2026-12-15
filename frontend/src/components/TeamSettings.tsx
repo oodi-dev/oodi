@@ -31,7 +31,7 @@ import type {
 import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
-import { disableNote, signInMethods } from '../lib/memberSignIn';
+import { checkSummary, disableNote, failedTitle, signInMethods } from '../lib/memberSignIn';
 import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
 import { needsPasskey } from './AuthGate';
@@ -134,6 +134,39 @@ function InviteLink({ invite }: { invite: CreatedInvite }) {
         shown again.
       </Text>
     </VStack>
+  );
+}
+
+/** When the identity provider was last asked about the members, and what went wrong if it didn't answer. */
+function ProviderChecks({ members, sso }: { members: MemberView[]; sso: string }) {
+  const summary = checkSummary(members);
+  if (!summary) return null;
+  const { at, failed } = summary;
+  const last = at !== null && <Timestamp value={at} format="auto" type="inherit" color="inherit" />;
+  if (failed) {
+    return (
+      <Banner
+        status="warning"
+        title={failedTitle(failed.names, sso)}
+        description={
+          <>
+            {failed.reason} They keep their access meanwhile.{' '}
+            {last ? <>Last successful check: {last}.</> : 'No check has succeeded yet.'}
+          </>
+        }
+      />
+    );
+  }
+  return (
+    <HStack gap={1} vAlign="center">
+      <Text type="supporting" color="secondary">
+        Last checked with {sso}: {last || 'not yet'}
+      </Text>
+      <InfoTip
+        label={`About checks with ${sso}`}
+        content={`oodi asks ${sso} about hourly whether it still admits each member. One it refuses is suspended: their tabs and connections close, and they have no access until they sign in with ${sso} again.`}
+      />
+    </HStack>
   );
 }
 
@@ -309,6 +342,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
             onClick={() => void load()}
           />
         </HStack>
+        {me.sso && <ProviderChecks members={members} sso={me.sso} />}
         <List hasDividers edge="flush" aria-label="Members">
           {members.map((member) => {
             const self = member.id === me.id;
@@ -322,6 +356,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                     <Text>{self ? `${member.name} (you)` : member.name}</Text>
                     {member.role === 'admin' && <Badge label="Admin" variant="info" />}
                     {member.disabled && <Badge label="Disabled" variant="warning" />}
+                    {member.suspended && <Badge label="Suspended" variant="warning" />}
                   </HStack>
                 }
                 description={
@@ -346,7 +381,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                     items={[
                       {
                         label: member.role === 'admin' ? 'Make member' : 'Make admin',
-                        // The provider sets it at each sign-in.
+                        // The provider sets it at each sign-in and check.
                         ...(me.sso && member.linked
                           ? { isDisabled: true, description: `${me.sso} sets their role` }
                           : {

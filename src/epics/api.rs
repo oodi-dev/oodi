@@ -65,6 +65,7 @@ pub(crate) async fn list_epics(State(state): State<AppState>) -> Response {
         (status = 200, description = "The new epic", body = EpicSummary),
         (status = 400, description = "An invalid epic, or no state directory to keep its docs in; or the epic was created but its planner didn't start", body = String, content_type = "text/plain",
             headers(("X-Oodi-Epic" = u64, description = "The epic created before its planner was refused"))),
+        (status = 500, description = "The epic couldn't be saved, so it wasn't created", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn create_epic(
@@ -87,6 +88,9 @@ pub(crate) async fn create_epic(
                 error.message,
             )
                 .into_response(),
+            None if error.unsaved => {
+                (StatusCode::INTERNAL_SERVER_ERROR, error.message).into_response()
+            }
             None => (StatusCode::BAD_REQUEST, error.message).into_response(),
         },
     }
@@ -157,7 +161,7 @@ pub(crate) async fn epic_context(
         (status = 200, description = "The epic after it", body = EpicSummary),
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such epic", body = String, content_type = "text/plain"),
-        (status = 409, description = "Refused", body = String, content_type = "text/plain"),
+        (status = 409, description = "Refused, or it couldn't be saved", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn epic_action(

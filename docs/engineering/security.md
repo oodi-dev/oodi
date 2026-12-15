@@ -264,6 +264,34 @@ its method (`SessionMethod`) and lasts `session-hours`; sessions from a
 provider no longer configured end at startup (`use_sso`). The sign-in page
 leads with the provider's button, and shows the first admin's setup form only
 for a setup link.
+`team/sso_checks.rs` (started by `spawn_maintenance`) uses each linked
+member's refresh token every 50 to 60 minutes, also without a session and while
+disabled. A refusal of the person (`check_failure`: `invalid_grant`,
+`interaction_required`, `login_required`, `consent_required`, `access_denied`,
+or an ID token that breaks the provider's rules) sets `Member::suspended`,
+clears their sessions, cuts their connections, and drops the spent token, so
+Google asks for consent again. `Member::active` (neither disabled nor suspended)
+is what sessions, pane tokens, `is_admin`, `work_home`, passkey sign-in, and
+"has an admin" ask; only `sso_admit` lifts a suspension. Any other error suspends
+nobody, known or not: 5xx and 429 whatever their body says (`HttpError::Busy`),
+`invalid_client`, unreadable answers, invalid ID tokens. It is kept in memory
+(`check_failures`) as `MemberView::check_error` and retried after 5 to 10
+minutes; `SsoIdentity::checked` is the last success. A rotated token is kept even
+then. A refreshed ID token, if any, sets the role as a sign-in does, past the
+last-admin check; it has no nonce to match, and must be the same subject's.
+Google doesn't promise `hd` or `email` in it, so missing ones change nothing.
+Answers to an older token, or from before a newer sign-in, don't undo it
+(`settle_check`). Another subject's
+replacement token is never kept. `SsoIdentity::client_id` is the client a token
+was issued to: after `client-id` changes, old tokens aren't sent, since the
+provider would refuse them as it does people, but reported, until a sign-in (for
+Google, with consent) replaces them. Without a refresh token, a member is
+suspended when their last SSO session ends; passkey sessions don't count
+(`Store::suspend_ended`). Signing out applies that at once, and after expiry
+`Team::store`, the only way to lock the store outside tests, does before anyone
+reads it; `cut_expired` then closes connections, apart from provider requests. What a check finds applies even
+if the store can't be saved. At startup, suspended members not linked at the
+configured issuer become disabled (`disable_stranded`), as nothing could lift it.
 After the callback answers, a task fetches the member's photo
 (`Team::fetch_photo`, `team/photos.rs`), so it can't delay or fail a sign-in:
 Google's `picture` claim, only from `https://*.googleusercontent.com`, or
@@ -302,7 +330,7 @@ owner, `control::create`; amending, starting, or promoting keeps it), and the
 runner (`advance`), task actions (`act_within`), planners
 (`planner::start`/`adopt`/`tend`), compactions, and an epic's or task's
 workspace (`workspaces::control::created_by`) act as them, after
-`RunAs::member` checks the owner: one gone or disabled fails visibly, never
+`RunAs::member` checks the owner: one gone, disabled, or suspended fails visibly, never
 falling back to the server (but `Cancel` and `CleanUp` then run as whoever
 asks, `tasks::acts_as`). Only the owner's idle agent or shell is reused
 (`promote::idle_agent`, `planner::found_agent`, `target_pane`). Commands for
@@ -312,12 +340,12 @@ requests are its owner's. In team mode an owned pane's shell, and its popups, ge
 `p1.<pane>.<HMAC>` (`Keys::pane_token`, under `state.session-key`, derived,
 never stored) as `OODI_AUTH_TOKEN`; `protect_team` takes it only as Bearer,
 never relayed, as `Principal::Pane { pane, owner }` while the pane exists and
-its owner is enabled (`Team::pane_principal` reads the `SessionManager`).
+its owner is active (`Team::pane_principal` reads the `SessionManager`).
 It acts as the owner, role included. Unowned panes keep the access token,
 guests' shells the guest token, and `load_token` ignores a pane token in the
 server's environment (`auth::env_token`). `team::while_valid` ends what a
 pane token keeps open (its handler and streamed body in `protect_team`, and
-each WebSocket handler) once the pane closes or its owner is disabled.
+each WebSocket handler) once the pane closes or its owner is disabled or suspended.
 `oodi upgrade` in a pane uses the pane's URL and token, as other commands do.
 Members have a `handle` (`users.rs`: from the email or name, unique, assigned
 by `Store::add` and on load, never changed, and kept in `retired_handles` once

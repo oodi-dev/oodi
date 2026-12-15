@@ -847,7 +847,7 @@ async fn deleting_claims_the_epic_and_creating_lists_it_once_ready() {
             Some(id),
             None,
         );
-        assert!(joined.unwrap_err().contains("being deleted"));
+        assert!(joined.unwrap_err().message().contains("being deleted"));
     }
     state.read().await.epics.release(id);
     // A deletion that fails releases its claim, keeping the epic.

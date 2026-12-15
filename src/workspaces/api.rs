@@ -73,6 +73,7 @@ pub(crate) async fn list_workspaces(State(state): State<AppState>) -> Response {
         (status = 200, description = "The new workspace, setting up", body = WorkspaceSummary),
         (status = 400, description = "An invalid workspace", body = String, content_type = "text/plain"),
         (status = 409, description = "The caller is in a task's pane", body = String, content_type = "text/plain"),
+        (status = 500, description = "The workspace couldn't be saved, so it wasn't created", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn create_workspace(
@@ -89,6 +90,9 @@ pub(crate) async fn create_workspace(
         Ok(ws) => Json(ws).into_response(),
         Err(CreateError::TaskPane(error)) => (StatusCode::CONFLICT, error).into_response(),
         Err(CreateError::Invalid(error)) => (StatusCode::BAD_REQUEST, error).into_response(),
+        Err(CreateError::Unsaved(error)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
+        }
     }
 }
 
@@ -132,7 +136,7 @@ pub(crate) async fn get_workspace(
         (status = 200, description = "The workspace after it", body = WorkspaceSummary),
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such workspace", body = String, content_type = "text/plain"),
-        (status = 409, description = "Refused, with what a cleanup would lose, or Git failed, or an invalid task", body = WorkspaceError),
+        (status = 409, description = "Refused, with what a cleanup would lose, or Git failed, it couldn't be saved, or an invalid task", body = WorkspaceError),
     ),
 ))]
 pub(crate) async fn workspace_action(

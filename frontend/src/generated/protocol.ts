@@ -1374,6 +1374,12 @@ invited_by: string | null,
  */
 last_sign_in: number | null, disabled: boolean,
 /**
+ * Whether they have no access until they sign in through the identity
+ * provider again: it no longer admits them, or it gave oodi no way to
+ * check and their last session ended.
+ */
+suspended: boolean,
+/**
  * How many passkeys they can sign in with. With single sign-on, only
  * admins can; others use theirs once, to link their account.
  */
@@ -1382,7 +1388,17 @@ passkeys: number,
  * Whether they sign in through the identity provider, which then sets
  * their role.
  */
-linked: boolean, };
+linked: boolean,
+/**
+ * When it last said it admits them, at a sign-in or an hourly check, in
+ * Unix seconds. `null` if never, or for anyone not linked.
+ */
+checked: number | null,
+/**
+ * Why the latest check got no answer, if it didn't. That suspends
+ * nobody.
+ */
+check_error: string | null, };
 
 // prettier-ignore
 export type MemberRemoval = {

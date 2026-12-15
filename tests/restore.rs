@@ -157,6 +157,12 @@ async fn get(fixture: &Fixture, id: u64) -> Value {
     fixture.request("GET", &path, None).await.unwrap()
 }
 
+/// The reply's status and body.
+async fn reply(fixture: &Fixture, method: &str, path: &str, body: Option<Value>) -> (u16, String) {
+    let response = fixture.send(method, path, body).await.unwrap();
+    (response.status().as_u16(), response.text().await.unwrap())
+}
+
 fn lines(path: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
@@ -233,12 +239,12 @@ async fn nothing_acts_after_a_restore_until_resumed() {
         assert!(!lines(&calls).iter().any(pr), "{:?}", lines(&calls));
 
         let new = Some(task("New", "", &repo));
-        let (status, body) = fixture.reply("POST", "/api/tasks", new).await.unwrap();
+        let (status, body) = reply(&fixture, "POST", "/api/tasks", new).await;
         assert!(status >= 400 && body.contains("paused"), "{status} {body}");
         let action = format!("/api/tasks/{running}/action");
         for action_type in ["restart_step", "retry", "merge"] {
             let body = Some(json!({ "type": action_type }));
-            let (status, body) = fixture.reply("POST", &action, body).await.unwrap();
+            let (status, body) = reply(&fixture, "POST", &action, body).await;
             assert!(status >= 400 && body.contains("paused"), "{status} {body}");
         }
         fixture.stop();

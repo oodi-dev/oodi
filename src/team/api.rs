@@ -40,12 +40,23 @@ pub struct MemberView {
     #[cfg_attr(test, ts(type = "number | null"))]
     pub last_sign_in: Option<u64>,
     pub disabled: bool,
+    /// Whether they have no access until they sign in through the identity
+    /// provider again: it no longer admits them, or it gave oodi no way to
+    /// check and their last session ended.
+    pub suspended: bool,
     /// How many passkeys they can sign in with. With single sign-on, only
     /// admins can; others use theirs once, to link their account.
     pub passkeys: usize,
     /// Whether they sign in through the identity provider, which then sets
     /// their role.
     pub linked: bool,
+    /// When it last said it admits them, at a sign-in or an hourly check, in
+    /// Unix seconds. `null` if never, or for anyone not linked.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub checked: Option<u64>,
+    /// Why the latest check got no answer, if it didn't. That suspends
+    /// nobody.
+    pub check_error: Option<String>,
 }
 
 /// A pending invite. Its code is only in the link, shown once.
@@ -191,8 +202,14 @@ impl Team {
                 .map(|by| by.name.clone()),
             last_sign_in: member.last_sign_in,
             disabled: member.disabled,
+            suspended: member.suspended,
             passkeys: member.passkeys().count(),
             linked: self.issuer().is_some_and(|issuer| member.linked(issuer)),
+            checked: self
+                .issuer()
+                .and_then(|issuer| member.identities().find(|i| i.issuer == issuer))
+                .and_then(|identity| identity.checked),
+            check_error: self.check_error(id),
         })
     }
 
@@ -218,7 +235,7 @@ impl Team {
     }
 
     pub(crate) fn members(&self) -> Vec<MemberView> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         store
             .members
             .iter()
@@ -227,7 +244,7 @@ impl Team {
     }
 
     pub(crate) fn invites(&self) -> Vec<InviteView> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         let now = session::now();
         store
             .invites
@@ -325,12 +342,12 @@ impl Team {
         id: Uuid,
         by: Option<Uuid>,
     ) -> Result<(MemberRemoval, Option<Uuid>, Option<std::path::PathBuf>), Refusal> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         // Checked again under the manager's lock: they may have changed.
         if let Some(by) = by {
             if !store
                 .member(by)
-                .is_some_and(|m| m.role == Role::Admin && !m.disabled)
+                .is_some_and(|m| m.role == Role::Admin && m.active())
             {
                 return Err(forbidden());
             }
@@ -478,7 +495,7 @@ impl Team {
     }
 
     pub(crate) fn account(&self, member: Uuid, headers: &HeaderMap) -> Result<Account, Refusal> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         self.account_in(&store, member, headers)
             .ok_or_else(not_a_member)
     }
@@ -602,7 +619,7 @@ type C = Option<Extension<Connection>>;
     operation_id = "list-members",
     security(("token" = []), ("member" = [])),
     summary = "List members",
-    description = "Team mode's members, with their roles and how many passkeys each has. Admins only.",
+    description = "Team mode's members, with their roles and how many passkeys each has. With single sign-on, also whether they have to sign in through the identity provider again before they have access (`suspended`), when it last admitted them (`checked`), and why the latest check failed (`check_error`). Admins only.",
     responses(
         (status = 200, description = "Members", body = Vec<MemberView>),
         (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),

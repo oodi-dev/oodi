@@ -307,15 +307,25 @@ fn journal_events(journal: &[Output]) -> Vec<Event> {
 pub enum Refusal {
     /// Only a restart can move the server to the new binary.
     Incompatible(String),
-    /// Retry later, e.g. once Neovim's buffers are saved or a damaged state
-    /// file is fixed.
+    /// Retry later, e.g. once Neovim's buffers or pending changes are saved,
+    /// or a damaged state file is fixed.
     Busy(String),
 }
 
 /// Check that `exe` accepts this server's handoff, then re-execute into it
 /// once the caller has replied.
 pub async fn upgrade(state: AppState, exe: PathBuf) -> Result<(), Refusal> {
-    let (context, target) = match check(&exe).await {
+    let checked = match check(&exe).await {
+        // The new server only knows what was saved.
+        Ok(checked) => state
+            .read()
+            .await
+            .save_pending()
+            .map(|()| checked)
+            .map_err(Refusal::Busy),
+        refused => refused,
+    };
+    let (context, target) = match checked {
         Ok(checked) => checked,
         Err(refusal) => {
             let message = match &refusal {
@@ -456,22 +466,25 @@ async fn execute_frozen(
             return error;
         }
     };
-    manager.tasks.flush();
     if let Some(path) = &context.state_file {
         if let Err(error) = crate::persistence::save(path, &sessions, &manager.command_panes()) {
             tracing::warn!("failed to persist state to {}: {}", path.display(), error);
         }
     }
-    let error = exec(
-        context,
-        exe,
-        sessions,
-        popups,
-        &panes,
-        exits,
-        manager.telemetry.clone(),
-        crate::native_editor::seal(editor),
-    );
+    let error = match manager.save_pending() {
+        Ok(()) => exec(
+            context,
+            exe,
+            sessions,
+            popups,
+            &panes,
+            exits,
+            manager.telemetry.clone(),
+            crate::native_editor::seal(editor),
+        ),
+        // The new server wouldn't know the changes.
+        Err(error) => error,
+    };
     let kept = [context.listener]
         .into_iter()
         .chain(context.lock)

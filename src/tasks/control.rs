@@ -329,15 +329,18 @@ impl utoipa::ToSchema for NewTask {
     }
 }
 
+#[derive(Debug)]
 pub enum CreateError {
     TaskPane(String),
     Invalid(String),
+    /// It couldn't be saved, so it wasn't created.
+    Unsaved(String),
 }
 
 impl CreateError {
     pub fn message(self) -> String {
         match self {
-            Self::TaskPane(message) | Self::Invalid(message) => message,
+            Self::TaskPane(message) | Self::Invalid(message) | Self::Unsaved(message) => message,
         }
     }
 }
@@ -388,8 +391,7 @@ E{epic}. Suggest the task to the user instead."
         None => epic,
     };
     let mgr = state.write().await;
-    let id = super::submit_in(&mgr, request, dependencies, draft, epic, owner)
-        .map_err(CreateError::Invalid)?;
+    let id = super::submit_in(&mgr, request, dependencies, draft, epic, owner)?;
     let task = mgr
         .tasks
         .placed(id)

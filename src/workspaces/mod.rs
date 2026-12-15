@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::epics::EpicId;
-use crate::saved_state::{StoreFile, Stored};
+use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored, Unsaved};
 use crate::tasks::TaskId;
 
 pub type WorkspaceId = u64;
@@ -324,13 +324,20 @@ impl Saved {
 }
 
 #[derive(Default)]
-struct Inner {
+pub(crate) struct Inner {
     saved: Saved,
-    file: StoreFile,
+    saver: Saver,
     /// Workspaces may be missing from `saved` (`Stored::complete`).
     incomplete: bool,
-    /// The last save failed, so the file lacks changes.
-    unsaved: bool,
+}
+
+impl Store for Inner {
+    type Records = Saved;
+    const WHAT: &'static str = "workspaces";
+
+    fn parts(&mut self) -> (&mut Saved, &mut Saver) {
+        (&mut self.saved, &mut self.saver)
+    }
 }
 
 /// Every workspace, saved on each change and broadcast to control sockets.
@@ -410,13 +417,13 @@ impl Workspaces {
         self.check_wake.notified().await;
     }
 
-    /// Forgets workspace `id`, unless `allowed` refuses.
+    /// Forgets workspace `id` for a user, unless `allowed` refuses.
     pub fn remove(
         &self,
         id: WorkspaceId,
         allowed: impl FnOnce(&Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
-        self.transact(|saved| {
+        self.try_transact(|saved| {
             let ws = saved.get(id).ok_or_else(|| format!("No workspace W{id}"))?;
             allowed(ws)?;
             saved.workspaces.retain(|w| w.id != id);
@@ -429,9 +436,8 @@ impl Workspaces {
     pub(crate) fn set_loaded(&self, stored: Stored<Saved>, changed: bool) {
         let mut inner = self.inner.lock().unwrap();
         inner.saved = stored.value;
-        inner.file = stored.file;
+        inner.saver = Saver::new(stored.file, changed);
         inner.incomplete = !stored.complete;
-        inner.unsaved = changed;
         drop(inner);
         self.publish();
     }
@@ -445,18 +451,40 @@ impl Workspaces {
     /// What `workspaces.json` would hold now.
     pub(crate) fn backup(&self) -> Result<Vec<u8>, String> {
         let inner = self.inner.lock().unwrap();
-        inner.file.check()?;
+        inner.saver.check()?;
         serde_json::to_vec_pretty(&inner.saved).map_err(|e| e.to_string())
     }
 
-    /// Saves what the file lacks. Returns whether it holds every workspace,
-    /// which tasks.json, naming them, waits for.
-    pub(crate) fn ensure_saved(&self) -> bool {
+    /// Saves what the file lacks, so it holds every workspace, which
+    /// tasks.json, naming them, waits for.
+    pub(crate) fn ensure_saved(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        if inner.unsaved {
-            Self::save(&mut inner);
+        if inner.saver.pending() {
+            return Self::save(&mut inner);
         }
-        !inner.unsaved
+        Ok(())
+    }
+
+    /// Saves what the file lacks, unless saving is off.
+    pub(crate) fn save_pending(&self) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        if !inner.saver.can_retry() {
+            return Ok(());
+        }
+        Self::save(&mut inner).map_err(not_saved)
+    }
+
+    /// Saves them as they are, to see whether that works.
+    pub(crate) fn check_saving(&self) -> Result<(), String> {
+        Self::save(&mut self.inner.lock().unwrap()).map_err(|e| unsaved("workspaces", &e))
+    }
+
+    pub(crate) fn turn_off_saving(&self, why: &str) {
+        self.inner.lock().unwrap().saver = Saver::off(why);
+    }
+
+    pub(crate) fn describe_saving(&self, saving: &mut Saving) {
+        self.inner.lock().unwrap().saver.describe(saving);
     }
 
     /// Forgets windows and shell panes that were closed, as the state
@@ -507,12 +535,13 @@ impl Workspaces {
     }
 
     /// Gives the workspaces `from` created (of `only`, if given) to `to`,
-    /// in one save: nothing changes if it fails. Returns those changed.
+    /// in one save, or as `on_failure` says. Returns those changed.
     pub fn reassign(
         &self,
         only: Option<&[WorkspaceId]>,
         from: Option<Uuid>,
         to: Option<Uuid>,
+        on_failure: Unsaved,
     ) -> Result<Vec<WorkspaceId>, String> {
         let mut inner = self.inner.lock().unwrap();
         let chosen =
@@ -538,29 +567,69 @@ impl Workspaces {
             }
         };
         set(&mut inner, to);
-        if let Err(error) = inner.file.write(&inner.saved) {
+        if let (Err(error), Unsaved::Undo) = (Self::save(&mut inner), on_failure) {
             set(&mut inner, from);
-            return Err(format!("oodi couldn't save its workspaces ({error})"));
+            return Err(unsaved("workspaces", &error));
         }
-        inner.unsaved = false;
         drop(inner);
         self.publish();
         Ok(ids)
     }
 
-    /// Changes a workspace, then saves and broadcasts if `f` changed it.
+    /// Changes a workspace for the server itself, then saves and broadcasts
+    /// if `f` changed it (see `transact`).
     pub fn update<R>(&self, id: WorkspaceId, f: impl FnOnce(&mut Workspace) -> R) -> Option<R> {
         self.transact(|saved| saved.get_mut(id).map(f))
     }
 
-    /// Changes any workspaces under one lock, then saves and broadcasts if
-    /// they changed.
+    /// Changes a workspace as a user asked (see `try_transact`).
+    pub fn try_update<R>(
+        &self,
+        id: WorkspaceId,
+        f: impl FnOnce(&mut Workspace) -> Result<R, String>,
+    ) -> Result<R, String> {
+        self.try_transact(|saved| {
+            f(saved
+                .get_mut(id)
+                .ok_or_else(|| format!("No workspace W{id}"))?)
+        })
+    }
+
+    /// Changes any workspaces as a user asked, under one lock, then saves
+    /// and broadcasts. Nothing changes if `f` refuses or saving fails.
+    pub(crate) fn try_transact<R>(
+        &self,
+        f: impl FnOnce(&mut Saved) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut staged = self.stage();
+        let result = f(staged.records())?;
+        staged.save()?;
+        self.finish(staged);
+        Ok(result)
+    }
+
+    /// Starts a user's change, for one made together with another store's.
+    /// `finish` it once both are saved.
+    pub(crate) fn stage(&self) -> Staged<'_, Inner> {
+        Staged::new(self.inner.lock().unwrap())
+    }
+
+    /// Keeps and broadcasts a staged change.
+    pub(crate) fn finish(&self, staged: Staged<'_, Inner>) {
+        if staged.finish() {
+            self.publish();
+        }
+    }
+
+    /// Changes any workspaces for the server itself, under one lock, then
+    /// saves and broadcasts if they changed. A change that can't be saved
+    /// stays in memory, to be saved later.
     pub(crate) fn transact<R>(&self, f: impl FnOnce(&mut Saved) -> R) -> R {
         let mut inner = self.inner.lock().unwrap();
         let before = inner.saved.clone();
         let result = f(&mut inner.saved);
         if inner.saved != before {
-            Self::save(&mut inner);
+            let _ = Self::save(&mut inner);
             drop(inner);
             self.publish();
         }
@@ -579,9 +648,13 @@ impl Workspaces {
         let _ = self.events.send(self.message());
     }
 
-    fn save(inner: &mut Inner) {
-        inner.unsaved = inner.file.write(&inner.saved).is_err();
+    fn save(inner: &mut Inner) -> Result<(), String> {
+        inner.saver.save(&inner.saved)
     }
+}
+
+fn not_saved(error: String) -> String {
+    format!("oodi couldn't save its workspaces ({error})")
 }
 
 #[cfg(test)]
