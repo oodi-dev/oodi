@@ -139,8 +139,10 @@ control while the answer is in flight, or another client can answer.
 `RequestPanel` shows the oldest open question or permission above Message.
 Navigate with the arrows or activate a one-line transcript marker to expand
 and focus its card. New requests leave focus alone. Cards stay mounted by
-request ID until resolved so navigating, collapsing and streaming preserve
-drafts and selections. Finished markers show the outcome. The card scrolls
+event sequence until resolved so navigating, collapsing and streaming
+preserve drafts and selections. Agents can reuse request IDs. Match pending
+events by sequence on reconnect to avoid reopening an old card.
+Finished markers show the outcome. The card scrolls
 within the space left by the composer and a strip of transcript. Long
 drafts scroll inside Message. Short panes put the send controls beside it.
 Below 144px of chat height the panel folds to one line unless a card

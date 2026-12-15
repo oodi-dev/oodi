@@ -608,7 +608,7 @@ function Transcript({
   const connection = chatConnection(paneId);
   const grouped = useMemo(() => (view ? blocks(view.rows) : []), [view, view?.version]);
   const panel = useRef<(id: string) => void>(null);
-  const reveal = useCallback((id: string) => panel.current?.(id), []);
+  const reveal = useCallback((key: string) => panel.current?.(key), []);
   // Stable, so rows that didn't change aren't rendered again.
   const answer = useCallback(
     (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
@@ -673,7 +673,7 @@ const RowView = memo(function RowView({
   row: Row;
   rev: number;
   math: boolean;
-  reveal: (id: string) => void;
+  reveal: (key: string) => void;
 }) {
   switch (row.kind) {
     case 'user':
@@ -739,7 +739,7 @@ const RowView = memo(function RowView({
           type="button"
           data-chat-marker={row.kind}
           className="block max-w-full truncate text-left text-sm underline cursor-pointer"
-          onClick={() => reveal(row.requestId)}
+          onClick={() => reveal(row.key)}
         >
           {row.kind === 'question' ? 'Question' : 'Permission'} · {title}
         </button>
@@ -971,7 +971,7 @@ function RequestPanel({
   canExplainDenial,
   answer,
 }: {
-  ref: Ref<(id: string) => void>;
+  ref: Ref<(key: string) => void>;
   pending: RequestRow[];
   live: boolean;
   canExplainDenial: boolean;
@@ -996,17 +996,17 @@ function RequestPanel({
   }, [layout]);
   const index = Math.max(
     0,
-    pending.findIndex((row) => row.requestId === selected),
+    pending.findIndex((row) => row.key === selected),
   );
   const current = pending[index];
   const body = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<string | null>(null);
   useImperativeHandle(
     ref,
-    () => (id) => {
-      select(id);
+    () => (key) => {
+      select(key);
       collapse(false);
-      setTarget(id);
+      setTarget(key);
     },
     [],
   );
@@ -1038,7 +1038,7 @@ function RequestPanel({
               size="sm"
               variant="ghost"
               icon={<ChevronLeft />}
-              onClick={() => select(pending[(index + pending.length - 1) % pending.length].requestId)}
+              onClick={() => select(pending[(index + pending.length - 1) % pending.length].key)}
             />
             <span className="text-sm whitespace-nowrap">
               {index + 1} of {pending.length}
@@ -1048,7 +1048,7 @@ function RequestPanel({
               size="sm"
               variant="ghost"
               icon={<ChevronRight />}
-              onClick={() => select(pending[(index + 1) % pending.length].requestId)}
+              onClick={() => select(pending[(index + 1) % pending.length].key)}
             />
           </>
         )}
@@ -1056,7 +1056,7 @@ function RequestPanel({
       {/* Keep drafts and selections mounted until the request resolves. */}
       {pending.map((row) => (
         <div
-          key={row.requestId}
+          key={row.key}
           hidden={collapsed || row !== current}
           data-chat-row={row.kind}
           className="overflow-y-auto overscroll-contain"
