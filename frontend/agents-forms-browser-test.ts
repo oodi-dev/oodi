@@ -415,6 +415,102 @@ try {
     }
   });
 
+  await step('the task form fits small phones, down to its reviewer and merge pickers', async () => {
+    // An epic and a profile show their pickers too.
+    assert((await store('epics')).some((epic) => epic.state === 'open'));
+    await command(page, {
+      type: 'save_task_profile',
+      profile: await page.evaluate(async () => {
+        const { emptySpec, profileOf } = await import('/src/lib/tasks.ts' as string);
+        return profileOf('Small phone', emptySpec(), false);
+      }),
+    });
+    const phone = await browser.newContext({ viewport: { width: 320, height: 610 }, hasTouch: true });
+    const small = await phone.newPage();
+    small.on('pageerror', (error) => errors.push(error.message));
+    await small.goto(`${url}/agents/tasks`);
+    await small.getByLabel('Access token').fill(token);
+    await small.getByRole('button', { name: 'Connect', exact: true }).click();
+    await small.locator('[data-agents-view]').waitFor();
+    await settled(small);
+    await pressKey(small, 'Control+a');
+    await pressKey(small, 'T');
+    const form = small.locator('[data-new-form="task"]');
+    await form.waitFor();
+    const review = form.locator('[data-task-form-stage="review"]');
+    const reviewer = review.getByRole('combobox', { name: /^Stage \d+ reviewer agent$/ });
+    if (!(await reviewer.count())) await form.getByRole('button', { name: 'Add stage' }).click();
+    await reviewer.first().waitFor();
+    const merging = form.getByRole('combobox', { name: 'Merging' });
+    const questions = review.getByRole('combobox', { name: "Reviewers' questions" });
+    for (const width of [320, 360, 375]) {
+      await small.setViewportSize({ width, height: 610 });
+      await settled(small);
+      for (const [picker, name] of [
+        [form.getByRole('combobox', { name: 'Profile' }), 'Profile'],
+        [form.getByRole('combobox', { name: 'Epic' }), 'Epic'],
+        [form.locator('[data-dependency-add] [aria-haspopup]'), 'Wait for'],
+        [questions, "Reviewers' questions"],
+        [merging, 'Merging'],
+      ] as const) {
+        const what = `${name} at ${width}px`;
+        await picker.scrollIntoViewIfNeeded();
+        const box = await picker.evaluate((el) => {
+          // The dialog body: what scrolls the form.
+          let body = el.parentElement!;
+          while (!/auto|scroll/.test(getComputedStyle(body).overflowY)) body = body.parentElement!;
+          // The trigger's whole box, chevron included.
+          let trigger = el as HTMLElement;
+          while (!trigger.querySelector('svg')) trigger = trigger.parentElement!;
+          const r = trigger.getBoundingClientRect();
+          const chevron = [...trigger.querySelectorAll('svg')].at(-1)!.getBoundingClientRect();
+          const within = body.getBoundingClientRect();
+          const clipped = [trigger, ...trigger.querySelectorAll<HTMLElement>('*')].some(
+            (part) => part.scrollWidth > part.clientWidth && getComputedStyle(part).textOverflow === 'ellipsis',
+          );
+          const padding = parseFloat(getComputedStyle(body).paddingRight);
+          return {
+            scroll: body.scrollWidth,
+            client: body.clientWidth,
+            left: r.left - within.left,
+            right: within.left + body.clientWidth - padding - r.right,
+            chevron: r.right - chevron.right,
+            chevronWidth: chevron.width,
+            clipped,
+          };
+        });
+        assert(box.scroll <= box.client, `${what}: the body scrolls sideways (${box.scroll} > ${box.client})`);
+        assert(box.left >= 0 && box.right >= 0, `${what}: the trigger is in the body (${JSON.stringify(box)})`);
+        assert(box.chevronWidth > 0 && box.chevron >= 0, `${what}: the chevron is in the trigger`);
+        assert(!box.clipped, `${what}: the selection isn't cut off`);
+      }
+      // Both menus open by their triggers and pick.
+      for (const [picker, option] of [
+        [questions, 'Ask me'],
+        [questions, "Don't ask me"],
+        [merging, 'Merge once checks pass'],
+        [merging, 'I merge the pull request'],
+      ] as const) {
+        await picker.click();
+        const choice = small.getByRole('option', { name: option, exact: true });
+        await choice.waitFor();
+        await settled(small);
+        const box = (await choice.boundingBox())!;
+        assert(box.x >= 0 && box.x + box.width <= width, `${option} at ${width}px is in the viewport`);
+        await choice.click();
+        await choice.waitFor({ state: 'hidden' });
+        await picker.getByText(option, { exact: true }).waitFor();
+      }
+    }
+    // With room, they keep their usual width.
+    await small.setViewportSize({ width: 1400, height: 1000 });
+    await settled(small);
+    for (const picker of [questions, merging])
+      assert.equal(Math.round(await picker.evaluate((el) => el.closest('.astryx-field')!.getBoundingClientRect().width)), 320);
+    await phone.close();
+    await command(page, { type: 'delete_task_profile', name: 'Small phone' });
+  });
+
   await step("a blocked task's dependencies, by keyboard", async () => {
     const downstream = (await store('tasks')).find((t) => t.title === 'Downstream')!;
     assert.equal(downstream.phase, 'blocked');
