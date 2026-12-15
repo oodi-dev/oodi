@@ -133,7 +133,12 @@ try {
   await step('a popup that no tab shows never runs on the laptop instead', async () => {
     const hidden = (await run(token, 'new-window', '-d', '-t', pane)).out.trim();
     const refused = await run(token, 'popup', '-t', hidden, 'touch ran-here');
+    assert.notEqual(refused.code, 0);
     assert.match(refused.out, /nothing ran/);
+    const unnamed = await run(token, 'popup', 'echo ran-$((40+2))');
+    assert.notEqual(unnamed.code, 0);
+    assert.match(unnamed.out, /name one with -t/);
+    assert(!unnamed.out.includes('ran-42'), unnamed.out);
     assert.equal((await run(token, 'kill-pane', '-t', hidden)).code, 0);
   });
 

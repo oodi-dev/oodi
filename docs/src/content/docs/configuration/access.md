@@ -190,8 +190,10 @@ for admins, **Members**, and signs you out.
   the provider. Admins link their account there
   (see [Members who joined before](sso.md#members-who-joined-before)).
 - **Sign out** ends this browser's session. **Sign out everywhere** ends
-  every session of yours, this one too, and closes their tabs. Access tokens
-  keep working.
+  every session of yours, this one too, and closes their tabs. Neither
+  revokes your access tokens. With single sign-on, ending your last session can
+  suspend you, which stops them until you sign in again, if the provider gave
+  oodi [no refresh token](sso.md#losing-access).
 
 ### Personal access tokens
 
@@ -253,6 +255,8 @@ stops working at once, and the connections it opened close, when:
 
 - you revoke it, or it expires
 - you are removed from the team
+- single sign-on is turned on and you aren't an admin. It works again once you
+  [link your company account](sso.md#members-who-joined-before).
 - you are disabled or [suspended](sso.md#losing-access). It works again once you
   have access again, unless it has expired or you revoked it.
 

@@ -752,7 +752,7 @@ export function AccountSettings() {
         onOpenChange={setSigningOut}
         width={alertWidth}
         title="Sign out everywhere?"
-        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''} Your access tokens keep working.`}
+        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}${account.sso ? ` Your access tokens aren’t revoked, but if ${account.sso} gave oodi no way to check on you, they stop working until you sign in again.` : ' Your access tokens keep working.'}`}
         actionLabel="Sign out everywhere"
         isActionLoading={busy === 'sign-out'}
         onAction={() => void signOutEverywhere()}

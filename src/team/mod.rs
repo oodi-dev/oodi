@@ -65,6 +65,12 @@ const REVOKE_GRACE: Duration = Duration::from_secs(1);
 
 static URL: OnceLock<String> = OnceLock::new();
 static TEAM: OnceLock<Arc<Team>> = OnceLock::new();
+#[cfg(test)]
+thread_local! {
+    /// A test's own team: its runtime has one thread.
+    static TEST_TEAM: std::cell::Cell<Option<&'static Arc<Team>>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// Turns team mode on for this process, from `[team] url` at startup.
 pub fn set_url(url: &str) {
@@ -77,6 +83,10 @@ pub fn url() -> Option<&'static str> {
 }
 
 pub fn get() -> Option<&'static Arc<Team>> {
+    #[cfg(test)]
+    if let Some(team) = TEST_TEAM.get() {
+        return Some(team);
+    }
     TEAM.get()
 }
 
@@ -107,14 +117,15 @@ pub fn actor() -> Option<Uuid> {
 }
 
 /// Runs `work` until it ends or, for a pane token, its pane closes or its
-/// owner is disabled or suspended, or a personal token ends; `None` then. For what outlives its
-/// request's check: WebSockets and streamed or long-polled replies.
+/// owner is disabled or suspended, or a personal token ends; `None` then. For
+/// what outlives its request's check: WebSockets, MCP tools, and streamed or
+/// long-polled replies. It drops `work`, so cleanup goes after it.
 pub async fn while_valid<F: std::future::Future>(
     principal: Option<Principal>,
     work: F,
 ) -> Option<F::Output> {
     match get() {
-        Some(team) => team.while_valid(principal, work).await,
+        Some(team) => team.while_valid(principal, Box::pin(work)).await,
         None => Some(work.await),
     }
 }
@@ -174,8 +185,8 @@ pub struct Team {
     /// Connections members opened, to cut once what signed them in ends.
     /// Weak, so finished connections drop out.
     connections: Mutex<HashMap<usize, (Holder, std::sync::Weak<Live>)>>,
-    /// Sent when access may have ended, for what personal tokens keep open.
-    changed: tokio::sync::watch::Sender<()>,
+    /// What personal tokens have open ends with their grant (`tokens`).
+    grants: tokio::sync::watch::Sender<tokens::Grants>,
     /// Runs between a request's sign-in check and its registration.
     #[cfg(test)]
     between: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -338,7 +349,7 @@ impl Team {
             setup_codes: Mutex::default(),
             check_failures: Mutex::default(),
             connections: Mutex::default(),
-            changed: tokio::sync::watch::Sender::new(()),
+            grants: Default::default(),
             #[cfg(test)]
             between: Mutex::default(),
             #[cfg(test)]
@@ -421,9 +432,9 @@ impl Team {
     /// signs in, but `keep`: the connection asking, which carries only its
     /// own reply (HTTP/1.1 runs one request at a time). It closes once that
     /// reply is sent (`Connection::close_after_reply`). What personal tokens
-    /// keep open is checked too (`token_ended`).
+    /// keep open ends too (`end_grants`).
     fn cut_ended(&self, store: &Store, keep: Option<&Connection>) -> usize {
-        self.changed.send_replace(());
+        self.end_grants(store);
         let now = session::now();
         let keep = keep.map(Connection::key);
         let mut connections = self.connections.lock().unwrap();
@@ -683,22 +694,31 @@ impl Team {
         principal: Option<Principal>,
         work: F,
     ) -> Option<F::Output> {
+        let mut work = Box::pin(work);
+        if let Some(Principal::Token {
+            token,
+            owner,
+            grant,
+        }) = principal
+        {
+            return tokio::select! {
+                // First, so nothing runs on once it ended.
+                biased;
+                () = self.grant_ended(token, owner, grant) => None,
+                output = work => Some(output),
+            };
+        }
         let watch = async {
             match principal {
                 Some(Principal::Pane { pane, owner }) => self.pane_revoked(pane, owner).await,
-                Some(Principal::Token { token, owner }) => self.token_ended(token, owner).await,
                 _ => std::future::pending().await,
             }
         };
-        let mut work = Box::pin(work);
         tokio::select! {
             // Work that's done wins, as when it closed its own pane.
             biased;
             output = &mut work => return Some(output),
             () = watch => {}
-        }
-        if matches!(principal, Some(Principal::Token { .. })) {
-            return None;
         }
         // A moment to finish what it was doing when its pane closed.
         tokio::time::timeout(REVOKE_GRACE, work).await.ok()
@@ -756,9 +776,9 @@ impl Team {
             Principal::Member(id) | Principal::Pane { owner: id, .. } => store
                 .member(*id)
                 .is_some_and(|m| m.role == Role::Admin && m.active()),
-            Principal::Token { token, owner } => store
-                .member(*owner)
-                .is_some_and(|m| m.role == Role::Admin && m.token_works(*token, session::now())),
+            Principal::Token { token, owner, .. } => store.member(*owner).is_some_and(|m| {
+                m.role == Role::Admin && m.token_until(*token, None, session::now()).is_some()
+            }),
             Principal::Guest(_) => false,
         }
     }

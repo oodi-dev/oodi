@@ -137,7 +137,8 @@ impl Team {
     }
 
     /// `Store::suspend_ended`, on the current store. Returns whether there
-    /// were any. Applied as `apply_check` does, but cuts nothing.
+    /// were any. Applied as `apply_check` does, but cuts no
+    /// connections.
     pub(super) fn suspend_ended(&self, store: &mut Store, now: u64) -> bool {
         if store.ended(self.issuer(), now).is_empty() {
             return false;
@@ -214,6 +215,7 @@ impl Team {
             tracing::error!("team: saving what the identity provider said: {error}");
         }
         *store = next;
+        self.end_grants(store);
     }
 
     pub(super) fn forget_check_failure(&self, member: Uuid) {

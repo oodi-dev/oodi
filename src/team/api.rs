@@ -626,6 +626,15 @@ pub(super) fn passkey_member(principal: Option<&Principal>) -> Result<Uuid, Refu
     member(principal)
 }
 
+/// `account` as `principal` may see it: personal access tokens have nothing
+/// to do with passkeys.
+fn account_for(principal: Option<&Principal>, mut account: Account) -> Account {
+    if matches!(principal, Some(Principal::Token { .. })) {
+        account.passkeys.clear();
+    }
+    account
+}
+
 type P = Option<Extension<Principal>>;
 type C = Option<Extension<Connection>>;
 
@@ -844,7 +853,7 @@ pub(crate) async fn revoke_invite(
     operation_id = "get-account",
     security(("member" = [])),
     summary = "Your account",
-    description = "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account.",
+    description = "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account. For a personal access token, `passkeys` is always empty.",
     responses(
         (status = 200, description = "The account", body = Account),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
@@ -856,7 +865,9 @@ pub(crate) async fn get_account(
     headers: HeaderMap,
 ) -> Result<Json<Account>, Refusal> {
     let team = team()?;
-    Ok(Json(team.account(member(principal.as_deref())?, &headers)?))
+    let member = member(principal.as_deref())?;
+    let account = team.account(member, &headers)?;
+    Ok(Json(account_for(principal.as_deref(), account)))
 }
 
 #[cfg_attr(test, utoipa::path(
@@ -866,6 +877,7 @@ pub(crate) async fn get_account(
     operation_id = "change-account",
     security(("member" = [])),
     summary = "Change your name or email",
+    description = "For a personal access token, the reply's `passkeys` is always empty.",
     request_body = AccountChange,
     responses(
         (status = 200, description = "The account, changed", body = Account),
@@ -881,7 +893,8 @@ pub(crate) async fn change_account(
     let team = team()?;
     let member = member(principal.as_deref())?;
     team.change_account(member, &change)?;
-    Ok(Json(team.account(member, &headers)?))
+    let account = team.account(member, &headers)?;
+    Ok(Json(account_for(principal.as_deref(), account)))
 }
 
 #[cfg_attr(test, utoipa::path(

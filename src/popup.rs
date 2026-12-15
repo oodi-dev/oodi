@@ -835,7 +835,7 @@ async fn run_popup(profile: Option<&str>, args: &PopupArgs) -> Result<i32, Strin
     let command = args.command();
     command.validate()?;
     let extra = args.extra_env()?;
-    if crate::send_notification::elsewhere(profile) && args.target.is_some() {
+    if crate::send_notification::elsewhere(profile) {
         return run_elsewhere(profile, args, command, &extra).await;
     }
     let cwd = match &args.cwd {

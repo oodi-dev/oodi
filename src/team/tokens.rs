@@ -12,9 +12,12 @@ use axum::{
 };
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use webauthn_rs::prelude::Uuid;
 
-use super::users::{code_hash, Member};
+use super::users::{code_hash, Store};
 use super::{b64, not_a_member, session, team, Team, MAX_LABEL, RECHECK};
 use crate::auth::Principal;
 use crate::connect::passkeys::Refusal;
@@ -45,17 +48,15 @@ pub struct PersonalToken {
     pub last_used: Option<u64>,
 }
 
-impl Member {
-    /// When their token `id` expires, while it lets them in.
-    fn token_until(&self, id: Uuid, now: u64) -> Option<u64> {
-        let token = self.tokens.iter().find(|t| t.id == id)?;
-        (self.active() && token.expires > now).then_some(token.expires)
-    }
-
-    pub(super) fn token_works(&self, id: Uuid, now: u64) -> bool {
-        self.token_until(id, now).is_some()
-    }
+/// A token's access since it was last let in anew. Each has its own ID, so
+/// what an ended one had open stays ended when the token works again.
+pub(super) struct Grant {
+    id: u64,
+    owner: Uuid,
 }
+
+/// Live grants, by token.
+pub(super) type Grants = HashMap<Uuid, Grant>;
 
 /// One of your personal access tokens, without the token itself.
 #[derive(Serialize, Debug)]
@@ -185,18 +186,16 @@ impl Team {
         let hash = code_hash(token);
         let now = session::now();
         let mut store = self.store();
-        let (owner, entry) = store
-            .members
-            .iter_mut()
-            .filter(|m| m.active())
-            .find_map(|m| {
-                let entry = m.tokens.iter_mut().find(|t| {
-                    t.expires > now
-                        && crate::auth::constant_time_eq(t.hash.as_bytes(), hash.as_bytes())
-                })?;
-                Some((m.id, entry))
-            })?;
-        let id = entry.id;
+        let (owner, id) = store.members.iter().find_map(|m| {
+            let token = m
+                .tokens
+                .iter()
+                .find(|t| crate::auth::constant_time_eq(t.hash.as_bytes(), hash.as_bytes()))?;
+            m.token_until(token.id, self.issuer(), now)?;
+            Some((m.id, token.id))
+        })?;
+        let tokens = &mut store.member_mut(owner)?.tokens;
+        let entry = tokens.iter_mut().find(|t| t.id == id)?;
         if entry
             .last_used
             .is_none_or(|at| now.abs_diff(at) >= USE_PRECISION)
@@ -206,26 +205,60 @@ impl Team {
                 tracing::warn!("team: saving an access token's last use: {error}");
             }
         }
-        Some(Principal::Token { token: id, owner })
+        // Under the store lock, as whatever ends access calls `end_grants`.
+        let mut grant = 0;
+        self.grants.send_if_modified(|grants| {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            grant = grants
+                .entry(id)
+                .or_insert_with(|| Grant {
+                    id: NEXT.fetch_add(1, Ordering::Relaxed),
+                    owner,
+                })
+                .id;
+            false
+        });
+        Some(Principal::Token {
+            token: id,
+            owner,
+            grant,
+        })
     }
 
-    /// Resolves once `token` no longer acts as `owner`: at once when the
-    /// store changes or it expires.
-    pub(super) async fn token_ended(&self, token: Uuid, owner: Uuid) {
-        let mut changed = self.changed.subscribe();
-        loop {
-            let now = session::now();
-            let until = self
-                .store()
-                .member(owner)
-                .and_then(|m| m.token_until(token, now));
-            let Some(until) = until else {
-                return;
-            };
-            let left = std::time::Duration::from_secs(until - now);
+    /// Ends, for good, the grants of tokens that don't work in `store`, and
+    /// wakes `grant_ended`, as when the others end may have changed. Called
+    /// with each store that may take access away.
+    pub(super) fn end_grants(&self, store: &Store) {
+        let now = session::now();
+        self.grants.send_modify(|grants| {
+            grants.retain(|token, grant| {
+                store
+                    .member(grant.owner)
+                    .is_some_and(|m| m.token_until(*token, self.issuer(), now).is_some())
+            })
+        });
+    }
+
+    /// How long `grant` lasts if nothing changes; `None` once it ended.
+    fn grant_left(&self, token: Uuid, owner: Uuid, grant: u64) -> Option<Duration> {
+        let store = self.store();
+        if self.grants.borrow().get(&token)?.id != grant {
+            return None;
+        }
+        let now = session::now();
+        let until = store
+            .member(owner)?
+            .token_until(token, self.issuer(), now)?;
+        Some(Duration::from_secs(until - now))
+    }
+
+    /// Resolves once `grant` ended, at once.
+    pub(super) async fn grant_ended(&self, token: Uuid, owner: Uuid, grant: u64) {
+        let mut grants = self.grants.subscribe();
+        while let Some(left) = self.grant_left(token, owner, grant) {
             tokio::select! {
-                _ = changed.changed() => {}
-                // Access can also end without a change (`Store::suspend_ended`).
+                _ = grants.changed() => {}
+                // Capped, as the clock can be set and the machine sleep.
                 () = tokio::time::sleep(left.min(RECHECK)) => {}
             }
         }
@@ -330,354 +363,5 @@ pub fn routes() -> Router {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::auth::{protect, Auth};
-    use crate::team::api::MemberChange;
-    use crate::team::users::Role;
-    use axum::body::Body;
-    use axum::extract::ws::WebSocketUpgrade;
-    use axum::http::Request;
-    use futures_util::StreamExt;
-    use std::sync::Arc;
-    use std::time::Duration;
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-    use tower::ServiceExt;
-
-    /// Less than `RECHECK`: what ends within it ended at once.
-    const AT_ONCE: Duration = Duration::from_secs(3);
-
-    struct Setup {
-        dir: std::path::PathBuf,
-        team: Arc<Team>,
-        auth: Arc<Auth>,
-        ada: Uuid,
-        bob: Uuid,
-    }
-
-    impl Setup {
-        fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!("oodi-tokens-{}", Uuid::new_v4()));
-            std::fs::create_dir_all(&dir).unwrap();
-            let access = "a".repeat(64);
-            let team = Arc::new(
-                Team::new("http://localhost:5173", &dir.join("state.json"), &access).unwrap(),
-            );
-            let (ada, _) = team.add_test_member(Role::Admin);
-            let (bob, _) = team.add_test_member(Role::Member);
-            let auth = Arc::new(Auth::new(access, "127.0.0.1", 8004, &[]).unwrap());
-            auth.set_team(team.clone()).unwrap();
-            auth.set_relayed_origin("http://localhost:5173").unwrap();
-            Self {
-                dir,
-                team,
-                auth,
-                ada,
-                bob,
-            }
-        }
-
-        fn create(&self, member: Uuid) -> (String, Uuid) {
-            let created = self.team.create_token(member, &new("Laptop")).unwrap();
-            (created.token, created.info.id)
-        }
-
-        fn disable(&self, disabled: bool) {
-            let change = MemberChange {
-                role: None,
-                disabled: Some(disabled),
-            };
-            self.team.change_member(self.bob, &change, None).unwrap();
-        }
-
-        fn expire(&self, token: Uuid, at: u64) {
-            let mut store = self.team.store.lock().unwrap();
-            let tokens = &mut store.member_mut(self.bob).unwrap().tokens;
-            tokens.iter_mut().find(|t| t.id == token).unwrap().expires = at;
-        }
-
-        fn app(&self) -> Router {
-            Router::new()
-                .route(
-                    "/api/whoami",
-                    get(|p: Option<Extension<Principal>>| async move {
-                        format!("{:?} {:?}", p.map(|p| p.0), crate::team::actor())
-                    }),
-                )
-                .route("/api/wait", get(std::future::pending::<&'static str>))
-                .route(
-                    "/api/stream",
-                    get(|| async {
-                        let ticks = futures_util::stream::unfold((), |()| async {
-                            tokio::time::sleep(Duration::from_millis(20)).await;
-                            Some((Ok::<_, std::convert::Infallible>("tick\n"), ()))
-                        });
-                        Body::from_stream(ticks)
-                    }),
-                )
-                .layer(axum::middleware::from_fn_with_state(
-                    self.auth.clone(),
-                    protect,
-                ))
-        }
-    }
-
-    impl Drop for Setup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    fn new(label: &str) -> NewToken {
-        NewToken {
-            label: label.into(),
-            days: None,
-        }
-    }
-
-    fn request(path: &str, authorization: &str) -> Request<Body> {
-        Request::builder()
-            .uri(path)
-            .header("host", "localhost:5173")
-            .header("authorization", authorization)
-            .body(Body::empty())
-            .unwrap()
-    }
-
-    async fn send(app: &Router, request: Request<Body>) -> (StatusCode, String) {
-        let response = app.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        (status, String::from_utf8_lossy(&body).into_owned())
-    }
-
-    #[test]
-    fn tokens_are_stored_hashed_and_bounded() {
-        let setup = Setup::new();
-        let team = &setup.team;
-        let created = team.create_token(setup.bob, &new("  Laptop ")).unwrap();
-        assert!(is_personal_token(&created.token));
-        assert_eq!(created.info.label, "Laptop");
-        assert_eq!(created.info.expires, created.info.created + 90 * DAY);
-        let saved = std::fs::read_to_string(setup.dir.join("state.users")).unwrap();
-        assert!(saved.contains(&code_hash(&created.token)));
-        assert!(!saved.contains(&created.token));
-        for (label, days) in [
-            (" ", None),
-            (&*"x".repeat(MAX_LABEL + 1), None),
-            ("x", Some(0)),
-            ("x", Some(366)),
-        ] {
-            let request = NewToken {
-                label: label.into(),
-                days,
-            };
-            let refused = team.create_token(setup.bob, &request).err().unwrap();
-            assert_eq!(refused.0, StatusCode::BAD_REQUEST, "{label} {days:?}");
-        }
-        for _ in 1..MAX_TOKENS {
-            setup.create(setup.bob);
-        }
-        let refused = team.create_token(setup.bob, &new("One more")).err();
-        assert_eq!(refused.unwrap().0, StatusCode::CONFLICT);
-        // Someone else's isn't theirs to revoke.
-        let refused = team.revoke_token(setup.ada, created.info.id).err();
-        assert_eq!(refused.unwrap().0, StatusCode::NOT_FOUND);
-        team.revoke_token(setup.bob, created.info.id).unwrap();
-        setup.create(setup.bob);
-    }
-
-    #[tokio::test]
-    async fn tokens_act_as_their_member_only_as_bearer_and_not_relayed() {
-        let setup = Setup::new();
-        let (token, id) = setup.create(setup.bob);
-        let bob = setup.bob;
-        let app = setup.app();
-        let bearer = format!("Bearer {token}");
-        assert_eq!(
-            send(&app, request("/api/whoami", &bearer)).await,
-            (
-                StatusCode::OK,
-                format!("Some(Token {{ token: {id}, owner: {bob} }}) Some({bob})")
-            )
-        );
-        assert!(setup.team.tokens(bob).unwrap()[0].last_used.is_some());
-        let basic = format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(format!("bob:{token}"))
-        );
-        let relayed = crate::connect::app(app.clone());
-        for (app, authorization, reason) in [
-            (&app, basic.as_str(), "Sign in"),
-            (&app, &*format!("Bearer {PREFIX}guess"), "revoked"),
-            (&app, &*format!("Bearer {}", code_hash(&token)), "Sign in"),
-            (&relayed, bearer.as_str(), "oodi connect"),
-        ] {
-            let (status, body) = send(app, request("/api/whoami", authorization)).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{authorization}");
-            assert!(body.contains(reason), "{body}");
-        }
-        // Nor in the URL or a cookie.
-        let cookie = Request::builder()
-            .uri(format!("/api/whoami?token={token}"))
-            .header("host", "localhost:5173")
-            .header("cookie", format!("{}={token}", crate::team::MEMBER_COOKIE))
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(send(&app, cookie).await.0, StatusCode::UNAUTHORIZED);
-    }
-
-    /// Each way to end a token refuses its next request, and ends a long
-    /// poll and a stream it has open.
-    #[tokio::test]
-    async fn ended_tokens_stop_at_once() {
-        type End = fn(&Setup, Uuid);
-        let ends: [(&str, End); 4] = [
-            ("revoked", |setup, token| {
-                setup.team.revoke_token(setup.bob, token).unwrap()
-            }),
-            ("disabled", |setup, _| setup.disable(true)),
-            ("suspended", |setup, _| {
-                let mut store = setup.team.store.lock().unwrap();
-                store.suspend(setup.bob);
-                setup.team.cut_ended(&store, None);
-            }),
-            ("removed", |setup, _| {
-                setup
-                    .team
-                    .change(None, |store| {
-                        store.remove(setup.bob);
-                        Ok(())
-                    })
-                    .unwrap()
-            }),
-        ];
-        for (how, end) in ends {
-            let setup = Setup::new();
-            let (token, id) = setup.create(setup.bob);
-            let bearer = format!("Bearer {token}");
-            let app = setup.app();
-            let response = app
-                .clone()
-                .oneshot(request("/api/stream", &bearer))
-                .await
-                .unwrap();
-            let mut body = response.into_body().into_data_stream();
-            assert!(body.next().await.is_some());
-            let wait = tokio::spawn(app.clone().oneshot(request("/api/wait", &bearer)));
-            tokio::task::yield_now().await;
-            end(&setup, id);
-            let drained = async { while body.next().await.is_some() {} };
-            assert!(
-                tokio::time::timeout(AT_ONCE, drained).await.is_ok(),
-                "the stream outlived a {how} token"
-            );
-            let waited = tokio::time::timeout(AT_ONCE, wait).await;
-            let waited = waited.unwrap_or_else(|_| panic!("the poll outlived a {how} token"));
-            assert_eq!(waited.unwrap().unwrap().status(), StatusCode::UNAUTHORIZED);
-            let (status, _) = send(&app, request("/api/whoami", &bearer)).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED, "{how}");
-        }
-    }
-
-    #[tokio::test]
-    async fn disabling_pauses_tokens_and_expiry_ends_them() {
-        let setup = Setup::new();
-        let (token, id) = setup.create(setup.bob);
-        let bearer = format!("Bearer {token}");
-        let app = setup.app();
-        let status = || async { send(&app, request("/api/whoami", &bearer)).await.0 };
-        setup.disable(true);
-        assert_eq!(status().await, StatusCode::UNAUTHORIZED);
-        setup.disable(false);
-        assert_eq!(status().await, StatusCode::OK);
-        setup.expire(id, session::now() + 2);
-        let wait = send(&app, request("/api/wait", &bearer));
-        let (waited, _) = tokio::time::timeout(AT_ONCE + Duration::from_secs(1), wait)
-            .await
-            .expect("the poll outlived an expired token");
-        assert_eq!(waited, StatusCode::UNAUTHORIZED);
-        assert_eq!(status().await, StatusCode::UNAUTHORIZED);
-        // Still listed, to say why it stopped working.
-        assert_eq!(setup.team.tokens(setup.bob).unwrap().len(), 1);
-    }
-
-    /// Outside `while_valid`'s reach in `protect`, sockets end in their
-    /// handlers.
-    #[tokio::test]
-    async fn revoking_closes_web_sockets() {
-        let setup = Setup::new();
-        let (token, id) = setup.create(setup.bob);
-        let team = setup.team.clone();
-        let app = Router::new()
-            .route(
-                "/ws/idle",
-                get(
-                    move |principal: Extension<Principal>, ws: WebSocketUpgrade| async move {
-                        ws.on_upgrade(move |socket| async move {
-                            team.while_valid(Some(principal.0), async move {
-                                let _socket = socket;
-                                std::future::pending::<()>().await;
-                            })
-                            .await;
-                        })
-                    },
-                ),
-            )
-            .layer(axum::middleware::from_fn_with_state(
-                setup.auth.clone(),
-                protect,
-            ));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        let mut request = format!("ws://{address}/ws/idle")
-            .into_client_request()
-            .unwrap();
-        let headers = request.headers_mut();
-        headers.insert("host", "localhost:5173".parse().unwrap());
-        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
-        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-        let open = tokio::time::timeout(Duration::from_millis(200), socket.next()).await;
-        assert!(open.is_err(), "closed early: {open:?}");
-        setup.team.revoke_token(setup.bob, id).unwrap();
-        let closed = async { while let Some(Ok(_)) = socket.next().await {} };
-        assert!(tokio::time::timeout(AT_ONCE, closed).await.is_ok());
-    }
-
-    /// An admin's token is an admin's, but manages nobody's way in.
-    #[test]
-    fn tokens_manage_no_access() {
-        let setup = Setup::new();
-        let team = &setup.team;
-        let (_, id) = setup.create(setup.ada);
-        let token = Principal::Token {
-            token: id,
-            owner: setup.ada,
-        };
-        assert!(team.is_admin(&token));
-        for refused in [
-            team.admin(Some(&token)).map(drop),
-            crate::team::api::passkey_member(Some(&token)).map(drop),
-            browser_member(Some(&token)).map(drop),
-            // A pane's token could otherwise make one that outlives it.
-            browser_member(Some(&Principal::Pane {
-                pane: Uuid::new_v4(),
-                owner: setup.ada,
-            }))
-            .map(drop),
-            browser_member(Some(&Principal::Admin)).map(drop),
-        ] {
-            assert_eq!(refused.unwrap_err().0, StatusCode::FORBIDDEN);
-        }
-        assert_eq!(
-            browser_member(Some(&Principal::Member(setup.ada))).unwrap(),
-            setup.ada
-        );
-        team.revoke_token(setup.ada, id).unwrap();
-        assert!(!team.is_admin(&token), "a revoked token kept its role");
-        assert!(team.unchanged_for_admin(Some(&token), || ()).is_none());
-    }
-}
+#[path = "token_tests.rs"]
+mod tests;

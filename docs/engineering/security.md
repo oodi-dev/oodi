@@ -344,15 +344,26 @@ Personal access tokens (`team/tokens.rs`; `oodi_pat_` and 256 random bits, at
 most 20 a member and a year long) let members' own machines in. `Member::tokens`
 keeps a SHA-256 hash, label, expiry, and last use, which is saved at most once a
 minute. `protect_team` takes one only as Bearer, never relayed, as
-`Principal::Token { token, owner }` while it is unexpired and its member active.
+`Principal::Token { token, owner, grant }` while it works (`Member::token_until`):
+unexpired, its member active and, with SSO, an admin or linked at the configured
+issuer, as nothing else asks the provider about them.
 It acts as the member, role included, but `Team::admin` (members, invites),
 `passkey_member`, and `browser_member` refuse it; a new route that gives or
 takes away access must too. `browser_member` guards the token routes and takes
 only `Principal::Member`, as a pane's token could otherwise make one that
 outlives its pane. `is_admin` checks that the token still works, not only its
 member. `while_valid` ends what one keeps open as it does for panes, but without
-the grace second: `token_ended` wakes on `Team::changed`, which `cut_ended`
-sends, and when the token expires. Disabling or suspending refuses tokens without
+the grace second, and before polling it again. Each time a token is let in anew
+it gets a grant; every store that may take access away goes through
+`end_grants` (from `cut_ended` and `apply`), which drops the grants of tokens
+that don't work in it for good. So giving access back revives nothing that was
+open. `grant_ended` also wakes at the earlier of the token's expiry and, without
+a refresh token, the last SSO session's. MCP sessions run tools outside their
+requests, so `call_tool` guards those itself (personal tokens only: a pane's tool
+may close its own pane and go on). A streamed body that is cut fails instead of
+ending (`cut_when`), so a cut backup isn't taken for a whole one. `while_valid`
+drops its work, so WebSocket handlers put only their loop in it and clean up
+after it, and what they spawn must end with it (`ws/files.rs`). Disabling or suspending refuses tokens without
 deleting them. `auth::env_token` ignores one in a server's environment.
 With a personal token, the CLI takes the server for another machine's
 (`send_notification::elsewhere`): it drops `OODI_PANE_ID`, and sends neither its

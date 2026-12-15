@@ -6730,7 +6730,7 @@
           "Team"
         ],
         "summary": "Your account",
-        "description": "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account.",
+        "description": "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account. For a personal access token, `passkeys` is always empty.",
         "operationId": "get-account",
         "responses": {
           "200": {
@@ -6785,6 +6785,7 @@
           "Team"
         ],
         "summary": "Change your name or email",
+        "description": "For a personal access token, the reply's `passkeys` is always empty.",
         "operationId": "change-account",
         "requestBody": {
           "content": {

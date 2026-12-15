@@ -55,8 +55,10 @@ pub async fn handle(
 
     ws.max_message_size(64 * 1024)
         .on_upgrade(move |socket| async move {
-            let socket = handle_socket(socket, pane_id, cols, rows, mirror, deflater, state);
-            crate::team::while_valid(principal, socket).await;
+            Box::pin(handle_socket(
+                socket, pane_id, cols, rows, mirror, deflater, state, principal,
+            ))
+            .await;
         })
 }
 
@@ -85,6 +87,7 @@ fn owner_frame(owner: bool) -> Message {
     Message::Text(format!(r#"{{"type":"owner","owner":{owner}}}"#).into())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_socket(
     socket: WebSocket,
     pane_id: Uuid,
@@ -93,6 +96,7 @@ async fn handle_socket(
     mirror: bool,
     mut deflater: Option<crate::connect::PaneDeflater>,
     state: AppState,
+    principal: Option<crate::auth::Principal>,
 ) {
     use crate::pty::replay::Output;
     let viewer_id = Uuid::new_v4();
@@ -170,7 +174,8 @@ async fn handle_socket(
     let mut mode_rx = hidden_input.subscribe();
     let keepalive = super::keepalive::Keepalive::new();
     let pong = tokio::sync::Notify::new();
-    let send = async {
+    // Boxed, as moving such big futures around overflows the stack.
+    let send = Box::pin(async {
         let mut ping = super::keepalive::ticker();
         let mut pending = replay;
         let mut replaying = true;
@@ -276,8 +281,8 @@ async fn handle_socket(
                 }
             }
         }
-    };
-    let receive = async {
+    });
+    let receive = Box::pin(async {
         let mut _watch = None;
         while let Some(Ok(msg)) = ws_rx.next().await {
             keepalive.seen();
@@ -349,8 +354,11 @@ async fn handle_socket(
                 _ => {}
             }
         }
+    });
+    let talk = async {
+        tokio::select! { _ = send => {}, _ = receive => {} }
     };
-    tokio::select! { _ = send => {}, _ = receive => {} }
+    crate::team::while_valid(principal, talk).await;
     if !mirror {
         let mut mgr = state.write().await;
         if let Some(pty) = mgr.find_pty_mut(pane_id) {

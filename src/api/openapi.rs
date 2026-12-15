@@ -469,7 +469,9 @@ fn api_routes_are_documented() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 sources(&path, files);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && !path.to_string_lossy().ends_with("tests.rs")
+            {
                 let text = std::fs::read_to_string(&path).unwrap();
                 files.push(without_test_modules(&text));
             }

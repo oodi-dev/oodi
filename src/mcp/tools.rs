@@ -1267,19 +1267,30 @@ impl OodiMcpServer {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for OodiMcpServer {
     /// Runs each tool as the request's member, who owns the panes it creates:
-    /// the session's worker runs it outside the request's task.
+    /// the session's worker runs it outside the request's task. That outlives
+    /// the request, so a personal token's tool is stopped here with its token.
+    /// A pane token's isn't: it may close its own pane and go on cleaning up.
     async fn call_tool(
         &self,
         request: rmcp::model::CallToolRequestParams,
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
-        let member = context
+        use crate::auth::Principal;
+        let principal = context
             .extensions
             .get::<axum::http::request::Parts>()
-            .and_then(|parts| parts.extensions.get::<crate::auth::Principal>())
-            .and_then(crate::auth::Principal::member);
+            .and_then(|parts| parts.extensions.get::<Principal>())
+            .copied();
+        let member = principal.and_then(|p| p.member());
         let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
-        crate::team::acting(member, self.tool_router.call(call)).await
+        let call = crate::team::acting(member, self.tool_router.call(call));
+        let token = principal.filter(|p| matches!(p, Principal::Token { .. }));
+        crate::team::while_valid(token, call)
+            .await
+            .unwrap_or_else(|| {
+                let ended = "This personal access token has no access any more.";
+                Err(ErrorData::invalid_request(ended, None))
+            })
     }
 
     fn get_info(&self) -> ServerConfig {

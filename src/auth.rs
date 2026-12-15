@@ -296,10 +296,12 @@ pub enum Principal {
     /// A pane token (team mode): acts as the pane's owner.
     Pane { pane: uuid::Uuid, owner: uuid::Uuid },
     /// A personal access token (team mode), by its ID: acts as its member,
-    /// but can't manage members, invites, passkeys, or tokens.
+    /// but can't manage members, invites, passkeys, or tokens. What it has
+    /// open ends with `grant` (`team::tokens`).
     Token {
         token: uuid::Uuid,
         owner: uuid::Uuid,
+        grant: u64,
     },
     /// The profile token (outside team mode, every browser; in team mode,
     /// Bearer only), or the owner's passkey over oodi connect.
@@ -492,11 +494,8 @@ async fn protect_team(
             team.while_valid(Some(principal), std::future::pending::<()>())
                 .await;
         };
-        let body = futures_util::StreamExt::take_until(body.into_data_stream(), Box::pin(ended));
-        return finish(Response::from_parts(
-            parts,
-            axum::body::Body::from_stream(body),
-        ));
+        let body = cut_when(body, ended);
+        return finish(Response::from_parts(parts, body));
     }
     let mut response = if personal.is_some() && relayed {
         "Personal access tokens don't work over oodi connect.".into_response()
@@ -511,6 +510,24 @@ async fn protect_team(
     *response.status_mut() = StatusCode::UNAUTHORIZED;
     mark_relayed_unauthorized(response.headers_mut());
     response
+}
+
+/// `body`, failing once `ended` resolves: a normal end would pass what was
+/// sent off as the whole.
+fn cut_when(
+    body: axum::body::Body,
+    ended: impl std::future::Future<Output = ()> + Send + 'static,
+) -> axum::body::Body {
+    use futures_util::{stream, StreamExt};
+    let open = Some((body.into_data_stream(), Box::pin(ended)));
+    axum::body::Body::from_stream(stream::unfold(open, |open| async move {
+        let (mut body, mut ended) = open?;
+        tokio::select! {
+            biased;
+            () = &mut ended => Some((Err(axum::Error::new("access ended")), None)),
+            chunk = body.next() => chunk.map(|chunk| (chunk, Some((body, ended)))),
+        }
+    }))
 }
 
 /// Requests through an oodi connect relay. The access token never works here,
