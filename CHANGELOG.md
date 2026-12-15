@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - The Agents sidebar keeps the selected page visible when you resize the
   window, including when the sidebar is collapsed
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A126-sidebar-resize)).
+  ([#464](https://github.com/oodi-dev/oodi/pull/464)).
 
 ## [0.0.252] - 2026-12-14
 

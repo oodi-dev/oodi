@@ -180,10 +180,11 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
-In `AppFrame`, the observer that pins Views also reveals the current Agents
-page on tab or nav size changes. Wait for Views to finish moving before
-scrolling. The nav body's scroll padding keeps the row clear of both fades.
-Manual scrolling and unrelated renders leave the scroll position alone.
+In `AppFrame`, changing the Agents page, resizing the window or toggling the
+sidebar reveals the selected link. Keep following it as Views and the status
+move in or out of the scroller. Scroll padding clears both fades. Scrolling
+away suspends tracking through background changes (including extra rows
+of task dots on the rail). Scrolling the link fully back into view resumes it.
 
 Live panes uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.

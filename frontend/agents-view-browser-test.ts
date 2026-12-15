@@ -1563,14 +1563,35 @@ try {
     await prefixKey('u');
     await page.waitForURL(/\/agents\/usage$/);
     await expectUsageInView();
-    await page.setViewportSize({ width: 900, height: 330 });
-    await expectUsageInView();
-    assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
-    await navBody.evaluate((body) => (body.scrollTop = 0));
-    await settled(page);
-    assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expectUsageInView();
+    // Task dots grow Views both inside the scroller and pinned above it.
+    for (const height of expand ? [330] : [330, 450]) {
+      await page.setViewportSize({ width: 900, height });
+      await expectUsageInView();
+      assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
+      await navBody.evaluate((body) => (body.scrollTop = 0));
+      await settled(page);
+      assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
+      if (!expand) {
+        for (const count of [1, 5, 0]) {
+          await page.evaluate(async (count) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.setState({
+              tasks: Array.from({ length: count }, (_, i) => ({
+                id: i + 1,
+                phase: 'running',
+                attention: null,
+                steps: [{ kind: 'implement', launched: true }],
+              })),
+            });
+          }, count);
+          await waitForAsync(page, (n) => document.querySelectorAll('nav [data-task-dot]').length === n, count);
+          await settled(page);
+          assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, `task dot count ${count} at ${height}px`);
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expectUsageInView();
+    }
     await pageLink('live').click();
     await page.waitForURL(/\/agents\/live$/);
   }
