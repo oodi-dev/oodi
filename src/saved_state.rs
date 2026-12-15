@@ -268,8 +268,12 @@ pub fn spawn(state: crate::AppState) {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
-            // Recorded for Health, and logged.
-            let _ = state.read().await.save_pending();
+            let mgr = state.read().await;
+            // Not for recorded usage, which the runner saves on its tick.
+            if !mgr.saving().failures.is_empty() {
+                // Recorded for Health, and logged.
+                let _ = mgr.save_pending();
+            }
         }
     });
 }

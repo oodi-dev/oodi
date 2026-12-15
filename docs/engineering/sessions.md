@@ -45,7 +45,7 @@ Who makes a change decides what happens when it can't be saved:
   broadcast; if that fails, memory is as before and the caller gets an error.
 - The server's own (the runner, setup, a closed window) goes through `update`,
   `update_all`, or `transact`. It can't always be undone, so it stays in
-  memory. `saved_state::spawn` retries every 5 s.
+  memory. `saved_state::spawn` retries failed saves every 5 s.
 - A user's action with effects that can't be undone (a merge, a cleanup,
   deleting an epic) first calls `SessionManager::check_saving`, which writes
   every store and refuses the action if that fails. Its outcome is then saved
@@ -74,10 +74,10 @@ also stops root.
 `oodi upgrade` (`handoff.rs`) keeps them instead: it asks the profile's server
 (`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
 process, after running that binary's hidden `handoff-version` with the
-server's arguments, which the exec passes on. It refuses
-while the built-in Neovim has unsaved changes or tasks, workspaces, or epics
-can't be saved, or if `handoff-version` can't load the saved tasks, workspaces, or epics (`saved_state::check`, which changes
-nothing; exit status 4). The server holds the state
+server's arguments, which the exec passes on. It refuses while the built-in
+Neovim has unsaved changes, while tasks, workspaces, or epics can't be saved,
+or if `handoff-version` can't load the saved ones (`saved_state::check`, which
+changes nothing; exit status 4). The server holds the state
 lock, quits Neovim (`:qall`) and stops VS Code, stops every PTY reader (unread
 output stays in the kernel), and writes session snapshots, replay
 journals, title/cwd, program-set colors, kitty keyboard flags, OSC 133 prompt state, agent telemetry, the native editor's unsaved buffers, any partly read escape sequence, and

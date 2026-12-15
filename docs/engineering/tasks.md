@@ -9,7 +9,8 @@ base commit, branch, worktree, session, window, and shell pane, in a
 `Workspaces` store saved to `workspaces.json` and broadcast as
 `ServerMessage::Workspaces` on connect and every change. Its lock is taken
 after the tasks' (`Tasks` holds the store too), so a task and its workspace
-change together (the epics lock comes after the tasks' and before the workspaces'); readers take both as one snapshot (`Placed`, from
+change together (the epics lock comes after the tasks' and before the
+workspaces'); readers take both as one snapshot (`Placed`, from
 `Tasks::placed`/`list_placed`). `workspaces::setup` (resolve, clone, branch,
 session, `worktree::create_for_workspace`), `reopen_window`, and `clean_up` (worktree,
 window, branch, session, `owns_branch`) do the work, given what the owner

@@ -4434,6 +4434,29 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn usage_is_not_saved_by_the_retry() {
+        let dir = crate::epics::Scratch::new();
+        let path = dir.path().join("tasks.json");
+        let mgr = loaded_from(dir.path());
+        let id = create(&mgr, spec()).unwrap();
+        let pane = Uuid::new_v4();
+        mgr.tasks.update(id, |task| {
+            let claude = AgentCli::Claude;
+            task.steps = vec![launched(StepKind::Implement, claude, pane, 10_000, None)];
+        });
+        let before = std::fs::read(&path).unwrap();
+        let accepted = [sample("claude", 15_000, tokens(100.0, 10.0))];
+        mgr.tasks.record_usage(pane, &accepted);
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        crate::saved_state::spawn(state.clone());
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        assert!(std::fs::read(&path).unwrap() == before);
+        // Stopping or upgrading does.
+        state.read().await.save_pending().unwrap();
+        assert!(std::fs::read(&path).unwrap() != before);
+    }
+
     #[test]
     fn restarting_a_step_keeps_the_stopped_attempt() {
         let mgr = manager();
