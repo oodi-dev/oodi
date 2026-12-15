@@ -226,9 +226,15 @@ impl Team {
         }
     }
 
-    /// Refuses principals that aren't admins.
-    fn admin(&self, principal: Option<&Principal>) -> Result<Option<Uuid>, Refusal> {
+    /// Refuses principals that aren't admins, and personal access tokens,
+    /// even an admin's.
+    pub(super) fn admin(&self, principal: Option<&Principal>) -> Result<Option<Uuid>, Refusal> {
         match principal {
+            Some(Principal::Token { .. }) => Err(Refusal(
+                StatusCode::FORBIDDEN,
+                "Personal access tokens can't manage members or invites. Use Settings → Members."
+                    .into(),
+            )),
             Some(principal) if self.is_admin(principal) => Ok(principal.member()),
             _ => Err(forbidden()),
         }
@@ -609,6 +615,26 @@ fn member(principal: Option<&Principal>) -> Result<Uuid, Refusal> {
         .ok_or_else(not_a_member)
 }
 
+/// `member`, for changing passkeys: refused for personal access tokens.
+pub(super) fn passkey_member(principal: Option<&Principal>) -> Result<Uuid, Refusal> {
+    if matches!(principal, Some(Principal::Token { .. })) {
+        return Err(Refusal(
+            StatusCode::FORBIDDEN,
+            "Personal access tokens can't manage passkeys. Use Settings → Account.".into(),
+        ));
+    }
+    member(principal)
+}
+
+/// `account` as `principal` may see it: personal access tokens have nothing
+/// to do with passkeys.
+fn account_for(principal: Option<&Principal>, mut account: Account) -> Account {
+    if matches!(principal, Some(Principal::Token { .. })) {
+        account.passkeys.clear();
+    }
+    account
+}
+
 type P = Option<Extension<Principal>>;
 type C = Option<Extension<Connection>>;
 
@@ -827,7 +853,7 @@ pub(crate) async fn revoke_invite(
     operation_id = "get-account",
     security(("member" = [])),
     summary = "Your account",
-    description = "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account.",
+    description = "The signed-in member's name, email, role, and passkeys. Members only: the access token has no account. For a personal access token, `passkeys` is always empty.",
     responses(
         (status = 200, description = "The account", body = Account),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
@@ -839,7 +865,9 @@ pub(crate) async fn get_account(
     headers: HeaderMap,
 ) -> Result<Json<Account>, Refusal> {
     let team = team()?;
-    Ok(Json(team.account(member(principal.as_deref())?, &headers)?))
+    let member = member(principal.as_deref())?;
+    let account = team.account(member, &headers)?;
+    Ok(Json(account_for(principal.as_deref(), account)))
 }
 
 #[cfg_attr(test, utoipa::path(
@@ -849,6 +877,7 @@ pub(crate) async fn get_account(
     operation_id = "change-account",
     security(("member" = [])),
     summary = "Change your name or email",
+    description = "For a personal access token, the reply's `passkeys` is always empty.",
     request_body = AccountChange,
     responses(
         (status = 200, description = "The account, changed", body = Account),
@@ -864,7 +893,8 @@ pub(crate) async fn change_account(
     let team = team()?;
     let member = member(principal.as_deref())?;
     team.change_account(member, &change)?;
-    Ok(Json(team.account(member, &headers)?))
+    let account = team.account(member, &headers)?;
+    Ok(Json(account_for(principal.as_deref(), account)))
 }
 
 #[cfg_attr(test, utoipa::path(
@@ -889,7 +919,7 @@ pub(crate) async fn rename_passkey(
     Json(change): Json<PasskeyChange>,
 ) -> Result<Json<Account>, Refusal> {
     let team = team()?;
-    let member = member(principal.as_deref())?;
+    let member = passkey_member(principal.as_deref())?;
     team.rename_passkey(member, &passkey_id, &change.label)?;
     Ok(Json(team.account(member, &headers)?))
 }
@@ -916,7 +946,7 @@ pub(crate) async fn remove_passkey(
     Path(passkey_id): Path<String>,
 ) -> Result<StatusCode, Refusal> {
     let team = team()?;
-    let member = member(principal.as_deref())?;
+    let member = passkey_member(principal.as_deref())?;
     team.remove_passkey(member, &passkey_id, connection.as_deref())?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -968,7 +998,7 @@ pub(crate) async fn sign_out_everywhere(principal: P, connection: C) -> Result<R
 ))]
 pub(crate) async fn start_passkey(principal: P) -> Result<Json<PasskeyCeremony>, Refusal> {
     let team = team()?;
-    let (ceremony, options) = team.passkey_start(member(principal.as_deref())?)?;
+    let (ceremony, options) = team.passkey_start(passkey_member(principal.as_deref())?)?;
     Ok(Json(PasskeyCeremony { ceremony, options }))
 }
 
@@ -995,7 +1025,7 @@ pub(crate) async fn finish_passkey(
     Json(body): Json<PasskeyFinish>,
 ) -> Result<Json<Account>, Refusal> {
     let team = team()?;
-    let member = member(principal.as_deref())?;
+    let member = passkey_member(principal.as_deref())?;
     let label = crate::connect::passkeys::device_label(&headers);
     team.passkey_finish(member, &body.ceremony, &body.credential, label)?;
     Ok(Json(team.account(member, &headers)?))

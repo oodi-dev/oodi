@@ -1503,6 +1503,28 @@ last_used: number | null,
 current: boolean, };
 
 // prettier-ignore
+export type AccountToken = { id: string, label: string,
+/**
+ * Unix seconds.
+ */
+created: number,
+/**
+ * Unix seconds. An expired token stays listed until it's removed.
+ */
+expires: number,
+/**
+ * Unix seconds, to about a minute.
+ */
+last_used: number | null, };
+
+// prettier-ignore
+export type CreatedToken = {
+/**
+ * The token, for `Authorization: Bearer`.
+ */
+token: string, info: AccountToken, };
+
+// prettier-ignore
 export type AgentSetup = { home: string, agents: Array<AgentSkill>, };
 
 // prettier-ignore

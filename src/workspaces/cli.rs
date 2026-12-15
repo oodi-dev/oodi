@@ -277,7 +277,7 @@ async fn create(profile: Option<&str>, args: &NewArgs) -> i32 {
             Err(error) => return fail(&error),
         },
     };
-    let repo = match absolute_repo(args.repo.as_deref().unwrap_or(".")) {
+    let repo = match absolute_repo(profile, args.repo.as_deref().unwrap_or(".")) {
         Ok(repo) => repo,
         Err(error) => return fail(&error),
     };

@@ -161,6 +161,10 @@ async fn main() {
         std::process::exit(fzf::run(&args).await);
     }
     let args = CliArgs::parse();
+    if args.command.is_some() && send_notification::elsewhere(args.profile.as_deref()) {
+        // It names a pane of this machine's server.
+        std::env::remove_var("OODI_PANE_ID");
+    }
 
     if let Some(config::SubCommand::Completions { shell }) = args.command.as_ref() {
         clap_complete::generate(

@@ -15,16 +15,17 @@ pub async fn handle(
     // Pushes carry whole pastes; files are capped at 16 MiB.
     ws.max_message_size(64 * 1024 * 1024)
         .on_upgrade(move |socket| async move {
-            crate::team::while_valid(principal, handle_socket(socket)).await;
+            Box::pin(handle_socket(socket, principal)).await;
         })
 }
 
-async fn handle_socket(socket: WebSocket) {
+async fn handle_socket(socket: WebSocket, principal: Option<crate::auth::Principal>) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (id, mut rx) = hub().connect();
     let keepalive = super::keepalive::Keepalive::new();
 
-    let writer = async {
+    // Boxed, as moving such big futures around overflows the stack.
+    let writer = Box::pin(async {
         let mut ping = super::keepalive::ticker();
         // Ends when the hub drops this socket (lagging) or the tab goes away.
         loop {
@@ -47,8 +48,8 @@ async fn handle_socket(socket: WebSocket) {
         }
         // Closing flushes the sink, which a dead peer never drains.
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), ws_tx.close()).await;
-    };
-    let reader = async {
+    });
+    let reader = Box::pin(async {
         while let Some(Ok(msg)) = ws_rx.next().await {
             keepalive.seen();
             let Message::Text(text) = msg else { continue };
@@ -63,10 +64,13 @@ async fn handle_socket(socket: WebSocket) {
                 Err(e) => tracing::debug!("invalid editor message: {e}"),
             }
         }
+    });
+    let talk = async {
+        tokio::select! {
+            () = writer => {}
+            () = reader => {}
+        }
     };
-    tokio::select! {
-        () = writer => {}
-        () = reader => {}
-    }
+    crate::team::while_valid(principal, talk).await;
     hub().disconnect(id);
 }

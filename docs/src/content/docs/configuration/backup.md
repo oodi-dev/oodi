@@ -41,8 +41,9 @@ tell whether that program stored it.
   Git history.
 - Chats.
 - Access tokens, passkeys, the oodi connect registration, and in team mode the
-  members, their sessions, invites, photos, and with
-  [single sign-on](sso.md#losing-access), the provider's refresh tokens.
+  members, their sessions, hashes of their personal access tokens, invites,
+  photos, and with [single sign-on](sso.md#losing-access), the provider's
+  refresh tokens.
 
 It doesn't cover:
 
@@ -185,7 +186,8 @@ doesn't start until you run `oodi restore` again, which first puts the old state
 back.
 
 Sign-ins from before the restore end: everyone in a team signs in again, invites
-have to be sent again, and open shells' tokens no longer work. Members keep their
+have to be sent again, and open shells' tokens no longer work. Members make new
+[personal access tokens](access.md#personal-access-tokens), and keep their
 passkeys.
 
 :::caution

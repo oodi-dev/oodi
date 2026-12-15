@@ -679,9 +679,9 @@ pub enum SubCommand {
     Backup(crate::backup::BackupArgs),
     /// Replace the profile's saved state with a backup's. oodi must be
     /// stopped. The archive is checked first, and what was there is moved
-    /// aside. Members sign in again, pending invites end, and tasks, merges,
-    /// planners, compactions, and paused chats wait until `oodi automation
-    /// resume`.
+    /// aside. Members sign in again, their access tokens and pending invites
+    /// end, and tasks, merges, planners, compactions, and paused chats wait
+    /// until `oodi automation resume`.
     Restore(crate::backup::RestoreArgs),
     /// Say whether automation is paused after a restore, or resume it.
     Automation {

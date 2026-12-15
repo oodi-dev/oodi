@@ -65,3 +65,28 @@ claude mcp list
 Add `--scope user` to the first command to make it available in every project.
 The oodi server must already be running. Re-register the server if you change
 its port or token.
+
+## A team server
+
+To connect an MCP client on your own machine to a
+[team server](../configuration/access.md#team-mode), make a
+[personal access token](../configuration/access.md#personal-access-tokens). The
+agent then acts as you. Put the token in an environment variable, and have the
+client's config name the variable rather than hold the token:
+
+```sh
+export OODI_TEAM_TOKEN="$(cat ~/.config/oodi/team-token)"
+
+# Claude Code; the single quotes keep the token out of its config
+claude mcp add --scope user --transport http oodi-team https://oodi.example.com/mcp \
+  --header 'Authorization: Bearer ${OODI_TEAM_TOKEN}'
+
+# Codex
+codex mcp add oodi-team --url https://oodi.example.com/mcp \
+  --bearer-token-env-var OODI_TEAM_TOKEN
+```
+
+The variable must be set wherever you start the agent. Other clients need the
+address `https://oodi.example.com/mcp` (streamable HTTP) and the header
+`Authorization: Bearer <token>`. Never put the token in the address. Clients that
+only sign in with OAuth can't connect.

@@ -131,9 +131,9 @@ asks a server.
   leave are refused, so nothing is written through a link. Only a directory's name
   may end in a slash. The manifest must match what was found. A `format` or version
   that's later than this oodi's, or malformed, is refused.
-- `settle` changes the copy: `saved_state::check` must load it, member sessions
-  and invites go (`Store::end_access`), `state.session-key` is new, and
-  `state.paused` is written. Fields that hold a path in the old state directory are
+- `settle` changes the copy: `saved_state::check` must load it, member sessions,
+  personal tokens, and invites go (`Store::end_access`), `state.session-key` is
+  new, and `state.paused` is written. Fields that hold a path in the old state directory are
   rewritten (`move_panes`, `move_epics`), never other text. oodi runs Git in a
   compaction's `worktree`, so that must be the one its epic and number make, and is
   derived from the new directory.

@@ -88,7 +88,7 @@ impl Restored {
         }
         if self.members > 0 {
             text.push_str(
-                "Every member must sign in again. Check Settings → Members: anyone removed \
+                "Every member must sign in again and make new personal access tokens. Check Settings → Members: anyone removed \
                  since the backup is back.\n",
             );
         }

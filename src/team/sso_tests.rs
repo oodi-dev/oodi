@@ -926,6 +926,7 @@ impl Authenticator {
                 passkey,
             })],
             sessions: Vec::new(),
+            tokens: Vec::new(),
         });
         store.save(&team.path).unwrap();
         Self {
@@ -1981,6 +1982,90 @@ async fn without_a_refresh_token_access_ends_with_the_last_session() {
     team.sign_out_everywhere(member, None).ok().unwrap();
     assert!(team.pane_principal(&token).await.is_none());
     assert!(fake.state.lock().unwrap().refreshes.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A personal token of `member`'s, as used now.
+fn personal(team: &Team, member: Uuid) -> (String, Principal) {
+    let request = tokens::NewToken {
+        label: "Laptop".into(),
+        days: None,
+    };
+    let token = team.create_token(member, &request).ok().unwrap().token;
+    let principal = team.token_principal(&token).unwrap();
+    (token, principal)
+}
+
+/// What a personal token has open ends as the last session expires, though
+/// nothing else asks about the member then.
+#[tokio::test]
+async fn without_a_refresh_token_personal_tokens_end_with_the_last_session() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    fake.set(|state| state.refresh = None);
+    let team = team_with(&dir, &fake, "");
+    let (member, _) = sign_in(&team, &fake).await.unwrap();
+    let expire_at = |at: &[u64]| {
+        let mut store = team.store.lock().unwrap();
+        let sessions = &mut store.member_mut(member).unwrap().sessions;
+        assert_eq!(sessions.len(), at.len());
+        for (session, at) in sessions.iter_mut().zip(at) {
+            session.expires = *at;
+        }
+    };
+    let open = |principal| team.while_valid(Some(principal), std::future::pending::<()>());
+    // Sooner than the recheck every 5 seconds.
+    let at_once = Duration::from_secs(4);
+
+    let (token, principal) = personal(&team, member);
+    expire_at(&[now() + 2]);
+    let started = std::time::Instant::now();
+    let ended = tokio::time::timeout(at_once, open(principal)).await;
+    assert!(ended.expect("it outlived the session").is_none());
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    assert!(team.token_principal(&token).is_none());
+    assert!(view(&team, member).suspended);
+
+    // Signing in brings the token back, but not what it had open.
+    let (_, session) = sign_in(&team, &fake).await.unwrap();
+    let again = team.token_principal(&token).unwrap();
+    assert_ne!(principal, again);
+    let ended = tokio::time::timeout(at_once, open(principal)).await;
+    assert!(ended.expect("it came back").is_none());
+
+    // Signing out of one browser leaves what another's session allows.
+    sign_in(&team, &fake).await.unwrap();
+    expire_at(&[now() + 3600, now() + 2]);
+    let ended = async {
+        let sign_out = async {
+            tokio::task::yield_now().await;
+            team.sign_out(&session, None).ok().unwrap();
+        };
+        tokio::join!(open(again), sign_out).0
+    };
+    let ended = tokio::time::timeout(at_once, ended).await;
+    assert!(ended.expect("it outlived the other session").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Tokens from before SSO wait until the provider knows their member; an
+/// admin's go on, as their passkeys do.
+#[tokio::test]
+async fn tokens_from_before_sso_wait_for_the_link() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = Team::new(ORIGIN, &dir.join("state.json"), "token").unwrap();
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    let bob = Authenticator::join(&team, Role::Member, "Bob");
+    let (admins, _) = personal(&team, grace.member);
+    let (members, _) = personal(&team, bob.member);
+    let team = team_with(&dir, &fake, "");
+    assert!(team.token_principal(&admins).is_some());
+    assert!(team.token_principal(&members).is_none());
+    let sealed = bob.link(&team);
+    assert!(team.token_principal(&members).is_none());
+    link(&team, &fake, &sealed).await.ok().unwrap();
+    assert!(team.token_principal(&members).is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

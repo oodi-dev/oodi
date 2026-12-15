@@ -46,6 +46,9 @@ pub struct Member {
     /// only that browser's.
     #[serde(default)]
     pub sessions: Vec<MemberSession>,
+    /// Personal access tokens (`tokens.rs`).
+    #[serde(default)]
+    pub tokens: Vec<super::tokens::PersonalToken>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -196,6 +199,33 @@ impl Member {
     /// Whether an account at the provider `issuer` is theirs.
     pub fn linked(&self, issuer: &str) -> bool {
         self.identities().any(|i| i.issuer == issuer)
+    }
+
+    /// When their access at `issuer` ends for lack of a refresh token to ask
+    /// about them with: with their last session from it. `None` if it doesn't.
+    fn sso_ends(&self, issuer: &str) -> Option<u64> {
+        self.identities()
+            .any(|i| i.issuer == issuer && i.refresh_token.is_none())
+            .then(|| {
+                self.sessions
+                    .iter()
+                    .filter(|s| matches!(&s.method, SessionMethod::Sso { issuer: from, .. } if from == issuer))
+                    .map(|s| s.expires)
+                    .max()
+                    .unwrap_or(0)
+            })
+    }
+
+    /// When their token `id` stops working by itself, if it works now. With
+    /// SSO (`issuer`), not for members the provider was never asked about:
+    /// only admins get in without it.
+    pub fn token_until(&self, id: Uuid, issuer: Option<&str>, now: u64) -> Option<u64> {
+        let token = self.tokens.iter().find(|t| t.id == id)?;
+        let admitted = self.role == Role::Admin || issuer.is_none_or(|issuer| self.linked(issuer));
+        let until = issuer
+            .and_then(|issuer| self.sso_ends(issuer))
+            .map_or(token.expires, |ends| ends.min(token.expires));
+        (self.active() && admitted && until > now).then_some(until)
     }
 
     /// Whether they can still sign in with what a session came from.
@@ -398,15 +428,7 @@ impl Store {
         };
         self.members
             .iter()
-            .filter(|m| {
-                !m.suspended
-                    && m.identities()
-                        .any(|i| i.issuer == issuer && i.refresh_token.is_none())
-                    && !m.sessions.iter().any(|s| {
-                        s.expires > now
-                            && matches!(&s.method, SessionMethod::Sso { issuer: from, .. } if from == issuer)
-                    })
-            })
+            .filter(|m| !m.suspended && m.sso_ends(issuer).is_some_and(|ends| ends <= now))
             .map(|m| m.id)
             .collect()
     }
@@ -478,12 +500,13 @@ impl Store {
         self.end_session(id);
     }
 
-    /// Ends every session and pending invite, as after a restore, which would
-    /// bring back ones ended since.
+    /// Ends every session, personal access token, and pending invite, as after a
+    /// restore, which would bring back ones ended since.
     pub fn end_access(&mut self) {
         self.invites.clear();
         for member in &mut self.members {
             member.sessions.clear();
+            member.tokens.clear();
         }
     }
 
@@ -678,6 +701,7 @@ mod tests {
                 Vec::new()
             },
             sessions: Vec::new(),
+            tokens: Vec::new(),
         }
     }
 

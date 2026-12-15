@@ -34,7 +34,7 @@ pub fn server(profile: Option<&str>) -> Result<(String, String), String> {
     }
     if profile.is_none() {
         if let (Some(url), Some(token)) = (env("OODI_API_URL"), env("OODI_AUTH_TOKEN")) {
-            return Ok((url, token));
+            return Ok((url.trim_end_matches('/').to_string(), token));
         }
     }
     let state = crate::persistence::state_path(profile)?
@@ -42,6 +42,17 @@ pub fn server(profile: Option<&str>) -> Result<(String, String), String> {
     let server = crate::discovery::read_registration(&state.with_extension("server"))
         .ok_or("no running oodi server found")?;
     Ok((format!("http://{}", server.address), server.token))
+}
+
+/// Whether the server is another machine's: one named with `--server`, or
+/// with a personal access token, which members use from their own machines.
+/// This machine's directories, environment, and panes mean nothing to it.
+pub fn elsewhere(profile: Option<&str>) -> bool {
+    SERVER_URL.get().is_some()
+        || (profile.is_none()
+            && std::env::var("OODI_API_URL").is_ok_and(|url| !url.is_empty())
+            && std::env::var("OODI_AUTH_TOKEN")
+                .is_ok_and(|token| crate::team::tokens::is_personal_token(&token)))
 }
 
 async fn send(

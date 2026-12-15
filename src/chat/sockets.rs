@@ -44,27 +44,32 @@ pub async fn host(
     }
     ws.max_message_size(MAX_HOST_MESSAGE)
         .on_upgrade(move |socket| async move {
-            crate::team::while_valid(principal, host_socket(state, pane_id, socket)).await;
+            Box::pin(host_socket(state, pane_id, socket, principal)).await;
         })
 }
 
-async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
+async fn host_socket(
+    state: AppState,
+    pane_id: Uuid,
+    socket: WebSocket,
+    principal: Option<crate::auth::Principal>,
+) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let hello = tokio::time::timeout(HELLO_TIMEOUT, async {
+    let hello = async {
         while let Some(Ok(message)) = ws_rx.next().await {
             if let Message::Text(text) = message {
                 return serde_json::from_str::<HostMessage>(&text).ok();
             }
         }
         None
-    })
-    .await;
-    let Ok(Some(HostMessage::Hello {
+    };
+    let hello = tokio::time::timeout(HELLO_TIMEOUT, hello);
+    let Some(Ok(Some(HostMessage::Hello {
         chat_id,
         agent,
         session_id,
         last_seq: host_seq,
-    })) = hello
+    }))) = crate::team::while_valid(principal, hello).await
     else {
         return;
     };
@@ -169,35 +174,39 @@ async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
     let keepalive = Keepalive::new();
     let mut ping = keepalive::ticker();
     let mut bye = None;
-    loop {
-        tokio::select! {
-            message = ws_rx.next() => {
-                let Some(Ok(message)) = message else { break };
-                keepalive.seen();
-                let Message::Text(text) = message else { continue };
-                match serde_json::from_str::<HostMessage>(&text) {
-                    Ok(HostMessage::Events { events }) => host_events(&state, pane_id, conn, events).await,
-                    Ok(HostMessage::Bye { tui }) => {
-                        bye = Some(tui);
+    // Boxed, as moving such big futures around overflows the stack.
+    let talk = Box::pin(async {
+        loop {
+            tokio::select! {
+                message = ws_rx.next() => {
+                    let Some(Ok(message)) = message else { break };
+                    keepalive.seen();
+                    let Message::Text(text) = message else { continue };
+                    match serde_json::from_str::<HostMessage>(&text) {
+                        Ok(HostMessage::Events { events }) => host_events(&state, pane_id, conn, events).await,
+                        Ok(HostMessage::Bye { tui }) => {
+                            bye = Some(tui);
+                            break;
+                        }
+                        Ok(HostMessage::Hello { .. }) => {}
+                        Err(error) => tracing::debug!("invalid agent-host message: {error}"),
+                    }
+                }
+                command = commands.recv() => {
+                    let Some(command) = command else { break };
+                    if send_json(&mut ws_tx, &command).await.is_err() {
                         break;
                     }
-                    Ok(HostMessage::Hello { .. }) => {}
-                    Err(error) => tracing::debug!("invalid agent-host message: {error}"),
                 }
-            }
-            command = commands.recv() => {
-                let Some(command) = command else { break };
-                if send_json(&mut ws_tx, &command).await.is_err() {
-                    break;
-                }
-            }
-            _ = ping.tick() => {
-                if keepalive.expired() || ws_tx.send(keepalive::ping()).await.is_err() {
-                    break;
+                _ = ping.tick() => {
+                    if keepalive.expired() || ws_tx.send(keepalive::ping()).await.is_err() {
+                        break;
+                    }
                 }
             }
         }
-    }
+    });
+    crate::team::while_valid(principal, talk).await;
     let _ = tokio::time::timeout(Duration::from_secs(2), ws_tx.close()).await;
     match bye {
         Some(tui) => ended(&state, pane_id, conn, tui).await,

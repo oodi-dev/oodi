@@ -153,6 +153,8 @@ fn generated_protocol_is_current() {
         crate::team::api::CreatedInvite::decl(&config),
         crate::team::api::Account::decl(&config),
         crate::team::api::AccountPasskey::decl(&config),
+        crate::team::tokens::AccountToken::decl(&config),
+        crate::team::tokens::CreatedToken::decl(&config),
         crate::team::api::AgentSetup::decl(&config),
         crate::team::homes::AgentSkill::decl(&config),
         crate::team::homes::SkillPart::decl(&config),

@@ -521,14 +521,18 @@ fn team(dir: &Path) -> Team {
 }
 
 #[test]
-fn sessions_invites_and_pane_tokens_end() {
+fn sessions_invites_and_tokens_end() {
     let old = Scratch::new();
     std::fs::write(old.path().join("state.json"), "[]").unwrap();
     let pane = uuid::Uuid::new_v4();
-    let (member, cookie, token) = {
+    let (member, cookie, token, personal) = {
         let team = team(old.path());
         let (member, cookie) = team.add_test_member(Role::Admin);
-        (member, cookie, team.test_pane_token(pane))
+        let new = serde_json::from_value(serde_json::json!({ "label": "laptop" })).unwrap();
+        let Ok(personal) = team.create_token(member, &new) else {
+            panic!("no token")
+        };
+        (member, cookie, team.test_pane_token(pane), personal.token)
     };
     let users = team::users::path(&old.path().join("state.json"));
     let mut store: team::users::Store =
@@ -546,6 +550,7 @@ fn sessions_invites_and_pane_tokens_end() {
     // They'd work on a copy.
     assert_eq!(team(old.path()).session(&headers(&cookie)), Some(member));
     assert_eq!(team(old.path()).test_pane_token(pane), token);
+    assert!(team(old.path()).token_principal(&personal).is_some());
 
     let mut archive = Vec::new();
     let source = Source {
@@ -558,13 +563,14 @@ fn sessions_invites_and_pane_tokens_end() {
     assert_eq!((restored.members, restored.aside), (1, None));
     assert_eq!(team(new.path()).session(&headers(&cookie)), None);
     assert_ne!(team(new.path()).test_pane_token(pane), token);
+    assert!(team(new.path()).token_principal(&personal).is_none());
     let users = team::users::path(&new.path().join("state.json"));
     let store: team::users::Store = serde_json::from_slice(&std::fs::read(users).unwrap()).unwrap();
     assert!(store.pending_invite(&code, now).is_none());
     // The member is still one, with their passkey.
     assert_eq!(store.members[0].id, member);
     assert_eq!(store.members[0].passkeys().count(), 1);
-    assert!(store.members[0].sessions.is_empty());
+    assert!(store.members[0].sessions.is_empty() && store.members[0].tokens.is_empty());
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

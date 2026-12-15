@@ -20,7 +20,12 @@ pub struct BackupArgs {
 }
 
 pub async fn run(profile: Option<&str>, args: &BackupArgs) -> i32 {
-    match back_up(profile, args).await {
+    status(back_up(profile, args).await)
+}
+
+/// Says how it went, and returns the exit status.
+pub(crate) fn status(done: Result<Option<PathBuf>, String>) -> i32 {
+    match done {
         Ok(Some(path)) => {
             println!("{}", path.display());
             0
@@ -92,6 +97,14 @@ async fn from_server(
     target: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, String> {
     let (url, token) = crate::send_notification::server(profile)?;
+    download(&url, &token, target).await
+}
+
+pub(crate) async fn download(
+    url: &str,
+    token: &str,
+    target: Option<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(REPLY)
@@ -102,7 +115,7 @@ async fn from_server(
         let failed = |e: reqwest::Error| format!("the server didn't send the whole backup: {e}");
         let mut response = client
             .post(format!("{url}/api/server/backup"))
-            .bearer_auth(&token)
+            .bearer_auth(token)
             .send()
             .await
             .map_err(|e| format!("can't reach the server: {e}"))?;
@@ -131,7 +144,7 @@ async fn from_server(
     let written = out.finish()?;
     let saved = client
         .post(format!("{url}/api/server/backup/{id}/saved"))
-        .bearer_auth(&token)
+        .bearer_auth(token)
         .timeout(Duration::from_secs(30))
         .send()
         .await
