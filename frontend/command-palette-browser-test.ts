@@ -1,4 +1,4 @@
-/** The command palette's size and position at short and normal heights. Run through browser-test-stack.ts. */
+/** The command palette's layout and shortcut hints. Run through browser-test-stack.ts. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -176,6 +176,42 @@ try {
   await terminalFocused();
   console.log('PASS normal height: the palette keeps its size');
 
+
+  const hints = () =>
+    dialog.locator('[class*="command-palette-footer"] button').evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-label')),
+    );
+  for (const viewport of [
+    { width: 375, height: 600 },
+    { width: 568, height: 320 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await openFromTerminal();
+    await input.fill('settingsz');
+    await dialog.getByText('No results', { exact: true }).waitFor();
+    assert.deepEqual(await hints(), ['esc: close']);
+
+    await page.keyboard.press('Backspace');
+    await dialog.getByRole('option').waitFor();
+    assert.deepEqual(await hints(), [
+      'up: navigate',
+      'down: navigate',
+      'ctrl+n: cycle',
+      'ctrl+p: cycle',
+      'enter: run',
+      'esc: close',
+    ]);
+
+    await input.fill('zzznonexistent');
+    await dialog.getByText('No results', { exact: true }).waitFor();
+    assert.deepEqual(await hints(), ['esc: close']);
+    await dialog.getByRole('button', { name: 'esc: close' }).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await terminalFocused();
+    console.log(`PASS ${viewport.width}×${viewport.height} empty results keep only Escape and Backspace restores hints`);
+  }
 
   // Back to the short window.
   await page.setViewportSize({ width: 568, height: 320 });

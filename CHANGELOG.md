@@ -19,6 +19,9 @@ actions, saved state, and API types can change in any release.
 
 - Keyboard focus rings in Agents no longer cover text and step bars
   ([#462](https://github.com/oodi-dev/oodi/pull/462)).
+- When no commands match your search, the command palette shows only
+  Esc to close it
+  ([#463](https://github.com/oodi-dev/oodi/pull/463)).
 - The pane number and the badges beside it no longer cover the end of the
   terminal's first row. They sit in a slim strip above the output
   ([#467](https://github.com/oodi-dev/oodi/pull/467)).
