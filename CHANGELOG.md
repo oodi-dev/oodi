@@ -11,7 +11,7 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - Keyboard focus rings in Agents no longer cover text and step bars
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A122-section-focus-ring)).
+  ([#462](https://github.com/oodi-dev/oodi/pull/462)).
 
 ## [0.0.252] - 2026-12-14
 
