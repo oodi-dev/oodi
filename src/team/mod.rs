@@ -106,8 +106,8 @@ pub fn actor() -> Option<Uuid> {
 }
 
 /// Runs `work` until it ends or, for a pane token, its pane closes or its
-/// owner is disabled or suspended; `None` then. For what outlives its request's check:
-/// WebSockets and streamed or long-polled replies.
+/// owner is disabled or suspended; `None` then. For what outlives its
+/// request's check: WebSockets and streamed or long-polled replies.
 pub async fn while_valid<F: std::future::Future>(
     principal: Option<Principal>,
     work: F,
@@ -401,9 +401,9 @@ impl Team {
     }
 
     /// Registers a connection acting for `member`: cut once the member is
-    /// disabled, suspended, or removed, or `session` (if any) ends. The latest request
-    /// on a connection decides, as proxies reuse them. Callers that checked
-    /// the store hold its lock (lock order: store, then connections).
+    /// disabled, suspended, or removed, or `session` (if any) ends. The latest
+    /// request on a connection decides, as proxies reuse them. Callers that
+    /// checked the store hold its lock (lock order: store, then connections).
     pub fn track(&self, member: Uuid, session: Option<[u8; 16]>, connection: &Connection) {
         let mut connections = self.connections.lock().unwrap();
         connections.retain(|_, (_, live)| live.strong_count() > 0);
@@ -577,7 +577,8 @@ impl Team {
     }
 
     /// The home new work for `member` runs in: an error for a member who is
-    /// gone, disabled, suspended, or has no valid handle, so it never runs as the server.
+    /// gone, disabled, suspended, or has no valid handle, so it never runs as
+    /// the server.
     pub fn work_home(&self, member: Uuid) -> Result<(PathBuf, homes::Profile), String> {
         let store = self.store();
         let member = store.member(member).ok_or("that member no longer exists")?;

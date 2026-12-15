@@ -1227,8 +1227,8 @@ impl Team {
         })
     }
 
-    /// Whether no refresh token we can use is held for this account; refused for a
-    /// disabled member, or an account that can't be linked, who needn't
+    /// Whether no refresh token we can use is held for this account; refused
+    /// for a disabled member, or an account that can't be linked, who needn't
     /// consent first.
     fn lacks_refresh(
         &self,

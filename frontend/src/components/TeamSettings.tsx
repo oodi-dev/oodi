@@ -381,7 +381,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                     items={[
                       {
                         label: member.role === 'admin' ? 'Make member' : 'Make admin',
-                        // The provider sets it at each sign-in.
+                        // The provider sets it at each sign-in and check.
                         ...(me.sso && member.linked
                           ? { isDisabled: true, description: `${me.sso} sets their role` }
                           : {

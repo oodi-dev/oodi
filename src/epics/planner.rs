@@ -208,7 +208,7 @@ pub async fn start(
 }
 
 /// The member epic `id`'s work runs as (`team::acting`): its owner. An
-/// error when the owner is gone or disabled, so nothing runs for them as
+/// error when the owner is gone, disabled, or suspended, so nothing runs for them as
 /// the server.
 pub(crate) async fn owner(state: &AppState, id: EpicId) -> Result<Option<Uuid>, String> {
     let owner = state.read().await.epics.get(id).and_then(|e| e.owner);

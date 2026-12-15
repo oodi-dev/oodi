@@ -210,8 +210,8 @@ provider again, so ask everyone to.
 
 If the provider gave oodi no refresh token for someone, there is nothing to
 check with. They are suspended once their last session through the provider
-ends: when they sign out, or at most `session-hours` after they signed in. An admin's passkey session
-doesn't prolong this.
+ends: when they sign out, or at most `session-hours` after they signed in. An
+admin's passkey session doesn't prolong this.
 
 If you turn `[sso]` off or change the provider, suspended members become
 disabled, and an admin can enable them.
@@ -240,7 +240,7 @@ The sign-in page says what kind of problem it was, and oodi's log says more.
 | oodi couldn't finish signing you in | The client ID or secret is wrong, or the secret has expired |
 | That company account already belongs to another member | They signed in with it before linking. See [Members who joined before](#members-who-joined-before) |
 | That company account isn't an admin's | Give the account the admin role, or add its address to `admins`, then link it |
-| Your access is suspended | The provider [refused them](#losing-access). They sign in through it instead of with a passkey |
+| Your access is suspended | The provider [refused them, or oodi can't check with it](#losing-access). They sign in through it instead of with a passkey |
 | The identity provider can't be reached | The server's network, and the tenant ID in `issuer` |
 
 If the provider itself reports a redirect URI that doesn't match, register

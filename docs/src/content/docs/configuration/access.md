@@ -136,8 +136,9 @@ to the provider. Its menu on each member:
 | Enable | Lets them sign in again; their old sessions stay ended |
 | Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home. With [single sign-on](sso.md#removing-access), they can come back as a new member while the provider lets them in |
 
-With single sign-on, a member marked **Suspended** was refused by the provider.
-They have no access until they [sign in through it again](sso.md#losing-access).
+With single sign-on, a member marked **Suspended** has no access until they
+[sign in through the provider again](sso.md#losing-access): it refused them, or
+oodi can't check with it and their last session ended.
 
 At least one enabled admin with a passkey must remain, so the last one can't
 be demoted, disabled, or removed here. A single sign-on provider can still

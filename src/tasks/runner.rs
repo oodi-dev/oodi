@@ -347,7 +347,7 @@ impl Runner {
                 continue;
             }
             // As its owner: its panes, commits, and pull requests are theirs.
-            // An owner who is gone or disabled stops it: nothing runs for
+            // An owner who is gone, disabled, or suspended stops it: nothing runs for
             // them as the server.
             // A removal may have handed it over since the list was taken:
             // then it runs next pass, as its new owner.

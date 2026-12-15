@@ -5970,7 +5970,7 @@
           "Team"
         ],
         "summary": "List members",
-        "description": "Team mode's members, with their roles and how many passkeys each has. With single sign-on, also whether the identity provider still admits them (`suspended` if not), when it last said so (`checked`), and why the latest check failed (`check_error`). Admins only.",
+        "description": "Team mode's members, with their roles and how many passkeys each has. With single sign-on, also whether they have to sign in through the identity provider again before they have access (`suspended`), when it last admitted them (`checked`), and why the latest check failed (`check_error`). Admins only.",
         "operationId": "list-members",
         "responses": {
           "200": {
@@ -12199,7 +12199,7 @@
           },
           "suspended": {
             "type": "boolean",
-            "description": "Whether the identity provider no longer admits them: they have no\naccess until they sign in through it again."
+            "description": "Whether they have no access until they sign in through the identity\nprovider again: it no longer admits them, or it gave oodi no way to\ncheck and their last session ended."
           },
           "passkeys": {
             "type": "integer",

@@ -40,8 +40,9 @@ pub struct MemberView {
     #[cfg_attr(test, ts(type = "number | null"))]
     pub last_sign_in: Option<u64>,
     pub disabled: bool,
-    /// Whether the identity provider no longer admits them: they have no
-    /// access until they sign in through it again.
+    /// Whether they have no access until they sign in through the identity
+    /// provider again: it no longer admits them, or it gave oodi no way to
+    /// check and their last session ended.
     pub suspended: bool,
     /// How many passkeys they can sign in with. With single sign-on, only
     /// admins can; others use theirs once, to link their account.
@@ -618,7 +619,7 @@ type C = Option<Extension<Connection>>;
     operation_id = "list-members",
     security(("token" = []), ("member" = [])),
     summary = "List members",
-    description = "Team mode's members, with their roles and how many passkeys each has. With single sign-on, also whether the identity provider still admits them (`suspended` if not), when it last said so (`checked`), and why the latest check failed (`check_error`). Admins only.",
+    description = "Team mode's members, with their roles and how many passkeys each has. With single sign-on, also whether they have to sign in through the identity provider again before they have access (`suspended`), when it last admitted them (`checked`), and why the latest check failed (`check_error`). Admins only.",
     responses(
         (status = 200, description = "Members", body = Vec<MemberView>),
         (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),

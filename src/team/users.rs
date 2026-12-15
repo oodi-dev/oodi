@@ -35,7 +35,8 @@ pub struct Member {
     pub photo: Option<String>,
     #[serde(default)]
     pub disabled: bool,
-    /// The identity provider no longer admits them (`sso_checks.rs`), until
+    /// The identity provider no longer admits them (`sso_checks.rs`), or can't
+    /// be asked and their last session ended (`Store::suspend_ended`), until
     /// they sign in through it again. Disabling is an admin's act instead.
     #[serde(default)]
     pub suspended: bool,

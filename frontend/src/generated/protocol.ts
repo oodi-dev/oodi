@@ -1359,8 +1359,9 @@ invited_by: string | null,
  */
 last_sign_in: number | null, disabled: boolean,
 /**
- * Whether the identity provider no longer admits them: they have no
- * access until they sign in through it again.
+ * Whether they have no access until they sign in through the identity
+ * provider again: it no longer admits them, or it gave oodi no way to
+ * check and their last session ended.
  */
 suspended: boolean,
 /**
