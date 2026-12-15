@@ -22,6 +22,19 @@ The CLI also accepts `--host`, `--port`, `--profile`, `--shell`, `--public-url`,
 `--tailscale`, and `--no-browser`; `install`, `uninstall`, and `restart` manage a per-user
 launchd/systemd service.
 
+## GitHub Actions runners
+
+CI, Docs, and Release use Namespace machine labels. Windows ARM64 releases
+still use GitHub's `windows-11-arm` runner. Linux releases build on Ubuntu
+22.04 for compatibility. CI, Docs, and VM image builds use Ubuntu 24.04.
+
+To restrict Namespace access for pull requests, create an Ubuntu 24.04 AMD64
+runner profile with **Advanced Settings → Access Level → Restricted**. Set the
+GitHub Actions repository variable `NAMESPACE_PR_RUNNER` to the full profile
+label (for example, `namespace-profile-oodi-pr`). Without the variable, pull
+requests use the same Namespace machines as pushes. The variable selects a
+runner for CI and Docs. It does not enforce a workspace policy.
+
 ## Asset embedding
 
 `server.rs` uses `rust_embed` to compile `frontend/dist` into the binary at

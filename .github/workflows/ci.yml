@@ -14,7 +14,12 @@ concurrency:
 jobs:
   rust:
     name: Rust (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # Keep the existing check names independent of the runner labels.
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && 'nscloud-macos-tahoe-arm64-6x14' ||
+          matrix.os == 'windows-latest' && 'nscloud-windows-2022-amd64-8x16' ||
+          github.event_name == 'pull_request' && vars.NAMESPACE_PR_RUNNER ||
+          'nscloud-ubuntu-24.04-amd64-8x16' }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +63,7 @@ jobs:
 
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: &linux ${{ github.event_name == 'pull_request' && vars.NAMESPACE_PR_RUNNER || 'nscloud-ubuntu-24.04-amd64-8x16' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -90,7 +95,7 @@ jobs:
 
   nix:
     name: Nix source package
-    runs-on: ubuntu-latest
+    runs-on: *linux
     steps:
       - uses: actions/checkout@v7
 
@@ -119,7 +124,7 @@ jobs:
 
   browser:
     name: Browser (${{ matrix.shard }}/6)
-    runs-on: ubuntu-latest
+    runs-on: *linux
     strategy:
       fail-fast: false
       matrix:
