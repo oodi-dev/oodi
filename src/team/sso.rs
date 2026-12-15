@@ -56,6 +56,8 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest answer read from the provider.
 const MAX_ANSWER: usize = 1024 * 1024;
 const MAX_SECRET: u64 = 4096;
+/// How far, in seconds, the provider's clock may be ahead of ours.
+const CLOCK_SKEW: u64 = 60;
 /// How long the provider's endpoints and keys are kept.
 const METADATA_TTL: Duration = Duration::from_secs(60 * 60);
 
@@ -71,6 +73,8 @@ pub(super) struct Extra {
     roles: Vec<String>,
     /// Google: the Workspace domain.
     hd: Option<String>,
+    /// Not valid before, in Unix seconds; the crate leaves it unchecked.
+    nbf: Option<f64>,
 }
 
 impl AdditionalClaims for Extra {}
@@ -509,7 +513,16 @@ fn verify(client: &Oidc, token: &Token, nonce: &Nonce) -> Result<Claims, ClaimsV
             CoreJwsSigningAlgorithm::RsaSsaPssSha256,
             CoreJwsSigningAlgorithm::EcdsaP256Sha256,
         ]);
-    token.claims(&verifier, nonce).cloned()
+    let claims = token.claims(&verifier, nonce)?;
+    let latest = (session::now() + CLOCK_SKEW) as f64;
+    if claims
+        .additional_claims()
+        .nbf
+        .is_some_and(|nbf| nbf > latest)
+    {
+        return Err(ClaimsVerificationError::Other("not valid yet".into()));
+    }
+    Ok(claims.clone())
 }
 
 /// Logs a refused code exchange: the provider's error code, never its text
@@ -597,10 +610,13 @@ pub(super) fn return_to(origin: &str, then: Option<&str>) -> String {
     let target = Url::parse(origin).and_then(|base| base.join(then.unwrap_or("/")));
     match target {
         Ok(url)
-            if url.origin().ascii_serialization() == origin
+            // Length and scheme first: a `blob:` URL's origin is that of the
+            // URL inside it, however deep.
+            if url.as_str().len() <= MAX_THEN
+                && matches!(url.scheme(), "http" | "https")
+                && url.origin().ascii_serialization() == origin
                 && url.username().is_empty()
-                && url.password().is_none()
-                && url.as_str().len() <= MAX_THEN =>
+                && url.password().is_none() =>
         {
             url.into()
         }

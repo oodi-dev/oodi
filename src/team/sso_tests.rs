@@ -402,6 +402,7 @@ async fn tokens_that_prove_too_little_are_refused() {
             Failure::Rejected,
         ),
         (json!({ "exp": now() - 10 }), Failure::Rejected),
+        (json!({ "nbf": now() + 600 }), Failure::Rejected),
     ];
     let only_entra = [
         (json!({ "tid": Uuid::new_v4() }), Failure::NotAllowed),
@@ -432,6 +433,11 @@ async fn tokens_that_prove_too_little_are_refused() {
         fake.set(|state| state.forge = false);
         assert!(team.members().is_empty(), "a refused sign-in made a member");
         assert!(sign_in(team, fake).await.is_ok());
+        // Valid already, or by a clock a little ahead of ours.
+        for nbf in [now() - 300, now() + 20] {
+            fake.claims(json!({ "roles": ["oodi.member"], "nbf": nbf }));
+            assert!(sign_in(team, fake).await.is_ok(), "{nbf}");
+        }
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -487,6 +493,10 @@ async fn an_email_links_nobody_and_disabled_members_stay_out() {
     .unwrap();
     let (member, session) = sign_in(&team, &fake).await.unwrap();
     assert_ne!(member, passkey, "an email was taken as proof");
+    // Only one of them can come back through the provider.
+    assert!(team.removal(member, None).await.unwrap().sso);
+    team.add_test_member(Role::Admin);
+    assert!(!team.removal(passkey, None).await.unwrap().sso);
     assert!(!team.is_admin(&Principal::Member(member)));
     {
         let store = team.store.lock().unwrap();
@@ -665,9 +675,14 @@ fn sign_ins_return_only_to_this_origin() {
         "https://a@oodi.example.com/",
         "javascript:alert(1)",
         "data:text/html,x",
+        // Its origin is this one's.
+        "blob:https://oodi.example.com/1234",
+        "blob:blob:https://oodi.example.com/1234",
     ] {
         assert_eq!(to(away), home, "{away}");
     }
+    let nested = format!("{}{ORIGIN}/", "blob:".repeat(100_000));
+    assert_eq!(to(&nested), home);
     assert_eq!(to(&format!("/{}", "a".repeat(5000))), home);
     // Nothing it returns can end the header or the attribute it goes in.
     let odd = to("/\r\nSet-Cookie: a=b\"><script>");
