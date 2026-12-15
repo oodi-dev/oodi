@@ -1726,3 +1726,37 @@ async fn epics_stay_while_tasks_or_workspaces_did_not_load() {
         assert!(mgr.find_pane(pane).is_some());
     }
 }
+
+/// An epic that didn't load may be open: its planner's workspace isn't
+/// cleaned up, and a task's log entry waits for it.
+#[tokio::test]
+async fn what_belongs_to_an_epic_that_did_not_load_waits() {
+    use crate::workspaces::control::{Caller, WorkspaceAction};
+    let (state, scratch, pane, mine, _) = app().await;
+    let ws = plan_in(&state, pane, mine).await;
+    let task = draft(&state, Some(mine)).await;
+    {
+        let mgr = state.read().await;
+        mgr.tasks.update(task, |t| t.phase = Phase::Done);
+        std::fs::write(scratch.path().join(crate::epics::FILE_NAME), "{").unwrap();
+        mgr.epics.load(scratch.path().join(crate::epics::FILE_NAME));
+    }
+    for action in [
+        WorkspaceAction::CleanUp {
+            force: true,
+            keep_branch: false,
+        },
+        WorkspaceAction::Delete,
+    ] {
+        let refused = crate::workspaces::control::act(&state, ws, action, Caller::default())
+            .await
+            .unwrap_err();
+        assert!(refused.message().contains("epics.json"));
+    }
+    let failed = crate::epics::log::log_finished(&state).await;
+    assert!(failed.contains(&task));
+    let mgr = state.read().await;
+    assert_eq!(mgr.tasks.get(task).unwrap().epic_logged, None);
+    assert!(mgr.find_pane(pane).is_some());
+    assert!(!mgr.workspaces.get(ws).unwrap().cleaned_up());
+}

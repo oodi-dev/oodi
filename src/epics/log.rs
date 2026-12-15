@@ -268,6 +268,10 @@ pub async fn log_finished(state: &crate::AppState) -> std::collections::HashSet<
         let dir = epics.dir(epic).filter(|_| epics.get(epic).is_some());
         // Unless it's only missing from what loaded.
         if dir.is_none() && epics.incomplete() {
+            warn_once(
+                task.id,
+                &format!("epic E{epic} didn't load: can't log task {} yet", task.id),
+            );
             failed.insert(task.id);
             continue;
         }

@@ -1759,7 +1759,7 @@ impl Tasks {
             Some(id) if task.workspace.is_none() && self.workspaces.incomplete() => Err(format!(
                 "Its workspace W{id} didn't load, as {} is damaged or can't be read. Restore \
                  that file, or delete its damaged copy if you don't need it (Health lists it), \
-                 then restart oodi",
+                 then restart oodi and retry",
                 crate::workspaces::FILE_NAME
             )),
             _ => Ok(()),

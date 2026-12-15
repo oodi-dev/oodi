@@ -19,7 +19,7 @@ task is deleted. A closed window leaves it active: `broadcast_state` clears
 references to windows and shell panes that are gone (`forget_closed`), and the
 runner reopens one when a step needs it. `tasks.json` is written only once
 `workspaces.json` holds every workspace it names (`ensure_saved`); a workspace
-is removed only after its task, and `load` gives tasks back workspaces naming
+is removed only after its task, and `Tasks::restore` gives tasks back workspaces naming
 them as owner and drops those of deleted tasks, so a crash between the writes
 is harmless. A `tasks.json` from before workspaces is converted on load
 (`tasks/migrate.rs`). Tasks reach tabs as `TaskView`, with the name of the

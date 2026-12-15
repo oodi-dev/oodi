@@ -26,7 +26,8 @@ overwritten:
   treating an unknown record as gone, and use `Tasks::keeps_chat` before
   deleting a chat. The runner holds tasks whose workspace didn't load, and
   actions that could touch its panes or worktree are refused
-  (`Tasks::check_workspace`). Epics can't be closed or deleted while tasks or
+  (`Tasks::check_workspace`). A planner's workspace whose epic didn't load can't
+  be cleaned up. Epics can't be closed or deleted while tasks or
   workspaces are incomplete.
 - New records are numbered past the copy's `next_id` and records, read token by
   token as the file may be cut off (`Numbers`). If `next_id` can't be read,
