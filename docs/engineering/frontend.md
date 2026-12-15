@@ -76,7 +76,9 @@ still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
 Without pane titles, `PaneCorner` shows the pane's number, agent status, and
 other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
 cover no output. The strip is always there: badges coming and going mustn't
-resize the PTY. Keep them within its height; status and owner truncate in narrow panes
+resize the PTY. Keep them within its height. As panes narrow, status, owner,
+and pull request truncate first, and below 16rem the owner and pull request go,
+so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
 
 ## Chat headers

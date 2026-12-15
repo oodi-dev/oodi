@@ -129,15 +129,20 @@ export function PaneTitleBar({
 }
 
 /** Opaque: the secondary fill is translucent, which wallpapers would show through. */
-function ShowChatButton({ onClick, className }: { onClick: () => void; className?: string }) {
+function ShowChatButton({ onClick, isCompact }: { onClick: () => void; isCompact?: boolean }) {
   return (
-    <span className="pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]">
+    <span
+      className={clsx(
+        'pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]',
+        isCompact && 'min-w-0 shrink!',
+      )}
+    >
       <Button
         size="sm"
         variant="secondary"
         label="Show chat"
         onClick={onClick}
-        className={className}
+        className={isCompact ? 'h-5! min-w-0' : undefined}
         onMouseDown={(e) => e.preventDefault()}
       />
     </span>
@@ -167,14 +172,15 @@ export function PaneCorner({
   onShowChat?: () => void;
   owner?: string;
 }) {
+  // Labels truncate before the controls do; the narrowest panes drop the owner and pull request.
   return (
     <HStack
-      gap={2}
+      gap={1}
       vAlign="center"
       justify="end"
-      className="pointer-events-none absolute inset-x-3 top-0.5 z-3 h-5 *:flex-none"
+      className="pointer-events-none @container absolute inset-x-3 top-0.5 z-3 h-5 *:flex-none"
     >
-      {onShowChat && <ShowChatButton onClick={onShowChat} className="h-5!" />}
+      {onShowChat && <ShowChatButton onClick={onShowChat} isCompact />}
       {latexCount > 0 && (
         <ToggleButton
           size="sm"
@@ -187,12 +193,16 @@ export function PaneCorner({
         />
       )}
       {owner && (
-        <span className="pointer-events-auto flex min-w-0 shrink!">
+        <span className="pointer-events-auto flex min-w-0 shrink-999! @max-3xs:hidden">
           <OwnerToken name={owner} />
         </span>
       )}
-      {forge && <ForgeBadge status={forge} size="sm" />}
-      <span className="pointer-events-auto flex min-w-0 shrink! empty:hidden">
+      {forge && (
+        <span className="flex min-w-0 shrink-999! @max-3xs:hidden">
+          <ForgeBadge status={forge} size="sm" />
+        </span>
+      )}
+      <span className="pointer-events-auto flex min-w-0 shrink-999! overflow-hidden empty:hidden">
         <AgentStatusBadge status={status} className="min-w-0" />
       </span>
       <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />

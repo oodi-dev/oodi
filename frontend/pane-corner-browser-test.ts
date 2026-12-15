@@ -151,6 +151,51 @@ try {
     assert.deepEqual([...numbers].sort(), ['Pane 0', 'Pane 1', 'Pane 2', 'Pane 3']);
   });
 
+  await step('every badge at once fits narrow panes', async () => {
+    // Set in the page: no one stack has an owner, a pull request, and a hidden chat together.
+    await page.evaluate(async () => {
+      const { useStore, forgeKey } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      const git = { repo_id: 'repo', repo_name: 'repo', worktree_root: '/repo', branch: 'topic' };
+      const forge = {
+        forge: 'github',
+        repo_id: 'repo',
+        branch: 'topic',
+        url: 'https://example.com/',
+        pr: { number: 12345, title: 'Title', state: 'open', review: 'changes_requested' },
+        checks: { state: 'failure', total: 12, failed: 10, pending: 0, failed_names: [], pending_names: [] },
+      };
+      const chat = { id: 'chat', agent: 'codex', session_id: null };
+      const agent_status = { state: 'working', agent: 'codex' };
+      const panes = state.allSessions.flatMap((s: any) => s.windows.flatMap((w: any) => w.panes));
+      useStore.setState({
+        forges: new Map([[forgeKey('repo', 'topic'), forge]]),
+        memberNames: new Map([['ada', 'Ada with a very long name']]),
+        chatHidden: new Set(panes.map((pane: any) => pane.id)),
+        allSessions: state.allSessions.map((session: any) => ({
+          ...session,
+          windows: session.windows.map((window: any) => ({
+            ...window,
+            panes: window.panes.map((pane: any) => ({ ...pane, git, chat, agent_status, owner: 'ada' })),
+          })),
+        })),
+      });
+    });
+    const panes = await shownPanes(4);
+    for (const width of [1400, 800, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      for (const pane of await shownPanes(width === 360 ? 1 : 4)) {
+        await fill(pane, `printf '%s\\n' '$$x^2$$'`);
+        await page.locator(`[data-pane-id="${pane}"]`).getByRole('button', { name: /∑/ }).waitFor();
+        await expectClear(pane);
+      }
+    }
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
+    assert.deepEqual(await shownPanes(4), panes);
+  });
+
   await step('display-panes still shows large numbers that select a pane', async () => {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('q');
