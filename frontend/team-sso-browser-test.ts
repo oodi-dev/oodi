@@ -5,6 +5,10 @@
  * it, who link their account with a passkey.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { chromium, webkit, type BrowserContext, type Page } from 'playwright';
 import { addAuthenticator, launchBrowser, provider, step, teamMembers, trustStack } from './browser-test-utils';
 
@@ -43,7 +47,11 @@ for (const type of [chromium, webkit]) {
       // WebKit drops some of Vite's thousand module requests over HTTPS, so
       // Playwright makes those; the app's own requests stay the browser's.
       await context.route(/^https:[/][/][^/]+[/](src|node_modules|@[^/]+)[/]/, async (route) => {
-        const response = await route.fetch().catch(() => undefined);
+        // Once more: on a busy machine, some of so many at once fail.
+        const response = await route
+          .fetch()
+          .catch(() => route.fetch())
+          .catch(() => undefined);
         // The page may be gone by now.
         await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
       });
@@ -172,6 +180,7 @@ for (const type of [chromium, webkit]) {
   }
 }
 
+const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-team-sso-')));
 const browser = await launchBrowser(chromium, trustStack());
 try {
   const { Ada, Bob } = teamMembers();
@@ -252,6 +261,47 @@ try {
     const context = await browser.newContext(wide);
     const member = await context.newPage();
     await addAuthenticator(member, Bob);
+    // Work of his from before: made an admin for a moment, he gets a session.
+    const setRole = async (role: string) => {
+      const response = await fetch(`${url}/api/team/members/${Bob.id}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      assert.equal(response.status, 200);
+    };
+    await setRole('admin');
+    await member.goto(url);
+    await passkeyButton(member).click();
+    await terminal(member);
+    const home = async () =>
+      ((await (await member.request.get(`${url}/api/team/account`)).json()) as { home: string }).home;
+    const before = await home();
+    const marker = path.join(before, 'marker');
+    writeFileSync(marker, 'from before');
+    const repo = path.join(scratch, 'hello');
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Initial', '--allow-empty');
+    const created = await member.request.post(`${url}/api/tasks`, {
+      data: {
+        title: 'Say hello',
+        repo,
+        implementer: { cli: 'claude' },
+        stages: [],
+        merge: 'manual',
+        interface: 'tui',
+        draft: true,
+      },
+    });
+    assert(created.ok(), await created.text());
+    const task = (await created.json()) as { id: number };
+    const owner = async () =>
+      ((await (await member.request.get(`${url}/api/tasks/${task.id}`)).json()) as { owner: string | null }).owner;
+    assert.equal(await owner(), Bob.id);
+    // His session ends with the role, and the app goes to the sign-in page.
+    await Promise.all([member.waitForURL(/\/connect\/login/), setRole('member')]);
     await member.goto(`${url}/s/0?from=link`);
     const link = async (name: string) => {
       await passkeyButton(member).click();
@@ -270,6 +320,9 @@ try {
     assert(visited.includes(`${url}/s/0?from=link`), visited.join(', '));
     const { id, name, role } = await me(member);
     assert.deepEqual({ id, name, role }, { id: Bob.id, name: 'Bob', role: 'member' });
+    assert.equal(await owner(), Bob.id);
+    assert.equal(await home(), before);
+    assert.equal(readFileSync(marker, 'utf8'), 'from before');
     const settings = await openSettings(member, 'Account');
     await settings.getByText('You sign in with Microsoft.').waitFor();
     assert.equal(await settings.getByRole('button', { name: 'Add a passkey' }).count(), 0);
@@ -298,12 +351,22 @@ try {
     await terminal(ada);
     assert.equal((await me(ada)).role, 'admin');
     await provider({ users: [{ ...adas, roles: ['oodi.admin'] }] });
+    const tab = await ada.context().newPage();
+    await tab.goto(url);
+    await terminal(tab);
     await link();
     await terminal(ada);
     assert.equal((await me(ada)).id, Ada.id);
     const settings = await openSettings(ada, 'Account');
     await settings.getByText('You sign in with Microsoft.').waitFor();
     await settings.getByRole('list', { name: 'Your passkeys' }).getByRole('listitem').waitFor();
+    // Signing out leaves no session behind, in the other tab either.
+    await terminal(tab);
+    await Promise.all([
+      tab.waitForURL(/\/connect\/login/),
+      ada.evaluate(() => void fetch('/team/logout', { method: 'POST' })),
+    ]);
+    assert.equal(await status(tab), 401);
   });
 
   await step('a member disabled here stays out, whatever the provider says', async () => {
@@ -321,4 +384,5 @@ try {
   });
 } finally {
   await browser.close();
+  rmSync(scratch, { recursive: true, force: true });
 }
