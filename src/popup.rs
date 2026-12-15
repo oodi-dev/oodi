@@ -798,6 +798,9 @@ pub(crate) fn parse_env(pairs: &[String]) -> Result<Vec<(String, String)>, Strin
         .collect()
 }
 
+pub(crate) const NO_ENV_ELSEWHERE: &str =
+    "the server is another machine, so -e doesn't work: set variables in the command";
+
 /// This process's environment with `extra` set, for a program the server
 /// runs as if from here.
 pub(crate) fn caller_env(extra: &[(String, String)]) -> Vec<(String, String)> {
@@ -832,6 +835,9 @@ async fn run_popup(profile: Option<&str>, args: &PopupArgs) -> Result<i32, Strin
     let command = args.command();
     command.validate()?;
     let extra = args.extra_env()?;
+    if crate::send_notification::elsewhere(profile) && args.target.is_some() {
+        return run_elsewhere(profile, args, command, &extra).await;
+    }
     let cwd = match &args.cwd {
         Some(dir) => std::path::absolute(dir).map_err(|e| format!("{}: {e}", dir.display()))?,
         None => std::env::current_dir().map_err(|e| e.to_string())?,
@@ -852,7 +858,59 @@ async fn run_popup(profile: Option<&str>, args: &PopupArgs) -> Result<i32, Strin
         env: Some(env),
         title: args.title.clone(),
     };
-    let body = serde_json::to_value(&request).map_err(|e| e.to_string())?;
+    match open_popup(profile, pane, &request).await? {
+        Opening::Ended(code) => Ok(code),
+        // No tab shows the pane, as over ssh: it runs here.
+        Opening::NotShown => run_inline(&command, &extra, &cwd),
+    }
+}
+
+/// A popup over a pane of another machine's server, in its environment and
+/// the pane's directory. Never run here instead.
+async fn run_elsewhere(
+    profile: Option<&str>,
+    args: &PopupArgs,
+    command: PopupCommand,
+    extra: &[(String, String)],
+) -> Result<i32, String> {
+    if !extra.is_empty() {
+        return Err(NO_ENV_ELSEWHERE.into());
+    }
+    let cwd = match &args.cwd {
+        Some(dir) if !crate::tasks::cli::absolute_there(&dir.to_string_lossy()) => {
+            return Err(format!(
+                "{}: the server is another machine, so give an absolute path there",
+                dir.display()
+            ))
+        }
+        dir => dir.as_ref().map(|dir| dir.to_string_lossy().into_owned()),
+    };
+    let pane = crate::tmux_cli::resolve_pane(profile, args.target.as_deref()).await?;
+    let request = PopupRequest {
+        id: Some(Uuid::new_v4()),
+        command,
+        cwd,
+        env: None,
+        title: args.title.clone(),
+    };
+    match open_popup(profile, pane, &request).await? {
+        Opening::Ended(code) => Ok(code),
+        Opening::NotShown => Err("no tab shows that pane, so nothing ran".into()),
+    }
+}
+
+enum Opening {
+    /// The program's exit status.
+    Ended(i32),
+    NotShown,
+}
+
+async fn open_popup(
+    profile: Option<&str>,
+    pane: Uuid,
+    request: &PopupRequest,
+) -> Result<Opening, String> {
+    let body = serde_json::to_value(request).map_err(|e| e.to_string())?;
     let path = format!("/api/panes/{pane}/popup");
     // Retried with its id across an upgrade, it never runs twice.
     let (status, reply) = request_retrying(
@@ -865,11 +923,10 @@ async fn run_popup(profile: Option<&str>, args: &PopupArgs) -> Result<i32, Strin
     .await?;
     match status {
         reqwest::StatusCode::OK => {}
-        // No tab shows the pane, as over ssh: it runs here.
-        reqwest::StatusCode::CONFLICT => return run_inline(&command, &extra, &cwd),
+        reqwest::StatusCode::CONFLICT => return Ok(Opening::NotShown),
         reqwest::StatusCode::UNPROCESSABLE_ENTITY => {
             eprintln!("oodi: {reply}");
-            return Ok(EXIT_NOT_FOUND);
+            return Ok(Opening::Ended(EXIT_NOT_FOUND));
         }
         _ => {
             return Err(if reply.is_empty() {
@@ -884,7 +941,7 @@ async fn run_popup(profile: Option<&str>, args: &PopupArgs) -> Result<i32, Strin
         id: Uuid,
     }
     let Opened { id } = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
-    wait(profile, pane, id).await
+    wait(profile, pane, id).await.map(Opening::Ended)
 }
 
 /// Wait for the popup's program to exit, reconnecting while the server

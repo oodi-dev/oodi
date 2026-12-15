@@ -5,7 +5,8 @@ sidebar:
 ---
 
 Manage sessions, windows, and panes over HTTP under `/api`. Send the
-[access token](index.md#authentication) with every request.
+[access token](index.md#authentication) with every request, or on a team server
+your [personal access token](../configuration/access.md#personal-access-tokens).
 
 ```sh
 api="${OODI_API_URL:-http://127.0.0.1:8004}/api"

@@ -312,7 +312,10 @@ pub async fn run(profile: Option<&str>, command: &EpicCommand) -> i32 {
                     effort,
                 },
         } => {
-            let repo = match repo.as_deref().map(crate::tasks::cli::absolute_repo) {
+            let repo = match repo
+                .as_deref()
+                .map(|repo| crate::tasks::cli::absolute_repo(profile, repo))
+            {
                 Some(Err(error)) => return fail(&error),
                 repo => repo.transpose().ok().flatten(),
             };
@@ -406,7 +409,10 @@ async fn create(profile: Option<&str>, new: New<'_>) -> i32 {
             Err(error) => return fail(&error),
         },
     };
-    let repo = match repo.map(crate::tasks::cli::absolute_repo).transpose() {
+    let repo = match repo
+        .map(|repo| crate::tasks::cli::absolute_repo(profile, repo))
+        .transpose()
+    {
         Ok(repo) => repo,
         Err(error) => return fail(&error),
     };

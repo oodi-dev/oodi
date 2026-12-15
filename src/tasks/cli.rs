@@ -573,9 +573,27 @@ pub(crate) fn print_raw(out: &mut impl Write, text: impl Display) -> i32 {
 }
 
 /// `repo` as the server can resolve it: a URL as is, a path made absolute.
-pub(crate) fn absolute_repo(repo: &str) -> Result<String, String> {
+pub(crate) fn absolute_repo(profile: Option<&str>, repo: &str) -> Result<String, String> {
+    resolve_repo(repo, crate::send_notification::elsewhere(profile))
+}
+
+/// Whether `path` is absolute on another machine, whatever its system.
+pub(crate) fn absolute_there(path: &str) -> bool {
+    path.starts_with('/') || std::path::Path::new(path).is_absolute()
+}
+
+fn resolve_repo(repo: &str, elsewhere: bool) -> Result<String, String> {
     if super::git::is_url(repo) || repo == "~" || repo.starts_with("~/") {
         return Ok(repo.into());
+    }
+    if elsewhere {
+        return match absolute_there(repo) {
+            true => Ok(repo.into()),
+            false => Err(
+                "the server is another machine: give --repo a URL, or an absolute path there"
+                    .into(),
+            ),
+        };
     }
     std::path::absolute(repo)
         .map_err(|e| format!("{repo}: {e}"))?
@@ -610,7 +628,12 @@ async fn profile_command(profile: Option<&str>, command: &ProfileCommand) -> i32
             }
         }
         ProfileCommand::Save(args) => {
-            let repo = match args.repo.as_deref().map(absolute_repo).transpose() {
+            let repo = match args
+                .repo
+                .as_deref()
+                .map(|repo| absolute_repo(profile, repo))
+                .transpose()
+            {
                 Ok(repo) => repo,
                 Err(error) => return fail(&error),
             };
@@ -641,6 +664,7 @@ type DraftRepo = (Option<String>, Option<String>);
 /// The request `args` describe. Without `--repo`, `kept` is used if given,
 /// else the current directory.
 fn request_json(
+    profile: Option<&str>,
     args: &RequestArgs,
     kept: Option<DraftRepo>,
 ) -> Result<serde_json::Map<String, serde_json::Value>, String> {
@@ -648,8 +672,13 @@ fn request_json(
         None if std::io::stdin().is_terminal() => String::new(),
         body => text_or_stdin(body)?,
     };
-    let repo = args.repo.as_deref().map(absolute_repo).transpose()?;
-    let (kept_repo, kept_fallback) = kept.unwrap_or_else(|| (None, absolute_repo(".").ok()));
+    let repo = args
+        .repo
+        .as_deref()
+        .map(|repo| absolute_repo(profile, repo))
+        .transpose()?;
+    let (kept_repo, kept_fallback) =
+        kept.unwrap_or_else(|| (None, absolute_repo(profile, ".").ok()));
     let mut spec = if let Some(name) = &args.profile {
         let mut spec = serde_json::Map::new();
         spec.insert("profile".into(), name.clone().into());
@@ -664,7 +693,7 @@ fn request_json(
     } else {
         let repo = match repo.or(kept_repo).or(kept_fallback) {
             Some(repo) => repo,
-            None => absolute_repo(".")?,
+            None => absolute_repo(profile, ".")?,
         };
         let mut spec = args.settings.json();
         spec.insert("repo".into(), repo.into());
@@ -677,7 +706,7 @@ fn request_json(
 }
 
 async fn create(profile: Option<&str>, args: &CreateArgs) -> i32 {
-    let mut spec = match request_json(&args.request, None) {
+    let mut spec = match request_json(profile, &args.request, None) {
         Ok(spec) => spec,
         Err(error) => return fail(&error),
     };
@@ -743,7 +772,7 @@ async fn edit(
     } else {
         None
     };
-    let request_body = match request_json(args, kept) {
+    let request_body = match request_json(profile, args, kept) {
         Ok(spec) => serde_json::Value::Object(spec),
         Err(error) => return fail(&error),
     };
@@ -1089,9 +1118,13 @@ mod tests {
     #[test]
     fn repositories_are_absolute_or_urls() {
         let cwd = std::env::current_dir().unwrap();
-        assert_eq!(absolute_repo(".").unwrap(), cwd.to_str().unwrap());
+        assert_eq!(resolve_repo(".", false).unwrap(), cwd.to_str().unwrap());
         for repo in ["~/src/x", "git@github.com:a/b.git", "https://x.test/a/b"] {
-            assert_eq!(absolute_repo(repo).unwrap(), repo);
+            assert_eq!(resolve_repo(repo, false).unwrap(), repo);
+            assert_eq!(resolve_repo(repo, true).unwrap(), repo);
         }
+        // Another machine has other directories.
+        assert_eq!(resolve_repo("/srv/app", true).unwrap(), "/srv/app");
+        assert!(resolve_repo(".", true).is_err());
     }
 }

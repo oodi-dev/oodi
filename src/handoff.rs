@@ -658,6 +658,11 @@ pub async fn run_cli(profile: Option<&str>) -> i32 {
 
 async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> {
     let failed = |error: String| (1, error);
+    if crate::send_notification::elsewhere(profile) {
+        return Err(failed(
+            "that server is on another machine; run `oodi upgrade` there".into(),
+        ));
+    }
     // In a pane, its server and credential (a member's pane token acts as
     // them); else the profile's registration.
     let (url, token) = crate::send_notification::server(profile).map_err(failed)?;

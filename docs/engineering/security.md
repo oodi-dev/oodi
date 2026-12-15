@@ -159,7 +159,8 @@ enrolled; signing out (`/team/logout`) removes that session first. Team mode
 turns off oodi connect's owner passkeys (409), since signing out everywhere
 rotates `state.session-key`, which must never rotate in team mode. `protect_team` resolves each request to
 an `auth::Principal` in its extensions: `Member` by that cookie, `Admin` by
-the token only as Bearer (never relayed), `Guest` as before; Basic and the
+the token only as Bearer (never relayed), `Pane` and `Token` by members' tokens
+(below), `Guest` as before; Basic and the
 token cookie fail, `/pair` and `/api/pair` are refused, and others get 401
 with `X-Oodi-Login: passkey` (page loads, the sign-in page). Outside team
 mode every signed-in request is `Admin`. `auth::refuse_non_admin` guards
@@ -339,6 +340,23 @@ server's environment (`auth::env_token`). `team::while_valid` ends what a
 pane token keeps open (its handler and streamed body in `protect_team`, and
 each WebSocket handler) once the pane closes or its owner is disabled or suspended.
 `oodi upgrade` in a pane uses the pane's URL and token, as other commands do.
+Personal access tokens (`team/tokens.rs`; `oodi_pat_` and 256 random bits, at
+most 20 a member and a year long) let members' own machines in. `Member::tokens`
+keeps a SHA-256 hash, label, expiry, and last use, which is saved at most once a
+minute. `protect_team` takes one only as Bearer, never relayed, as
+`Principal::Token { token, owner }` while it is unexpired and its member active.
+It acts as the member, role included, but `Team::admin` (members, invites),
+`passkey_member`, and `browser_member` refuse it; a new route that gives or
+takes away access must too. `browser_member` guards the token routes and takes
+only `Principal::Member`, as a pane's token could otherwise make one that
+outlives its pane. `is_admin` checks that the token still works, not only its
+member. `while_valid` ends what one keeps open as it does for panes, but without
+the grace second: `token_ended` wakes on `Team::changed`, which `cut_ended`
+sends, and when the token expires. Disabling or suspending refuses tokens without
+deleting them. `auth::env_token` ignores one in a server's environment.
+With a personal token, the CLI takes the server for another machine's
+(`send_notification::elsewhere`): it drops `OODI_PANE_ID`, and sends neither its
+directory nor its environment, which may hold secrets.
 Members have a `handle` (`users.rs`: from the email or name, unique, assigned
 by `Store::add` and on load, never changed, and kept in `retired_handles` once
 removed, so never reused) naming their home, `<[team] homes>/<handle>`

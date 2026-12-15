@@ -46,6 +46,9 @@ pub struct Member {
     /// only that browser's.
     #[serde(default)]
     pub sessions: Vec<MemberSession>,
+    /// Personal access tokens (`tokens.rs`).
+    #[serde(default)]
+    pub tokens: Vec<super::tokens::PersonalToken>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -669,6 +672,7 @@ mod tests {
                 Vec::new()
             },
             sessions: Vec::new(),
+            tokens: Vec::new(),
         }
     }
 
