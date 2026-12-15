@@ -1,0 +1,163 @@
+---
+title: "Backups"
+sidebar:
+  order: 8
+---
+
+`oodi backup` writes one archive of everything oodi saves about a server, as
+of one moment. Make one daily if losing your tasks, epics, or team accounts
+would hurt.
+
+```sh
+oodi backup                    # a file named by the time, in this directory
+oodi backup /backups           # the same, in /backups
+oodi backup today.tar.gz       # this file, which mustn't exist yet
+```
+
+It works while the server runs and while it's stopped, and you can keep
+working. Use `--profile NAME` for another [profile](profiles.md). The file gets
+its name only once it's complete, and only your account can read it. With `-`
+it goes to stdout, for another program to
+[encrypt](#encrypted-where-members-cant-delete-it).
+
+:::caution
+A backup holds access tokens, keys, and in team mode everyone's sign-in
+sessions. oodi doesn't encrypt it. Anyone who can read it can get into your
+server.
+:::
+
+In [team mode](access.md#team-mode), only admins and the access token can make
+one. It's never available over oodi connect.
+
+Health, in the About dialog, shows when the last backup was made. In team mode
+it warns when there is none, or the last one is more than two days old. A backup
+written to stdout counts once the next program has taken all of it. oodi can't
+tell whether that program stored it.
+
+## What's in it
+
+- Sessions, windows, and pane layouts.
+- Tasks, task profiles, workspaces, and epics, with the epics' docs and their
+  Git history.
+- Chats.
+- Access tokens, passkeys, the oodi connect registration, and in team mode the
+  members, their sessions, invites, and photos.
+
+It doesn't cover:
+
+- **Repositories and worktrees.** Work that isn't pushed is only on the
+  server's disk.
+- **Members' homes**, with their agents' logins and history.
+- **`config.toml`**, and files it names, such as the `[sso]` secret. Keep a copy:
+  a team server needs its `[team]` section.
+- Running programs, scrollback, and unsaved text in the editor.
+- The built-in browser's and VS Code's data, and logs.
+- A token set with `OODI_AUTH_TOKEN`.
+
+For repositories, worktrees, and homes, take snapshots of the disk, such as your
+cloud provider's scheduled ones or ZFS or Btrfs snapshots, and push often. A
+snapshot isn't a replacement for `oodi backup`: it's harder to restore one
+server's state from, and it's often kept in the same account as the disk.
+
+## A daily backup
+
+On Linux, a systemd timer can run it. Create
+`~/.config/systemd/user/oodi-backup.service`, with the path `command -v oodi`
+prints:
+
+```ini
+[Unit]
+Description=Back up oodi
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStartPre=/usr/bin/mkdir -p %h/oodi-backups
+ExecStart=%h/.local/bin/oodi backup %h/oodi-backups
+# Keep 14 days.
+ExecStartPost=/usr/bin/find %h/oodi-backups -name "oodi-backup-*.tar.gz" -mtime +14 -delete
+```
+
+And `~/.config/systemd/user/oodi-backup.timer`:
+
+```ini
+[Unit]
+Description=Back up oodi daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Then turn it on, let it run while you're signed out, and try it once:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now oodi-backup.timer
+loginctl enable-linger
+systemctl --user start oodi-backup.service
+```
+
+These files are on the same disk as the server, so also copy them to another
+machine.
+
+## Encrypted, where members can't delete it
+
+Members of a team share the server's Unix account, so they, and their agents,
+can read and delete any file that account can. Keep backups somewhere it has no
+access to. Here root makes them, encrypted with
+[age](https://age-encryption.org) for a key that isn't on the server. Create the
+key on another machine with `age-keygen -o oodi-backup.key`, keep that file
+safe, and use the public key it prints.
+
+Save this as `/usr/local/sbin/oodi-backup`, owned by root with mode 0755. Change
+the account (`oodi`), its home, the path to oodi, and the key:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+umask 077
+dir=/var/backups/oodi
+mkdir -p "$dir"
+file="$dir/oodi-$(date +%Y%m%d-%H%M%S).tar.gz.age"
+trap 'rm -f "$file.partial"' EXIT
+runuser -u oodi -- env HOME=/home/oodi /home/oodi/.local/bin/oodi backup - |
+  age -r age1yourpublickey -o "$file.partial"
+mv "$file.partial" "$file"
+find "$dir" -name 'oodi-*.tar.gz.age' -mtime +14 -delete
+```
+
+`pipefail` matters: without it, a backup that fails partway would look complete.
+Run the script from a timer as above, but in `/etc/systemd/system`, with
+`ExecStart=/usr/local/sbin/oodi-backup` as the service's only command and
+`systemctl` without `--user`.
+
+This protects backups from members, not from losing the machine. Copy them
+elsewhere too, so that the server can't delete those copies:
+
+- Have another machine fetch them, with a login the server doesn't have.
+- Or upload them to object storage with versioning or object lock, using
+  credentials that can add files but not delete them, and that only root can
+  read.
+
+## Looking inside
+
+The archive is a plain `tar.gz`. `state/` holds the files of the state
+directory, and `manifest.json` lists them with their SHA-256 checksums, the
+time, and the oodi version:
+
+```sh
+tar -tzf oodi-backup-20261215-030000.tar.gz
+tar -xzOf oodi-backup-20261215-030000.tar.gz manifest.json
+```
+
+Try your backups now and then: decrypt one and list it.
+
+oodi has no command to restore a backup yet. To restore one by hand, stop oodi,
+move the files of its [state directory](profiles.md) away, and unpack the
+contents of `state/` in their place. Before you start oodi again, note that it
+continues where the backup was: unfinished tasks may push or merge, and members
+removed since can sign in again.

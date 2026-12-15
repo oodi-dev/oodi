@@ -39,6 +39,14 @@ impl StoreFile {
         }
     }
 
+    /// Why the records in memory may lack some in the file, if they do.
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Blocked(why) => Err(why.clone()),
+            Self::Memory | Self::At(_) => Ok(()),
+        }
+    }
+
     pub fn is_blocked(&self) -> bool {
         matches!(self, Self::Blocked(_))
     }
@@ -274,6 +282,15 @@ fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     std::fs::rename(path, &kept)?;
     crate::persistence::sync_parent(path);
     Ok(kept)
+}
+
+/// Every damaged copy in `dir`.
+pub(crate) fn all_kept(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut all = Vec::new();
+    for name in [tasks::FILE_NAME, workspaces::FILE_NAME, epics::FILE_NAME] {
+        all.extend(kept_files(&dir.join(name))?);
+    }
+    Ok(all)
 }
 
 /// The damaged copies of `path`.

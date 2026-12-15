@@ -306,6 +306,8 @@ impl Principal {
     }
 }
 
+pub const NOT_ADMIN: &str = "Only an admin can do this.";
+
 /// The refusal for a request that isn't an admin's; in team mode a member's
 /// role decides.
 pub fn refuse_non_admin(principal: Option<&Principal>) -> Option<Response> {
@@ -317,7 +319,7 @@ pub fn refuse_non_admin(principal: Option<&Principal>) -> Option<Response> {
         (Some(_), None) => false,
         (None, None) => true,
     };
-    (!allowed).then(|| (StatusCode::FORBIDDEN, "Only an admin can do this.").into_response())
+    (!allowed).then(|| (StatusCode::FORBIDDEN, NOT_ADMIN).into_response())
 }
 
 pub async fn protect(State(auth): State<Arc<Auth>>, request: Request, next: Next) -> Response {

@@ -672,6 +672,11 @@ pub enum SubCommand {
         #[arg(long)]
         default: Option<String>,
     },
+    /// Write the profile's saved state to one archive: sessions, tasks,
+    /// workspaces, epics and their docs, chats, members, and keys. Works with
+    /// the server running or stopped; in team mode only admins may. The
+    /// archive isn't encrypted and holds credentials, so keep it private.
+    Backup(crate::backup::BackupArgs),
     /// Print server events as they happen, one line each, until interrupted:
     /// sessions, windows, and panes created, renamed, selected, or closed;
     /// agent state changes; notifications; widgets and popups. Inside an oodi

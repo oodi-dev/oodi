@@ -35,6 +35,17 @@ server with `--tailscale`, on a saved port (`tailnet-port`, chosen below the
 ephemeral port ranges); its card polls the status while shown.
 Never print credentials, put them in URLs, or bypass this middleware for new APIs.
 
+## Backups
+
+A backup (`src/backup/`, `POST /api/server/backup` and `…/{id}/saved`) holds the
+token, `state.session-key`, the members, and their sessions, so both routes
+refuse non-admins (`auth::refuse_non_admin`; an admin's pane token may; checked
+again as the keys are read, `Team::unchanged_for_admin`) and
+guests, and refuse every request marked `Tunneled`, also the owner's. The
+archive is streamed to the client, not written to a path it names, and isn't
+encrypted. Copies made on the way are in an owner-only directory, removed when
+the archive ends; `remove_abandoned` clears one a crash left after a day.
+
 ## oodi connect
 
 oodi connect reaches servers through a relay that routes by TLS SNI and never

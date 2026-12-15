@@ -41,6 +41,10 @@ fn command(dir: &Path) -> Command {
         .arg("-C")
         .arg(dir)
         .args(["-c", "core.quotepath=false"])
+        // In the foreground, under the folder's Git lock, so a backup never
+        // copies objects while they're repacked.
+        .args(["-c", "gc.autoDetach=false"])
+        .args(["-c", "maintenance.autoDetach=false"])
         // No user or system config: no signing, hooks, or templates. Git for
         // Windows maps /dev/null too, and refuses NUL.
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

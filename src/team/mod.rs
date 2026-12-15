@@ -717,12 +717,13 @@ impl Team {
 
     /// Whether `principal` may administer the server.
     pub fn is_admin(&self, principal: &Principal) -> bool {
+        Self::is_admin_in(&self.store.lock().unwrap(), principal)
+    }
+
+    fn is_admin_in(store: &Store, principal: &Principal) -> bool {
         match principal {
             Principal::Admin => true,
-            Principal::Member(id) | Principal::Pane { owner: id, .. } => self
-                .store
-                .lock()
-                .unwrap()
+            Principal::Member(id) | Principal::Pane { owner: id, .. } => store
                 .member(*id)
                 .is_some_and(|m| m.role == Role::Admin && !m.disabled),
             Principal::Guest(_) => false,
@@ -766,6 +767,17 @@ impl Team {
             photos::prune(&self.photos, store);
         }
         Ok(())
+    }
+
+    /// Runs `f` if `principal` is an admin, while neither the users store,
+    /// their role in it, nor the photos change.
+    pub(crate) fn unchanged_for_admin<R>(
+        &self,
+        principal: Option<&Principal>,
+        f: impl FnOnce() -> R,
+    ) -> Option<R> {
+        let store = self.store.lock().unwrap();
+        Self::is_admin_in(&store, principal?).then(f)
     }
 
     /// Bounds unauthenticated ceremony starts.
@@ -1398,6 +1410,10 @@ impl Team {
             .find(|m| m.id == id)
             .unwrap()
             .disabled = disabled;
+    }
+
+    pub(crate) fn set_test_role(&self, id: Uuid, role: Role) {
+        self.store.lock().unwrap().member_mut(id).unwrap().role = role;
     }
 
     pub(crate) fn set_test_handle(&self, id: Uuid, handle: &str) {
