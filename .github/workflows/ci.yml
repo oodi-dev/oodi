@@ -132,7 +132,7 @@ jobs:
       - name: Test
         run: |
           mkdir -p "$RUNNER_TEMP/browser-tests"
-          TMPDIR="$RUNNER_TEMP/browser-tests" just test-browser --shard ${{ matrix.shard }}/6
+          TMPDIR="$RUNNER_TEMP/browser-tests" just test-browser --jobs 2 --shard ${{ matrix.shard }}/6
 
       - name: Upload failed stack logs
         if: failure()
