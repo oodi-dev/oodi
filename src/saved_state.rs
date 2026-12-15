@@ -119,10 +119,7 @@ impl Saver {
         epics: Option<&epics::Saved>,
         places: Option<&workspaces::Saved>,
     ) -> Result<(), String> {
-        self.write(|db| {
-            db.commit(tasks, epics, places)
-                .inspect_err(|_| db.retain_audit(tasks, epics))
-        })
+        self.write(|db| db.keep(tasks, epics, places))
     }
 
     /// Synchronous callers hold store locks. Let Tokio replace this worker
@@ -307,7 +304,7 @@ impl Staged<'_, workspaces::Inner> {
         let (places, other) = self.store.parts();
         saver.changed();
         other.changed();
-        other.record(saver.write(|db| db.keep(tasks, epics, places)))
+        other.record(saver.retain(Some(tasks), epics, Some(places)))
     }
 
     pub fn save_with(

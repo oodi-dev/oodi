@@ -544,25 +544,31 @@ impl Database {
         self.commit(None, Some(saved), None)
     }
 
+    /// Retained store changes must advance the queued records and audit
+    /// history together. Another store's commit can flush both before retry.
     pub fn keep(
         &mut self,
-        tasks: &crate::tasks::Saved,
+        tasks: Option<&crate::tasks::Saved>,
         epics: Option<&Saved>,
-        places: &crate::workspaces::Saved,
+        places: Option<&crate::workspaces::Saved>,
     ) -> Result<()> {
-        let result = self.commit(Some(tasks), epics, Some(places));
-        if result.is_err() {
-            self.retain_audit(Some(tasks), epics);
-            let previous = self.pending.take().and_then(|(_, epics)| epics);
-            self.pending = Some((
-                Pair {
-                    tasks: tasks.clone(),
-                    places: places.clone(),
-                },
-                epics.cloned().or(previous),
-            ));
-        }
-        result
+        self.commit(tasks, epics, places).inspect_err(|_| {
+            self.retain_audit(tasks, epics);
+            if let Some((pair, docs)) = &mut self.pending {
+                pair.committed(tasks, places);
+                if let Some(saved) = epics {
+                    *docs = Some(saved.clone());
+                }
+            } else if let (Some(tasks), Some(places)) = (tasks, places) {
+                self.pending = Some((
+                    Pair {
+                        tasks: tasks.clone(),
+                        places: places.clone(),
+                    },
+                    epics.cloned(),
+                ));
+            }
+        })
     }
 
     pub fn commit(

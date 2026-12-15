@@ -348,7 +348,9 @@ mod tests {
         pair.places.insert(|id| {
             Workspace::new(id, "Planner".into(), "/repo".into(), Some(Owner::Epic(42)))
         });
-        assert!(db.keep(&pair.tasks, None, &pair.places).is_err());
+        assert!(db
+            .keep(Some(&pair.tasks), None, Some(&pair.places))
+            .is_err());
         store.members[0].tokens.clear();
         db.commit_with_members(None, None, None, Some(&store))
             .unwrap();

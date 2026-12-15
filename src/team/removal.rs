@@ -465,6 +465,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audit_retries_the_latest_task_with_a_pending_workspace() {
+        let f = fixture().await;
+        let mgr = f.state.read().await;
+        mgr.tasks
+            .update(f.his, |t| t.phase = crate::tasks::Phase::Setup);
+        let writer = crate::database::block(&f.dir);
+        mgr.tasks.set_workspace(f.hers, |_| {});
+        mgr.tasks
+            .update(f.his, |t| t.phase = crate::tasks::Phase::Canceled);
+        drop(writer);
+
+        // An unrelated save flushes the joint change before the retry timer.
+        mgr.epics.check_saving().unwrap();
+        mgr.tasks.check_saving().unwrap();
+        let page = f
+            .team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&crate::audit::Filter {
+                subject: Some(format!("task:{}", f.his)),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            page.entries
+                .iter()
+                .map(|e| e.action.as_str())
+                .collect::<Vec<_>>(),
+            ["task.canceled", "task.started", "task.created"]
+        );
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn audit_keeps_the_runner_on_retry_by_another_member() {
         use crate::{
             audit::{request, Filter},

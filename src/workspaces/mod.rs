@@ -572,8 +572,9 @@ impl Workspaces {
         let before = inner.saved.clone();
         let result = f(&mut inner.saved);
         if inner.saved != before {
-            inner.saver.changed();
-            let _ = Self::save(&mut inner);
+            let (saved, saver) = inner.parts();
+            saver.changed();
+            let _ = saver.retain(None, None, Some(saved));
             drop(inner);
             self.publish();
         }
