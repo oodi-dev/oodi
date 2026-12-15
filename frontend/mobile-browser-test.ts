@@ -980,6 +980,7 @@ try {
     const box = document.querySelector('dialog.btm-side-nav > div')!.getBoundingClientRect();
     return box.left === 0 && box.width === innerWidth;
   });
+  assert.equal(await page.locator('[data-account-menu]').count(), 0, 'no account outside team mode');
   await drawer.getByRole('button', { name: 'Close navigation' }).tap();
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
 

@@ -150,6 +150,11 @@ stop until they are enabled again, and their home stays where it is.
 
 ### Your account
 
+Your avatar is in the top-left corner, atop the side nav, with your name
+beside it when the nav is expanded or opened on a phone. It shows your
+initials. Its menu has your name, email, and role, and opens **Account
+settings** or, for admins, **Members**, and signs you out.
+
 **Settings → Account** shows your name, email, and passkeys:
 
 - Change your name and email.
@@ -166,9 +171,9 @@ stop until they are enabled again, and their home stays where it is.
 
 Members sign in at the team URL with their passkey; the browser or password
 manager offers the right one. The session lasts 7 days. To sign out, use
-**Settings → Account**, or run **Sign out** from the command palette
-(`<prefix> + :`). This ends the session on the server, so a copy of its
-cookie no longer works; your other browsers stay signed in. On a phone, use
+your avatar's menu or **Settings → Account**, or run **Sign out** from the
+command palette (`<prefix> + :`). This ends the session on the server, so a
+copy of its cookie no longer works; your other browsers stay signed in. On a phone, use
 a synced passkey, or the QR code the browser offers to use one from another
 device.
 

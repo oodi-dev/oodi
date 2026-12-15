@@ -160,9 +160,13 @@ pub struct Team {
     state: OnceLock<crate::AppState>,
     /// Control sockets' broadcast, for `ServerMessage::Members`.
     events: OnceLock<tokio::sync::broadcast::Sender<String>>,
-    /// The member directory last sent to tabs.
-    announced: Mutex<Vec<MemberName>>,
+    /// The members when tabs were last told of a change.
+    announced: Mutex<Vec<Announced>>,
 }
+
+/// What tabs learn has changed about a member: the directory's fields, and
+/// what `GET /api/team/me` adds.
+type Announced = (MemberName, Option<String>, Role);
 
 /// A member's id and display name: what every tab gets, to name pane owners.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -256,7 +260,7 @@ impl Team {
         if store.assign_handles() {
             store.save(&path)?;
         }
-        let announced = Mutex::new(Self::directory_of(&store));
+        let announced = Mutex::new(Self::announced_of(&store));
         let mut salt = [0u8; 16];
         aws_lc_rs::rand::fill(&mut salt).map_err(|_| "no system randomness".to_owned())?;
         // Its own label, so no connect session or ceremony is valid here.
@@ -513,6 +517,14 @@ impl Team {
             .collect()
     }
 
+    fn announced_of(store: &Store) -> Vec<Announced> {
+        Self::directory_of(store)
+            .into_iter()
+            .zip(&store.members)
+            .map(|(name, m)| (name, m.email.clone(), m.role))
+            .collect()
+    }
+
     /// `ServerMessage::Members` with the directory, for a socket that
     /// connects. Read-only: `announced` changes only under the store lock,
     /// in `save`, so a snapshot can't roll it back.
@@ -525,16 +537,18 @@ impl Team {
         serde_json::to_string(&crate::ws::control::ServerMessage::Members { members }).unwrap()
     }
 
-    /// Broadcasts the directory once it differs from what tabs were sent.
-    /// Runs under the store lock, so broadcasts follow the store's order.
+    /// Broadcasts the directory once a name, email, or role differs from what
+    /// tabs were told. The message holds only names; on it, each tab asks
+    /// `/api/team/me` about its own member. Runs under the store lock, so broadcasts follow the store's order.
     fn announce(&self, store: &Store) {
-        let members = Self::directory_of(store);
+        let current = Self::announced_of(store);
         let mut announced = self.announced.lock().unwrap();
-        if *announced == members {
+        if *announced == current {
             return;
         }
-        *announced = members.clone();
+        *announced = current;
         if let Some(events) = self.events.get() {
+            let members = Self::directory_of(store);
             let message = crate::ws::control::ServerMessage::Members { members };
             let _ = events.send(serde_json::to_string(&message).unwrap());
         }
@@ -659,7 +673,7 @@ impl Team {
     }
 
     /// Saves `store`, which is about to become the store, and tells tabs
-    /// when a member's name, or the members, changed.
+    /// when a member's name, email, or role, or the members, changed.
     fn save(&self, store: &Store) -> Result<(), String> {
         store.save(&self.path)?;
         self.announce(store);
@@ -1840,7 +1854,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Tabs get every member's name, again only when one changes.
+    /// Tabs get every member's name, again only when a name, email, or role
+    /// changes.
     #[test]
     fn member_names_reach_tabs_when_they_change() {
         let dir = temp();
@@ -1872,6 +1887,23 @@ mod tests {
                 [0]["name"],
             "Ada"
         );
+        // Tabs refetch their own member on these, which the message leaves out.
+        team.add_test_member(Role::Member);
+        while rx.try_recv().is_ok() {}
+        let changes: [fn(&mut Member); 2] = [
+            |m| m.role = Role::Admin,
+            |m| m.email = Some("bob@example.com".into()),
+        ];
+        for change in changes {
+            team.change(None, |store| {
+                change(&mut store.members[1]);
+                Ok(())
+            })
+            .unwrap();
+            let message = rx.try_recv().unwrap();
+            assert!(!message.contains("role") && !message.contains("bob@"));
+            assert!(rx.try_recv().is_err());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

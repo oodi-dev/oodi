@@ -1181,7 +1181,11 @@ try {
     const toggle = nav.getByRole('button', { name: on ? 'Expand sidebar' : 'Collapse sidebar' });
     if (await toggle.count()) await toggle.click();
   };
+  // Only team mode has accounts.
+  const account = page.locator('[data-account-menu], [data-member-avatar]');
+  assert.equal(await account.count(), 0, 'an account on the rail outside team mode');
   await expanded(true);
+  assert.equal(await account.count(), 0, 'an account in the nav outside team mode');
   const agentsLink = nav.getByRole('link', { name: /^Agents/ });
   assert.equal(await agentsLink.getAttribute('aria-current'), 'page');
   assert.equal(await nav.locator('[data-needs-you]').count(), 0);

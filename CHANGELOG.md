@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- In team mode, your avatar in the top-left corner shows who is signed in.
+  Its menu opens your account settings and, for admins, Members, and signs
+  you out. Settings → Members shows avatars too
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A132-account-menu-avatar)).
+
 ### Changed
 
 - Chat keeps open questions and permission requests above the message box.

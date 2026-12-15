@@ -195,7 +195,8 @@ Vite proxies with `/team/`; `signin.js` follows `then` only to its own
 origin, judged from the parsed URL.
 Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed
 off; tabs name them from `ServerMessage::Members`, every member's id and
-name, sent on connect and when `Team::save` changes them, in the title bar
+name, sent on connect and when `Team::save` changes a name, email, or role
+(which tell a tab to refetch `/api/team/me`, `useSyncTeamMe`), in the title bar
 or corner and the switcher's window rows): the member a request or command acts as (`Principal::member`) is
 scoped onto its future with `team::acting` (a task-local: `protect_team`
 for HTTP, the control and files sockets for their commands, MCP's

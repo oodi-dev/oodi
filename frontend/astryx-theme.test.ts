@@ -32,6 +32,16 @@ describe('terminal-derived Astryx theme', () => {
     }
   });
 
+  test('keeps avatar initials readable whatever the palette', () => {
+    for (const palette of [FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME]) {
+      for (const blue of [palette.blue, palette.background, '#808080']) {
+        const { tokens } = createOodiTheme({ ...palette, blue }, 'Fira Code', true);
+        const [ink, fill] = [tokens['--color-on-accent'] as string, tokens['--color-accent'] as string];
+        expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   test('keeps sufficiently contrasted colors and repairs low contrast in either mode', () => {
     expect(readableColor('#ffffff', '#000000')).toBe('#ffffff');
     for (const background of ['#eeeeee', '#181818', '#808080']) {

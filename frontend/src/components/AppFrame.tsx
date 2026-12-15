@@ -32,7 +32,9 @@ import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
 import { TaskDots, useTaskDots } from './TaskDots';
 import { useNeedsYou } from '../hooks/useNeedsYou';
+import { useSyncTeamMe, useTeamMe } from '../hooks/useTeamMe';
 import { isAgentsPath, lastAgentsPath, panesPath, parseAgentsPath } from '../lib/views';
+import { AccountMenu } from './AccountMenu';
 import { AgentsNav } from './AgentsNav';
 import { SysStatBar } from './SysStatBar';
 import { TailscaleButton } from './TailscaleButton';
@@ -208,8 +210,15 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   }, [scroller, topEl, pinTop, agentsTab, collapsed, drawer, statusScrolls]);
   const agentsShown = isAgentsPath(location.pathname);
   const needsYou = useNeedsYou();
+  useSyncTeamMe();
+  const me = useTeamMe();
+  const account = me?.id ? <AccountMenu me={me} closeSurfaces={() => closeSurfaces()} /> : undefined;
+  // Pinned with Views, and scrolling with it where that leaves the list no room.
+  // The drawer's header row is there anyway, for its close button.
+  const accountPinned = drawer || pinTop;
   const top = (
     <div ref={setTopEl}>
+      {account && !accountPinned && <div className="flex justify-center pb-2">{account}</div>}
       <SideNavSection title="Views">
         <SideNavItem
           label="Panes"
@@ -268,6 +277,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               } catch {}
             },
           }}
+          header={accountPinned ? account : undefined}
           // Pinned above the scrolling nav body while that leaves it room.
           topContent={pinTop ? top : undefined}
           footer={statusScrolls ? undefined : <FrameStatus />}
