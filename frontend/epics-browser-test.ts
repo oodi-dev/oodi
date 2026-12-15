@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { agentsHints, expectActionKeys, expectAgentsHints, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { agentsHints, expectActionKeys, expectAgentsHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -722,6 +722,7 @@ try {
       await page.evaluate(() => document.activeElement?.matches('[data-agent-section="compaction"]:focus-visible')),
       'the compaction section has focus',
     );
+    await expectSectionRing(page, 'compaction');
     assert((await expectActionKeys(page)).includes('epic-compaction-discard'));
     const keys = await hintsOn(page);
     for (const key of ['a: accept', 'd: discard', 'o: open in Panes'])
@@ -1065,6 +1066,11 @@ try {
     // Tab goes from the list to the detail, Shift+Tab back to the row.
     await press('Tab');
     assert(await focused('[data-agent-section="detail"]:focus-visible'), 'Tab focuses the detail, visibly');
+    await expectEpicScrollClear(page);
+    await page.setViewportSize({ width: 500, height: 700 });
+    await expectEpicScrollClear(page);
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await settled(page);
     assert((await hinted()).includes('tab: next control'));
     await press('Shift+Tab');
     assert(await focused('[data-epic-row="3"] button'), 'Shift+Tab goes back to the row');

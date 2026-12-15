@@ -15,6 +15,11 @@ actions, saved state, and API types can change in any release.
   Sending a message leaves open Codex questions pending
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A121-pin-chat-requests)).
 
+### Fixed
+
+- Keyboard focus rings in Agents no longer cover text and step bars
+  ([#462](https://github.com/oodi-dev/oodi/pull/462)).
+
 ## [0.0.252] - 2026-12-14
 
 ### Added
