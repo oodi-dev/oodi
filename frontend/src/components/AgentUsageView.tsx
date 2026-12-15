@@ -714,18 +714,17 @@ export function AgentUsageView() {
       </>
     );
   return (
-    <div
+    <VStack
       ref={rootRef}
-      className="h-full min-h-0"
+      gap={6}
+      className="absolute inset-y-0 -inset-x-4 overflow-auto px-4"
       data-agent-usage={panes.length > 0 || undefined}
       tabIndex={-1}
       data-agent-section="usage"
       data-agent-section-tabs
     >
-      <VStack gap={6} className="absolute inset-y-0 -inset-x-4 overflow-auto px-4" data-usage-scroller>
-        <AgentLimitsPanel agents={limits} now={now} />
-        {body}
-      </VStack>
-    </div>
+      <AgentLimitsPanel agents={limits} now={now} />
+      {body}
+    </VStack>
   );
 }

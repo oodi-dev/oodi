@@ -315,17 +315,20 @@ try {
     await page.setViewportSize({ width, height: 1000 });
     await usageSection.focus();
     await expectSectionRing(page, 'usage');
-    const clear = await usageSection.evaluate((el) => {
-      const scroller = el.querySelector('[data-usage-scroller]')!;
-      const box = el.getBoundingClientRect();
+    const clear = await usageSection.evaluate((scroller) => {
+      const box = scroller.parentElement!.getBoundingClientRect();
       const y = box.top + box.height / 2;
       return (
-        [el, scroller].every((node) => node.scrollWidth === node.clientWidth) &&
+        scroller.scrollWidth === scroller.clientWidth &&
         [box.left - 7, box.right + 7].every((x) => !document.elementsFromPoint(x, y).includes(scroller))
       );
     });
     assert(clear, 'Usage overflows its focus ring at ' + width);
   }
+  await page.keyboard.press('PageDown');
+  await poll(() => usageSection.evaluate((el) => el.scrollTop > 0), { message: 'PageDown did not scroll Usage' });
+  await page.keyboard.press('Home');
+  await poll(() => usageSection.evaluate((el) => el.scrollTop === 0), { message: 'Home did not scroll Usage' });
   // At this height the first chart is partly visible. Let focus reveal its outline.
   await page.setViewportSize({ width: 1440, height: 700 });
   await settled(page);
@@ -334,7 +337,7 @@ try {
   assert(
     await chart.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const scroller = el.closest('[data-usage-scroller]')!;
+      const scroller = el.closest('[data-agent-section="usage"]')!;
       const bounds = scroller.getBoundingClientRect();
       return (
         el.matches(':focus-visible') &&

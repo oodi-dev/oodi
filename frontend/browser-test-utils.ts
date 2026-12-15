@@ -469,10 +469,11 @@ export async function signInAs(browser: Browser, url: string, member: TeamMember
 export async function expectSectionRing(page: Page, name: string) {
   const section = page.locator(`[data-agent-section="${name}"]:focus-visible`);
   const result = await section.evaluate((el: HTMLElement) => {
+    const frame = el.dataset.agentSection === 'usage' ? el.parentElement! : el;
     const content = el.firstElementChild!;
     const bounds = () => content.getBoundingClientRect().toJSON();
     const focused = bounds();
-    const style = getComputedStyle(el);
+    const style = getComputedStyle(frame);
     const outline = [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor];
     const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
     el.blur();
@@ -482,9 +483,9 @@ export async function expectSectionRing(page: Page, name: string) {
     const clipped: string[] = [];
     // A tall tab panel scrolls with the epic. Reveal each end in turn.
     for (const block of ['start', 'end'] as const) {
-      el.scrollIntoView({ block, behavior: 'instant' });
-      const rect = el.getBoundingClientRect();
-      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      frame.scrollIntoView({ block, behavior: 'instant' });
+      const rect = frame.getBoundingClientRect();
+      for (let parent = frame.parentElement; parent; parent = parent.parentElement) {
         const css = getComputedStyle(parent);
         if (css.display === 'contents' || css.overflow === 'visible') continue;
         const box = parent.getBoundingClientRect();
