@@ -156,7 +156,7 @@ pub(crate) async fn download(
 }
 
 /// Makes the archive while no server runs the profile.
-async fn from_files(
+pub(super) async fn from_files(
     source: Source,
     lock: ProfileLock,
     target: Option<PathBuf>,
@@ -165,6 +165,9 @@ async fn from_files(
         let mut out = Out::create(target)?;
         let captured =
             capture::stopped(&source).map_err(|e| format!("can't back up: {}", e.text()))?;
+        if let Err(error) = crate::database::audit_stopped_backup(source.dir()) {
+            eprintln!("oodi: cannot record backup: {error}");
+        }
         // A server may start: what's left reads only the copies.
         drop(lock);
         let at = captured.at;

@@ -301,6 +301,7 @@ pub async fn running(state: &AppState, source: &Source, access: Access) -> Resul
             mut files,
             sessions,
             taken,
+            audit,
         } = records;
         let (snapshots, commands) = sessions;
         let sessions =
@@ -310,6 +311,11 @@ pub async fn running(state: &AppState, source: &Source, access: Access) -> Resul
         check_folders(&files, staging.path())?;
         check_links(staging.path(), "state")?;
         let linked = taken.copy()?;
+        if let Some((team, entry)) = audit {
+            if let Err(error) = team.database().lock().unwrap().audit_backup(entry) {
+                tracing::warn!("cannot record backup: {error}");
+            }
+        }
         Ok(Captured {
             at,
             profile: source.profile,
@@ -338,6 +344,7 @@ type Sessions = (
 );
 
 struct Records {
+    audit: Option<(Arc<Team>, crate::audit::Entry)>,
     at: u64,
     files: Vec<(String, Vec<u8>)>,
     sessions: Sessions,
@@ -362,20 +369,31 @@ fn records(
             .backup(&mgr.epics, staging.path())
             .map_err(Error::Unreadable)?;
         let keys = keys(source, staging.path())?;
+        // The admin can be removed while the rest of the archive is copied.
+        let audit = access.team.as_ref().and_then(|team| {
+            let entry = team
+                .database()
+                .lock()
+                .unwrap()
+                .backup_entry(access.principal)?;
+            Some((team.clone(), entry))
+        });
         Ok((
             keys,
+            audit,
             Taken::take(source.dir(), staging.path(), |from, to| {
                 std::fs::hard_link(from, to)
             })?,
         ))
     };
-    let (keys, taken) = match &access.team {
+    let (keys, audit, taken) = match &access.team {
         Some(team) => team
             .still_admin(&mgr, access.principal.as_ref(), take)
             .ok_or(Error::Refused)?,
         None => take(),
     }?;
     Ok(Some(Records {
+        audit,
         at: tasks::now(),
         files: keys,
         sessions: (mgr.all_snapshots(), mgr.command_panes()),

@@ -6,6 +6,7 @@ mod agent_models;
 mod agents;
 mod api;
 mod api_client;
+mod audit;
 mod auth;
 mod automation;
 mod backup;
@@ -248,6 +249,9 @@ async fn main() {
         }
         Some(config::SubCommand::Restore(restore)) => {
             std::process::exit(backup::restore::run(args.profile.as_deref(), restore).await)
+        }
+        Some(config::SubCommand::Audit(filter)) => {
+            std::process::exit(audit::run(args.profile.as_deref(), filter).await)
         }
         Some(config::SubCommand::Automation { command }) => {
             std::process::exit(pause::run(args.profile.as_deref(), command.as_ref()).await)
@@ -542,6 +546,7 @@ async fn main() {
         std::process::exit(2);
     }
     if let Some(url) = &team_url {
+        let _ = audit::DAYS.set(file_config.team.audit_days.map_or(365, |n| n.get()));
         team::set_url(url);
         team::homes::configure(&file_config.team);
     }
@@ -644,6 +649,17 @@ async fn main() {
     } else {
         None
     };
+    if let Some(db) = saved.as_ref().and_then(|s| s.database().ok()) {
+        let automation = state.read().await.automation.clone();
+        if db
+            .lock()
+            .unwrap()
+            .paused(automation.pause())
+            .unwrap_or_else(|e| state_error(e.to_string()))
+        {
+            automation.recover_pause();
+        }
+    }
     if let Some(url) = &team_url {
         team::init(
             saved.as_ref(),

@@ -132,6 +132,9 @@ pub struct MemberPasskey {
 /// A pending invite; created by admins (`oodi invite`, Settings → Members).
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Invite {
+    /// Public correlation ID, independent of the code. Absent on older invites.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_id: Option<Uuid>,
     /// SHA-256 of the code, base64url: the code itself is only in the link.
     pub code_hash: String,
     pub role: Role,
@@ -526,6 +529,7 @@ impl Store {
         aws_lc_rs::rand::fill(&mut code).map_err(|_| "No system randomness.".to_owned())?;
         let code = b64().encode(code);
         self.invites.push(Invite {
+            audit_id: Some(Uuid::new_v4()),
             code_hash: code_hash(&code),
             role,
             created: now,

@@ -493,10 +493,11 @@ fn settle(staged: &Path, dir: &Path, manifest: &Manifest, flush: Flush) -> Resul
             .map_err(|e| unfit(format!("state.json: {e}")))?;
     }
     let users = team::users::path(&state_file);
+    let restored_at = crate::tasks::now();
     let mut members = 0;
     if crate::database::members_imported(staged).map_err(|e| unfit(e.to_string()))? {
-        members =
-            crate::database::end_access(staged).map_err(|e| unfit(format!("oodi.db: {e}")))?;
+        members = crate::database::end_access(staged, restored_at)
+            .map_err(|e| unfit(format!("oodi.db: {e}")))?;
         if users.try_exists().map_err(|e| failed(&users, e))? {
             std::fs::remove_file(&users).map_err(|e| failed(&users, e))?;
         }
@@ -515,7 +516,7 @@ fn settle(staged: &Path, dir: &Path, manifest: &Manifest, flush: Flush) -> Resul
     pause::write(
         &state_file,
         &AutomationPause {
-            restored_at: Some(crate::tasks::now()),
+            restored_at: Some(restored_at),
             backup_at: Some(manifest.created_at),
         },
     )?;
@@ -752,6 +753,7 @@ fn replaced(dir: &Path) -> Result<Vec<PathBuf>, String> {
             }
         } else if (capture::holds(text)
             || crate::database::SIDECARS.contains(&text)
+            || text == crate::database::BACKUP_QUEUE
             || text == "state.last-backup"
             || text == "state.paused")
             && !is_dir(&entry)?

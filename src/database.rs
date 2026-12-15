@@ -1,4 +1,5 @@
 //! One connection per profile, used synchronously under the store lock.
+mod audit;
 mod members;
 mod tasks;
 use crate::team::users::Store;
@@ -13,6 +14,7 @@ pub(crate) use tasks::Pair;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
+pub const BACKUP_QUEUE: &str = "state.audit-backups";
 pub const NAME: &str = "oodi.db";
 pub const SIDECARS: [&str; 3] = ["oodi.db-wal", "oodi.db-shm", "oodi.db-journal"];
 const MIGRATIONS: &[&str] = &[
@@ -21,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
      CREATE TABLE epics (id INTEGER PRIMARY KEY, record TEXT NOT NULL CHECK(json_valid(record))) STRICT;",
     tasks::SCHEMA,
     members::SCHEMA,
+    audit::SCHEMA,
 ];
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -51,6 +54,10 @@ pub struct Database {
     path: PathBuf,
     connection: Option<Connection>,
     committed: Saved,
+    task_log: audit::Pending<crate::tasks::Saved>,
+    epic_log: audit::Pending<Saved>,
+    backups: audit::Backups,
+    member_log: audit::Pending<Store>,
     members: Option<Store>,
     pair: Pair,
     // A subsequent single-store save must also commit the other half
@@ -476,6 +483,10 @@ impl Database {
         let mut store = Self {
             path,
             committed,
+            backups: audit::Backups::load(dir),
+            task_log: Default::default(),
+            epic_log: Default::default(),
+            member_log: Default::default(),
             members: members::read(&db)?,
             pair: tasks::read(&db)?,
             pending: None,
@@ -490,6 +501,7 @@ impl Database {
             }
             tracing::warn!("could not finish removing state.users: {error}");
         }
+        store.retry_backups();
         Ok(store)
     }
 
@@ -532,24 +544,31 @@ impl Database {
         self.commit(None, Some(saved), None)
     }
 
+    /// Retained store changes must advance the queued records and audit
+    /// history together. Another store's commit can flush both before retry.
     pub fn keep(
         &mut self,
-        tasks: &crate::tasks::Saved,
+        tasks: Option<&crate::tasks::Saved>,
         epics: Option<&Saved>,
-        places: &crate::workspaces::Saved,
+        places: Option<&crate::workspaces::Saved>,
     ) -> Result<()> {
-        let result = self.commit(Some(tasks), epics, Some(places));
-        if result.is_err() {
-            let previous = self.pending.take().and_then(|(_, epics)| epics);
-            self.pending = Some((
-                Pair {
-                    tasks: tasks.clone(),
-                    places: places.clone(),
-                },
-                epics.cloned().or(previous),
-            ));
-        }
-        result
+        self.commit(tasks, epics, places).inspect_err(|_| {
+            self.retain_audit(tasks, epics);
+            if let Some((pair, docs)) = &mut self.pending {
+                pair.committed(tasks, places);
+                if let Some(saved) = epics {
+                    *docs = Some(saved.clone());
+                }
+            } else if let (Some(tasks), Some(places)) = (tasks, places) {
+                self.pending = Some((
+                    Pair {
+                        tasks: tasks.clone(),
+                        places: places.clone(),
+                    },
+                    epics.cloned(),
+                ));
+            }
+        })
     }
 
     pub fn commit(
@@ -588,6 +607,20 @@ impl Database {
         if let Some(store) = members {
             members::write(&tx, self.members.as_ref(), store)?;
         }
+        if let Some(store) = &self.members {
+            if let Some(saved) = tasks {
+                self.task_log
+                    .write(&tx, store, &self.pair.tasks, saved, audit::tasks)?;
+            }
+            if let Some(saved) = epics {
+                self.epic_log
+                    .write(&tx, store, &self.committed, saved, audit::epics)?;
+            }
+            if let Some(next) = members {
+                self.member_log
+                    .write(&tx, store, store, next, audit::members)?;
+            }
+        }
         if tx.total_changes() == before {
             // Probe the disk for check_saving and retries of refused changes.
             let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -595,15 +628,21 @@ impl Database {
         }
         tx.commit()?;
         if let Some(saved) = epics {
+            self.epic_log = Default::default();
             self.committed.clone_from(saved);
         }
         if let Some(store) = members {
+            self.member_log = Default::default();
             self.members = Some(store.clone());
+        }
+        if tasks.is_some() {
+            self.task_log = Default::default();
         }
         self.pair.committed(tasks, places);
         if !member_only {
             self.pending = None;
         }
+        self.retry_backups();
         Ok(())
     }
 
@@ -621,6 +660,12 @@ impl Database {
         let tx = copy.transaction()?;
         write(&tx, &self.committed, saved)?;
         self.pair.write(&tx, Some(tasks), Some(places), false)?;
+        if let Some(store) = &self.members {
+            self.task_log
+                .write(&tx, store, &self.pair.tasks, tasks, audit::tasks)?;
+            self.epic_log
+                .write(&tx, store, &self.committed, saved, audit::epics)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -693,15 +738,29 @@ pub fn backup_members(dir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
     Ok(Some(members::import(&tx, path)?.into_bytes()))
 }
 
-pub fn end_access(dir: &Path) -> Result<usize> {
+pub fn end_access(dir: &Path, restored_at: u64) -> Result<usize> {
     let mut db = writable(&dir.join(NAME))?;
     let tx = db.transaction()?;
+    if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? >= 4 {
+        audit::restore(&tx, restored_at)?;
+    }
     let count: i64 = tx.query_row("SELECT count(id) FROM members", [], |r| r.get(0))?;
     tx.execute_batch(
         "DELETE FROM member_sessions; DELETE FROM personal_tokens; DELETE FROM invites;",
     )?;
     tx.commit()?;
     Ok(count.try_into()?)
+}
+
+pub fn audit_stopped_backup(dir: &Path) -> Result<()> {
+    if members_imported(dir)? {
+        let mut db = writable(&dir.join(NAME)).ok();
+        if let Some(db) = &db {
+            db.busy_timeout(Duration::ZERO)?;
+        }
+        audit::Backups::load(dir).stopped(db.as_mut())?;
+    }
+    Ok(())
 }
 
 pub fn backup_stopped(dir: &Path, staging: &Path) -> Result<()> {

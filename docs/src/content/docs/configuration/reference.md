@@ -408,6 +408,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # homes = "~/members"   # one directory per member
 # skeleton = "/etc/skel"   # what new homes start as a copy of
 # trusted-proxies = ["127.0.0.1", "::1"]
+# audit-days = 365   # days to keep audit entries (at least one)
 
 # Team mode: members sign in through Microsoft Entra ID or Google Workspace.
 # Accounts are made on first sign-in. Read when oodi starts, which fails if

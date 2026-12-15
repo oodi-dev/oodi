@@ -615,6 +615,15 @@ async fn an_email_links_nobody_and_disabled_members_stay_out() {
     // Whatever the provider says of them.
     fake.claims(json!({ "roles": ["oodi.admin"] }));
     assert_eq!(sign_in(&team, &fake).await.err(), Some(Failure::Disabled));
+    let log = team
+        .database()
+        .lock()
+        .unwrap()
+        .audit_page(&Default::default())
+        .unwrap();
+    assert_eq!(log.entries[0].action, "sign_in.failed");
+    assert_eq!(log.entries[0].detail.as_deref(), Some("sso"));
+    assert_eq!(log.entries[0].member, Some(member));
     assert!(!team.is_admin(&Principal::Member(member)));
     // Removed, they come back as someone new.
     team.change(None, |store| {
@@ -1021,6 +1030,41 @@ fn opened(team: &Team, headers: &HeaderMap) -> Connection {
 }
 
 #[tokio::test]
+async fn audit_sso_outages_leave_room_for_a_failed_sign_in() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    Authenticator::join(&team, Role::Admin, "Grace");
+    let bob = Authenticator::join(&team, Role::Member, "Bob");
+    let sealed = bob.link(&team);
+    for (error, failure) in [
+        ("temporarily_unavailable", Failure::Unavailable),
+        ("access_denied", Failure::Refused),
+    ] {
+        let (url, cookie) = team
+            .link_by_passkey(team.sso().unwrap(), Client::Unknown, &sealed, None)
+            .await
+            .unwrap();
+        let mut answer = fake.authorize(&url);
+        answer.code = None;
+        answer.error = Some(error.into());
+        assert_eq!(finish(&team, &cookie, answer).await.err(), Some(failure));
+        let log = team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&Default::default())
+            .unwrap();
+        let failed = log.entries.iter().find(|e| e.action == "sign_in.failed");
+        assert_eq!(
+            failed.and_then(|e| e.member),
+            (failure == Failure::Refused).then_some(bob.member)
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn linking_keeps_the_members_id_and_handle() {
     let dir = temp();
     let fake = Fake::start(false).await;
@@ -1170,6 +1214,15 @@ async fn admins_link_from_their_session_and_keep_their_passkeys() {
     let (url, cookie) = start().await.ok().unwrap();
     let last = finish(&team, &cookie, fake.authorize(&url)).await;
     assert_eq!(last.err(), Some(Failure::LastAdmin));
+    assert!(!team
+        .database()
+        .lock()
+        .unwrap()
+        .audit_page(&Default::default())
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.action == "sign_in.failed"));
     assert!(team.is_admin(&Principal::Member(grace.member)));
     assert!(!team.members()[0].linked);
 

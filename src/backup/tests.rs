@@ -570,3 +570,110 @@ fn a_damaged_file_refuses_a_backup() {
     });
     assert!(found);
 }
+
+#[tokio::test]
+async fn audit_failure_keeps_live_and_stopped_backups() {
+    use crate::{
+        database::BACKUP_QUEUE,
+        team::{users::Role, Team},
+    };
+    let dir = Scratch::new();
+    let source = source(&dir);
+    let open = || Team::new("http://localhost:5173", &source.state_file, "test").unwrap();
+    let team = std::sync::Arc::new(open());
+    let (ada, _) = team.add_test_member(Role::Admin);
+    let state = server();
+    crate::saved_state::load(dir.path()).restore(&mut *state.write().await, dir.path());
+    let who = Some(Principal::Member(ada));
+    let writer = crate::database::block(dir.path());
+    let capture = capture::running(
+        &state,
+        &source,
+        capture::Access {
+            team: Some(team.clone()),
+            principal: who,
+        },
+    )
+    .await
+    .unwrap();
+    let response = send(capture);
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(body.starts_with(&[31, 139]));
+    let queue = dir.path().join(BACKUP_QUEUE);
+    assert!(queue.exists());
+    drop(writer);
+    team.create_invite(Role::Member, Some(ada)).unwrap();
+    assert!(!queue.exists());
+    drop(state);
+    drop(team);
+
+    let file = dir.path().join("copy.tar.gz");
+    let lock = crate::persistence::ProfileLock::acquire(&source.state_file).unwrap();
+    let writer = crate::database::block(dir.path());
+    let written = cli::from_files(source.clone(), lock, Some(file.clone()))
+        .await
+        .unwrap();
+    assert_eq!(written, Some(file.clone()));
+    assert!(std::fs::metadata(file).unwrap().len() > 0);
+    let pending = std::fs::read(&queue).unwrap();
+    drop(writer);
+    drop(open());
+    assert!(!queue.exists());
+    // Simulate a crash between commit and cleanup.
+    crate::persistence::write_private(&queue, &pending).unwrap();
+    let log = open()
+        .database()
+        .lock()
+        .unwrap()
+        .audit_page(&Default::default())
+        .unwrap();
+    let backups = log
+        .entries
+        .iter()
+        .filter(|e| e.action == "backup")
+        .collect::<Vec<_>>();
+    assert_eq!(backups.len(), 2);
+    assert_eq!(backups[0].actor, "local");
+    assert_eq!(backups[1].member, Some(ada));
+}
+
+#[tokio::test]
+async fn audit_backup_keeps_the_admin_who_authorized_capture() {
+    use crate::team::{users::Role, Team};
+    let dir = Scratch::new();
+    let source = source(&dir);
+    let team = std::sync::Arc::new(
+        Team::new("http://localhost:5173", &source.state_file, "test").unwrap(),
+    );
+    let (ada, _) = team.add_test_member(Role::Admin);
+    let (bob, _) = team.add_test_member(Role::Admin);
+    let state = server();
+    crate::saved_state::load(dir.path()).restore(&mut *state.write().await, dir.path());
+    let who = Some(Principal::Member(ada));
+    let capture = capture::running(
+        &state,
+        &source,
+        capture::Access {
+            team: Some(team.clone()),
+            principal: who,
+        },
+    )
+    .await
+    .unwrap();
+    team.remove_member(ada, Some(bob), None).await.unwrap();
+    let response = send(capture);
+    assert_eq!(response.status(), StatusCode::OK);
+    let page = team
+        .database()
+        .lock()
+        .unwrap()
+        .audit_page(&Default::default())
+        .unwrap();
+    let event = page.entries.iter().find(|e| e.action == "backup").unwrap();
+    assert_eq!(event.member, Some(ada));
+    assert_eq!(event.name.as_deref(), Some("Test"));
+    assert!(event.handle.is_some());
+}

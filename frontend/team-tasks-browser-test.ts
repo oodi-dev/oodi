@@ -111,6 +111,22 @@ try {
     return created.id;
   });
 
+  const audit = async (id: number) => {
+    const response = await ada.request.get(`${url}/api/server/audit?subject=task:${id}`);
+    assert(response.ok(), await response.text());
+    const page = await response.json();
+    return page.entries as { action: string; actor: string; member: string; name: string; pane: string | null }[];
+  };
+  await step('only admins see who created and started the task', async () => {
+    assert.equal((await bob.request.get(`${url}/api/server/audit`)).status(), 403);
+    const entries = await audit(task);
+    assert.deepEqual(entries.map(e => [e.action, e.actor, e.name]), [
+      ['task.started', 'member', 'Ada'],
+      ['task.created', 'member', 'Bob'],
+    ]);
+    assert(!JSON.stringify(entries).includes('Say hello'));
+  });
+
   const done = await step('its pull request opens', async () => {
     let last: Task | undefined;
     return poll(
@@ -174,6 +190,11 @@ try {
     assert.deepEqual([...new Set(agentFiles('.server'))], ['']);
     const detail = (await (await bob.request.get(`${url}/api/tasks/${planned.id}`)).json()) as Task;
     assert.equal(detail.owner, bobId);
+    const [created] = await audit(planned.id);
+    assert.equal(created.action, 'task.created');
+    assert.equal(created.actor, 'pane');
+    assert.equal(created.pane, pane);
+    assert.equal(created.member, bobId);
   });
 } finally {
   await browser.close();

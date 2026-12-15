@@ -447,3 +447,28 @@ are locked per member. Team test stacks give the server an empty `HOME`
 (`account`), as members' `PATH`s put the account's `~/.local/bin` before the
 fake CLIs, and dummy `GH_TOKEN` and Git identity variables, which members'
 work must not see.
+
+## Team audit log
+
+`auth::protect_team`, the control socket and MCP scope the authenticated
+`Principal` with `audit::request`. Use `audit::spawn` for detached mutations.
+Keep this separate from `team::acting`, which can switch to the owner of work
+that another member requested. With no request, the actor is the server
+working for the effective owner. Read display identity from the committed
+member snapshot under the database lock, never by taking the team lock there.
+
+`database/audit.rs` compares committed and staged records in the live
+transaction. Only copy display identity, public identifiers, action names
+and fixed details. Never serialize records, prompts, labels, credentials,
+invite hashes, provider responses or errors. Successful sign-ins follow new
+sessions. Failures require a known member, with one per member per minute
+and a global cap of 10,000. A failed attempt identifies the claimed account.
+Account linking from a signed-in session and provider outages don't count.
+Provider decisions, including those retained after a failed save, and
+invite expiry belong to the server even during a member request. Use
+`actor` for handles or UUIDs and `kind` for the authentication method.
+Hourly maintenance prunes by `[team] audit-days` (365 by default).
+
+`GET /api/server/audit` checks the current admin role under the member lock.
+The CLI uses this endpoint. The log is append-only through oodi apart from
+retention. It isn't tamper-proof because the Unix account can edit SQLite.

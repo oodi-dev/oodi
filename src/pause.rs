@@ -117,7 +117,29 @@ impl Automation {
     }
 
     /// Ends the pause for good; it stays if the file does.
-    fn resume(&self) -> Result<(), String> {
+    fn resume(
+        &self,
+        db: Option<&std::sync::Mutex<crate::database::Database>>,
+    ) -> Result<(), String> {
+        if let Some(db) = db {
+            db.lock()
+                .unwrap()
+                .resume(|| self.unlink())
+                .map_err(|e| e.to_string())?;
+        } else {
+            self.unlink()?;
+        }
+        self.pause.send_replace(None);
+        Ok(())
+    }
+
+    pub fn recover_pause(&self) {
+        if !self.paused() {
+            self.pause.send_replace(Some(AutomationPause::default()));
+        }
+    }
+
+    fn unlink(&self) -> Result<(), String> {
         if let Some(reason) = self.blocked.get() {
             return Err(reason.clone());
         }
@@ -132,7 +154,6 @@ impl Automation {
                 _ => crate::persistence::sync_parent(file),
             }
         }
-        self.pause.send_replace(None);
         Ok(())
     }
 }
@@ -153,7 +174,12 @@ pub async fn resume(
 ) -> Result<(), ResumeError> {
     let mut mgr = state.write().await;
     let resume = || match mgr.automation.paused() {
-        true => mgr.automation.resume().map(|()| true),
+        true => {
+            let shared = mgr.epics.database();
+            mgr.automation
+                .resume(team.map(Team::database).or(shared.as_deref()))
+                .map(|()| true)
+        }
         false => Ok(false),
     };
     let resumed = match team {
@@ -320,7 +346,7 @@ mod tests {
         let waiting = automation.resumed();
         tokio::pin!(waiting);
         assert!(futures_util::poll!(&mut waiting).is_pending());
-        automation.resume().unwrap();
+        automation.resume(None).unwrap();
         waiting.await;
         assert!(!Automation::load(&state_file).paused());
     }
@@ -338,7 +364,7 @@ mod tests {
         assert!(automation.paused());
         std::fs::remove_file(path(&state_file)).unwrap();
         std::fs::create_dir(path(&state_file)).unwrap();
-        assert!(automation.resume().is_err());
+        assert!(automation.resume(None).is_err());
         assert!(automation.paused());
         // At a start, it's a profile's.
         assert!(!Automation::load(&state_file).paused());
@@ -359,6 +385,48 @@ mod tests {
         write(&state_file, &AutomationPause::default()).unwrap();
         manager.set_automation(Automation::load(&state_file));
         std::sync::Arc::new(tokio::sync::RwLock::new(manager))
+    }
+
+    #[test]
+    fn audit_legacy_restore_uses_the_time_in_the_pause_file() {
+        let dir = Scratch::new();
+        let file = dir.path().join("state.json");
+        let restored_at = crate::tasks::now() - 3600;
+        write(
+            &file,
+            &AutomationPause {
+                restored_at: Some(restored_at),
+                backup_at: None,
+            },
+        )
+        .unwrap();
+        let team = Team::new("http://localhost:5173", &file, "test").unwrap();
+        let mut db = team.database().lock().unwrap();
+        let automation = Automation::load(&file);
+        assert!(db.paused(automation.pause()).unwrap());
+        let page = db.audit_page(&Default::default()).unwrap();
+        assert_eq!(page.entries[0].action, "restore");
+        assert_eq!(page.entries[0].time, restored_at);
+    }
+
+    #[tokio::test]
+    async fn personal_resume_clears_the_restored_team_guard() {
+        let dir = Scratch::new();
+        let state = paused(&dir);
+        let file = dir.path().join("state.json");
+        let open = || Team::new("http://localhost:5173", &file, "test").unwrap();
+        drop(open());
+        crate::database::end_access(dir.path(), crate::tasks::now()).unwrap();
+        crate::saved_state::load(dir.path()).restore(&mut *state.write().await, dir.path());
+        super::resume(&state, None, None).await.unwrap();
+        assert!(!path(&file).exists());
+        let team = open();
+        let mut db = team.database().lock().unwrap();
+        assert!(!db.paused(None).unwrap());
+        assert_eq!(
+            db.audit_page(&Default::default()).unwrap().entries[0].action,
+            "automation.resumed"
+        );
     }
 
     /// An admin demoted, or whose pane closed, while the request waits.

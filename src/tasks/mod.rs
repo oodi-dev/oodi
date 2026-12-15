@@ -2602,17 +2602,23 @@ impl Tasks {
     /// Saves a change the caller then publishes and keeps either way.
     fn save(&self, inner: &mut Inner) {
         inner.saver.changed();
-        let _ = self.try_save(inner);
+        let _ = self.persist(inner, true);
         inner.unsent = false;
     }
 
     fn try_save(&self, inner: &mut Inner) -> Result<(), String> {
+        self.persist(inner, false)
+    }
+
+    fn persist(&self, inner: &mut Inner, retain: bool) -> Result<(), String> {
         self.workspaces.with_saved(|places, other| {
             other.check().map_err(|e| unsaved("tasks", &e))?;
-            let result =
-                inner
-                    .saver
-                    .commit(Some(&inner.saved), None, other.pending().then_some(places));
+            let pending = other.pending().then_some(places);
+            let result = if retain {
+                inner.saver.retain(Some(&inner.saved), None, pending)
+            } else {
+                inner.saver.commit(Some(&inner.saved), None, pending)
+            };
             if result.is_ok() && other.pending() {
                 other.record(Ok(()))?;
             }
@@ -3294,7 +3300,7 @@ pub async fn act_within(
     // A disconnected client must not interrupt a task mutation halfway through.
     let state = state.clone();
     let actor = crate::team::actor();
-    tokio::spawn(async move {
+    crate::audit::spawn(async move {
         // As the task's owner, as the runner works: its merges, pushes,
         // and panes are theirs.
         let task = state

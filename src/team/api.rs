@@ -389,7 +389,7 @@ impl Team {
         keep: Option<Connection>,
     ) -> Result<MemberRemoval, Refusal> {
         let team = self.clone();
-        tokio::spawn(async move { team.remove_now(id, by, keep.as_ref()).await })
+        crate::audit::spawn(async move { team.remove_now(id, by, keep.as_ref()).await })
             .await
             .map_err(|error| {
                 Refusal(

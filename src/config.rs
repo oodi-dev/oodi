@@ -683,6 +683,8 @@ pub enum SubCommand {
     /// end, and tasks, merges, planners, compactions, and paused chats wait
     /// until `oodi automation resume`.
     Restore(crate::backup::RestoreArgs),
+    /// Read one page of the team audit log as JSON, newest first. Admins only.
+    Audit(crate::audit::Filter),
     /// Say whether automation is paused after a restore, or resume it.
     Automation {
         #[command(subcommand)]
@@ -1868,6 +1870,8 @@ impl Default for FileConfig {
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct TeamConfig {
+    /// Days to keep audit entries. Defaults to 365.
+    pub audit_days: Option<std::num::NonZeroU32>,
     /// The team's address, which passkeys are bound to: an `https://`
     /// origin, or `http://localhost` (tests).
     #[serde(deserialize_with = "team_url")]
@@ -3550,6 +3554,7 @@ pub fn generate_config_toml() -> String {
 # homes = "~/members"   # one directory per member
 # skeleton = "/etc/skel"   # what new homes start as a copy of
 # trusted-proxies = ["127.0.0.1", "::1"]
+# audit-days = 365   # days to keep audit entries (at least one)
 
 # Team mode: members sign in through Microsoft Entra ID or Google Workspace.
 # Accounts are made on first sign-in. Read when oodi starts, which fails if

@@ -116,6 +116,23 @@ Commands:
   help    Print this message or the help of the given subcommand(s)
 ```
 
+### `oodi audit`
+
+Read one page of the team audit log as JSON, newest first. Admins only
+
+```text
+Usage: oodi audit [OPTIONS]
+
+Options:
+      --since <SINCE>      Include events from this Unix second
+      --until <UNTIL>      Exclude events from this Unix second onward
+      --kind <KIND>        Actor kind (member, pane, token, admin, server or local)
+      --actor <ACTOR>      Member handle or UUID
+      --subject <SUBJECT>  Exact subject, such as task:42, epic:7 or member:ada
+      --before <BEFORE>    Return entries older than this entry ID
+      --limit <LIMIT>      Entries per page (1–200, default 50)
+```
+
 ### `oodi connect`
 
 Connect this server to oodi connect with an invite code, to reach it from anywhere at its own `*.btmux.net` address
