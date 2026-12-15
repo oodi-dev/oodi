@@ -111,7 +111,7 @@ async fn host_socket(state: AppState, pane_id: Uuid, socket: WebSocket) {
         let (last_seq, conn, replaced) = mgr.chats.attach(pane_id, info.clone(), host_seq == 0, tx);
         if let Some(old) = replaced
             .or(previous)
-            .filter(|old| *old != info.id && !mgr.tasks.references_chat(*old))
+            .filter(|old| *old != info.id && !mgr.tasks.keeps_chat(*old))
         {
             mgr.chats.forget(old);
         }
@@ -381,10 +381,7 @@ async fn detached(state: &AppState, pane_id: Uuid, conn: u64) {
 /// The host ended the chat (stop, or continuing in the TUI).
 async fn ended(state: &AppState, pane_id: Uuid, conn: u64, tui: bool) {
     let mut mgr = state.write().await;
-    if !mgr
-        .chats
-        .end(pane_id, conn, |id| mgr.tasks.references_chat(id))
-    {
+    if !mgr.chats.end(pane_id, conn, |id| mgr.tasks.keeps_chat(id)) {
         return;
     }
     if let Some(pane) = mgr.find_pane_mut(pane_id) {

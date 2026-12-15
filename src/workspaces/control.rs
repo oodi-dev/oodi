@@ -626,6 +626,22 @@ pub async fn act(
                 owner.describe()
             )));
         }
+        // Unknown, its epic may still be open.
+        if let Some(epic) = owner.epic() {
+            let mgr = state.read().await;
+            let cleans = matches!(
+                action,
+                WorkspaceAction::CleanUp { .. } | WorkspaceAction::Delete
+            );
+            if cleans && mgr.epics.incomplete() && mgr.epics.get(epic).is_none() {
+                return Err(ActError::conflict(format!(
+                    "W{id} belongs to E{epic}'s planner, and {} is damaged or can't be read, so \
+                     E{epic} may still be open. Restore that file, or delete its damaged copy if \
+                     you don't need it (Health lists it), then restart oodi",
+                    crate::epics::FILE_NAME
+                )));
+            }
+        }
         // A planner's is retried while its epic is open, which starts its
         // agent, and cleaned up only once it closed; deleted once cleaned up,
         // as a standalone one is.
@@ -1870,7 +1886,8 @@ mod tests {
         let (_, repo) = repo().await;
         let dir = repo.with_file_name("state");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("tasks.json"), "{}").unwrap();
+        let empty = r#"{"next_id": 1, "tasks": []}"#;
+        std::fs::write(dir.join("tasks.json"), empty).unwrap();
         let load = async || {
             let mut mgr = crate::tasks::tests::loaded_from(&dir);
             mgr.create_session(Some("other".into())).await;

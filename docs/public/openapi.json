@@ -7512,7 +7512,7 @@
             }
           },
           "423": {
-            "description": "An upgrade is in progress, or the built-in Neovim has unsaved changes",
+            "description": "An upgrade is in progress, the built-in Neovim has unsaved changes, or saved tasks, workspaces, or epics don't load",
             "content": {
               "text/plain": {
                 "schema": {

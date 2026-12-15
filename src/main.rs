@@ -49,6 +49,7 @@ mod process;
 #[cfg(test)]
 mod protocol;
 mod pty;
+mod saved_state;
 mod send_notification;
 mod server;
 mod service;
@@ -74,6 +75,7 @@ mod worktree;
 mod ws;
 
 use crate::agents::AgentCli;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -436,6 +438,14 @@ async fn main() {
     }
 
     if let Some(config::SubCommand::HandoffVersion) = args.command {
+        // Found now, the running server keeps its shells.
+        let state_file = persistence::state_path(args.profile.as_deref());
+        if let Some(dir) = state_file.ok().flatten().as_deref().and_then(Path::parent) {
+            if let Err(error) = saved_state::check(dir) {
+                eprintln!("{error}");
+                std::process::exit(saved_state::DAMAGED_STATUS);
+            }
+        }
         println!("{} {}", handoff::VERSION, config::VERSION);
         return;
     }
@@ -575,6 +585,18 @@ async fn main() {
             })
         }),
     };
+    let state_dir = state_file.as_deref().and_then(Path::parent);
+    // A team's records are others' too, so an admin fixes them first.
+    let saved_files = state_dir.map(saved_state::Files::read);
+    if let Some(files) = saved_files.as_ref().filter(|_| team_url.is_some()) {
+        if let Err(error) = files.check() {
+            eprintln!(
+                "oodi: team mode: not starting, to keep the team's saved state: {error}. Repair \
+                 the file or restore a copy of it, or move it away to start without it"
+            );
+            std::process::exit(2);
+        }
+    }
     let auth = auth::load_token(state_file.as_deref())
         .and_then(|token| auth::Auth::new(token, &args.host, args.port, &args.public_url))
         .unwrap_or_else(|error| {
@@ -656,10 +678,15 @@ async fn main() {
     spawn_meta_change_handler(meta_rx, state.clone());
     update_check::spawn(state.clone());
     forge::status::spawn(state.clone());
-    if let Some(dir) = state_file.as_ref().and_then(|p| p.parent()) {
-        state.read().await.tasks.load(dir.join("tasks.json"));
-        tasks::restore_retired_pauses(&mut *state.write().await);
-        epics::load_and_prune(&mut *state.write().await, dir.join(epics::FILE_NAME));
+    if let Some((dir, files)) = state_dir.zip(saved_files) {
+        let saved = files.load(dir);
+        {
+            let mut mgr = state.write().await;
+            mgr.set_state_report(saved.report);
+            mgr.tasks.restore(dir, saved.tasks, saved.workspaces);
+            tasks::restore_retired_pauses(&mut mgr);
+            epics::restore_and_prune(&mut mgr, dir, saved.epics);
+        }
         {
             let mgr = state.read().await;
             let panes = mgr
@@ -674,8 +701,8 @@ async fn main() {
                 .into_iter()
                 .flat_map(|task| task.steps)
                 .filter_map(|step| step.chat.map(|chat| chat.id));
-            mgr.chats
-                .set_dir(dir.join("chats"), panes.chain(steps).collect());
+            let keep = (!mgr.tasks.incomplete()).then(|| panes.chain(steps).collect());
+            mgr.chats.set_dir(dir.join("chats"), keep);
         }
         chat::store::spawn_saver(state.clone());
         chat::resume::spawn(state.clone());

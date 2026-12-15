@@ -179,7 +179,7 @@ impl Passkeys {
 
     fn save(&self, store: &Store) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(store).map_err(|e| e.to_string())?;
-        super::write_private(&store_path(&self.state_file), &json)
+        crate::persistence::write_private(&store_path(&self.state_file), &json)
     }
 
     /// The request's session, if its cookie is valid and its passkey still enrolled.

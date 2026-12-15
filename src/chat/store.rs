@@ -903,10 +903,13 @@ impl Chats {
     }
 
     /// Chats are saved in `dir`; files nothing changed for 30 days go,
-    /// unless a pane or task still has the chat (`keep`).
-    pub fn set_dir(&self, dir: PathBuf, keep: HashSet<Uuid>) {
+    /// unless a pane or task still has the chat (`keep`), or that isn't
+    /// known (`None`).
+    pub fn set_dir(&self, dir: PathBuf, keep: Option<HashSet<Uuid>>) {
         *self.dir.lock().unwrap() = Some(dir.clone());
-        std::thread::spawn(move || prune(&dir, PRUNE_AFTER, &keep));
+        if let Some(keep) = keep {
+            std::thread::spawn(move || prune(&dir, PRUNE_AFTER, &keep));
+        }
     }
 
     pub fn dir(&self) -> Option<PathBuf> {

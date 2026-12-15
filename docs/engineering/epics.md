@@ -81,7 +81,8 @@ named `Epic #N` or a unique variant), local, made on first need
 (`open_owned_window`) and found by owner, never by name. Deleting the epic
 kills it with every window (`kill_owned_session`, which first makes a
 default session if it's the last); startup drops one whose epic is gone
-(`drop_orphaned_sessions`; the last session just loses its owner). Users
+(`drop_orphaned_sessions`, unless epics may be missing, see
+[Persistence](sessions.md); the last session just loses its owner). Users
 may change it freely and kill it, but never rename it (`check_renamable`,
 for the control socket, REST, and so the CLI). The switcher and side nav
 list system sessions in their own group, and `next-session`/`prev-session`

@@ -292,7 +292,7 @@ impl Store {
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        crate::connect::write_private(path, &json)
+        crate::persistence::write_private(path, &json)
     }
 
     pub fn member(&self, id: Uuid) -> Option<&Member> {
@@ -773,7 +773,7 @@ mod tests {
         json["members"][0]["sessions"] = serde_json::json!([
             { "id": b64().encode([7u8; 16]), "passkey": passkey, "created": 0, "expires": 2_000 }
         ]);
-        crate::connect::write_private(&file, json.to_string().as_bytes()).unwrap();
+        crate::persistence::write_private(&file, json.to_string().as_bytes()).unwrap();
         let loaded = Store::load(&file, "oodi.example.com").unwrap();
         assert!(loaded.enrolled(&passkey) && loaded.has_admin());
         assert!(loaded.signed_in(&[7; 16], 1_000).is_some());

@@ -24,7 +24,7 @@ mod switch;
 mod trust;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,7 @@ use tokio::sync::{broadcast, watch, Notify};
 use uuid::Uuid;
 
 use crate::epics::EpicId;
+use crate::saved_state::{StoreFile, Stored};
 use crate::telemetry::{Accepted, AgentUsage};
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase, Workspaces};
 use crate::AppState;
@@ -1605,9 +1606,8 @@ impl TaskAction {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Saved {
-    #[serde(default)]
+    // Required: a file without its records or their count is damaged.
     next_id: TaskId,
-    #[serde(default)]
     tasks: Vec<Task>,
     /// Unix seconds when the server last shut down, which ends the attempts
     /// it stopped; cleared once loaded.
@@ -1615,10 +1615,31 @@ struct Saved {
     stopped_at: Option<u64>,
 }
 
+pub const FILE_NAME: &str = "tasks.json";
+
+/// `tasks.json` as read.
+#[derive(Default)]
+pub(crate) struct File {
+    saved: Saved,
+    /// Its JSON, for what `migrate` converts.
+    raw: serde_json::Value,
+}
+
+impl File {
+    pub(crate) fn parse(bytes: &[u8]) -> serde_json::Result<Self> {
+        let mut raw = serde_json::from_slice(bytes)?;
+        migrate::rename_fields(&mut raw);
+        let saved = Saved::deserialize(&raw)?;
+        Ok(Self { saved, raw })
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     saved: Saved,
-    path: Option<PathBuf>,
+    file: StoreFile,
+    /// Tasks may be missing from `saved` (`Stored::complete`).
+    incomplete: bool,
     /// Usage was recorded since the last save, which `flush` saves and sends.
     unsaved: bool,
     /// When the previous server shut down, if it did so cleanly.
@@ -1655,57 +1676,59 @@ impl Tasks {
         }
     }
 
-    /// Loads the saved tasks, and the workspaces and profiles beside them,
-    /// and saves changes to `path` from now on. Tasks saved before
-    /// workspaces get theirs (`migrate`).
-    pub fn load(&self, path: PathBuf) {
-        let mut raw = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
-                .map_err(|error| tracing::warn!("ignoring {}: {error}", path.display()))
-                .ok(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => {
-                tracing::warn!("cannot read {}: {error}", path.display());
-                None
-            }
-        };
-        if let Some(raw) = &mut raw {
-            migrate::rename_fields(raw);
-        }
-        let parsed = raw.as_ref().and_then(|raw| {
-            Saved::deserialize(raw)
-                .map_err(|error| tracing::warn!("ignoring {}: {error}", path.display()))
-                .ok()
-        });
-        let loaded = parsed.is_some();
-        let mut saved = parsed.unwrap_or_default();
-        let workspaces_path = path.with_file_name(crate::workspaces::FILE_NAME);
-        let mut workspaces = crate::workspaces::Saved::read(&workspaces_path);
-        let before = workspaces.clone();
-        let mut changed = reattach(&mut saved.tasks, &mut workspaces);
-        if raw
-            .as_ref()
-            .is_some_and(|raw| migrate::convert(raw, &mut saved.tasks, &mut workspaces))
-        {
-            tracing::info!("giving tasks in {} their workspaces", path.display());
+    /// Takes the tasks and workspaces loaded together from `dir`, repairing
+    /// what a crash left between them, and loads the profiles there. Tasks
+    /// saved before workspaces get theirs (`migrate`).
+    pub(crate) fn restore(
+        &self,
+        dir: &Path,
+        tasks: Stored<File>,
+        mut workspaces: Stored<crate::workspaces::Saved>,
+    ) {
+        let File { mut saved, raw } = tasks.value;
+        let Stored {
+            value: places,
+            next_id,
+            ..
+        } = &mut workspaces;
+        let before = places.clone();
+        // Never an id a task names or a workspace has, as when the file was
+        // lost or set aside. Before any is added.
+        let used = saved
+            .tasks
+            .iter()
+            .flat_map(|t| [t.workspace, t.released_workspace])
+            .flatten()
+            .chain(places.workspaces.iter().map(|w| w.id));
+        let past = used.max().map_or(0, |id| id + 1);
+        places.next_id = places.next_id.max(*next_id).max(past);
+        let mut changed = reattach(&mut saved.tasks, places);
+        if migrate::convert(&raw, &mut saved.tasks, places) {
+            tracing::info!("giving saved tasks their workspaces");
             changed = true;
         }
-        if loaded {
-            drop_orphans(&saved.tasks, saved.next_id, &mut workspaces);
+        if tasks.complete {
+            drop_orphans(&saved.tasks, saved.next_id, places);
         }
-        // Never an id a task names, as when workspaces.json was lost.
-        if let Some(named) = saved.tasks.iter().filter_map(|t| t.workspace).max() {
-            workspaces.next_id = workspaces.next_id.max(named + 1);
-        }
+        // Nor one a workspace names, for a task.
+        let used = places
+            .workspaces
+            .iter()
+            .filter_map(|w| w.owner?.task())
+            .chain(saved.tasks.iter().map(|t| t.id));
+        let past = used.max().map_or(0, |id| id + 1);
+        let next_id = saved.next_id.max(tasks.next_id).max(past);
+        changed |= next_id != saved.next_id;
+        saved.next_id = next_id;
         // Saved before tasks.json, which names them (`save`).
-        let unsaved = workspaces != before;
-        self.workspaces
-            .set_loaded(workspaces_path, workspaces, unsaved);
-        self.profiles.load(path.with_file_name(profiles::FILE_NAME));
+        let unsaved = *places != before;
+        self.workspaces.set_loaded(workspaces, unsaved);
+        self.profiles.load(dir.join(profiles::FILE_NAME));
         let mut inner = self.inner.lock().unwrap();
         inner.saved = saved;
         inner.stopped_at = inner.saved.stopped_at.take();
-        inner.path = Some(path);
+        inner.file = tasks.file;
+        inner.incomplete = !tasks.complete;
         if changed {
             self.save(&mut inner);
         } else if unsaved {
@@ -1715,7 +1738,41 @@ impl Tasks {
         self.publish();
     }
 
-    /// Whether a step ran in chat `id`, whose file is then kept.
+    /// `restore` from the files beside `path`.
+    #[cfg(test)]
+    pub(crate) fn load(&self, path: PathBuf) {
+        let dir = path.parent().unwrap();
+        let saved = crate::saved_state::load(dir);
+        self.restore(dir, saved.tasks, saved.workspaces);
+    }
+
+    /// Whether tasks may be missing as their file was damaged or unreadable,
+    /// so a record no task names isn't known to be unused.
+    pub fn incomplete(&self) -> bool {
+        self.inner.lock().unwrap().incomplete
+    }
+
+    /// Refuses if `task`'s workspace is one that didn't load: which panes,
+    /// worktree, and branch are its own isn't known.
+    pub fn check_workspace(&self, task: &Placed) -> Result<(), String> {
+        match task.task.workspace {
+            Some(id) if task.workspace.is_none() && self.workspaces.incomplete() => Err(format!(
+                "Its workspace W{id} didn't load, as {} is damaged or can't be read. Restore \
+                 that file, or delete its damaged copy if you don't need it (Health lists it), \
+                 then restart oodi and retry",
+                crate::workspaces::FILE_NAME
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether chat `id`'s file must stay once no pane has the chat: a step
+    /// ran in it, or one that didn't load may have.
+    pub fn keeps_chat(&self, id: uuid::Uuid) -> bool {
+        self.incomplete() || self.references_chat(id)
+    }
+
+    /// Whether a step ran in chat `id`.
     pub fn references_chat(&self, id: uuid::Uuid) -> bool {
         let inner = self.inner.lock().unwrap();
         inner
@@ -2328,21 +2385,15 @@ impl Tasks {
     /// `save`, saying whether tasks.json now holds the change.
     fn try_save(&self, inner: &mut Inner) -> Result<(), String> {
         inner.unsaved = false;
-        let Some(path) = &inner.path else {
-            return Ok(());
-        };
-        if !self.workspaces.ensure_saved() {
-            tracing::warn!("not saving {} before its workspaces", path.display());
+        if matches!(inner.file, StoreFile::At(_)) && !self.workspaces.ensure_saved() {
+            tracing::warn!("not saving tasks before their workspaces");
             inner.unsaved = true;
             return Err("oodi couldn't save its workspaces".into());
         }
-        let json = serde_json::to_vec_pretty(&inner.saved).unwrap();
-        let tmp = path.with_extension("json.tmp");
-        let result = std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, path));
-        result.map_err(|error| {
-            tracing::warn!("cannot save {}: {error}", path.display());
-            format!("oodi couldn't save its tasks ({error})")
-        })
+        inner
+            .file
+            .write(&inner.saved)
+            .map_err(|error| format!("oodi couldn't save its tasks ({error})"))
     }
 }
 
@@ -3081,6 +3132,19 @@ async fn act_inner(
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
     let id = task.id;
+    if matches!(
+        action,
+        TaskAction::Cancel { .. }
+            | TaskAction::RestartStep
+            | TaskAction::SwitchProvider { .. }
+            | TaskAction::FixChecks
+            | TaskAction::ResolveConflicts
+            | TaskAction::Merge
+            | TaskAction::CleanUp { .. }
+            | TaskAction::Delete
+    ) {
+        state.read().await.tasks.check_workspace(&task)?;
+    }
     let done: Result<(), String> = match action {
         TaskAction::Cancel { keep_workspace } => {
             let kept = keep_workspace.then(|| task.workspace.clone()).flatten();
@@ -5345,7 +5409,8 @@ esac
         let again = loaded_from(&dir);
         let left: Vec<_> = again.workspaces.list().iter().map(|w| w.owner).collect();
         assert_eq!(left, [Some(Owner::Task(kept))]);
-        let saved = crate::workspaces::Saved::read(&workspaces);
+        let saved: crate::workspaces::Saved =
+            serde_json::from_slice(&std::fs::read(&workspaces).unwrap()).unwrap();
         assert_eq!(saved.workspaces.len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }

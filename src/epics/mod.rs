@@ -29,6 +29,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch as tokio_watch};
 
+use crate::saved_state::{StoreFile, Stored};
 use crate::tasks::now;
 
 pub type EpicId = u64;
@@ -161,18 +162,20 @@ pub struct EpicView {
     pub planner_pane: Option<uuid::Uuid>,
 }
 
+/// What `epics.json` holds.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
-struct Saved {
-    #[serde(default)]
+pub(crate) struct Saved {
+    // Required: a file without its records or their count is damaged.
     next_id: EpicId,
-    #[serde(default)]
     epics: Vec<Epic>,
 }
 
 #[derive(Default)]
 struct Inner {
     saved: Saved,
-    path: Option<PathBuf>,
+    file: StoreFile,
+    /// Epics may be missing from `saved` (`Stored::complete`).
+    incomplete: bool,
     /// `<state dir>/epics`, where folders go.
     dir: Option<PathBuf>,
     /// Epics being deleted, which no task may join.
@@ -211,31 +214,33 @@ impl Epics {
         }
     }
 
-    /// Loads `path` and keeps folders beside it, saving changes there from
-    /// now on. False if it couldn't be read or parsed, so the list is empty
-    /// without saying the epics are gone.
-    pub fn load(&self, path: PathBuf) -> bool {
-        let (saved, read) = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(saved) => (saved, true),
-                Err(error) => {
-                    tracing::warn!("ignoring {}: {error}", path.display());
-                    (Saved::default(), false)
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Saved::default(), true),
-            Err(error) => {
-                tracing::warn!("cannot read {}: {error}", path.display());
-                (Saved::default(), false)
-            }
-        };
+    /// Takes the epics loaded from `dir`, keeping their folders there.
+    pub(crate) fn restore(&self, dir: &Path, stored: Stored<Saved>) {
         let mut inner = self.inner.lock().unwrap();
-        inner.saved = saved;
-        inner.dir = path.parent().map(|dir| dir.join(DIR_NAME));
-        inner.path = Some(path);
+        inner.saved = stored.value;
+        let raised = stored.next_id > inner.saved.next_id;
+        inner.saved.next_id = inner.saved.next_id.max(stored.next_id);
+        inner.dir = Some(dir.join(DIR_NAME));
+        inner.file = stored.file;
+        inner.incomplete = !stored.complete;
+        if raised {
+            Self::save(&inner);
+        }
         drop(inner);
         self.publish();
-        read
+    }
+
+    /// `restore` from the files beside `path`.
+    #[cfg(test)]
+    pub(crate) fn load(&self, path: PathBuf) {
+        let dir = path.parent().unwrap();
+        self.restore(dir, crate::saved_state::load(dir).epics);
+    }
+
+    /// Whether epics may be missing as their file was damaged or unreadable,
+    /// so an unknown one isn't known to be gone.
+    pub fn incomplete(&self) -> bool {
+        self.inner.lock().unwrap().incomplete
     }
 
     /// Keeps folders in `dir` without saving epics, for tests.
@@ -500,25 +505,23 @@ impl Epics {
     }
 
     fn try_save(inner: &Inner) -> Result<(), String> {
-        let Some(path) = &inner.path else {
-            return Ok(());
-        };
-        let json = serde_json::to_vec_pretty(&inner.saved).unwrap();
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json)
-            .and_then(|()| std::fs::rename(&tmp, path))
-            .map_err(|error| {
-                tracing::warn!("cannot save {}: {error}", path.display());
-                format!("oodi couldn't save its epics ({error})")
-            })
+        inner
+            .file
+            .write(&inner.saved)
+            .map_err(|error| format!("oodi couldn't save its epics ({error})"))
     }
 }
 
-/// Loads the epics at `path`, then drops system sessions whose epic is
-/// gone, as when a deletion was cut short. If the file can't be read, no
+/// Takes the epics loaded from `dir`, then drops system sessions whose epic
+/// is gone, as when a deletion was cut short. While epics may be missing, no
 /// session counts as orphaned.
-pub fn load_and_prune(mgr: &mut crate::session::manager::SessionManager, path: PathBuf) {
-    if !mgr.epics.load(path) {
+pub(crate) fn restore_and_prune(
+    mgr: &mut crate::session::manager::SessionManager,
+    dir: &Path,
+    stored: Stored<Saved>,
+) {
+    mgr.epics.restore(dir, stored);
+    if mgr.epics.incomplete() {
         return;
     }
     let epics = mgr.epics.clone();
@@ -669,8 +672,14 @@ mod tests {
         let session = mgr.owned_session(owner).unwrap();
         mgr.create_window(session).await;
 
+        let restart = |mgr: &mut _| {
+            restore_and_prune(mgr, dir.path(), crate::saved_state::load(dir.path()).epics)
+        };
         std::fs::write(&path, "{ not json").unwrap();
-        load_and_prune(&mut mgr, path.clone());
+        restart(&mut mgr);
+        assert_eq!(mgr.owned_session(owner), Some(session));
+        // Nor at later starts, until the user removes the file set aside.
+        restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), Some(session));
         assert_eq!(
             mgr.sessions
@@ -682,14 +691,17 @@ mod tests {
             2
         );
         // Unreadable, not missing: a directory.
+        for kept in crate::saved_state::load(dir.path()).report.kept {
+            std::fs::remove_file(kept).unwrap();
+        }
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        load_and_prune(&mut mgr, path.clone());
+        restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), Some(session));
 
         // Read, without the epic: it goes.
         std::fs::remove_dir(&path).unwrap();
-        load_and_prune(&mut mgr, path);
+        restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), None);
         assert_eq!(mgr.sessions.len(), 1);
     }

@@ -25,6 +25,9 @@ new binary inherits them. The handoff file carries the server's in-memory state.
      the handoff format number. If the formats differ, or the new binary
      rejects the arguments the server was started with (which the exec passes
      on), it refuses, and you need a normal restart.
+   - The new binary also checks that it can load the saved tasks, workspaces,
+     and epics. If it can't, the server refuses to upgrade until the file is
+     fixed.
    - It refuses to upgrade while the built-in Neovim has unsaved changes.
 
 3. **It tells the clients.** Each shows a toast: "Upgrading oodi to X…"
@@ -71,7 +74,7 @@ new binary inherits them. The handoff file carries the server's in-memory state.
 ## If something goes wrong
 
 - **Refused before anything stopped** (incompatible binary, unsaved Neovim
-  buffers): the server keeps running unchanged, and `oodi upgrade` exits with
+  buffers, a damaged state file): the server keeps running unchanged, and `oodi upgrade` exits with
   status 3. The Home Manager module uses that code to tell this case apart from
   a real failure.
 - **A pane doesn't stop within 2 seconds:** the upgrade fails before the exec,

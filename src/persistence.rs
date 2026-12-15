@@ -82,6 +82,42 @@ pub fn load(path: &Path) -> Option<Vec<SessionSnapshot>> {
     }
 }
 
+/// Replaces `path` atomically with an owner-only file holding `contents`,
+/// synced before the rename so a crash leaves the old file or the new one.
+pub fn write_private(path: &Path, contents: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+    let _ = std::fs::remove_file(&temp);
+    crate::discovery::create_private_file(&temp)
+        .and_then(|mut file| {
+            file.write_all(contents)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, path))
+        .map_err(|error| {
+            // On a full disk, it takes up space.
+            let _ = std::fs::remove_file(&temp);
+            format!("{}: {error}", path.display())
+        })?;
+    sync_parent(path);
+    Ok(())
+}
+
+/// Syncs the directory holding `path`, so a rename in it survives a crash.
+/// The rename took effect either way, and some filesystems can't sync one.
+pub fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Err(error) = std::fs::File::open(dir).and_then(|dir| dir.sync_all()) {
+            tracing::debug!("cannot sync {}: {error}", dir.display());
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 /// Write snapshots to disk atomically (write to a sibling temp file, then
 /// rename) so a crash mid-write can't leave a truncated, unparseable file.
 /// Saves `snapshots`, with each of `commands` (panes that run a command)

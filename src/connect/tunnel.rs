@@ -97,7 +97,7 @@ impl Registration {
     /// Replaces the registration atomically, owner-only.
     pub fn save(&self, state_file: &Path) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        super::write_private(&path(state_file), &json)
+        crate::persistence::write_private(&path(state_file), &json)
     }
 }
 

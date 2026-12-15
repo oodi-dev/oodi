@@ -1682,3 +1682,81 @@ mod conflicts {
         assert!(!gh.has("automerge"));
     }
 }
+
+/// With tasks or workspaces missing, an epic's unfinished tasks or planner
+/// could be among them: it can't be closed or deleted.
+#[tokio::test]
+async fn epics_stay_while_tasks_or_workspaces_did_not_load() {
+    for name in [crate::tasks::FILE_NAME, crate::workspaces::FILE_NAME] {
+        let (state, scratch, pane, mine, _) = app().await;
+        let path = scratch.path().join(crate::tasks::FILE_NAME);
+        state.read().await.tasks.load(path.clone());
+        plan_in(&state, pane, mine).await;
+        draft(&state, Some(mine)).await;
+        let owner = crate::session::SessionOwner::Epic { id: mine };
+        state
+            .write()
+            .await
+            .open_owned_window(owner, "docs".into(), None)
+            .await
+            .unwrap();
+        std::fs::write(scratch.path().join(name), "{").unwrap();
+        // Also at a later start, with the damage only in the copy.
+        for _ in 0..2 {
+            state.read().await.tasks.load(path.clone());
+            for action in [
+                EpicAction::Close {
+                    cancel_tasks: true,
+                    force: true,
+                },
+                EpicAction::Delete,
+            ] {
+                let refused = epic_act(&state, TaskCaller::default(), mine, action)
+                    .await
+                    .unwrap_err();
+                assert!(refused.contains(name), "{refused}");
+            }
+        }
+        let mgr = state.read().await;
+        let epic = mgr.epics.get(mine).unwrap();
+        assert_eq!(epic.state, EpicState::Open);
+        assert!(epic.planner.is_some());
+        assert!(mgr.epics.dir(mine).unwrap().join(".git").is_dir());
+        assert!(mgr.owned_session(owner).is_some());
+        assert!(mgr.find_pane(pane).is_some());
+    }
+}
+
+/// An epic that didn't load may be open: its planner's workspace isn't
+/// cleaned up, and a task's log entry waits for it.
+#[tokio::test]
+async fn what_belongs_to_an_epic_that_did_not_load_waits() {
+    use crate::workspaces::control::{Caller, WorkspaceAction};
+    let (state, scratch, pane, mine, _) = app().await;
+    let ws = plan_in(&state, pane, mine).await;
+    let task = draft(&state, Some(mine)).await;
+    {
+        let mgr = state.read().await;
+        mgr.tasks.update(task, |t| t.phase = Phase::Done);
+        std::fs::write(scratch.path().join(crate::epics::FILE_NAME), "{").unwrap();
+        mgr.epics.load(scratch.path().join(crate::epics::FILE_NAME));
+    }
+    for action in [
+        WorkspaceAction::CleanUp {
+            force: true,
+            keep_branch: false,
+        },
+        WorkspaceAction::Delete,
+    ] {
+        let refused = crate::workspaces::control::act(&state, ws, action, Caller::default())
+            .await
+            .unwrap_err();
+        assert!(refused.message().contains("epics.json"));
+    }
+    let failed = crate::epics::log::log_finished(&state).await;
+    assert!(failed.contains(&task));
+    let mgr = state.read().await;
+    assert_eq!(mgr.tasks.get(task).unwrap().epic_logged, None);
+    assert!(mgr.find_pane(pane).is_some());
+    assert!(!mgr.workspaces.get(ws).unwrap().cleaned_up());
+}

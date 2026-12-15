@@ -195,7 +195,7 @@ pub fn key_path(state_file: &Path) -> PathBuf {
 fn write_secret(path: &Path) -> Result<Vec<u8>, String> {
     let mut secret = vec![0u8; 32];
     rand::fill(&mut secret).map_err(|_| "no system randomness".to_owned())?;
-    super::write_private(path, b64().encode(&secret).as_bytes())?;
+    crate::persistence::write_private(path, b64().encode(&secret).as_bytes())?;
     Ok(secret)
 }
 
