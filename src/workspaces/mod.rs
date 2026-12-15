@@ -455,10 +455,10 @@ impl Workspaces {
         f(saved, saver)
     }
 
-    /// Saves what the file lacks, unless saving is off.
+    /// Reports unsaved changes even when saving is blocked.
     pub(crate) fn save_pending(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        if !inner.saver.can_retry() {
+        if !inner.saver.pending() {
             return Ok(());
         }
         Self::save(&mut inner).map_err(not_saved)
@@ -572,6 +572,7 @@ impl Workspaces {
         let before = inner.saved.clone();
         let result = f(&mut inner.saved);
         if inner.saved != before {
+            inner.saver.changed();
             let _ = Self::save(&mut inner);
             drop(inner);
             self.publish();

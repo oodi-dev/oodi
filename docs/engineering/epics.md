@@ -49,8 +49,9 @@ quote commits edits the watcher hasn't yet (`commit_pending`).
 REST (`/api/epics`), MCP, and `oodi epic`; group actions (start, cancel,
 close with `cancel_tasks`, delete) are refused from task panes, as creating
 tasks is, and delete trashes the folder and detaches the tasks. Deleting
-claims the epic under the tasks lock (`Epics::claim`, which `check_joinable`
-refuses) until it's gone or trashing failed; a new epic is listed only after
+claims the epic under the tasks lock and then checks for a planner workspace.
+Until deletion finishes or fails, `check_joinable` and `stage_planner` refuse
+new tasks and planner workspaces under the epics lock. A new epic is listed only after
 its folder's first commit (`reserve`, then `add`). Both run detached from
 the request, as task actions do.
 

@@ -321,8 +321,8 @@ fn a_workspace_save_retries_the_whole_cleanup() {
     assert!(mgr.saving().failures.is_empty());
 }
 
-#[test]
-fn a_failed_schema_one_import_keeps_both_files_authoritative() {
+#[tokio::test]
+async fn a_failed_schema_one_import_keeps_both_files_authoritative() {
     let dir = Scratch::new();
     let path = dir.path();
     database::schema_one(path, &Default::default());
@@ -344,7 +344,16 @@ fn a_failed_schema_one_import_keeps_both_files_authoritative() {
         std::fs::write(path.join(name), bytes).unwrap();
     }
     assert!(saved_state::check_upgrade(path).is_err());
-    let mgr = loaded_from(path);
+    let mut mgr = manager();
+    saved_state::load(path).restore(&mut mgr, path);
+    assert!(mgr.automation.paused());
+    assert!(mgr.automation.check().unwrap_err().contains("restart"));
+    assert!(tokio::time::timeout(
+        std::time::Duration::from_millis(10),
+        mgr.automation.resumed()
+    )
+    .await
+    .is_err());
     assert!(create(&mgr, spec()).is_err());
     assert!(database::inspect(path).unwrap().unwrap().1.is_none());
     for (name, bytes) in &files {
@@ -356,6 +365,14 @@ fn a_failed_schema_one_import_keeps_both_files_authoritative() {
         serde_json::to_vec(&places).unwrap(),
     )
     .unwrap();
-    assert_eq!(loaded_from(path).tasks.list(), saved.tasks);
+    saved_state::check_upgrade(path).unwrap();
+    mgr.save_pending().unwrap();
+    mgr.tasks.update(1, |t| t.phase = Phase::Merged);
+    assert!(mgr.save_pending().unwrap_err().contains("oodi.db"));
+    assert_eq!(mgr.tasks.get(1).unwrap().phase, Phase::Merged);
+    let mut restarted = manager();
+    saved_state::load(path).restore(&mut restarted, path);
+    assert!(restarted.automation.check().is_ok());
+    assert_eq!(restarted.tasks.list(), saved.tasks);
     assert!(database::inspect(path).unwrap().unwrap().1.is_some());
 }

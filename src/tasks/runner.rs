@@ -81,6 +81,9 @@ pub fn spawn(state: AppState) {
         let mut tick = tokio::time::interval(TICK / timer_speed());
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let automation = state.read().await.automation.clone();
+        if automation.blocked() {
+            return;
+        }
         if automation.paused() {
             // Now, so the user sees them before resuming, and again then,
             // when some may be back.

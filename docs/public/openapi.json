@@ -8178,7 +8178,7 @@
             }
           },
           "500": {
-            "description": "The pause couldn't be removed from disk, so it stays",
+            "description": "The pause couldn't be removed or automation is blocked until restart",
             "content": {
               "text/plain": {
                 "schema": {
@@ -8938,12 +8938,19 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AutomationPause",
-                "description": "Set while automation is paused."
+                "description": "Set while paused after a restore."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "blocked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why automation cannot run until restart."
           }
         }
       },

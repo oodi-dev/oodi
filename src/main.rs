@@ -724,10 +724,7 @@ async fn main() {
             .unwrap_or_else(state_error);
         {
             let mut mgr = state.write().await;
-            mgr.set_state_report(saved.report);
-            mgr.tasks.restore(dir, saved.tasks, saved.workspaces);
-            tasks::restore_retired_pauses(&mut mgr);
-            epics::restore_and_prune(&mut mgr, dir, saved.epics);
+            saved.restore(&mut mgr, dir);
         }
         {
             let mgr = state.read().await;

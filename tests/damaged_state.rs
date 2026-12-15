@@ -374,6 +374,16 @@ async fn failed_first_import_keeps_personal_epics_readable_until_restart() {
     assert_eq!(output(check).status.code(), Some(4));
 
     fixture.start().await;
+    let status = fixture
+        .request("GET", "/api/server/automation", None)
+        .await
+        .unwrap();
+    assert!(status["blocked"].as_str().unwrap().contains("restart"));
+    let resume = fixture
+        .send("POST", "/api/server/automation/resume", None)
+        .await
+        .unwrap();
+    assert_eq!(resume.status(), 500);
     let epic = fixture.request("GET", "/api/epics/3", None).await.unwrap();
     assert_eq!(epic["title"], "Keep");
     let health = fixture.request("GET", "/api/health", None).await.unwrap();

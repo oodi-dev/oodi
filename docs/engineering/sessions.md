@@ -18,7 +18,7 @@ overwritten:
 - In team mode the server doesn't start (exit status 2) and names the file.
 - A personal server renames an unparsable file to `<name>.damaged-<Unix time>`
   and starts without it. An unreadable file stays in place and blocks
-  saving all three stores until restart (`StoreFile::Blocked`).
+  automation and saving all three stores until restart (`StoreFile::Blocked`).
 - While a damaged copy is there, now or at later starts, the store is
   incomplete (`Stored::complete`): nothing is pruned or deleted for lack of
   its records. Check `incomplete` on `Tasks`, `Workspaces`, or `Epics` before
@@ -106,7 +106,10 @@ Take locks in order of tasks, epics, workspaces, then database.
 If the first import fails, team mode refuses startup. A personal server
 keeps the loaded records in memory with saving blocked and reports the
 reason in the banner and Health. It leaves the JSON in place and tries
-again on restart.
+again on restart. `Loaded::restore` blocks automation until that restart.
+Unlike a restore pause, this hold can't be resumed. A blocked store marks
+changes it keeps as pending, so `save_pending` reports them at shutdown
+and prevents an upgrade from losing them even if preflight now succeeds.
 
 Append migrations to `MIGRATIONS`. The count applied is `PRAGMA user_version`.
 Before migrating an existing database, oodi uses SQLite's backup API to

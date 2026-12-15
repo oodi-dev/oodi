@@ -296,7 +296,7 @@ fn together<R>(
     id: EpicId,
     f: impl FnOnce(&mut super::Epic, &mut crate::workspaces::Saved) -> Result<R, String>,
 ) -> Result<R, String> {
-    let mut epics = mgr.epics.stage();
+    let mut epics = mgr.epics.stage_planner(id)?;
     let mut places = mgr.workspaces.stage();
     let result = f(epics.records().get_mut(id)?, places.records())?;
     epics.save_with_places(&mut places)?;

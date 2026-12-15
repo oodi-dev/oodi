@@ -420,6 +420,15 @@ impl Epics {
         Staged::new(self.inner.lock().unwrap())
     }
 
+    /// A planner must not acquire a workspace after deletion has started.
+    fn stage_planner(&self, id: EpicId) -> Result<Staged<'_, Inner>, String> {
+        let inner = self.inner.lock().unwrap();
+        if inner.claimed.contains(&id) {
+            return Err(format!("E{id} is being deleted"));
+        }
+        Ok(Staged::new(inner))
+    }
+
     /// Keeps and broadcasts a staged change.
     pub(crate) fn finish(&self, staged: Staged<'_, Inner>) {
         if staged.finish() {
@@ -436,6 +445,7 @@ impl Epics {
         let before = epic.clone();
         let result = f(epic);
         if *epic != before {
+            inner.saver.changed();
             let _ = Self::save(&mut inner);
             drop(inner);
             self.publish();
@@ -561,10 +571,10 @@ impl Epics {
         inner.saver.commit(None, Some(&inner.saved), None)
     }
 
-    /// Saves what the file lacks, unless saving is off.
+    /// Reports unsaved changes even when saving is blocked.
     pub(crate) fn save_pending(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        if !inner.saver.can_retry() {
+        if !inner.saver.pending() {
             return Ok(());
         }
         Self::save(&mut inner).map_err(|e| format!("oodi couldn't save its epics ({e})"))

@@ -130,11 +130,11 @@ impl Saver {
     /// Records that saving failed. It's retried even if the change was
     /// undone, which tells when saving works again.
     pub fn failed(&mut self, error: String) {
-        self.pending = true;
-        // Reported at startup.
+        // Blocked stores only mark changes the server keeps.
         if self.file.is_blocked() {
             return;
         }
+        self.pending = true;
         let at = tasks::now();
         match &mut self.failure {
             Some(failure) => {
@@ -277,6 +277,8 @@ impl Staged<'_, workspaces::Inner> {
         epics: Option<&epics::Saved>,
     ) -> Result<(), String> {
         let (places, other) = self.store.parts();
+        saver.changed();
+        other.changed();
         other.record(saver.write(|db| db.keep(tasks, epics, places)))
     }
 
@@ -307,7 +309,10 @@ impl Staged<'_, epics::Inner> {
                 saver.check()?;
                 places.save_with(task_saver, Some(tasks), Some(epics))
             }
-            Unsaved::Keep => places.keep_with(task_saver, tasks, Some(epics)),
+            Unsaved::Keep => {
+                saver.changed();
+                places.keep_with(task_saver, tasks, Some(epics))
+            }
         };
         saver.record(result)
     }
@@ -376,6 +381,18 @@ pub(crate) struct Loaded {
     pub workspaces: Stored<workspaces::Saved>,
     pub epics: Stored<epics::Saved>,
     pub report: Report,
+}
+
+impl Loaded {
+    pub fn restore(self, mgr: &mut crate::session::manager::SessionManager, dir: &Path) {
+        if let StoreFile::Blocked(reason) = &self.tasks.file {
+            mgr.automation.block(reason);
+        }
+        mgr.set_state_report(self.report);
+        mgr.tasks.restore(dir, self.tasks, self.workspaces);
+        tasks::restore_retired_pauses(mgr);
+        epics::restore_and_prune(mgr, dir, self.epics);
+    }
 }
 
 #[derive(Clone)]
@@ -615,8 +632,9 @@ impl Files {
                     tasks.file = StoreFile::Database(shared.clone());
                     workspaces.file = StoreFile::Database(shared.clone());
                     epics.file = StoreFile::Database(shared);
-                    for name in [epics::FILE_NAME, tasks::FILE_NAME, workspaces::FILE_NAME] {
-                        archive_legacy(dir, name, &mut report);
+                    archive_legacy(dir, epics::FILE_NAME, files.database, &mut report);
+                    for name in [tasks::FILE_NAME, workspaces::FILE_NAME] {
+                        archive_legacy(dir, name, !files.legacy, &mut report);
                     }
                 }
                 Err(e) if !team && files.legacy => {
@@ -625,7 +643,7 @@ impl Files {
                         dir.join(database::NAME).display()
                     );
                     report.errors.push(format!(
-                        "{reason}. Saving tasks, workspaces and epics is off. \
+                        "{reason}. Automation is blocked. oodi can't save tasks, workspaces or epics. \
                          Fix the problem and restart oodi to retry."
                     ));
                     blocked = Some(reason);
@@ -652,7 +670,7 @@ impl Files {
 }
 
 /// Also finish a rename interrupted after publishing the database.
-fn archive_legacy(dir: &Path, name: &str, report: &mut Report) {
+fn archive_legacy(dir: &Path, name: &str, skipped: bool, report: &mut Report) {
     let legacy = dir.join(name);
     if legacy.is_file() {
         let mut to = dir.join(format!("{name}.imported"));
@@ -660,7 +678,16 @@ fn archive_legacy(dir: &Path, name: &str, report: &mut Report) {
             to = dir.join(format!("{name}.imported-{}", uuid::Uuid::new_v4()));
         }
         match std::fs::rename(&legacy, &to) {
-            Ok(()) => crate::persistence::sync_parent(&legacy),
+            Ok(()) => {
+                crate::persistence::sync_parent(&legacy);
+                if skipped {
+                    report.errors.push(format!(
+                        "oodi uses oodi.db, so it moved {name} to {} without reading it. \
+                         Restore a backup to recover missing records.",
+                        to.display()
+                    ));
+                }
+            }
             Err(e) => report.errors.push(format!(
                 "oodi.db is in use but oodi couldn't rename {}: {e}",
                 legacy.display()
@@ -675,7 +702,7 @@ fn settle<T: Default>(path: PathBuf, read: Read<T>, what: &str, report: &mut Rep
     let mut block = |error: String| {
         report.errors.push(format!(
             "{error}. It started without that file and won't save {what}, so your changes to \
-             them are refused. Fix the file, then restart oodi."
+             them are refused. Automation is blocked. Fix the file, then restart oodi."
         ));
         StoreFile::Blocked(format!("{error} when it started"))
     };
@@ -983,6 +1010,8 @@ mod tests {
                 std::fs::write(&path, "").unwrap();
                 let (_, report) = start(dir.path());
                 assert_eq!(report.kept.len(), 1);
+                assert!(report.errors[0].contains("without reading"));
+                assert!(report.errors[0].contains(name));
                 assert_eq!(std::fs::read(kept).unwrap(), damaged);
             }
         }
@@ -1018,7 +1047,7 @@ mod tests {
             assert_eq!((saving.off.len(), saving.failures.len()), (1, 0));
             mgr.tasks.flush();
             mgr.tasks.stop();
-            mgr.save_pending().unwrap();
+            assert!(mgr.save_pending().unwrap_err().contains("can't read"));
             std::fs::rename(&gone, &disk).unwrap();
             assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
             assert_eq!(std::fs::read(&path).unwrap(), good, "{name}");
@@ -1241,6 +1270,80 @@ mod tests {
 
     fn shared(mgr: SessionManager) -> crate::AppState {
         std::sync::Arc::new(tokio::sync::RwLock::new(mgr))
+    }
+
+    #[tokio::test]
+    async fn deletion_excludes_planners_and_detaches_any_remaining_workspace() {
+        let dir = saved();
+        let state = shared(start(dir.path()).0);
+        let ws = {
+            let mgr = state.read().await;
+            mgr.epics.claim(1).unwrap();
+            mgr.workspaces.transact(|places| {
+                places.insert(|id| Workspace {
+                    phase: WorkspacePhase::Active,
+                    repo_root: Some("/r".into()),
+                    ..Workspace::new(id, "planner".into(), "/r".into(), None)
+                })
+            })
+        };
+        let repo = Some(dir.path().to_string_lossy().into_owned());
+        for error in [
+            epics::planner::start(&state, 1, repo, None, None)
+                .await
+                .unwrap_err(),
+            epics::planner::adopt(&state, 1, ws).await.unwrap_err(),
+        ] {
+            assert!(error.contains("being deleted"), "{error}");
+        }
+        {
+            let mgr = state.read().await;
+            // Simulate an owner acquired after the claim.
+            mgr.workspaces
+                .update(ws, |w| w.owner = Some(Owner::Epic(1)));
+            mgr.tasks.forget_epic(&mgr.epics, 1);
+            mgr.save_pending().unwrap();
+            change(&mgr);
+        }
+        let (mgr, _) = start(dir.path());
+        assert!(mgr.epics.get(1).is_none());
+        assert_eq!(mgr.workspaces.get(ws).unwrap().owner, None);
+
+        mgr.workspaces
+            .update(ws, |w| w.owner = Some(Owner::Epic(2)));
+        let state = shared(mgr);
+        let error = epics::control::delete(&state, 2).await.unwrap_err();
+        assert!(error.contains("planner"), "{error}");
+        assert!(!state.read().await.epics.claimed(2));
+    }
+
+    #[tokio::test]
+    async fn cleanup_after_workspace_loss_finishes_ready_and_merged_tasks() {
+        use tasks::{Phase, TaskAction};
+        let dir = legacy();
+        let path = dir.path().join(workspaces::FILE_NAME);
+        std::fs::write(path, "").unwrap();
+        let (mgr, report) = start(dir.path());
+        mgr.tasks.update(1, |t| t.phase = Phase::Ready);
+        mgr.tasks.update(2, |t| t.phase = Phase::Merged);
+        let cleanup = TaskAction::CleanUp { keep_branch: false };
+        let error = tasks::act(&shared(mgr), 1, cleanup.clone())
+            .await
+            .unwrap_err();
+        assert!(error.contains("Restore a backup"), "{error}");
+        std::fs::remove_file(&report.kept[0]).unwrap();
+        let state = shared(start(dir.path()).0);
+        for id in [1, 2] {
+            tasks::act(&state, id, cleanup.clone()).await.unwrap();
+        }
+        let (mgr, _) = start(dir.path());
+        for id in [1, 2] {
+            let task = mgr.tasks.get(id).unwrap();
+            assert_eq!(task.phase, Phase::Done);
+            assert!(task.finished_at.is_some());
+            assert_eq!(task.workspace, Some(id));
+        }
+        assert!(mgr.workspaces.list().is_empty());
     }
 
     #[tokio::test]

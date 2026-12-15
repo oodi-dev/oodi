@@ -1793,8 +1793,8 @@ impl Tasks {
         match task.task.workspace {
             Some(id) if task.workspace.is_none() && self.workspaces.incomplete() => Err(format!(
                 "Its workspace W{id} didn't load, as {} is damaged or can't be read. Restore \
-                 that file, or delete its damaged copy if you don't need it (Health lists it), \
-                 then restart oodi and retry",
+                 a backup, or delete the damaged copy listed in Health if you no longer need \
+                 its records, then restart oodi and retry",
                 crate::workspaces::FILE_NAME
             )),
             _ => Ok(()),
@@ -1949,7 +1949,7 @@ impl Tasks {
         })
     }
 
-    /// Records that task `id`, which never got a workspace, was cleaned up.
+    /// Records that task `id`, which has no workspace record, was cleaned up.
     pub fn cleaned_up_unplaced(&self, id: TaskId) -> Result<(), String> {
         self.attach(id, WorkspacePhase::CleanedUp, |_| Ok(()))
             .map(drop)
@@ -2019,6 +2019,12 @@ impl Tasks {
             .find(|t| t.id == id)
             .ok_or_else(|| format!("No task #{id}"))?;
         if let Some(workspace) = task.workspace {
+            if phase == WorkspacePhase::CleanedUp && self.workspaces.get(workspace).is_none() {
+                Self::finish_cleanup(task);
+                self.save(&mut inner);
+                drop(inner);
+                self.publish();
+            }
             return Ok(workspace);
         }
         allowed(task)?;
@@ -2060,10 +2066,16 @@ impl Tasks {
             }
         }
         docs.records().epics.retain(|e| e.id != id);
-        places
-            .records()
-            .workspaces
-            .retain(|w| !(w.owner == Some(Owner::Epic(id)) && w.cleaned_up()));
+        places.records().workspaces.retain_mut(|w| {
+            if w.owner != Some(Owner::Epic(id)) {
+                return true;
+            }
+            if w.cleaned_up() {
+                return false;
+            }
+            w.owner = None;
+            true
+        });
         let Inner { saved, saver, .. } = &mut *inner;
         let _ = docs.save_all(saver, saved, &mut places, Unsaved::Keep);
         self.workspaces.finish(places);
@@ -2586,6 +2598,7 @@ impl Tasks {
 
     /// Saves a change the caller then publishes and keeps either way.
     fn save(&self, inner: &mut Inner) {
+        inner.saver.changed();
         let _ = self.try_save(inner);
         inner.unsent = false;
     }
@@ -2615,7 +2628,7 @@ impl Tasks {
 
     pub(crate) fn save_pending(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        if !inner.saver.can_retry() {
+        if !inner.saver.pending() {
             return Ok(());
         }
         self.try_save(&mut inner)

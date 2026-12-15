@@ -913,7 +913,7 @@ fn refuse_unknown(mgr: &SessionManager, id: EpicId) -> Result<(), String> {
     };
     Err(format!(
         "{file} is damaged or can't be read, so E{id} may have tasks or a planner that didn't \
-         load. Restore that file, or delete its damaged copy if you don't need it (Health \
+         load. Restore a backup, or delete its damaged copy if you don't need it (Health \
          lists it), then restart oodi"
     ))
 }
@@ -1050,12 +1050,6 @@ fn joined(errors: Vec<String>) -> Result<(), String> {
 /// task is unfinished, or its planner's workspace is still there.
 pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
     refuse_unknown(&*state.read().await, id)?;
-    if let Some(ws) = planner::workspace(&*state.read().await, id) {
-        return Err(format!(
-            "E{id}'s planner works in W{}: close the epic first, which cleans it up",
-            ws.id
-        ));
-    }
     let refuse = |tasks: &[Task]| {
         let open = listed(tasks, id, unfinished);
         if open.is_empty() {
@@ -1071,9 +1065,18 @@ pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
     // the epic is gone or the deletion failed.
     let epics = {
         let mgr = state.read().await;
-        mgr.tasks.with_tasks(|tasks| {
+        mgr.tasks.with_tasks(|tasks| -> Result<(), String> {
             refuse(tasks)?;
-            mgr.epics.claim(id)
+            mgr.epics.claim(id)?;
+            // A planner may have started before the claim.
+            if let Some(ws) = planner::workspace(&mgr, id) {
+                mgr.epics.release(id);
+                return Err(format!(
+                    "E{id}'s planner works in W{}: close the epic first, which cleans it up",
+                    ws.id
+                ));
+            }
+            Ok(())
         })?;
         mgr.epics.clone()
     };

@@ -27,9 +27,9 @@ updating it. Epic docs stay in their Git folders.
 all saved state to one file.
 
 If oodi can't import the records, a personal server still starts
-with changes to tasks, workspaces, and epics disabled. Check Health
-for the cause, fix it, then restart to retry the import. A team server waits for a successful import
-before starting.
+with automation and changes to tasks, workspaces, and epics disabled.
+Check Health for the cause, fix it, then restart to retry the import.
+A team server waits for a successful import before starting.
 
 ### Damaged files
 
@@ -49,12 +49,13 @@ During import, oodi keeps the original JSON files.
 - In [team mode](access.md), the server doesn't start until you repair the file,
   restore a copy, or move it away.
 
-After import, oodi ignores the old filenames. To recover missing records,
+After import, oodi sets aside any files with the old names without reading
+them and tells you where they went. To recover missing records,
 [restore a backup](backup.md). Delete a `.damaged-` copy only when you no
 longer need it. While it's there, oodi keeps old chats and other records that may
 belong to it, and lists it in Health. You can't close or delete epics while a
 tasks or workspaces copy is there. Tasks whose workspace didn't load wait until
-you restore the file, or delete the copy and restart oodi. If the copy doesn't
+you restore a backup or delete the copy and restart oodi. If the copy doesn't
 show which numbers were used, new ones start from a large number.
 
 ### Failed saves

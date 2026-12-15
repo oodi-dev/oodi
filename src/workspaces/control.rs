@@ -684,7 +684,7 @@ pub async fn act(
             if cleans && mgr.epics.incomplete() && mgr.epics.get(epic).is_none() {
                 return Err(ActError::conflict(format!(
                     "W{id} belongs to E{epic}'s planner, and {} is damaged or can't be read, so \
-                     E{epic} may still be open. Restore that file, or delete its damaged copy if \
+                     E{epic} may still be open. Restore a backup, or delete its damaged copy if \
                      you don't need it (Health lists it), then restart oodi",
                     crate::epics::FILE_NAME
                 )));
