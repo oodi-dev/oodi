@@ -165,6 +165,8 @@ async fn from_files(
         let mut out = Out::create(target)?;
         let captured =
             capture::stopped(&source).map_err(|e| format!("can't back up: {}", e.text()))?;
+        crate::database::audit_stopped_backup(source.dir())
+            .map_err(|e| format!("cannot record backup: {e}"))?;
         // A server may start: what's left reads only the copies.
         drop(lock);
         let at = captured.at;

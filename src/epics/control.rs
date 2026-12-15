@@ -429,7 +429,7 @@ instead.",
     let state = state.clone();
     // As whoever asked, who owns it.
     let actor = crate::team::actor();
-    tokio::spawn(crate::team::acting(actor, async move {
+    crate::audit::spawn(crate::team::acting(actor, async move {
         create_inner(&state, new).await
     }))
     .await
@@ -629,7 +629,7 @@ pub async fn act(
     let state = state.clone();
     // As the member who asked, so a docs pane it opens is theirs.
     let actor = crate::team::actor();
-    tokio::spawn(crate::team::acting(actor, async move {
+    crate::audit::spawn(crate::team::acting(actor, async move {
         act_inner(&state, caller, id, action).await
     }))
     .await

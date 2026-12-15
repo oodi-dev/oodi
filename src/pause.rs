@@ -117,7 +117,27 @@ impl Automation {
     }
 
     /// Ends the pause for good; it stays if the file does.
-    fn resume(&self) -> Result<(), String> {
+    fn resume(&self, team: Option<&Team>) -> Result<(), String> {
+        if let Some(team) = team {
+            team.database()
+                .lock()
+                .unwrap()
+                .resume(|| self.unlink())
+                .map_err(|e| e.to_string())?;
+        } else {
+            self.unlink()?;
+        }
+        self.pause.send_replace(None);
+        Ok(())
+    }
+
+    pub fn recover_pause(&self) {
+        if !self.paused() {
+            self.pause.send_replace(Some(AutomationPause::default()));
+        }
+    }
+
+    fn unlink(&self) -> Result<(), String> {
         if let Some(reason) = self.blocked.get() {
             return Err(reason.clone());
         }
@@ -132,7 +152,6 @@ impl Automation {
                 _ => crate::persistence::sync_parent(file),
             }
         }
-        self.pause.send_replace(None);
         Ok(())
     }
 }
@@ -153,7 +172,7 @@ pub async fn resume(
 ) -> Result<(), ResumeError> {
     let mut mgr = state.write().await;
     let resume = || match mgr.automation.paused() {
-        true => mgr.automation.resume().map(|()| true),
+        true => mgr.automation.resume(team).map(|()| true),
         false => Ok(false),
     };
     let resumed = match team {
@@ -320,7 +339,7 @@ mod tests {
         let waiting = automation.resumed();
         tokio::pin!(waiting);
         assert!(futures_util::poll!(&mut waiting).is_pending());
-        automation.resume().unwrap();
+        automation.resume(None).unwrap();
         waiting.await;
         assert!(!Automation::load(&state_file).paused());
     }
@@ -338,7 +357,7 @@ mod tests {
         assert!(automation.paused());
         std::fs::remove_file(path(&state_file)).unwrap();
         std::fs::create_dir(path(&state_file)).unwrap();
-        assert!(automation.resume().is_err());
+        assert!(automation.resume(None).is_err());
         assert!(automation.paused());
         // At a start, it's a profile's.
         assert!(!Automation::load(&state_file).paused());

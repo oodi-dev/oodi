@@ -578,6 +578,29 @@ fn sessions_invites_and_tokens_end() {
         assert_eq!(team(new.path()).session(&headers(&cookie)), None);
         assert_ne!(team(new.path()).test_pane_token(pane), token);
         assert!(team(new.path()).token_principal(&personal).is_none());
+        let restored_team = team(new.path());
+        {
+            let mut db = restored_team.database().lock().unwrap();
+            assert!(db.paused(true).unwrap());
+            assert!(db.paused(true).unwrap());
+            assert!(db.resume(|| Err("unlink failed".into())).is_err());
+            assert!(db.paused(false).unwrap());
+            db.resume(|| Ok(())).unwrap();
+            assert!(!db.paused(false).unwrap());
+            let log = db
+                .audit_page(&crate::audit::Filter {
+                    subject: Some("server".into()),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(
+                log.entries
+                    .iter()
+                    .map(|e| e.action.as_str())
+                    .collect::<Vec<_>>(),
+                ["automation.resumed", "restore"]
+            );
+        }
         let store = members(new.path());
         assert!(store.pending_invite(code, now).is_none());
         // The member is still one, with their passkey.

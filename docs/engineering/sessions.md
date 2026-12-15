@@ -260,6 +260,16 @@ of them. Resume (`POST /api/server/automation/resume`, `oodi automation resume`,
 the banner) is for admins in team mode, checked again under the manager lock. It
 removes the file first and stays paused if that fails. Tabs learn of it through `ClientConfig::automation_pause`.
 
+### Audit and restore
+
+Schema 4 adds the team audit log and a one-row `automation_pause` table.
+Restore sets the guard and appends the restore while ending member access
+in the staged database. On team startup, an older restore's `state.paused`
+imports both in one transaction. Either guard pauses the server. Resume
+removes the file before committing the deletion of the database guard and
+the audit entry. A failed commit or crash leaves the database guard in
+place. Only after commit does the server wake automation.
+
 ## Upgrade
 
 `oodi upgrade` (`handoff.rs`) keeps panes and their programs running: it asks the profile's server

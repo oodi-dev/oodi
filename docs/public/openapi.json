@@ -8110,6 +8110,120 @@
         }
       }
     },
+    "/api/server/audit": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Read the team audit log, newest first",
+        "operationId": "audit",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Include events from this Unix second.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "Exclude events from this Unix second onward.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "Member handle or UUID, or an actor kind such as server.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "description": "Exact subject, such as task:42, epic:7 or member:ada.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Return entries older than this entry ID.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Entries per page (1–200, default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter; or a malformed query parameter",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only admins may read the log; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+          },
+          "404": {
+            "description": "Team mode is off"
+          },
+          "500": {
+            "description": "Database error"
+          }
+        }
+      }
+    },
     "/api/server/automation": {
       "get": {
         "tags": [
@@ -10541,6 +10655,71 @@
           "neovim",
           "vscode"
         ]
+      },
+      "Entry": {
+        "type": "object",
+        "required": [
+          "id",
+          "time",
+          "actor",
+          "action",
+          "subject"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds.",
+            "minimum": 0
+          },
+          "actor": {
+            "type": "string",
+            "description": "member, pane, token, admin, server or local."
+          },
+          "member": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pane": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "Epic": {
         "type": "object",
@@ -13569,6 +13748,29 @@
           }
         ],
         "description": "What a workspace belongs to, which decides when it's cleaned up."
+      },
+      "Page": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pass as before for the next page.",
+            "minimum": 0
+          }
+        }
       },
       "PaneAgentStatusRequest": {
         "type": "object",

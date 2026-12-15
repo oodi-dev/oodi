@@ -179,7 +179,15 @@ pub(crate) async fn api_backup(
         principal: principal.map(|Extension(principal)| principal),
     };
     match capture::running(&state, source, access).await {
-        Ok(captured) => send(captured),
+        Ok(captured) => {
+            if let Some(team) = crate::team::get() {
+                if let Err(error) = team.database().lock().unwrap().audit_backup() {
+                    tracing::warn!("cannot record backup: {error}");
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
+            }
+            send(captured)
+        }
         Err(capture::Error::Unreadable(error)) => {
             (StatusCode::CONFLICT, format!("Can't back up: {error}.")).into_response()
         }

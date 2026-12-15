@@ -43,7 +43,7 @@ pub async fn handle(
     ws.on_upgrade(move |socket| async move {
         let mode = query.color_mode;
         let socket = handle_socket(socket, state, mode, relayed, caller, principal);
-        crate::team::acting(member, socket).await;
+        crate::audit::request(principal, crate::team::acting(member, socket)).await;
     })
 }
 

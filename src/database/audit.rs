@@ -1,0 +1,559 @@
+//! Only copy identifiers, display identity and fixed vocabulary into the log.
+use super::{Database, Result};
+use crate::{
+    audit::{Entry, Filter, Page},
+    auth::Principal,
+    tasks::{Phase, PrStatus, Task},
+    team::users::{Member, Role, SessionMethod, Store},
+};
+use rusqlite::{params, Transaction};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+pub(super) const SCHEMA: &str = "
+CREATE TABLE automation_pause (id INTEGER PRIMARY KEY CHECK(id=1)) STRICT;
+CREATE TABLE audit (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ time INTEGER NOT NULL, actor TEXT NOT NULL, member TEXT, handle TEXT, name TEXT, pane TEXT,
+ action TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT
+) STRICT;
+CREATE INDEX audit_time ON audit(time);
+CREATE INDEX audit_subject ON audit(subject,id);
+CREATE INDEX audit_handle ON audit(handle,id);
+CREATE INDEX audit_failed ON audit(member,time) WHERE action='sign_in.failed';
+CREATE INDEX audit_failures ON audit(id) WHERE action='sign_in.failed';
+";
+
+fn cutoff() -> u64 {
+    crate::tasks::now().saturating_sub(crate::audit::days() * 86400)
+}
+
+pub(super) fn prune(db: &rusqlite::Connection) -> Result<()> {
+    db.execute("DELETE FROM audit WHERE time < ?", [cutoff()])?;
+    Ok(())
+}
+
+struct Actor<'a> {
+    kind: &'static str,
+    id: Option<Uuid>,
+    member: Option<&'a Member>,
+    pane: Option<Uuid>,
+}
+
+impl<'a> Actor<'a> {
+    fn current(store: &'a Store, owner: Option<Uuid>) -> Self {
+        let who = crate::audit::principal();
+        let (kind, pane) = match who {
+            Some(Principal::Member(_)) => ("member", None),
+            Some(Principal::Pane { pane, .. }) => ("pane", Some(pane)),
+            Some(Principal::Token { .. }) => ("token", None),
+            Some(Principal::Admin) => ("admin", None),
+            _ => ("server", None),
+        };
+        let id = match who {
+            Some(p) => p.member(),
+            None => crate::team::actor().or(owner),
+        };
+        Self {
+            kind,
+            id,
+            pane,
+            member: id.and_then(|id| store.member(id)),
+        }
+    }
+    fn signed_in(m: &'a Member) -> Self {
+        Self {
+            kind: "member",
+            id: Some(m.id),
+            member: Some(m),
+            pane: None,
+        }
+    }
+    fn entry(&self, action: &str, subject: &str, detail: Option<&str>) -> Entry {
+        Entry {
+            id: 0,
+            time: crate::tasks::now(),
+            actor: self.kind.into(),
+            member: self.id,
+            handle: self.member.map(|m| m.handle.clone()),
+            name: self.member.map(|m| m.name.clone()),
+            pane: self.pane,
+            action: action.into(),
+            subject: subject.into(),
+            detail: detail.map(str::to_owned),
+        }
+    }
+
+    fn append(
+        &self,
+        tx: &Transaction,
+        action: &str,
+        subject: &str,
+        detail: Option<&str>,
+    ) -> Result<()> {
+        self.entry(action, subject, detail).insert(tx)
+    }
+}
+
+impl Entry {
+    fn insert(&self, tx: &Transaction) -> Result<()> {
+        tx.execute(
+            "INSERT INTO audit(time,actor,member,handle,name,pane,action,subject,detail)
+             VALUES(?,?,?,?,?,?,?,?,?)",
+            params![
+                self.time,
+                self.actor,
+                self.member.map(|v| v.to_string()),
+                self.handle,
+                self.name,
+                self.pane.map(|v| v.to_string()),
+                self.action,
+                self.subject,
+                self.detail
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+// Only retained changes get queued. Subsequent requests can commit them
+// alongside their own changes, with the original identity and timestamp.
+#[derive(Default)]
+pub(super) struct Pending<S> {
+    last: Option<S>,
+    events: Vec<Entry>,
+}
+
+impl<S: Clone> Pending<S> {
+    fn retain(&mut self, store: &Store, old: &S, new: &S, diff: fn(&Store, &S, &S) -> Vec<Entry>) {
+        let events = diff(store, self.last.as_ref().unwrap_or(old), new);
+        if !events.is_empty() {
+            self.events.extend(events);
+            self.last = Some(new.clone());
+        }
+    }
+
+    pub(super) fn write(
+        &self,
+        tx: &Transaction,
+        store: &Store,
+        old: &S,
+        new: &S,
+        diff: fn(&Store, &S, &S) -> Vec<Entry>,
+    ) -> Result<()> {
+        let events = diff(store, self.last.as_ref().unwrap_or(old), new);
+        for event in self.events.iter().chain(&events) {
+            event.insert(tx)?;
+        }
+        Ok(())
+    }
+}
+
+impl Database {
+    pub fn retain_audit(
+        &mut self,
+        tasks: Option<&crate::tasks::Saved>,
+        epics: Option<&crate::epics::Saved>,
+    ) {
+        let Some(store) = &self.members else { return };
+        if let Some(saved) = tasks {
+            self.task_log
+                .retain(store, &self.pair.tasks, saved, self::tasks);
+        }
+        if let Some(saved) = epics {
+            self.epic_log
+                .retain(store, &self.committed, saved, self::epics);
+        }
+    }
+}
+
+pub(super) fn local(tx: &Transaction, action: &str) -> Result<()> {
+    Actor {
+        kind: "local",
+        id: None,
+        member: None,
+        pane: None,
+    }
+    .append(tx, action, "server", None)
+}
+
+pub(super) fn restore(tx: &Transaction) -> Result<()> {
+    tx.execute("INSERT OR IGNORE INTO automation_pause VALUES(1)", [])?;
+    local(tx, "restore")
+}
+
+impl Database {
+    pub fn prune_audit(&self) -> Result<()> {
+        prune(self.connection.as_ref().ok_or("database closed")?)
+    }
+
+    // Import a legacy pause once. A crash after unlinking the file but
+    // before committing a resume leaves the database guard in place.
+    pub fn paused(&mut self, file: bool) -> Result<bool> {
+        let tx = self
+            .connection
+            .as_mut()
+            .ok_or("database closed")?
+            .transaction()?;
+        let guarded: bool =
+            tx.query_row("SELECT EXISTS(SELECT 1 FROM automation_pause)", [], |r| {
+                r.get(0)
+            })?;
+        if file && !guarded {
+            restore(&tx)?;
+        }
+        tx.commit()?;
+        Ok(file || guarded)
+    }
+
+    pub fn resume(
+        &mut self,
+        unlink: impl FnOnce() -> std::result::Result<(), String>,
+    ) -> Result<()> {
+        let store = self.members.as_ref().ok_or("team unavailable")?;
+        let tx = self
+            .connection
+            .as_mut()
+            .ok_or("database closed")?
+            .transaction()?;
+        tx.execute("DELETE FROM automation_pause", [])?;
+        Actor::current(store, None).append(&tx, "automation.resumed", "server", None)?;
+        unlink()?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn audit_backup(&mut self) -> Result<()> {
+        let store = self.members.as_ref().ok_or("team unavailable")?;
+        let tx = self
+            .connection
+            .as_mut()
+            .ok_or("database closed")?
+            .transaction()?;
+        Actor::current(store, None).append(&tx, "backup", "server", None)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn failed_sign_in(&mut self, id: Uuid, method: &'static str) -> Result<()> {
+        let Some(m) = self.members.as_ref().and_then(|s| s.member(id)) else {
+            return Ok(());
+        };
+        let tx = self
+            .connection
+            .as_mut()
+            .ok_or("database closed")?
+            .transaction()?;
+        let recent: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM audit
+             WHERE action='sign_in.failed' AND member=? AND time>?)",
+            params![id.to_string(), crate::tasks::now().saturating_sub(60)],
+            |r| r.get(0),
+        )?;
+        if !recent {
+            Actor::signed_in(m).append(
+                &tx,
+                "sign_in.failed",
+                &format!("member:{}", m.handle),
+                Some(method),
+            )?;
+            tx.execute(
+                "DELETE FROM audit WHERE action='sign_in.failed' AND id <= (
+                 SELECT id FROM audit WHERE action='sign_in.failed'
+                 ORDER BY id DESC LIMIT 1 OFFSET 10000)",
+                [],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn audit_page(&self, f: &Filter) -> Result<Page> {
+        let db = self.connection.as_ref().ok_or("database closed")?;
+        let limit = usize::from(f.limit.unwrap_or(50));
+        let mut stmt = db.prepare(
+            "SELECT id,time,actor,member,handle,name,pane,action,subject,detail FROM audit
+            WHERE id < ?1 AND time >= ?2 AND time < ?3
+            AND (?4 IS NULL OR handle=?4 OR member=?4 OR actor=?4)
+            AND (?5 IS NULL OR subject=?5) ORDER BY id DESC LIMIT ?6",
+        )?;
+        let bound = |v: Option<u64>| v.unwrap_or(i64::MAX as u64).min(i64::MAX as u64);
+        let mut entries = stmt
+            .query_map(
+                params![
+                    bound(f.before),
+                    bound(Some(f.since.unwrap_or(0).max(cutoff()))),
+                    bound(f.until),
+                    f.actor,
+                    f.subject,
+                    limit + 1
+                ],
+                |r| {
+                    let uuid = |i: usize| -> rusqlite::Result<Option<Uuid>> {
+                        r.get::<_, Option<String>>(i)?
+                            .map(|v| {
+                                Uuid::parse_str(&v).map_err(|e| {
+                                    rusqlite::Error::FromSqlConversionFailure(
+                                        i,
+                                        rusqlite::types::Type::Text,
+                                        Box::new(e),
+                                    )
+                                })
+                            })
+                            .transpose()
+                    };
+                    Ok(Entry {
+                        id: r.get(0)?,
+                        time: r.get(1)?,
+                        actor: r.get(2)?,
+                        member: uuid(3)?,
+                        handle: r.get(4)?,
+                        name: r.get(5)?,
+                        pane: uuid(6)?,
+                        action: r.get(7)?,
+                        subject: r.get(8)?,
+                        detail: r.get(9)?,
+                    })
+                },
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let next = if entries.len() > limit {
+            entries.pop();
+            entries.last().map(|e| e.id)
+        } else {
+            None
+        };
+        Ok(Page { entries, next })
+    }
+}
+
+fn role(r: Role) -> &'static str {
+    match r {
+        Role::Member => "member",
+        Role::Admin => "admin",
+    }
+}
+
+pub(super) fn members(tx: &Transaction, old: &Store, new: &Store) -> Result<()> {
+    let actor = Actor::current(old, None);
+    let prior: HashMap<_, _> = old.members.iter().map(|m| (m.id, m)).collect();
+    let current: HashMap<_, _> = new.members.iter().map(|m| (m.id, m)).collect();
+    let mut joined = None;
+    for m in &new.members {
+        let before = prior.get(&m.id).copied();
+        let subject = format!("member:{}", m.handle);
+        let signed = Actor::signed_in(m);
+        if before.is_none() {
+            joined = Some(m);
+            signed.append(tx, "member.created", &subject, Some(role(m.role)))?;
+        }
+        for session in &m.sessions {
+            if !before.is_some_and(|b| b.sessions.iter().any(|s| s.id == session.id)) {
+                let method = match session.method {
+                    SessionMethod::Passkey(_) => "passkey",
+                    SessionMethod::Sso { .. } => "sso",
+                };
+                signed.append(tx, "sign_in", &subject, Some(method))?;
+            }
+        }
+        if let Some(b) = before {
+            if b.role != m.role {
+                actor.append(tx, "member.role", &subject, Some(role(m.role)))?;
+            }
+            if b.disabled != m.disabled {
+                actor.append(
+                    tx,
+                    if m.disabled {
+                        "member.disabled"
+                    } else {
+                        "member.enabled"
+                    },
+                    &subject,
+                    None,
+                )?;
+            }
+            if b.suspended != m.suspended {
+                actor.append(
+                    tx,
+                    if m.suspended {
+                        "member.suspended"
+                    } else {
+                        "member.reinstated"
+                    },
+                    &subject,
+                    None,
+                )?;
+            }
+        }
+        for token in &m.tokens {
+            if !before.is_some_and(|b| b.tokens.iter().any(|t| t.id == token.id)) {
+                actor.append(tx, "token.created", &subject, Some(&token.id.to_string()))?;
+            }
+        }
+    }
+    for m in &old.members {
+        let after = current.get(&m.id).copied();
+        let subject = format!("member:{}", m.handle);
+        for token in &m.tokens {
+            if !after.is_some_and(|a| a.tokens.iter().any(|t| t.id == token.id)) {
+                actor.append(tx, "token.revoked", &subject, Some(&token.id.to_string()))?;
+            }
+        }
+        if after.is_none() {
+            actor.append(tx, "member.removed", &subject, None)?;
+        }
+    }
+    let invite_subject =
+        |id: Option<Uuid>| id.map_or_else(|| "invite".to_string(), |id| format!("invite:{id}"));
+    for i in &new.invites {
+        if !old.invites.iter().any(|b| b.code_hash == i.code_hash) {
+            actor.append(
+                tx,
+                "invite.created",
+                &invite_subject(i.audit_id),
+                Some(role(i.role)),
+            )?;
+        }
+    }
+    for i in &old.invites {
+        if !new.invites.iter().any(|a| a.code_hash == i.code_hash) {
+            if i.expires <= crate::tasks::now() {
+                actor.append(
+                    tx,
+                    "invite.expired",
+                    &invite_subject(i.audit_id),
+                    Some(role(i.role)),
+                )?;
+            } else if let Some(m) = joined {
+                Actor::signed_in(m).append(
+                    tx,
+                    "invite.accepted",
+                    &invite_subject(i.audit_id),
+                    Some(role(i.role)),
+                )?;
+            } else {
+                actor.append(
+                    tx,
+                    "invite.revoked",
+                    &invite_subject(i.audit_id),
+                    Some(role(i.role)),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn merged(t: &Task) -> bool {
+    t.phase == Phase::Merged
+        || t.pr
+            .as_ref()
+            .is_some_and(|pr| pr.status == PrStatus::Merged)
+}
+
+pub(super) fn tasks(
+    store: &Store,
+    old: &crate::tasks::Saved,
+    new: &crate::tasks::Saved,
+) -> Vec<Entry> {
+    let mut events = Vec::new();
+    let mut prior: HashMap<_, _> = old.tasks.iter().map(|t| (t.id, t)).collect();
+    for t in &new.tasks {
+        let before = prior.remove(&t.id);
+        let mut log = |action| {
+            events.push(Actor::current(store, t.owner).entry(
+                action,
+                &format!("task:{}", t.id),
+                None,
+            ))
+        };
+        if before.is_none() {
+            log("task.created");
+        }
+        if before.map(|t| t.phase) != Some(t.phase) {
+            match t.phase {
+                Phase::Blocked | Phase::Setup if before.is_none_or(|t| t.phase == Phase::Draft) => {
+                    log("task.started")
+                }
+                Phase::Setup if before.is_some_and(|t| t.phase == Phase::Blocked) => {
+                    log("task.unblocked")
+                }
+                Phase::Canceled => log("task.canceled"),
+                _ => {}
+            }
+        }
+        if t.merge_requested_at.is_some()
+            && before.and_then(|t| t.merge_requested_at) != t.merge_requested_at
+        {
+            log("task.merge_requested");
+        }
+        if merged(t) && !before.is_some_and(merged) {
+            log("task.merged");
+        }
+    }
+    for t in prior.values() {
+        events.push(Actor::current(store, t.owner).entry(
+            "task.deleted",
+            &format!("task:{}", t.id),
+            None,
+        ));
+    }
+    events
+}
+
+pub(super) fn epics(
+    store: &Store,
+    old: &crate::epics::Saved,
+    new: &crate::epics::Saved,
+) -> Vec<Entry> {
+    let mut events = Vec::new();
+    let mut prior: HashMap<_, _> = old.epics.iter().map(|e| (e.id, e)).collect();
+    for e in &new.epics {
+        let before = prior.remove(&e.id);
+        let mut log = |action| {
+            events.push(Actor::current(store, e.owner).entry(
+                action,
+                &format!("epic:{}", e.id),
+                None,
+            ))
+        };
+        if before.is_none() {
+            log("epic.created");
+        }
+        if before.is_some_and(|b| b.state != e.state) {
+            log(match e.state {
+                crate::epics::EpicState::Closed => "epic.closed",
+                crate::epics::EpicState::Open => "epic.reopened",
+            });
+        }
+        if let Some(c) = &e.compaction {
+            let old = before.and_then(|b| b.compaction.as_ref());
+            if old.is_none() {
+                log("epic.compaction_started");
+            }
+            let closing = crate::epics::compact::CompactionPhase::Closing;
+            if c.phase == closing && old.is_none_or(|v| v.phase != closing) {
+                log(if c.accepted {
+                    "epic.compaction_merged"
+                } else {
+                    "epic.compaction_canceled"
+                });
+            }
+        }
+        if before.is_some_and(|b| b.planner.is_some()) != e.planner.is_some() {
+            log(if e.planner.is_some() {
+                "epic.started"
+            } else {
+                "epic.stopped"
+            });
+        }
+    }
+    for e in prior.values() {
+        events.push(Actor::current(store, e.owner).entry(
+            "epic.deleted",
+            &format!("epic:{}", e.id),
+            None,
+        ));
+    }
+    events
+}

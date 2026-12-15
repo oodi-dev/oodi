@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Team admins can use `oodi audit` or the REST API to see who signed in,
+  changed access, ran tasks and epics, made or restored backups, or resumed
+  automation. Entries stay for a year by default
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A142-team-audit)).
+
 - `oodi restore` rebuilds a server from a backup. Members sign in again and make
   new access tokens, and tasks, merges, planners, and waiting chats stay paused
   until you choose Resume in the banner or run `oodi automation resume`.

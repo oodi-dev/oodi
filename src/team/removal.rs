@@ -286,6 +286,203 @@ mod tests {
         std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
+    #[tokio::test]
+    async fn audit_retains_identity_filters_pages_and_omits_private_data() {
+        use crate::{
+            audit::{request, Filter},
+            auth::Principal,
+            tasks::Phase,
+            team::tokens::NewToken,
+        };
+        let f = fixture().await;
+        let page = |filter: Filter| {
+            f.team
+                .database()
+                .lock()
+                .unwrap()
+                .audit_page(&filter)
+                .unwrap()
+        };
+        let token = request(Some(Principal::Member(f.bob)), async {
+            f.team
+                .create_token(
+                    f.bob,
+                    &NewToken {
+                        label: "secret label".into(),
+                        days: None,
+                    },
+                )
+                .unwrap()
+        })
+        .await;
+        let invite = request(Some(Principal::Member(f.ada)), async {
+            f.team.create_invite(Role::Member, Some(f.ada)).unwrap()
+        })
+        .await;
+        let pane = Uuid::new_v4();
+        request(Some(Principal::Pane { pane, owner: f.bob }), async {
+            f.state
+                .read()
+                .await
+                .tasks
+                .update(f.his, |t| t.phase = Phase::Setup);
+        })
+        .await;
+        crate::team::acting(Some(f.bob), async {
+            f.state
+                .read()
+                .await
+                .tasks
+                .update(f.his, |t| t.phase = Phase::Merged);
+        })
+        .await;
+        for _ in 0..5 {
+            f.team.failed_sign_in(f.bob, "passkey");
+        }
+        request(
+            Some(Principal::Member(f.ada)),
+            f.team.remove_member(f.bob, Some(f.ada), None),
+        )
+        .await
+        .unwrap();
+        let all = page(Filter::default());
+        let text = serde_json::to_string(&all).unwrap();
+        for secret in [
+            "secret label",
+            "Details",
+            "Fix it",
+            &token.token,
+            &invite.invite.id,
+            invite.url.split_once('#').unwrap().1,
+        ] {
+            assert!(!text.contains(secret));
+        }
+        assert_eq!(
+            all.entries
+                .iter()
+                .filter(|e| e.action == "sign_in.failed")
+                .count(),
+            1
+        );
+        assert!(all
+            .entries
+            .iter()
+            .any(|e| e.action == "member.removed" && e.member == Some(f.ada)));
+        let filter = Filter {
+            actor: Some(f.bob.to_string()),
+            subject: Some(format!("task:{}", f.his)),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let first = page(filter.clone());
+        let runner = &first.entries[0];
+        assert_eq!(runner.action, "task.merged");
+        assert_eq!(runner.actor, "server");
+        assert_eq!(runner.name.as_deref(), Some("Test"));
+        let second = page(Filter {
+            before: Some(first.next.unwrap()),
+            actor: runner.handle.clone(),
+            ..filter.clone()
+        });
+        assert_eq!(second.entries[0].pane, Some(pane));
+        assert_eq!(second.entries[0].actor, "pane");
+        assert_eq!(second.next, None);
+        assert!(page(Filter {
+            until: Some(runner.time),
+            ..filter
+        })
+        .entries
+        .is_empty());
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn audit_expires_old_events_and_bounds_failures_independently() {
+        let f = fixture().await;
+        let db = rusqlite::Connection::open(f.dir.join(crate::database::NAME)).unwrap();
+        db.execute_batch(
+            "INSERT INTO audit(time,actor,action,subject) VALUES(1,'local','restore','server');
+            WITH RECURSIVE rows(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM rows WHERE i<10000)
+            INSERT INTO audit(time,actor,action,subject)
+            SELECT unixepoch(),'member','sign_in.failed','member:old' FROM rows;",
+        )
+        .unwrap();
+        f.team.failed_sign_in(f.bob, "passkey");
+        f.team.database().lock().unwrap().prune_audit().unwrap();
+        let count = |action: &str| {
+            db.query_row("SELECT count(*) FROM audit WHERE action=?", [action], |r| {
+                r.get::<_, usize>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(count("restore"), 0);
+        assert_eq!(count("sign_in.failed"), 10000);
+        assert_eq!(count("sign_in"), 2);
+        drop(db);
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn audit_keeps_the_runner_on_retry_by_another_member() {
+        use crate::{
+            audit::{request, Filter},
+            auth::Principal,
+            tasks::Phase,
+        };
+        let f = fixture().await;
+        let writer = crate::database::block(&f.dir);
+        let mgr = f.state.read().await;
+        crate::team::acting(Some(f.bob), async {
+            mgr.tasks.update(f.his, |t| t.phase = Phase::Merged);
+        })
+        .await;
+        drop(writer);
+        request(Some(Principal::Member(f.ada)), async {
+            mgr.tasks.update(f.hers, |t| t.phase = Phase::Canceled);
+        })
+        .await;
+        mgr.tasks.check_saving().unwrap();
+        let page = f
+            .team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&Filter::default())
+            .unwrap();
+        let merged: Vec<_> = page
+            .entries
+            .iter()
+            .filter(|e| e.action == "task.merged")
+            .collect();
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].actor, "server");
+        assert_eq!(merged[0].member, Some(f.bob));
+        assert_eq!(page.entries[0].member, Some(f.ada));
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn audit_rolls_back_with_a_refused_commit() {
+        let f = fixture().await;
+        let db = rusqlite::Connection::open(f.dir.join(crate::database::NAME)).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER refuse AFTER INSERT ON audit BEGIN SELECT RAISE(ABORT,'refused'); END",
+        )
+        .unwrap();
+        assert!(f.team.create_invite(Role::Member, Some(f.ada)).is_err());
+        for table in ["invites", "audit WHERE action='invite.created'"] {
+            assert_eq!(
+                db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, usize>(0))
+                    .unwrap(),
+                0
+            );
+        }
+        assert!(f.team.store().invites.is_empty());
+        drop(db);
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
     /// A save that fails leaves everything as it was, on disk too.
     #[tokio::test]
     async fn a_failed_save_changes_nothing() {

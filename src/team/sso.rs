@@ -533,6 +533,7 @@ impl Provider {
         &self,
         code: String,
         started: &Started,
+        subject: &mut Option<String>,
     ) -> Result<(Identity, Option<String>, PhotoSource), Failure> {
         let client = self.client(false).await?;
         let tokens: Tokens = client
@@ -551,6 +552,10 @@ impl Provider {
         })?;
         let nonce = Nonce::new(started.nonce.clone());
         let claims = self.claims(&client, token, &nonce).await?;
+        *subject = match self.config.provider {
+            SsoProvider::Entra { .. } => claims.additional_claims().oid.clone(),
+            SsoProvider::Google { .. } => Some(claims.subject().to_string()),
+        };
         let identity = self.identify(&claims)?;
         let refresh = tokens.refresh_token().map(|token| token.secret().clone());
         let photo = match self.config.provider {
@@ -1163,8 +1168,18 @@ impl Team {
                 linking,
             });
         }
-        self.sso_answer(provider, started, answer, keep)
+        let link = started.link.as_ref().map(|l| l.member);
+        let mut subject = started.consent.clone();
+        self.sso_answer(provider, started, answer, keep, &mut subject)
             .await
+            .inspect_err(|_| {
+                let known = subject
+                    .as_deref()
+                    .and_then(|s| self.store().sso_member(provider.issuer(), s).map(|m| m.id));
+                if let Some(id) = known.or(link) {
+                    self.failed_sign_in(id, "sso");
+                }
+            })
             .map_err(|failure| Unanswered {
                 failure,
                 then,
@@ -1180,6 +1195,7 @@ impl Team {
         started: Started,
         answer: Callback,
         keep: Option<&Connection>,
+        subject: &mut Option<String>,
     ) -> Result<Answered, Failure> {
         // Before anything else, so a replay never reaches the provider.
         if started.expires <= session::now() || !self.spend(started.id.clone(), started.expires) {
@@ -1195,7 +1211,7 @@ impl Team {
             return Err(failure);
         }
         let code = answer.code.ok_or(Failure::Rejected)?;
-        let (identity, refresh, source) = provider.finish(code, &started).await?;
+        let (identity, refresh, source) = provider.finish(code, &started, subject).await?;
         if started
             .consent
             .as_ref()

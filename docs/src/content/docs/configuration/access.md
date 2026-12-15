@@ -146,6 +146,47 @@ be demoted, disabled, or removed here. A single sign-on provider can still
 Invites an admin sent are revoked when they are demoted, disabled, or
 removed; those `oodi invite` printed with the access token stay.
 
+### Audit log
+
+Admins can see who started a task, changed a member’s access, or resumed
+automation after a restore. Run `oodi audit` for the latest 50 entries as JSON.
+
+```sh
+oodi audit --subject task:42
+oodi audit --actor ada --since 1767225600 --until 1767312000
+oodi audit --subject member:bob --limit 20
+oodi audit --subject member:bob --limit 20 --before 431
+```
+
+For the next page, repeat the filters and pass the previous page’s `next`
+number to `--before`. A null `next` ends the list. The limit is 1 to 200.
+The same filters work as query parameters on `GET /api/server/audit`.
+Times are Unix seconds, including `since` and excluding `until`.
+
+- Filter by a member’s handle or UUID, or by how someone acted. The actor
+  is `member` for a browser, `pane` for a pane token, `token` for a personal
+  access token, `admin` for the server access token, or `local` for a stopped
+  backup or restore. When `server` acts for an owner, the entry names that owner.
+  Names and handles stay in old entries after removal.
+- Subjects include `task:42`, `epic:7`, `member:bob`, `invite:<UUID>`, and `server`.
+  Each new invite gets a separate log ID so you can follow it without its code.
+  The log covers sign-ins, roles, disabling and removing members, invites,
+  personal token creation and revocation, task and epic activity, backups,
+  restores, and resuming automation. A backup entry records capture, before
+  delivery. Check Health to confirm the client reported saving it.
+- A failed sign-in names the account someone tried to use. It does not prove
+  who tried. Only known accounts appear, at most once per minute per member,
+  with room for the latest 10,000 failures across the team.
+
+Set `audit-days = 90` under `[team]` and restart to keep 90 days instead of
+365. Use at least one day. Older entries are deleted hourly. Backups keep
+their own copies. Restoring a backup brings back its history and adds the
+restore, so later events from the replaced server won’t appear.
+
+**The log isn’t tamper-proof.** Members share a Unix account and can change
+the database. Keep copies outside that account’s reach if you need an
+independent record.
+
 ### Removing a member
 
 Removing a member hands over their work and puts their files away. The

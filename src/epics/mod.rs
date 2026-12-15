@@ -446,7 +446,8 @@ impl Epics {
         let result = f(epic);
         if *epic != before {
             inner.saver.changed();
-            let _ = Self::save(&mut inner);
+            let Inner { saver, saved, .. } = &mut *inner;
+            let _ = saver.retain(None, Some(saved), None);
             drop(inner);
             self.publish();
         }

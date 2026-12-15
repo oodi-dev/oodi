@@ -471,7 +471,10 @@ async fn protect_team(
     if let Some(principal) = principal {
         let mut request = request;
         request.extensions_mut().insert(principal);
-        let run = crate::team::acting(principal.member(), next.run(request));
+        let run = crate::audit::request(
+            Some(principal),
+            crate::team::acting(principal.member(), next.run(request)),
+        );
         if !matches!(principal, Principal::Pane { .. } | Principal::Token { .. }) {
             return finish(run.await);
         }

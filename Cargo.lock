@@ -3006,6 +3006,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "serde_yaml",
  "shlex 2.0.1",
  "strip-ansi-escapes",

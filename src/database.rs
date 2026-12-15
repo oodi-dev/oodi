@@ -1,4 +1,5 @@
 //! One connection per profile, used synchronously under the store lock.
+mod audit;
 mod members;
 mod tasks;
 use crate::team::users::Store;
@@ -21,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
      CREATE TABLE epics (id INTEGER PRIMARY KEY, record TEXT NOT NULL CHECK(json_valid(record))) STRICT;",
     tasks::SCHEMA,
     members::SCHEMA,
+    audit::SCHEMA,
 ];
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -51,6 +53,8 @@ pub struct Database {
     path: PathBuf,
     connection: Option<Connection>,
     committed: Saved,
+    task_log: audit::Pending<crate::tasks::Saved>,
+    epic_log: audit::Pending<Saved>,
     members: Option<Store>,
     pair: Pair,
     // A subsequent single-store save must also commit the other half
@@ -476,6 +480,8 @@ impl Database {
         let mut store = Self {
             path,
             committed,
+            task_log: Default::default(),
+            epic_log: Default::default(),
             members: members::read(&db)?,
             pair: tasks::read(&db)?,
             pending: None,
@@ -540,6 +546,7 @@ impl Database {
     ) -> Result<()> {
         let result = self.commit(Some(tasks), epics, Some(places));
         if result.is_err() {
+            self.retain_audit(Some(tasks), epics);
             let previous = self.pending.take().and_then(|(_, epics)| epics);
             self.pending = Some((
                 Pair {
@@ -588,6 +595,19 @@ impl Database {
         if let Some(store) = members {
             members::write(&tx, self.members.as_ref(), store)?;
         }
+        if let Some(store) = &self.members {
+            if let Some(saved) = tasks {
+                self.task_log
+                    .write(&tx, store, &self.pair.tasks, saved, audit::tasks)?;
+            }
+            if let Some(saved) = epics {
+                self.epic_log
+                    .write(&tx, store, &self.committed, saved, audit::epics)?;
+            }
+            if let Some(next) = members {
+                audit::members(&tx, store, next)?;
+            }
+        }
         if tx.total_changes() == before {
             // Probe the disk for check_saving and retries of refused changes.
             let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -595,10 +615,14 @@ impl Database {
         }
         tx.commit()?;
         if let Some(saved) = epics {
+            self.epic_log = Default::default();
             self.committed.clone_from(saved);
         }
         if let Some(store) = members {
             self.members = Some(store.clone());
+        }
+        if tasks.is_some() {
+            self.task_log = Default::default();
         }
         self.pair.committed(tasks, places);
         if !member_only {
@@ -621,6 +645,12 @@ impl Database {
         let tx = copy.transaction()?;
         write(&tx, &self.committed, saved)?;
         self.pair.write(&tx, Some(tasks), Some(places), false)?;
+        if let Some(store) = &self.members {
+            self.task_log
+                .write(&tx, store, &self.pair.tasks, tasks, audit::tasks)?;
+            self.epic_log
+                .write(&tx, store, &self.committed, saved, audit::epics)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -696,12 +726,27 @@ pub fn backup_members(dir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
 pub fn end_access(dir: &Path) -> Result<usize> {
     let mut db = writable(&dir.join(NAME))?;
     let tx = db.transaction()?;
+    if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? >= 4 {
+        audit::restore(&tx)?;
+    }
     let count: i64 = tx.query_row("SELECT count(id) FROM members", [], |r| r.get(0))?;
     tx.execute_batch(
         "DELETE FROM member_sessions; DELETE FROM personal_tokens; DELETE FROM invites;",
     )?;
     tx.commit()?;
     Ok(count.try_into()?)
+}
+
+pub fn audit_stopped_backup(dir: &Path) -> Result<()> {
+    if members_imported(dir)? {
+        let mut db = writable(&dir.join(NAME))?;
+        if integrity(&db)? >= 4 {
+            let tx = db.transaction()?;
+            audit::local(&tx, "backup")?;
+            tx.commit()?;
+        }
+    }
+    Ok(())
 }
 
 pub fn backup_stopped(dir: &Path, staging: &Path) -> Result<()> {

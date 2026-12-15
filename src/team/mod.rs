@@ -834,6 +834,10 @@ impl Team {
         self.store().needs_bootstrap()
     }
 
+    pub(crate) fn database(&self) -> &Mutex<crate::database::Database> {
+        &self.db
+    }
+
     /// Saves `store`, which is about to become the store, and tells tabs
     /// when what they know of the members changed. Photos no member has any
     /// more are deleted.
@@ -956,35 +960,44 @@ impl Team {
             .webauthn
             .identify_discoverable_authentication(credential)
             .map_err(Refusal::from)?;
-        let credential_id = b64().encode(credential_id);
-        let passkey = {
-            let store = self.store();
-            let member = store.member(member).ok_or_else(unknown_passkey)?;
-            if member.disabled {
-                return Err(Refusal(
-                    StatusCode::FORBIDDEN,
-                    "This member is disabled. Ask an admin.".into(),
-                ));
+        let attempt = || {
+            let credential_id = b64().encode(credential_id);
+            let passkey = {
+                let store = self.store();
+                let member = store.member(member).ok_or_else(unknown_passkey)?;
+                if member.disabled {
+                    return Err(Refusal(
+                        StatusCode::FORBIDDEN,
+                        "This member is disabled. Ask an admin.".into(),
+                    ));
+                }
+                if member.suspended {
+                    return Err(self.suspended());
+                }
+                let passkey = member
+                    .passkeys()
+                    .find(|p| p.id == credential_id)
+                    .ok_or_else(unknown_passkey)?;
+                passkey.passkey.clone()
+            };
+            let result = self
+                .webauthn
+                .finish_discoverable_authentication_v2(credential, ceremony.state, &passkey)
+                .map_err(Refusal::from)?;
+            if !self.spend(ceremony.id, ceremony.expires) {
+                return Err(expired());
             }
-            if member.suspended {
-                return Err(self.suspended());
-            }
-            let passkey = member
-                .passkeys()
-                .find(|p| p.id == credential_id)
-                .ok_or_else(unknown_passkey)?;
-            passkey.passkey.clone()
+            self.record_passkey_sign_in(member, &credential_id, |passkey| {
+                passkey.update_credential(&result);
+            })
         };
-        let result = self
-            .webauthn
-            .finish_discoverable_authentication_v2(credential, ceremony.state, &passkey)
-            .map_err(Refusal::from)?;
-        if !self.spend(ceremony.id, ceremony.expires) {
-            return Err(expired());
+        attempt().inspect_err(|_| self.failed_sign_in(member, "passkey"))
+    }
+
+    fn failed_sign_in(&self, id: Uuid, method: &'static str) {
+        if let Err(e) = self.db.lock().unwrap().failed_sign_in(id, method) {
+            tracing::warn!("cannot record failed sign-in: {e}");
         }
-        self.record_passkey_sign_in(member, &credential_id, |passkey| {
-            passkey.update_credential(&result);
-        })
     }
 
     fn record_passkey_sign_in(
@@ -1880,6 +1893,20 @@ pub fn spawn_maintenance(team: Arc<Team>) {
     if team.sso.is_some() {
         tokio::spawn(sso_checks::run(team.clone()));
     }
+    let log = team.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            tick.tick().await;
+            let log = log.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(e) = log.db.lock().unwrap().prune_audit() {
+                    tracing::warn!("cannot prune audit log: {e}");
+                }
+            })
+            .await;
+        }
+    });
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {

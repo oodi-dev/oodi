@@ -112,6 +112,19 @@ impl Saver {
         self.write(|db| db.commit(tasks, epics, places))
     }
 
+    /// A failed server change stays in memory. Keep its audit identity too.
+    pub fn retain(
+        &mut self,
+        tasks: Option<&tasks::Saved>,
+        epics: Option<&epics::Saved>,
+        places: Option<&workspaces::Saved>,
+    ) -> Result<(), String> {
+        self.write(|db| {
+            db.commit(tasks, epics, places)
+                .inspect_err(|_| db.retain_audit(tasks, epics))
+        })
+    }
+
     /// Synchronous callers hold store locks. Let Tokio replace this worker
     /// while SQLite waits for a durable commit.
     fn write(

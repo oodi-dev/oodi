@@ -1283,7 +1283,10 @@ impl ServerHandler for OodiMcpServer {
             .copied();
         let member = principal.and_then(|p| p.member());
         let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
-        let call = crate::team::acting(member, self.tool_router.call(call));
+        let call = crate::audit::request(
+            principal,
+            crate::team::acting(member, self.tool_router.call(call)),
+        );
         let token = principal.filter(|p| matches!(p, Principal::Token { .. }));
         crate::team::while_valid(token, call)
             .await
