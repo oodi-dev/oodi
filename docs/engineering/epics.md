@@ -4,11 +4,15 @@
 `<state dir>/epics/<id>/`: `index.md` from the epic's body, `log.md`, and
 any other Markdown, in a Git repository `folder.rs` commits as `oodi`
 (no user or system config, no hooks; `.prompts/` ignored). `Epics` (on
-`SessionManager`) keeps them in `epics.json` beside `tasks.json` and
+`SessionManager`) keeps the records in memory. Each change commits to
+[`oodi.db`](sessions.md#sqlite) under the epic lock. The `epics` table has
+one JSON record per integer primary key, and `counters` keeps the next
+number even after deletions. Saves compare against the last commit and
+write only changed rows. The Git folders stay on disk. The server
 broadcasts `ServerMessage::Epics` on connect and every change, with each
 doc's token estimate (bytes / 4, `docs.rs`) and the folder's head, computed
-by `refresh`, never saved. Lock order: tasks, then epics; the epics lock is
-never held with the workspaces lock, and Git runs off every lock, serialized
+by `refresh`, never saved. Take locks in order, tasks, epics,
+then workspaces. Git runs off every lock, serialized
 by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
 startup) and recounts. Prompts quote the epic after the task's body
 (`context.rs`): included docs in full, in link order from `index.md`, others

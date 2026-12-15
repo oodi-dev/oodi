@@ -321,8 +321,8 @@ mod tests {
     async fn a_failed_save_changes_nothing() {
         let f = fixture().await;
         let before = f.owners().await;
-        // epics.json can't be written: its temporary file's place is taken.
-        std::fs::create_dir(f.dir.join("epics.json.tmp")).unwrap();
+        let writer = rusqlite::Connection::open(f.dir.join(crate::database::NAME)).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
         let refused = f.team.remove_member(f.bob, None, None).await.unwrap_err();
         assert_eq!(
             refused.0,
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(f.owners().await, before);
         assert!(f.is_member(f.bob));
         assert_eq!(owned_panes(&*f.state.read().await, f.bob).len(), 2);
-        std::fs::remove_dir(f.dir.join("epics.json.tmp")).unwrap();
+        drop(writer);
 
         // Nor does a users store that can't be saved.
         #[cfg(unix)]

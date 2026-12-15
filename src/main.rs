@@ -15,6 +15,7 @@ mod chat;
 mod config;
 mod connect;
 mod connection;
+mod database;
 // The desktop launcher also compiles this shared module.
 #[allow(dead_code)]
 mod discovery;
@@ -607,7 +608,10 @@ async fn main() {
         std::process::exit(2);
     }
     // A team's records are others' too, so an admin fixes them first.
-    let saved_files = state_dir.map(saved_state::Files::read);
+    let saved_files = state_dir
+        .map(saved_state::Files::read)
+        .transpose()
+        .unwrap_or_else(state_error);
     if let Some(files) = saved_files.as_ref().filter(|_| team_url.is_some()) {
         if let Err(error) = files.check() {
             eprintln!(
@@ -712,7 +716,7 @@ async fn main() {
         );
     }
     if let Some((dir, files)) = state_dir.zip(saved_files) {
-        let saved = files.load(dir);
+        let saved = files.load(dir).unwrap_or_else(state_error);
         {
             let mut mgr = state.write().await;
             mgr.set_state_report(saved.report);
@@ -1343,6 +1347,13 @@ async fn install_config(
     update_check::broadcast(&mgr);
     drop(mgr);
     browser::set_blocking(blocking.0, blocking.1).await;
+}
+
+fn state_error<T>(error: String) -> T {
+    eprintln!(
+        "oodi: not starting: {error}. Repair the database or restore a backup, then restart oodi"
+    );
+    std::process::exit(2);
 }
 
 #[cfg(test)]

@@ -8,10 +8,11 @@ restored; restored panes spawn fresh shells lazily in their saved cwd. A
 per-profile OS file lock prevents two oodi processes from owning the same
 profile.
 
-`saved_state.rs` loads `tasks.json`, `workspaces.json`, and `epics.json`
+`saved_state.rs` loads `tasks.json`, `workspaces.json`, and `oodi.db`
 beside `state.json`. All three are read before anything is repaired
 (`reattach`, `drop_orphans`), pruned (epic sessions, old chats), or saved. A
-missing file is a new store. One without its records or `next_id` is damaged,
+missing database imports `epics.json` if present. For JSON, a missing file is a
+new store. One without its records or `next_id` is damaged,
 so both are required fields. One that exists but doesn't load is never
 overwritten:
 
@@ -35,7 +36,7 @@ overwritten:
 - Tabs show a banner (`ClientConfig::state_errors`) for that run. Health's
   Saved tasks row also lists copies from earlier starts until they're deleted.
 
-`persistence::write_private` saves these stores and other owner-only files:
+`persistence::write_private` saves the JSON stores and other owner-only files:
 it syncs a temporary file, renames it, then syncs the directory on Unix.
 
 Who makes a change decides what happens when it can't be saved:
@@ -69,7 +70,28 @@ if that fails, as the new server only knows what was saved. Health's Saving
 row shows the last error with its time, and warns below 1 GiB free on the
 state directory's disk. Like Health's other server rows, every team member
 sees it. Tests make a save fail with a directory named `<file>.tmp`, which
-also stops root.
+also stops root. For SQLite they hold the writer lock with `BEGIN IMMEDIATE`.
+
+## SQLite
+
+`database.rs` opens one owner-only `oodi.db` per profile. Keep the state
+directory on a local disk. WAL requires shared memory. Connections use
+`synchronous=FULL` and `foreign_keys=ON`. Both personal and team servers
+refuse a newer schema, a failed `quick_check`, or unreadable rows. Repair or
+restore the database before restarting. Keep its WAL with it.
+
+The first start creates the schema and imports epics in one transaction in a
+private sibling file. Only after commit and close does it rename that file to
+`oodi.db` and sync the directory on Unix. It then renames `epics.json` to
+`epics.json.imported`. A restart ignores an unfinished sibling and uses the
+published database even if the JSON rename was interrupted. Damaged legacy
+copies still count toward `incomplete` and the number floor.
+
+Append migrations to `MIGRATIONS`. The count applied is `PRAGMA user_version`.
+Before migrating an existing database, SQLite's backup API writes a private
+`oodi.db.before-v<target>-<uuid>`. All pending migrations, row validation and
+the version change share a transaction. Keep transactions synchronous and
+inside the store locks.
 
 ## Backup
 
@@ -83,14 +105,16 @@ a path.
 - `capture.rs` copies the state to `state.backup-<uuid>` (0700) beside
   `state.json`, so a slow client holds no lock. It first takes `Epics::git`,
   which it keeps until the epics' folders are copied. Then, under the manager's
-  write lock, it serializes the records from memory (`Tasks::backup`, under the
-  tasks lock), reads key files, and hard-links chats and photos (users store
+  write lock, `Tasks::backup` serializes tasks and workspaces and takes a
+  SQLite backup including the WAL's commits. Pending epic changes go into
+  that copy. The server reads key files and hard-links chats and photos (users store
   locked, and the caller's role checked again). Their sizes are taken too, as
   saves append to the same files. Where there are no links, and for damaged
   copies, it holds files open and copies them later. `open` never waits and
   takes only regular files. Chats may lack their last 2 s, as the saver
-  hasn't run. Nothing is compressed or copied under the manager lock, and no
-  Git runs.
+  hasn't run. Compression, copying Git folders and running Git happen outside
+  the manager lock. A stopped backup uses the same SQLite API or keeps the
+  legacy JSON when the profile has yet to import it.
 - While an epic is being deleted (`Epics::deleting`), it lets go and retries
   for 10 s, then fails, as the folder goes before the record. An epic without
   its folder fails any backup.
@@ -137,6 +161,9 @@ asks a server.
   rewritten (`move_panes`, `move_epics`), never other text. oodi runs Git in a
   compaction's `worktree`, so that must be the one its epic and number make, and is
   derived from the new directory.
+- Format 2 can hold `oodi.db`. Format 1 still restores `epics.json` for
+  import at startup. Close the staged database after rewriting paths. Move
+  the old WAL, shared memory and rollback journal aside with the old state.
 - `swap` moves the old state to `state.before-restore-<time>` and the new one in,
   entry by entry, as profiles named `chats` or `epics` share those directories
   (`SHARED`), which mustn't be links. A directory where a state file goes is
@@ -183,7 +210,10 @@ output stays in the kernel), and writes session snapshots, replay
 journals, title/cwd, program-set colors, kitty keyboard flags, OSC 133 prompt state, agent telemetry, the native editor's unsaved buffers, any partly read escape sequence, and
 accepted input not yet written to the PTY (the writer stops too)
 to an unlinked file. PTY masters, the listener, the profile lock, and that
-file survive `execve`; shells stay its children. The new process takes them
+file survive `execve`; shells stay its children. The new binary validates the
+database schema or rehearses JSON import in memory during preflight.
+`Database::handoff` closes the connection before exec. Startup reopens it on
+success, and the original server reopens it on failure. The new process takes them
 over through `OODI_HANDOFF` before anything spawns; browsers reconnect and
 replay. Tabs get a toast when an upgrade starts or is refused; after
 reconnecting, the frontend toasts a changed server version. If the exec fails,

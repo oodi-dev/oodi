@@ -1,4 +1,4 @@
-//! Loading and saving `tasks.json`, `workspaces.json`, and `epics.json`, which
+//! Loading and saving `tasks.json`, `workspaces.json`, and `oodi.db`, which
 //! refer to each other. All three are read before any is changed. One that
 //! exists but doesn't load is never overwritten, and nothing is pruned for
 //! lack of its records: an unparsable file is moved aside (`set_aside`), and
@@ -14,7 +14,7 @@ use std::sync::MutexGuard;
 
 use serde::Serialize;
 
-use crate::{epics, tasks, workspaces};
+use crate::{database, epics, tasks, workspaces};
 
 /// `handoff-version`'s exit status when a file doesn't load.
 pub const DAMAGED_STATUS: i32 = 4;
@@ -26,6 +26,7 @@ pub(crate) enum StoreFile {
     #[default]
     Memory,
     At(PathBuf),
+    Database(Box<database::Database>),
     /// Nowhere, as a file couldn't be read: saving would replace it. Says why.
     Blocked(String),
 }
@@ -34,6 +35,7 @@ impl StoreFile {
     fn write(&self, value: &impl Serialize) -> Result<(), String> {
         match self {
             Self::Memory => Ok(()),
+            Self::Database(_) => unreachable!("use save_epics"),
             Self::Blocked(why) => Err(why.clone()),
             Self::At(path) => {
                 let json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
@@ -46,7 +48,7 @@ impl StoreFile {
     pub fn check(&self) -> Result<(), String> {
         match self {
             Self::Blocked(why) => Err(why.clone()),
-            Self::Memory | Self::At(_) => Ok(()),
+            Self::Memory | Self::At(_) | Self::Database(_) => Ok(()),
         }
     }
 
@@ -88,7 +90,27 @@ impl Saver {
     }
 
     pub fn save(&mut self, value: &impl Serialize) -> Result<(), String> {
-        match self.file.write(value) {
+        let result = self.file.write(value);
+        self.record(result)
+    }
+
+    pub fn database(&mut self) -> Option<&mut database::Database> {
+        match &mut self.file {
+            StoreFile::Database(db) => Some(db),
+            _ => None,
+        }
+    }
+
+    pub fn save_epics(&mut self, saved: &epics::Saved) -> Result<(), String> {
+        let Some(db) = self.database() else {
+            return self.save(saved);
+        };
+        let result = db.save(saved).map_err(|e| format!("oodi.db: {e}"));
+        self.record(result)
+    }
+
+    fn record(&mut self, result: Result<(), String>) -> Result<(), String> {
+        match result {
             Ok(()) => {
                 self.pending = false;
                 if self.failure.take().is_some() {
@@ -202,6 +224,10 @@ pub(crate) trait Store {
     const WHAT: &'static str;
 
     fn parts(&mut self) -> (&mut Self::Records, &mut Saver);
+    fn persist(&mut self) -> Result<(), String> {
+        let (records, saver) = self.parts();
+        saver.save(records)
+    }
 }
 
 /// A user's change being made under the store's lock, so nobody sees it yet.
@@ -235,8 +261,7 @@ impl<'a, S: Store> Staged<'a, S> {
     /// Writes the change, if it is one.
     pub fn save(&mut self) -> Result<(), String> {
         if self.changed() {
-            let (records, saver) = self.store.parts();
-            saver.save(records).map_err(|e| unsaved(S::WHAT, &e))?;
+            self.store.persist().map_err(|e| unsaved(S::WHAT, &e))?;
             self.written = true;
         }
         Ok(())
@@ -255,11 +280,10 @@ impl<S: Store> Drop for Staged<'_, S> {
         let Some(before) = self.before.take() else {
             return;
         };
-        let (records, saver) = self.store.parts();
-        *records = before;
+        *self.store.parts().0 = before;
         if self.written {
             // Retried if it fails.
-            let _ = saver.save(records);
+            let _ = self.store.persist();
         }
     }
 }
@@ -361,30 +385,37 @@ pub(crate) struct Files {
     tasks: Read<tasks::File>,
     workspaces: Read<workspaces::Saved>,
     epics: Read<epics::Saved>,
+    database: bool,
 }
 
 impl Files {
     /// Reads the files in `dir`, changing nothing.
-    pub fn read(dir: &Path) -> Self {
-        Self {
+    pub fn read(dir: &Path) -> Result<Self, String> {
+        let db = database::inspect(dir)
+            .map_err(|e| format!("{}: {e}", dir.join(database::NAME).display()))?;
+        Ok(Self {
+            database: db.is_some(),
             tasks: Read::of(&dir.join(tasks::FILE_NAME), tasks::File::parse),
             workspaces: Read::of(&dir.join(workspaces::FILE_NAME), |b| {
                 serde_json::from_slice(b)
             }),
-            epics: Read::of(&dir.join(epics::FILE_NAME), |b| serde_json::from_slice(b)),
-        }
+            epics: match db {
+                Some(value) => Read::Parsed(value),
+                None => Read::of(&dir.join(epics::FILE_NAME), |b| serde_json::from_slice(b)),
+            },
+        })
     }
 }
 
 /// Whether every file in `dir` loads or is missing, changing nothing.
 pub fn check(dir: &Path) -> Result<(), String> {
-    Files::read(dir).check()
+    Files::read(dir)?.check()
 }
 
 /// Reads and loads the files in `dir`.
 #[cfg(test)]
 pub(crate) fn load(dir: &Path) -> Loaded {
-    Files::read(dir).load(dir)
+    Files::read(dir).unwrap().load(dir).unwrap()
 }
 
 impl Files {
@@ -399,6 +430,12 @@ impl Files {
         .flatten()
         .collect();
         if errors.is_empty() {
+            if !self.database {
+                if let Read::Parsed(saved) = &self.epics {
+                    database::check_import(saved)
+                        .map_err(|e| format!("cannot import epics.json into oodi.db: {e}"))?;
+                }
+            }
             Ok(())
         } else {
             Err(errors.join("; ").replace('\n', " "))
@@ -407,7 +444,7 @@ impl Files {
 
     /// Settles what didn't load, read from `dir`, which the caller has held
     /// the profile lock for since.
-    pub fn load(self, dir: &Path) -> Loaded {
+    pub fn load(self, dir: &Path) -> Result<Loaded, String> {
         let files = self;
         let mut report = Report::default();
         let pair = "tasks or workspaces";
@@ -418,12 +455,34 @@ impl Files {
             pair,
             &mut report,
         );
-        let epics = settle(
+        let mut epics = settle(
             dir.join(epics::FILE_NAME),
             files.epics,
             "epics",
             &mut report,
         );
+        if !epics.file.is_blocked() {
+            let initial = (!files.database).then_some(&epics.value);
+            let db = database::Database::open(dir, initial)
+                .map_err(|e| format!("{}: {e}", dir.join(database::NAME).display()))?;
+            epics.value = db.saved().clone();
+            epics.file = StoreFile::Database(Box::new(db));
+            // Also finish a rename interrupted after publishing the database.
+            let legacy = dir.join(epics::FILE_NAME);
+            if legacy.is_file() {
+                let mut to = dir.join("epics.json.imported");
+                if to.symlink_metadata().is_ok() {
+                    to = dir.join(format!("epics.json.imported-{}", uuid::Uuid::new_v4()));
+                }
+                match std::fs::rename(&legacy, &to) {
+                    Ok(()) => crate::persistence::sync_parent(&legacy),
+                    Err(e) => report.errors.push(format!(
+                        "oodi.db is in use but oodi couldn't rename {}: {e}",
+                        legacy.display()
+                    )),
+                }
+            }
+        }
         // Each names the other's records by number, so one saved without the
         // other could claim a number the unread file uses.
         let blocked = [&tasks.file, &workspaces.file]
@@ -439,12 +498,12 @@ impl Files {
         for error in &report.errors {
             tracing::error!("{error}");
         }
-        Loaded {
+        Ok(Loaded {
             tasks,
             workspaces,
             epics,
             report,
-        }
+        })
     }
 }
 
@@ -644,7 +703,22 @@ mod tests {
     use crate::tasks::tests::{manager, spec};
     use crate::workspaces::{Owner, Workspace, WorkspacePhase};
 
-    const NAMES: [&str; 3] = [tasks::FILE_NAME, workspaces::FILE_NAME, epics::FILE_NAME];
+    const NAMES: [&str; 3] = [tasks::FILE_NAME, workspaces::FILE_NAME, database::NAME];
+    const LEGACY: [&str; 3] = [tasks::FILE_NAME, workspaces::FILE_NAME, epics::FILE_NAME];
+
+    fn legacy(name: &str) -> Scratch {
+        let dir = saved();
+        if name == epics::FILE_NAME {
+            std::fs::write(dir.path().join(name), contents(dir.path(), database::NAME)).unwrap();
+            for file in std::iter::once(database::NAME).chain(database::SIDECARS) {
+                let path = dir.path().join(file);
+                if path.exists() {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        dir
+    }
 
     /// Every store loaded from `dir`, as at startup.
     fn start(dir: &Path) -> (SessionManager, Report) {
@@ -680,8 +754,8 @@ mod tests {
     fn others(dir: &Path, name: &str) -> Vec<Vec<u8>> {
         NAMES
             .iter()
-            .filter(|n| **n != name)
-            .map(|n| std::fs::read(dir.join(n)).unwrap())
+            .filter(|n| **n != name && !(name == epics::FILE_NAME && **n == database::NAME))
+            .map(|n| contents(dir, n))
             .collect()
     }
 
@@ -708,9 +782,9 @@ mod tests {
 
     #[test]
     fn damaged_files_are_kept_through_later_changes() {
-        for name in NAMES {
+        for name in LEGACY {
             for damage in [truncated, incompatible, renamed] {
-                let dir = saved();
+                let dir = legacy(name);
                 let path = dir.path().join(name);
                 let good = std::fs::read(&path).unwrap();
                 let damaged = damage(&good);
@@ -752,7 +826,10 @@ mod tests {
                 // Damaged again, the first copy isn't replaced.
                 std::fs::write(&path, "").unwrap();
                 let (_, report) = start(dir.path());
-                assert_eq!(report.kept.len(), 2);
+                assert_eq!(
+                    report.kept.len(),
+                    if name == epics::FILE_NAME { 1 } else { 2 }
+                );
                 assert_eq!(std::fs::read(kept).unwrap(), damaged);
             }
         }
@@ -761,8 +838,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreadable_files_stay_and_are_not_saved_to() {
-        for name in NAMES {
-            let dir = saved();
+        for name in LEGACY {
+            let dir = legacy(name);
             let path = dir.path().join(name);
             let good = std::fs::read(&path).unwrap();
             let before = others(dir.path(), name);
@@ -827,27 +904,42 @@ mod tests {
         assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
     }
 
-    /// Makes saves of `name` fail: its temporary file can't be created, not
-    /// even by root.
-    fn fail(dir: &Path, name: &str) {
+    /// Hold SQLite's writer lock or occupy the JSON temporary path.
+    fn fail(dir: &Path, name: &str) -> Option<rusqlite::Connection> {
+        if name == database::NAME {
+            let db = rusqlite::Connection::open(dir.join(name)).unwrap();
+            db.execute_batch("BEGIN IMMEDIATE").unwrap();
+            return Some(db);
+        }
         std::fs::create_dir(dir.join(format!("{name}.tmp"))).unwrap();
+        None
     }
 
     fn heal(dir: &Path, name: &str) {
-        std::fs::remove_dir(dir.join(format!("{name}.tmp"))).unwrap();
+        if name != database::NAME {
+            std::fs::remove_dir(dir.join(format!("{name}.tmp"))).unwrap();
+        }
+    }
+
+    fn contents(dir: &Path, name: &str) -> Vec<u8> {
+        if name == database::NAME {
+            serde_json::to_vec_pretty(&database::inspect(dir).unwrap().unwrap()).unwrap()
+        } else {
+            std::fs::read(dir.join(name)).unwrap()
+        }
     }
 
     #[test]
     fn user_changes_that_cannot_be_saved_are_undone() {
         let dir = saved();
         let (mgr, _) = start(dir.path());
-        let files = || NAMES.map(|name| std::fs::read(dir.path().join(name)).unwrap());
+        let files = || NAMES.map(|name| contents(dir.path(), name));
         let all = |mgr: &SessionManager| {
             let epics = serde_json::to_value(mgr.epics.list()).unwrap();
             (mgr.tasks.list(), mgr.workspaces.list(), epics)
         };
         let (before, on_disk) = (all(&mgr), files());
-        NAMES.iter().for_each(|name| fail(dir.path(), name));
+        let locks = NAMES.map(|name| fail(dir.path(), name));
         let mut events = mgr.events().subscribe();
 
         let error = create(&mgr, spec()).unwrap_err();
@@ -884,6 +976,7 @@ mod tests {
         assert!(mgr.check_saving().is_err());
 
         // Their numbers weren't used up, and retrying clears the failures.
+        drop(locks);
         NAMES.iter().for_each(|name| heal(dir.path(), name));
         mgr.save_pending().unwrap();
         assert!(mgr.saving().failures.is_empty());
@@ -895,7 +988,7 @@ mod tests {
         for name in NAMES {
             let dir = saved();
             let (mgr, _) = start(dir.path());
-            fail(dir.path(), name);
+            let _lock = fail(dir.path(), name);
             mgr.tasks.update(1, |task| task.title = "Pushed".into());
             mgr.workspaces.update(1, |ws| ws.title = "Pushed".into());
             mgr.epics.update(1, |epic| epic.title = "Pushed".into());
@@ -911,17 +1004,23 @@ mod tests {
             assert_eq!(titles(&mgr), ["Pushed"; 3]);
             assert_ne!(titles(&start(dir.path()).0), ["Pushed"; 3], "{name}");
             // A backup has what the file lacks.
-            for (file, json) in mgr.tasks.backup(&mgr.epics).unwrap() {
+            let copy = Scratch::new();
+            for (file, json) in mgr.tasks.backup(&mgr.epics, copy.path()).unwrap() {
                 let json = String::from_utf8(json).unwrap();
                 assert!(json.contains("Pushed"), "{file}");
             }
 
+            assert_eq!(
+                database::inspect(copy.path()).unwrap().unwrap().epics[0].title,
+                "Pushed"
+            );
             let failures = mgr.saving().failures;
             assert_eq!(failures.len(), 1, "{failures:?}");
             assert!(failures[0].error.contains(name), "{failures:?}");
             assert!(mgr.save_pending().unwrap_err().contains(name));
             assert_eq!(mgr.saving().failures[0].since, failures[0].since);
 
+            drop(_lock);
             heal(dir.path(), name);
             mgr.save_pending().unwrap();
             assert!(mgr.saving().failures.is_empty());
@@ -952,10 +1051,11 @@ mod tests {
     fn stopping_saves_what_failed_before() {
         let dir = saved();
         let (mgr, _) = start(dir.path());
-        NAMES.iter().for_each(|name| fail(dir.path(), name));
+        let locks = NAMES.map(|name| fail(dir.path(), name));
         mgr.tasks.update(1, |task| task.title = "Pushed".into());
         mgr.workspaces.update(1, |ws| ws.title = "Pushed".into());
         mgr.epics.update(1, |epic| epic.title = "Pushed".into());
+        drop(locks);
         NAMES.iter().for_each(|name| heal(dir.path(), name));
         mgr.tasks.stop();
         mgr.save_pending().unwrap();
@@ -1011,7 +1111,7 @@ mod tests {
         let panes = mgr.sessions.iter().flat_map(|s| &s.windows);
         let panes: Vec<_> = panes.flat_map(|w| &w.panes).map(|p| p.id).collect();
         let memory = serde_json::json!([mgr.epics.list(), mgr.workspaces.list(), panes]);
-        let files = NAMES.map(|name| std::fs::read(dir.join(name)).unwrap());
+        let files = NAMES.map(|name| contents(dir, name));
         (memory, files.to_vec())
     }
 
@@ -1021,7 +1121,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_planner_that_cannot_be_saved_leaves_no_trace() {
-        for name in [workspaces::FILE_NAME, epics::FILE_NAME] {
+        for name in [workspaces::FILE_NAME, database::NAME] {
             let dir = saved();
             let state = shared(start(dir.path()).0);
             let adopted = {
@@ -1037,7 +1137,7 @@ mod tests {
             };
             let before = snapshot(&*state.read().await, dir.path());
             let mut events = state.read().await.events().subscribe();
-            fail(dir.path(), name);
+            let _lock = fail(dir.path(), name);
             let repo = Some(dir.path().to_string_lossy().into_owned());
             let error = epics::planner::start(&state, 1, repo, Some(true), None)
                 .await
@@ -1049,6 +1149,7 @@ mod tests {
             assert!(events.try_recv().is_err());
             let mgr = state.read().await;
             assert!(snapshot(&mgr, dir.path()) == before, "{name}");
+            drop(_lock);
             heal(dir.path(), name);
             mgr.save_pending().unwrap();
             assert!(snapshot(&mgr, dir.path()) == before, "{name}");
@@ -1064,7 +1165,7 @@ mod tests {
     async fn a_planner_restart_that_cannot_be_saved_changes_nothing() {
         use crate::session::{AgentState, AgentStatus};
         for phase in [WorkspacePhase::Error, WorkspacePhase::Active] {
-            for name in [workspaces::FILE_NAME, epics::FILE_NAME] {
+            for name in [workspaces::FILE_NAME, database::NAME] {
                 let dir = saved();
                 let mut mgr = start(dir.path()).0;
                 mgr.create_session(None).await;
@@ -1089,7 +1190,7 @@ mod tests {
                 mgr.set_agent_status(pane, status);
                 let state = shared(mgr);
                 let before = snapshot(&*state.read().await, dir.path());
-                fail(dir.path(), name);
+                let _lock = fail(dir.path(), name);
                 let spec = tasks::AgentSpec {
                     cli: tasks::AgentCli::Claude,
                     model: Some("m".into()),
@@ -1220,10 +1321,10 @@ mod tests {
     #[test]
     fn files_are_read_once() {
         let dir = saved();
-        let files = Files::read(dir.path());
+        let files = Files::read(dir.path()).unwrap();
         assert_eq!(files.check(), Ok(()));
         std::fs::write(dir.path().join(tasks::FILE_NAME), "").unwrap();
-        let loaded = files.load(dir.path());
+        let loaded = files.load(dir.path()).unwrap();
         assert!(loaded.tasks.complete && loaded.report.kept.is_empty());
         let mgr = manager();
         mgr.tasks

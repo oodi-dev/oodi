@@ -247,10 +247,16 @@ async fn a_refused_upgrade_keeps_its_shells() {
         async || fixture.request("GET", "/api/info", None).await.unwrap()["instance"].clone();
     let before = instance().await;
 
-    for name in FILES {
+    for name in ["tasks.json", "workspaces.json", "oodi.db"] {
         let path = fixture.state().join(name);
+        if name == "oodi.db" {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch("PRAGMA user_version=999").unwrap();
+        }
         let good = std::fs::read(&path).ok();
-        std::fs::write(&path, "{ damaged").unwrap();
+        if name != "oodi.db" {
+            std::fs::write(&path, "{ damaged").unwrap();
+        }
         let mut upgrade = fixture.command();
         upgrade.arg("upgrade");
         let output = tokio::task::spawn_blocking(move || output(upgrade))
@@ -260,6 +266,14 @@ async fn a_refused_upgrade_keeps_its_shells() {
         // The server keeps running unchanged.
         assert_eq!(output.status.code(), Some(3), "{error}");
         assert!(error.contains(&path.display().to_string()), "{error}");
+        if name == "oodi.db" {
+            assert!(error.contains("newer"), "{error}");
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute_batch("PRAGMA user_version=1")
+                .unwrap();
+            continue;
+        }
         assert_eq!(std::fs::read(&path).unwrap(), b"{ damaged");
         match good {
             Some(good) => std::fs::write(&path, good).unwrap(),
@@ -268,4 +282,62 @@ async fn a_refused_upgrade_keeps_its_shells() {
     }
     assert_eq!(instance().await, before);
     assert_eq!(say(&fixture.dir.join("again")).await, shell);
+}
+
+#[test]
+fn damaged_database_refuses_both_modes_without_falling_back_to_json() {
+    for team in [false, true] {
+        let fixture = Fixture::new();
+        if team {
+            std::fs::write(
+                fixture.dir.join("config/oodi/config.toml"),
+                "[team]\nurl = \"http://localhost:5173\"\n",
+            )
+            .unwrap();
+        }
+        let path = fixture.state().join("oodi.db");
+        std::fs::write(&path, b"damaged database").unwrap();
+        std::fs::write(
+            fixture.state().join("epics.json"),
+            br#"{"next_id":1,"epics":[]}"#,
+        )
+        .unwrap();
+        let out = output(fixture.serve());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{error}");
+        assert!(error.contains("oodi.db"), "{error}");
+        assert_eq!(std::fs::read(path).unwrap(), b"damaged database");
+    }
+}
+
+#[tokio::test]
+async fn upgrade_preserves_epics_and_reopens_for_writes() {
+    let mut fixture = Fixture::new();
+    fixture.start().await;
+    let post = async |title: &str| {
+        fixture
+            .request(
+                "POST",
+                "/api/epics",
+                Some(json!({"title":title,"body":"Why."})),
+            )
+            .await
+            .unwrap()["id"]
+            .clone()
+    };
+    assert_eq!(post("First").await, 1);
+    let mut command = fixture.command();
+    command.arg("upgrade");
+    let out = tokio::task::spawn_blocking(move || output(command))
+        .await
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(post("Second").await, 2);
+    fixture.stop();
+    let db = rusqlite::Connection::open(fixture.state().join("oodi.db")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM epics", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
 }
