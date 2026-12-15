@@ -491,8 +491,11 @@ fn saving_check(
         }
     };
     if dir.is_none() {
-        return result(HealthStatus::Warning, "Off".into())
-            .note("oodi found no state directory, so nothing is kept when it stops.");
+        return result(HealthStatus::Warning, "Off".into()).note(
+            "oodi found no state directory, so nothing is kept when it stops, and it \
+                 refuses new or changed tasks, workspaces, and epics. Set HOME or \
+                 XDG_STATE_HOME, then restart it.",
+        );
     }
     let space = free.map(|free| {
         let (gib, mib) = (free as f64 / (1u64 << 30) as f64, free >> 20);

@@ -1266,12 +1266,12 @@ impl Task {
     }
 
     /// Whether it differs from `before` in what's saved and sent.
-    fn differs(&self, before: &Task) -> bool {
-        let before = Task {
-            merge_in_flight: self.merge_in_flight,
-            ..before.clone()
-        };
-        before != *self
+    fn differs(&self, before: &mut Task) -> bool {
+        // Neither saved nor sent.
+        let flight = std::mem::replace(&mut before.merge_in_flight, self.merge_in_flight);
+        let differs = *before != *self;
+        before.merge_in_flight = flight;
+        differs
     }
 
     /// Records what it waits for: closes the open wait when its attention
@@ -2018,13 +2018,33 @@ impl Tasks {
         id: TaskId,
         f: impl FnOnce(&mut Task) -> Result<R, E>,
     ) -> Result<R, String> {
-        self.try_update_all(|tasks| {
-            let task = tasks
-                .iter_mut()
-                .find(|t| t.id == id)
-                .ok_or_else(|| format!("No task #{id}"))?;
-            f(task).map_err(Into::into)
-        })
+        let mut inner = self.inner.lock().unwrap();
+        let index = inner
+            .saved
+            .tasks
+            .iter()
+            .position(|t| t.id == id)
+            .ok_or_else(|| format!("No task #{id}"))?;
+        let mut before = inner.saved.tasks[index].clone();
+        let mut changed = false;
+        let result = f(&mut inner.saved.tasks[index])
+            .map_err(Into::into)
+            .and_then(|value| {
+                let task = &mut inner.saved.tasks[index];
+                task.sync_waits(before.attention.as_ref());
+                changed = task.differs(&mut before);
+                if changed {
+                    self.try_save(&mut inner)?;
+                }
+                Ok(value)
+            });
+        if result.is_err() {
+            inner.saved.tasks[index] = before;
+        } else if changed {
+            drop(inner);
+            self.publish();
+        }
+        result
     }
 
     /// Changes a task for the server itself, then saves and broadcasts if
@@ -2033,10 +2053,10 @@ impl Tasks {
     pub fn update<R>(&self, id: TaskId, f: impl FnOnce(&mut Task) -> R) -> Option<R> {
         let mut inner = self.inner.lock().unwrap();
         let task = inner.saved.tasks.iter_mut().find(|t| t.id == id)?;
-        let before = task.clone();
+        let mut before = task.clone();
         let result = f(task);
         task.sync_waits(before.attention.as_ref());
-        if task.differs(&before) {
+        if task.differs(&mut before) {
             self.save(&mut inner);
             drop(inner);
             self.publish();
@@ -2085,19 +2105,30 @@ impl Tasks {
         if result.is_err() {
             return Some(result);
         }
-        // Saved first: a crash before the workspace's change leaves it
-        // naming the task as owner, and `load` gives it back.
-        if let Err(error) = self.try_save(&mut inner) {
+        // The workspace first: a crash before the task's change leaves it
+        // without an owner, and `restore` gives it back.
+        let mut places = None;
+        let saved = match workspace.filter(|_| release) {
+            None => self.try_save(&mut inner),
+            Some(ws) => {
+                let places = places.insert(self.workspaces.stage());
+                if let Some(w) = places.records().get_mut(ws) {
+                    w.owner = None;
+                    w.quiet_since = None;
+                    w.git = None;
+                }
+                places
+                    .save()
+                    .and_then(|()| Self::save_with_places(&mut inner))
+            }
+        };
+        if let Err(error) = saved {
             let task = inner.saved.tasks.iter_mut().find(|t| t.id == id)?;
             *task = before;
             return Some(Err(format!("The task wasn't canceled: {error}")));
         }
-        if let (Some(ws), true) = (workspace, release) {
-            self.workspaces.update(ws, |w| {
-                w.owner = None;
-                w.quiet_since = None;
-                w.git = None;
-            });
+        if let Some(places) = places {
+            self.workspaces.finish(places);
         }
         drop(inner);
         self.publish();
@@ -2105,14 +2136,25 @@ impl Tasks {
     }
 
     /// Changes every task for the server itself, under one lock, so checks
-    /// across tasks hold when written, then saves and broadcasts if `f`
-    /// changed them. A change that can't be saved stays in memory, to be
+    /// across tasks hold when written, then saves and broadcasts if `f` says
+    /// it changed them. A change that can't be saved stays in memory, to be
     /// saved later.
-    pub(crate) fn update_all<R>(&self, f: impl FnOnce(&mut Vec<Task>) -> R) -> R {
+    pub(crate) fn update_all<R>(&self, f: impl FnOnce(&mut Vec<Task>) -> (R, bool)) -> R {
         let mut inner = self.inner.lock().unwrap();
-        let before = inner.saved.tasks.clone();
-        let result = f(&mut inner.saved.tasks);
-        if settled(&before, &mut inner.saved.tasks) {
+        // Runs on every pass, so it doesn't copy the tasks.
+        let before: HashMap<_, _> = inner
+            .saved
+            .tasks
+            .iter()
+            .map(|task| (task.id, task.attention.clone()))
+            .collect();
+        let (result, changed) = f(&mut inner.saved.tasks);
+        if changed {
+            for task in &mut inner.saved.tasks {
+                if let Some(attention) = before.get(&task.id) {
+                    task.sync_waits(attention.as_ref());
+                }
+            }
             self.save(&mut inner);
             drop(inner);
             self.publish();
@@ -2127,10 +2169,10 @@ impl Tasks {
         f: impl FnOnce(&mut Vec<Task>) -> Result<R, String>,
     ) -> Result<R, String> {
         let mut inner = self.inner.lock().unwrap();
-        let before = inner.saved.tasks.clone();
+        let mut before = inner.saved.tasks.clone();
         let mut changed = false;
         let result = f(&mut inner.saved.tasks).and_then(|value| {
-            changed = settled(&before, &mut inner.saved.tasks);
+            changed = settled(&mut before, &mut inner.saved.tasks);
             if changed {
                 self.try_save(&mut inner)?;
             }
@@ -2242,7 +2284,10 @@ impl Tasks {
     /// Unblocks tasks whose dependencies were merged and cancels those whose
     /// dependencies were canceled. Returns whether any changed.
     pub fn settle_dependencies(&self) -> bool {
-        self.update_all(|tasks| deps::settle(tasks))
+        self.update_all(|tasks| {
+            let changed = deps::settle(tasks);
+            (changed, changed)
+        })
     }
 
     /// The task whose current step runs in `pane_id`, and that step.
@@ -2421,6 +2466,15 @@ impl Tasks {
             .map_err(|error| unsaved("tasks", &error))
     }
 
+    /// `try_save` for a change made with a staged one of the workspaces,
+    /// which is saved, but whose lock the caller still holds.
+    fn save_with_places(inner: &mut Inner) -> Result<(), String> {
+        inner
+            .saver
+            .save(&inner.saved)
+            .map_err(|error| unsaved("tasks", &error))
+    }
+
     /// Saves what the file lacks, unless saving is off.
     pub(crate) fn save_pending(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
@@ -2443,6 +2497,10 @@ impl Tasks {
         self.try_save(&mut inner)
     }
 
+    pub(crate) fn turn_off_saving(&self, why: &str) {
+        self.inner.lock().unwrap().saver = Saver::off(why);
+    }
+
     pub(crate) fn describe_saving(&self, saving: &mut Saving) {
         self.inner.lock().unwrap().saver.describe(saving);
     }
@@ -2450,17 +2508,21 @@ impl Tasks {
 
 /// Follows up on a change of tasks from `before`: syncs their waits.
 /// Returns whether any changed.
-fn settled(before: &[Task], tasks: &mut [Task]) -> bool {
+fn settled(before: &mut [Task], tasks: &mut [Task]) -> bool {
     let mut changed = before.len() != tasks.len();
     for (index, task) in tasks.iter_mut().enumerate() {
-        let old = before
-            .get(index)
-            .filter(|old| old.id == task.id)
-            .or_else(|| before.iter().find(|old| old.id == task.id));
-        if let Some(old) = old {
-            task.sync_waits(old.attention.as_ref());
+        let same = |old: &Task| old.id == task.id;
+        let old = match before.get(index).is_some_and(same) {
+            true => Some(index),
+            false => before.iter().position(same),
+        };
+        match old {
+            Some(old) => {
+                task.sync_waits(before[old].attention.as_ref());
+                changed |= task.differs(&mut before[old]);
+            }
+            None => changed = true,
         }
-        changed |= old.is_none_or(|old| task.differs(old));
     }
     changed
 }

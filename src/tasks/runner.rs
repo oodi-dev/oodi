@@ -15,6 +15,7 @@ use super::{
     ChecksStatus, Interface, LimitWait, MergeMode, ModelWindow, Phase, Placed, PrStatus, Questions,
     Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
 };
+use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
 use crate::session::{AgentState, NotificationLevel, PaneAlert};
 use crate::workspaces::{self, Cleanup};
@@ -1568,7 +1569,7 @@ pane to start a new {role}."
                     .get(id)
                     .is_some_and(|task| task.phase == Phase::Running)
             };
-            match workspaces::reopen_window(state, workspace.id, &running).await? {
+            match workspaces::reopen_window(state, workspace.id, &running, Unsaved::Keep).await? {
                 Some(target) => target,
                 None => return Ok(()),
             }
@@ -4307,7 +4308,8 @@ mod tests {
         let running = move |mgr: &SessionManager| {
             mgr.tasks.get(id).is_some_and(|t| t.phase == Phase::Running)
         };
-        let reopen = async || workspaces::reopen_window(&state, workspace, &running).await;
+        let reopen =
+            async || workspaces::reopen_window(&state, workspace, &running, Unsaved::Keep).await;
         let pane = reopen().await.unwrap();
         let task = get(&state, id).await;
         assert!(pane.is_some() && task.shell_pane() == pane);

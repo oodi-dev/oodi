@@ -325,6 +325,45 @@ async fn failed_saves_are_reported_until_they_work() {
 }
 
 #[tokio::test]
+async fn nothing_is_accepted_without_a_state_directory() {
+    let mut fixture = Fixture::new();
+    let mut command = fixture.serve();
+    command.env_remove("HOME").env_remove("XDG_STATE_HOME");
+    let child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    fixture.server = Some(child);
+    until("the server to start", async || {
+        fixture.request("GET", "/api/info", None).await.is_some()
+    })
+    .await;
+    let task = json!({
+        "title": "T", "body": "", "repo": fixture.dir, "draft": true,
+        "implementer": { "cli": "claude", "model": null, "effort": null },
+    });
+    for (path, body) in [
+        ("/api/tasks", task),
+        ("/api/workspaces", json!({ "repo": fixture.dir })),
+    ] {
+        let reply = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{}{path}", fixture.port))
+            .bearer_auth(TOKEN)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), 500, "{path}");
+        let error = reply.text().await.unwrap();
+        assert!(error.contains("no state directory"), "{error}");
+        let list = fixture.request("GET", path, None).await.unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+    }
+}
+
+#[tokio::test]
 async fn a_refused_upgrade_keeps_its_shells() {
     let mut fixture = Fixture::new();
     fixture.start().await;

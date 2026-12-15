@@ -4641,6 +4641,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "The epic couldn't be saved, so it wasn't created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

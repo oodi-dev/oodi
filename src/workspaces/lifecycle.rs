@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::{git, Workspace, WorkspaceId, WorkspacePhase};
+use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
 use crate::ws::control::broadcast_state;
 use crate::AppState;
@@ -326,11 +327,13 @@ pub(crate) async fn session(state: &AppState, ws: &Workspace, root: &Path) -> (U
 }
 
 /// Opens a window on the worktree again after its own was closed. Returns
-/// its shell's pane, or `None` if `wanted` said no meanwhile.
+/// its shell's pane, or `None` if `wanted` said no meanwhile. If it can't be
+/// saved, `on_failure` says whether it's closed again, with an error.
 pub async fn reopen_window(
     state: &AppState,
     id: WorkspaceId,
     wanted: Wanted<'_>,
+    on_failure: Unsaved,
 ) -> Result<Option<Uuid>, String> {
     let ws = state
         .read()
@@ -359,22 +362,26 @@ pub async fn reopen_window(
         .await
         .ok_or("The workspace's session was closed")?;
     let window_id = window_of(&mgr, pane);
-    let kept = wanted(&mgr)
-        && mgr.workspaces.update(id, |w| {
-            if w.cleaned_up() {
-                return false;
-            }
-            w.session_id = Some(session_id);
-            w.created_session = created;
-            w.window_id = window_id;
-            w.shell_pane = Some(pane);
-            true
-        }) == Some(true);
-    if !kept {
+    let record = |w: &mut Workspace| {
+        if w.cleaned_up() {
+            return false;
+        }
+        w.session_id = Some(session_id);
+        w.created_session = created;
+        w.window_id = window_id;
+        w.shell_pane = Some(pane);
+        true
+    };
+    let kept = match on_failure {
+        _ if !wanted(&mgr) => Ok(false),
+        Unsaved::Undo => mgr.workspaces.try_update(id, |w| Ok(record(w))),
+        Unsaved::Keep => Ok(mgr.workspaces.update(id, record) == Some(true)),
+    };
+    if kept != Ok(true) {
         let _ = mgr.kill_pane_by_id(pane);
     }
     broadcast_state(&mgr);
-    Ok(kept.then_some(pane))
+    Ok(kept?.then_some(pane))
 }
 
 pub fn window_of(mgr: &SessionManager, pane_id: Uuid) -> Option<Uuid> {

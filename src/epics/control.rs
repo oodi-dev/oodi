@@ -1098,6 +1098,7 @@ pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
             task.epic = None;
         }
         mgr.epics.remove(id);
+        ((), true)
     });
     let owned = Some(crate::workspaces::Owner::Epic(id));
     mgr.workspaces.transact(|saved| {

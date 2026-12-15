@@ -29,7 +29,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch as tokio_watch};
 
-use crate::saved_state::{unsaved, Saver, Saving, Stored, Unsaved};
+use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored, Unsaved};
 use crate::tasks::now;
 
 pub type EpicId = u64;
@@ -170,8 +170,17 @@ pub(crate) struct Saved {
     epics: Vec<Epic>,
 }
 
+impl Saved {
+    pub(super) fn get_mut(&mut self, id: EpicId) -> Result<&mut Epic, String> {
+        self.epics
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or_else(|| format!("No epic E{id}"))
+    }
+}
+
 #[derive(Default)]
-struct Inner {
+pub(crate) struct Inner {
     saved: Saved,
     saver: Saver,
     /// Epics may be missing from `saved` (`Stored::complete`).
@@ -180,6 +189,15 @@ struct Inner {
     dir: Option<PathBuf>,
     /// Epics being deleted, which no task may join.
     claimed: HashSet<EpicId>,
+}
+
+impl Store for Inner {
+    type Records = Saved;
+    const WHAT: &'static str = "epics";
+
+    fn parts(&mut self) -> (&mut Saved, &mut Saver) {
+        (&mut self.saved, &mut self.saver)
+    }
 }
 
 /// Every epic, saved to `epics.json` on each change and broadcast.
@@ -389,27 +407,24 @@ impl Epics {
         id: EpicId,
         f: impl FnOnce(&mut Epic) -> Result<R, String>,
     ) -> Result<R, String> {
-        let mut inner = self.inner.lock().unwrap();
-        let index = inner
-            .saved
-            .epics
-            .iter()
-            .position(|e| e.id == id)
-            .ok_or_else(|| format!("No epic E{id}"))?;
-        let before = inner.saved.epics[index].clone();
-        let result = f(&mut inner.saved.epics[index]).and_then(|value| {
-            if inner.saved.epics[index] != before {
-                Self::save(&mut inner).map_err(|e| unsaved("epics", &e))?;
-            }
-            Ok(value)
-        });
-        if result.is_err() {
-            inner.saved.epics[index] = before;
-        } else if inner.saved.epics[index] != before {
-            drop(inner);
+        let mut staged = self.stage();
+        let result = f(staged.records().get_mut(id)?)?;
+        staged.save()?;
+        self.finish(staged);
+        Ok(result)
+    }
+
+    /// Starts a user's change, for one made together with another store's.
+    /// `finish` it once both are saved.
+    pub(crate) fn stage(&self) -> Staged<'_, Inner> {
+        Staged::new(self.inner.lock().unwrap())
+    }
+
+    /// Keeps and broadcasts a staged change.
+    pub(crate) fn finish(&self, staged: Staged<'_, Inner>) {
+        if staged.finish() {
             self.publish();
         }
-        result
     }
 
     /// Changes an epic for the server itself, then saves and broadcasts if
@@ -558,6 +573,10 @@ impl Epics {
     /// Saves them as they are, to see whether that works.
     pub(crate) fn check_saving(&self) -> Result<(), String> {
         Self::save(&mut self.inner.lock().unwrap()).map_err(|e| unsaved("epics", &e))
+    }
+
+    pub(crate) fn turn_off_saving(&self, why: &str) {
+        self.inner.lock().unwrap().saver = Saver::off(why);
     }
 
     pub(crate) fn describe_saving(&self, saving: &mut Saving) {

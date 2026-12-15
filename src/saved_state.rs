@@ -10,6 +10,7 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::MutexGuard;
 
 use serde::Serialize;
 
@@ -64,6 +65,11 @@ pub(crate) struct Saver {
 }
 
 impl Saver {
+    /// Saves nothing, saying `why`.
+    pub fn off(why: &str) -> Self {
+        Self::new(StoreFile::Blocked(why.into()), false)
+    }
+
     /// `pending` if the records differ from the file already.
     pub fn new(file: StoreFile, pending: bool) -> Self {
         Self {
@@ -175,6 +181,74 @@ pub enum Unsaved {
     Undo,
     /// Keep it in memory, to save later.
     Keep,
+}
+
+/// A store whose changes can be staged.
+pub(crate) trait Store {
+    type Records: Clone + PartialEq + Serialize;
+    const WHAT: &'static str;
+
+    fn parts(&mut self) -> (&mut Self::Records, &mut Saver);
+}
+
+/// A user's change being made under the store's lock, so nobody sees it yet.
+/// It's undone when dropped without `finish`, also in the file. To change
+/// two stores as one, `save` both before finishing either.
+pub(crate) struct Staged<'a, S: Store> {
+    store: MutexGuard<'a, S>,
+    /// Gone once finished.
+    before: Option<S::Records>,
+    written: bool,
+}
+
+impl<'a, S: Store> Staged<'a, S> {
+    pub fn new(mut store: MutexGuard<'a, S>) -> Self {
+        let before = Some(store.parts().0.clone());
+        Self {
+            store,
+            before,
+            written: false,
+        }
+    }
+
+    pub fn records(&mut self) -> &mut S::Records {
+        self.store.parts().0
+    }
+
+    fn changed(&mut self) -> bool {
+        self.before.as_ref() != Some(self.store.parts().0)
+    }
+
+    /// Writes the change, if it is one.
+    pub fn save(&mut self) -> Result<(), String> {
+        if self.changed() {
+            let (records, saver) = self.store.parts();
+            saver.save(records).map_err(|e| unsaved(S::WHAT, &e))?;
+            self.written = true;
+        }
+        Ok(())
+    }
+
+    /// Keeps the saved change and unlocks the store. Returns whether there
+    /// is one to publish.
+    pub fn finish(mut self) -> bool {
+        self.before = None;
+        self.written
+    }
+}
+
+impl<S: Store> Drop for Staged<'_, S> {
+    fn drop(&mut self) {
+        let Some(before) = self.before.take() else {
+            return;
+        };
+        let (records, saver) = self.store.parts();
+        *records = before;
+        if self.written {
+            // Retried if it fails.
+            let _ = saver.save(records);
+        }
+    }
 }
 
 /// The error for a change to `what` that was undone.
@@ -827,8 +901,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn failed_saves_are_retried_by_themselves() {
         let dir = saved();
-        let state: crate::AppState =
-            std::sync::Arc::new(tokio::sync::RwLock::new(start(dir.path()).0));
+        let state = shared(start(dir.path()).0);
         spawn(state.clone());
         fail(dir.path(), tasks::FILE_NAME);
         state
@@ -865,8 +938,7 @@ mod tests {
     async fn actions_that_cannot_be_saved_have_no_effect() {
         use crate::tasks::{act, MergeMode, Phase, TaskAction};
         let dir = saved();
-        let state: crate::AppState =
-            std::sync::Arc::new(tokio::sync::RwLock::new(start(dir.path()).0));
+        let state = shared(start(dir.path()).0);
         {
             let mgr = state.read().await;
             mgr.tasks.update(1, |task| task.phase = Phase::Running);
@@ -903,23 +975,120 @@ mod tests {
         assert!(state.read().await.tasks.get(2).is_none());
     }
 
+    /// Everything in memory and on disk, to see that nothing changed.
+    fn snapshot(mgr: &SessionManager, dir: &Path) -> (serde_json::Value, Vec<Vec<u8>>) {
+        let panes = mgr.sessions.iter().flat_map(|s| &s.windows);
+        let panes: Vec<_> = panes.flat_map(|w| &w.panes).map(|p| p.id).collect();
+        let memory = serde_json::json!([mgr.epics.list(), mgr.workspaces.list(), panes]);
+        let files = NAMES.map(|name| std::fs::read(dir.join(name)).unwrap());
+        (memory, files.to_vec())
+    }
+
+    fn shared(mgr: SessionManager) -> crate::AppState {
+        std::sync::Arc::new(tokio::sync::RwLock::new(mgr))
+    }
+
     #[tokio::test]
-    async fn a_planner_that_cannot_be_saved_leaves_no_workspace() {
+    async fn a_planner_that_cannot_be_saved_leaves_no_trace() {
         for name in [workspaces::FILE_NAME, epics::FILE_NAME] {
             let dir = saved();
-            let state: crate::AppState =
-                std::sync::Arc::new(tokio::sync::RwLock::new(start(dir.path()).0));
+            let state = shared(start(dir.path()).0);
+            let adopted = {
+                let mgr = state.read().await;
+                mgr.workspaces.transact(|saved| {
+                    saved.insert(|id| Workspace {
+                        phase: WorkspacePhase::Active,
+                        repo_root: Some("/r".into()),
+                        quiet_since: Some(5),
+                        ..Workspace::new(id, "t".into(), "/r".into(), None)
+                    })
+                })
+            };
+            let before = snapshot(&*state.read().await, dir.path());
+            let mut events = state.read().await.events().subscribe();
             fail(dir.path(), name);
             let repo = Some(dir.path().to_string_lossy().into_owned());
             let error = epics::planner::start(&state, 1, repo, Some(true), None)
                 .await
                 .unwrap_err();
             assert!(error.contains("couldn't save"), "{error}");
+            let error = epics::planner::adopt(&state, 1, adopted).await.unwrap_err();
+            assert!(error.contains("couldn't save"), "{error}");
+            // Not even for a moment.
+            assert!(events.try_recv().is_err());
             let mgr = state.read().await;
-            assert_eq!(mgr.workspaces.list().len(), 3, "{name}");
-            let epic = mgr.epics.get(1).unwrap();
-            assert!(!epic.planner_starts && epic.planner.is_none() && epic.repo.is_none());
+            assert!(snapshot(&mgr, dir.path()) == before, "{name}");
+            heal(dir.path(), name);
+            mgr.save_pending().unwrap();
+            assert!(snapshot(&mgr, dir.path()) == before, "{name}");
+            let next = mgr.workspaces.transact(|saved| {
+                saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), None))
+            });
+            assert_eq!(next, adopted + 1);
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_planner_restart_that_cannot_be_saved_changes_nothing() {
+        use crate::session::{AgentState, AgentStatus};
+        for phase in [WorkspacePhase::Error, WorkspacePhase::Active] {
+            for name in [workspaces::FILE_NAME, epics::FILE_NAME] {
+                let dir = saved();
+                let mut mgr = start(dir.path()).0;
+                mgr.create_session(None).await;
+                let window = &mgr.sessions[0].windows[0];
+                let (window, pane) = (window.id, window.panes[0].id);
+                mgr.workspaces.transact(|saved| {
+                    saved.insert(|id| Workspace {
+                        phase,
+                        window_id: Some(window),
+                        shell_pane: Some(pane),
+                        ..Workspace::new(id, "t".into(), "/r".into(), Some(Owner::Epic(1)))
+                    })
+                });
+                mgr.epics
+                    .update(1, |e| e.planner = Some(Default::default()));
+                // Busy, so a new agent would get a pane beside it.
+                let status = AgentStatus {
+                    state: AgentState::Working,
+                    agent: Some("codex".into()),
+                    ..Default::default()
+                };
+                mgr.set_agent_status(pane, status);
+                let state = shared(mgr);
+                let before = snapshot(&*state.read().await, dir.path());
+                fail(dir.path(), name);
+                let spec = tasks::AgentSpec {
+                    cli: tasks::AgentCli::Claude,
+                    model: Some("m".into()),
+                    effort: None,
+                };
+                let error = epics::planner::start(&state, 1, None, None, Some(spec))
+                    .await
+                    .unwrap_err();
+                assert!(error.contains("couldn't save"), "{phase:?} {error}");
+                let after = snapshot(&*state.read().await, dir.path());
+                assert!(after == before, "{phase:?} {name}");
+            }
+        }
+    }
+
+    /// The second store's failed save undoes the first's, also in its file.
+    #[test]
+    fn a_staged_change_is_undone_in_its_file() {
+        let dir = saved();
+        let (mgr, _) = start(dir.path());
+        let before = snapshot(&mgr, dir.path());
+        let mut events = mgr.events().subscribe();
+        let mut staged = mgr.workspaces.stage();
+        staged.records().get_mut(1).unwrap().title = "New".into();
+        staged.save().unwrap();
+        let path = dir.path().join(workspaces::FILE_NAME);
+        assert!(std::fs::read(&path).unwrap() != before.1[1]);
+        drop(staged);
+        assert!(snapshot(&mgr, dir.path()) == before);
+        assert!(events.try_recv().is_err());
     }
 
     #[test]

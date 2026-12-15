@@ -50,6 +50,17 @@ Who makes a change decides what happens when it can't be saved:
   deleting an epic) first calls `SessionManager::check_saving`, which writes
   every store and refuses the action if that fails. Its outcome is then saved
   like the server's own changes.
+- A user's change to two stores (a promotion, a release, a planner) stages both
+  (`stage`, `Staged`) under their locks, saves both, then publishes. A failed
+  second save undoes the first, also on disk. The order is chosen so that a
+  crash in between is harmless: workspaces before tasks, as `Tasks::restore`
+  settles the owner, and epics before workspaces, as a saved workspace in setup
+  would start a planner.
+- Opening a window or starting an agent for a user takes `Unsaved::Undo`, which
+  refuses if it can't be recorded. The runner and startup take `Unsaved::Keep`.
+
+Without a state directory (neither `HOME` nor `XDG_STATE_HOME`), users' changes
+are refused too (`turn_off_saving`).
 
 `Saver` holds each store's file, whether it lacks changes, and the last
 `Failure`. A refused change counts as a failure too, so the retry finds out

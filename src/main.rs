@@ -678,6 +678,11 @@ async fn main() {
     spawn_meta_change_handler(meta_rx, state.clone());
     update_check::spawn(state.clone());
     forge::status::spawn(state.clone());
+    if state_dir.is_none() {
+        state.read().await.turn_off_saving(
+            "oodi has no state directory: set HOME or XDG_STATE_HOME, then restart it",
+        );
+    }
     if let Some((dir, files)) = state_dir.zip(saved_files) {
         let saved = files.load(dir);
         {

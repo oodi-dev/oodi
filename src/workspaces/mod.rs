@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::epics::EpicId;
-use crate::saved_state::{unsaved, Saver, Saving, Stored, Unsaved};
+use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored, Unsaved};
 use crate::tasks::TaskId;
 
 pub type WorkspaceId = u64;
@@ -324,11 +324,20 @@ impl Saved {
 }
 
 #[derive(Default)]
-struct Inner {
+pub(crate) struct Inner {
     saved: Saved,
     saver: Saver,
     /// Workspaces may be missing from `saved` (`Stored::complete`).
     incomplete: bool,
+}
+
+impl Store for Inner {
+    type Records = Saved;
+    const WHAT: &'static str = "workspaces";
+
+    fn parts(&mut self) -> (&mut Saved, &mut Saver) {
+        (&mut self.saved, &mut self.saver)
+    }
 }
 
 /// Every workspace, saved on each change and broadcast to control sockets.
@@ -463,6 +472,10 @@ impl Workspaces {
         Self::save(&mut self.inner.lock().unwrap()).map_err(|e| unsaved("workspaces", &e))
     }
 
+    pub(crate) fn turn_off_saving(&self, why: &str) {
+        self.inner.lock().unwrap().saver = Saver::off(why);
+    }
+
     pub(crate) fn describe_saving(&self, saving: &mut Saving) {
         self.inner.lock().unwrap().saver.describe(saving);
     }
@@ -581,21 +594,24 @@ impl Workspaces {
         &self,
         f: impl FnOnce(&mut Saved) -> Result<R, String>,
     ) -> Result<R, String> {
-        let mut inner = self.inner.lock().unwrap();
-        let before = inner.saved.clone();
-        let result = f(&mut inner.saved).and_then(|value| {
-            if inner.saved != before {
-                Self::save(&mut inner).map_err(|e| unsaved("workspaces", &e))?;
-            }
-            Ok(value)
-        });
-        if result.is_err() {
-            inner.saved = before;
-        } else if inner.saved != before {
-            drop(inner);
+        let mut staged = self.stage();
+        let result = f(staged.records())?;
+        staged.save()?;
+        self.finish(staged);
+        Ok(result)
+    }
+
+    /// Starts a user's change, for one made together with another store's.
+    /// `finish` it once both are saved.
+    pub(crate) fn stage(&self) -> Staged<'_, Inner> {
+        Staged::new(self.inner.lock().unwrap())
+    }
+
+    /// Keeps and broadcasts a staged change.
+    pub(crate) fn finish(&self, staged: Staged<'_, Inner>) {
+        if staged.finish() {
             self.publish();
         }
-        result
     }
 
     /// Changes any workspaces for the server itself, under one lock, then

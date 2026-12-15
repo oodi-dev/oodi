@@ -918,6 +918,14 @@ impl SessionManager {
         self.epics.check_saving()
     }
 
+    /// Refuses users' changes to tasks, workspaces, and epics, as there is
+    /// nowhere to save them.
+    pub fn turn_off_saving(&self, why: &str) {
+        self.tasks.turn_off_saving(why);
+        self.workspaces.turn_off_saving(why);
+        self.epics.turn_off_saving(why);
+    }
+
     /// Whether tasks, workspaces, and epics can be saved.
     pub fn saving(&self) -> crate::saved_state::Saving {
         let mut saving = Default::default();

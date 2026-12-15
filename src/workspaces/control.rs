@@ -11,6 +11,7 @@ use super::lifecycle::{self, Cleanup, Start};
 use super::{
     git, Owner, Workspace, WorkspaceAgent, WorkspaceId, WorkspaceInterface, WorkspacePhase,
 };
+use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
 use crate::tasks::control::TaskCaller;
 use crate::tasks::AgentCli;
@@ -406,7 +407,7 @@ pub(crate) fn spawn_setup(
     }
 }
 
-fn spawn_claimed(state: &AppState, id: WorkspaceId, busy: super::Busy) {
+pub(crate) fn spawn_claimed(state: &AppState, id: WorkspaceId, busy: super::Busy) {
     let state = state.clone();
     tokio::spawn(async move {
         let by = created_by(&state, id).await;
@@ -457,7 +458,7 @@ async fn set_up(state: &AppState, id: WorkspaceId, _busy: super::Busy) -> Result
             .is_some_and(|w| !w.cleaned_up() && w.owner == owner)
     };
     lifecycle::setup(state, id, start, false, &wanted).await?;
-    launch_agent_in(state, id, None).await;
+    launch_agent_in(state, id, None, Unsaved::Keep).await?;
     workspaces.request_check(id);
     Ok(())
 }
@@ -473,20 +474,32 @@ fn default_branch(id: WorkspaceId, owner: Option<Owner>) -> String {
 
 /// Starts the workspace's first agent in `target`, else its shell's pane,
 /// once. An epic's planner gets its job and the epic's context as its
-/// prompt, and the epic's folder.
-pub(crate) async fn launch_agent_in(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
+/// prompt, and the epic's folder. An agent that doesn't start leaves its
+/// error in the workspace. With `Unsaved::Undo`, none starts if that can't be
+/// saved, which is the only error returned.
+pub(crate) async fn launch_agent_in(
+    state: &AppState,
+    id: WorkspaceId,
+    target: Option<Uuid>,
+    on_failure: Unsaved,
+) -> Result<(), String> {
     let by = created_by(state, id).await;
-    crate::team::acting(by, launch_agent(state, id, target)).await;
+    crate::team::acting(by, launch_agent(state, id, target, on_failure)).await
 }
 
-async fn launch_agent(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
+async fn launch_agent(
+    state: &AppState,
+    id: WorkspaceId,
+    target: Option<Uuid>,
+    on_failure: Unsaved,
+) -> Result<(), String> {
     let (agent, pane, epic) = {
         let mgr = state.read().await;
         let Some(ws) = mgr.workspaces.get(id) else {
-            return;
+            return Ok(());
         };
         let (Some(agent), Some(pane)) = (ws.agent, target.or(ws.shell_pane)) else {
-            return;
+            return Ok(());
         };
         let epic = ws.owner.and_then(Owner::epic);
         // No planner for an epic that closed (its cleanup failed).
@@ -495,7 +508,7 @@ async fn launch_agent(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
             || mgr.find_pane(pane).is_none()
             || epic.is_some_and(|epic| !crate::epics::planner::wanted(&mgr, epic))
         {
-            return;
+            return Ok(());
         }
         (agent, pane, epic)
     };
@@ -511,21 +524,31 @@ async fn launch_agent(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
                         agent.error = Some(error);
                     }
                 });
-                return;
+                return Ok(());
             }
         },
         None => None,
     };
     let chat = (agent.interface == WorkspaceInterface::Chat).then(Uuid::new_v4);
     // Recorded first, so the pane's `run-agent` finds it.
-    state.read().await.workspaces.update(id, |w| {
+    let record = |w: &mut Workspace| {
         if let Some(agent) = &mut w.agent {
             agent.pane_id = Some(pane);
             agent.chat_id = chat;
             agent.error = None;
             agent.launched_at = Some(crate::tasks::now());
         }
-    });
+    };
+    let workspaces = state.read().await.workspaces.clone();
+    match on_failure {
+        Unsaved::Undo => workspaces.try_update(id, |w| {
+            record(w);
+            Ok(())
+        })?,
+        Unsaved::Keep => {
+            workspaces.update(id, record);
+        }
+    }
     let result = match agent.interface {
         WorkspaceInterface::Chat => {
             let (prompt, add_dirs) = match planner {
@@ -549,7 +572,7 @@ async fn launch_agent(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
                 match mgr.find_pane(pane) {
                     // Leading space: kept out of shell history.
                     Some(p) => format!(" {} workspace run-agent", p.pty.shell_bin()),
-                    None => return,
+                    None => return Ok(()),
                 }
             };
             // Never after a draft, or into a program, that came meanwhile.
@@ -568,6 +591,7 @@ async fn launch_agent(state: &AppState, id: WorkspaceId, target: Option<Uuid>) {
             }
         });
     }
+    Ok(())
 }
 
 /// After a restart: goes on with setups it interrupted and starts agents
@@ -578,7 +602,11 @@ pub(super) async fn resume(state: &AppState) {
     for ws in workspaces.list().into_iter().filter(mine) {
         match ws.phase {
             WorkspacePhase::Setup => spawn_setup(state, &workspaces, ws.id),
-            WorkspacePhase::Active => launch_agent_in(state, ws.id, None).await,
+            WorkspacePhase::Active => {
+                if let Err(error) = launch_agent_in(state, ws.id, None, Unsaved::Keep).await {
+                    tracing::warn!("workspace W{}: {error}", ws.id);
+                }
+            }
             WorkspacePhase::Error | WorkspacePhase::CleanedUp => {}
         }
     }
@@ -668,7 +696,7 @@ pub async fn act(
     }
     match action {
         WorkspaceAction::Open => open(state, &ws).await?,
-        WorkspaceAction::Retry => retry(state, &ws, None).await?,
+        WorkspaceAction::Retry => retry(state, &ws).await?,
         WorkspaceAction::Refresh => state.read().await.workspaces.request_check(id),
         WorkspaceAction::CleanUp { force, keep_branch } => {
             // What it removes can't come back if the outcome isn't saved.
@@ -769,25 +797,41 @@ async fn open(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
                 .or_else(|| window.panes.get(window.active_pane).map(|p| p.id))
                 .or_else(|| window.panes.first().map(|p| p.id));
             if let Some(pane) = pane {
-                workspaces.update(id, |w| w.shell_pane = Some(pane));
-                return Ok(());
+                return workspaces
+                    .try_update(id, |w| {
+                        w.shell_pane = Some(pane);
+                        Ok(())
+                    })
+                    .map_err(ActError::conflict);
             }
         }
     }
     let wanted =
         move |mgr: &SessionManager| mgr.workspaces.get(id).is_some_and(|w| !w.cleaned_up());
-    lifecycle::reopen_window(state, id, &wanted)
+    state
+        .read()
+        .await
+        .check_saving()
+        .map_err(ActError::conflict)?;
+    lifecycle::reopen_window(state, id, &wanted, Unsaved::Undo)
         .await
         .map(drop)
         .map_err(ActError::conflict)
 }
 
-/// Retries setup, optionally replacing the planner, or relaunches a failed agent.
-pub(crate) async fn retry(
-    state: &AppState,
-    ws: &Workspace,
-    agent: Option<WorkspaceAgent>,
-) -> Result<(), ActError> {
+/// Takes a workspace whose setup didn't finish back to setup. Returns whether
+/// it was one.
+pub(crate) fn set_up_again(ws: &mut Workspace) -> bool {
+    let retried = matches!(ws.phase, WorkspacePhase::Error | WorkspacePhase::Setup);
+    if retried {
+        ws.phase = WorkspacePhase::Setup;
+        ws.error = None;
+    }
+    retried
+}
+
+/// Retries setup, or relaunches a failed agent.
+async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
     let busy = |id| ActError::conflict(format!("W{id} is busy"));
     match ws.phase {
         WorkspacePhase::Error | WorkspacePhase::Setup => {
@@ -795,17 +839,7 @@ pub(crate) async fn retry(
             // Not while a setup runs; it ends in an error or active.
             let claimed = workspaces.claim(ws.id).ok_or_else(|| busy(ws.id))?;
             // Saved before it starts, so a restart goes on with it.
-            let setting_up = workspaces.try_update(ws.id, |w| {
-                let retried = matches!(w.phase, WorkspacePhase::Error | WorkspacePhase::Setup);
-                if retried {
-                    if let Some(agent) = agent {
-                        w.agent = Some(agent);
-                    }
-                    w.phase = WorkspacePhase::Setup;
-                    w.error = None;
-                }
-                Ok(retried)
-            });
+            let setting_up = workspaces.try_update(ws.id, |w| Ok(set_up_again(w)));
             if !setting_up.map_err(ActError::conflict)? {
                 return Err(ActError::conflict(format!(
                     "W{} has nothing to retry",
@@ -815,11 +849,10 @@ pub(crate) async fn retry(
             spawn_claimed(state, ws.id, claimed);
             Ok(())
         }
-        WorkspacePhase::Active
-            if agent.is_none() && ws.agent.as_ref().is_some_and(|a| a.error.is_some()) =>
-        {
-            launch_agent_in(state, ws.id, None).await;
-            Ok(())
+        WorkspacePhase::Active if ws.agent.as_ref().is_some_and(|a| a.error.is_some()) => {
+            launch_agent_in(state, ws.id, None, Unsaved::Undo)
+                .await
+                .map_err(ActError::conflict)
         }
         _ => Err(ActError::conflict(format!(
             "W{} has nothing to retry",
@@ -1909,7 +1942,7 @@ mod tests {
         let blocker = dir.join("tasks.json.tmp");
         std::fs::create_dir_all(&blocker).unwrap();
         let error = promote(&state, ws.id, "Fix").await.unwrap_err();
-        assert!(error.contains("wasn't made a task"), "{error}");
+        assert!(error.contains("couldn't save its tasks"), "{error}");
         assert_eq!(owner(&state).await, None);
         assert!(state.read().await.tasks.list().is_empty());
         std::fs::remove_dir(&blocker).unwrap();
@@ -1954,6 +1987,131 @@ mod tests {
             (canceled.workspace, canceled.released_workspace),
             (None, Some(ws.id))
         );
+    }
+
+    /// A server saving to a directory, with a repository.
+    async fn saving() -> (AppState, PathBuf, PathBuf) {
+        let (_, repo) = repo().await;
+        let dir = repo.with_file_name("state");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut mgr = crate::tasks::tests::loaded_from(&dir);
+        mgr.create_session(Some("other".into())).await;
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        (state, repo, dir)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn promotions_need_their_workspace_saved() {
+        let (state, repo, dir) = saving().await;
+        // Started detached, then switched to a branch.
+        let ws = standalone(&state, &repo, |new| new.git_ref = Some("main".into())).await;
+        let worktree = PathBuf::from(ws.worktree.clone().unwrap());
+        run(&worktree, &["switch", "-q", "-c", "fix"]).await;
+        run(&worktree, &["commit", "-q", "--allow-empty", "-m", "b"]).await;
+        let pane = ws.shell_pane.unwrap();
+        let commands = chat_in(&state, pane, "default").await;
+        let promote = async || {
+            let spec = crate::tasks::TaskSpec {
+                title: "Fix".into(),
+                repo: String::new(),
+                base: Some("main".into()),
+                stages: Vec::new(),
+                interface: Some(crate::tasks::Interface::Chat),
+                permissions: Some(crate::tasks::Permissions::Auto),
+                ..crate::tasks::tests::spec()
+            };
+            let spec = crate::tasks::TaskRequest::Explicit(spec);
+            crate::tasks::promote(&state, ws.id, spec).await
+        };
+        let read = |name: &str| std::fs::read(dir.join(name)).ok();
+        let files = || (read("tasks.json"), read("workspaces.json"));
+        let before = files();
+        let blocker = dir.join("workspaces.json.tmp");
+        std::fs::create_dir(&blocker).unwrap();
+        let mut events = state.read().await.events().subscribe();
+        let error = promote().await.unwrap_err();
+        assert!(error.contains("couldn't save"), "{error}");
+        assert!(events.try_recv().is_err());
+        assert!(files() == before);
+        assert!(commands.lock().unwrap().is_empty());
+        {
+            let mgr = state.read().await;
+            assert!(mgr.tasks.list().is_empty());
+            assert!(mgr.workspaces.get(ws.id).unwrap() == ws);
+        }
+
+        std::fs::remove_dir(&blocker).unwrap();
+        let task = promote().await.unwrap();
+        let placed = state.read().await.workspaces.get(ws.id).unwrap();
+        assert_eq!(placed.branch.as_deref(), Some("fix"));
+        assert!(!placed.detached);
+        let reloaded = crate::tasks::tests::loaded_from(&dir);
+        assert!(reloaded.workspaces.get(ws.id).unwrap() == placed);
+        assert!(reloaded.tasks.get(task).is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn opening_and_relaunching_need_saving() {
+        let (state, repo, dir) = saving().await;
+        let ws = standalone(&state, &repo, |_| {}).await;
+        let panes = async || {
+            let mgr = state.read().await;
+            let windows = mgr.sessions.iter().flat_map(|s| &s.windows);
+            windows
+                .flat_map(|w| &w.panes)
+                .map(|p| p.id)
+                .collect::<Vec<_>>()
+        };
+        let blocker = dir.join("workspaces.json.tmp");
+        let refused = async |action: WorkspaceAction| {
+            let before = state.read().await.workspaces.get(ws.id).unwrap();
+            let open = panes().await;
+            std::fs::create_dir(&blocker).unwrap();
+            let result = act(&state, ws.id, action, Caller::default()).await;
+            std::fs::remove_dir(&blocker).unwrap();
+            let error = result.map(drop).unwrap_err().message();
+            assert!(error.contains("couldn't save"), "{error}");
+            assert!(state.read().await.workspaces.get(ws.id).unwrap() == before);
+            assert_eq!(panes().await, open);
+        };
+        // Its first agent failed to start.
+        state.read().await.workspaces.update(ws.id, |w| {
+            w.agent = Some(WorkspaceAgent {
+                interface: WorkspaceInterface::Terminal,
+                cli: AgentCli::Claude,
+                model: None,
+                effort: None,
+                prompt: None,
+                pane_id: None,
+                chat_id: None,
+                error: Some("No".into()),
+                launched_at: None,
+            });
+        });
+        refused(WorkspaceAction::Retry).await;
+        // Its window shows, but its shell's pane isn't recorded.
+        state
+            .read()
+            .await
+            .workspaces
+            .update(ws.id, |w| w.shell_pane = None);
+        refused(WorkspaceAction::Open).await;
+        // Its window is gone.
+        {
+            let mut mgr = state.write().await;
+            mgr.kill_pane_by_id(ws.shell_pane.unwrap()).unwrap();
+            broadcast_state(&mgr);
+        }
+        refused(WorkspaceAction::Open).await;
+        act(&state, ws.id, WorkspaceAction::Open, Caller::default())
+            .await
+            .ok()
+            .unwrap();
+        let reloaded = crate::tasks::tests::loaded_from(&dir);
+        let opened = reloaded.workspaces.get(ws.id).unwrap().shell_pane;
+        assert!(opened.is_some_and(|pane| pane != ws.shell_pane.unwrap()));
     }
 
     #[tokio::test]
