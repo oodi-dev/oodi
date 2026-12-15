@@ -59,6 +59,7 @@ pub(super) fn holds(name: &str) -> bool {
     ];
     name == "state.json"
         || name == tasks::profiles::FILE_NAME
+        || name == crate::database::NAME
         || records.contains(&name)
         || records
             .iter()
@@ -172,10 +173,7 @@ impl Staging {
 
     pub(super) fn named(state_dir: &Path, prefix: &str) -> Result<Self, Error> {
         let root = state_dir.join(format!("{prefix}{}", uuid::Uuid::new_v4()));
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&root).map_err(|e| failed(&root, e))?;
+        super::private_dir(&root).map_err(|e| failed(&root, e))?;
         let staging = Self {
             copies: root.join("state"),
             root,
@@ -359,7 +357,10 @@ fn records(
     if mgr.epics.deleting() {
         return Ok(None);
     }
-    let saved = mgr.tasks.backup(&mgr.epics).map_err(Error::Unreadable)?;
+    let saved = mgr
+        .tasks
+        .backup(&mgr.epics, staging.path())
+        .map_err(Error::Unreadable)?;
     let mut files: Vec<_> = saved
         .into_iter()
         .map(|(name, json)| (name.to_owned(), json))
@@ -405,6 +406,8 @@ pub(super) fn stopped_with(
     if let Some(error) = super::restore::cut_short(dir) {
         return Err(Error::Unreadable(error));
     }
+    let database =
+        crate::database::present(dir).map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
     let mut files = keys(source)?;
     for name in [
         "state.json",
@@ -412,6 +415,9 @@ pub(super) fn stopped_with(
         crate::workspaces::FILE_NAME,
         epics::FILE_NAME,
     ] {
+        if database && name == epics::FILE_NAME {
+            continue;
+        }
         let path = dir.join(name);
         if let Some((mut file, _)) = open(&path, Links::Follow)? {
             let mut bytes = Vec::new();
@@ -422,8 +428,15 @@ pub(super) fn stopped_with(
     crate::saved_state::check(dir).map_err(Error::Unreadable)?;
     remove_abandoned(dir);
     let staging = Staging::new(dir)?;
+    if database {
+        crate::database::backup_stopped(dir, staging.path())
+            .map_err(|e| Error::Failed(format!("oodi.db: {e}")))?;
+    }
     let files_taken = Taken::take(dir, staging.path(), link)?;
-    let none = files.is_empty() && files_taken.linked.is_empty() && files_taken.held.is_empty();
+    let none = !database
+        && files.is_empty()
+        && files_taken.linked.is_empty()
+        && files_taken.held.is_empty();
     if none && !dir.join(epics::DIR_NAME).exists() {
         return Err(Error::Failed(format!(
             "no saved state in {}",
@@ -599,19 +612,15 @@ impl Taken {
 
 /// Refuses unless every epic in `files` has its folder in `staging`.
 fn check_folders(files: &[(String, Vec<u8>)], staging: &Path) -> Result<(), Error> {
-    #[derive(serde::Deserialize)]
-    struct Saved {
-        epics: Vec<Epic>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Epic {
-        id: epics::EpicId,
-    }
-    let Some((name, json)) = files.iter().find(|(name, _)| name == epics::FILE_NAME) else {
+    let saved: epics::Saved = if let Some(saved) =
+        crate::database::inspect(staging).map_err(|e| Error::Failed(format!("oodi.db: {e}")))?
+    {
+        saved
+    } else if let Some((name, json)) = files.iter().find(|(name, _)| name == epics::FILE_NAME) {
+        serde_json::from_slice(json).map_err(|e| Error::Failed(format!("{name}: {e}")))?
+    } else {
         return Ok(());
     };
-    let saved: Saved =
-        serde_json::from_slice(json).map_err(|e| Error::Failed(format!("{name}: {e}")))?;
     let root = staging.join(epics::DIR_NAME);
     match saved
         .epics

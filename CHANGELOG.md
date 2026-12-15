@@ -48,6 +48,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- oodi imports epics into `oodi.db` on first start and keeps the original
+  `epics.json.imported`. Epic docs stay in Git. Backups include the database,
+  and older archives still restore
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A139-sqlite-epics)).
+
 - Chat keeps open questions and permission requests above the message box.
   You can switch between requests, collapse them, or skip a question.
   Sending a message leaves open Codex questions pending

@@ -1,14 +1,14 @@
 //! Epics: groups of tasks toward one outcome, sharing a folder of linked
 //! Markdown docs (`<state dir>/epics/<id>/`, a Git repository) that every
-//! prompt of their tasks' agents quotes. Saved to `epics.json` beside
+//! prompt of their tasks' agents quotes. Saved to `oodi.db` beside
 //! `tasks.json` and broadcast to control sockets on every change, with each
 //! doc's token count and the folder's head commit, computed from the
 //! folder rather than saved.
 //!
 //! Lock order: the epics' lock is taken after the tasks' (a task joins only
 //! an open epic, and an epic closes only without unfinished tasks, each
-//! checked under the tasks' lock), and never together with the
-//! workspaces'. Git runs off every lock, serialized per server by `git`.
+//! checked under the tasks' lock), and before the workspaces' lock.
+//! Git runs off every lock, serialized per server by `git`.
 
 pub mod api;
 pub mod cli;
@@ -166,8 +166,8 @@ pub struct EpicView {
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 pub(crate) struct Saved {
     // Required: a file without its records or their count is damaged.
-    next_id: EpicId,
-    epics: Vec<Epic>,
+    pub(crate) next_id: EpicId,
+    pub(crate) epics: Vec<Epic>,
 }
 
 impl Saved {
@@ -192,6 +192,9 @@ pub(crate) struct Inner {
 }
 
 impl Store for Inner {
+    fn persist(&mut self) -> Result<(), String> {
+        Epics::save(self)
+    }
     type Records = Saved;
     const WHAT: &'static str = "epics";
 
@@ -200,7 +203,7 @@ impl Store for Inner {
     }
 }
 
-/// Every epic, saved to `epics.json` on each change and broadcast.
+/// Every epic, saved to `oodi.db` on each change and broadcast.
 pub struct Epics {
     inner: Mutex<Inner>,
     computed: Mutex<HashMap<EpicId, Computed>>,
@@ -298,7 +301,8 @@ impl Epics {
     /// epic `add` publishes once its folder is ready.
     pub(crate) fn reserve(&self) -> Result<EpicId, String> {
         let mut inner = self.inner.lock().unwrap();
-        // Past every listed epic and folder, should epics.json be lost.
+        inner.saver.check().map_err(|e| unsaved("epics", &e))?;
+        // Past every listed epic and folder, should oodi.db be lost.
         let listed = inner.saved.epics.iter().map(|e| e.id).max().unwrap_or(0);
         let mut id = inner.saved.next_id.max(listed + 1).max(1);
         while inner
@@ -353,11 +357,26 @@ impl Epics {
         !self.inner.lock().unwrap().claimed.is_empty()
     }
 
-    /// What `epics.json` would hold now.
-    pub(crate) fn backup(&self) -> Result<Vec<u8>, String> {
-        let inner = self.inner.lock().unwrap();
+    pub(crate) fn backup(&self, dir: &Path) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
         inner.saver.check()?;
-        serde_json::to_vec_pretty(&inner.saved).map_err(|e| e.to_string())
+        let Inner { saver, saved, .. } = &mut *inner;
+        if let Some(db) = saver.database() {
+            db.backup(dir, saved).map_err(|e| format!("oodi.db: {e}"))?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn handoff(&self, exec: impl FnOnce() -> String) -> String {
+        let mut inner = self.inner.lock().unwrap();
+        match inner.saver.database() {
+            Some(db) => db.handoff(exec).unwrap_or_else(|error| {
+                inner.saver.failed(error.clone());
+                error
+            }),
+            None => exec(),
+        }
     }
 
     pub(crate) fn release(&self, id: EpicId) {
@@ -570,7 +589,7 @@ impl Epics {
     }
 
     fn save(inner: &mut Inner) -> Result<(), String> {
-        inner.saver.save(&inner.saved)
+        inner.saver.save_epics(&inner.saved)
     }
 
     /// Saves what the file lacks, unless saving is off.
@@ -778,7 +797,8 @@ mod tests {
         for kept in crate::saved_state::load(dir.path()).report.kept {
             std::fs::remove_file(kept).unwrap();
         }
-        std::fs::remove_file(&path).unwrap();
+        mgr.epics.turn_off_saving("test");
+        std::fs::remove_file(dir.path().join(crate::database::NAME)).unwrap();
         std::fs::create_dir(&path).unwrap();
         restart(&mut mgr);
         assert_eq!(mgr.owned_session(owner), Some(session));

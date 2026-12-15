@@ -128,6 +128,15 @@ async fn create_task(fixture: &Fixture, title: &str, epic: Option<u64>) -> Optio
     task["id"].as_u64()
 }
 
+fn epic_ids(dir: &Path) -> BTreeSet<u64> {
+    let db = rusqlite::Connection::open(dir.join("state/oodi.db")).unwrap();
+    let mut stmt = db.prepare("SELECT id FROM epics").unwrap();
+    stmt.query_map([], |r| r.get::<_, i64>(0).map(|id| id as u64))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
 fn ids(store: &Value, key: &str) -> BTreeSet<u64> {
     let records = store[key].as_array().unwrap();
     records.iter().map(|r| r["id"].as_u64().unwrap()).collect()
@@ -184,7 +193,7 @@ async fn backs_up_a_running_and_a_stopped_server() {
     let unpacked = fixture.dir.clone();
     let check = |bytes: &[u8], name: &str| {
         let archive = Archive::read(bytes);
-        assert_eq!(archive.manifest["format"], 1);
+        assert_eq!(archive.manifest["format"], 2);
         assert_eq!(archive.manifest["oodi"], env!("CARGO_PKG_VERSION"));
         assert!(archive.manifest["profile"].is_null());
         let mut top: BTreeSet<_> = archive
@@ -198,7 +207,7 @@ async fn backs_up_a_running_and_a_stopped_server() {
         let expected = [
             "chats",
             "epics",
-            "epics.json",
+            "oodi.db",
             "state.guest-token",
             "state.json",
             "state.passkeys",
@@ -210,12 +219,13 @@ async fn backs_up_a_running_and_a_stopped_server() {
         assert_eq!(top, BTreeSet::from(expected));
         assert!(archive.json("state.json").to_string().contains("kept"));
         assert_eq!(ids(&archive.json("tasks.json"), "tasks"), [task].into());
-        assert_eq!(ids(&archive.json("epics.json"), "epics"), [epic].into());
+
         assert_eq!(archive.files[&format!("state/{chat}")], b"{\"a chat\":1}\n");
         assert_eq!(archive.files["state/state.users"], b"members");
         // The epic's history works where it's unpacked.
         let dir = unpacked.join(name);
         Archive::unpack(bytes, &dir);
+        assert_eq!(epic_ids(&dir), [epic].into());
         let docs = dir.join(format!("state/epics/{epic}"));
         git(&docs, &["fsck", "--strict"]);
         assert_eq!(git(&docs, &["log", "--format=%s"]), "Create the epic");
@@ -282,13 +292,13 @@ async fn records_agree_while_tasks_change() {
             let made = run(backup(fixture, "-")).await;
             assert!(made.status.success(), "{made:?}");
             let archive = Archive::read(&made.stdout);
-            let epics = ids(&archive.json("epics.json"), "epics");
+            let dir = fixture.dir.join(format!("unpacked-{n}"));
+            Archive::unpack(&made.stdout, &dir);
+            let epics = epic_ids(&dir);
             for task in archive.json("tasks.json")["tasks"].as_array().unwrap() {
                 let epic = task["epic"].as_u64();
                 assert!(epic.is_none_or(|epic| epics.contains(&epic)), "{task}");
             }
-            let dir = fixture.dir.join(format!("unpacked-{n}"));
-            Archive::unpack(&made.stdout, &dir);
             for epic in &epics {
                 let docs = dir.join(format!("state/epics/{epic}"));
                 git(&docs, &["fsck", "--strict"]);

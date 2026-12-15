@@ -39,6 +39,14 @@ Keep both `oodi-linux-*` profiles on Ubuntu 22.04 for release binary compatibili
 Pull requests use `default` and `oodi-linux-amd64`. Keep their Namespace access
 restricted for untrusted code. Windows ARM64 releases use GitHub's `windows-11-arm`.
 
+## SQLite
+
+`rusqlite` builds its bundled SQLite with the target C compiler, including
+for the server packaged with the desktop app. No system SQLite package is
+required. The Nix source package uses the same Cargo lock and vendored C
+sources. Keep the development profile on a local filesystem for WAL.
+See [persistence](sessions.md#sqlite) for imports and schema changes.
+
 ## Asset embedding
 
 `server.rs` uses `rust_embed` to compile `frontend/dist` into the binary at

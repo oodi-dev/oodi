@@ -898,7 +898,7 @@ async fn numbers_skip_folders_left_behind() {
     let (state, scratch) = app().await;
     let id = epic(&state, "Keep me").await;
     let dir = state.read().await.epics.dir(id).unwrap();
-    // epics.json lost: the old folder keeps its number.
+    // oodi.db lost: the old folder keeps its number.
     let mgr = manager();
     mgr.epics.set_dir(scratch.path().to_path_buf());
     let state = Arc::new(RwLock::new(mgr));

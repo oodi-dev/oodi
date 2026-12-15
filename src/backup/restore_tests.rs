@@ -723,7 +723,15 @@ fn shared_directories_that_are_links_are_refused() {
 #[test]
 fn profiles_named_like_state_files_stay() {
     let kept = ["state.users", "tasks.json.damaged-1", "state.last-backup"];
-    for name in ["state.paused", "state.passkeys", JOURNAL] {
+    for name in [
+        "state.paused",
+        "state.passkeys",
+        JOURNAL,
+        crate::database::NAME,
+    ]
+    .into_iter()
+    .chain(crate::database::SIDECARS)
+    {
         let dir = Scratch::new();
         profile(dir.path());
         std::fs::remove_file(dir.path().join("state.last-backup")).unwrap();
@@ -833,4 +841,46 @@ fn links_stay_in_the_state_directory() {
     };
     let error = error.text();
     assert!(error.contains("epics/3/outside"), "{error}");
+}
+
+#[test]
+fn both_archive_formats_replace_the_old_database_and_its_sidecars() {
+    for format in [1, 2] {
+        let old = Scratch::new();
+        let dir = Scratch::new();
+        let mut items = backup();
+        let repo = old.path().join("r").to_string_lossy().into_owned();
+        let epic = epics::new_epic(3, "Keep".into(), Some(repo));
+        let saved = epics::Saved {
+            next_id: 7,
+            epics: vec![epic],
+        };
+        let json = serde_json::to_vec(&saved).unwrap();
+        if format == 1 {
+            items.push(("state/epics.json", Item::File(json)));
+        } else {
+            drop(crate::database::Database::open(old.path(), Some(&saved)).unwrap());
+            items.push((
+                "state/oodi.db",
+                Item::File(std::fs::read(old.path().join("oodi.db")).unwrap()),
+            ));
+        }
+        let mut m = manifest(&items, old.path());
+        m.format = format;
+        let bytes = pack(&items, Some(&serde_json::to_vec(&m).unwrap()));
+        for name in std::iter::once("oodi.db").chain(crate::database::SIDECARS) {
+            std::fs::write(dir.path().join(name), "old").unwrap();
+        }
+        let aside = restore(&bytes, dir.path()).unwrap().aside.unwrap();
+        for name in crate::database::SIDECARS {
+            assert_eq!(std::fs::read(aside.join(name)).unwrap(), b"old");
+        }
+        let loaded = saved_state::load(dir.path());
+        assert_eq!(loaded.epics.value.next_id, 7);
+        assert_eq!(
+            loaded.epics.value.epics[0].repo.as_deref(),
+            dir.path().join("r").to_str()
+        );
+        assert_eq!(loaded.epics.value.epics[0].title, "Keep");
+    }
 }

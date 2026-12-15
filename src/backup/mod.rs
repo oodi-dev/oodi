@@ -79,6 +79,13 @@ struct Last {
     at: u64,
 }
 
+fn private_dir(path: &Path) -> std::io::Result<()> {
+    let builder = &mut std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+    builder.create(path)
+}
+
 fn last_path(state_file: &Path) -> PathBuf {
     state_file.with_extension("last-backup")
 }

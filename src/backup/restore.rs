@@ -17,7 +17,7 @@ use tar::EntryType;
 
 use super::archive::{Content, Entry, Manifest, FORMAT, MANIFEST, STATE};
 use super::capture::{self, Staging, UNPACKING};
-use super::{cli, CANCELED, CHUNK};
+use super::{cli, private_dir, CANCELED, CHUNK};
 use crate::pause::{self, AutomationPause};
 use crate::persistence::ProfileLock;
 use crate::{connect, epics, saved_state, team};
@@ -416,13 +416,6 @@ fn check(json: &[u8], mut found: HashMap<String, Content>) -> Result<Manifest, S
     }
 }
 
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(path)
-}
-
 #[cfg(unix)]
 fn symlink(target: &str, at: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, at)
@@ -536,7 +529,9 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
 /// Renames the state directory `old` to `new` in `path`, if it's one in it.
 fn move_path(path: &mut Value, old: &str, new: &Path) {
     let below = path.as_str().and_then(|path| path.strip_prefix(old));
-    if let Some(below) = below.filter(|below| below.is_empty() || below.starts_with('/')) {
+    if let Some(below) =
+        below.filter(|below| below.is_empty() || below.starts_with(std::path::is_separator))
+    {
         *path = format!("{}{below}", new.display()).into();
     }
 }
@@ -590,7 +585,7 @@ fn move_panes(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
 /// name its own worktree below it, as closing one deletes what it names. A
 /// path that ends otherwise isn't one oodi saved.
 fn move_epics(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
-    edit(staged, epics::FILE_NAME, |saved| {
+    let change = |saved: &mut Value| {
         for epic in items(&mut saved["epics"]) {
             move_path(&mut epic["repo"], old, new);
             let id = epic["id"].as_u64();
@@ -614,7 +609,21 @@ fn move_epics(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
             compaction["worktree"] = new.join(&tree).to_string_lossy().into();
         }
         Ok(())
-    })
+    };
+    if staged
+        .join(crate::database::NAME)
+        .try_exists()
+        .map_err(|e| e.to_string())?
+    {
+        let error = |e: Box<dyn std::error::Error>| format!("oodi.db: {e}");
+        let mut db = crate::database::Database::open(staged, None).map_err(error)?;
+        let mut value = serde_json::to_value(db.saved()).map_err(|e| e.to_string())?;
+        change(&mut value)?;
+        db.save(&serde_json::from_value(value).map_err(|e| e.to_string())?)
+            .map_err(error)
+    } else {
+        edit(staged, epics::FILE_NAME, change)
+    }
 }
 
 /// Has compactions' worktrees and their epics' repositories name each other
@@ -730,7 +739,10 @@ fn replaced(dir: &Path) -> Result<Vec<PathBuf>, String> {
                     all.push(Path::new(&name).join(inner.file_name()));
                 }
             }
-        } else if (capture::holds(text) || text == "state.last-backup" || text == "state.paused")
+        } else if (capture::holds(text)
+            || crate::database::SIDECARS.contains(&text)
+            || text == "state.last-backup"
+            || text == "state.paused")
             && !is_dir(&entry)?
         {
             all.push(name.into());
@@ -770,7 +782,9 @@ pub(super) fn swap(
     for what in brings
         .iter()
         .map(PathBuf::as_path)
-        .chain([Path::new(JOURNAL)])
+        // Even a JSON-only restore needs these paths on first startup.
+        .chain([Path::new(JOURNAL), Path::new(crate::database::NAME)])
+        .chain(crate::database::SIDECARS.map(Path::new))
     {
         let path = dir.join(what);
         if !old.iter().any(|old| old == what) && exists(&path) {
