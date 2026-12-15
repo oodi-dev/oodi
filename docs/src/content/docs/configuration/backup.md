@@ -41,8 +41,9 @@ tell whether that program stored it.
   Git history.
 - Chats.
 - Access tokens, passkeys, the oodi connect registration, and in team mode the
-  members, their sessions, hashes of their personal access tokens, invites, photos, and with
-  [single sign-on](sso.md#losing-access), the provider's refresh tokens.
+  members, their sessions, hashes of their personal access tokens, invites,
+  photos, and with [single sign-on](sso.md#losing-access), the provider's
+  refresh tokens.
 
 It doesn't cover:
 

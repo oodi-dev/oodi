@@ -233,9 +233,9 @@ From another machine, a few things differ:
 - There is no current pane, so name one with `-t`.
 - Paths are the server's: give absolute ones to `-c` and `--repo`, or a URL to
   `--repo`.
-- Commands you start with `new-window` and `split-window` run in your environment
-  on the server, and a `popup` in that of its pane's owner. Nothing from this machine's environment is sent,
-  and `-e` isn't available.
+- Commands you start with `new-window` and `split-window` run in your
+  environment on the server, and a `popup` in that of its pane's owner. Nothing
+  from this machine's environment is sent, and `-e` isn't available.
 - Run `oodi upgrade` on the server itself.
 
 For scripts and MCP clients, send it as `Authorization: Bearer <token>`. See
@@ -243,7 +243,9 @@ For scripts and MCP clients, send it as `Authorization: Bearer <token>`. See
 
 :::caution
 Whoever has the token can type into every pane on the server. Never put it in a
-URL, where logs and browser history would keep it, or in a repository.
+URL, where logs and browser history would keep it, or in a repository. Revoking
+one that leaked doesn't undo what was done with it: programs started in panes
+keep running, and could have read the server's own credentials.
 :::
 
 A token does what you can do, including what your role as an admin allows, such
@@ -512,5 +514,6 @@ the worktree in the member's own config (`~/.claude.json`,
 for one session. A repository neither trusts still asks, as it would
 anywhere. `[tasks] trust-worktrees = false` turns this off.
 
-Members, their passkeys and provider accounts, hashes of their access tokens, and pending invites are kept in
-`state.users` beside `state.json`, readable only by the server's account.
+Members, their passkeys and provider accounts, hashes of their access tokens, and
+pending invites are kept in `state.users` beside `state.json`, readable only by
+the server's account.
