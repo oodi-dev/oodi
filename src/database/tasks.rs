@@ -29,6 +29,8 @@ CREATE TABLE workspaces (
 ) STRICT;
 CREATE INDEX tasks_epic ON tasks(epic);
 CREATE INDEX workspaces_epic ON workspaces(epic);
+CREATE UNIQUE INDEX planner_workspace ON workspaces(epic)
+ WHERE epic IS NOT NULL AND json_extract(record, '$.phase') <> 'cleaned_up';
 CREATE TABLE task_steps (
  task INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
  position INTEGER NOT NULL CHECK(position>=0),

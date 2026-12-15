@@ -131,7 +131,9 @@ changes from the base to `conflicts_at` (`folder::range_commit`).
 
 An epic's planner (`planner.rs`) is an agent in a workspace whose `owner` is
 `Owner::Epic` (`Workspace::owner` is `Option<Owner>`, a bare number loading
-as a task). The epic keeps `Planner { briefed, unheard }` (the latter the
+as a task). Starting and adopting check for an existing planner under both
+store locks. The partial unique index `planner_workspace` allows one workspace
+per epic until cleanup, after which it stays in history. The epic keeps `Planner { briefed, unheard }` (the latter the
 committed log entries, `Heard`) while it has a planner. Its separate
 `planner_agent: Option<AgentSpec>` survives closing. Creation with a planner
 and `start_planner` accept `agent`, `model`, and `effort` through REST and MCP.

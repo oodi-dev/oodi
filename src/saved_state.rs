@@ -1589,4 +1589,31 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn one_uncleaned_planner_workspace_per_epic() {
+        let dir = saved();
+        let (mgr, _) = start(dir.path());
+        let add = |phase| {
+            mgr.workspaces.try_transact(|places| {
+                Ok(places.insert(|id| Workspace {
+                    phase,
+                    ..Workspace::new(id, "planner".into(), "/r".into(), Some(Owner::Epic(1)))
+                }))
+            })
+        };
+        let active = add(WorkspacePhase::Active).unwrap();
+        assert!(add(WorkspacePhase::Setup).is_err());
+        mgr.workspaces
+            .try_update(active, |w| {
+                w.phase = WorkspacePhase::CleanedUp;
+                Ok(())
+            })
+            .unwrap();
+        let next = add(WorkspacePhase::Setup).unwrap();
+        assert!(add(WorkspacePhase::Error).is_err());
+        let (mgr, _) = start(dir.path());
+        assert!(mgr.workspaces.get(active).unwrap().cleaned_up());
+        assert_eq!(epics::planner::workspace(&mgr, 1).unwrap().id, next);
+    }
 }
