@@ -208,6 +208,30 @@ async function createChat(page: Page, body: Record<string, unknown>): Promise<st
   return pane_id;
 }
 
+async function checkRequestFits(chat: Locator) {
+  const panel = chat.locator('[data-chat-requests]');
+  const toggle = panel.getByRole('button', { name: 'Collapse request' });
+  const geometry = await toggle.evaluate((el) => {
+    const root = el.closest('[data-chat-scroller]')!;
+    const bounds = root.getBoundingClientRect();
+    const header = el.getBoundingClientRect();
+    const row = root.querySelector('[data-chat-composer-row]')!.getBoundingClientRect();
+    return {
+      scroller: bounds.height,
+      transcript: header.top - bounds.top,
+      card: row.top - header.bottom,
+      bottom: bounds.bottom - row.bottom,
+      clickable: el.contains(document.elementFromPoint(header.x + header.width / 2, header.y + header.height / 2)),
+    };
+  });
+  assert(
+    geometry.transcript >= 22 && geometry.card >= 20 && geometry.bottom >= 0 && geometry.clickable,
+    JSON.stringify(geometry),
+  );
+  await toggle.click();
+  await panel.getByRole('button', { name: 'Expand request' }).click();
+}
+
 async function checkRequestFocus(page: Page) {
   // Hold the first answer until focus has left the card.
   const release = Promise.withResolvers<void>();
@@ -291,7 +315,171 @@ async function checkRequestFocus(page: Page) {
       await page.keyboard.press('Control+c');
     }
   }
+  await page.setViewportSize({ width: 375, height: 420 });
+  await say(page, pane, 'async question pair');
+  const panel = chat.locator('[data-chat-requests]');
+  const scroller = chat.locator('[data-chat-scroller]');
+  const bottom = () =>
+    until('following the dock', () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  await panel.getByText('1 of 2').waitFor();
+  await panel.getByText('Which color?').waitFor();
+  assert(await focused(input));
+  await shows(page, pane, 'Progress.');
+  const draft = panel.getByLabel('Other answer');
+  await draft.fill('Green');
+  await clickInPlace(button('Next request'));
+  const why = panel.getByRole('textbox', { name: 'Your answer' });
+  assert.equal(await why.getAttribute('placeholder'), 'Your answer…');
+  await why.fill('Because');
+  await shows(page, pane, 'Still working.');
+  await bottom();
+  const bounds = await panel.boundingBox();
+  const message = await input.boundingBox();
+  assert(
+    bounds && message && bounds.y > 0 && bounds.y + bounds.height <= message.y && message.y + message.height <= 420,
+  );
+  await clickInPlace(input);
+  await page.keyboard.insertText('line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8');
+  await settled(page);
+  assert(await input.evaluate((el) => el.scrollHeight > el.clientHeight), 'long draft should scroll inside Message');
+  await checkRequestFits(chat);
+  await clickInPlace(input);
+  await input.fill('');
+  await settled(page);
+  await page.setViewportSize({ width: 360, height: 260 });
+  await button('Expand request').click();
+  await settled(page);
+  await checkRequestFits(chat);
+  await page.setViewportSize({ width: 375, height: 420 });
+  await settled(page);
+  await button('Collapse request').click();
+  await bottom();
+  await button('Expand request').click();
+  await bottom();
+  assert.equal(await why.inputValue(), 'Because');
+  await button('Collapse request').click();
+  const marker = chat.locator('[data-chat-marker]').filter({ hasText: 'Which color?' });
+  await marker.focus();
+  await until('reading older messages', () =>
+    scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')),
+  );
+  const top = await scroller.evaluate((el) => el.scrollTop);
+  await marker.press('Enter');
+  await settled(page);
+  assert(await focused(panel.getByRole('region')));
+  assert.equal(await scroller.evaluate((el) => el.scrollTop), top);
+  assert.equal(await draft.inputValue(), 'Green');
+  await say(page, pane, 'keep going');
+  await shows(page, pane, 'Received keep going');
+  await panel.getByText('1 of 2').waitFor();
+  await button('Skip').click();
+  await chat.locator('[data-chat-row="question-done"]').filter({ hasText: 'Which color? · dismissed' }).waitFor();
+  assert.equal(await why.inputValue(), 'Because');
+  await button('Skip').click();
+  await panel.waitFor({ state: 'detached' });
+  await waitState(page, pane, 'done');
+  // Opening a panel and adding a marker share the same scroll animation.
+  await page.setViewportSize({ width: 850, height: 620 });
+  await settled(page);
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await bottom();
+  await until('following before opening', () =>
+    scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring')),
+  );
+  const frames = await scroller.evaluateHandle((el) => {
+    const log = { positions: [] as number[], newMessages: false, stop: false };
+    function sample() {
+      if (log.stop) return;
+      log.positions.push(el.scrollTop);
+      if (el.querySelector('[aria-label="New messages"]')) log.newMessages = true;
+      requestAnimationFrame(sample);
+    }
+    sample();
+    return log;
+  });
+  await say(page, pane, 'async question pair then finish');
+  await panel.getByText('1 of 2').waitFor();
+  await chat.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden' });
+  await bottom();
+  const { positions, newMessages } = await frames.evaluate((log) => {
+    log.stop = true;
+    return log;
+  });
+  assert(
+    positions.at(-1)! > positions[0] && positions.every((y, i) => !i || y >= positions[i - 1]),
+    JSON.stringify(positions),
+  );
+  assert(!newMessages);
+
+  // Withdraw requests from another client with focus on disappearing controls.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const skip = surface(other, pane).getByRole('button', { name: 'Skip', exact: true });
+  await skip.waitFor();
+  await page.bringToFront();
+  for (const name of ['Next request', 'Collapse request']) {
+    const header = button(name);
+    await header.focus();
+    assert(await focused(header));
+    await skip.evaluate((el) => (el as HTMLElement).click());
+    await header.waitFor({ state: 'detached' });
+    await settled(page);
+    assert(await focused(input), `focus lost when ${name} disappeared`);
+  }
+  await other.close();
+  await waitState(page, pane, 'done');
   return pane;
+}
+
+async function checkSplitRequest(page: Page, pane: string) {
+  await page.setViewportSize({ width: 1000, height: 600 });
+  const chat = surface(page, pane);
+  const marker = chat.locator('[data-chat-marker]').first();
+  const collapse = chat.getByRole('button', { name: 'Collapse request' });
+  const clickMarker = async () => {
+    await marker.click();
+    await settled(page);
+    assert(await chat.getByRole('region', { name: 'Question' }).evaluate((el) => el === document.activeElement));
+  };
+  await say(page, pane, 'async question');
+  await collapse.click();
+  await clickMarker();
+  await collapse.click();
+  const split = await page.request.post(`${url}/api/panes/${pane}/split`, { data: { direction: 'right' } });
+  assert(split.ok(), await split.text());
+  const shell = (await split.json()).pane_id;
+  await page.locator(`[data-pane-id="${shell}"]`).first().waitFor();
+  await settled(page);
+  await clickMarker();
+  await page.setViewportSize({ width: 1000, height: 267 });
+  await settled(page);
+  await checkRequestFits(chat);
+
+  // A running turn adds Send now and Stop beside Send. Keep space to type.
+  const narrow = await page.request.post(`${url}/api/panes/${pane}/split`, {
+    data: { direction: 'right', select: false },
+  });
+  assert(narrow.ok(), await narrow.text());
+  await page.setViewportSize({ width: 800, height: 300 });
+  await settled(page);
+  const input = composer(page, pane);
+  await clickInPlace(input);
+  await page.keyboard.type('continue');
+  await chat.getByRole('button', { name: 'Send now', exact: true }).waitFor();
+  await settled(page);
+  const width = await input.evaluate((el) => el.clientWidth);
+  assert(width >= 72, `Message shrank to ${width}px`);
+  const send = chat.getByRole('button', { name: 'Send', exact: true });
+  assert(
+    await send.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }),
+    'Send was clipped',
+  );
+  await send.click();
+  await shows(page, pane, 'Received continue');
 }
 
 const browser = await launchBrowser();
@@ -1190,6 +1378,8 @@ try {
   await agyCard.getByRole('button', { name: 'Red, white', exact: true }).click();
   await agyCard.getByRole('button', { name: 'Blue', exact: true }).click();
   await agyCard.getByPlaceholder('Other…').fill('Other, Blue');
+  await surface(page, agy).getByRole('button', { name: 'Collapse request' }).click();
+  await surface(page, agy).getByRole('button', { name: 'Expand request' }).click();
   await agyCard.getByRole('button', { name: 'Answer', exact: true }).click();
   await shows(page, agy, 'You picked 1,2 with Other, Blue.');
   await surface(page, agy).getByRole('button', { name: 'Chat actions', exact: true }).click();
@@ -1466,6 +1656,8 @@ try {
   await corner.getByRole('button', { name: /^Pane 0\b/ }).click();
   await docked.waitFor();
   await tabToSend('767 × 600, back');
+  const requests = await createChat(page, { pane_id: codex, window: true, agent: 'codex' });
+  await checkSplitRequest(page, requests);
   assert.deepEqual(errors, []);
   await context.close();
 } finally {

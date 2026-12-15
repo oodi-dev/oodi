@@ -121,18 +121,41 @@ covers hook-only review against a real request in Auto mode.
 
 ## Keyboard focus after a reply
 
-`ChatSurface` tracks the `data-chat-request` card that holds focus and
-forgets it on blur. React can remove the focused card without sending
+`ChatSurface` tracks the focused request card or panel header button and
+forgets it on blur. React can remove a focused element without sending
 blur. After a pending request changes, a layout effect returns focus to
-**Message** only if that card disappeared and focus fell to the document
-body. The chat must be visible, active and ready for input in the focused
+**Message** only if the tracked element disappeared and focus fell to the
+document body. This includes the arrows when only one request remains.
+The chat must be visible, active and ready for input in the focused
 window. Skip touch devices to avoid opening the software keyboard.
+Activating a split pane leaves focus on a marker or its revealed card.
 
 Keep the composer mounted so drafts and images survive. Wait for the
 card to resolve before moving focus. A user can move to a different
 control while the answer is in flight, or another client can answer.
 
 ## Questions during a turn
+
+`RequestPanel` shows the oldest open question or permission above Message.
+Navigate with the arrows or activate a one-line transcript marker to expand
+and focus its card. New requests leave focus alone. Cards stay mounted by
+event sequence until resolved so navigating, collapsing and streaming
+preserve drafts and selections. Agents can reuse request IDs. Match pending
+events by sequence on reconnect to avoid reopening an old card.
+Finished markers show the outcome. The card scrolls
+within the space left by the composer and a strip of transcript. Long
+drafts scroll inside Message. Short panes put the send controls beside it.
+Below 144px of chat height the panel folds to one line unless a card
+has focus. It can still be expanded.
+`ChatScrollButton` follows dock growth at a settled bottom. When new
+messages or markers also move the bottom, ChatLayout's spring follows
+the changing target on its own.
+
+Skip sends an empty `Answer`. Claude denies the tool without interrupting,
+Codex returns an empty answer map for a tool request, declines an MCP form
+or silently dismisses an async question. All three show “dismissed”.
+Grok and Antigravity cancel the question. Permission cards keep their own
+actions. A question without options labels its field “Your answer”.
 
 Emit `ChatEvent::Question` for a structured request. While a request is
 pending, `Shown` reports the pane as blocked even if the agent keeps working.
@@ -148,11 +171,14 @@ on normal completion and clear them on interruption or failure.
   A `call_` ID also occurs on `send_message_to_user_async` updates with
   null questions. In default mode the model from task 70 advertised only
   the async question tool even with `default_mode_request_user_input`
-  enabled. A typed prompt resolves all pending async questions. Automated
-  prompts leave them open. A card answer resolves just that card. Replies
+  enabled. Message and automated prompts leave async questions open. The
+  pane stays “Needs you” until each is answered or skipped. Typing in the
+  underlying terminal still answers the oldest request. The panel ignores
+  `isBlocking`. A card answer resolves just that card. Replies
   steer a running turn, waking `clock.sleep` (its `sleep` items carry
   `durationMs`), or start a new turn if Codex already finished.
-- Claude Code sends `AskUserQuestion` through `can_use_tool`. Grok Build
+- Claude Code 2.1.347 sends `AskUserQuestion` through `can_use_tool`. Its
+  installed tool guidance says to stop and wait for the answer. Grok Build
   2.0.21 sends `_x.ai/ask_user_question`. Both key answers by question
   text. Grok accepts an answer map keyed by ID but treats it as a decline.
 - Antigravity 1.5.30 needs `clientCapabilities.elicitation.form` for
@@ -161,7 +187,11 @@ on normal completion and clear them on interruption or failure.
   choices and send free text in the matching `qN_other` field. The browser
   sends multi-select labels separately in `Answer.selections` so commas
   in labels and write-ins survive. Other drivers get joined text. Decline
-  unrecognized forms without submitting partial answers.
+  unrecognized forms without submitting partial answers. The installed
+  binary has `AskQuestionTool.requestAnswers` and handles an unanswered
+  elicitation. This is a blocking form. Inspection of both installed CLIs
+  and the recorded exchanges found no async question variant for Claude
+  or Antigravity.
 - OpenCode 1.19.6 and Copilot 1.0.125 omit `question` and `ask_user`
   respectively from their ACP model tools. Forced calls failed in local
   provider tests. Ordinary text stays in the conversation.

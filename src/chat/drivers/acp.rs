@@ -1966,6 +1966,24 @@ mod tests {
                 json!({"outcome":"cancelled"})
             };
             assert_eq!(out.writes.last().unwrap()["result"], cancel);
+
+            let events = fixtures::replay(&mut acp, recording);
+            let [ChatEvent::Question { request_id, .. }] = events.as_slice() else {
+                panic!("{events:?}")
+            };
+            let mut skipped = Out::default();
+            acp.command(
+                HostCommand::Answer {
+                    request_id: request_id.clone(),
+                    answer: Answer::default(),
+                },
+                &mut skipped,
+            )
+            .unwrap();
+            assert_eq!(skipped.writes[0]["result"], cancel);
+            assert!(
+                matches!(skipped.events.last(), Some(ChatEvent::RequestDone { outcome: Some(s), .. }) if s == "cancelled")
+            );
         }
     }
 
