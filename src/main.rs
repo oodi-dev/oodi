@@ -716,8 +716,11 @@ async fn main() {
         );
     }
     if let Some((dir, files)) = state_dir.zip(saved_files) {
-        let saved = files
-            .load(dir, team_url.is_some())
+        let root = dir.to_owned();
+        let team = team_url.is_some();
+        let saved = tokio::task::spawn_blocking(move || files.load(&root, team))
+            .await
+            .unwrap_or_else(|e| state_error(e.to_string()))
             .unwrap_or_else(state_error);
         {
             let mut mgr = state.write().await;

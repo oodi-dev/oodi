@@ -12,7 +12,10 @@ write only changed rows. The Git folders stay on disk. The server
 broadcasts `ServerMessage::Epics` on connect and every change, with each
 doc's token estimate (bytes / 4, `docs.rs`) and the folder's head, computed
 by `refresh`, never saved. Take locks in order, tasks, epics,
-then workspaces. Git runs off every lock, serialized
+workspaces, then the shared database. Planner setup and adoption commit
+the epic and its workspace together. After trashing an epic's folder,
+`Tasks::forget_epic` detaches its tasks, removes cleaned planner workspaces
+and deletes the epic in one transaction. Git runs off every lock, serialized
 by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
 startup) and recounts. Prompts quote the epic after the task's body
 (`context.rs`): included docs in full, in link order from `index.md`, others

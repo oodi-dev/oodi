@@ -1,7 +1,7 @@
 //! Epics: groups of tasks toward one outcome, sharing a folder of linked
 //! Markdown docs (`<state dir>/epics/<id>/`, a Git repository) that every
-//! prompt of their tasks' agents quotes. Saved to `oodi.db` beside
-//! `tasks.json` and broadcast to control sockets on every change, with each
+//! prompt of their tasks' agents quotes. Saved to `oodi.db`
+//! and broadcast to control sockets on every change, with each
 //! doc's token count and the folder's head commit, computed from the
 //! folder rather than saved.
 //!
@@ -29,7 +29,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch as tokio_watch};
 
-use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored, Unsaved};
+use crate::saved_state::{unsaved, Saver, Saving, Staged, Store, Stored};
 use crate::tasks::now;
 
 pub type EpicId = u64;
@@ -357,21 +357,31 @@ impl Epics {
         !self.inner.lock().unwrap().claimed.is_empty()
     }
 
-    pub(crate) fn backup(&self, dir: &Path) -> Result<(), String> {
-        let mut inner = self.inner.lock().unwrap();
+    pub(crate) fn backup(
+        &self,
+        dir: &Path,
+        tasks: &crate::tasks::Saved,
+        places: &crate::workspaces::Workspaces,
+    ) -> Result<(), String> {
+        let inner = self.inner.lock().unwrap();
         inner.saver.check()?;
-        let Inner { saver, saved, .. } = &mut *inner;
-        if let Some(db) = saver.database() {
-            db.backup(dir, saved).map_err(|e| format!("oodi.db: {e}"))?;
-        }
-        Ok(())
+        places.with_saved(|saved, saver| {
+            saver.check()?;
+            if let Some(db) = inner.saver.database() {
+                db.lock()
+                    .unwrap()
+                    .backup(dir, tasks, &inner.saved, saved)
+                    .map_err(|e| format!("oodi.db: {e}"))?;
+            }
+            Ok(())
+        })
     }
 
     #[cfg(unix)]
     pub(crate) fn handoff(&self, exec: impl FnOnce() -> String) -> String {
         let mut inner = self.inner.lock().unwrap();
         match inner.saver.database() {
-            Some(db) => db.handoff(exec).unwrap_or_else(|error| {
+            Some(db) => db.lock().unwrap().handoff(exec).unwrap_or_else(|error| {
                 inner.saver.failed(error.clone());
                 error
             }),
@@ -383,52 +393,11 @@ impl Epics {
         self.inner.lock().unwrap().claimed.remove(&id);
     }
 
-    /// Forgets epic `id`, whose folder is gone, even if that can't be saved
-    /// at once.
-    pub(crate) fn remove(&self, id: EpicId) {
-        let mut inner = self.inner.lock().unwrap();
-        inner.claimed.remove(&id);
-        inner.saved.epics.retain(|e| e.id != id);
-        let _ = Self::save(&mut inner);
-        drop(inner);
+    pub(crate) fn finish_removal(&self, id: EpicId, staged: Staged<'_, Inner>) {
+        staged.finish();
+        self.release(id);
         self.computed.lock().unwrap().remove(&id);
         self.publish();
-    }
-
-    /// Gives the epics owned by `from` (of `only`, if given) to `to`, in
-    /// one save, or as `on_failure` says. Returns those changed.
-    pub fn reassign(
-        &self,
-        only: Option<&[EpicId]>,
-        from: Option<uuid::Uuid>,
-        to: Option<uuid::Uuid>,
-        on_failure: Unsaved,
-    ) -> Result<Vec<EpicId>, String> {
-        let mut inner = self.inner.lock().unwrap();
-        let chosen = |e: &Epic| e.owner == from && only.is_none_or(|ids| ids.contains(&e.id));
-        let ids: Vec<_> = inner
-            .saved
-            .epics
-            .iter()
-            .filter(|e| chosen(e))
-            .map(|e| e.id)
-            .collect();
-        if ids.is_empty() {
-            return Ok(ids);
-        }
-        let set = |inner: &mut Inner, owner| {
-            for epic in inner.saved.epics.iter_mut().filter(|e| ids.contains(&e.id)) {
-                epic.owner = owner;
-            }
-        };
-        set(&mut inner, to);
-        if let (Err(error), Unsaved::Undo) = (Self::save(&mut inner), on_failure) {
-            set(&mut inner, from);
-            return Err(unsaved("epics", &error));
-        }
-        drop(inner);
-        self.publish();
-        Ok(ids)
     }
 
     /// Changes an epic as a user asked, then saves and broadcasts if `f`
@@ -589,7 +558,7 @@ impl Epics {
     }
 
     fn save(inner: &mut Inner) -> Result<(), String> {
-        inner.saver.save_epics(&inner.saved)
+        inner.saver.commit(None, Some(&inner.saved), None)
     }
 
     /// Saves what the file lacks, unless saving is off.

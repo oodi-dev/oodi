@@ -13,6 +13,8 @@ pub use deps::Blocked;
 pub use deps::{Dependency, OnCancel};
 pub(crate) mod git;
 mod migrate;
+#[cfg(test)]
+mod persistence_tests;
 pub(crate) use git::merge_conflicts;
 pub use promote::promote;
 pub mod profiles;
@@ -1635,28 +1637,78 @@ impl TaskAction {
     }
 }
 
-#[derive(Serialize, Deserialize, Default)]
-struct Saved {
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
+pub(crate) struct Saved {
     // Required: a file without its records or their count is damaged.
-    next_id: TaskId,
-    tasks: Vec<Task>,
+    pub next_id: TaskId,
+    pub tasks: Vec<Task>,
     /// Unix seconds when the server last shut down, which ends the attempts
     /// it stopped; cleared once the runner starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    stopped_at: Option<u64>,
+    pub stopped_at: Option<u64>,
 }
 
 pub const FILE_NAME: &str = "tasks.json";
 
 /// `tasks.json` as read.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct File {
-    saved: Saved,
+    pub saved: Saved,
     /// Its JSON, for what `migrate` converts.
-    raw: serde_json::Value,
+    pub raw: serde_json::Value,
 }
 
 impl File {
+    pub(crate) fn prepare(
+        &mut self,
+        places: &mut crate::workspaces::Saved,
+        complete: bool,
+        legacy: bool,
+        task_floor: u64,
+        place_floor: u64,
+    ) {
+        let saved = &mut self.saved;
+        let used = saved
+            .tasks
+            .iter()
+            .flat_map(|t| [t.workspace, t.released_workspace])
+            .flatten()
+            .chain(places.workspaces.iter().map(|w| w.id));
+        places.next_id = places
+            .next_id
+            .max(place_floor)
+            .max(used.max().map_or(0, |n| n.saturating_add(1)));
+        let task_floor = places
+            .workspaces
+            .iter()
+            .filter_map(|w| w.owner?.task())
+            .max()
+            .map_or(task_floor, |last| task_floor.max(last.saturating_add(1)));
+        if legacy {
+            migrate::ownership(saved, places, complete);
+            migrate::convert(&self.raw, &mut saved.tasks, places);
+        }
+        // After the last damaged tasks copy is removed, its workspaces
+        // can finally be discarded.
+        if complete {
+            places.workspaces.retain(|w| {
+                w.owner
+                    .and_then(Owner::task)
+                    .is_none_or(|id| saved.tasks.iter().any(|t| t.id == id))
+            });
+        }
+        let used = saved.tasks.iter().map(|t| t.id).chain(
+            saved
+                .tasks
+                .iter()
+                .flat_map(|t| t.dependencies.iter().map(|d| d.task)),
+        );
+        saved.next_id = saved
+            .next_id
+            .max(task_floor)
+            .max(used.max().map_or(0, |n| n.saturating_add(1)));
+    }
+
     pub(crate) fn parse(bytes: &[u8]) -> serde_json::Result<Self> {
         let mut raw = serde_json::from_slice(bytes)?;
         migrate::rename_fields(&mut raw);
@@ -1678,7 +1730,7 @@ struct Inner {
     labels: HashMap<String, Option<String>>,
 }
 
-/// Every task, saved to `tasks.json` beside the state file on each change
+/// Every task, saved to `oodi.db` on each change
 /// and broadcast to control sockets.
 pub struct Tasks {
     inner: Mutex<Inner>,
@@ -1705,63 +1757,18 @@ impl Tasks {
         }
     }
 
-    /// Takes the tasks and workspaces loaded together from `dir`, repairing
-    /// what a crash left between them, and loads the profiles there. Tasks
-    /// saved before workspaces get theirs (`migrate`).
     pub(crate) fn restore(
         &self,
         dir: &Path,
         tasks: Stored<File>,
-        mut workspaces: Stored<crate::workspaces::Saved>,
+        workspaces: Stored<crate::workspaces::Saved>,
     ) {
-        let File { mut saved, raw } = tasks.value;
-        let Stored {
-            value: places,
-            next_id,
-            ..
-        } = &mut workspaces;
-        let before = places.clone();
-        // Never an id a task names or a workspace has, as when the file was
-        // lost or set aside. Before any is added.
-        let used = saved
-            .tasks
-            .iter()
-            .flat_map(|t| [t.workspace, t.released_workspace])
-            .flatten()
-            .chain(places.workspaces.iter().map(|w| w.id));
-        let past = used.max().map_or(0, |id| id + 1);
-        places.next_id = places.next_id.max(*next_id).max(past);
-        let mut changed = reattach(&mut saved.tasks, places);
-        if migrate::convert(&raw, &mut saved.tasks, places) {
-            tracing::info!("giving saved tasks their workspaces");
-            changed = true;
-        }
-        if tasks.complete {
-            drop_orphans(&saved.tasks, saved.next_id, places);
-        }
-        // Nor one a workspace names, for a task.
-        let used = places
-            .workspaces
-            .iter()
-            .filter_map(|w| w.owner?.task())
-            .chain(saved.tasks.iter().map(|t| t.id));
-        let past = used.max().map_or(0, |id| id + 1);
-        let next_id = saved.next_id.max(tasks.next_id).max(past);
-        changed |= next_id != saved.next_id;
-        saved.next_id = next_id;
-        // Saved before tasks.json, which names them (`save`).
-        let unsaved = *places != before;
-        self.workspaces.set_loaded(workspaces, unsaved);
+        self.workspaces.set_loaded(workspaces);
         self.profiles.load(dir.join(profiles::FILE_NAME));
         let mut inner = self.inner.lock().unwrap();
-        inner.saved = saved;
-        inner.saver = Saver::new(tasks.file, changed);
+        inner.saved = tasks.value.saved;
+        inner.saver = Saver::new(tasks.file, false);
         inner.incomplete = !tasks.complete;
-        if changed {
-            self.save(&mut inner);
-        } else if unsaved {
-            let _ = self.workspaces.ensure_saved();
-        }
         drop(inner);
         self.publish();
     }
@@ -1895,25 +1902,26 @@ impl Tasks {
     pub(crate) fn set_workspace(&self, id: TaskId, f: impl FnOnce(&mut Workspace)) -> WorkspaceId {
         let mut inner = self.inner.lock().unwrap();
         let task = inner.saved.tasks.iter_mut().find(|t| t.id == id).unwrap();
-        let workspace = match task.workspace {
-            Some(workspace) => workspace,
-            None => self.workspaces.transact(|saved| {
-                saved.insert(|ws| Workspace {
-                    phase: crate::workspaces::WorkspacePhase::Active,
-                    ..Workspace::new(
-                        ws,
-                        task.title.clone(),
-                        task.repo.clone(),
-                        Some(Owner::Task(id)),
-                    )
-                })
-            }),
-        };
+        let mut places = self.workspaces.stage();
+        let saved = places.records();
+        let workspace = task.workspace.unwrap_or_else(|| {
+            saved.insert(|ws| Workspace {
+                phase: WorkspacePhase::Active,
+                ..Workspace::new(
+                    ws,
+                    task.title.clone(),
+                    task.repo.clone(),
+                    Some(Owner::Task(id)),
+                )
+            })
+        });
+        f(saved.get_mut(workspace).unwrap());
         task.workspace = Some(workspace);
-        self.save(&mut inner);
+        let Inner { saved, saver, .. } = &mut *inner;
+        let _ = places.keep_with(saver, saved, None);
+        self.workspaces.finish(places);
         drop(inner);
         self.publish();
-        self.workspaces.update(workspace, f);
         workspace
     }
 
@@ -1947,8 +1955,56 @@ impl Tasks {
             .map(drop)
     }
 
+    /// Finish setup or cleanup in the same commit as the workspace.
+    pub(crate) fn workspace_transition(
+        &self,
+        id: TaskId,
+        ws: WorkspaceId,
+        change: impl FnOnce(&mut Workspace),
+    ) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        let task = inner
+            .saved
+            .tasks
+            .iter_mut()
+            .find(|t| t.id == id && t.workspace == Some(ws))
+            .ok_or_else(|| format!("W{ws} no longer belongs to task {id}"))?;
+        let mut places = self.workspaces.stage();
+        let place = places
+            .records()
+            .get_mut(ws)
+            .filter(|w| w.owner == Some(Owner::Task(id)))
+            .ok_or_else(|| format!("Missing workspace W{ws} for task {id}"))?;
+        change(place);
+        match place.phase {
+            WorkspacePhase::CleanedUp => Self::finish_cleanup(task),
+            WorkspacePhase::Active if task.phase == Phase::Setup => {
+                task.phase = Phase::Running;
+                task.steps = vec![task.first_step()];
+                task.sync_waits(task.attention.clone().as_ref());
+            }
+            _ => {}
+        }
+        let Inner { saved, saver, .. } = &mut *inner;
+        let _ = places.keep_with(saver, saved, None);
+        self.workspaces.finish(places);
+        drop(inner);
+        self.publish();
+        Ok(())
+    }
+
+    fn finish_cleanup(task: &mut Task) {
+        if !task.phase.finished() {
+            task.end_checks();
+            task.phase = Phase::Done;
+            task.finished_at = Some(now());
+        }
+        let before = task.attention.take();
+        task.sync_waits(before.as_ref());
+    }
+
     /// Gives task `id` a workspace in `phase` if `allowed`, unless it has
-    /// one. A workspace naming it as owner (saved before a crash) is its.
+    /// one.
     fn attach(
         &self,
         id: TaskId,
@@ -1966,14 +2022,9 @@ impl Tasks {
             return Ok(workspace);
         }
         allowed(task)?;
-        let workspace = self.workspaces.transact(|saved| {
-            if let Some(owned) = saved
-                .workspaces
-                .iter()
-                .find(|w| w.owner == Some(Owner::Task(id)))
-            {
-                return owned.id;
-            }
+        let mut places = self.workspaces.stage();
+        let workspace = {
+            let saved = places.records();
             saved.insert(|ws| Workspace {
                 base: task.requested_base.clone(),
                 phase,
@@ -1985,48 +2036,100 @@ impl Tasks {
                     Some(Owner::Task(id)),
                 )
             })
-        });
+        };
         task.workspace = Some(workspace);
-        self.save(&mut inner);
+        if phase == WorkspacePhase::CleanedUp {
+            Self::finish_cleanup(task);
+        }
+        let Inner { saved, saver, .. } = &mut *inner;
+        let _ = places.keep_with(saver, saved, None);
+        self.workspaces.finish(places);
         drop(inner);
         self.publish();
         Ok(workspace)
     }
 
-    /// Gives the tasks owned by `from` (of `only`, if given) to `to`, in
-    /// one save, or as `on_failure` says. Returns those changed.
-    pub fn reassign(
-        &self,
-        only: Option<&[TaskId]>,
-        from: Option<Uuid>,
-        to: Option<Uuid>,
-        on_failure: Unsaved,
-    ) -> Result<Vec<TaskId>, String> {
+    /// The folder is gone. Detach tasks and forget cleaned planner workspaces.
+    pub(crate) fn forget_epic(&self, epics: &crate::epics::Epics, id: EpicId) {
         let mut inner = self.inner.lock().unwrap();
-        let chosen = |t: &Task| t.owner == from && only.is_none_or(|ids| ids.contains(&t.id));
-        let ids: Vec<_> = inner
-            .saved
-            .tasks
-            .iter()
-            .filter(|t| chosen(t))
-            .map(|t| t.id)
-            .collect();
-        if ids.is_empty() {
-            return Ok(ids);
-        }
-        let set = |inner: &mut Inner, owner| {
-            for task in inner.saved.tasks.iter_mut().filter(|t| ids.contains(&t.id)) {
-                task.owner = owner;
+        let mut docs = epics.stage();
+        let mut places = self.workspaces.stage();
+        for task in &mut inner.saved.tasks {
+            if task.epic == Some(id) {
+                task.epic = None;
             }
-        };
-        set(&mut inner, to);
-        if let (Err(error), Unsaved::Undo) = (self.try_save(&mut inner), on_failure) {
-            set(&mut inner, from);
-            return Err(error);
         }
+        docs.records().epics.retain(|e| e.id != id);
+        places
+            .records()
+            .workspaces
+            .retain(|w| !(w.owner == Some(Owner::Epic(id)) && w.cleaned_up()));
+        let Inner { saved, saver, .. } = &mut *inner;
+        let _ = docs.save_all(saver, saved, &mut places, Unsaved::Keep);
+        self.workspaces.finish(places);
+        epics.finish_removal(id, docs);
         drop(inner);
         self.publish();
-        Ok(ids)
+    }
+
+    /// Transfer all three kinds of ownership under the manager write lock.
+    pub(crate) fn reassign(
+        &self,
+        epics: &crate::epics::Epics,
+        only: Option<&crate::team::removal::Handed>,
+        from: Option<Uuid>,
+        to: Option<Uuid>,
+    ) -> Result<crate::team::removal::Handed, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut docs = epics.stage();
+        let mut places = self.workspaces.stage();
+        let mut handed = crate::team::removal::Handed::default();
+        for task in &mut inner.saved.tasks {
+            if task.owner == from && only.is_none_or(|h| h.tasks.contains(&task.id)) {
+                handed.tasks.push(task.id);
+                task.owner = to;
+            }
+        }
+        for epic in &mut docs.records().epics {
+            if epic.owner == from && only.is_none_or(|h| h.epics.contains(&epic.id)) {
+                handed.epics.push(epic.id);
+                epic.owner = to;
+            }
+        }
+        for w in &mut places.records().workspaces {
+            if w.created_by == from && only.is_none_or(|h| h.workspaces.contains(&w.id)) {
+                handed.workspaces.push(w.id);
+                w.created_by = to;
+            }
+        }
+        let Inner { saved, saver, .. } = &mut *inner;
+        if let Err(e) = docs.save_all(
+            saver,
+            saved,
+            &mut places,
+            if only.is_some() {
+                Unsaved::Keep
+            } else {
+                Unsaved::Undo
+            },
+        ) {
+            if only.is_none() {
+                for t in &mut saved.tasks {
+                    if handed.tasks.contains(&t.id) {
+                        t.owner = from;
+                    }
+                }
+                return Err(unsaved("ownership changes", &e));
+            }
+            tracing::warn!("cannot save restored ownership: {e}");
+        }
+        self.workspaces.finish(places);
+        epics.finish(docs);
+        drop(inner);
+        if !handed.tasks.is_empty() {
+            self.publish();
+        }
+        Ok(handed)
     }
 
     /// Changes a task as a user asked, then saves and broadcasts if `f`
@@ -2085,7 +2188,7 @@ impl Tasks {
     /// Cancels task `id` with `f`, which refuses or changes it. With
     /// `release`, its workspace, which must be active and claimed by the
     /// caller, becomes a standalone one in the same change, so the two never
-    /// disagree; a change tasks.json didn't take is undone and refused.
+    /// disagree; a change SQLite didn't take is undone and refused.
     fn cancel<R>(
         &self,
         id: TaskId,
@@ -2123,8 +2226,6 @@ impl Tasks {
         if result.is_err() {
             return Some(result);
         }
-        // The workspace first: a crash before the task's change leaves it
-        // without an owner, and `restore` gives it back.
         let mut places = None;
         let saved = match workspace.filter(|_| release) {
             None => self.try_save(&mut inner),
@@ -2135,9 +2236,7 @@ impl Tasks {
                     w.quiet_since = None;
                     w.git = None;
                 }
-                places
-                    .save()
-                    .and_then(|()| Self::save_with_places(&mut inner))
+                Self::save_with_places(&mut inner, places)
             }
         };
         if let Err(error) = saved {
@@ -2214,7 +2313,10 @@ impl Tasks {
         let mut inner = self.inner.lock().unwrap();
         let id = inner.saved.next_id.max(1);
         let task = make(id, &inner.saved.tasks).map_err(CreateError::Invalid)?;
-        let next_id = std::mem::replace(&mut inner.saved.next_id, id + 1);
+        let next = id
+            .checked_add(1)
+            .ok_or_else(|| CreateError::Unsaved("Task IDs exhausted".into()))?;
+        let next_id = std::mem::replace(&mut inner.saved.next_id, next);
         inner.saved.tasks.push(task);
         if let Err(error) = self.try_save(&mut inner) {
             inner.saved.tasks.pop();
@@ -2230,7 +2332,7 @@ impl Tasks {
     /// Deletes a finished task or a draft. Tasks depending on it take it
     /// as canceled, unless it was merged.
     fn remove(&self, id: TaskId) -> Result<(), String> {
-        let remove = |tasks: &mut Vec<Task>| {
+        let remove = |tasks: &mut Vec<Task>| -> Result<(), String> {
             let index = tasks
                 .iter()
                 .position(|task| task.id == id)
@@ -2243,18 +2345,24 @@ impl Tasks {
             tasks.remove(index);
             Ok(())
         };
-        let removed = self.try_update_all(remove);
-        if removed.is_ok() {
-            // After tasks.json, so a crash leaves only an orphan, which
-            // `load` drops.
-            self.workspaces.transact(|saved| {
-                saved
-                    .workspaces
-                    .retain(|w| w.owner != Some(Owner::Task(id)));
-            });
+        let mut inner = self.inner.lock().unwrap();
+        let mut before = inner.saved.tasks.clone();
+        remove(&mut inner.saved.tasks)?;
+        settled(&mut before, &mut inner.saved.tasks);
+        let mut places = self.workspaces.stage();
+        places
+            .records()
+            .workspaces
+            .retain(|w| w.owner != Some(Owner::Task(id)));
+        if let Err(e) = Self::save_with_places(&mut inner, &mut places) {
+            inner.saved.tasks = before;
+            return Err(e);
         }
+        self.workspaces.finish(places);
+        drop(inner);
+        self.publish();
         self.wake();
-        removed
+        Ok(())
     }
 
     /// Moves task `id` into epic `epic`, which must be open, or out of its
@@ -2433,24 +2541,15 @@ impl Tasks {
         self.save(&mut inner);
     }
 
-    /// `tasks.json`, `workspaces.json`, and `oodi.db` as of one moment, as
-    /// if the server stopped then.
-    pub(crate) fn backup(
-        &self,
-        epics: &crate::epics::Epics,
-        staging: &std::path::Path,
-    ) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+    /// Include pending changes and the stop time only in the snapshot.
+    pub(crate) fn backup(&self, epics: &crate::epics::Epics, staging: &Path) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
         inner.saver.check()?;
         let before = inner.saved.stopped_at;
         inner.saved.stopped_at.get_or_insert_with(now);
-        let tasks = serde_json::to_vec_pretty(&inner.saved);
+        let result = epics.backup(staging, &inner.saved, &self.workspaces);
         inner.saved.stopped_at = before;
-        epics.backup(staging)?;
-        Ok(vec![
-            (FILE_NAME, tasks.map_err(|e| e.to_string())?),
-            (crate::workspaces::FILE_NAME, self.workspaces.backup()?),
-        ])
+        result
     }
 
     /// When the previous server shut down, if it did so cleanly. Kept until
@@ -2491,50 +2590,39 @@ impl Tasks {
         inner.unsent = false;
     }
 
-    /// Writes tasks.json once workspaces.json holds every workspace it
-    /// names. An error is for a change that's undone.
     fn try_save(&self, inner: &mut Inner) -> Result<(), String> {
-        if inner.saver.is_file() {
-            if let Err(error) = self.workspaces.ensure_saved() {
-                inner.saver.failed(error.clone());
-                return Err(unsaved("workspaces", &error));
+        self.workspaces.with_saved(|places, other| {
+            other.check().map_err(|e| unsaved("tasks", &e))?;
+            let result =
+                inner
+                    .saver
+                    .commit(Some(&inner.saved), None, other.pending().then_some(places));
+            if result.is_ok() && other.pending() {
+                other.record(Ok(()))?;
             }
-        }
-        inner
-            .saver
-            .save(&inner.saved)
-            .map_err(|error| unsaved("tasks", &error))
+            result.map_err(|e| unsaved("tasks", &e))
+        })
     }
 
-    /// `try_save` for a change made with a staged one of the workspaces,
-    /// which is saved, but whose lock the caller still holds.
-    fn save_with_places(inner: &mut Inner) -> Result<(), String> {
-        inner
-            .saver
-            .save(&inner.saved)
-            .map_err(|error| unsaved("tasks", &error))
+    fn save_with_places(
+        inner: &mut Inner,
+        places: &mut crate::saved_state::Staged<'_, crate::workspaces::Inner>,
+    ) -> Result<(), String> {
+        places
+            .save_with(&mut inner.saver, Some(&inner.saved), None)
+            .map_err(|e| unsaved("tasks and workspaces", &e))
     }
 
-    /// Saves what the file lacks, unless saving is off.
     pub(crate) fn save_pending(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
         if !inner.saver.can_retry() {
             return Ok(());
         }
-        let inner = &mut *inner;
-        self.workspaces.save_pending()?;
-        inner
-            .saver
-            .save(&inner.saved)
-            .map_err(|error| format!("oodi couldn't save its tasks ({error})"))
+        self.try_save(&mut inner)
     }
 
-    /// Saves them and their workspaces as they are, to see whether that
-    /// works.
     pub(crate) fn check_saving(&self) -> Result<(), String> {
-        let mut inner = self.inner.lock().unwrap();
-        self.workspaces.check_saving()?;
-        self.try_save(&mut inner)
+        self.try_save(&mut self.inner.lock().unwrap())
     }
 
     pub(crate) fn turn_off_saving(&self, why: &str) {
@@ -2565,58 +2653,6 @@ fn settled(before: &mut [Task], tasks: &mut [Task]) -> bool {
         }
     }
     changed
-}
-
-/// Gives tasks the workspaces naming them as owner that they lost to a
-/// crash before tasks.json was saved, and finishes promotions and releases
-/// a crash interrupted. Returns whether any task changed.
-fn reattach(tasks: &mut [Task], workspaces: &mut crate::workspaces::Saved) -> bool {
-    // Promoted, but saved before the workspace was.
-    for task in tasks.iter() {
-        let Some(ws) = task.workspace.and_then(|ws| workspaces.get_mut(ws)) else {
-            continue;
-        };
-        if ws.owner.is_none() {
-            ws.owner = Some(Owner::Task(task.id));
-        }
-    }
-    let mut changed = false;
-    for task in tasks.iter_mut().filter(|t| t.workspace.is_none()) {
-        let Some(owned) = workspaces
-            .workspaces
-            .iter_mut()
-            .find(|w| w.owner == Some(Owner::Task(task.id)))
-        else {
-            continue;
-        };
-        if task.released_workspace == Some(owned.id) {
-            owned.owner = None;
-        } else {
-            task.workspace = Some(owned.id);
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// Drops the workspaces of deleted tasks, which a crash after deleting
-/// one left. One naming a task tasks.json never had (numbered from
-/// `next_id`) that is set up was being promoted: it stays, standalone.
-fn drop_orphans(tasks: &[Task], next_id: TaskId, workspaces: &mut crate::workspaces::Saved) {
-    workspaces.workspaces.retain_mut(|w| {
-        // Epics' workspaces are theirs to clean up.
-        let Some(owner) = w.owner.and_then(Owner::task) else {
-            return true;
-        };
-        if tasks.iter().any(|t| t.id == owner) {
-            return true;
-        }
-        if owner >= next_id && w.phase == WorkspacePhase::Active {
-            w.owner = None;
-            return true;
-        }
-        false
-    });
 }
 
 pub(crate) fn now() -> u64 {
@@ -3777,17 +3813,7 @@ async fn act_inner(
                 return Err(MERGING.into());
             }
             // Confirmed by the user, so the worktree's changes go too.
-            runner::clean_up(state, &task, keep_branch, true).await?;
-            let mgr = state.read().await;
-            mgr.tasks.update(id, |task| {
-                if !task.phase.finished() {
-                    task.end_checks();
-                    task.phase = Phase::Done;
-                    task.finished_at = Some(now());
-                }
-                task.attention = None;
-            });
-            Ok(())
+            runner::clean_up(state, &task, keep_branch, true).await
         }
         TaskAction::Delete => state.read().await.tasks.remove(id),
         TaskAction::UpdateDraft { request, epic } => {
@@ -4486,7 +4512,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn usage_is_not_saved_by_the_retry() {
         let dir = crate::epics::Scratch::new();
-        let path = dir.path().join("tasks.json");
+        let disk = || loaded_from(dir.path()).tasks.list();
         let mgr = loaded_from(dir.path());
         let id = create(&mgr, spec()).unwrap();
         let pane = Uuid::new_v4();
@@ -4494,16 +4520,16 @@ pub(crate) mod tests {
             let claude = AgentCli::Claude;
             task.steps = vec![launched(StepKind::Implement, claude, pane, 10_000, None)];
         });
-        let before = std::fs::read(&path).unwrap();
+        let before = disk();
         let accepted = [sample("claude", 15_000, tokens(100.0, 10.0))];
         mgr.tasks.record_usage(pane, &accepted);
         let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
         crate::saved_state::spawn(state.clone());
         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-        assert!(std::fs::read(&path).unwrap() == before);
+        assert!(disk() == before);
         // Stopping or upgrading does.
         state.read().await.save_pending().unwrap();
-        assert!(std::fs::read(&path).unwrap() != before);
+        assert!(disk() != before);
     }
 
     #[test]
@@ -5584,24 +5610,25 @@ esac
     }
 
     #[test]
-    fn setup_reattaches_a_workspace_saved_before_a_crash() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mgr = loaded_from(&dir);
+    fn setup_retries_the_pair_after_a_failed_save() {
+        let dir = crate::epics::Scratch::new();
+        let mgr = loaded_from(dir.path());
         let id = create(&mgr, spec()).unwrap();
-        let before = std::fs::read(dir.join("tasks.json")).unwrap();
+        let lock = crate::database::block(dir.path());
         assert_eq!(mgr.tasks.own_workspace(id), Ok(1));
-        // As if it stopped before it wrote tasks.json.
-        std::fs::write(dir.join("tasks.json"), before).unwrap();
-        let again = loaded_from(&dir);
+        assert_eq!(mgr.tasks.get(id).unwrap().workspace, Some(1));
+        drop(lock);
+        let before = loaded_from(dir.path());
+        assert!(before.workspaces.list().is_empty());
+        assert_eq!(before.tasks.get(id).unwrap().workspace, None);
+        mgr.save_pending().unwrap();
+        let again = loaded_from(dir.path());
         assert_eq!(again.tasks.get(id).unwrap().workspace, Some(1));
-        assert_eq!(again.tasks.own_workspace(id), Ok(1));
         assert_eq!(again.workspaces.list().len(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn deleting_drops_the_workspace_even_after_a_crash() {
+    fn deleting_removes_the_workspace_in_the_same_commit() {
         let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let mgr = loaded_from(&dir);
@@ -5610,18 +5637,17 @@ esac
         mgr.tasks.own_workspace(id).unwrap();
         mgr.tasks.own_workspace(kept).unwrap();
         mgr.tasks.update(id, |t| t.phase = Phase::Canceled);
-        let workspaces = dir.join(crate::workspaces::FILE_NAME);
-        let before = std::fs::read(&workspaces).unwrap();
+        let lock = crate::database::block(&dir);
+        assert!(mgr.tasks.remove(id).is_err());
+        assert!(mgr.tasks.get(id).is_some());
+        assert_eq!(mgr.workspaces.list().len(), 2);
+        drop(lock);
         mgr.tasks.remove(id).unwrap();
-        assert_eq!(mgr.workspaces.list().len(), 1);
-        // As if it stopped before it wrote workspaces.json.
-        std::fs::write(&workspaces, before).unwrap();
         let again = loaded_from(&dir);
         let left: Vec<_> = again.workspaces.list().iter().map(|w| w.owner).collect();
         assert_eq!(left, [Some(Owner::Task(kept))]);
-        let saved: crate::workspaces::Saved =
-            serde_json::from_slice(&std::fs::read(&workspaces).unwrap()).unwrap();
-        assert_eq!(saved.workspaces.len(), 1);
+        assert_eq!(create(&again, spec()).unwrap(), 3);
+        assert_eq!(again.tasks.own_workspace(3), Ok(3));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -5629,11 +5655,14 @@ esac
     fn never_reuses_a_workspace_id_a_task_names() {
         let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let mgr = loaded_from(&dir);
+        let mgr = manager();
         let first = create(&mgr, spec()).unwrap();
         assert_eq!(mgr.tasks.own_workspace(first), Ok(1));
-        // workspaces.json is lost.
-        std::fs::remove_file(dir.join(crate::workspaces::FILE_NAME)).unwrap();
+        std::fs::write(
+            dir.join(FILE_NAME),
+            serde_json::to_vec(&mgr.tasks.inner.lock().unwrap().saved).unwrap(),
+        )
+        .unwrap();
         let again = loaded_from(&dir);
         let second = create(&again, spec()).unwrap();
         assert_eq!(again.tasks.own_workspace(second), Ok(2));
@@ -5756,7 +5785,7 @@ esac
             .contains("stages changed"));
         assert_eq!(clis(stages().await), [AgentCli::Claude, AgentCli::Agy]);
 
-        // Kept in tasks.json.
+        // Kept across restarts.
         let other = manager();
         other.tasks.load(path);
         assert_eq!(

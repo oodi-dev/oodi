@@ -616,11 +616,16 @@ fn move_epics(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?
     {
         let error = |e: Box<dyn std::error::Error>| format!("oodi.db: {e}");
-        let mut db = crate::database::Database::open(staged, None).map_err(error)?;
-        let mut value = serde_json::to_value(db.saved()).map_err(|e| e.to_string())?;
+        let (saved, _) = crate::database::inspect(staged)
+            .map_err(error)?
+            .ok_or("missing database")?;
+        let mut value = serde_json::to_value(saved).map_err(|e| e.to_string())?;
         change(&mut value)?;
-        db.save(&serde_json::from_value(value).map_err(|e| e.to_string())?)
-            .map_err(error)
+        crate::database::restore_epics(
+            staged,
+            &serde_json::from_value(value).map_err(|e| e.to_string())?,
+        )
+        .map_err(error)
     } else {
         edit(staged, epics::FILE_NAME, change)
     }

@@ -457,7 +457,7 @@ Repository: {}, no pull request\n\n\
         append(&dir, 5, "done", "## #5 B: done 2026-01-02\n\nTwo.\n")
             .await
             .unwrap();
-        // Again, as after a crash before tasks.json recorded it.
+        // Again, as after a crash before the task recorded it.
         append(&dir, 5, "done", "## #5 B: done 2026-01-02\n\nTwo.\n")
             .await
             .unwrap();

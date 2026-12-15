@@ -844,8 +844,8 @@ fn links_stay_in_the_state_directory() {
 }
 
 #[test]
-fn both_archive_formats_replace_the_old_database_and_its_sidecars() {
-    for format in [1, 2] {
+fn all_archive_formats_replace_the_old_database_and_its_sidecars() {
+    for format in [1, 2, 3] {
         let old = Scratch::new();
         let dir = Scratch::new();
         let mut items = backup();
@@ -859,7 +859,14 @@ fn both_archive_formats_replace_the_old_database_and_its_sidecars() {
         if format == 1 {
             items.push(("state/epics.json", Item::File(json)));
         } else {
-            drop(crate::database::Database::open(old.path(), Some(&saved)).unwrap());
+            if format == 2 {
+                crate::database::schema_one(old.path(), &saved);
+            } else {
+                drop(
+                    crate::database::Database::open(old.path(), Some(&saved), &Default::default())
+                        .unwrap(),
+                );
+            }
             items.push((
                 "state/oodi.db",
                 Item::File(std::fs::read(old.path().join("oodi.db")).unwrap()),

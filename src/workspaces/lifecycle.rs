@@ -233,14 +233,21 @@ async fn set_up(
         let mgr = state.read().await;
         window_of(&mgr, created.pane_id)
     };
-    state.read().await.workspaces.update(ws.id, |w| {
+    let record = |w: &mut Workspace| {
         w.worktree = Some(created.path.clone());
         w.window_id = window_id;
         w.shell_pane = Some(created.pane_id);
         if !w.cleaned_up() {
             w.phase = WorkspacePhase::Active;
+            w.error = None;
         }
-    });
+    };
+    let mgr = state.read().await;
+    if let Some(task) = ws.owner.and_then(super::Owner::task) {
+        mgr.tasks.workspace_transition(task, ws.id, record)?;
+    } else {
+        mgr.workspaces.update(ws.id, record);
+    }
     Ok(())
 }
 
@@ -450,6 +457,13 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
         .get(id)
         .ok_or_else(|| missing(id))?;
     if ws.cleaned_up() {
+        if let Some(task) = ws.owner.and_then(super::Owner::task) {
+            state
+                .read()
+                .await
+                .tasks
+                .workspace_transition(task, id, |_| {})?;
+        }
         return Ok(());
     }
     let root = ws.repo_root.as_deref().map(Path::new);
@@ -529,12 +543,17 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
         }
     }
     broadcast_state(&mgr);
-    mgr.workspaces.update(id, |ws| {
+    let record = |ws: &mut Workspace| {
         ws.branch = branch;
         ws.phase = WorkspacePhase::CleanedUp;
         ws.error = None;
         ws.cleaned_up_at = Some(crate::tasks::now());
-    });
+    };
+    if let Some(task) = ws.owner.and_then(super::Owner::task) {
+        mgr.tasks.workspace_transition(task, id, record)?;
+    } else {
+        mgr.workspaces.update(id, record);
+    }
     Ok(())
 }
 

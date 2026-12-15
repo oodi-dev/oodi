@@ -37,6 +37,20 @@ async fn app() -> (AppState, Scratch, Uuid, EpicId, EpicId) {
     (state, scratch, pane, mine, other)
 }
 
+async fn persist_epics(state: &AppState, scratch: &Scratch) {
+    let mgr = state.read().await;
+    let saved = super::Saved {
+        next_id: 3,
+        epics: mgr.epics.list(),
+    };
+    crate::database::schema_one(scratch.path(), &saved);
+    let loaded = crate::saved_state::load(scratch.path());
+    mgr.tasks
+        .restore(scratch.path(), loaded.tasks, loaded.workspaces);
+    mgr.epics.restore(scratch.path(), loaded.epics);
+    mgr.epics.set_dir(scratch.path().to_owned());
+}
+
 async fn epic(state: &AppState, title: &str) -> EpicId {
     let new = NewEpic {
         title: title.into(),
@@ -413,7 +427,7 @@ async fn switching_a_paused_step_rechecks_planner_authority_and_survives_restart
 
     let (state, scratch, planner, mine, other) = app().await;
     let path = scratch.path().join("tasks.json");
-    state.read().await.tasks.load(path.clone());
+    persist_epics(&state, &scratch).await;
     let ws = plan_in(&state, planner, mine).await;
     let id = control_create(&state, TaskCaller::default(), false, Some(mine))
         .await
@@ -1702,7 +1716,7 @@ async fn epics_stay_while_tasks_or_workspaces_did_not_load() {
     for name in [crate::tasks::FILE_NAME, crate::workspaces::FILE_NAME] {
         let (state, scratch, pane, mine, _) = app().await;
         let path = scratch.path().join(crate::tasks::FILE_NAME);
-        state.read().await.tasks.load(path.clone());
+        persist_epics(&state, &scratch).await;
         plan_in(&state, pane, mine).await;
         draft(&state, Some(mine)).await;
         let owner = crate::session::SessionOwner::Epic { id: mine };
@@ -1712,7 +1726,7 @@ async fn epics_stay_while_tasks_or_workspaces_did_not_load() {
             .open_owned_window(owner, "docs".into(), None)
             .await
             .unwrap();
-        std::fs::write(scratch.path().join(name), "{").unwrap();
+        std::fs::write(scratch.path().join(format!("{name}.damaged-5")), "{").unwrap();
         // Also at a later start, with the damage only in the copy.
         for _ in 0..2 {
             state.read().await.tasks.load(path.clone());

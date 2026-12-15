@@ -289,10 +289,8 @@ pub async fn promote(
 impl super::Tasks {
     /// Adds the task `make` returns, given its number, as the owner of
     /// workspace `ws`, which must still be `usable`, changed by `place`.
-    /// The two change under one lock, or not at all. workspaces.json is
-    /// written first: until tasks.json is, `restore` takes the workspace as
-    /// standalone, on the branch it's on.
-    fn adopt(
+    /// Commit both changes before publishing either.
+    pub(super) fn adopt(
         &self,
         ws: WorkspaceId,
         make: impl FnOnce(TaskId) -> Task,
@@ -313,11 +311,9 @@ impl super::Tasks {
             ..make(id)
         };
         let next_id = inner.saved.next_id;
-        inner.saved.next_id = id + 1;
+        inner.saved.next_id = id.checked_add(1).ok_or("Task IDs exhausted")?;
         inner.saved.tasks.push(task);
-        let saved = places
-            .save()
-            .and_then(|()| Self::save_with_places(&mut inner));
+        let saved = Self::save_with_places(&mut inner, &mut places);
         if let Err(error) = saved {
             inner.saved.tasks.pop();
             inner.saved.next_id = next_id;

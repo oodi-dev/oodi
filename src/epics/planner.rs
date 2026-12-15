@@ -299,10 +299,7 @@ fn together<R>(
     let mut epics = mgr.epics.stage();
     let mut places = mgr.workspaces.stage();
     let result = f(epics.records().get_mut(id)?, places.records())?;
-    // The epic first: should a crash leave it alone on disk, it starts
-    // nothing, as a workspace in setup would.
-    epics.save()?;
-    places.save()?;
+    epics.save_with_places(&mut places)?;
     mgr.workspaces.finish(places);
     mgr.epics.finish(epics);
     Ok(result)

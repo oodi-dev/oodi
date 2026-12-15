@@ -913,7 +913,6 @@ impl SessionManager {
 
     /// Saves the tasks, workspaces, and epics their files lack, trying each.
     pub fn save_pending(&self) -> Result<(), String> {
-        // Tasks save the workspaces first.
         let tasks = self.tasks.save_pending();
         let workspaces = self.workspaces.save_pending();
         self.epics.save_pending().and(workspaces).and(tasks)

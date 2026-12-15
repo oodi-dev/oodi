@@ -1096,20 +1096,7 @@ pub async fn delete(state: &AppState, id: EpicId) -> Result<(), String> {
         return Err(error);
     }
     let mgr = state.read().await;
-    // Its folder is gone, so this is kept even if it can't be saved at once.
-    mgr.tasks.update_all(|tasks| {
-        for task in tasks.iter_mut().filter(|t| t.epic == Some(id)) {
-            task.epic = None;
-        }
-        mgr.epics.remove(id);
-        ((), true)
-    });
-    let owned = Some(crate::workspaces::Owner::Epic(id));
-    mgr.workspaces.transact(|saved| {
-        saved
-            .workspaces
-            .retain(|w| !(w.owner == owned && w.cleaned_up()));
-    });
+    mgr.tasks.forget_epic(&mgr.epics, id);
     drop(mgr);
     let mut mgr = state.write().await;
     if mgr
