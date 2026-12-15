@@ -123,7 +123,7 @@ pub fn branch(number: u64) -> String {
 }
 
 /// Where epic `id`'s compaction `number` has its worktree.
-fn worktree_path(root: &Path, id: EpicId, number: u64) -> PathBuf {
+pub(crate) fn worktree_path(root: &Path, id: EpicId, number: u64) -> PathBuf {
     root.join(folder::COMPACTIONS)
         .join(format!("{id}-{number}"))
 }

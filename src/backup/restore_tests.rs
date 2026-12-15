@@ -217,6 +217,7 @@ fn only_a_backups_places_are_written() {
         "state/../state.json",
         "state/./state.json",
         "state//state.json",
+        "state/state.json//",
         "state/epics/3/../../../x",
         "state/epics/..",
         "state/epics/x/doc",
@@ -297,6 +298,17 @@ fn refused() -> Vec<(&'static str, Vec<u8>, &'static str)> {
             altered(|m| m.format = FORMAT + 1),
             "install that version",
         ),
+        ("format zero", altered(|m| m.format = 0), "damaged"),
+        (
+            "a version that isn't one",
+            altered(|m| m.oodi = "latest".into()),
+            "damaged",
+        ),
+        (
+            "half a version",
+            altered(|m| m.oodi = "0.1".into()),
+            "damaged",
+        ),
         (
             "a later oodi",
             altered(|m| m.oodi = "999.0.0".into()),
@@ -319,6 +331,40 @@ fn refused() -> Vec<(&'static str, Vec<u8>, &'static str)> {
                 Item::Link("../../../x".into()),
             )])),
             "outside the state directory",
+        ),
+        (
+            "a link with a slash after its name",
+            whole(&with(vec![(
+                "state/epics/3/l/",
+                Item::Link("../../../x".into()),
+            )])),
+            "isn't a directory",
+        ),
+        (
+            "a file with a slash after its name",
+            whole(&with(vec![("state/epics/3/l/", file("x"))])),
+            "isn't a directory",
+        ),
+        (
+            "a compaction's worktree that is a link",
+            whole(&with(vec![
+                ("state/epics/.compactions/", Item::Dir),
+                ("state/epics/.compactions/3-1", Item::Link("../3".into())),
+            ])),
+            "isn't a directory",
+        ),
+        (
+            "a compaction that names another directory",
+            whole(&with(vec![("state/epics.json", compacting("/home/me"))])),
+            "isn't its worktree",
+        ),
+        (
+            "a compaction that names another's worktree",
+            whole(&with(vec![(
+                "state/epics.json",
+                compacting("/old/oodi/epics/.compactions/3-2"),
+            )])),
+            "isn't its worktree",
         ),
         (
             "a write through a link",
@@ -384,10 +430,11 @@ fn a_refused_archive_changes_nothing() {
         let error = restore(&archive, dir.path()).expect_err(what);
         assert!(error.contains(says), "{what}: {error}");
         assert_eq!(tree(dir.path()), before, "{what}");
-        // Nor is a new profile made.
-        let new = dir.path().join("new");
-        restore(&archive, &new).expect_err(what);
-        assert!(!new.exists(), "{what}");
+        // Nor is a new profile made: its lock stays, as another may hold it.
+        let new = Scratch::new();
+        restore(&archive, &new.path().join("new")).expect_err(what);
+        assert!(tree(&new.path().join("new")).is_empty(), "{what}");
+        assert!(new.path().join("new/state.lock").exists());
     }
 }
 
@@ -405,8 +452,8 @@ fn a_running_profile_is_refused() {
 /// Unpacks the backup beside the profile in `dir`, ready to swap.
 fn staged(dir: &Path) -> Staging {
     let staging = Staging::named(dir, UNPACKING).unwrap();
-    let manifest = unpack(&whole(&backup())[..], staging.path()).unwrap();
-    settle(staging.path(), dir, &manifest).unwrap();
+    let manifest = unpack(&whole(&backup())[..], staging.path(), &flush).unwrap();
+    settle(staging.path(), dir, &manifest, &flush).unwrap();
     staging
 }
 
@@ -416,7 +463,7 @@ fn a_swap_cut_short_is_undone() {
         let dir = Scratch::new();
         profile(dir.path());
         let mut moves = 0;
-        swap(dir.path(), &staged(dir.path()), || moves += 1).unwrap();
+        swap(dir.path(), &staged(dir.path()), &flush, || moves += 1).unwrap();
         moves
     };
     assert!(moves > 10, "{moves}");
@@ -429,7 +476,7 @@ fn a_swap_cut_short_is_undone() {
         staging.keep();
         let mut moved = 0;
         let crashed = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            swap(dir.path(), &staging, || {
+            swap(dir.path(), &staging, &flush, || {
                 moved += 1;
                 assert!(moved < cut, "crash");
             })
@@ -458,7 +505,7 @@ fn a_failed_swap_puts_the_old_state_back() {
     let staging = staged(dir.path());
     // In the way of one of the last moves.
     let blocked = dir.path().join("state.passkeys");
-    let error = swap(dir.path(), &staging, || {
+    let error = swap(dir.path(), &staging, &flush, || {
         let _ = std::fs::create_dir(&blocked);
     })
     .unwrap_err();
@@ -568,16 +615,177 @@ fn a_compactions_worktree_works_where_it_is_restored() {
     assert!(listed.contains(&tree), "{listed}");
 }
 
+/// `epics.json` with one epic, compacting in `worktree`.
+fn compacting(worktree: &str) -> Item {
+    let epics = serde_json::json!({ "next_id": 4, "epics": [{
+        "id": 3, "title": "/old/oodi", "state": "open", "repo": "/old/oodi/r", "created_at": 1,
+        "compactions": 1,
+        "compaction": {
+            "number": 1, "docs": [], "all": true, "base": "b", "agent": "claude",
+            "phase": "closing", "worktree": worktree, "started_at": 1,
+        },
+    }] });
+    file(&epics.to_string())
+}
+
+/// Only paths move, never a text that reads like one.
 #[test]
 fn paths_in_the_old_state_directory_move() {
+    let id = uuid::Uuid::new_v4();
+    let sessions = serde_json::json!([{ "id": id, "name": "/old/oodi", "active_window": 0,
+        "windows": [{ "name": "/old/oodi", "panes": [
+            { "title": "/old/oodi", "cwd": "/old/oodi/epics/3",
+              "editor": { "files": ["/old/oodi/a", "/b"], "active": "/old/oodi/a" } },
+            { "cwd": "/old/oodi-2/x" },
+            { "cwd": "/old/oodi", "cwd_remote": true },
+        ] }] }]);
     let dir = Scratch::new();
-    let epics = r#"{"a":["/old/oodi/epics/3","/old/oodi-2/x","see /old/oodi"],"b":"/old/oodi"}"#;
+    std::fs::write(dir.path().join("state.json"), sessions.to_string()).unwrap();
+    // Also one whose state was copied by hand before.
+    let Item::File(epics) = compacting("/older/epics/.compactions/3-1") else {
+        unreachable!()
+    };
     std::fs::write(dir.path().join(epics::FILE_NAME), epics).unwrap();
-    move_paths(dir.path(), "/old/oodi", Path::new("/new")).unwrap();
-    let moved = std::fs::read_to_string(dir.path().join(epics::FILE_NAME)).unwrap();
-    let expected = r#"{"a":["/new/epics/3","/old/oodi-2/x","see /old/oodi"],"b":"/new"}"#;
-    let json = |text: &str| serde_json::from_str::<Value>(text).unwrap();
-    assert_eq!(json(&moved), json(expected));
+    move_panes(dir.path(), "/old/oodi", Path::new("/new")).unwrap();
+    move_epics(dir.path(), "/old/oodi", Path::new("/new")).unwrap();
+    let json = |name: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(dir.path().join(name)).unwrap()).unwrap()
+    };
+    let window = &json("state.json")[0]["windows"][0];
+    assert_eq!(json("state.json")[0]["name"], "/old/oodi");
+    assert_eq!(window["name"], "/old/oodi");
+    let panes = &window["panes"];
+    assert_eq!(panes[0]["title"], "/old/oodi");
+    assert_eq!(panes[0]["cwd"], "/new/epics/3");
+    assert_eq!(
+        panes[0]["editor"]["files"],
+        serde_json::json!(["/new/a", "/b"])
+    );
+    assert_eq!(panes[0]["editor"]["active"], "/new/a");
+    assert_eq!(panes[1]["cwd"], "/old/oodi-2/x");
+    assert_eq!(panes[2]["cwd"], "/old/oodi");
+    let epic = &json(epics::FILE_NAME)["epics"][0];
+    assert_eq!(epic["title"], "/old/oodi");
+    assert_eq!(epic["repo"], "/new/r");
+    assert_eq!(
+        epic["compaction"]["worktree"],
+        "/new/epics/.compactions/3-1"
+    );
+}
+
+/// Moving matching files out of, or into, what a link names.
+#[cfg(unix)]
+#[test]
+fn shared_directories_that_are_links_are_refused() {
+    for name in SHARED {
+        let (dir, outside) = (Scratch::new(), Scratch::new());
+        profile(dir.path());
+        let linked = dir.path().join(name);
+        let _ = std::fs::remove_dir_all(&linked);
+        for file in [CHAT, "7", &format!("{}-1", uuid::Uuid::new_v4())] {
+            std::fs::write(outside.path().join(file), "outside").unwrap();
+        }
+        let untouched = tree(outside.path());
+        std::os::unix::fs::symlink(outside.path(), &linked).unwrap();
+        let error = restore(&whole(&backup()), dir.path()).unwrap_err();
+        assert!(error.contains("is a link"), "{name}: {error}");
+        assert_eq!(tree(outside.path()), untouched, "{name}");
+        assert_eq!(cut_short(dir.path()), None);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("state.token")).unwrap(),
+            "old"
+        );
+
+        // Nor when undoing a swap cut short, if it became one since.
+        std::fs::remove_file(&linked).unwrap();
+        let staging = staged(dir.path());
+        staging.keep();
+        let crashed = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            swap(dir.path(), &staging, &flush, || panic!("crash"))
+        }));
+        assert!(crashed.is_err());
+        let _ = std::fs::remove_dir_all(&linked);
+        std::os::unix::fs::symlink(outside.path(), &linked).unwrap();
+        let error = restore(&whole(&backup()), dir.path()).unwrap_err();
+        assert!(error.contains("is a link"), "{name}: {error}");
+        assert_eq!(tree(outside.path()), untouched, "{name}");
+        assert!(cut_short(dir.path()).is_some());
+    }
+}
+
+/// `--profile state.paused` keeps its state in a directory of that name.
+#[test]
+fn profiles_named_like_state_files_stay() {
+    let kept = ["state.users", "tasks.json.damaged-1", "state.last-backup"];
+    for name in ["state.paused", "state.passkeys", JOURNAL] {
+        let dir = Scratch::new();
+        profile(dir.path());
+        std::fs::remove_file(dir.path().join("state.last-backup")).unwrap();
+        let sibling = dir.path().join(name);
+        for at in kept.iter().map(|name| dir.path().join(name)) {
+            std::fs::create_dir(&at).unwrap();
+            std::fs::write(at.join("state.json"), "kept").unwrap();
+        }
+        std::fs::create_dir(&sibling).unwrap();
+        std::fs::write(sibling.join("state.json"), "kept").unwrap();
+        let running = ProfileLock::acquire(&sibling.join("state.json")).unwrap();
+        let before = tree(dir.path());
+        let error = restore(&whole(&backup()), dir.path()).unwrap_err();
+        assert!(error.contains("in the way"), "{name}: {error}");
+        assert_eq!(tree(dir.path()), before, "{name}");
+        // It isn't a pause or a journal either.
+        assert!(!pause::Automation::load(&dir.path().join("state.json")).paused());
+        assert_eq!(cut_short(dir.path()), None);
+
+        // Those the backup doesn't bring are in nobody's way.
+        drop(running);
+        std::fs::remove_dir_all(&sibling).unwrap();
+        let restored = restore(&whole(&backup()), dir.path()).unwrap();
+        for name in kept {
+            let file = dir.path().join(name).join("state.json");
+            assert_eq!(std::fs::read_to_string(file).unwrap(), "kept");
+            assert!(!exists(&restored.aside.as_ref().unwrap().join(name)));
+        }
+    }
+}
+
+/// Data the disk didn't take must not pass for a restored state.
+#[cfg(unix)]
+#[test]
+fn a_failed_flush_changes_nothing() {
+    let failing = |at: usize, lasting: bool| {
+        let calls = std::cell::Cell::new(0);
+        move |_: &std::fs::File| {
+            calls.set(calls.get() + 1);
+            match calls.get() == at || (lasting && calls.get() > at) {
+                true => Err(ErrorKind::StorageFull.into()),
+                false => Ok(()),
+            }
+        }
+    };
+    for lasting in [false, true] {
+        let mut at = 1;
+        let mut interrupted = 0;
+        loop {
+            let dir = Scratch::new();
+            profile(dir.path());
+            let before = tree(dir.path());
+            let archive = whole(&backup());
+            if restore_locked(&archive[..], dir.path(), &failing(at, lasting)).is_ok() {
+                break;
+            }
+            // Undoing may fail too: then the next restore does it.
+            if cut_short(dir.path()).is_some() {
+                interrupted += 1;
+                restore(b"", dir.path()).unwrap_err();
+            }
+            assert_eq!(tree(dir.path()), before, "{at}, lasting: {lasting}");
+            at += 1;
+        }
+        // Each file, the staged directories, and both sides of the moves.
+        assert!(at > 12, "{at}");
+        assert_eq!(interrupted > 0, lasting);
+    }
 }
 
 #[cfg(unix)]
@@ -588,6 +796,8 @@ fn links_stay_in_the_state_directory() {
         ("state/epics/3/l", "../4/design.md", false),
         ("state/epics/3/l", "../../chats", false),
         ("state/epics/3/l", "../../../x", true),
+        ("state/epics/3/l/", "../../../x", true),
+        ("state//epics/3/l", "../../../x", true),
         ("state/epics/3/l", "/etc/passwd", true),
         // `a` may be a link.
         ("state/epics/3/l", "a/../b", true),

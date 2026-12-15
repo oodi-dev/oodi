@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::auth::Principal;
+use crate::team::Team;
 use crate::ws::control::ServerMessage;
 use crate::AppState;
 
@@ -52,12 +53,13 @@ pub struct Automation {
 
 impl Automation {
     /// Paused while `state.paused` is there, whatever it holds, and if that
-    /// can't be told.
+    /// can't be told. A directory is a profile of that name.
     pub fn load(state_file: &Path) -> Self {
         let file = path(state_file);
         let pause = match std::fs::read(&file) {
             Ok(bytes) => Some(serde_json::from_slice(&bytes).unwrap_or_default()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) if file.is_dir() => None,
             Err(error) => {
                 tracing::warn!("{}: {error}", file.display());
                 Some(AutomationPause::default())
@@ -113,13 +115,34 @@ impl Automation {
     }
 }
 
-/// Resumes automation and tells every tab.
-pub async fn resume(state: &AppState) -> Result<(), String> {
+#[derive(Debug, PartialEq)]
+pub enum ResumeError {
+    /// Who asked isn't an admin, or stopped being one.
+    Refused,
+    Failed(String),
+}
+
+/// Resumes automation and tells every tab. In team mode `principal` must be an
+/// admin, also once the lock is had.
+pub async fn resume(
+    state: &AppState,
+    team: Option<&Team>,
+    principal: Option<&Principal>,
+) -> Result<(), ResumeError> {
     let mut mgr = state.write().await;
-    if !mgr.automation.paused() {
+    let resume = || match mgr.automation.paused() {
+        true => mgr.automation.resume().map(|()| true),
+        false => Ok(false),
+    };
+    let resumed = match team {
+        Some(team) => team
+            .still_admin(&mgr, principal, resume)
+            .ok_or(ResumeError::Refused)?,
+        None => resume(),
+    };
+    if !resumed.map_err(ResumeError::Failed)? {
         return Ok(());
     }
-    mgr.automation.resume()?;
     tracing::info!("automation resumed");
     let config = Box::new(mgr.refresh_config().clone());
     let message = serde_json::to_string(&ServerMessage::Config { config }).unwrap();
@@ -179,9 +202,15 @@ pub(crate) async fn api_resume(
     if let Some(refused) = crate::auth::refuse_non_admin(principal.as_deref()) {
         return refused;
     }
-    match resume(&state).await {
+    let team = crate::team::get().map(|team| &**team);
+    match resume(&state, team, principal.as_deref()).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+        Err(ResumeError::Refused) => {
+            (StatusCode::FORBIDDEN, crate::auth::NOT_ADMIN).into_response()
+        }
+        Err(ResumeError::Failed(error)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
+        }
     }
 }
 
@@ -266,6 +295,7 @@ mod tests {
         assert!(!Automation::load(&state_file).paused());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pause_that_cannot_be_read_or_removed_stays() {
         let dir = Scratch::new();
@@ -273,15 +303,18 @@ mod tests {
         std::fs::write(path(&state_file), "damaged").unwrap();
         assert!(Automation::load(&state_file).paused());
         std::fs::remove_file(path(&state_file)).unwrap();
-        std::fs::create_dir(path(&state_file)).unwrap();
+        std::os::unix::fs::symlink("state.paused", path(&state_file)).unwrap();
         let automation = Automation::load(&state_file);
         assert!(automation.paused());
+        std::fs::remove_file(path(&state_file)).unwrap();
+        std::fs::create_dir(path(&state_file)).unwrap();
         assert!(automation.resume().is_err());
         assert!(automation.paused());
+        // At a start, it's a profile's.
+        assert!(!Automation::load(&state_file).paused());
     }
 
-    #[tokio::test]
-    async fn nothing_that_starts_agents_runs_while_paused() {
+    fn paused(dir: &Scratch) -> AppState {
         let (exit_tx, _) = tokio::sync::mpsc::unbounded_channel();
         let (meta_tx, _) = tokio::sync::mpsc::unbounded_channel();
         let mut manager = crate::session::manager::SessionManager::new(
@@ -292,11 +325,48 @@ mod tests {
             8004,
             None,
         );
-        let dir = Scratch::new();
         let state_file = dir.path().join("state.json");
         write(&state_file, &AutomationPause::default()).unwrap();
         manager.set_automation(Automation::load(&state_file));
-        let state: AppState = std::sync::Arc::new(tokio::sync::RwLock::new(manager));
+        std::sync::Arc::new(tokio::sync::RwLock::new(manager))
+    }
+
+    /// An admin demoted, or whose pane closed, while the request waits.
+    #[tokio::test]
+    async fn a_lost_role_refuses_a_resume_underway() {
+        use crate::team::users::Role;
+        let dir = Scratch::new();
+        let state = paused(&dir);
+        let state_file = dir.path().join("state.json");
+        let team = Team::new("http://localhost:5173", &state_file, &"t".repeat(32)).unwrap();
+        let (ada, _) = team.add_test_member(Role::Admin);
+        let pane = uuid::Uuid::new_v4();
+        let gone = Principal::Pane { pane, owner: ada };
+        let refused = Err(ResumeError::Refused);
+        assert_eq!(super::resume(&state, Some(&team), None).await, refused);
+        let member = Principal::Member(ada);
+        for principal in [gone, member] {
+            let waits = state.read().await;
+            let mut resume = std::pin::pin!(super::resume(&state, Some(&team), Some(&principal)));
+            assert!(futures_util::poll!(&mut resume).is_pending());
+            if principal == member {
+                team.set_test_role(ada, Role::Member);
+            }
+            drop(waits);
+            assert_eq!(resume.await, refused);
+            assert!(state.read().await.automation.paused());
+            assert!(path(&state_file).exists());
+        }
+        team.set_test_role(ada, Role::Admin);
+        let resumed = super::resume(&state, Some(&team), Some(&member)).await;
+        assert_eq!(resumed, Ok(()));
+        assert!(!path(&state_file).exists());
+    }
+
+    #[tokio::test]
+    async fn nothing_that_starts_agents_runs_while_paused() {
+        let dir = Scratch::new();
+        let state = paused(&dir);
         let refused = || async {
             let epic = serde_json::json!({ "title": "Ship", "repo": "/x", "planner": true });
             let task = serde_json::json!({
@@ -325,7 +395,7 @@ mod tests {
         for error in refused().await {
             assert!(error.contains("Automation is paused"), "{error}");
         }
-        resume(&state).await.unwrap();
+        super::resume(&state, None, None).await.unwrap();
         for error in refused().await {
             assert!(!error.contains("Automation is paused"), "{error}");
         }

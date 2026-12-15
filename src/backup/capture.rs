@@ -75,7 +75,8 @@ pub(super) fn leaves(path: &str, target: &str) -> bool {
         return true;
     }
     // Below `state/`, without the link's own name.
-    let mut depth = path.split('/').count().saturating_sub(2);
+    let names = path.split('/').filter(|name| !name.is_empty()).count();
+    let mut depth = names.saturating_sub(2);
     let mut entered = false;
     for part in target.split('/') {
         match part {
@@ -373,19 +374,9 @@ fn records(
         ))
     };
     let (keys, taken) = match &access.team {
-        Some(team) => {
-            let pane_gone = match access.principal {
-                Some(Principal::Pane { pane, owner }) => mgr
-                    .find_pane(pane)
-                    .is_none_or(|pane| pane.owner != Some(owner)),
-                _ => false,
-            };
-            if pane_gone {
-                return Err(Error::Refused);
-            }
-            team.unchanged_for_admin(access.principal.as_ref(), take)
-                .ok_or(Error::Refused)?
-        }
+        Some(team) => team
+            .still_admin(&mgr, access.principal.as_ref(), take)
+            .ok_or(Error::Refused)?,
         None => take(),
     }?;
     files.extend(keys);

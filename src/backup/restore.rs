@@ -32,6 +32,9 @@ const MAX_MANIFEST: u64 = 512 * 1024 * 1024;
 /// The error of a canceled restore.
 const INTERRUPTED: &str = "interrupted";
 
+/// Writes a file or directory to the disk; tests have it fail.
+type Flush<'a> = &'a dyn Fn(&std::fs::File) -> std::io::Result<()>;
+
 /// Set once files are being swapped, which Ctrl-C doesn't stop.
 static SWAPPING: AtomicBool = AtomicBool::new(false);
 
@@ -141,8 +144,7 @@ async fn restore(profile: Option<&str>, args: &RestoreArgs) -> Result<Restored, 
 /// Restores the archive `from` as the profile of `state_file`.
 pub(super) fn restore_from(from: impl Read, state_file: &Path) -> Result<Restored, String> {
     let dir = state_file.parent().unwrap_or(Path::new("."));
-    let existed = dir.is_dir();
-    if !existed {
+    if !dir.is_dir() {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -151,37 +153,79 @@ pub(super) fn restore_from(from: impl Read, state_file: &Path) -> Result<Restore
             .create(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let lock = ProfileLock::acquire(state_file).map_err(|_| {
+    // Its file stays, also in a directory made here: see `ProfileLock`.
+    let _lock = ProfileLock::acquire(state_file).map_err(|_| {
         format!(
             "oodi is running with the state in {}: stop it first",
             dir.display()
         )
     })?;
-    let restored = restore_locked(from, dir);
-    if restored.is_err() && !existed {
-        // Made here, and locked since.
-        drop(lock);
-        let _ = std::fs::remove_file(state_file.with_extension("lock"));
-        let _ = std::fs::remove_dir(dir);
-    }
-    restored
+    restore_locked(from, dir, &flush)
 }
 
 /// `restore_from`, holding the lock of the profile in `dir`.
-fn restore_locked(from: impl Read, dir: &Path) -> Result<Restored, String> {
-    undo_cut_short(dir)?;
+fn restore_locked(from: impl Read, dir: &Path, flush: Flush) -> Result<Restored, String> {
+    undo_cut_short(dir, flush)?;
     // Others' would hold the lock.
     capture::remove_left(dir, &[UNPACKING], Duration::ZERO);
     let staging = Staging::named(dir, UNPACKING).map_err(capture::Error::text)?;
-    let manifest = unpack(from, staging.path())?;
-    let members = settle(staging.path(), dir, &manifest)?;
-    let aside = swap(dir, &staging, || {})?;
+    let manifest = unpack(from, staging.path(), flush)?;
+    let members = settle(staging.path(), dir, &manifest, flush)?;
+    let aside = swap(dir, &staging, flush, || {})?;
     Ok(Restored {
         created_at: manifest.created_at,
         state_dir: dir.to_owned(),
         aside,
         members,
     })
+}
+
+/// Has a file's contents, or a directory's entries, survive a crash, with any
+/// error writing them.
+fn flush(file: &std::fs::File) -> std::io::Result<()> {
+    // Without the disk's own cache on macOS, which takes far longer. The
+    // last one, of the journal's removal, includes it.
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        match unsafe { libc::fsync(file.as_raw_fd()) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
+}
+
+fn flush_dir(dir: &Path, flush: Flush) -> Result<(), String> {
+    // Windows opens none this way, and orders renames itself.
+    if cfg!(not(unix)) {
+        return Ok(());
+    }
+    let flushed = std::fs::File::open(dir).and_then(|file| flush(&file));
+    match flushed {
+        // Some filesystems can't.
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::InvalidInput | ErrorKind::Unsupported
+            ) =>
+        {
+            Ok(())
+        }
+        flushed => flushed.map_err(|e| failed(dir, e)),
+    }
+}
+
+/// `flush_dir` for `dir` and every directory below it.
+fn flush_dirs(dir: &Path, flush: Flush) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|e| failed(dir, e))? {
+        let entry = entry.map_err(|e| failed(dir, e))?;
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            flush_dirs(&entry.path(), flush)?;
+        }
+    }
+    flush_dir(dir, flush)
 }
 
 fn failed(path: &Path, error: std::io::Error) -> String {
@@ -205,7 +249,7 @@ enum Place {
 /// it can't name anything outside the state directory or not a backup's.
 fn place(path: &str) -> Result<Place, String> {
     let refused = || format!("it has {path:?}, which isn't a backup's");
-    let mut parts = path.trim_end_matches('/').split('/');
+    let mut parts = path.strip_suffix('/').unwrap_or(path).split('/');
     if parts.next() != Some(STATE) {
         return Err(refused());
     }
@@ -239,7 +283,7 @@ fn place(path: &str) -> Result<Place, String> {
 /// Unpacks the archive into `to`, an empty directory, and checks it against
 /// its manifest. Never writes through a link: every directory written to was
 /// made here, and nothing replaces anything.
-fn unpack(from: impl Read, to: &Path) -> Result<Manifest, String> {
+fn unpack(from: impl Read, to: &Path, flush: Flush) -> Result<Manifest, String> {
     let bad = |error: String| format!("can't restore this archive: {error}");
     let broken = |e: std::io::Error| match CANCELED.load(Ordering::Relaxed) {
         true => INTERRUPTED.to_owned(),
@@ -271,6 +315,9 @@ fn unpack(from: impl Read, to: &Path) -> Result<Manifest, String> {
             manifest = Some(json);
             continue;
         }
+        if path.ends_with('/') && kind != EntryType::Directory {
+            return Err(bad(format!("{path:?} isn't a directory")));
+        }
         let placed = place(&path).map_err(bad)?;
         let below = match &placed {
             Place::Root => continue,
@@ -288,9 +335,11 @@ fn unpack(from: impl Read, to: &Path) -> Result<Manifest, String> {
                 dirs.insert(below);
                 continue;
             }
-            // An epic's folder is one, not a file.
+            // An epic's folder is one, not a file, as is a compaction's
+            // worktree.
             (EntryType::Regular | EntryType::Symlink, Place::Epics(_))
-                if below.components().count() == 2 =>
+                if below.components().count() == 2
+                    || parent == Path::new(epics::DIR_NAME).join(epics::folder::COMPACTIONS) =>
             {
                 return Err(bad(format!("{path:?} isn't a directory")));
             }
@@ -299,7 +348,7 @@ fn unpack(from: impl Read, to: &Path) -> Result<Manifest, String> {
                     Place::Epics(_) => entry.header().mode().unwrap_or(0) & 0o700 | 0o400,
                     _ => 0o600,
                 };
-                write_file(&mut entry, &at, owner, modified).map_err(|e| match e {
+                write_file(&mut entry, &at, owner, modified, flush).map_err(|e| match e {
                     Failure::Read(e) => broken(e),
                     Failure::Write(e) => failed(&at, e),
                 })?
@@ -338,6 +387,13 @@ fn check(json: &[u8], mut found: HashMap<String, Content>) -> Result<Manifest, S
     // First, as the rest of a later format may differ.
     let version: Version = serde_json::from_slice(json).map_err(damaged)?;
     let ours = crate::config::VERSION;
+    let numbers = crate::upgrade_status::parse_version(&version.oodi);
+    if version.format == 0 || numbers.is_none_or(|numbers| numbers.len() != 3) {
+        return Err(format!(
+            "its manifest is damaged (format {}, oodi {:?})",
+            version.format, version.oodi
+        ));
+    }
     if version.format > FORMAT || crate::upgrade_status::is_newer(&version.oodi, ours) {
         return Err(format!(
             "oodi {} made it, and this is {ours}: install that version or a later one",
@@ -389,6 +445,7 @@ fn write_file(
     to: &Path,
     mode: u32,
     modified: u64,
+    flush: Flush,
 ) -> Result<Content, Failure> {
     let mut file = crate::discovery::create_private_file(to).map_err(Failure::Write)?;
     let mut hash = Context::new(&SHA256);
@@ -417,6 +474,7 @@ fn write_file(
     }
     #[cfg(not(unix))]
     let _ = mode;
+    flush(&file).map_err(Failure::Write)?;
     let sha256 = hash.finish();
     let sha256 = sha256.as_ref().iter().map(|b| format!("{b:02x}")).collect();
     Ok(Content::File { size, sha256 })
@@ -426,7 +484,7 @@ fn write_file(
 /// what mustn't come back as it was: sessions, invites, and the key they and
 /// pane tokens are signed with end, automation is paused, and paths in the
 /// old state directory name `dir`. Returns how many members there are.
-fn settle(staged: &Path, dir: &Path, manifest: &Manifest) -> Result<usize, String> {
+fn settle(staged: &Path, dir: &Path, manifest: &Manifest, flush: Flush) -> Result<usize, String> {
     let unfit = |error: String| {
         let error = error.replace(&format!("{}/", staged.display()), "");
         format!(
@@ -452,8 +510,9 @@ fn settle(staged: &Path, dir: &Path, manifest: &Manifest) -> Result<usize, Strin
     }
     // Signs team sessions, pane tokens, and sign-ins over oodi connect.
     connect::session::write_secret(&connect::session::key_path(&state_file))?;
-    move_paths(staged, &manifest.state_dir, dir)?;
-    move_compactions(staged, dir)?;
+    move_panes(staged, &manifest.state_dir, dir)?;
+    move_epics(staged, &manifest.state_dir, dir)?;
+    move_compactions(staged, dir, flush)?;
     pause::write(
         &state_file,
         &AutomationPause {
@@ -461,11 +520,8 @@ fn settle(staged: &Path, dir: &Path, manifest: &Manifest) -> Result<usize, Strin
             backup_at: Some(manifest.created_at),
         },
     )?;
-    // Before the old state moves. Files by the thousand, so all at once.
-    #[cfg(unix)]
-    unsafe {
-        libc::sync()
-    };
+    // Before the old state moves; files are already.
+    flush_dirs(staged, flush)?;
     Ok(members)
 }
 
@@ -477,42 +533,93 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// Renames the state directory `old` to `new` in the sessions' and epics'
-/// paths: panes in epics' folders, and compactions' worktrees.
-fn move_paths(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
-    let new = new.to_string_lossy();
-    if old == new {
+/// Renames the state directory `old` to `new` in `path`, if it's one in it.
+fn move_path(path: &mut Value, old: &str, new: &Path) {
+    let below = path.as_str().and_then(|path| path.strip_prefix(old));
+    if let Some(below) = below.filter(|below| below.is_empty() || below.starts_with('/')) {
+        *path = format!("{}{below}", new.display()).into();
+    }
+}
+
+/// Edits the JSON file `name`, if it's there.
+fn edit(
+    staged: &Path,
+    name: &str,
+    change: impl FnOnce(&mut Value) -> Result<(), String>,
+) -> Result<(), String> {
+    let path = staged.join(name);
+    let Some(json) = read(&path)? else {
         return Ok(());
-    }
-    fn walk(value: &mut Value, old: &str, new: &str) {
-        match value {
-            Value::String(text) => {
-                let below = text
-                    .strip_prefix(old)
-                    .filter(|rest| rest.is_empty() || rest.starts_with('/'));
-                if let Some(below) = below {
-                    *text = format!("{new}{below}");
-                }
+    };
+    let mut value = serde_json::from_slice(&json).map_err(|e| format!("{name}: {e}"))?;
+    change(&mut value)?;
+    let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    crate::persistence::write_private(&path, &json)
+}
+
+/// An array's items, none if it isn't one.
+fn items(value: &mut Value) -> std::slice::IterMut<'_, Value> {
+    value
+        .as_array_mut()
+        .map(Vec::as_mut_slice)
+        .unwrap_or_default()
+        .iter_mut()
+}
+
+/// Moves the directories and open files of panes in epics' folders.
+fn move_panes(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
+    edit(staged, "state.json", |sessions| {
+        let windows = items(sessions).flat_map(|session| items(&mut session["windows"]));
+        for pane in windows.flat_map(|window| items(&mut window["panes"])) {
+            if pane["cwd_remote"] == true {
+                continue;
             }
-            Value::Array(items) => items.iter_mut().for_each(|item| walk(item, old, new)),
-            Value::Object(fields) => fields.values_mut().for_each(|item| walk(item, old, new)),
-            _ => {}
+            move_path(&mut pane["cwd"], old, new);
+            let editor = &mut pane["editor"];
+            if editor.is_object() {
+                items(&mut editor["files"]).for_each(|file| move_path(file, old, new));
+                move_path(&mut editor["active"], old, new);
+                move_path(&mut editor["root"], old, new);
+            }
         }
-    }
-    for name in ["state.json", epics::FILE_NAME] {
-        let path = staged.join(name);
-        let Some(json) = read(&path)? else { continue };
-        let mut value: Value = serde_json::from_slice(&json).map_err(|e| format!("{name}: {e}"))?;
-        walk(&mut value, old, &new);
-        let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
-        crate::persistence::write_private(&path, &json)?;
-    }
-    Ok(())
+        Ok(())
+    })
+}
+
+/// Moves epics' repositories in the state directory, and has each compaction
+/// name its own worktree below it, as closing one deletes what it names. A
+/// path that ends otherwise isn't one oodi saved.
+fn move_epics(staged: &Path, old: &str, new: &Path) -> Result<(), String> {
+    edit(staged, epics::FILE_NAME, |saved| {
+        for epic in items(&mut saved["epics"]) {
+            move_path(&mut epic["repo"], old, new);
+            let id = epic["id"].as_u64();
+            let compaction = &mut epic["compaction"];
+            if compaction.is_null() {
+                continue;
+            }
+            let (Some(id), Some(number)) = (id, compaction["number"].as_u64()) else {
+                return Err(format!("{}: a compaction has no number", epics::FILE_NAME));
+            };
+            let root = Path::new(epics::DIR_NAME);
+            let tree = epics::compact::worktree_path(root, id, number);
+            let named = compaction["worktree"].as_str().unwrap_or_default();
+            // Old state may have moved by hand, so only where it ends counts.
+            if !Path::new(named).ends_with(&tree) {
+                return Err(format!(
+                    "can't restore this archive: the compaction of epic E{id} names {named:?}, \
+                     which isn't its worktree"
+                ));
+            }
+            compaction["worktree"] = new.join(&tree).to_string_lossy().into();
+        }
+        Ok(())
+    })
 }
 
 /// Has compactions' worktrees and their epics' repositories name each other
 /// where they'll be, as Git records absolute paths.
-fn move_compactions(staged: &Path, dir: &Path) -> Result<(), String> {
+fn move_compactions(staged: &Path, dir: &Path, flush: Flush) -> Result<(), String> {
     let root = Path::new(epics::DIR_NAME);
     let trees = root.join(epics::folder::COMPACTIONS);
     let entries = match std::fs::read_dir(staged.join(&trees)) {
@@ -551,7 +658,12 @@ fn move_compactions(staged: &Path, dir: &Path) -> Result<(), String> {
             (&back, format!("{}\n", dir.join(&link).display())),
         ] {
             let path = staged.join(file);
-            std::fs::write(&path, text).map_err(|e| failed(&path, e))?;
+            std::fs::File::create(&path)
+                .and_then(|mut file| {
+                    file.write_all(text.as_bytes())?;
+                    flush(&file)
+                })
+                .map_err(|e| failed(&path, e))?;
         }
     }
     Ok(())
@@ -568,28 +680,59 @@ struct Journal {
     brings: Vec<PathBuf>,
 }
 
+/// Directories of the state directory that other profiles may share.
+const SHARED: [&str; 3] = ["chats", "state.avatars", epics::DIR_NAME];
+
+/// Checks that moves below `dir` stay there: a shared directory that is a link
+/// would lead them elsewhere.
+fn check_shared(dir: &Path) -> Result<(), String> {
+    for name in SHARED {
+        let path = dir.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Ok(_) => {
+                return Err(format!(
+                    "{} is a link or a file, and a restore needs a directory there: move its \
+                     files there, or remove it",
+                    path.display()
+                ))
+            }
+            Err(error) => return Err(failed(&path, error)),
+        }
+    }
+    Ok(())
+}
+
 /// What in `dir` a restore replaces, relative to it: all a backup has, and
 /// what only held for the old state. Entries of shared directories, such as
 /// `chats/`, are named one by one, as a profile of that name keeps its state
-/// there too.
+/// there too. A directory where a file goes is a profile of such a name.
 fn replaced(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    check_shared(dir)?;
     let mut all = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| failed(dir, e))? {
         let entry = entry.map_err(|e| failed(dir, e))?;
         let name = entry.file_name();
         let Some(text) = name.to_str() else { continue };
+        let is_dir = |entry: &std::fs::DirEntry| {
+            entry
+                .file_type()
+                .map(|kind| kind.is_dir())
+                .map_err(|e| failed(&entry.path(), e))
+        };
         if let Some(held) = capture::held_in(text) {
-            if !entry.path().is_dir() {
-                continue;
-            }
             let inner = std::fs::read_dir(entry.path()).map_err(|e| failed(&entry.path(), e))?;
             for inner in inner {
-                let inner = inner.map_err(|e| failed(&entry.path(), e))?.file_name();
-                if inner.to_str().is_some_and(held) {
-                    all.push(Path::new(&name).join(inner));
+                let inner = inner.map_err(|e| failed(&entry.path(), e))?;
+                let ours = inner.file_name().to_str().is_some_and(held);
+                if ours && (text == epics::DIR_NAME || !is_dir(&inner)?) {
+                    all.push(Path::new(&name).join(inner.file_name()));
                 }
             }
-        } else if capture::holds(text) || text == "state.last-backup" || text == "state.paused" {
+        } else if (capture::holds(text) || text == "state.last-backup" || text == "state.paused")
+            && !is_dir(&entry)?
+        {
             all.push(name.into());
         }
     }
@@ -619,10 +762,25 @@ fn shift(what: &Path, from: &Path, to: &Path) -> Result<(), String> {
 pub(super) fn swap(
     dir: &Path,
     staging: &Staging,
+    flush: Flush,
     mut between: impl FnMut(),
 ) -> Result<Option<PathBuf>, String> {
     let old = replaced(dir)?;
     let brings = replaced(staging.path())?;
+    for what in brings
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([Path::new(JOURNAL)])
+    {
+        let path = dir.join(what);
+        if !old.iter().any(|old| old == what) && exists(&path) {
+            return Err(format!(
+                "{} is in the way, perhaps another profile's: move it, or restore to another \
+                 profile with --profile",
+                path.display()
+            ));
+        }
+    }
     let mut aside = format!("{ASIDE}{}", jiff::Zoned::now().strftime("%Y%m%d-%H%M%S"));
     if exists(&dir.join(&aside)) {
         aside.push_str(&format!("-{}", uuid::Uuid::new_v4().simple()));
@@ -650,7 +808,10 @@ pub(super) fn swap(
             shift(what, staging.path(), dir)?;
             between();
         }
-        sync_dirs(dir);
+        // All before the journal goes, as without it nothing undoes them.
+        for dir in [&aside, dir, staging.path()] {
+            flush_moves(dir, flush)?;
+        }
         end_journal(dir)
     })();
     let result = match moved {
@@ -660,19 +821,21 @@ pub(super) fn swap(
             }
             Ok((!old.is_empty()).then_some(aside))
         }
-        Err(error) => Err(match undo(dir, &journal).and_then(|()| end_journal(dir)) {
-            Ok(()) => format!("the restore failed, so nothing changed: {error}"),
-            Err(undoing) => {
-                // Both are needed to undo it later.
-                staging.keep();
-                format!(
-                    "the restore failed: {error}. Then putting the old state back failed: \
+        Err(error) => Err(
+            match undo(dir, &journal, flush).and_then(|()| end_journal(dir)) {
+                Ok(()) => format!("the restore failed, so nothing changed: {error}"),
+                Err(undoing) => {
+                    // Both are needed to undo it later.
+                    staging.keep();
+                    format!(
+                        "the restore failed: {error}. Then putting the old state back failed: \
                      {undoing}. Once that's resolved, run `oodi restore` again, which puts it \
                      back first. It's in {}",
-                    aside.display()
-                )
-            }
-        }),
+                        aside.display()
+                    )
+                }
+            },
+        ),
     };
     SWAPPING.store(false, Ordering::SeqCst);
     result
@@ -689,20 +852,25 @@ fn end_journal(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// Syncs the moves in `dir`.
-fn sync_dirs(dir: &Path) {
-    for name in ["chats", "state.avatars", epics::DIR_NAME] {
-        crate::persistence::sync_parent(&dir.join(name).join("_"));
+/// Flushes `dir` and its shared directories, which entries moved in or out of.
+fn flush_moves(dir: &Path, flush: Flush) -> Result<(), String> {
+    for name in SHARED {
+        let shared = dir.join(name);
+        if exists(&shared) {
+            flush_dir(&shared, flush)?;
+        }
     }
-    crate::persistence::sync_parent(&dir.join("_"));
+    flush_dir(dir, flush)
 }
 
 /// Puts the old state back, however far the swap, or undoing it, got.
-fn undo(dir: &Path, journal: &Journal) -> Result<(), String> {
+fn undo(dir: &Path, journal: &Journal, flush: Flush) -> Result<(), String> {
     let (aside, staged) = (dir.join(&journal.aside), dir.join(&journal.staged));
     if !staged.is_dir() {
         return Err(format!("{} is gone", staged.display()));
     }
+    check_shared(dir)?;
+    check_shared(&staged)?;
     for what in &journal.brings {
         if !exists(&staged.join(what)) {
             shift(what, dir, &staged)?;
@@ -712,19 +880,23 @@ fn undo(dir: &Path, journal: &Journal) -> Result<(), String> {
         for what in replaced(&aside)? {
             shift(&what, &aside, dir)?;
         }
-        for name in ["chats", "state.avatars", epics::DIR_NAME] {
+        // Before the aside goes, and then the journal.
+        flush_moves(dir, flush)?;
+        for name in SHARED {
             let _ = std::fs::remove_dir(aside.join(name));
         }
         std::fs::remove_dir(&aside).map_err(|e| failed(&aside, e))?;
     }
-    sync_dirs(dir);
-    Ok(())
+    flush_moves(&staged, flush)?;
+    flush_moves(dir, flush)
 }
 
 /// Why the state in `dir` can't be used, if a restore was cut short while it
 /// swapped the old state for the new one.
 pub fn cut_short(dir: &Path) -> Option<String> {
-    exists(&dir.join(JOURNAL)).then(|| {
+    // A directory is a profile of that name.
+    let there = std::fs::symlink_metadata(dir.join(JOURNAL)).is_ok_and(|meta| !meta.is_dir());
+    there.then(|| {
         format!(
             "a restore was cut short, so {} has parts of two states. Run `oodi restore` with the \
              backup again, which first puts the old state back",
@@ -734,14 +906,17 @@ pub fn cut_short(dir: &Path) -> Option<String> {
 }
 
 /// Undoes a swap that was cut short.
-fn undo_cut_short(dir: &Path) -> Result<(), String> {
+fn undo_cut_short(dir: &Path, flush: Flush) -> Result<(), String> {
+    if cut_short(dir).is_none() {
+        return Ok(());
+    }
     let path = dir.join(JOURNAL);
     let Some(json) = read(&path)? else {
         return Ok(());
     };
     let undone = serde_json::from_slice::<Journal>(&json)
         .map_err(|e| e.to_string())
-        .and_then(|journal| undo(dir, &journal));
+        .and_then(|journal| undo(dir, &journal, flush));
     undone.map_err(|error| {
         format!("an earlier restore was cut short, and the old state can't be put back: {error}")
     })?;

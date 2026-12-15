@@ -129,15 +129,21 @@ asks a server.
 - `unpack` writes the archive to `state.restore-<uuid>` beside `state.json`.
   `place` takes only the names a backup has (`capture::holds`, `held_in`),
   directories are only ones made there, files are only new ones, and links that
-  leave are refused, so nothing is written through a link. The manifest must
-  match what was found. A `format` or version later than this oodi's is refused.
+  leave are refused, so nothing is written through a link. Only a directory's name
+  may end in a slash. The manifest must match what was found. A `format` or version
+  that's later than this oodi's, or malformed, is refused.
 - `settle` changes the copy: `saved_state::check` must load it, member sessions
-  and invites go (`Store::end_access`), `state.session-key` is new, paths in the
-  old state directory are rewritten, also where Git names compactions'
-  worktrees, and `state.paused` is written.
+  and invites go (`Store::end_access`), `state.session-key` is new, and
+  `state.paused` is written. Fields that hold a path in the old state directory are
+  rewritten (`move_panes`, `move_epics`), never other text. oodi runs Git in a
+  compaction's `worktree`, so that must be the one its epic and number make, and is
+  derived from the new directory.
 - `swap` moves the old state to `state.before-restore-<time>` and the new one in,
-  entry by entry, as profiles named `chats` or `epics` share those directories.
-  If a move fails, it's undone. `state.restoring`, the journal, is there
+  entry by entry, as profiles named `chats` or `epics` share those directories
+  (`SHARED`), which mustn't be links. A directory where a state file goes is
+  another profile's and refuses the restore, before any move. The copy is flushed
+  before the swap, and both sides of the moves before the journal goes. If a move or
+  flush fails, it's undone. `state.restoring`, the journal, is there
   meanwhile: while it is, the server doesn't start and a backup is refused
   (`cut_short`), and the next `oodi restore` undoes the swap first. Where things
   are says how far it got. Ctrl-C has no effect during the swap.
@@ -161,8 +167,8 @@ and a running server never becomes so. If it can't be read, automation is paused
 
 Anything new that pushes, merges, or prompts an agent without the user needs one
 of them. Resume (`POST /api/server/automation/resume`, `oodi automation resume`,
-the banner) is for admins in team mode. It removes the file first and stays paused
-if that fails. Tabs learn of it through `ClientConfig::automation_pause`.
+the banner) is for admins in team mode, checked again under the manager lock. It
+removes the file first and stays paused if that fails. Tabs learn of it through `ClientConfig::automation_pause`.
 
 ## Upgrade
 
