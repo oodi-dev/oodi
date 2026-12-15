@@ -20,7 +20,10 @@ async function post(path, body) {
     body: JSON.stringify(body ?? {}),
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error((await response.text()) || `HTTP ${response.status}`);
+    throw Object.assign(error, { status: response.status });
+  }
   return response.status === 204 ? null : response.json();
 }
 
@@ -124,6 +127,13 @@ function returnTo(then) {
   return new URL('/', location.origin).href;
 }
 
+// Signed in all the same, after linking an account failed: say so beside why.
+function stillSignedIn(note) {
+  document.getElementById('ways').hidden = true;
+  note.querySelector('a').href = returnTo(new URLSearchParams(location.search).get('then'));
+  note.hidden = false;
+}
+
 async function login(button) {
   // `?reauth` asks for a fresh sign-in even with a session, as changes over
   // the relay require.
@@ -132,7 +142,9 @@ async function login(button) {
   // if this browser is signed in after all, a same-site reload sends it.
   const api = endpoints();
   if (!reauth && (await fetch(api.session, { cache: 'no-store' })).status === 204) {
-    proceed();
+    const note = document.getElementById('signed-in');
+    if (note && new URLSearchParams(location.search).has('link')) stillSignedIn(note);
+    else proceed();
     return;
   }
   button.addEventListener('click', async () => {
@@ -141,8 +153,17 @@ async function login(button) {
     try {
       const started = await post(api.loginStart);
       const credential = await navigator.credentials.get({ publicKey: requestOptions(started.options.publicKey) });
-      await post(api.loginFinish, { ceremony: started.ceremony, credential: credentialJSON(credential) });
-      proceed();
+      const answer = await post(api.loginFinish, {
+        ceremony: started.ceremony,
+        credential: credentialJSON(credential),
+      });
+      if (answer?.link) {
+        linkAccount(answer.link);
+        // For when that expires, which leads back here.
+        button.disabled = false;
+      } else {
+        proceed();
+      }
     } catch (error) {
       failed(error);
       button.disabled = false;
@@ -150,10 +171,42 @@ async function login(button) {
   });
 }
 
+// Where this page was headed, if anywhere, for the provider to return to.
+function headedTo() {
+  if (location.pathname === '/connect/login') return new URLSearchParams(location.search).get('then');
+  return location.pathname + location.search + location.hash;
+}
+
+// With a provider, a passkey signs in only admins; it leads others here, to
+// link their account there.
+function linkAccount(link) {
+  const show = (linking) => {
+    document.getElementById('sign-in').hidden = linking;
+    document.getElementById('link').hidden = !linking;
+  };
+  show(true);
+  const button = document.getElementById('link-start');
+  // Replaces an expired link's.
+  button.onclick = async () => {
+    button.disabled = true;
+    showStatus('');
+    try {
+      const { url } = await post(endpoints().link, { link, then: headedTo() });
+      location.assign(url);
+    } catch (error) {
+      failed(error);
+      // The passkey sign-in expired: only another gets further.
+      if (error.status === 401) show(false);
+    }
+    // Also for coming back here from the provider's page.
+    button.disabled = false;
+  };
+  button.focus();
+}
+
 // Team mode's identity provider, which returns to where this page was headed.
 function singleSignOn(link) {
-  const here = location.pathname + location.search + location.hash;
-  const then = location.pathname === '/connect/login' ? new URLSearchParams(location.search).get('then') : here;
+  const then = headedTo();
   if (then) link.href = `/sso/start?then=${encodeURIComponent(then)}`;
 }
 

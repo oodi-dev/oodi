@@ -178,7 +178,7 @@ owner's errors, and launches a step only while its actor owns the task.
 `GET /api/team/members/{id}/removal` previews the counts), and Settings → Account a member's own
 name, email, passkeys, and sessions. Store changes go through
 `Team::change`, all or nothing, refused if no enabled admin with a passkey
-would remain, then `cut_ended` cuts tracked connections whose member or
+(or with SSO, no enabled admin at all) would remain, then `cut_ended` cuts tracked connections whose member or
 session no longer signs in (but the one asking, which carries its reply with
 `Connection: close`). `protect_team` tracks the connection each member
 request came on (`Team::sign_in_request`, checking and tracking under one
@@ -220,12 +220,31 @@ Google's `sub`), never by email: a member with the same address is someone
 else. The first sign-in makes the member; each one sets the role from the
 claims (`sso_admit`, which bypasses `Team::change`'s last-admin check, as the
 provider's demotion always applies) and replaces the refresh token, kept in
-`state.users` only. Google gives one only with the first consent, so a callback
-without one, for an account we hold none for, goes to the provider once more
-with `prompt=consent`. A `MemberSession` names its method (`SessionMethod`)
-and lasts `session-hours`; sessions from a provider no longer configured end at
-startup (`use_sso`). The sign-in page leads with the provider's button, and
-shows the first admin's setup form only for a setup link.
+`state.users` only. It also cuts the connections a demotion ends.
+With SSO, only admins sign in with passkeys. `Store::settle_sso` holds that at
+startup, in `Team::change`, and on each sign-in: passkey sessions of anyone
+else end, and their passkeys go once they are linked (hold an identity at the
+configured issuer). Until then a passkey sign-in gives them no session but a
+sealed `Link` (`Purpose::Link`, 10 minutes), which `POST /team/link` takes to
+the provider; admins link from their session, `POST /api/team/account/link`
+(browser sessions only, never a pane token). Both seal the `Link` into the
+state cookie, and the callback checks it again (`Link::check`): the member is
+enabled, the passkey or session that proved them is still theirs, and the
+identity is nobody else's. Linking adds the identity to the member and takes
+the role from the claims, and ends the session it was started from (the new one
+takes its place in that browser), but is refused if that leaves no admin with a
+passkey (`keeps_admin`, as for `Team::change`). A failed link returns to the
+sign-in page with `&link`, which then doesn't go on by itself for a browser
+still signed in. Roles of linked members can't be changed here (409). Invites
+are refused (409), and pending ones dropped at startup. `POST
+/team/bootstrap/start` takes a setup link's code only, not the token. Google
+gives a refresh token only with the first consent, so a callback without one,
+for an account we hold none for, goes to the provider once more with
+`prompt=consent`, and only the same subject may answer. A `MemberSession` names
+its method (`SessionMethod`) and lasts `session-hours`; sessions from a
+provider no longer configured end at startup (`use_sso`). The sign-in page
+leads with the provider's button, and shows the first admin's setup form only
+for a setup link.
 After the callback answers, a task fetches the member's photo
 (`Team::fetch_photo`, `team/photos.rs`), so it can't delay or fail a sign-in:
 Google's `picture` claim, only from `https://*.googleusercontent.com`, or

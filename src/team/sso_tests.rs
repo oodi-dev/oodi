@@ -323,7 +323,7 @@ async fn begin(team: &Team, then: Option<&str>) -> Result<(Url, String), Failure
 }
 
 async fn finish(team: &Team, cookie: &str, answer: Callback) -> Result<Answered, Failure> {
-    team.sso_finish(team.sso().unwrap(), Some(cookie), answer)
+    team.sso_finish(team.sso().unwrap(), Some(cookie), answer, None)
         .await
         .map_err(|unanswered| unanswered.failure)
 }
@@ -418,13 +418,10 @@ async fn entra_accounts_are_made_on_first_sign_in() {
     assert!(team.is_admin(&Principal::Member(member)));
     assert_eq!(team.members()[0].name, "Ada Lovelace");
     assert_eq!(refresh_token(&team, member).as_deref(), Some("refresh-2"));
-    // The provider's demotion applies, even to the last admin, and ends the
-    // invites they sent.
-    team.create_invite(Role::Member, Some(member)).unwrap();
+    // The provider's demotion applies, even to the last admin.
     fake.claims(json!({}));
     sign_in(&team, &fake).await.unwrap();
     assert!(!team.is_admin(&Principal::Member(member)));
-    assert!(team.invites().is_empty());
     // Kept on disk: a restart keeps the session, without SSO it ends.
     let mut reloaded = team_with(&dir, &fake, "");
     assert_eq!(reloaded.session(&ada), Some(member));
@@ -516,12 +513,15 @@ async fn callbacks_answer_one_start_once() {
     // Another start's state, none, or no cookie.
     let (_, other) = begin(&team, None).await.unwrap();
     let provider = team.sso().unwrap();
-    let crossed = team.sso_finish(provider, Some(&other), copy(&answer)).await;
+    let crossed = team
+        .sso_finish(provider, Some(&other), copy(&answer), None)
+        .await;
     // That start still waits for its own answer.
     let waits = Unanswered {
         failure: Failure::Expired,
         then: Some(format!("{ORIGIN}/")),
         waiting: true,
+        linking: false,
     };
     assert_eq!(crossed.err(), Some(waits));
     let stateless = Callback {
@@ -529,11 +529,12 @@ async fn callbacks_answer_one_start_once() {
         ..copy(&answer)
     };
     assert_eq!(finish(&team, &cookie, stateless).await.err(), expired);
-    let cookieless = team.sso_finish(provider, None, copy(&answer)).await;
+    let cookieless = team.sso_finish(provider, None, copy(&answer), None).await;
     let gone = Unanswered {
         failure: Failure::Expired,
         then: None,
         waiting: false,
+        linking: false,
     };
     assert_eq!(cookieless.err(), Some(gone));
     // State sealed for another purpose.
@@ -563,10 +564,13 @@ async fn an_email_links_nobody_and_disabled_members_stay_out() {
     .unwrap();
     let (member, session) = sign_in(&team, &fake).await.unwrap();
     assert_ne!(member, passkey, "an email was taken as proof");
-    // Only one of them can come back through the provider.
-    assert!(team.removal(member, None).await.unwrap().sso);
+    // Both can come back through the provider, but disabling keeps out only
+    // the one it signs in.
     team.add_test_member(Role::Admin);
-    assert!(!team.removal(passkey, None).await.unwrap().sso);
+    for (id, linked) in [(member, true), (passkey, false)] {
+        let removal = team.removal(id, None).await.unwrap();
+        assert!(removal.sso && removal.linked == linked);
+    }
     assert!(!team.is_admin(&Principal::Member(member)));
     {
         let store = team.store.lock().unwrap();
@@ -781,7 +785,13 @@ fn the_handoff_page_is_ours_and_leaves_at_once() {
     assert!(cookies[1].starts_with("__Host-oodi_sso=;") && cookies[1].contains("Max-Age=0"));
     // The callback is cross-site.
     assert!(sso::state_cookie("x").ends_with("HttpOnly; Secure; SameSite=Lax"));
-    let back = sso::back_to_sign_in(Failure::Refused, Some("https://a/?b=c&d"), false);
+    let mut no = Unanswered {
+        failure: Failure::Refused,
+        then: Some("https://a/?b=c&d".into()),
+        waiting: false,
+        linking: false,
+    };
+    let back = sso::back_to_sign_in(&no);
     assert_eq!(back.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         back.headers()[header::LOCATION],
@@ -792,7 +802,10 @@ fn the_handoff_page_is_ours_and_leaves_at_once() {
         .unwrap()
         .contains("Max-Age=0"));
     // Another tab's sign-in goes on.
-    let back = sso::back_to_sign_in(Failure::Expired, None, true);
+    (no.then, no.waiting, no.linking) = (None, true, true);
+    let back = sso::back_to_sign_in(&no);
+    let location = &back.headers()[header::LOCATION];
+    assert_eq!(location, "/connect/login?sso=refused&link=");
     assert!(!back.headers().contains_key(header::SET_COOKIE));
     assert_eq!(Failure::from_code("refused"), Some(Failure::Refused));
     assert_eq!(Failure::from_code("<b>"), None);
@@ -811,10 +824,15 @@ fn names_and_emails_are_made_to_fit() {
     assert_eq!(display(Some(&"x".repeat(500)), None).0.len(), MAX_NAME);
 }
 
-async fn page(team: &Team, failure: Option<Failure>) -> String {
-    let body = team.login_page(failure).into_body();
-    let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+async fn text(response: Response) -> String {
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
     String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+async fn page(team: &Team, failure: Option<Failure>) -> String {
+    text(team.login_page(failure)).await
 }
 
 /// With SSO, no admin having a passkey doesn't put the setup form first.
@@ -829,11 +847,475 @@ async fn the_sign_in_page_leads_with_the_provider() {
     assert!(html.contains("<section id=\"setup\" hidden>"));
     let html = page(&team, Some(Failure::Disabled)).await;
     assert!(html.contains("This member is disabled."));
+    assert!(html.contains("Passkeys are for admins, for when Microsoft can't be reached."));
+    // Only an admin from before: the provider first would make them another.
     team.add_test_member(Role::Admin);
-    assert!(!page(&team, None).await.contains("id=\"setup\""));
+    let html = page(&team, None).await;
+    assert!(!html.contains("id=\"setup\""));
+    assert!(html.contains("Sign in with your passkey first, then link your Microsoft account in"));
     let google = Fake::start(true).await;
     let team = team_with(&temp(), &google, "hosted-domain = \"example.com\"");
     assert!(page(&team, None).await.contains("Sign in with Google"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A passkey a test signs in with, as a browser would.
+struct Authenticator {
+    member: Uuid,
+    id: String,
+    key: signature::EcdsaKeyPair,
+    count: std::sync::atomic::AtomicU32,
+}
+
+impl Authenticator {
+    /// Adds a member with it.
+    fn join(team: &Team, role: Role, name: &str) -> Self {
+        let signing = &signature::ECDSA_P256_SHA256_ASN1_SIGNING;
+        let key = signature::EcdsaKeyPair::generate(signing).unwrap();
+        let member = Uuid::new_v4();
+        let credential = member.as_bytes();
+        let point = key.public_key().as_ref();
+        let id = b64().encode(credential);
+        let passkey = users::passkey_from_p256(credential, &point[1..33], &point[33..]).unwrap();
+        let mut store = team.store.lock().unwrap();
+        store.add(Member {
+            id: member,
+            handle: String::new(),
+            name: name.into(),
+            email: Some(format!("{}@example.com", name.to_lowercase())),
+            role,
+            created: 0,
+            invited_by: None,
+            last_sign_in: None,
+            photo: None,
+            disabled: false,
+            sign_in: vec![SignInMethod::Passkey(MemberPasskey {
+                id: id.clone(),
+                label: "Test".into(),
+                created: 0,
+                last_used: None,
+                passkey,
+            })],
+            sessions: Vec::new(),
+        });
+        store.save(&team.path).unwrap();
+        Self {
+            member,
+            id,
+            key,
+            count: Default::default(),
+        }
+    }
+
+    fn sign_in(&self, team: &Team) -> Result<PasskeySignIn, Refusal> {
+        let (ceremony, options) = team.login_start(Client::Unknown)?;
+        let client = json!({
+            "type": "webauthn.get",
+            "challenge": options["publicKey"]["challenge"],
+            "origin": ORIGIN,
+        })
+        .to_string();
+        let sha = |data: &[u8]| digest::digest(&digest::SHA256, data);
+        let count = 1 + self
+            .count
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut data = sha(b"oodi.example.com").as_ref().to_vec();
+        // User present and verified.
+        data.push(0b101);
+        data.extend(count.to_be_bytes());
+        let signed = [&data, sha(client.as_bytes()).as_ref()].concat();
+        let signature = self.key.sign(&SystemRandom::new(), &signed).unwrap();
+        let credential = serde_json::from_value(json!({
+            "id": self.id,
+            "rawId": self.id,
+            "type": "public-key",
+            "response": {
+                "authenticatorData": b64().encode(&data),
+                "clientDataJSON": b64().encode(client),
+                "signature": b64().encode(signature.as_ref()),
+                "userHandle": b64().encode(self.member.as_bytes()),
+            },
+        }))
+        .unwrap();
+        team.login_finish(&ceremony, &credential)
+    }
+
+    /// Signs in an admin: their session.
+    fn session(&self, team: &Team) -> HeaderMap {
+        match self.sign_in(team) {
+            Ok(PasskeySignIn::SignedIn { member, cookie }) => {
+                assert_eq!(member, self.member);
+                headers(&cookie)
+            }
+            Ok(PasskeySignIn::Link(_)) => panic!("asked to link"),
+            Err(Refusal(_, error)) => panic!("{error}"),
+        }
+    }
+
+    /// Signs in anyone else: the step to link their account.
+    fn link(&self, team: &Team) -> String {
+        match self.sign_in(team) {
+            Ok(PasskeySignIn::Link(link)) => link,
+            Ok(PasskeySignIn::SignedIn { .. }) => panic!("signed in"),
+            Err(Refusal(_, error)) => panic!("{error}"),
+        }
+    }
+}
+
+/// Links the provider's account to the member `sealed` names, and fetches the
+/// photo as the callback does.
+async fn link(team: &Team, fake: &Fake, sealed: &str) -> Result<(Uuid, HeaderMap), Failure> {
+    let (url, cookie) = team
+        .link_by_passkey(team.sso().unwrap(), Client::Unknown, sealed, Some("/s/1"))
+        .await?;
+    assert_eq!(params(&url)["prompt"], "select_account");
+    match finish(team, &cookie, fake.authorize(&url)).await? {
+        Answered::SignedIn {
+            member,
+            cookie,
+            then,
+            photo,
+        } => {
+            team.fetch_photo(team.sso().unwrap(), member, photo).await;
+            assert_eq!(then, format!("{ORIGIN}/s/1"));
+            Ok((member, headers(&cookie)))
+        }
+        Answered::Consent { .. } => panic!("asked for consent again"),
+    }
+}
+
+fn opened(team: &Team, headers: &HeaderMap) -> Connection {
+    let connection = Connection::new();
+    assert!(team.sign_in_request(headers, Some(&connection)).is_some());
+    connection
+}
+
+#[tokio::test]
+async fn linking_keeps_the_members_id_and_handle() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    Authenticator::join(&team, Role::Admin, "Grace");
+    // Not whom the provider's email names: the passkey says who.
+    let bob = Authenticator::join(&team, Role::Member, "Bob");
+    // Windows has no homes.
+    #[cfg(unix)]
+    let before = team.home_profile(bob.member).unwrap();
+    let handle = |id| {
+        let store = team.store.lock().unwrap();
+        store.member(id).unwrap().handle.clone()
+    };
+    assert_eq!(handle(bob.member), "bob");
+    let sealed = bob.link(&team);
+    {
+        // No session, nor anything else, until the provider answers.
+        let store = team.store.lock().unwrap();
+        let entry = store.member(bob.member).unwrap();
+        assert!(entry.sessions.is_empty() && entry.last_sign_in.is_none());
+        assert_eq!(entry.passkeys().count(), 1);
+    }
+    fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
+    let (member, session) = link(&team, &fake, &sealed).await.unwrap();
+    // Linking brings the company account's photo.
+    assert_eq!(shown(&team, member).await, Some(png(1)));
+    // Tasks, epics, panes, and workspaces are owned by this ID.
+    assert_eq!(member, bob.member);
+    assert_eq!(team.session(&session), Some(bob.member));
+    assert_eq!(handle(bob.member), "bob");
+    #[cfg(unix)]
+    {
+        let after = team.home_profile(bob.member).unwrap();
+        assert_eq!(before.0, after.0);
+        assert_eq!(after.1.email.as_deref(), Some("bob@example.com"));
+    }
+    assert_eq!(refresh_token(&team, member).as_deref(), Some("refresh-1"));
+    // The passkey is gone, with the step it led to.
+    let view = |id| team.members().into_iter().find(|m| m.id == id).unwrap();
+    assert!(view(member).linked && view(member).passkeys == 0);
+    assert!(bob.sign_in(&team).is_err());
+    assert_eq!(
+        link(&team, &fake, &sealed).await.err(),
+        Some(Failure::Expired)
+    );
+    // The provider alone signs them in, after a restart too.
+    let reloaded = team_with(&dir, &fake, "");
+    assert_eq!(sign_in(&reloaded, &fake).await.unwrap().0, bob.member);
+    assert_eq!(reloaded.members().len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn an_account_in_use_links_to_nobody_else() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    // Signed in at the provider first, with the address of one of them.
+    let (taken, _) = sign_in(&team, &fake).await.unwrap();
+    let ada = Authenticator::join(&team, Role::Member, "Ada");
+    let sealed = ada.link(&team);
+    assert_eq!(
+        link(&team, &fake, &sealed).await.err(),
+        Some(Failure::InUse)
+    );
+    let view = |id| team.members().into_iter().find(|m| m.id == id).unwrap();
+    assert!(!view(ada.member).linked && view(ada.member).passkeys == 1);
+    // Another account works, with the same passkey sign-in.
+    fake.claims(json!({ "oid": "oid-other" }));
+    assert_eq!(link(&team, &fake, &sealed).await.unwrap().0, ada.member);
+    fake.claims(json!({}));
+    assert_eq!(sign_in(&team, &fake).await.unwrap().0, taken);
+
+    // A member disabled meanwhile, and state sealed for something else.
+    let cy = Authenticator::join(&team, Role::Member, "Cy");
+    let sealed = cy.link(&team);
+    team.set_test_disabled(cy.member, true);
+    fake.claims(json!({ "oid": "oid-cy" }));
+    assert_eq!(
+        link(&team, &fake, &sealed).await.err(),
+        Some(Failure::Disabled)
+    );
+    let (_, started) = begin(&team, None).await.unwrap();
+    assert_eq!(
+        link(&team, &fake, &started).await.err(),
+        Some(Failure::Expired)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn google_consent_goes_on_linking() {
+    let dir = temp();
+    let fake = Fake::start(true).await;
+    let team = team_with(&dir, &fake, "hosted-domain = \"example.com\"");
+    let bob = Authenticator::join(&team, Role::Member, "Bob");
+    fake.set(|state| state.refresh = None);
+    let provider = team.sso().unwrap();
+    let (url, cookie) = team
+        .link_by_passkey(provider, Client::Unknown, &bob.link(&team), None)
+        .await
+        .unwrap();
+    // Leaves room in a cookie for the longest path.
+    assert!(cookie.len() < 1500, "{}", cookie.len());
+    let Ok(Answered::Consent { url, state }) = finish(&team, &cookie, fake.authorize(&url)).await
+    else {
+        panic!("not asked for consent");
+    };
+    // Another account the second time isn't the one that was checked.
+    fake.claims(json!({ "sub": "subject-other" }));
+    let other = finish(&team, &state, fake.authorize(&url)).await;
+    assert_eq!(other.err(), Some(Failure::OtherAccount));
+    assert_eq!(team.members().len(), 1);
+    assert!(!team.members()[0].linked && team.members()[0].passkeys == 1);
+    fake.claims(json!({}));
+    let (url, cookie) = team
+        .link_by_passkey(provider, Client::Unknown, &bob.link(&team), None)
+        .await
+        .unwrap();
+    let Ok(Answered::Consent { url, state }) = finish(&team, &cookie, fake.authorize(&url)).await
+    else {
+        panic!("not asked for consent");
+    };
+    let Ok(Answered::SignedIn { member, .. }) = finish(&team, &state, fake.authorize(&url)).await
+    else {
+        panic!("not signed in");
+    };
+    assert_eq!(member, bob.member);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn admins_link_from_their_session_and_keep_their_passkeys() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "admin-role = \"oodi.admin\"");
+    let provider = team.sso().unwrap();
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    let session = grace.session(&team);
+    let start = || team.link_by_session(provider, &session, None);
+    let nobody = HeaderMap::new();
+    let refused = team.link_by_session(provider, &nobody, None).await;
+    assert_eq!(refused.err().unwrap().0, StatusCode::FORBIDDEN);
+
+    // An account that isn't an admin's would leave no admin.
+    let (url, cookie) = start().await.ok().unwrap();
+    let last = finish(&team, &cookie, fake.authorize(&url)).await;
+    assert_eq!(last.err(), Some(Failure::LastAdmin));
+    assert!(team.is_admin(&Principal::Member(grace.member)));
+    assert!(!team.members()[0].linked);
+
+    // Signing out meanwhile ends it.
+    fake.claims(json!({ "roles": ["oodi.admin"] }));
+    let other = grace.session(&team);
+    let (url, cookie) = team
+        .link_by_session(provider, &other, None)
+        .await
+        .ok()
+        .unwrap();
+    team.sign_out(&other, None).ok().unwrap();
+    let gone = finish(&team, &cookie, fake.authorize(&url)).await;
+    assert_eq!(gone.err(), Some(Failure::Expired));
+
+    // Two tabs of this browser, and another browser.
+    let tabs = [opened(&team, &session), opened(&team, &session)];
+    let elsewhere = grace.session(&team);
+    let other_tab = opened(&team, &elsewhere);
+    let (url, cookie) = start().await.ok().unwrap();
+    let Ok(Answered::SignedIn { member, cookie, .. }) =
+        finish(&team, &cookie, fake.authorize(&url)).await
+    else {
+        panic!("not linked");
+    };
+    assert_eq!(member, grace.member);
+    // The new session takes the place of the one it was linked from only.
+    let linked = headers(&cookie);
+    assert!(team.session(&session).is_none() && tabs.iter().all(Connection::is_cut));
+    assert_eq!(team.session(&elsewhere), Some(member));
+    assert!(!other_tab.is_cut());
+    // So signing out leaves this browser nothing.
+    let tab = opened(&team, &linked);
+    team.sign_out(&linked, None).ok().unwrap();
+    assert!(team.session(&linked).is_none() && tab.is_cut());
+    let account = team.account(member, &elsewhere).ok().unwrap();
+    assert!(account.linked && account.passkeys.len() == 1);
+    assert_eq!(account.sso.as_deref(), Some("Microsoft"));
+    let again = team.link_by_session(provider, &elsewhere, None).await;
+    assert_eq!(again.err().unwrap().0, StatusCode::CONFLICT);
+
+    // With the provider down, only the passkey gets in.
+    fake.set(|state| state.down = true);
+    let team = team_with(&dir, &fake, "admin-role = \"oodi.admin\"");
+    assert_eq!(
+        sign_in(&team, &fake).await.err(),
+        Some(Failure::Unavailable)
+    );
+    let session = grace.session(&team);
+    assert!(team.is_admin(&Principal::Member(team.session(&session).unwrap())));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Demoted by the provider, even the last admin loses their passkeys and
+/// what they signed in to; `oodi team-setup` makes another.
+#[tokio::test]
+async fn the_last_admin_demoted_by_the_provider() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "admin-role = \"oodi.admin\"");
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    let session = grace.session(&team);
+    fake.claims(json!({ "roles": ["oodi.admin"] }));
+    let provider = team.sso().unwrap();
+    let (url, cookie) = team
+        .link_by_session(provider, &session, None)
+        .await
+        .ok()
+        .unwrap();
+    assert!(finish(&team, &cookie, fake.authorize(&url)).await.is_ok());
+    // No local change may leave no admin: the role is the provider's, and
+    // disabling them or dropping their passkey is refused.
+    let change = |role, disabled| api::MemberChange { role, disabled };
+    for refused in [change(Some(Role::Member), None), change(None, Some(true))] {
+        let refused = team.change_member(grace.member, &refused, None);
+        assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+    }
+    let refused = team.remove_passkey(grace.member, &grace.id, None);
+    assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+
+    fake.claims(json!({}));
+    let session = grace.session(&team);
+    let tab = opened(&team, &session);
+    let asking = opened(&team, &session);
+    let (url, cookie) = begin(&team, None).await.unwrap();
+    let answer = fake.authorize(&url);
+    let demoted = team.sso_finish(provider, Some(&cookie), answer, Some(&asking));
+    assert!(demoted.await.is_ok());
+    assert!(!team.is_admin(&Principal::Member(grace.member)));
+    assert_eq!(team.members()[0].passkeys, 0);
+    assert_eq!(team.session(&session), None);
+    assert!(tab.is_cut() && !asking.is_cut());
+    assert!(grace.sign_in(&team).is_err());
+
+    // The page stays the provider's, and the token sets nobody up.
+    let html = page(&team, None).await;
+    assert!(html.contains("Sign in with Microsoft") && html.contains("id=\"setup\" hidden"));
+    let setup = |token: &str, setup: Option<String>| {
+        let request = BootstrapStart {
+            token: token.into(),
+            setup,
+            name: "Root".into(),
+            email: String::new(),
+        };
+        team.bootstrap_start(request, false, Client::Unknown)
+    };
+    assert_eq!(setup("token", None).err().unwrap().0, StatusCode::FORBIDDEN);
+    let link = team.issue_setup_link().ok().unwrap();
+    let code = link.split_once("#setup=").unwrap().1.to_owned();
+    assert!(setup("", Some(code)).is_ok());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn an_only_admin_without_a_passkey_stays() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "admin-role = \"oodi.admin\"");
+    fake.claims(json!({ "roles": ["oodi.admin"] }));
+    let (root, _) = sign_in(&team, &fake).await.unwrap();
+    let disable = api::MemberChange {
+        role: None,
+        disabled: Some(true),
+    };
+    let refused = team.change_member(root, &disable, None);
+    assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+    assert!(team.removal(root, None).await.is_err());
+    // With another admin, they may go, and may drop their last passkey.
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    assert!(team.change_member(root, &disable, None).is_ok());
+    // Roles of those not linked are still set here; a demoted admin's
+    // passkey then only links.
+    Authenticator::join(&team, Role::Admin, "Ida");
+    let session = grace.session(&team);
+    let demote = api::MemberChange {
+        role: Some(Role::Member),
+        disabled: None,
+    };
+    assert!(team.change_member(grace.member, &demote, None).is_ok());
+    assert_eq!(team.session(&session), None);
+    grace.link(&team);
+    let added = team.passkey_start(grace.member);
+    assert_eq!(added.err().unwrap().0, StatusCode::CONFLICT);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Turning SSO on ends invites and passkey sessions, but an admin's.
+#[tokio::test]
+async fn turning_sso_on_settles_invites_and_passkeys() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = Team::new(ORIGIN, &dir.join("state.json"), "token").unwrap();
+    let grace = Authenticator::join(&team, Role::Admin, "Grace");
+    let bob = Authenticator::join(&team, Role::Member, "Bob");
+    let [admin, member] = [&grace, &bob].map(|who| who.session(&team));
+    team.create_invite(Role::Member, None).ok().unwrap();
+    for _ in 0..2 {
+        // Kept on disk.
+        let team = team_with(&dir, &fake, "");
+        assert_eq!(team.session(&admin), Some(grace.member));
+        assert_eq!(team.session(&member), None);
+        assert!(team.invites().is_empty());
+        let refused = team.create_invite(Role::Member, None);
+        assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+        // An invite link sent before leads to the provider, at the team's URL.
+        let html = text(team.join_page()).await;
+        assert!(html.contains(&format!("href=\"{ORIGIN}/sso/start\"")));
+        assert!(!html.contains("id=\"join\""));
+        let html = page(&team, None).await;
+        assert!(html.contains("Use it first to link your Microsoft account"));
+        assert!(html.contains("Admins sign in with it, then link in Settings → Account."));
+        bob.link(&team);
+    }
+    // Without it again, nothing linked was lost.
+    let team = Team::new(ORIGIN, &dir.join("state.json"), "token").unwrap();
+    assert_eq!(team.session(&bob.session(&team)), Some(bob.member));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
