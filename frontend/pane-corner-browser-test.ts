@@ -64,7 +64,7 @@ try {
   const expectClear = async (pane: string) => {
     await page.mouse.move(0, 0);
     await settled(page);
-    const { text, box, badges } = await page.evaluate((pane) => {
+    const { text, box, badges, numberVisible } = await page.evaluate((pane) => {
       const rect = (target: Element | Range) => {
         const { left, top, right, bottom } = target.getBoundingClientRect();
         return { left, top, right, bottom };
@@ -76,6 +76,7 @@ try {
       range.selectNodeContents(root.querySelector('.term-row:not(.term-scrollback-row)')!);
       const number = root.querySelector('[aria-label^="Pane "]')!;
       return {
+        numberVisible: number.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
         text: rect(range),
         box: rect(root),
         badges: [...number.parentElement!.querySelectorAll('*')]
@@ -83,6 +84,7 @@ try {
           .filter((badge) => badge.right > badge.left && badge.bottom > badge.top),
       };
     }, pane);
+    assert(numberVisible, 'the pane number is visible without hover');
     assert(text.right > text.left && text.bottom > text.top, 'the first row has text');
     for (const badge of badges) {
       const overlaps =
