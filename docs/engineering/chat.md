@@ -121,12 +121,14 @@ covers hook-only review against a real request in Auto mode.
 
 ## Keyboard focus after a reply
 
-`ChatSurface` tracks the `data-chat-request` card that holds focus and
-forgets it on blur. React can remove the focused card without sending
+`ChatSurface` tracks the focused request card or panel header button and
+forgets it on blur. React can remove a focused element without sending
 blur. After a pending request changes, a layout effect returns focus to
-**Message** only if that card disappeared and focus fell to the document
-body. The chat must be visible, active and ready for input in the focused
+**Message** only if the tracked element disappeared and focus fell to the
+document body. This includes the arrows when only one request remains.
+The chat must be visible, active and ready for input in the focused
 window. Skip touch devices to avoid opening the software keyboard.
+Activating a split pane leaves focus on a marker or its revealed card.
 
 Keep the composer mounted so drafts and images survive. Wait for the
 card to resolve before moving focus. A user can move to a different
@@ -139,14 +141,19 @@ Navigate with the arrows or activate a one-line transcript marker to expand
 and focus its card. New requests leave focus alone. Cards stay mounted by
 request ID until resolved so navigating, collapsing and streaming preserve
 drafts and selections. Finished markers show the outcome. The card scrolls
-within a fraction of the chat height. `ChatScrollButton` observes the sticky
-dock so readers following output stay at the bottom when it resizes.
+within the space left by the composer and a strip of transcript. Long
+drafts scroll inside Message. Short panes put the send controls beside it.
+Below 144px of chat height the panel folds to one line unless a card
+has focus. It can still be expanded.
+`ChatScrollButton` follows dock growth at a settled bottom. When new
+messages or markers also move the bottom, ChatLayout's spring follows
+the changing target on its own.
 
 Skip sends an empty `Answer`. Claude denies the tool without interrupting,
-Codex returns an empty answer map for a tool request or silently dismisses
-an async question, and Grok and Antigravity cancel the question. Permission
-cards keep their own actions. A question without options labels its field
-“Your answer”.
+Codex returns an empty answer map for a tool request, declines an MCP form
+or silently dismisses an async question. All three show “dismissed”.
+Grok and Antigravity cancel the question. Permission cards keep their own
+actions. A question without options labels its field “Your answer”.
 
 Emit `ChatEvent::Question` for a structured request. While a request is
 pending, `Shown` reports the pane as blocked even if the agent keeps working.

@@ -27,6 +27,7 @@ import {
   type ChatComposerTriggerItem,
   type ChatToolCallItem,
   useChatDictation,
+  useChatLayoutContext,
 } from '@astryxdesign/core/Chat';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -183,7 +184,11 @@ export function ChatSurface({
   const active = visible && focused && !modalOpen;
   useEffect(() => {
     if (!active) return;
-    const id = window.setTimeout(() => (phone ? mobileInput.current : inputRef.current)?.focus(), 0);
+    const id = window.setTimeout(() => {
+      // A click in another pane can activate it and reveal a request in the same turn.
+      if (rootRef.current?.querySelector('[data-chat-requests] :focus, [data-chat-marker]:focus')) return;
+      (phone ? mobileInput.current : inputRef.current)?.focus();
+    }, 0);
     return () => window.clearTimeout(id);
   }, [active, view?.live, phone]);
 
@@ -217,7 +222,7 @@ export function ChatSurface({
       inert={!visible}
       aria-hidden={!visible}
       onFocusCapture={(event) => {
-        focusedRequest.current = event.target.closest('[data-chat-request]');
+        focusedRequest.current = event.target.closest('[data-chat-request], [data-chat-requests] button');
       }}
       onBlurCapture={() => {
         focusedRequest.current = null;
@@ -617,7 +622,7 @@ function Transcript({
       density="compact"
       style={{ containerType: 'size' }}
       composer={
-        <div className="min-w-0 w-full">
+        <div className="min-w-0 w-full" data-chat-dock>
           {view && view.pending.length > 0 && (
             <RequestPanel
               ref={panel}
@@ -974,6 +979,21 @@ function RequestPanel({
 }) {
   const [selected, select] = useState<string | null>(null);
   const [collapsed, collapse] = useState(false);
+  const layout = useChatLayoutContext();
+  useLayoutEffect(() => {
+    const scroller = layout?.scrollContainerRef.current;
+    if (!scroller) return;
+    // Fold once when even a single option barely fits. A marker can still reopen it.
+    let short = false;
+    const observer = new ResizeObserver(() => {
+      const height = scroller.clientHeight;
+      if (!height) return;
+      if (height < 144 && !short && !scroller.querySelector('[data-chat-request]:focus-within')) collapse(true);
+      short = height < 144;
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [layout]);
   const index = Math.max(
     0,
     pending.findIndex((row) => row.requestId === selected),
@@ -1001,7 +1021,7 @@ function RequestPanel({
   const toggle = collapsed ? 'Expand request' : 'Collapse request';
   const kind = current.kind === 'question' ? 'Question' : 'Permission';
   return (
-    <div data-chat-requests className="flex flex-col mb-1 min-w-0" style={{ maxHeight: 'min(26rem, 42cqh)' }}>
+    <div data-chat-requests className="flex flex-col mb-1 min-w-0 min-h-0" style={{ maxHeight: 'min(26rem, 45cqh)' }}>
       <HStack gap={1} vAlign="center" className="shrink-0">
         <IconButton
           label={toggle}
