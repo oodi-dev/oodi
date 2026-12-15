@@ -1,9 +1,7 @@
 self-hosted-runner:
   labels:
-    - nscloud-macos-tahoe-arm64-6x14
-    - nscloud-ubuntu-22.04-amd64-8x16
-    - nscloud-ubuntu-22.04-arm64-8x16
-    - nscloud-ubuntu-24.04-amd64-4x8
-    - nscloud-ubuntu-24.04-amd64-8x16
-    - nscloud-ubuntu-24.04-arm64-8x16
-    - nscloud-windows-2022-amd64-8x16
+    - namespace-profile-default
+    - namespace-profile-oodi-linux-amd64
+    - namespace-profile-oodi-linux-arm64
+    - namespace-profile-oodi-macos
+    - namespace-profile-oodi-windows

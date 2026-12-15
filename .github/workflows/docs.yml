@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ github.event_name == 'pull_request' && vars.NAMESPACE_PR_RUNNER || 'nscloud-ubuntu-24.04-amd64-4x8' }}
+    runs-on: namespace-profile-default
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -38,7 +38,7 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request'
     needs: build
-    runs-on: nscloud-ubuntu-24.04-amd64-4x8
+    runs-on: namespace-profile-default
     permissions:
       pages: write
       id-token: write

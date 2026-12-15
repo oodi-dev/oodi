@@ -24,16 +24,20 @@ launchd/systemd service.
 
 ## GitHub Actions runners
 
-CI, Docs, and Release use Namespace machine labels. Windows ARM64 releases
-still use GitHub's `windows-11-arm` runner. Linux releases build on Ubuntu
-22.04 for compatibility. CI, Docs, and VM image builds use Ubuntu 24.04.
+Set the image and machine size in [Namespace runner profiles](https://cloud.namespace.so/workspace/actions/profiles).
+Create profiles with the names below. The workflows add the `namespace-profile-` prefix.
 
-To restrict Namespace access for pull requests, create an Ubuntu 24.04 AMD64
-runner profile with **Advanced Settings → Access Level → Restricted**. Set the
-GitHub Actions repository variable `NAMESPACE_PR_RUNNER` to the full profile
-label (for example, `namespace-profile-oodi-pr`). Without the variable, pull
-requests use the same Namespace machines as pushes. The variable selects a
-runner for CI and Docs. It does not enforce a workspace policy.
+| Profile | Image | Jobs |
+| --- | --- | --- |
+| `default` | Ubuntu 24.04 AMD64 | Frontend, Docs, publishing, package updates |
+| `oodi-linux-amd64` | Ubuntu 22.04 AMD64 | Rust, browser tests, Nix checks, Linux releases and VM images |
+| `oodi-linux-arm64` | Ubuntu 22.04 ARM64 | Linux releases and VM images |
+| `oodi-macos` | macOS Tahoe ARM64 | Rust and signed releases |
+| `oodi-windows` | Windows Server 2022 x64 | Rust and Windows x64 releases |
+
+Keep both `oodi-linux-*` profiles on Ubuntu 22.04 for release binary compatibility.
+Pull requests use `default` and `oodi-linux-amd64`. Keep their Namespace access
+restricted for untrusted code. Windows ARM64 releases use GitHub's `windows-11-arm`.
 
 ## Asset embedding
 

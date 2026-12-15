@@ -13,18 +13,13 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust (${{ matrix.os }})
-    # Keep the existing check names independent of the runner labels.
-    runs-on: >-
-      ${{ matrix.os == 'macos-latest' && 'nscloud-macos-tahoe-arm64-6x14' ||
-          matrix.os == 'windows-latest' && 'nscloud-windows-2022-amd64-8x16' ||
-          github.event_name == 'pull_request' && vars.NAMESPACE_PR_RUNNER ||
-          'nscloud-ubuntu-24.04-amd64-8x16' }}
+    name: Rust (${{ matrix.platform }})
+    runs-on: namespace-profile-oodi-${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         # Pull requests run Linux only; main and manual runs add macOS and Windows.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["linux-amd64"]' || '["linux-amd64", "macos", "windows"]') }}
     steps:
       # Generated files are compared byte for byte.
       - name: Keep LF line endings
@@ -63,7 +58,7 @@ jobs:
 
   frontend:
     name: Frontend
-    runs-on: &linux ${{ github.event_name == 'pull_request' && vars.NAMESPACE_PR_RUNNER || 'nscloud-ubuntu-24.04-amd64-8x16' }}
+    runs-on: namespace-profile-default
     steps:
       - uses: actions/checkout@v7
 
@@ -95,7 +90,7 @@ jobs:
 
   nix:
     name: Nix source package
-    runs-on: *linux
+    runs-on: namespace-profile-oodi-linux-amd64
     steps:
       - uses: actions/checkout@v7
 
@@ -124,7 +119,7 @@ jobs:
 
   browser:
     name: Browser (${{ matrix.shard }}/6)
-    runs-on: *linux
+    runs-on: namespace-profile-oodi-linux-amd64
     strategy:
       fail-fast: false
       matrix:
