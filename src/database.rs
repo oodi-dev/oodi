@@ -159,17 +159,19 @@ fn migrate(
     version: usize,
     migrations: &[&str],
     pair: &Pair,
+    users: Option<&Path>,
 ) -> Result<()> {
-    if version == migrations.len() {
+    if version < migrations.len() {
+        let copy = path.with_file_name(format!(
+            "{NAME}.before-v{}-{}",
+            migrations.len(),
+            uuid::Uuid::new_v4()
+        ));
+        snapshot(db, &copy)?;
+    } else if users.is_none() {
         return Ok(());
     }
-    let copy = path.with_file_name(format!(
-        "{NAME}.before-v{}-{}",
-        migrations.len(),
-        uuid::Uuid::new_v4()
-    ));
-    snapshot(db, &copy)?;
-    apply(db, version, migrations, None, pair, path.parent().unwrap())
+    apply(db, version, migrations, None, pair, users)
 }
 
 fn apply(
@@ -178,7 +180,7 @@ fn apply(
     migrations: &[&str],
     initial: Option<&Saved>,
     pair: &Pair,
-    dir: &Path,
+    users: Option<&Path>,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for sql in &migrations[version..] {
@@ -191,8 +193,8 @@ fn apply(
         Pair::default().write(&tx, Some(&pair.tasks), Some(&pair.places), true)?;
         tasks::read(&tx)?;
     }
-    if version < 3 && migrations.len() >= 3 {
-        members::import(&tx, dir)?;
+    if let Some(path) = users {
+        members::import(&tx, path)?;
     }
     tx.pragma_update(None, "user_version", migrations.len() as i64)?;
     read(&tx)?;
@@ -243,6 +245,7 @@ fn settings(db: &Connection) -> Result<()> {
         "PRAGMA fullfsync=ON;
          PRAGMA checkpoint_fullfsync=ON;
          PRAGMA synchronous=FULL;
+         PRAGMA secure_delete=ON;
          PRAGMA foreign_keys=ON;
          PRAGMA trusted_schema=OFF",
     )?;
@@ -290,18 +293,17 @@ fn writable(path: &Path) -> Result<Connection> {
 
 /// Build and checkpoint a private sibling. Preflight discards it instead of
 /// publishing it. JSON remains authoritative until the rename.
-fn build(path: &Path, saved: &Saved, pair: &Pair, publish: bool) -> Result<()> {
+fn build(
+    path: &Path,
+    saved: &Saved,
+    pair: &Pair,
+    users: Option<&Path>,
+    publish: bool,
+) -> Result<()> {
     with_sibling(path, publish, |temp| {
         let mut db = writable(temp)?;
         wal(&db)?;
-        apply(
-            &mut db,
-            0,
-            MIGRATIONS,
-            Some(saved),
-            pair,
-            path.parent().unwrap(),
-        )?;
+        apply(&mut db, 0, MIGRATIONS, Some(saved), pair, users)?;
         // Close alone can silently fail to checkpoint a full disk.
         let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
         if busy != 0 {
@@ -332,14 +334,20 @@ fn with_sibling(path: &Path, publish: bool, fill: impl FnOnce(&Path) -> Result<(
     result
 }
 
-pub fn try_import(dir: &Path, saved: &Saved, pair: &Pair) -> Result<()> {
-    build(&dir.join(NAME), saved, pair, false)
+pub fn try_import(dir: &Path, saved: &Saved, pair: &Pair, team: bool) -> Result<()> {
+    build(
+        &dir.join(NAME),
+        saved,
+        pair,
+        members::source(dir, team)?.as_deref(),
+        false,
+    )
 }
 
-fn connect(path: &Path, pair: &Pair) -> Result<Connection> {
+fn connect(path: &Path, pair: &Pair, users: Option<&Path>) -> Result<Connection> {
     let mut db = writable(path)?;
     let version = integrity(&db)?;
-    migrate(&mut db, path, version, MIGRATIONS, pair)?;
+    migrate(&mut db, path, version, MIGRATIONS, pair, users)?;
     wal(&db)?;
     // A busy writer should surface through Saver without blocking the manager.
     db.busy_timeout(Duration::ZERO)?;
@@ -347,15 +355,22 @@ fn connect(path: &Path, pair: &Pair) -> Result<Connection> {
 }
 
 /// Check legacy records against SQLite's constraints without writing files.
-pub fn check_import(dir: &Path, existing: bool, saved: &Saved, pair: &Pair) -> Result<()> {
+pub fn check_import(
+    dir: &Path,
+    existing: bool,
+    saved: &Saved,
+    pair: &Pair,
+    team: bool,
+) -> Result<()> {
+    let users = members::source(dir, team)?;
     if existing {
         let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         settings(&db)?;
-        return preflight(&db, integrity(&db)?, MIGRATIONS, pair, dir).map(drop);
+        return preflight(&db, integrity(&db)?, MIGRATIONS, pair, users.as_deref()).map(drop);
     }
     let mut db = Connection::open_in_memory()?;
     settings(&db)?;
-    apply(&mut db, 0, MIGRATIONS, Some(saved), pair, dir)
+    apply(&mut db, 0, MIGRATIONS, Some(saved), pair, users.as_deref())
 }
 
 pub fn inspect(dir: &Path) -> Result<Option<(Saved, Option<Pair>)>> {
@@ -364,11 +379,40 @@ pub fn inspect(dir: &Path) -> Result<Option<(Saved, Option<Pair>)>> {
 
 /// Only startup holds the profile lock and may recover a hot rollback journal.
 pub fn startup(dir: &Path) -> Result<Option<(Saved, Option<Pair>)>> {
+    remove_abandoned(dir)?;
     if exists(&dir.join("oodi.db-journal"))? {
         inspect_with(dir, OpenFlags::SQLITE_OPEN_READ_WRITE)
     } else {
         inspect(dir)
     }
+}
+
+// Private staging databases and sidecars can contain credentials.
+// Only startup holds the profile lock. Never follow links or enter profiles.
+fn remove_abandoned(dir: &Path) -> Result<()> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut removed = false;
+    for entry in entries {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("oodi.db.new-")
+            && entry.file_type()?.is_file()
+        {
+            std::fs::remove_file(entry.path())
+                .map_err(|e| format!("cannot remove {}: {e}", entry.path().display()))?;
+            removed = true;
+        }
+    }
+    if removed {
+        sync_dir(&dir.join(NAME))?;
+    }
+    Ok(())
 }
 
 fn inspect_with(dir: &Path, flags: OpenFlags) -> Result<Option<(Saved, Option<Pair>)>> {
@@ -393,9 +437,9 @@ fn preflight(
     version: usize,
     migrations: &[&str],
     pair: &Pair,
-    dir: &Path,
+    users: Option<&Path>,
 ) -> Result<Saved> {
-    if version == migrations.len() {
+    if version == migrations.len() && users.is_none() {
         return read(db);
     }
     let mut copy = Connection::open_in_memory()?;
@@ -403,17 +447,21 @@ fn preflight(
     if !matches!(step, rusqlite::backup::StepResult::Done) {
         return Err("database busy during migration check".into());
     }
-    copy.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF")?;
-    apply(&mut copy, version, migrations, None, pair, dir)?;
+    settings(&copy)?;
+    apply(&mut copy, version, migrations, None, pair, users)?;
     read(&copy)
 }
 
 impl Database {
-    pub fn open(dir: &Path, initial: Option<&Saved>, pair: &Pair) -> Result<Self> {
+    pub fn open(dir: &Path, initial: Option<&Saved>, pair: &Pair, team: bool) -> Result<Self> {
+        let users = members::source(dir, team)?;
         let path = dir.join(NAME);
-        if let Some(initial) = initial {
-            build(&path, initial, pair, true)?;
-        }
+        let deferred = if let Some(initial) = initial {
+            build(&path, initial, pair, users.as_deref(), true)?;
+            None
+        } else {
+            users.as_deref()
+        };
         private(&path)?;
         for name in SIDECARS {
             let side = dir.join(name);
@@ -421,7 +469,7 @@ impl Database {
                 private(&side)?;
             }
         }
-        let db = connect(&path, pair)?;
+        let db = connect(&path, pair, deferred)?;
         let committed = read(&db)?;
         let mut store = Self {
             path,
@@ -434,7 +482,12 @@ impl Database {
         if store.pair.tasks != pair.tasks || store.pair.places != pair.places {
             store.commit(Some(&pair.tasks), None, Some(&pair.places))?;
         }
-        members::cleanup(store.connection.as_ref().unwrap(), dir)?;
+        if let Err(error) = members::cleanup(store.connection.as_ref().unwrap(), dir) {
+            if team {
+                return Err(error);
+            }
+            tracing::warn!("could not finish removing state.users: {error}");
+        }
         Ok(store)
     }
 
@@ -514,9 +567,12 @@ impl Database {
         members: Option<&Store>,
     ) -> Result<()> {
         if self.connection.is_none() {
-            self.connection = Some(connect(&self.path, &self.pair)?);
+            self.connection = Some(connect(&self.path, &self.pair, None)?);
         }
-        let pending = self.pending.as_ref();
+        // Unrelated retry failures must never block a revocation.
+        let member_only =
+            members.is_some() && tasks.is_none() && places.is_none() && epics.is_none();
+        let pending = self.pending.as_ref().filter(|_| !member_only);
         let tasks = tasks.or_else(|| pending.map(|(pair, _)| &pair.tasks));
         let places = places.or_else(|| pending.map(|(pair, _)| &pair.places));
         let epics = epics.or_else(|| pending.and_then(|(_, e)| e.as_ref()));
@@ -543,7 +599,9 @@ impl Database {
             self.members = Some(store.clone());
         }
         self.pair.committed(tasks, places);
-        self.pending = None;
+        if !member_only {
+            self.pending = None;
+        }
         Ok(())
     }
 
@@ -572,7 +630,7 @@ impl Database {
     ) -> std::result::Result<String, String> {
         drop(self.connection.take());
         let error = exec();
-        match connect(&self.path, &self.pair) {
+        match connect(&self.path, &self.pair, None) {
             Ok(db) => {
                 self.connection = Some(db);
                 Ok(error)
@@ -602,22 +660,35 @@ pub fn team_was_on(state: &Path) -> bool {
             return Ok(true);
         }
         let dir = state.parent().ok_or("missing profile")?;
-        if !members_imported(dir)? {
-            return Ok(false);
-        }
-        let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        settings(&db)?;
-        Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM team)", [], |r| r.get(0))?)
+        members_imported(dir)
     };
     check().unwrap_or(true)
 }
 
+/// Personal profiles can have the schema before they import any members.
 pub fn members_imported(dir: &Path) -> Result<bool> {
     if !present(dir)? {
         return Ok(false);
     }
     let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    Ok(db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? >= 3)
+    settings(&db)?;
+    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 3 {
+        return Ok(false);
+    }
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM team)", [], |r| r.get(0))?)
+}
+
+/// A personal server can still have an unimported team. Verify the
+/// exact bytes going into the archive against the member constraints.
+pub fn backup_members(dir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
+    if members_imported(dir)? || !exists(path)? {
+        return Ok(None);
+    }
+    let mut db = Connection::open_in_memory()?;
+    settings(&db)?;
+    let tx = db.transaction()?;
+    tx.execute_batch(members::SCHEMA)?;
+    Ok(Some(members::import(&tx, path)?.into_bytes()))
 }
 
 pub fn end_access(dir: &Path) -> Result<usize> {
@@ -651,7 +722,7 @@ pub fn legacy_schema(dir: &Path, saved: &Saved, version: usize) {
         &MIGRATIONS[..version],
         Some(saved),
         &Pair::default(),
-        dir,
+        None,
     )
     .unwrap();
 }
@@ -695,20 +766,36 @@ mod tests {
             fs::write(&path, &json).unwrap();
             if published {
                 saved.next_id = 10;
-                build(&dir.join(NAME), &saved, &Pair::default(), true).unwrap();
+                build(&dir.join(NAME), &saved, &Pair::default(), None, true).unwrap();
             } else {
                 build(
                     &dir.join("oodi.db.new-interrupted"),
                     &Saved::default(),
                     &Pair::default(),
+                    None,
                     true,
                 )
                 .unwrap();
             }
+            let orphan = dir.join("oodi.db.new-interrupted");
+            if !published {
+                for suffix in ["-wal", "-shm", "-journal"] {
+                    fs::write(sidecar(&orphan, suffix), b"leftover").unwrap();
+                }
+                fs::create_dir(dir.join("oodi.db.new-profile")).unwrap();
+            }
             saved_state::check(dir).unwrap();
+            assert_eq!(orphan.exists(), !published);
             assert!(path.exists());
             assert!(saved_state::load(dir).epics.value == saved);
             assert!(!path.exists());
+            if !published {
+                assert!(!orphan.exists());
+                for suffix in ["-wal", "-shm", "-journal"] {
+                    assert!(!sidecar(&orphan, suffix).exists());
+                }
+                assert!(dir.join("oodi.db.new-profile").is_dir());
+            }
             assert_eq!(fs::read(dir.join("epics.json.imported")).unwrap(), json);
             fs::write(&path, b"bad").unwrap();
             saved_state::check(dir).unwrap();
@@ -721,9 +808,9 @@ mod tests {
     fn publication_already_uses_wal_and_preflight_leaves_no_files() {
         let dir = Scratch::new();
         let path = dir.path().join(NAME);
-        try_import(dir.path(), &example(), &Pair::default()).unwrap();
+        try_import(dir.path(), &example(), &Pair::default(), true).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-        build(&path, &example(), &Pair::default(), true).unwrap();
+        build(&path, &example(), &Pair::default(), None, true).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         let db = Connection::open(&path).unwrap();
         assert_eq!(
@@ -745,7 +832,7 @@ mod tests {
             MIGRATIONS,
             Some(&example()),
             &Pair::default(),
-            source.path(),
+            None,
         )
         .unwrap();
         // Spill uncommitted pages, then freeze the files as at a crash.
@@ -764,7 +851,7 @@ mod tests {
             fs::copy(source.path().join(name), dir.path().join(name)).unwrap();
         }
         db.execute_batch("ROLLBACK").unwrap();
-        assert!(saved_state::check_upgrade(dir.path()).is_err());
+        assert!(saved_state::check_upgrade(dir.path(), false).is_err());
         assert!(dir.path().join("oodi.db-journal").exists());
         let loaded = saved_state::load(dir.path());
         assert!(loaded.epics.value == example());
@@ -782,7 +869,7 @@ mod tests {
             MIGRATIONS,
             Some(&example()),
             &Pair::default(),
-            dir.path(),
+            None,
         )
         .unwrap();
         writer
@@ -792,7 +879,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             writer.execute_batch("ROLLBACK").unwrap();
         });
-        let opened = connect(&path, &Pair::default()).unwrap();
+        let opened = connect(&path, &Pair::default(), None).unwrap();
         release.join().unwrap();
         assert!(read(&opened).unwrap() == example());
     }
@@ -822,7 +909,7 @@ mod tests {
     fn failed_copy_does_not_publish_a_migration_backup() {
         let scratch = Scratch::new();
         let dir = scratch.path();
-        let mut db = Database::open(dir, Some(&example()), &Pair::default()).unwrap();
+        let mut db = Database::open(dir, Some(&example()), &Pair::default(), false).unwrap();
         let conn = db.connection.as_mut().unwrap();
         // SQLite refuses to back up a source with an active write transaction.
         conn.execute_batch("BEGIN IMMEDIATE; DELETE FROM epics")
@@ -832,7 +919,8 @@ mod tests {
             &dir.join(NAME),
             1,
             &[MIGRATIONS[0], "SELECT 1"],
-            &Pair::default()
+            &Pair::default(),
+            None
         )
         .is_err());
         conn.execute_batch("ROLLBACK").unwrap();
@@ -848,23 +936,31 @@ mod tests {
     fn failed_migration_keeps_version_rows_and_a_copy_including_the_wal() {
         let scratch = Scratch::new();
         let dir = scratch.path();
-        let mut db = Database::open(dir, Some(&Saved::default()), &Pair::default()).unwrap();
+        let mut db = Database::open(dir, Some(&Saved::default()), &Pair::default(), false).unwrap();
         db.save(&example()).unwrap();
         let conn = db.connection.as_mut().unwrap();
         let migrations = [MIGRATIONS[0], "DELETE FROM epics; DROP TABLE absent"];
-        assert!(preflight(conn, 1, &migrations, &Pair::default(), dir).is_err());
+        assert!(preflight(conn, 1, &migrations, &Pair::default(), None).is_err());
         assert!(preflight(
             conn,
             1,
             &[MIGRATIONS[0], "DELETE FROM epics"],
             &Pair::default(),
-            dir
+            None
         )
         .unwrap()
         .epics
         .is_empty());
         assert!(read(conn).unwrap() == example());
-        assert!(migrate(conn, &dir.join(NAME), 1, &migrations, &Pair::default()).is_err());
+        assert!(migrate(
+            conn,
+            &dir.join(NAME),
+            1,
+            &migrations,
+            &Pair::default(),
+            None
+        )
+        .is_err());
         let copy = fs::read_dir(dir)
             .unwrap()
             .flatten()
@@ -885,11 +981,12 @@ mod tests {
     fn settings_and_only_changed_rows() {
         let scratch = Scratch::new();
         let mut saved = example();
-        let mut db = Database::open(scratch.path(), Some(&saved), &Pair::default()).unwrap();
+        let mut db = Database::open(scratch.path(), Some(&saved), &Pair::default(), false).unwrap();
         let conn = db.connection.as_ref().unwrap();
         for (pragma, value) in [
             ("synchronous", 2),
             ("foreign_keys", 1),
+            ("secure_delete", 1),
             ("fullfsync", 1),
             ("checkpoint_fullfsync", 1),
             ("busy_timeout", 0),
@@ -927,7 +1024,8 @@ mod tests {
     #[test]
     fn failed_exec_reopens_after_closing() {
         let scratch = Scratch::new();
-        let mut db = Database::open(scratch.path(), Some(&example()), &Pair::default()).unwrap();
+        let mut db =
+            Database::open(scratch.path(), Some(&example()), &Pair::default(), false).unwrap();
         assert_eq!(
             db.handoff(|| {
                 assert!(!scratch.path().join("oodi.db-wal").exists());

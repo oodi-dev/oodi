@@ -217,12 +217,16 @@ async fn backs_up_a_running_and_a_stopped_server() {
             "state.json",
             "state.passkeys",
             "state.session-key",
+            "state.users",
         ];
         assert_eq!(top, BTreeSet::from(expected));
         assert!(archive.json("state.json").to_string().contains("kept"));
 
         assert_eq!(archive.files[&format!("state/{chat}")], b"{\"a chat\":1}\n");
-        assert!(!users.exists());
+        assert_eq!(
+            archive.files["state/state.users"],
+            std::fs::read(&users).unwrap()
+        );
         // The epic's history works where it's unpacked.
         let dir = unpacked.join(name);
         Archive::unpack(bytes, &dir);

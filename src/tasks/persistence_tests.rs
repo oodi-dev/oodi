@@ -72,7 +72,7 @@ fn imports_all_history_and_only_changes_affected_rows() {
             serde_json::to_vec(&places).unwrap(),
         )
         .unwrap();
-        saved_state::check_upgrade(path).unwrap();
+        saved_state::check_upgrade(path, false).unwrap();
         assert!(path.join(FILE_NAME).exists());
         let mgr = loaded_from(path);
         assert_eq!(
@@ -343,7 +343,7 @@ async fn a_failed_schema_one_import_keeps_both_files_authoritative() {
     for (name, bytes) in &files {
         std::fs::write(path.join(name), bytes).unwrap();
     }
-    assert!(saved_state::check_upgrade(path).is_err());
+    assert!(saved_state::check_upgrade(path, false).is_err());
     let mut mgr = manager();
     saved_state::load(path).restore(&mut mgr, path);
     assert!(mgr.automation.paused());
@@ -365,7 +365,7 @@ async fn a_failed_schema_one_import_keeps_both_files_authoritative() {
         serde_json::to_vec(&places).unwrap(),
     )
     .unwrap();
-    saved_state::check_upgrade(path).unwrap();
+    saved_state::check_upgrade(path, false).unwrap();
     mgr.save_pending().unwrap();
     mgr.tasks.update(1, |t| t.phase = Phase::Merged);
     assert!(mgr.save_pending().unwrap_err().contains("oodi.db"));
@@ -415,7 +415,7 @@ fn import_finishes_interrupted_cleanup() {
         serde_json::to_vec(&places).unwrap(),
     )
     .unwrap();
-    saved_state::check_upgrade(dir.path()).unwrap();
+    saved_state::check_upgrade(dir.path(), false).unwrap();
     let mgr = loaded_from(dir.path());
     for task in mgr.tasks.list() {
         assert_eq!(task.phase, Phase::Done);

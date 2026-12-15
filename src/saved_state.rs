@@ -523,8 +523,8 @@ pub fn check(dir: &Path) -> Result<(), String> {
 }
 
 /// The old server still owns the profile. Never write its database.
-pub fn check_upgrade(dir: &Path) -> Result<(), String> {
-    Files::inspect(dir)?.preflight(true)
+pub fn check_upgrade(dir: &Path, team: bool) -> Result<(), String> {
+    Files::inspect(dir)?.preflight(true, team)
 }
 
 /// Reads and loads the files in `dir`.
@@ -552,10 +552,10 @@ impl Files {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        self.preflight(false)
+        self.preflight(false, true)
     }
 
-    fn preflight(&self, upgrade: bool) -> Result<(), String> {
+    fn preflight(&self, upgrade: bool, team: bool) -> Result<(), String> {
         self.check_json()?;
 
         let mut report = Report::default();
@@ -589,9 +589,9 @@ impl Files {
             places: places.value,
         };
         if upgrade && !self.database {
-            database::try_import(&self.dir, saved, &pair)
+            database::try_import(&self.dir, saved, &pair, team)
         } else {
-            database::check_import(&self.dir, self.database, saved, &pair)
+            database::check_import(&self.dir, self.database, saved, &pair, team)
         }
         .map_err(|e| {
             format!(
@@ -651,7 +651,7 @@ impl Files {
                 places: workspaces.value.clone(),
             };
             let initial = (!files.database).then_some(&epics.value);
-            match database::Database::open(dir, initial, &pair) {
+            match database::Database::open(dir, initial, &pair, team) {
                 Ok(db) => {
                     epics.value = db.saved().clone();
                     let shared = Arc::new(Mutex::new(db));

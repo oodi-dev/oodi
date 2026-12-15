@@ -45,21 +45,31 @@ fn decode<T: serde::de::DeserializeOwned>(json: &str) -> Result<T> {
     serde_json::from_str(json).map_err(|_| "invalid team record".into())
 }
 
-pub(super) fn import(tx: &Transaction, dir: &Path) -> Result<()> {
+pub(super) fn source(dir: &Path, team: bool) -> Result<Option<std::path::PathBuf>> {
     let path = dir.join("state.users");
-    if !super::exists(&path)? {
-        return Ok(());
+    if team && !super::members_imported(dir)? && super::exists(&path)? {
+        Ok(Some(path))
+    } else {
+        Ok(None)
     }
-    let json = crate::discovery::read_private_file(&path, 16 * 1024 * 1024)
-        .map_err(|e| format!("state.users: {e}"))?;
-    let mut store: Store = decode(&json).map_err(|_| "state.users: invalid member store")?;
+}
+
+pub(super) fn import(tx: &Transaction, path: &Path) -> Result<String> {
+    let json = crate::discovery::read_private_file(path, 16 * 1024 * 1024).map_err(|e| {
+        format!(
+            "state.users: {e}. Check ownership and permissions or move the file somewhere private"
+        )
+    })?;
+    let mut store: Store = decode(&json).map_err(|_| {
+        "state.users: invalid member store. Repair it, restore a backup or move it somewhere private"
+    })?;
     store.assign_handles();
     write(tx, None, &store).map_err(|e| format!("state.users: {e}"))?;
     if serde_json::to_vec(&read(tx)?)? != serde_json::to_vec(&store)? {
         return Err("state.users: import verification failed".into());
     }
     tx.execute("UPDATE team SET imported_hash=?1", [code_hash(&json)])?;
-    Ok(())
+    Ok(json)
 }
 
 // A crash can leave both files. Only unlink the source we verified.
@@ -317,6 +327,120 @@ mod tests {
     }
 
     #[test]
+    fn revoking_a_token_leaves_an_invalid_workspace_queued() {
+        use crate::workspaces::{Owner, Workspace};
+        let dir = Scratch::new();
+        let mut pair = Pair::default();
+        let mut db = Database::open(dir.path(), Some(&Default::default()), &pair, false).unwrap();
+        let mut store = example();
+        store.assign_handles();
+        db.commit_with_members(None, None, None, Some(&store))
+            .unwrap();
+        pair.places.insert(|id| {
+            Workspace::new(id, "Planner".into(), "/repo".into(), Some(Owner::Epic(42)))
+        });
+        assert!(db.keep(&pair.tasks, None, &pair.places).is_err());
+        store.members[0].tokens.clear();
+        db.commit_with_members(None, None, None, Some(&store))
+            .unwrap();
+        assert!(db
+            .pending
+            .as_ref()
+            .is_some_and(|(queued, _)| queued == &pair));
+        let disk = Connection::open(dir.path().join(NAME)).unwrap();
+        assert!(read(&disk).unwrap().unwrap().members[0].tokens.is_empty());
+        assert!(db.commit(None, None, None).is_err());
+    }
+
+    #[test]
+    fn removed_credentials_are_erased_from_the_database_and_new_backups() {
+        let dir = Scratch::new();
+        let copy = Scratch::new();
+        let pair = Pair::default();
+        let mut db = Database::open(dir.path(), Some(&Default::default()), &pair, false).unwrap();
+        let mut store = example();
+        store.assign_handles();
+        let secret = "removed-refresh-credential".repeat(500);
+        store.members[0]
+            .identities_mut()
+            .next()
+            .unwrap()
+            .refresh_token = Some(secret.clone());
+        db.commit_with_members(None, None, None, Some(&store))
+            .unwrap();
+        let contains = |dir: &Path| {
+            fs::read(dir.join(NAME))
+                .unwrap()
+                .windows(128)
+                .any(|w| w == &secret.as_bytes()[..128])
+        };
+        drop(db);
+        assert!(contains(dir.path()));
+        let mut db = Database::open(dir.path(), None, &pair, false).unwrap();
+        store.remove(store.members[0].id).unwrap();
+        db.commit_with_members(None, None, None, Some(&store))
+            .unwrap();
+        db.backup(copy.path(), &pair.tasks, db.saved(), &pair.places)
+            .unwrap();
+        drop(db);
+        assert!(!contains(copy.path()));
+        assert!(!contains(dir.path()));
+    }
+
+    #[test]
+    fn personal_start_defers_a_damaged_member_file_until_team_start() {
+        for version in [0, 2] {
+            let fixture = || {
+                let dir = Scratch::new();
+                if version == 2 {
+                    database::legacy_schema(dir.path(), &Default::default(), version);
+                }
+                dir
+            };
+            let dir = fixture();
+            crate::persistence::write_private(&dir.path().join("state.users"), b"{").unwrap();
+            check_deferred(dir.path());
+
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let dir = fixture();
+                let path = dir.path().join("state.users");
+                example().save(&path).unwrap();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+                check_deferred(dir.path());
+            }
+        }
+    }
+
+    fn check_deferred(root: &Path) {
+        let path = root.join("state.users");
+        saved_state::check_upgrade(root, false).unwrap();
+        let original = fs::read(&path).unwrap();
+        let loaded = saved_state::Files::read(root)
+            .unwrap()
+            .load(root, false)
+            .unwrap();
+        let db = loaded.database().unwrap();
+        db.lock().unwrap().commit(None, None, None).unwrap();
+        drop(db);
+        drop(loaded);
+        assert!(!database::members_imported(root).unwrap());
+        let files = saved_state::Files::read(root).unwrap();
+        assert!(files.check().unwrap_err().contains("state.users"));
+        assert!(files.load(root, true).is_err());
+        assert!(fs::read(&path).unwrap() == original);
+        example().save(&path).unwrap();
+        let loaded = saved_state::Files::read(root)
+            .unwrap()
+            .load(root, true)
+            .unwrap();
+        let db = loaded.database().unwrap();
+        assert_eq!(db.lock().unwrap().members().unwrap().members.len(), 2);
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn imports_once_and_finishes_interrupted_cleanup() {
         for version in 0..=2 {
             let dir = Scratch::new();
@@ -328,15 +452,18 @@ mod tests {
             if version > 0 {
                 database::legacy_schema(root, &Default::default(), version);
             }
-            saved_state::check_upgrade(root).unwrap();
+            saved_state::check_upgrade(root, true).unwrap();
             assert!(path.exists());
             assert!(!database::members_imported(root).unwrap());
             if version == 2 {
                 // Migration committed, process died before removing the file.
-                drop(database::connect(&root.join(NAME), &Pair::default()).unwrap());
+                drop(database::connect(&root.join(NAME), &Pair::default(), Some(&path)).unwrap());
                 assert!(path.exists());
             }
-            let loaded = saved_state::load(root);
+            let loaded = saved_state::Files::read(root)
+                .unwrap()
+                .load(root, true)
+                .unwrap();
             assert!(!path.exists() && !root.join("state.users.imported").exists());
             assert!(database::team_was_on(&root.join("state.json")));
             let db = loaded.database().unwrap();
@@ -352,7 +479,12 @@ mod tests {
             drop(db);
             // An old file must never undo a revocation or a later change.
             expected.save(&path).unwrap();
-            let again = saved_state::load(root).database().unwrap();
+            let again = saved_state::Files::read(root)
+                .unwrap()
+                .load(root, true)
+                .unwrap()
+                .database()
+                .unwrap();
             assert_eq!(
                 again.lock().unwrap().members().unwrap().members[0].tokens[0].last_used,
                 Some(4)
@@ -370,25 +502,33 @@ mod tests {
         store.members[1].sign_in = store.members[0].sign_in.clone();
         store.save(&path).unwrap();
         let original = fs::read(&path).unwrap();
-        assert!(saved_state::check_upgrade(dir)
+        assert!(saved_state::check_upgrade(dir, true)
             .unwrap_err()
             .contains("state.users"));
-        assert!(Database::open(dir, None, &Pair::default()).is_err());
+        assert!(Database::open(dir, None, &Pair::default(), true).is_err());
         assert!(!database::members_imported(dir).unwrap());
         assert!(fs::read(&path).unwrap() == original);
-        crate::persistence::write_private(&path, br#"{"rp_id":"example.org","members":"private"}"#)
-            .unwrap();
-        assert!(!saved_state::check_upgrade(dir)
+        crate::persistence::write_private(
+            &path,
+            br#"{"rp_id":"example.org","members":"must-never-be-quoted"}"#,
+        )
+        .unwrap();
+        assert!(!saved_state::check_upgrade(dir, true)
             .unwrap_err()
-            .contains("private"));
+            .contains("must-never-be-quoted"));
     }
 
     #[test]
     fn active_and_retired_handles_share_one_namespace() {
         for duplicate in ["ada", "bob"] {
             let dir = Scratch::new();
-            let mut db =
-                Database::open(dir.path(), Some(&Default::default()), &Pair::default()).unwrap();
+            let mut db = Database::open(
+                dir.path(),
+                Some(&Default::default()),
+                &Pair::default(),
+                false,
+            )
+            .unwrap();
             let mut store = example();
             store.members[0].handle = duplicate.into();
             assert!(db
@@ -401,8 +541,13 @@ mod tests {
     #[test]
     fn issuer_and_subject_identify_one_member() {
         let dir = Scratch::new();
-        let mut db =
-            Database::open(dir.path(), Some(&Default::default()), &Pair::default()).unwrap();
+        let mut db = Database::open(
+            dir.path(),
+            Some(&Default::default()),
+            &Pair::default(),
+            false,
+        )
+        .unwrap();
         let mut store = example();
         store.assign_handles();
         store.members[1].sign_in = store.members[0].sign_in.clone();

@@ -250,6 +250,12 @@ The database enforces uniqueness of the issuer and subject
 pair. Protect the database, its sidecars, migration copies and backups as
 credentials. Never log record contents or parser errors that quote them.
 
+Write connections use `secure_delete=ON` so SQLite overwrites deleted
+credentials on database pages, including when restore ends access. Old
+WAL frames can still contain them until overwritten or truncated. Previous
+backups and migration copies can also contain credentials that have since
+been removed. Keep them private and apply the server's retention policy.
+
 With SSO, only admins sign in with passkeys. `Store::settle_sso` holds that at
 startup, in `Team::change`, and on each sign-in: passkey sessions of anyone
 else end, and their passkeys go once they are linked (hold an identity at the

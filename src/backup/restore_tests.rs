@@ -558,12 +558,13 @@ fn sessions_invites_and_tokens_end() {
     assert_eq!(team(old.path()).test_pane_token(pane), token);
     assert!(team(old.path()).token_principal(&personal).is_some());
 
-    for legacy in [false, true] {
-        if legacy {
-            let store = members(old.path());
-            store.save(&old.path().join("state.users")).unwrap();
+    let original = members(old.path());
+    // Team database, then a deferred member file beside either schema.
+    for legacy in [None, Some(2), Some(3)] {
+        if let Some(version) = legacy {
+            original.save(&old.path().join("state.users")).unwrap();
             std::fs::remove_file(old.path().join(crate::database::NAME)).unwrap();
-            crate::database::legacy_schema(old.path(), &Default::default(), 2);
+            crate::database::legacy_schema(old.path(), &Default::default(), version);
         }
         let mut archive = Vec::new();
         let source = Source {
@@ -876,8 +877,13 @@ fn all_archive_formats_replace_the_old_database_and_its_sidecars() {
                 crate::database::legacy_schema(old.path(), &saved, (format - 1) as usize);
             } else {
                 drop(
-                    crate::database::Database::open(old.path(), Some(&saved), &Default::default())
-                        .unwrap(),
+                    crate::database::Database::open(
+                        old.path(),
+                        Some(&saved),
+                        &Default::default(),
+                        false,
+                    )
+                    .unwrap(),
                 );
             }
             items.push((

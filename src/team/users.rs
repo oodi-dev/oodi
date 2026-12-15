@@ -667,7 +667,10 @@ mod tests {
     use crate::epics::Scratch;
 
     fn imported(dir: &Scratch) -> Store {
-        crate::saved_state::load(dir.path())
+        crate::saved_state::Files::read(dir.path())
+            .unwrap()
+            .load(dir.path(), true)
+            .unwrap()
             .database()
             .unwrap()
             .lock()

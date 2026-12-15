@@ -109,18 +109,27 @@ to one member, with a unique issuer and subject for provider accounts.
 The photo version belongs to the member. Images stay in `state.avatars`
 and the signing key stays in `state.session-key`.
 
-Startup imports the owner-only `state.users` in the migration transaction,
-assigns any missing handles and compares the decoded rows with the source.
+Personal startup leaves an unimported `state.users` alone. A damaged or
+unreadable member file cannot block terminals, automation or other saves.
+The first team start imports the owner-only file, assigns missing handles
+and compares decoded rows with the source in one transaction. This runs
+with any schema migration or on its own if a personal start already created
+the tables. The single `team` row marks the import complete even when no
+members remain. Team startup refuses an invalid file.
 After commit and publication it deletes the file and syncs the directory
 on Unix. A SHA-256 digest in the team row identifies the verified file
 until cleanup finishes, so startup can finish an interrupted deletion.
-Upgrade rehearses the import without deleting the file.
+Upgrade checks the next start's team config without writing it or fetching
+colors, then rehearses any import without deleting the file. Under the
+profile lock, startup deletes abandoned `oodi.db.new-*` files and sidecars
+left by interrupted imports, migration copies or upgrade checks.
 
 For removal and live team backup, lock the manager, members, tasks, epics,
-workspaces, then the database. Member edits commit before success. Removing
-a member commits the ownership transfer in the same transaction.
+workspaces, then the database. Member-only saves leave pending task, epic
+and workspace changes queued. A failed retry cannot block a revocation.
+Removing a member commits the ownership transfer in the same transaction.
 
-If the first import fails, team mode refuses startup. A personal server
+If the initial task, workspace or epic import fails, team mode refuses startup. A personal server
 keeps the loaded records in memory with saving blocked and reports the
 reason in the banner and Health. It leaves the JSON in place and tries
 again on restart. `Loaded::restore` blocks automation until that restart.
@@ -204,8 +213,10 @@ asks a server.
   rewritten (`move_panes`, `move_epics`), never other text. oodi runs Git in a
   compaction's `worktree`, so that must be the one its epic and number make, and is
   derived from the new directory.
-- Format 4 includes members in SQLite after migration. Stopped profiles
-  with an older schema still supply `state.users`. Format 3 includes tasks
+- Format 4 uses the `team` row to decide where members live. Until import,
+  live and stopped backups verify and include `state.users`, even alongside
+  a schema 3 database. Restore clears access in the authoritative store.
+  Format 3 includes tasks
   and workspaces in SQLite after migration. Format 2 can hold a schema 1
   database alongside JSON. Restore rewrites epic paths
   without changing the schema. Format 1 restores JSON for import at startup.

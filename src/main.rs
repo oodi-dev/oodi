@@ -457,7 +457,7 @@ async fn main() {
         // Found now, the running server keeps its shells.
         let state_file = persistence::state_path(args.profile.as_deref());
         if let Some(dir) = state_file.ok().flatten().as_deref().and_then(Path::parent) {
-            if let Err(error) = saved_state::check_upgrade(dir) {
+            if let Err(error) = saved_state::check_upgrade(dir, config::team_for_upgrade()) {
                 eprintln!("{error}");
                 std::process::exit(saved_state::DAMAGED_STATUS);
             }

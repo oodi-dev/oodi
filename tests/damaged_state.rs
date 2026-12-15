@@ -336,6 +336,28 @@ async fn upgrade_preserves_epics_and_reopens_for_writes() {
 }
 
 #[test]
+fn upgrade_checks_deferred_members_only_for_team_mode() {
+    let fixture = Fixture::new();
+    let users = fixture.state().join("state.users");
+    std::fs::write(&users, "{").unwrap();
+    let check = || {
+        let mut command = fixture.command();
+        command.arg("handoff-version");
+        output(command)
+    };
+    assert!(check().status.success());
+    std::fs::write(
+        fixture.dir.join("config/oodi/config.toml"),
+        "[team]\nurl = \"http://localhost:5173\"\n",
+    )
+    .unwrap();
+    let refusal = check();
+    assert_eq!(refusal.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&refusal.stderr).contains("state.users"));
+    assert!(users.exists());
+}
+
+#[test]
 fn upgrade_tests_a_real_import_without_publishing_it() {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new();

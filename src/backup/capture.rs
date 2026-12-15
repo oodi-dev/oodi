@@ -17,16 +17,15 @@ use crate::team::Team;
 use crate::{epics, tasks, AppState};
 
 /// Files beside `state.json` copied as they are, by extension, and the most
-/// each may hold: tokens, keys, oodi connect's registration, and the members.
+/// each may hold: tokens, keys, and oodi connect's registration.
 /// Links are followed where what loads the file does.
-const KEYS: [(&str, u64, Links); 7] = [
+const KEYS: [(&str, u64, Links); 6] = [
     ("token", SMALL_FILE, Links::Refuse),
     ("guest-token", SMALL_FILE, Links::Refuse),
     ("connect", MEBIBYTE, Links::Follow),
     ("acme", MEBIBYTE, Links::Follow),
     ("passkeys", MEBIBYTE, Links::Refuse),
     ("session-key", SMALL_FILE, Links::Refuse),
-    ("users", 16 * MEBIBYTE, Links::Refuse),
 ];
 const MEBIBYTE: u64 = 1024 * 1024;
 const CHATS: &str = "chats";
@@ -58,6 +57,7 @@ pub(super) fn holds(name: &str) -> bool {
         epics::FILE_NAME,
     ];
     name == "state.json"
+        || name == "state.users"
         || name == tasks::profiles::FILE_NAME
         || name == crate::database::NAME
         || records.contains(&name)
@@ -361,7 +361,7 @@ fn records(
         mgr.tasks
             .backup(&mgr.epics, staging.path())
             .map_err(Error::Unreadable)?;
-        let keys = keys(source, false)?;
+        let keys = keys(source, staging.path())?;
         Ok((
             keys,
             Taken::take(source.dir(), staging.path(), |from, to| {
@@ -404,9 +404,7 @@ pub(super) fn stopped_with(
         crate::database::inspect(dir).map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
     let database = db.is_some();
     let imported = db.is_some_and(|(_, pair)| pair.is_some());
-    let legacy_users = !crate::database::members_imported(dir)
-        .map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
-    let mut files = keys(source, legacy_users)?;
+    let mut files = keys(source, dir)?;
     for name in [
         "state.json",
         tasks::FILE_NAME,
@@ -497,12 +495,15 @@ fn open(path: &Path, links: Links) -> Result<Option<(File, Extent)>, Error> {
 }
 
 /// The tokens, keys, and members.
-fn keys(source: &Source, legacy_users: bool) -> Result<Vec<(String, Vec<u8>)>, Error> {
+fn keys(source: &Source, database_dir: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let mut files = Vec::new();
+    if let Some(bytes) =
+        crate::database::backup_members(database_dir, &source.state_file.with_extension("users"))
+            .map_err(|e| Error::Unreadable(e.to_string()))?
+    {
+        files.push(("state.users".to_owned(), bytes));
+    }
     for (extension, limit, links) in KEYS {
-        if extension == "users" && !legacy_users {
-            continue;
-        }
         let path = source.state_file.with_extension(extension);
         let Some((file, extent)) = open(&path, links)? else {
             continue;

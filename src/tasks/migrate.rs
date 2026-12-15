@@ -394,7 +394,7 @@ mod tests {
         file["tasks"][old.running as usize - 1]["window_id"] = "bad uuid".into();
         let bytes = serde_json::to_vec(&file).unwrap();
         std::fs::write(&path, &bytes).unwrap();
-        let error = crate::saved_state::check_upgrade(&old.dir).unwrap_err();
+        let error = crate::saved_state::check_upgrade(&old.dir, false).unwrap_err();
         assert!(error.contains("tasks.json"));
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let loaded = crate::saved_state::load(&old.dir);
