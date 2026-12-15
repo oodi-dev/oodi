@@ -1922,7 +1922,8 @@ const DEFAULT_SSO_SESSION_HOURS: u64 = 12;
 const MAX_SSO_SESSION_HOURS: u64 = crate::connect::session::SESSION_LIFETIME.as_secs() / 3600;
 const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 /// The tenant of personal Microsoft accounts.
-const MICROSOFT_CONSUMERS: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
+const MICROSOFT_CONSUMERS: uuid::Uuid =
+    uuid::Uuid::from_u128(0x9188040d_6c67_4c5b_b112_36a304b66dad);
 
 impl TryFrom<SsoTable> for SsoConfig {
     type Error = String;
@@ -1935,9 +1936,7 @@ impl TryFrom<SsoTable> for SsoConfig {
         let required = |key: &str, value: Option<String>| {
             given(key, value)?.ok_or_else(|| format!("[sso] needs {key}"))
         };
-        let issuer = required("issuer", table.issuer)?
-            .trim_end_matches('/')
-            .to_owned();
+        let (issuer, tenant) = sso_issuer(&required("issuer", table.issuer)?)?;
         let client_id = required("client-id", table.client_id)?;
         let secret = required("client-secret-file", table.client_secret_file)?;
         let client_secret_file = expand_home(&secret);
@@ -1949,7 +1948,7 @@ impl TryFrom<SsoTable> for SsoConfig {
         let admin_role = given("admin-role", table.admin_role)?;
         let member_role = given("member-role", table.member_role)?;
         let hosted_domain = given("hosted-domain", table.hosted_domain)?;
-        let provider = match entra_tenant(&issuer)? {
+        let provider = match tenant {
             Some(tenant) => {
                 if hosted_domain.is_some() || table.admins.is_some() {
                     return Err(
@@ -2006,12 +2005,14 @@ impl TryFrom<SsoTable> for SsoConfig {
     }
 }
 
-/// The tenant an Entra issuer names, `None` for Google's; others, and
-/// Entra's shared ones, which any tenant's accounts could use, are refused.
-/// `http://localhost` stands in for either in tests.
-fn entra_tenant(issuer: &str) -> Result<Option<uuid::Uuid>, String> {
+/// The issuer as its provider spells it, which discovery and ID tokens are
+/// matched against, and the tenant an Entra one names, `None` for Google's.
+/// Others, and Entra's shared ones, which any tenant's accounts could use, are
+/// refused. `http://localhost` stands in for either in tests.
+fn sso_issuer(issuer: &str) -> Result<(String, Option<uuid::Uuid>), String> {
+    let issuer = issuer.trim_end_matches('/');
     if issuer == GOOGLE_ISSUER {
-        return Ok(None);
+        return Ok((issuer.to_owned(), None));
     }
     let unknown = || {
         format!(
@@ -2029,23 +2030,28 @@ fn entra_tenant(issuer: &str) -> Result<Option<uuid::Uuid>, String> {
     {
         return Err(unknown());
     }
+    let origin = url.origin().ascii_serialization();
     if local && url.path() == "/" {
-        return Ok(None);
+        return Ok((origin, None));
     }
     let tenant = url
         .path()
         .strip_prefix('/')
         .and_then(|path| path.strip_suffix("/v2.0"))
         .ok_or_else(unknown)?;
-    if ["common", "organizations", "consumers", MICROSOFT_CONSUMERS].contains(&tenant) {
-        return Err(format!(
-            "[sso] issuer {issuer:?} is shared by many tenants; use your own tenant's ID"
-        ));
+    let shared =
+        || format!("[sso] issuer {issuer:?} is shared by many tenants; use your own tenant's ID");
+    if ["common", "organizations", "consumers"].contains(&tenant) {
+        return Err(shared());
     }
     // The discovery document names the tenant by ID, whatever was asked for.
-    tenant.parse().map(Some).map_err(|_| {
+    let tenant: uuid::Uuid = tenant.parse().map_err(|_| {
         format!("[sso] issuer {issuer:?} must name the tenant by its ID, not a domain")
-    })
+    })?;
+    if tenant == MICROSOFT_CONSUMERS {
+        return Err(shared());
+    }
+    Ok((format!("{origin}/{tenant}/v2.0"), Some(tenant)))
 }
 
 /// What turns team mode on, as read at startup.
@@ -4911,6 +4917,14 @@ palette:
         let entra = parse(ENTRA, "admin-role = \"a\"\nmember-role = \"m\"").unwrap();
         assert_eq!(entra.issuer, ENTRA);
         assert!(matches!(entra.provider, SsoProvider::Entra { .. }));
+        // However it's spelled, it's matched as Entra spells it.
+        for spelled in [
+            "https://login.microsoftonline.com/8C4C21F6-9D61-4B2F-A1AB-0C4A1F6D3A55/v2.0/",
+            "https://login.microsoftonline.com/8c4c21f69d614b2fa1ab0c4a1f6d3a55/v2.0",
+            "https://LOGIN.microsoftonline.com:443/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55/v2.0",
+        ] {
+            assert_eq!(parse(spelled, "").unwrap().issuer, ENTRA, "{spelled}");
+        }
         let google = "https://accounts.google.com";
         let sso = parse(
             google,
@@ -4929,6 +4943,9 @@ palette:
             "https://login.microsoftonline.com/organizations/v2.0",
             "https://login.microsoftonline.com/consumers/v2.0",
             "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+            "https://login.microsoftonline.com/9188040D-6C67-4C5B-B112-36A304B66DAD/v2.0",
+            "https://login.microsoftonline.com/9188040d6c674c5bb11236a304b66dad/v2.0",
+            "https://login.microsoftonline.com/COMMON/v2.0",
             "https://login.microsoftonline.com/example.com/v2.0",
             "https://login.microsoftonline.com/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55",
             "http://login.microsoftonline.com/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55/v2.0",
