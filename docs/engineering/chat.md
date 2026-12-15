@@ -35,6 +35,8 @@ task step. For a [task provider switch](tasks.md), `Chats::can_switch`
 checks for a pending resume or launch even before the host has acknowledged
 the turn. Keep `deliver`, `begin_launch`, `resume_now` and prompt delivery
 under the manager lock so a switch can retire the pause before any of them.
+While automation is paused after a restore (`pause.rs`), `review` returns only
+the pauses the user resumed.
 Reading agent lines is cancel safe (`LineBuf`). Host and server bound events
 the same way (`Transcript`, 32 MiB). The server (`Chats` on
 `SessionManager`, `store.rs`) keeps a copy per pane for browsers

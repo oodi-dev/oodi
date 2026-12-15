@@ -84,6 +84,8 @@ pub struct SessionManager {
     /// Groups of tasks sharing context docs.
     pub epics: std::sync::Arc<crate::epics::Epics>,
     pub chats: crate::chat::store::Chats,
+    /// Whether a restore paused what oodi does by itself.
+    pub automation: std::sync::Arc<crate::pause::Automation>,
     shell: String,
     cli_shell: Option<String>,
     /// The config as last read from disk. Kept so a session-only override can be
@@ -215,6 +217,7 @@ impl SessionManager {
             workspaces,
             epics,
             chats: Default::default(),
+            automation: Default::default(),
             git: GitTracker::new(pty_env.meta_tx.clone()),
             pty_env,
         };
@@ -896,6 +899,12 @@ impl SessionManager {
         &self.config
     }
 
+    /// Sets, at startup, whether automation is paused.
+    pub fn set_automation(&mut self, automation: crate::pause::Automation) {
+        self.config.automation_pause = automation.pause();
+        self.automation = std::sync::Arc::new(automation);
+    }
+
     /// Records how tasks, workspaces, and epics loaded, for the user.
     pub fn set_state_report(&mut self, report: crate::saved_state::Report) {
         self.state_report = report;
@@ -914,6 +923,7 @@ impl SessionManager {
         );
         config.config_error = self.config_error.clone();
         config.state_errors = self.state_report.errors.clone();
+        config.automation_pause = self.automation.pause();
         config.has_overrides = self.has_overrides;
         config.cli_shell = self.cli_shell.clone();
         config

@@ -10,7 +10,7 @@ use crate::persistence::ProfileLock;
 
 /// The server may first wait for Git and copy large folders.
 const REPLY: Duration = Duration::from_secs(10 * 60);
-const INTERRUPTED: i32 = 130;
+pub(super) const INTERRUPTED: i32 = 130;
 
 #[derive(clap::Args, Clone, Debug)]
 pub struct BackupArgs {
@@ -37,7 +37,7 @@ pub async fn run(profile: Option<&str>, args: &BackupArgs) -> i32 {
     }
 }
 
-async fn interrupted() {
+pub(super) async fn interrupted() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};

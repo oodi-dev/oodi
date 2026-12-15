@@ -80,10 +80,56 @@ a path.
   `state.last-backup` for Health (`health::backup_check`), under its own file
   lock, as a stopped backup no longer holds the profile's.
 
+- A link in an epic's folder that leaves the state directory (`capture::leaves`,
+  by its text alone) fails the backup, as a restore would refuse it.
+
 A new file beside `state.json` that a restored server needs goes into
 `capture::KEYS`. Left out: the lock, `state.server`, `state.tailscale` (this
 machine's route), `state.last-backup` and its lock, logs, `browser/`, `vscode/`, the Home
 Manager module's `service-*` files, and other profiles' directories.
+
+## Restore
+
+`restore.rs` is `oodi restore`. It holds the profile's lock throughout, and never
+asks a server.
+
+- `unpack` writes the archive to `state.restore-<uuid>` beside `state.json`.
+  `place` takes only the names a backup has (`capture::holds`, `held_in`),
+  directories are only ones made there, files are only new ones, and links that
+  leave are refused, so nothing is written through a link. The manifest must
+  match what was found. A `format` or version later than this oodi's is refused.
+- `settle` changes the copy: `saved_state::check` must load it, member sessions
+  and invites go (`Store::end_access`), `state.session-key` is new, paths in the
+  old state directory are rewritten, also where Git names compactions'
+  worktrees, and `state.paused` is written.
+- `swap` moves the old state to `state.before-restore-<time>` and the new one in,
+  entry by entry, as profiles named `chats` or `epics` share those directories.
+  If a move fails, it's undone. `state.restoring`, the journal, is there
+  meanwhile: while it is, the server doesn't start and a backup is refused
+  (`cut_short`), and the next `oodi restore` undoes the swap first. Where things
+  are says how far it got. Ctrl-C has no effect during the swap.
+
+A new kind of file in a backup needs a place in `capture::holds`. One that only
+holds for the old state, as `state.last-backup` does, goes into
+`restore::replaced`.
+
+### Paused automation
+
+`pause.rs`: `state.paused` beside `state.json` pauses automation. Only a restore
+writes it, and it's read once at startup, so a restart or upgrade stays paused
+and a running server never becomes so. If it can't be read, automation is paused.
+`SessionManager::automation` is how everything asks:
+
+- What works by itself awaits `Automation::resumed` before its first pass: the
+  task runner, compactions, and interrupted workspace setups. `Chats::review`
+  holds back chats the user didn't resume.
+- What starts work when asked calls `Automation::check`, whose error is the
+  reason. Task actions that do are in `TaskAction::runs`.
+
+Anything new that pushes, merges, or prompts an agent without the user needs one
+of them. Resume (`POST /api/server/automation/resume`, `oodi automation resume`,
+the banner) is for admins in team mode. It removes the file first and stays paused
+if that fails. Tabs learn of it through `ClientConfig::automation_pause`.
 
 ## Upgrade
 

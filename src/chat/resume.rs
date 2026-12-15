@@ -33,7 +33,11 @@ async fn pass(state: &AppState) -> Option<u64> {
         due,
         look_up,
         next,
-    } = state.read().await.chats.review(super::limit::now_seconds());
+    } = {
+        let mgr = state.read().await;
+        let held = mgr.automation.paused();
+        mgr.chats.review(super::limit::now_seconds(), held)
+    };
     if !shown.is_empty() {
         let mut mgr = state.write().await;
         let mut changed = false;
@@ -98,6 +102,13 @@ async fn resume(state: &AppState, due: &Due) {
         if let Err(error) = state.read().await.chats.deliver(due, now) {
             tracing::warn!("cannot resume the chat in pane {pane}: {error}");
         }
+        return;
+    }
+    // Not in some other directory: its worktree may not be on this machine.
+    let gone = crate::workspaces::control::of_pane(&*state.read().await, pane)
+        .and_then(|ws| ws.worktree)
+        .is_some_and(|worktree| !std::path::Path::new(&worktree).is_dir());
+    if gone {
         return;
     }
     // The host is gone (oodi restarted): start one, and resume once it's

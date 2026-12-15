@@ -14,6 +14,17 @@ export type AgentStatus = { state: AgentState, agent: string | null, source: str
 background: string | null, };
 
 // prettier-ignore
+export type AutomationPause = {
+/**
+ * When the backup was restored, in Unix seconds.
+ */
+restored_at: number | null,
+/**
+ * When the backup was made.
+ */
+backup_at: number | null, };
+
+// prettier-ignore
 export type AgentUsage = {
 /**
  * Input includes cache reads and writes; cached tokens are a subset.
@@ -1068,6 +1079,10 @@ config_error: string | null,
  */
 state_errors: Array<string>,
 /**
+ * Set while automation is paused after a restore. Set by `SessionManager`.
+ */
+automation_pause: AutomationPause | null,
+/**
  * Whether session-only overrides are applied. Set by `SessionManager`.
  */
 has_overrides: boolean, };
@@ -1822,7 +1837,7 @@ until: number, };
 export type LimitPause = { pane: string, chat: string, seq: number, };
 
 // prettier-ignore
-export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "usage_limit";
+export type AttentionReason = "question" | "agent_error" | "blocked" | "agent_exited" | "pane_closed" | "error" | "checks_failed" | "conflicts" | "forge_unreachable" | "pr_closed" | "missing" | "usage_limit";
 
 // prettier-ignore
 export type Attention = { reason: AttentionReason, message: string | null,

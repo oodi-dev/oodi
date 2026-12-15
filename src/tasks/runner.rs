@@ -72,9 +72,22 @@ pub fn spawn(state: AppState) {
                 mgr.tasks.changes(),
             )
         };
-        resume_interrupted(&state).await;
         let mut tick = tokio::time::interval(TICK / timer_speed());
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let automation = state.read().await.automation.clone();
+        if automation.paused() {
+            // Now, so the user sees them before resuming, and again then,
+            // when some may be back.
+            check_places(&state).await;
+            loop {
+                tokio::select! {
+                    () = automation.resumed() => break,
+                    _ = tick.tick() => state.read().await.tasks.flush(),
+                }
+            }
+            check_places(&state).await;
+        }
+        resume_interrupted(&state).await;
         let mut runner = Runner::default();
         loop {
             let ticked = tokio::select! {
@@ -107,12 +120,80 @@ pub fn spawn(state: AppState) {
     });
 }
 
+/// Whether Git has a repository or worktree at `dir`, without running it.
+fn has_git(dir: &Path) -> bool {
+    let git = dir.join(".git");
+    match std::fs::read_to_string(&git) {
+        // A worktree's names its part of the repository.
+        Ok(text) => text
+            .trim()
+            .strip_prefix("gitdir: ")
+            .is_some_and(|at| dir.join(at).is_dir()),
+        Err(_) => git.is_dir() || (dir.join("HEAD").is_file() && dir.join("objects").is_dir()),
+    }
+}
+
+/// Why `task` can't go on: the repository it's in, or the worktree its next
+/// step needs, is gone, and setting either up again would redo work. After a
+/// restore, also a worktree that was only left to merge or clean up, as it
+/// may have held work that wasn't pushed.
+fn missing_place(task: &Placed, restored: bool) -> Need {
+    let root = task.repo_root()?;
+    if !has_git(Path::new(root)) {
+        let message = format!(
+            "Its repository {root} is gone. Clone or restore it there, then retry, or cancel \
+the task."
+        );
+        return Some((AttentionReason::Missing, Some(message), None));
+    }
+    let needed = match task.phase {
+        Phase::Running => true,
+        Phase::Ready => restored && !task.cleaned_up(),
+        _ => false,
+    };
+    let worktree = task.worktree().filter(|_| needed)?;
+    if has_git(Path::new(worktree)) {
+        return None;
+    }
+    let branch = task.branch().unwrap_or("BRANCH");
+    let message = format!(
+        "Its worktree {worktree} is gone, with any work that wasn't pushed. Restore it, or run \
+`git worktree prune` and `git worktree add {worktree} {branch}` in {root} once that branch is \
+there, then retry, or cancel the task."
+    );
+    Some((AttentionReason::Missing, Some(message), None))
+}
+
+/// After a restore, marks tasks whose repository or worktree isn't on this
+/// machine, and clears the mark where it's back.
+async fn check_places(state: &AppState) {
+    let tasks = state.read().await.tasks.list_placed();
+    for task in tasks {
+        let active = matches!(
+            task.phase,
+            Phase::Setup | Phase::Running | Phase::Ready | Phase::Merged
+        );
+        let loaded = state.read().await.tasks.check_workspace(&task).is_ok();
+        if !active || !loaded {
+            continue;
+        }
+        let missing = missing_place(&task, true);
+        let marked = task
+            .attention
+            .as_ref()
+            .is_some_and(|a| a.reason == AttentionReason::Missing);
+        if missing.is_some() || marked {
+            attend(state, &task, missing).await;
+        }
+    }
+}
+
 /// At startup, restarts steps whose agent didn't survive: after a restart,
 /// panes come back with a fresh shell, or none until a tab attaches. After
 /// `oodi upgrade` agents still run, and their steps go on.
 pub(super) async fn resume_interrupted(state: &AppState) {
     let mut mgr = state.write().await;
-    let (tasks, stopped) = (mgr.tasks.list_placed(), mgr.tasks.stopped_at());
+    let (tasks, stopped) = (mgr.tasks.list_placed(), mgr.tasks.take_stopped_at());
     let mut killed = false;
     for task in tasks {
         let Some(step) = task.current_step() else {
@@ -353,6 +434,17 @@ impl Runner {
             // then it runs next pass, as its new owner.
             if !owned_by(state, task.id, task.owner).await {
                 continue;
+            }
+            // A running agent has its place, or will say so.
+            let alive = match task.current_step().and_then(|step| step.pane_id) {
+                Some(pane) => agent_alive(&*state.read().await, &task, pane),
+                None => false,
+            };
+            if !alive {
+                if let Some(missing) = missing_place(&task, false) {
+                    attend(state, &task, Some(missing)).await;
+                    continue;
+                }
             }
             let advanced = match crate::team::RunAs::member(task.owner).await {
                 Ok(_) => {
@@ -3218,7 +3310,7 @@ mod tests {
         runner.step(&state, &get(&state, id).await).await.unwrap();
         let held = get(&state, id).await;
         let until = held.limit_wait.as_ref().unwrap().until;
-        let due = state.read().await.chats.review(until).due[0];
+        let due = state.read().await.chats.review(until, false).due[0];
         let action = switch(&held);
         let (a, b) = tokio::join!(act(&state, id, action.clone()), act(&state, id, action));
         assert_ne!(a.is_ok(), b.is_ok(), "{a:?}, {b:?}");
@@ -3325,7 +3417,7 @@ mod tests {
             let mgr = state.read().await;
             match case {
                 "automatic" => {
-                    let due = mgr.chats.review(until).due[0];
+                    let due = mgr.chats.review(until, false).due[0];
                     assert!(mgr.chats.deliver(&due, until).unwrap());
                 }
                 "manual" => {
@@ -3333,7 +3425,7 @@ mod tests {
                 }
                 "hostless" => {
                     mgr.chats.detach(pane, conn);
-                    let due = mgr.chats.review(until).due[0];
+                    let due = mgr.chats.review(until, false).due[0];
                     assert!(mgr.chats.begin_launch(&due, until));
                 }
                 "prompt" => mgr

@@ -192,7 +192,7 @@ pub fn key_path(state_file: &Path) -> PathBuf {
 
 /// 32 random bytes as base64url, owner-only, replacing any previous secret
 /// atomically.
-fn write_secret(path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn write_secret(path: &Path) -> Result<Vec<u8>, String> {
     let mut secret = vec![0u8; 32];
     rand::fill(&mut secret).map_err(|_| "no system randomness".to_owned())?;
     crate::persistence::write_private(path, b64().encode(&secret).as_bytes())?;

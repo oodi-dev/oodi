@@ -186,6 +186,7 @@ pub async fn start(state: &AppState, id: EpicId, doc: Option<String>) -> Result<
     let doc = doc.map(|d| super::control::check_doc(&d)).transpose()?;
     let (epics, agent) = {
         let mgr = state.read().await;
+        mgr.automation.check()?;
         let config = mgr.file_config();
         let agent = config
             .epics
@@ -603,6 +604,8 @@ pub async fn review(epics: &Epics, id: EpicId) -> Result<CompactionReview, Strin
 /// Advances compactions from their saved state.
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
+        let automation = state.read().await.automation.clone();
+        automation.resumed().await;
         let (mut changes, mut statuses) = {
             let mgr = state.read().await;
             (mgr.epics.changes(), mgr.statuses().subscribe())

@@ -529,7 +529,12 @@ async fn switching_a_paused_step_rechecks_planner_authority_and_survives_restart
         .workspaces
         .update(ws, |w| w.owner = Some(Owner::Epic(mine)));
     assert_eq!(state.read().await.tasks.get(id).unwrap(), before);
-    let due = state.read().await.chats.review(reset + resume_delay()).due[0];
+    let due = state
+        .read()
+        .await
+        .chats
+        .review(reset + resume_delay(), false)
+        .due[0];
     switch(planner).await.unwrap();
     let mut mgr = state.write().await;
     assert!(!mgr.chats.begin_launch(&due, reset + resume_delay()));

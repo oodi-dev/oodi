@@ -740,6 +740,9 @@ pub enum AttentionReason {
     ForgeUnreachable,
     /// The pull request was closed without being merged.
     PrClosed,
+    /// Its repository or worktree is gone, as on another machine after a
+    /// restore.
+    Missing,
     /// Only a wait's reason, never attention: an agent CLI's usage limit
     /// ran out, so the task waited for its reset, not for the user.
     UsageLimit,
@@ -748,7 +751,7 @@ pub enum AttentionReason {
 impl AttentionReason {
     /// Held until the user retries, rather than rechecked on every pass.
     pub fn holds(self) -> bool {
-        matches!(self, Self::Error | Self::PrClosed)
+        matches!(self, Self::Error | Self::PrClosed | Self::Missing)
     }
 
     /// The user can dismiss it until the agent works again.
@@ -1595,6 +1598,23 @@ pub enum TaskAction {
 }
 
 impl TaskAction {
+    /// Starts or goes on with work, so it's refused while automation is
+    /// paused. The rest only change what happens once it's resumed, or stop
+    /// and clean up.
+    fn runs(&self) -> bool {
+        matches!(
+            self,
+            Self::Start { .. }
+                | Self::Retry
+                | Self::RestartStep
+                | Self::SwitchProvider { .. }
+                | Self::Nudge
+                | Self::FixChecks
+                | Self::ResolveConflicts
+                | Self::Merge
+        )
+    }
+
     /// Work a planner may request after launch with start permission.
     fn planner_work(&self) -> bool {
         matches!(
@@ -1610,7 +1630,7 @@ struct Saved {
     next_id: TaskId,
     tasks: Vec<Task>,
     /// Unix seconds when the server last shut down, which ends the attempts
-    /// it stopped; cleared once loaded.
+    /// it stopped; cleared once the runner starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped_at: Option<u64>,
 }
@@ -1642,8 +1662,6 @@ struct Inner {
     incomplete: bool,
     /// Usage was recorded since the last save, which `flush` saves and sends.
     unsaved: bool,
-    /// When the previous server shut down, if it did so cleanly.
-    stopped_at: Option<u64>,
     /// Repositories' names by `Task::repo`, for tasks without a workspace
     /// that has one.
     labels: HashMap<String, Option<String>>,
@@ -1726,7 +1744,6 @@ impl Tasks {
         self.profiles.load(dir.join(profiles::FILE_NAME));
         let mut inner = self.inner.lock().unwrap();
         inner.saved = saved;
-        inner.stopped_at = inner.saved.stopped_at.take();
         inner.file = tasks.file;
         inner.incomplete = !tasks.complete;
         if changed {
@@ -2341,7 +2358,8 @@ impl Tasks {
     /// Saves, noting the time, as the server shuts down.
     pub fn stop(&self) {
         let mut inner = self.inner.lock().unwrap();
-        inner.saved.stopped_at = Some(now());
+        // Unless the runner never ran: agents stopped before.
+        inner.saved.stopped_at.get_or_insert_with(now);
         self.save(&mut inner);
     }
 
@@ -2353,9 +2371,10 @@ impl Tasks {
     ) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
         let mut inner = self.inner.lock().unwrap();
         inner.file.check()?;
-        inner.saved.stopped_at = Some(now());
+        let before = inner.saved.stopped_at;
+        inner.saved.stopped_at.get_or_insert_with(now);
         let tasks = serde_json::to_vec_pretty(&inner.saved);
-        inner.saved.stopped_at = None;
+        inner.saved.stopped_at = before;
         Ok(vec![
             (FILE_NAME, tasks.map_err(|e| e.to_string())?),
             (crate::workspaces::FILE_NAME, self.workspaces.backup()?),
@@ -2363,9 +2382,10 @@ impl Tasks {
         ])
     }
 
-    /// When the previous server shut down, if it did so cleanly.
-    fn stopped_at(&self) -> Option<u64> {
-        self.inner.lock().unwrap().stopped_at
+    /// When the previous server shut down, if it did so cleanly. Kept until
+    /// the runner takes it, which it doesn't while automation is paused.
+    fn take_stopped_at(&self) -> Option<u64> {
+        self.inner.lock().unwrap().saved.stopped_at.take()
     }
 
     /// Wakes the runner.
@@ -2878,6 +2898,9 @@ pub fn submit_in(
     epic: Option<EpicId>,
     owner: Option<Uuid>,
 ) -> Result<TaskId, String> {
+    if !draft {
+        state.automation.check()?;
+    }
     let profiles = &state.tasks.profiles;
     let config = state.tasks_config();
     let task = if draft {
@@ -3150,6 +3173,9 @@ async fn act_inner(
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
     let id = task.id;
+    if action.runs() {
+        state.read().await.automation.check()?;
+    }
     if matches!(
         action,
         TaskAction::Cancel { .. }
@@ -4407,7 +4433,7 @@ pub(crate) mod tests {
         step.started_at = started;
         let other = manager();
         other.tasks.load(path.clone());
-        let stopped = other.tasks.stopped_at().unwrap();
+        let stopped = other.tasks.take_stopped_at().unwrap();
         assert!(stopped >= started);
         step.restart_from(Some(stopped));
         assert_eq!(step.attempts[0].ended_at, stopped);
@@ -4416,7 +4442,7 @@ pub(crate) mod tests {
         create(&other, spec()).unwrap();
         let again = manager();
         again.tasks.load(path);
-        assert_eq!(again.tasks.stopped_at(), None);
+        assert_eq!(again.tasks.take_stopped_at(), None);
         // Never before the attempt started.
         let mut step = launched(
             StepKind::Implement,

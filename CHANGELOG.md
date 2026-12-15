@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- `oodi restore` rebuilds a server from a backup. Members sign in again, and
+  tasks, merges, planners, and waiting chats stay paused until you choose
+  Resume in the banner or run `oodi automation resume`. `oodi backup` now
+  refuses links in epics' docs that lead outside the state directory
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A138-restore-paused-automation)).
 - `oodi backup` writes sessions, tasks, workspaces, epics, chats, members, and
   keys to one archive, with the server running or stopped. Health shows when
   the last one was made and warns a team without a recent one. See Backups in

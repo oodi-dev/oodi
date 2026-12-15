@@ -13,6 +13,8 @@ const TOKEN: &str = "test-token-for-a-real-server";
 pub struct Fixture {
     pub dir: PathBuf,
     pub port: u16,
+    /// Added to the environment, or replacing it.
+    pub env: Vec<(String, String)>,
     server: Option<Child>,
 }
 
@@ -36,6 +38,7 @@ impl Fixture {
         Self {
             dir,
             port,
+            env: Vec::new(),
             server: None,
         }
     }
@@ -54,6 +57,7 @@ impl Fixture {
             .env("XDG_CONFIG_HOME", self.dir.join("config"))
             .env("OODI_AUTH_TOKEN", TOKEN)
             .env("OODI_NO_UPDATE_CHECK", "1")
+            .envs(self.env.iter().cloned())
             .current_dir(&self.dir)
             .stdin(Stdio::null());
         command
@@ -88,7 +92,23 @@ impl Fixture {
         }
     }
 
+    /// The reply's body, if the request succeeded.
     pub async fn request(&self, method: &str, path: &str, body: Option<Value>) -> Option<Value> {
+        let (status, body) = self.reply(method, path, body).await?;
+        if !(200..300).contains(&status) {
+            eprintln!("{method} {path}: {status} {body}");
+            return None;
+        }
+        Some(serde_json::from_str(&body).unwrap_or(Value::Null))
+    }
+
+    /// The reply's status and body; None without a server.
+    pub async fn reply(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Option<(u16, String)> {
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut request = reqwest::Client::new()
             .request(method.parse().unwrap(), url)
@@ -99,13 +119,8 @@ impl Fixture {
                 .body(body.to_string());
         }
         let response = request.send().await.ok()?;
-        let status = response.status();
-        let body = response.text().await.ok()?;
-        if !status.is_success() {
-            eprintln!("{method} {path}: {status} {body}");
-            return None;
-        }
-        Some(serde_json::from_str(&body).unwrap_or(Value::Null))
+        let status = response.status().as_u16();
+        Some((status, response.text().await.ok()?))
     }
 }
 

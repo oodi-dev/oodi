@@ -203,6 +203,7 @@ pub async fn start(
     starts: Option<bool>,
     spec: Option<AgentSpec>,
 ) -> Result<WorkspaceId, String> {
+    state.read().await.automation.check()?;
     let owner = owner(state, id).await?;
     crate::team::acting(owner, start_as_owner(state, id, repo, starts, spec)).await
 }
@@ -513,6 +514,7 @@ pub fn adoptable(mgr: &SessionManager, id: WorkspaceId) -> Result<String, String
 /// prompt, becomes the planner, keeping its conversation, and gets its job
 /// once idle; else a new planner agent starts there, beside whatever runs.
 pub async fn adopt(state: &AppState, id: EpicId, ws_id: WorkspaceId) -> Result<(), String> {
+    state.read().await.automation.check()?;
     let owner = owner(state, id).await?;
     crate::team::acting(owner, adopt_as_owner(state, id, ws_id)).await
 }

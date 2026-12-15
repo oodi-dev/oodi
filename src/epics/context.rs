@@ -297,6 +297,7 @@ fn needs(reason: AttentionReason) -> &'static str {
         AttentionReason::Conflicts => "conflicts",
         AttentionReason::ForgeUnreachable => "forge unreachable",
         AttentionReason::PrClosed => "pull request closed",
+        AttentionReason::Missing => "repository or worktree gone",
         AttentionReason::UsageLimit => "waiting for a usage limit to reset",
     }
 }

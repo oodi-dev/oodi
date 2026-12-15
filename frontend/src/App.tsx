@@ -13,6 +13,7 @@ import { VscodeSurface } from './components/VscodeSurface';
 import { BrowserSurface } from './components/BrowserSurface';
 import { StatusBar } from './components/StatusBar';
 import { ConfigErrorBanner } from './components/ConfigErrorBanner';
+import { AutomationPausedBanner } from './components/AutomationPausedBanner';
 import { StateErrorBanner } from './components/StateErrorBanner';
 import { Overlay } from './components/Overlay';
 import { PanesView } from './components/PanesView';
@@ -266,10 +267,13 @@ function AppInner({
       ) : null}
       <Layout
         header={
-          config?.config_error || config?.state_errors.length ? (
+          config?.config_error || config?.state_errors.length || config?.automation_pause ? (
             <>
               {config.config_error && <ConfigErrorBanner />}
               {config.state_errors.length > 0 && <StateErrorBanner errors={config.state_errors} />}
+              {config.automation_pause && (
+                <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
+              )}
             </>
           ) : undefined
         }

@@ -1,11 +1,12 @@
-//! `oodi backup`: one archive of a profile's saved state, as of one moment.
-//! `capture.rs` copies the state, `archive.rs` writes it as a tar.gz, and
-//! `cli.rs` is the command, which asks the running server for the archive
+//! `oodi backup`: one archive of a profile's saved state, as of one moment,
+//! and `oodi restore` (`restore.rs`). `capture.rs` copies the state,
+//! `archive.rs` writes it as a tar.gz, and `cli.rs` is the backup command, which asks the running server for the archive
 //! or makes it itself while none runs.
 
 mod archive;
 mod capture;
 pub mod cli;
+pub mod restore;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -27,6 +28,7 @@ use crate::connect::Tunneled;
 use crate::AppState;
 
 pub use cli::{run, BackupArgs};
+pub use restore::RestoreArgs;
 
 /// Health warns a team about a last backup older than this.
 pub const OLD: Duration = Duration::from_secs(2 * 24 * 60 * 60);
@@ -49,8 +51,8 @@ impl Source {
     }
 }
 
-/// Set on Ctrl-C or SIGTERM in `oodi backup`, never in a server, so copying
-/// and writing stop and clean up.
+/// Set on Ctrl-C or SIGTERM in `oodi backup` and `oodi restore`, never in a
+/// server, so copying and writing stop and clean up.
 static CANCELED: AtomicBool = AtomicBool::new(false);
 
 /// The profile this server runs.

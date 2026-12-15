@@ -7832,6 +7832,86 @@
         }
       }
     },
+    "/api/server/automation": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Check whether automation is paused",
+        "description": "After `oodi restore`, tasks, merges, planners, compactions, and chats waiting on a usage limit do nothing until someone resumes them.",
+        "operationId": "automation",
+        "responses": {
+          "200": {
+            "description": "Whether it's paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+          }
+        }
+      }
+    },
+    "/api/server/automation/resume": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Resume automation",
+        "description": "Ends the pause after `oodi restore`. Unfinished tasks go on at once: they may push and merge.",
+        "operationId": "resume-automation",
+        "responses": {
+          "204": {
+            "description": "Automation runs"
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "In team mode, only admins may resume it; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The pause couldn't be removed from disk, so it stays",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "tags": [
@@ -8505,8 +8585,49 @@
           "conflicts",
           "forge_unreachable",
           "pr_closed",
+          "missing",
           "usage_limit"
         ]
+      },
+      "AutomationPause": {
+        "type": "object",
+        "description": "A restore after which automation waits.",
+        "properties": {
+          "restored_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the backup was restored, in Unix seconds.",
+            "minimum": 0
+          },
+          "backup_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the backup was made.",
+            "minimum": 0
+          }
+        }
+      },
+      "AutomationStatus": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AutomationPause",
+                "description": "Set while automation is paused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "BackgroundKind": {
         "type": "string",

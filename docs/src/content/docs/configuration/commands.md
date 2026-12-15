@@ -92,6 +92,30 @@ Arguments:
   [FILE]  The file to write, which mustn't exist, a directory to write a file named by the time to (the current one by default), or - for stdout
 ```
 
+### `oodi restore`
+
+Replace the profile's saved state with a backup's. oodi must be stopped. The archive is checked first, and what was there is moved aside. Members sign in again, pending invites end, and tasks, merges, planners, compactions, and paused chats wait until `oodi automation resume`
+
+```text
+Usage: oodi restore <ARCHIVE>
+
+Arguments:
+  <ARCHIVE>  The archive `oodi backup` wrote, or - for stdin
+```
+
+### `oodi automation`
+
+Say whether automation is paused after a restore, or resume it
+
+```text
+Usage: oodi automation [COMMAND]
+
+Commands:
+  status  Say whether automation is paused (the default)
+  resume  Resume it: unfinished tasks go on at once, and may push and merge. In team mode only admins may
+  help    Print this message or the help of the given subcommand(s)
+```
+
 ### `oodi connect`
 
 Connect this server to oodi connect with an invite code, to reach it from anywhere at its own `*.btmux.net` address

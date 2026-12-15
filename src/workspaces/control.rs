@@ -573,7 +573,11 @@ pub(super) async fn resume(state: &AppState) {
     let workspaces = state.read().await.workspaces.clone();
     let mine = |w: &Workspace| w.owner.is_none_or(|o| o.epic().is_some());
     for ws in workspaces.list().into_iter().filter(mine) {
+        // Not in some other directory instead.
+        let gone = ws.phase == WorkspacePhase::Active
+            && ws.worktree.as_ref().is_none_or(|w| !Path::new(w).is_dir());
         match ws.phase {
+            WorkspacePhase::Active if gone => {}
             WorkspacePhase::Setup => spawn_setup(state, &workspaces, ws.id),
             WorkspacePhase::Active => launch_agent_in(state, ws.id, None).await,
             WorkspacePhase::Error | WorkspacePhase::CleanedUp => {}
@@ -581,10 +585,20 @@ pub(super) async fn resume(state: &AppState) {
     }
 }
 
-/// Resumes interrupted setups and starts the stale checker.
+/// Resumes interrupted setups, once automation isn't paused, and starts the
+/// stale checker.
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
-        resume(&state).await;
+        let automation = state.read().await.automation.clone();
+        if automation.paused() {
+            let state = state.clone();
+            tokio::spawn(async move {
+                automation.resumed().await;
+                resume(&state).await;
+            });
+        } else {
+            resume(&state).await;
+        }
         super::stale::run(state).await;
     });
 }
@@ -665,7 +679,14 @@ pub async fn act(
     }
     match action {
         WorkspaceAction::Open => open(state, &ws).await?,
-        WorkspaceAction::Retry => retry(state, &ws, None).await?,
+        WorkspaceAction::Retry => {
+            // A planner starts again, unlike what a person set up.
+            if ws.owner.is_some() {
+                let paused = state.read().await.automation.check();
+                paused.map_err(ActError::conflict)?;
+            }
+            retry(state, &ws, None).await?
+        }
         WorkspaceAction::Refresh => state.read().await.workspaces.request_check(id),
         WorkspaceAction::CleanUp { force, keep_branch } => {
             // Its own task, so it finishes when it closes the caller's pane.
