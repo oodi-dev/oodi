@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash, X509Certificate } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   chromium,
@@ -10,6 +11,7 @@ import {
   type Locator,
   type Page,
 } from 'playwright';
+import type { ProviderChange } from './test-sso-provider';
 
 /** Open an MCP session and read JSON results, with auth per request. */
 export async function mcpClient(url: string, auth: Record<string, string>) {
@@ -452,6 +454,29 @@ export async function addAuthenticator(
     });
   }
   return authenticatorId;
+}
+
+/**
+ * Changes a `team sso` stack's identity provider (`test-sso-provider.ts`):
+ * the people who can sign in, or how it answers.
+ */
+export async function provider(change: ProviderChange) {
+  const response = await fetch(`${process.env.OODI_TEST_SSO_PROVIDER}/test`, {
+    method: 'POST',
+    body: JSON.stringify(change),
+  });
+  if (!response.ok) throw new Error(`provider: ${response.status}`);
+}
+
+/**
+ * Options that make Chromium trust a `team sso` stack's certificate:
+ * `ignoreHTTPSErrors` alone leaves passkeys off. WebKit needs only that.
+ */
+export function trustStack(): LaunchOptions {
+  const cert = new X509Certificate(readFileSync(path.join(process.env.OODI_TEST_TLS!, 'cert.pem')));
+  const key = cert.publicKey.export({ format: 'der', type: 'spki' });
+  const pin = createHash('sha256').update(key).digest('base64');
+  return { args: [`--ignore-certificate-errors-spki-list=${pin}`] };
 }
 
 /** A new page signed in as `member` with their passkey, showing the app at `url`. */

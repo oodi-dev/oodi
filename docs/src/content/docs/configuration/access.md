@@ -95,6 +95,11 @@ When the team URL is reached through oodi connect, the token isn't accepted
 there. Run `oodi team-setup` on the server instead: it prints a setup link,
 good once and for 15 minutes, that takes the token's place on the setup page.
 
+### Signing in with your company's accounts
+
+Members can also sign in through Microsoft Entra ID or Google Workspace,
+without an invite. See [Single sign-on](sso.md).
+
 ### Inviting members
 
 Admins invite people from **Settings → Members**: pick a role (member or
@@ -200,7 +205,7 @@ trusted-proxies = ["127.0.0.1", "::1"]
 
 | | Outside team mode | Team mode |
 | --- | --- | --- |
-| Browsers | Access token (password prompt, token form, pairing links) | A member's passkey |
+| Browsers | Access token (password prompt, token form, pairing links) | A member's passkey, or their [company account](sso.md) |
 | CLI, REST, MCP | Access token as `Authorization: Bearer` | The token works as before, acting as an admin. Shells in a member's pane get a pane token instead (see below) |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
@@ -408,5 +413,5 @@ the worktree in the member's own config (`~/.claude.json`,
 for one session. A repository neither trusts still asks, as it would
 anywhere. `[tasks] trust-worktrees = false` turns this off.
 
-Members, their passkeys, and pending invites are kept in `state.users`
-beside `state.json`, readable only by the server's account.
+Members, their passkeys and provider accounts, and pending invites are kept in
+`state.users` beside `state.json`, readable only by the server's account.

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
 
 use super::removal::{self, MemberRemoval};
-use super::users::{Role, Store, INVITE_LIFETIME};
+use super::users::{Role, SessionMethod, Store, INVITE_LIFETIME};
 use super::{not_a_member, session, team, Team, MAX_LABEL, MEMBER_COOKIE};
 use crate::auth::Principal;
 use crate::connect::passkeys::Refusal;
@@ -416,7 +416,8 @@ impl Team {
         Ok(removal)
     }
 
-    /// The session a request's cookie names, if it is `member`'s.
+    /// The passkey the session a request's cookie names came from, if it is
+    /// `member`'s and did.
     fn current_passkey(&self, store: &Store, member: Uuid, headers: &HeaderMap) -> Option<String> {
         let id = self.session_id(headers)?;
         let signed_in = store.signed_in(&id, session::now())?;
@@ -424,7 +425,10 @@ impl Team {
         (signed_in.id == member)
             .then(|| signed_in.sessions.iter().find(|s| s.id == id))
             .flatten()
-            .map(|s| s.passkey.clone())
+            .and_then(|s| match &s.method {
+                SessionMethod::Passkey(id) => Some(id.clone()),
+                SessionMethod::Sso { .. } => None,
+            })
     }
 
     fn account_in(&self, store: &Store, member: Uuid, headers: &HeaderMap) -> Option<Account> {
@@ -521,8 +525,11 @@ impl Team {
             }
             entry.sign_in.retain(|method| match method {
                 super::users::SignInMethod::Passkey(p) => p.id != passkey,
+                super::users::SignInMethod::Sso(_) => true,
             });
-            entry.sessions.retain(|s| s.passkey != passkey);
+            entry
+                .sessions
+                .retain(|s| !matches!(&s.method, SessionMethod::Passkey(id) if id == passkey));
             Ok(())
         })?;
         tracing::info!(%member, "team: passkey removed");
@@ -1329,7 +1336,7 @@ mod tests {
                     passkey: crate::team::users::passkey_from_p256(b"phone", &[1; 32], &[2; 32])
                         .unwrap(),
                 }));
-            team.new_session(&mut store, ada, &second, session::now())
+            team.new_passkey_session(&mut store, ada, &second, session::now())
                 .unwrap()
         };
         let phone = cookie(&phone_cookie);

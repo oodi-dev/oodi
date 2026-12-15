@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { readFileSync } from 'fs';
 import path from 'path';
 
 // Dev backend runs on 8044 (see `dev_port` in the justfile) so it doesn't
@@ -9,6 +10,9 @@ import path from 'path';
 const backend = process.env.OODI_BACKEND_PORT
   ? `http://127.0.0.1:${process.env.OODI_BACKEND_PORT}`
   : 'http://localhost:8044';
+
+/** Set by `team sso` browser-test stacks: a directory with a certificate. */
+const testTls = process.env.OODI_TEST_TLS;
 
 // Keep only woff2 sources in @font-face rules so fallback formats aren't bundled.
 // `Once` runs before Vite's url-rewriting `Once`, which emits the assets.
@@ -53,6 +57,8 @@ export default defineConfig({
     // The backend only trusts this origin (`--public-url` in the justfile), so
     // fail instead of silently moving to a port it would reject.
     strictPort: true,
+    // HTTPS for browser tests, as WebKit takes no `Secure` cookies over HTTP.
+    https: testTls ? { cert: readFileSync(`${testTls}/cert.pem`), key: readFileSync(`${testTls}/key.pem`) } : undefined,
     proxy: {
       '/ws': {
         target: backend,
@@ -73,6 +79,11 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/team/': {
+        target: backend,
+        changeOrigin: true,
+      },
+      // Sign-in through an identity provider (team mode).
+      '/sso/': {
         target: backend,
         changeOrigin: true,
       },

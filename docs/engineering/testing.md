@@ -41,6 +41,14 @@ puts stub `nvim`, `code`, `openvscode-server`, and Chromium first, which log
 any run to `OODI_TEST_SURFACES`. Stacks set `OODI_NO_UPDATE_CHECK` so they
 never ask GitHub for releases. Tests set update status themselves.
 
+A `// browser-test-stack: team sso` stack serves the app over HTTPS, with a
+certificate `openssl` makes, because WebKit takes no `Secure` cookies over
+HTTP. Open contexts with `ignoreHTTPSErrors`, and launch Chromium with
+`trustStack()`, or it turns passkeys off. The provider's pages are on
+`127.0.0.1`, another site than `localhost`, so `SameSite` applies as with a
+real one. WebKit drops some of Vite's module requests over HTTPS, so
+`team-sso-browser-test.ts` has Playwright make those.
+
 Every stack sets `OODI_TEST_FAST_TASKS=1` to divide task runner delays by 15
 in the debug backend. Saved timestamps still use real time, so whole-second
 delays round up. Rust unit tests and release builds ignore this setting.

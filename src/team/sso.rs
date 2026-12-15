@@ -1,0 +1,939 @@
+//! Single sign-on (`[sso]`): members sign in at their company's identity
+//! provider over OpenID Connect, Microsoft Entra ID or Google Workspace.
+//!
+//! `/sso/start` sends the browser there, with what the answer must match
+//! sealed in a short-lived cookie, so unauthenticated starts store nothing.
+//! `/sso/callback` trades the code for an ID token, checks it and the
+//! provider's own rules, and signs the member in, making their account the
+//! first time. The provider's account is known by issuer and subject, never
+//! by its email.
+
+use std::borrow::Cow;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::{
+    extract::{rejection::QueryRejection, Query},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use openidconnect::core::{
+    CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType,
+    CoreGenderClaim, CoreJsonWebKey, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm,
+    CoreProviderMetadata, CoreRevocableToken, CoreRevocationErrorResponse,
+    CoreTokenIntrospectionResponse, CoreTokenType,
+};
+use openidconnect::{
+    AdditionalClaims, AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError,
+    Client as OidcClient, ClientId, ClientSecret, CsrfToken, EmptyExtraTokenFields,
+    EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest, HttpResponse, IdToken,
+    IdTokenClaims, IdTokenFields, IssuerUrl, LoginHint, Nonce, OAuth2TokenResponse,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope,
+    SignatureVerificationError, StandardErrorResponse, StandardTokenResponse, TokenResponse,
+};
+use serde::{Deserialize, Serialize};
+use webauthn_rs::prelude::{Url, Uuid};
+
+use super::users::{Member, Role, SessionMethod, SignInMethod, SsoIdentity};
+use super::{make_home, profile, team, Purpose, Team, MAX_NAME, MEMBER_COOKIE};
+use crate::config::{SsoConfig, SsoProvider};
+use crate::connect::passkeys::{escape, Refusal};
+use crate::connect::session;
+use crate::sign_in_limit::Client;
+
+/// Carries a started sign-in across the provider's pages. `Lax`, as the
+/// callback is a cross-site navigation, which withholds `Strict` cookies.
+const STATE_COOKIE: &str = "__Host-oodi_sso";
+/// How long signing in at the provider may take.
+const START_TTL: u64 = 10 * 60;
+/// Longest path to return to, so the state fits in a cookie.
+const MAX_THEN: usize = 1500;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Largest answer read from the provider.
+const MAX_ANSWER: usize = 1024 * 1024;
+const MAX_SECRET: u64 = 4096;
+/// How long the provider's endpoints and keys are kept.
+const METADATA_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// Claims beyond OpenID Connect's own.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub(super) struct Extra {
+    /// Entra: the tenant.
+    tid: Option<String>,
+    /// Entra: the user, the same for every app.
+    oid: Option<String>,
+    /// Entra: the app roles assigned.
+    #[serde(default)]
+    roles: Vec<String>,
+    /// Google: the Workspace domain.
+    hd: Option<String>,
+}
+
+impl AdditionalClaims for Extra {}
+
+type Claims = IdTokenClaims<Extra, CoreGenderClaim>;
+type Token =
+    IdToken<Extra, CoreGenderClaim, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm>;
+type Tokens = StandardTokenResponse<
+    IdTokenFields<
+        Extra,
+        EmptyExtraTokenFields,
+        CoreGenderClaim,
+        CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm,
+    >,
+    CoreTokenType,
+>;
+type Oidc = OidcClient<
+    Extra,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    StandardErrorResponse<CoreErrorResponseType>,
+    Tokens,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
+    EndpointSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointMaybeSet,
+    EndpointMaybeSet,
+>;
+
+/// Why a sign-in failed, as the sign-in page says it: fixed text, never the
+/// provider's own. The log says more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Busy,
+    Expired,
+    Refused,
+    Unavailable,
+    Rejected,
+    NotAllowed,
+    Disabled,
+    Server,
+}
+
+impl Failure {
+    const ALL: [Self; 8] = [
+        Self::Busy,
+        Self::Expired,
+        Self::Refused,
+        Self::Unavailable,
+        Self::Rejected,
+        Self::NotAllowed,
+        Self::Disabled,
+        Self::Server,
+    ];
+
+    /// Names it in the sign-in page's address.
+    fn code(self) -> &'static str {
+        match self {
+            Self::Busy => "busy",
+            Self::Expired => "expired",
+            Self::Refused => "refused",
+            Self::Unavailable => "unavailable",
+            Self::Rejected => "rejected",
+            Self::NotAllowed => "not-allowed",
+            Self::Disabled => "disabled",
+            Self::Server => "server",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.code() == code)
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Busy => "Too many sign-in attempts. Try again in a minute.",
+            Self::Expired => "This sign-in expired or was already used. Try again.",
+            Self::Refused => "The identity provider didn't sign you in. Try again, or ask an admin for access.",
+            Self::Unavailable => "The identity provider can't be reached. Try again later.",
+            Self::Rejected => "The identity provider's answer wasn't valid. Try again, or ask an admin to check oodi's log.",
+            Self::NotAllowed => "Your account has no access to this server. Ask an admin.",
+            Self::Disabled => "This member is disabled. Ask an admin.",
+            Self::Server => "oodi couldn't finish signing you in. Ask an admin to check its log.",
+        }
+    }
+}
+
+/// A started sign-in, sealed in `STATE_COOKIE`.
+#[derive(Serialize, Deserialize)]
+struct Started {
+    id: String,
+    expires: u64,
+    state: String,
+    nonce: String,
+    verifier: String,
+    /// Where to go once signed in: a URL of ours.
+    then: String,
+    /// Whether the provider was told to ask for consent again.
+    consent: bool,
+}
+
+/// Someone the provider vouches for, as its rules see them.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Identity {
+    pub subject: String,
+    pub name: String,
+    pub email: Option<String>,
+    pub role: Role,
+}
+
+/// How a callback ended, if not in a failure.
+pub(super) enum Answered {
+    SignedIn {
+        member: Uuid,
+        cookie: String,
+        then: String,
+    },
+    /// Once more through the provider, for a refresh token.
+    Consent { url: Url, state: String },
+}
+
+#[derive(Debug)]
+enum HttpError {
+    Request(reqwest::Error),
+    TooLarge,
+    Other(openidconnect::http::Error),
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Request(error) => write!(f, "{error}"),
+            Self::TooLarge => f.write_str("the answer is too large"),
+            Self::Other(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for HttpError {}
+
+/// Our HTTP client for the `openidconnect` crate: no redirects, a timeout,
+/// and answers of a bounded size.
+struct Http(reqwest::Client);
+
+impl<'c> AsyncHttpClient<'c> for Http {
+    type Error = HttpError;
+    type Future = Pin<Box<dyn Future<Output = Result<HttpResponse, HttpError>> + Send + 'c>>;
+
+    fn call(&'c self, request: HttpRequest) -> Self::Future {
+        Box::pin(async move {
+            let request = request.try_into().map_err(HttpError::Request)?;
+            let mut response = self.0.execute(request).await.map_err(HttpError::Request)?;
+            let mut answer = openidconnect::http::Response::builder().status(response.status());
+            for (name, value) in response.headers() {
+                answer = answer.header(name, value);
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(HttpError::Request)? {
+                if body.len() + chunk.len() > MAX_ANSWER {
+                    return Err(HttpError::TooLarge);
+                }
+                body.extend_from_slice(&chunk);
+            }
+            answer.body(body).map_err(HttpError::Other)
+        })
+    }
+}
+
+/// The configured provider.
+pub struct Provider {
+    config: SsoConfig,
+    secret: ClientSecret,
+    issuer: IssuerUrl,
+    redirect: RedirectUrl,
+    http: Http,
+    /// Fetched on demand, so oodi starts while the provider can't be reached.
+    metadata: Mutex<Option<(Instant, CoreProviderMetadata)>>,
+}
+
+impl Provider {
+    /// `origin` is the team's.
+    pub fn new(config: SsoConfig, origin: &str) -> Result<Self, String> {
+        let secret = read_secret(&config.client_secret_file)?;
+        let issuer = IssuerUrl::new(config.issuer.clone()).map_err(|e| e.to_string())?;
+        let redirect =
+            RedirectUrl::new(format!("{origin}/sso/callback")).map_err(|e| e.to_string())?;
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(HTTP_TIMEOUT)
+            // Tests' providers are `http://localhost`.
+            .https_only(config.issuer.starts_with("https://"))
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            config,
+            secret,
+            issuer,
+            redirect,
+            http: Http(http),
+            metadata: Mutex::default(),
+        })
+    }
+
+    pub fn issuer(&self) -> &str {
+        &self.config.issuer
+    }
+
+    /// What the sign-in button calls it.
+    pub fn name(&self) -> &'static str {
+        match self.config.provider {
+            SsoProvider::Entra { .. } => "Microsoft",
+            SsoProvider::Google { .. } => "Google",
+        }
+    }
+
+    /// The provider's endpoints and keys: cached, unless `fresh`.
+    async fn client(&self, fresh: bool) -> Result<Oidc, Failure> {
+        let cached = self
+            .metadata
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(at, _)| !fresh && at.elapsed() < METADATA_TTL)
+            .map(|(_, metadata)| metadata.clone());
+        let metadata = match cached {
+            Some(metadata) => metadata,
+            None => {
+                let metadata =
+                    CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http)
+                        .await
+                        .map_err(|error| {
+                            tracing::warn!(
+                                "sso: reading the provider's configuration: {}",
+                                chain(&error)
+                            );
+                            Failure::Unavailable
+                        })?;
+                *self.metadata.lock().unwrap() = Some((Instant::now(), metadata.clone()));
+                metadata
+            }
+        };
+        Ok(Oidc::from_provider_metadata(
+            metadata,
+            ClientId::new(self.config.client_id.clone()),
+            Some(self.secret.clone()),
+        )
+        .set_redirect_uri(self.redirect.clone())
+        // Both providers take it, and it needs no escaping rules.
+        .set_auth_type(AuthType::RequestBody))
+    }
+
+    /// The provider's page to sign in at, and what its answer must match.
+    /// `consent` names the account to ask for consent again.
+    async fn begin(&self, then: String, consent: Option<&str>) -> Result<(Url, Started), Failure> {
+        let client = self.client(false).await?;
+        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        let mut request = client
+            .authorize_url(
+                CoreAuthenticationFlow::AuthorizationCode,
+                CsrfToken::new_random,
+                Nonce::new_random,
+            )
+            .add_scope(Scope::new("profile".into()))
+            .add_scope(Scope::new("email".into()))
+            .set_pkce_challenge(challenge);
+        match &self.config.provider {
+            SsoProvider::Entra { .. } => {
+                request = request.add_scope(Scope::new("offline_access".into()));
+            }
+            SsoProvider::Google { hosted_domain, .. } => {
+                request = request
+                    .add_extra_param("access_type", "offline")
+                    // Only picks the account; the token's claim decides.
+                    .add_extra_param("hd", hosted_domain.clone());
+            }
+        }
+        if let Some(subject) = consent {
+            request = request
+                .add_prompt(CoreAuthPrompt::Consent)
+                .set_login_hint(LoginHint::new(subject.to_owned()));
+        }
+        let (url, state, nonce) = request.url();
+        Ok((
+            url,
+            Started {
+                id: session::random_id(),
+                expires: session::now() + START_TTL,
+                state: state.secret().clone(),
+                nonce: nonce.secret().clone(),
+                verifier: verifier.secret().clone(),
+                then,
+                consent: consent.is_some(),
+            },
+        ))
+    }
+
+    /// Trades the code for who signed in, and their refresh token.
+    async fn finish(
+        &self,
+        code: String,
+        started: &Started,
+    ) -> Result<(Identity, Option<String>), Failure> {
+        let client = self.client(false).await?;
+        let tokens: Tokens = client
+            .exchange_code(AuthorizationCode::new(code))
+            .map_err(|_| {
+                tracing::warn!("sso: the provider names no token endpoint");
+                Failure::Unavailable
+            })?
+            .set_pkce_verifier(PkceCodeVerifier::new(started.verifier.clone()))
+            .request_async(&self.http)
+            .await
+            .map_err(token_failure)?;
+        let token = tokens.id_token().ok_or_else(|| {
+            tracing::warn!("sso: the provider sent no ID token");
+            Failure::Rejected
+        })?;
+        let nonce = Nonce::new(started.nonce.clone());
+        let claims = match verify(&client, token, &nonce) {
+            // Signed with a key newer than those cached.
+            Err(ClaimsVerificationError::SignatureVerification(
+                SignatureVerificationError::NoMatchingKey,
+            )) => verify(&self.client(true).await?, token, &nonce),
+            verified => verified,
+        }
+        .map_err(|error| {
+            tracing::warn!("sso: refused an ID token: {}", chain(&error));
+            Failure::Rejected
+        })?;
+        let identity = self.identify(&claims)?;
+        let refresh = tokens.refresh_token().map(|token| token.secret().clone());
+        Ok((identity, refresh))
+    }
+
+    /// The provider's own rules: who may sign in, and as what.
+    fn identify(&self, claims: &Claims) -> Result<Identity, Failure> {
+        let extra = claims.additional_claims();
+        let email = claims.email().map(|email| email.as_str().to_owned());
+        let (subject, email, role) = match &self.config.provider {
+            SsoProvider::Entra {
+                tenant,
+                admin_role,
+                member_role,
+            } => {
+                if extra.tid.as_deref().and_then(|tid| tid.parse().ok()) != Some(*tenant) {
+                    tracing::warn!("sso: refused an account of another tenant");
+                    return Err(Failure::NotAllowed);
+                }
+                let Some(subject) = extra.oid.clone().filter(|oid| !oid.is_empty()) else {
+                    tracing::warn!("sso: the ID token has no `oid` claim");
+                    return Err(Failure::Rejected);
+                };
+                let has = |role: &String| extra.roles.contains(role);
+                let role = if admin_role.as_ref().is_some_and(has) {
+                    Role::Admin
+                } else if member_role.as_ref().is_none_or(has) {
+                    Role::Member
+                } else {
+                    tracing::warn!(%subject, "sso: refused an account without the member role");
+                    return Err(Failure::NotAllowed);
+                };
+                let email = email.or_else(|| {
+                    claims
+                        .preferred_username()
+                        .map(|name| name.as_str().to_owned())
+                });
+                (subject, email, role)
+            }
+            SsoProvider::Google {
+                hosted_domain,
+                admins,
+            } => {
+                if !extra
+                    .hd
+                    .as_ref()
+                    .is_some_and(|hd| hd.to_lowercase() == *hosted_domain)
+                {
+                    tracing::warn!("sso: refused an account outside the hosted domain");
+                    return Err(Failure::NotAllowed);
+                }
+                let email = email.filter(|_| claims.email_verified() == Some(true));
+                let admin = email
+                    .as_ref()
+                    .is_some_and(|email| admins.contains(&email.to_lowercase()));
+                let role = if admin { Role::Admin } else { Role::Member };
+                (claims.subject().to_string(), email, role)
+            }
+        };
+        let name = claims
+            .name()
+            .and_then(|names| names.get(None))
+            .map(|name| name.as_str());
+        let (name, email) = display(name, email);
+        Ok(Identity {
+            subject,
+            name,
+            email,
+            role,
+        })
+    }
+}
+
+/// A name and email `profile` takes, whatever the provider sent.
+pub(super) fn display(name: Option<&str>, email: Option<String>) -> (String, Option<String>) {
+    let clean = |text: &str, max: usize| -> String {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        text.trim().chars().take(max).collect()
+    };
+    let email = email
+        .map(|email| clean(&email, usize::MAX))
+        .filter(|email| profile("-", email, true).is_ok());
+    let local = email.as_deref().and_then(|email| email.split('@').next());
+    let name = [name, local]
+        .into_iter()
+        .flatten()
+        .map(|name| clean(name, MAX_NAME))
+        .find(|name| !name.is_empty())
+        .unwrap_or_else(|| "Member".to_owned());
+    (name, email)
+}
+
+fn verify(client: &Oidc, token: &Token, nonce: &Nonce) -> Result<Claims, ClaimsVerificationError> {
+    let verifier = client
+        .id_token_verifier()
+        // Public-key signatures only, whatever the discovery document lists.
+        .set_allowed_algs([
+            CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
+            CoreJwsSigningAlgorithm::RsaSsaPssSha256,
+            CoreJwsSigningAlgorithm::EcdsaP256Sha256,
+        ]);
+    token.claims(&verifier, nonce).cloned()
+}
+
+/// Logs a refused code exchange: the provider's error code, never its text
+/// or answer, which can name people or carry tokens.
+fn token_failure(
+    error: RequestTokenError<HttpError, StandardErrorResponse<CoreErrorResponseType>>,
+) -> Failure {
+    match error {
+        RequestTokenError::ServerResponse(answer) => {
+            let code = answer.error();
+            tracing::warn!("sso: the provider refused the sign-in code: {code:?}");
+            match code {
+                CoreErrorResponseType::InvalidGrant => Failure::Expired,
+                CoreErrorResponseType::Extension(code)
+                    if matches!(code.as_str(), "server_error" | "temporarily_unavailable") =>
+                {
+                    Failure::Unavailable
+                }
+                // Ours to fix, such as an expired client secret.
+                _ => Failure::Server,
+            }
+        }
+        RequestTokenError::Request(error) => {
+            tracing::warn!("sso: trading the sign-in code: {}", chain(&error));
+            Failure::Unavailable
+        }
+        RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
+            tracing::warn!("sso: the provider's token answer wasn't readable");
+            Failure::Unavailable
+        }
+    }
+}
+
+/// An error with what caused it.
+fn chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(error) = source {
+        text = format!("{text}: {error}");
+        source = error.source();
+    }
+    text
+}
+
+fn read_secret(path: &std::path::Path) -> Result<ClientSecret, String> {
+    use std::io::Read;
+    let failed = |error: &dyn std::fmt::Display| {
+        format!("[sso] client-secret-file {}: {error}", path.display())
+    };
+    let file = std::fs::File::open(path).map_err(|e| failed(&e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file
+            .metadata()
+            .map_err(|e| failed(&e))?
+            .permissions()
+            .mode();
+        if mode & 0o007 != 0 {
+            tracing::warn!(
+                "[sso] client-secret-file {} is readable by every account on this machine",
+                path.display()
+            );
+        }
+    }
+    let mut secret = String::new();
+    file.take(MAX_SECRET + 1)
+        .read_to_string(&mut secret)
+        .map_err(|e| failed(&e))?;
+    let secret = secret.trim();
+    if secret.is_empty() {
+        return Err(failed(&"it is empty"));
+    }
+    if secret.len() as u64 > MAX_SECRET {
+        return Err(failed(&"it is too large for a secret"));
+    }
+    Ok(ClientSecret::new(secret.to_owned()))
+}
+
+/// Where `then` leads, resolved as the browser would, if on `origin`; else
+/// its home. A whole URL: a path alone could start with `//`. As
+/// `signin.js`'s `returnTo`.
+pub(super) fn return_to(origin: &str, then: Option<&str>) -> String {
+    let home = format!("{origin}/");
+    let target = Url::parse(origin).and_then(|base| base.join(then.unwrap_or("/")));
+    match target {
+        Ok(url)
+            if url.origin().ascii_serialization() == origin
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.as_str().len() <= MAX_THEN =>
+        {
+            url.into()
+        }
+        _ => home,
+    }
+}
+
+impl Team {
+    /// Signs members in through `provider` too. Sessions from another
+    /// provider, or from any without one, end.
+    pub(super) fn use_sso(&mut self, provider: Option<Provider>) -> Result<(), String> {
+        let issuer = provider.as_ref().map(|p| p.issuer().to_owned());
+        let store = self.store.get_mut().unwrap();
+        if store.end_other_sso_sessions(issuer.as_deref()) {
+            store.save(&self.path)?;
+        }
+        self.sso = provider;
+        Ok(())
+    }
+
+    pub fn sso(&self) -> Option<&Provider> {
+        self.sso.as_ref()
+    }
+
+    /// Starts a sign-in: the provider's page, and the state cookie's value.
+    pub(super) async fn sso_start(
+        &self,
+        provider: &Provider,
+        client: Client,
+        then: Option<&str>,
+    ) -> Result<(Url, String), Failure> {
+        self.admit(client).map_err(|_| Failure::Busy)?;
+        let (url, started) = provider.begin(return_to(&self.origin, then), None).await?;
+        Ok((url, self.seal_for(Purpose::Sso, &started)))
+    }
+
+    /// Finishes the sign-in `cookie` carries with the provider's answer. A
+    /// failure comes with where the sign-in was going, if known.
+    pub(super) async fn sso_finish(
+        &self,
+        provider: &Provider,
+        cookie: Option<&str>,
+        answer: Callback,
+    ) -> Result<Answered, (Failure, Option<String>)> {
+        let started: Started = cookie
+            .and_then(|cookie| self.open_for(Purpose::Sso, cookie))
+            .ok_or((Failure::Expired, None))?;
+        let then = started.then.clone();
+        self.sso_answer(provider, started, answer)
+            .await
+            .map_err(|failure| (failure, Some(then)))
+    }
+
+    async fn sso_answer(
+        &self,
+        provider: &Provider,
+        started: Started,
+        answer: Callback,
+    ) -> Result<Answered, Failure> {
+        let same = answer.state.as_ref().is_some_and(|state| {
+            crate::auth::constant_time_eq(state.as_bytes(), started.state.as_bytes())
+        });
+        if !same || started.expires <= session::now() {
+            return Err(Failure::Expired);
+        }
+        // Before anything else, so a replay never reaches the provider.
+        if !self.spend(started.id.clone(), started.expires) {
+            return Err(Failure::Expired);
+        }
+        if let Some(error) = answer.error {
+            let failure = match error.as_str() {
+                "server_error" | "temporarily_unavailable" => Failure::Unavailable,
+                _ => Failure::Refused,
+            };
+            // Attackers choose this text: only its known values are logged.
+            tracing::warn!(?failure, "sso: the provider answered with an error");
+            return Err(failure);
+        }
+        let code = answer.code.ok_or(Failure::Rejected)?;
+        let (identity, refresh) = provider.finish(code, &started).await?;
+        let wants_consent = matches!(provider.config.provider, SsoProvider::Google { .. })
+            && refresh.is_none()
+            && !started.consent
+            && self.lacks_refresh(provider, &identity)?;
+        if wants_consent {
+            // Google gives a refresh token only with the first consent.
+            let (url, again) = provider
+                .begin(started.then, Some(&identity.subject))
+                .await?;
+            return Ok(Answered::Consent {
+                url,
+                state: self.seal_for(Purpose::Sso, &again),
+            });
+        }
+        let (member, cookie) = self.sso_admit(provider, identity, refresh)?;
+        Ok(Answered::SignedIn {
+            member,
+            cookie,
+            then: started.then,
+        })
+    }
+
+    /// Whether no refresh token is held for this account; refused for a
+    /// disabled member, who needn't consent first.
+    fn lacks_refresh(&self, provider: &Provider, identity: &Identity) -> Result<bool, Failure> {
+        let store = self.store.lock().unwrap();
+        let Some(member) = store.sso_member(provider.issuer(), &identity.subject) else {
+            return Ok(true);
+        };
+        if member.disabled {
+            return Err(Failure::Disabled);
+        }
+        let held = member
+            .identities()
+            .any(|i| i.is(provider.issuer(), &identity.subject) && i.refresh_token.is_some());
+        Ok(!held)
+    }
+
+    /// Signs `identity` in: the member it belongs to, or a new one. Never
+    /// one with the same email, which isn't proof of being them. The role is
+    /// the provider's to set, even the last admin's.
+    fn sso_admit(
+        &self,
+        provider: &Provider,
+        identity: Identity,
+        refresh: Option<String>,
+    ) -> Result<(Uuid, String), Failure> {
+        let issuer = provider.issuer();
+        let now = session::now();
+        let mut store = self.store.lock().unwrap();
+        let mut next = store.clone();
+        let known = next.sso_member(issuer, &identity.subject).map(|m| m.id);
+        let id = match known {
+            Some(id) => {
+                let member = next.member_mut(id).expect("the member just found");
+                if member.disabled {
+                    return Err(Failure::Disabled);
+                }
+                member.role = identity.role;
+                member.last_sign_in = Some(now);
+                if let Some(account) = member
+                    .identities_mut()
+                    .find(|i| i.is(issuer, &identity.subject))
+                {
+                    account.last_used = Some(now);
+                    if refresh.is_some() {
+                        account.refresh_token = refresh;
+                    }
+                }
+                id
+            }
+            None => {
+                let id = Uuid::new_v4();
+                next.add(Member {
+                    handle: String::new(),
+                    id,
+                    name: identity.name,
+                    email: identity.email,
+                    role: identity.role,
+                    created: now,
+                    invited_by: None,
+                    last_sign_in: Some(now),
+                    disabled: false,
+                    sign_in: vec![SignInMethod::Sso(SsoIdentity {
+                        issuer: issuer.to_owned(),
+                        subject: identity.subject.clone(),
+                        created: now,
+                        last_used: Some(now),
+                        refresh_token: refresh,
+                    })],
+                    sessions: Vec::new(),
+                });
+                id
+            }
+        };
+        // Those of an admin the provider just demoted.
+        next.drop_orphaned_invites();
+        let method = SessionMethod::Sso {
+            issuer: issuer.to_owned(),
+            subject: identity.subject,
+        };
+        let lifetime = provider.config.session_hours * 3600;
+        let cookie = self
+            .new_session(&mut next, id, method, now, lifetime)
+            .map_err(|Refusal(_, error)| {
+                tracing::error!("sso: saving a sign-in: {error}");
+                Failure::Server
+            })?;
+        *store = next;
+        drop(store);
+        tracing::info!(member = %id, role = ?identity.role, new = known.is_none(), "team: signed in with SSO");
+        Ok((id, cookie))
+    }
+}
+
+#[derive(Deserialize)]
+struct StartQuery {
+    then: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct Callback {
+    pub code: Option<String>,
+    pub state: Option<String>,
+    pub error: Option<String>,
+}
+
+pub(super) fn state_cookie(value: &str) -> String {
+    format!("{STATE_COOKIE}={value}; Path=/; Max-Age={START_TTL}; HttpOnly; Secure; SameSite=Lax")
+}
+
+fn clear_state_cookie() -> String {
+    format!("{STATE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax")
+}
+
+/// On to `location`, keeping this URL, which may hold a code, to ourselves.
+fn redirect(location: &str, cookie: &str) -> Response {
+    (
+        StatusCode::SEE_OTHER,
+        [
+            (header::LOCATION, Cow::Borrowed(location)),
+            (header::SET_COOKIE, cookie.into()),
+            (header::CACHE_CONTROL, "no-store".into()),
+            (header::REFERRER_POLICY, "no-referrer".into()),
+        ]
+        .map(|(name, value)| (name, value.into_owned())),
+    )
+        .into_response()
+}
+
+/// Back to the sign-in page, which says what went wrong and offers another
+/// try, or goes on if this browser is signed in after all.
+pub(super) fn back_to_sign_in(failure: Failure, then: Option<&str>) -> Response {
+    let mut url = Url::parse("http://localhost/connect/login").expect("a valid URL");
+    url.query_pairs_mut()
+        .append_pair("sso", failure.code())
+        .extend_pairs(then.map(|then| ("then", then)));
+    let location = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+    redirect(&location, &clear_state_cookie())
+}
+
+/// The callback's page. The provider's site led here, so a redirect into the
+/// app would arrive without the `SameSite=Strict` session cookie this sets;
+/// this page is ours, so going on from it is same-site. The refresh takes
+/// this URL's place in the history.
+pub(super) fn handoff(cookie: &str, then: &str) -> Response {
+    let mut response = (
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; \
+                 frame-ancestors 'none'; base-uri 'none'",
+            ),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        Html(format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+             <meta name=\"color-scheme\" content=\"light dark\">\
+             <title>Signing in · oodi</title>\
+             <style>body{{font:16px system-ui,sans-serif;margin:2rem}}</style></head>\
+             <body><p>Signed in. <a href=\"{}\">Continue to oodi</a></p></body></html>",
+            escape(then)
+        )),
+    )
+        .into_response();
+    let headers = response.headers_mut();
+    let refresh = HeaderValue::from_str(&format!("0; url={then}"));
+    // `return_to` serialized it: always ASCII.
+    if let Ok(refresh) = refresh {
+        headers.insert(header::REFRESH, refresh);
+    }
+    for cookie in [
+        session::named_cookie(MEMBER_COOKIE, cookie),
+        clear_state_cookie(),
+    ] {
+        headers.append(
+            header::SET_COOKIE,
+            HeaderValue::from_str(&cookie).expect("cookies are ASCII"),
+        );
+    }
+    response
+}
+
+fn provider(team: &Team) -> Result<&Provider, Refusal> {
+    team.sso()
+        .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "Single sign-on isn't set up.".into()))
+}
+
+async fn start(
+    client: Client,
+    query: Result<Query<StartQuery>, QueryRejection>,
+) -> Result<Response, Refusal> {
+    let team = team()?;
+    let provider = provider(team)?;
+    let then = query.ok().and_then(|Query(query)| query.then);
+    Ok(
+        match team.sso_start(provider, client, then.as_deref()).await {
+            Ok((url, state)) => redirect(url.as_str(), &state_cookie(&state)),
+            Err(failure) => {
+                let then = return_to(team.origin(), then.as_deref());
+                back_to_sign_in(failure, Some(&then))
+            }
+        },
+    )
+}
+
+async fn callback(
+    headers: HeaderMap,
+    query: Result<Query<Callback>, QueryRejection>,
+) -> Result<Response, Refusal> {
+    let team = team()?;
+    let provider = provider(team)?;
+    let answer = query.map(|Query(answer)| answer).unwrap_or_default();
+    let cookie = session::cookie_from(&headers, STATE_COOKIE);
+    Ok(match team.sso_finish(provider, cookie, answer).await {
+        Ok(Answered::SignedIn {
+            member,
+            cookie,
+            then,
+        }) => {
+            make_home(member).await;
+            handoff(&cookie, &then)
+        }
+        Ok(Answered::Consent { url, state }) => redirect(url.as_str(), &state_cookie(&state)),
+        Err((failure, then)) => back_to_sign_in(failure, then.as_deref()),
+    })
+}
+
+pub fn routes() -> Router {
+    Router::new()
+        .route("/sso/start", get(start))
+        .route("/sso/callback", get(callback))
+}
