@@ -7,7 +7,7 @@ import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
-import { PaneCorner, PaneTitleBar } from './PaneTitleBar';
+import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
 import { mix, withAlpha } from '../lib/chrome-colors';
 import { findPaneBorderStyle } from '../lib/paneSwitchBorder';
 import { PaneBorderDraw } from './PaneBorderDraw';
@@ -462,7 +462,8 @@ export function TerminalPane({
       <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
         <div
           ref={containerRef}
-          className="absolute inset-3"
+          // Constant, so badges coming and going don't resize the PTY.
+          className={clsx('absolute inset-3', !showTitle && PANE_CORNER_INSET)}
           style={{
             // `visibility` preserves layout, so the ResizeObserver can
             // establish the correct grid while replay remains off-screen.

@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The pane number and the badges beside it no longer cover the end of the
+  terminal's first row. They sit in a slim strip above the output.
+
 ## [0.0.252] - 2026-12-14
 
 ### Added

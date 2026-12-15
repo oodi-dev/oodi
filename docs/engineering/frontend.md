@@ -73,6 +73,12 @@ still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
 `astryx-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
+Without pane titles, `PaneCorner` shows the pane's number, agent status, and
+other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
+cover no output. The strip is always there: badges coming and going mustn't
+resize the PTY. Keep them within its height; status and owner truncate in narrow panes
+(`pane-corner-browser-test.ts`).
+
 ## Chat headers
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave

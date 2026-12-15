@@ -128,8 +128,8 @@ export function PaneTitleBar({
   );
 }
 
-/** Opaque: the secondary fill is translucent, and the button sits over output. */
-function ShowChatButton({ onClick }: { onClick: () => void }) {
+/** Opaque: the secondary fill is translucent, which wallpapers would show through. */
+function ShowChatButton({ onClick, className }: { onClick: () => void; className?: string }) {
   return (
     <span className="pointer-events-auto inline-flex rounded-[var(--_button-radius,var(--radius-element))] bg-[var(--color-background-body)]">
       <Button
@@ -137,13 +137,17 @@ function ShowChatButton({ onClick }: { onClick: () => void }) {
         variant="secondary"
         label="Show chat"
         onClick={onClick}
+        className={className}
         onMouseDown={(e) => e.preventDefault()}
       />
     </span>
   );
 }
 
-/** The pane's badges without a title bar; only its controls take the pointer. */
+/** Insets of a terminal under `PaneCorner`, which must fit in it to cover no output. */
+export const PANE_CORNER_INSET = 'top-6 bottom-2';
+
+/** The pane's badges without a title bar, above its output; only its controls take the pointer. */
 export function PaneCorner({
   index,
   status,
@@ -164,8 +168,13 @@ export function PaneCorner({
   owner?: string;
 }) {
   return (
-    <HStack gap={2} vAlign="center" className="pointer-events-none absolute top-2 right-2 z-3">
-      {onShowChat && <ShowChatButton onClick={onShowChat} />}
+    <HStack
+      gap={2}
+      vAlign="center"
+      justify="end"
+      className="pointer-events-none absolute inset-x-3 top-0.5 z-3 h-5 *:flex-none"
+    >
+      {onShowChat && <ShowChatButton onClick={onShowChat} className="h-5!" />}
       {latexCount > 0 && (
         <ToggleButton
           size="sm"
@@ -174,19 +183,19 @@ export function PaneCorner({
           isPressed={false}
           onPressedChange={onToggleLatex}
           onMouseDown={(e) => e.preventDefault()}
-          className="pointer-events-auto"
+          className="pointer-events-auto h-5!"
         />
       )}
       {owner && (
-        <span className="pointer-events-auto">
+        <span className="pointer-events-auto flex min-w-0 shrink!">
           <OwnerToken name={owner} />
         </span>
       )}
-      {forge && <ForgeBadge status={forge} />}
-      <span className="pointer-events-auto">
-        <AgentStatusBadge status={status} />
+      {forge && <ForgeBadge status={forge} size="sm" />}
+      <span className="pointer-events-auto flex min-w-0 shrink! empty:hidden">
+        <AgentStatusBadge status={status} className="min-w-0" />
       </span>
-      <Token color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
+      <Token size="sm" color={isActive ? 'blue' : 'gray'} aria-label={`Pane ${index}`} label={String(index)} />
     </HStack>
   );
 }
