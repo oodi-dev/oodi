@@ -849,7 +849,8 @@ fn both_archive_formats_replace_the_old_database_and_its_sidecars() {
         let old = Scratch::new();
         let dir = Scratch::new();
         let mut items = backup();
-        let epic = epics::new_epic(3, "Keep".into(), Some("/old/oodi/r".into()));
+        let repo = old.path().join("r").to_string_lossy().into_owned();
+        let epic = epics::new_epic(3, "Keep".into(), Some(repo));
         let saved = epics::Saved {
             next_id: 7,
             epics: vec![epic],
@@ -864,7 +865,7 @@ fn both_archive_formats_replace_the_old_database_and_its_sidecars() {
                 Item::File(std::fs::read(old.path().join("oodi.db")).unwrap()),
             ));
         }
-        let mut m = manifest(&items, Path::new("/old/oodi"));
+        let mut m = manifest(&items, old.path());
         m.format = format;
         let bytes = pack(&items, Some(&serde_json::to_vec(&m).unwrap()));
         for name in std::iter::once("oodi.db").chain(crate::database::SIDECARS) {

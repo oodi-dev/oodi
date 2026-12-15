@@ -529,7 +529,9 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
 /// Renames the state directory `old` to `new` in `path`, if it's one in it.
 fn move_path(path: &mut Value, old: &str, new: &Path) {
     let below = path.as_str().and_then(|path| path.strip_prefix(old));
-    if let Some(below) = below.filter(|below| below.is_empty() || below.starts_with('/')) {
+    if let Some(below) =
+        below.filter(|below| below.is_empty() || below.starts_with(std::path::is_separator))
+    {
         *path = format!("{}{below}", new.display()).into();
     }
 }
