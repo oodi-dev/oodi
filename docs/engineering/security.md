@@ -204,9 +204,9 @@ is a cross-site navigation. The callback spends that state before it asks the
 provider anything, so a replay never does, trades the code (the
 `openidconnect` crate over our `reqwest`: no redirects, 10 s, 1 MiB), and
 checks the ID token's signature (RS256, PS256, or ES256, never HMAC), issuer,
-audience, nonce, and expiry, then the provider's rules (`identify`): Entra's
-`tid` and, if set, `member-role`; Google's `hd`. The answer is a page of our
-own whose `Refresh` goes on into the app, as a redirect from the provider's
+audience, nonce, expiry, and `nbf` (ours: the crate skips it; a minute's
+leeway), then the provider's rules (`identify`): Entra's `tid` and, if set,
+`member-role`; Google's `hd`. The answer is a page of our own whose `Refresh` goes on into the app, as a redirect from the provider's
 site would arrive without the `Strict` session cookie; it replaces the
 callback, which holds the code, in the history. Failures redirect to
 `/connect/login?sso=<code>`, which shows `Failure`'s fixed text; the log has
@@ -223,6 +223,8 @@ with `prompt=consent`. A `MemberSession` names its method (`SessionMethod`)
 and lasts `session-hours`; sessions from a provider no longer configured end at
 startup (`use_sso`). The sign-in page leads with the provider's button, and
 shows the first admin's setup form only for a setup link.
+Vite forwards `/sso/` with `dev-sso-proxy.ts`, not `server.proxy`, which logs
+URLs, and so codes, when the backend is down.
 `// browser-test-stack: team sso` runs a fake Entra tenant
 (`frontend/test-sso-provider.ts`), changed with `provider()`.
 Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed

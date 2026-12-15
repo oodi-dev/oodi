@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'fs';
 import path from 'path';
+import { ssoProxy } from './dev-sso-proxy.ts';
 
 // Dev backend runs on 8044 (see `dev_port` in the justfile) so it doesn't
 // clash with a production/service instance on the default 8004. The browser
@@ -37,7 +38,7 @@ const woff2Only = {
 };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), ssoProxy(backend)],
   css: {
     postcss: { plugins: [woff2Only] },
   },
@@ -79,11 +80,6 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/team/': {
-        target: backend,
-        changeOrigin: true,
-      },
-      // Sign-in through an identity provider (team mode).
-      '/sso/': {
         target: backend,
         changeOrigin: true,
       },
