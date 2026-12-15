@@ -1,8 +1,8 @@
 // browser-test-stack: team sso
 /**
  * Team mode with single sign-on, in Chromium and WebKit: signing in through a
- * fake Entra tenant on another site, roles, refusals, and members from before
- * it, who link their account with a passkey.
+ * fake Entra tenant on another site, roles, refusals, photos, and members from
+ * before it, who link their account with a passkey.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium, webkit, type BrowserContext, type Page } from 'playwright';
-import { addAuthenticator, launchBrowser, provider, step, teamMembers, trustStack } from './browser-test-utils';
+import { addAuthenticator, launchBrowser, provider, step, teamMembers, trustStack, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL!;
 const token = process.env.OODI_AUTH_TOKEN!;
@@ -25,6 +25,13 @@ const stranger = { id: 'oid-stranger', name: 'Stranger', email: 'stranger@exampl
 const bobs = { id: 'oid-bobs', name: 'Bob Ross', email: 'ross@example.com', roles: ['oodi.member'] };
 const adas = { id: 'oid-adas', name: 'Ada Lovelace', email: 'ada@example.com', roles: ['oodi.member'] };
 await provider({ users: [grace, root, bob, stranger, bobs, adas] });
+
+// Two 1x1 PNGs, told apart by their bytes.
+const photos = [
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+];
+const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
 
 type Me = { id: string; name: string; email: string; role: string };
 const me = (page: Page) =>
@@ -174,6 +181,61 @@ for (const type of [chromium, webkit]) {
       assert.equal((await me(admin)).role, 'member');
       await provider({ users: [root] });
       await adminContext.close();
+    });
+
+    await step(`${name}: a photo shows, changes without a reload, and is for members only`, async () => {
+      await provider({ users: [{ ...root, photo: photos[0] }] });
+      const [first, firstContext] = await open();
+      const asked: string[] = [];
+      first.on('request', (r) => asked.push(r.url()));
+      await first.goto(url);
+      await pick(first, root.name);
+      await terminal(first);
+      const image = first.locator('[data-account-menu] img');
+      const drawn = async (previous?: string | null) => {
+        await waitForAsync(
+          first,
+          (previous) => {
+            const img = document.querySelector<HTMLImageElement>('[data-account-menu] img');
+            return !!img?.complete && img.naturalWidth > 0 && img.getAttribute('src') !== previous;
+          },
+          previous ?? null,
+        );
+        return (await image.getAttribute('src'))!;
+      };
+      const before = await drawn();
+      const { id } = await me(first);
+      assert(before.startsWith(`/api/team/members/${id}/avatar?v=`), before);
+      await first.evaluate(() => ((window as { kept?: boolean }).kept = true));
+
+      // Another browser's sign-in brings a new one; this tab stays as it is.
+      const signInAgain = async (photo?: string) => {
+        await provider({ users: [{ ...root, photo }] });
+        const [again, againContext] = await open();
+        await again.goto(url);
+        await pick(again, root.name);
+        await terminal(again);
+        await againContext.close();
+      };
+      await signInAgain(photos[1]);
+      const after = await drawn(before);
+      // One oodi doesn't take leaves the initials, and the sign-in works.
+      await signInAgain(svg);
+      await image.waitFor({ state: 'detached' });
+      await first.locator('[data-account-menu] .astryx-avatar-fallback').waitFor();
+      await signInAgain(photos[0]);
+      await drawn(after);
+      assert(await first.evaluate(() => (window as { kept?: boolean }).kept), 'the tab was reloaded');
+      const elsewhere = asked.filter((u) => u.startsWith(providerUrl) && !/\/(authorize|pick)\?/.test(u));
+      assert.deepEqual(elsewhere, [], 'the browser asked the provider');
+
+      const [outsider, outsiderContext] = await open();
+      await outsider.goto(url);
+      await ssoButton(outsider).waitFor();
+      const refusedStatus = await outsider.evaluate((src) => fetch(src).then((r) => r.status), before);
+      assert.equal(refusedStatus, 401);
+      await provider({ users: [{ ...root, photo: undefined }] });
+      await Promise.all([firstContext.close(), outsiderContext.close()]);
     });
   } finally {
     await browser.close();

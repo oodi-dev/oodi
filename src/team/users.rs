@@ -30,6 +30,9 @@ pub struct Member {
     /// The admin who invited them; `None` for the first admin.
     pub invited_by: Option<Uuid>,
     pub last_sign_in: Option<u64>,
+    /// The version of their photo from the identity provider (`photos.rs`).
+    #[serde(default)]
+    pub photo: Option<String>,
     #[serde(default)]
     pub disabled: bool,
     #[serde(default)]
@@ -583,6 +586,7 @@ mod tests {
             created: 0,
             invited_by: None,
             last_sign_in: None,
+            photo: None,
             disabled: false,
             sign_in: if passkey {
                 vec![SignInMethod::Passkey(MemberPasskey {

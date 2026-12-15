@@ -11,6 +11,7 @@
 
 pub mod api;
 pub mod homes;
+pub mod photos;
 pub mod removal;
 mod run_as;
 pub mod sso;
@@ -150,6 +151,10 @@ pub struct Team {
     webauthn: Webauthn,
     token: String,
     path: PathBuf,
+    /// Where members' photos are.
+    photos: PathBuf,
+    /// Each member's latest sign-in with a photo to fetch.
+    photo_turns: Mutex<HashMap<Uuid, u64>>,
     /// Written under this lock, so concurrent sign-ins can't roll a counter back.
     store: Mutex<Store>,
     keys: Keys,
@@ -183,12 +188,26 @@ pub struct Team {
 /// what `GET /api/team/me` adds.
 type Announced = (MemberName, Option<String>, Role);
 
-/// A member's id and display name: what every tab gets, to name pane owners.
+/// A member's id, display name, and photo: what every tab gets, to name pane
+/// owners and draw avatars.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct MemberName {
     pub id: Uuid,
     pub name: String,
+    /// The version of their photo, at `/api/team/members/{id}/avatar`; `null`
+    /// without one.
+    pub photo: Option<String>,
+}
+
+impl From<&Member> for MemberName {
+    fn from(member: &Member) -> Self {
+        Self {
+            id: member.id,
+            name: member.name.clone(),
+            photo: member.photo.clone(),
+        }
+    }
 }
 
 /// Who a tracked connection acts for.
@@ -290,6 +309,8 @@ impl Team {
         if store.assign_handles() {
             store.save(&path)?;
         }
+        let photos = photos::dir(state_file);
+        photos::prune(&photos, &store);
         let announced = Mutex::new(Self::announced_of(&store));
         let mut salt = [0u8; 16];
         aws_lc_rs::rand::fill(&mut salt).map_err(|_| "no system randomness".to_owned())?;
@@ -301,6 +322,8 @@ impl Team {
             webauthn,
             token: token.to_owned(),
             path,
+            photos,
+            photo_turns: Mutex::default(),
             store: Mutex::new(store),
             keys,
             sso: None,
@@ -565,20 +588,13 @@ impl Team {
         let _ = self.events.set(events);
     }
 
-    /// Every member's id and name, for tabs to name pane owners.
+    /// Every member, as tabs know them.
     pub fn directory(&self) -> Vec<MemberName> {
         Self::directory_of(&self.store.lock().unwrap())
     }
 
     fn directory_of(store: &Store) -> Vec<MemberName> {
-        store
-            .members
-            .iter()
-            .map(|m| MemberName {
-                id: m.id,
-                name: m.name.clone(),
-            })
-            .collect()
+        store.members.iter().map(MemberName::from).collect()
     }
 
     fn announced_of(store: &Store) -> Vec<Announced> {
@@ -601,15 +617,16 @@ impl Team {
         serde_json::to_string(&crate::ws::control::ServerMessage::Members { members }).unwrap()
     }
 
-    /// Broadcasts the directory once a name, email, or role differs from what
-    /// tabs were told. The message holds only names; on it, each tab asks
-    /// `/api/team/me` about its own member. Runs under the store lock, so
-    /// broadcasts follow the store's order.
-    fn announce(&self, store: &Store) {
+    /// Broadcasts the directory once a name, photo, email, or role differs
+    /// from what tabs were told, and returns whether one did. The message
+    /// holds no emails or roles; on it, each tab asks `/api/team/me` about its
+    /// own member. Runs under the store lock, so broadcasts follow the
+    /// store's order.
+    fn announce(&self, store: &Store) -> bool {
         let current = Self::announced_of(store);
         let mut announced = self.announced.lock().unwrap();
         if *announced == current {
-            return;
+            return false;
         }
         *announced = current;
         if let Some(events) = self.events.get() {
@@ -617,6 +634,7 @@ impl Team {
             let message = crate::ws::control::ServerMessage::Members { members };
             let _ = events.send(serde_json::to_string(&message).unwrap());
         }
+        true
     }
 
     /// What a pane token acts as: its pane's owner, while the pane exists
@@ -740,10 +758,13 @@ impl Team {
     }
 
     /// Saves `store`, which is about to become the store, and tells tabs
-    /// when a member's name, email, or role, or the members, changed.
+    /// when what they know of the members changed. Photos no member has any
+    /// more are deleted.
     fn save(&self, store: &Store) -> Result<(), String> {
         store.save(&self.path)?;
-        self.announce(store);
+        if self.announce(store) {
+            photos::prune(&self.photos, store);
+        }
         Ok(())
     }
 
@@ -1023,6 +1044,7 @@ impl Team {
                 created: now,
                 invited_by: None,
                 last_sign_in: Some(now),
+                photo: None,
                 disabled: false,
                 sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                     id: id.clone(),
@@ -1118,6 +1140,7 @@ impl Team {
             created: now,
             invited_by: invite.created_by,
             last_sign_in: Some(now),
+            photo: None,
             disabled: false,
             sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                 id: id.clone(),
@@ -1399,6 +1422,7 @@ impl Team {
             created: 0,
             invited_by: None,
             last_sign_in: None,
+            photo: None,
             disabled: false,
             sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                 id: b64().encode(credential),
@@ -1810,6 +1834,7 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
                 created: now,
                 invited_by: None,
                 last_sign_in: None,
+                photo: None,
                 disabled: false,
                 sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                     id: seed.credential_id,

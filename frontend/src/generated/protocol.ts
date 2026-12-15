@@ -1332,7 +1332,12 @@ id: string | null, name: string, email: string | null, role: Role,
 sso: string | null, };
 
 // prettier-ignore
-export type MemberName = { id: string, name: string, };
+export type MemberName = { id: string, name: string,
+/**
+ * The version of their photo, at `/api/team/members/{id}/avatar`; `null`
+ * without one.
+ */
+photo: string | null, };
 
 // prettier-ignore
 export type MemberView = { id: string, name: string, email: string | null, role: Role,

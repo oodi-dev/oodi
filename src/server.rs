@@ -3644,14 +3644,7 @@ fn serve(path: &str, headers: &HeaderMap) -> Response {
         .collect();
     let opaque = format!("\"{hash}\"");
     let etag = format!("W/{opaque}");
-    let fresh = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.split(',')
-                .map(str::trim)
-                .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == opaque)
-        });
+    let fresh = etag_matches(headers, &opaque);
     let cache = [
         (header::CACHE_CONTROL, "no-cache"),
         (header::ETAG, etag.as_str()),
@@ -3666,4 +3659,16 @@ fn serve(path: &str, headers: &HeaderMap) -> Response {
         Body::from(file.data),
     )
         .into_response()
+}
+
+/// Whether the client has the response whose ETag is `opaque`, quoted.
+pub(crate) fn etag_matches(headers: &HeaderMap, opaque: &str) -> bool {
+    headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .map(str::trim)
+                .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == opaque)
+        })
 }

@@ -27,18 +27,20 @@ use openidconnect::core::{
     CoreTokenIntrospectionResponse, CoreTokenType,
 };
 use openidconnect::{
-    AdditionalClaims, AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError,
-    Client as OidcClient, ClientId, ClientSecret, CsrfToken, EmptyExtraTokenFields,
-    EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest, HttpResponse, IdToken,
-    IdTokenClaims, IdTokenFields, IssuerUrl, LoginHint, Nonce, OAuth2TokenResponse,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope,
-    SignatureVerificationError, StandardErrorResponse, StandardTokenResponse, TokenResponse,
+    AccessToken, AdditionalClaims, AsyncHttpClient, AuthType, AuthorizationCode,
+    ClaimsVerificationError, Client as OidcClient, ClientId, ClientSecret, CsrfToken,
+    EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest,
+    HttpResponse, IdToken, IdTokenClaims, IdTokenFields, IssuerUrl, LoginHint, Nonce,
+    OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError,
+    Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse, TokenResponse,
 };
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{Url, Uuid};
 
 use super::users::{code_hash, Member, Role, SessionMethod, SignInMethod, SsoIdentity, Store};
-use super::{make_home, not_a_member, profile, team, Purpose, Team, MAX_NAME, MEMBER_COOKIE};
+use super::{
+    make_home, not_a_member, photos, profile, team, Purpose, Team, MAX_NAME, MEMBER_COOKIE,
+};
 use crate::config::{SsoConfig, SsoProvider};
 use crate::connect::passkeys::{escape, Refusal};
 use crate::connect::session;
@@ -55,6 +57,8 @@ const MAX_THEN: usize = 1500;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest answer read from the provider.
 const MAX_ANSWER: usize = 1024 * 1024;
+/// Where Entra's photos are, with the signed-in user's access token.
+const GRAPH: &str = "https://graph.microsoft.com";
 const MAX_SECRET: u64 = 4096;
 /// How far, in seconds, the provider's clock may be ahead of ours.
 const CLOCK_SKEW: u64 = 60;
@@ -282,12 +286,21 @@ pub(super) struct Identity {
     pub role: Role,
 }
 
+/// Where the photo of someone who signed in is.
+pub(super) enum PhotoSource {
+    /// Entra's: Microsoft Graph, with the sign-in's access token.
+    Graph(AccessToken),
+    /// Google's: the `picture` claim, if there was one.
+    Claim(Option<String>),
+}
+
 /// How a callback ended, if not in a failure.
 pub(super) enum Answered {
     SignedIn {
         member: Uuid,
         cookie: String,
         then: String,
+        photo: photos::PhotoRequest,
     },
     /// Once more through the provider, for a refresh token.
     Consent { url: Url, state: String },
@@ -341,16 +354,21 @@ impl<'c> AsyncHttpClient<'c> for Http {
             for (name, value) in response.headers() {
                 answer = answer.header(name, value);
             }
-            let mut body = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(HttpError::Request)? {
-                if body.len() + chunk.len() > MAX_ANSWER {
-                    return Err(HttpError::TooLarge);
-                }
-                body.extend_from_slice(&chunk);
-            }
+            let body = read_body(&mut response, MAX_ANSWER).await?;
             answer.body(body).map_err(HttpError::Other)
         })
     }
+}
+
+async fn read_body(response: &mut reqwest::Response, max: usize) -> Result<Vec<u8>, HttpError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(HttpError::Request)? {
+        if body.len() + chunk.len() > max {
+            return Err(HttpError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// The configured provider.
@@ -457,7 +475,10 @@ impl Provider {
             .set_pkce_challenge(challenge);
         match &self.config.provider {
             SsoProvider::Entra { .. } => {
-                request = request.add_scope(Scope::new("offline_access".into()));
+                request = request
+                    .add_scope(Scope::new("offline_access".into()))
+                    // For the photo.
+                    .add_scope(Scope::new("User.Read".into()));
             }
             SsoProvider::Google { hosted_domain, .. } => {
                 request = request
@@ -490,12 +511,13 @@ impl Provider {
         ))
     }
 
-    /// Trades the code for who signed in, and their refresh token.
+    /// Trades the code for who signed in, their refresh token, and where
+    /// their photo is.
     async fn finish(
         &self,
         code: String,
         started: &Started,
-    ) -> Result<(Identity, Option<String>), Failure> {
+    ) -> Result<(Identity, Option<String>, PhotoSource), Failure> {
         let client = self.client(false).await?;
         let tokens: Tokens = client
             .exchange_code(AuthorizationCode::new(code))
@@ -525,7 +547,68 @@ impl Provider {
         })?;
         let identity = self.identify(&claims)?;
         let refresh = tokens.refresh_token().map(|token| token.secret().clone());
-        Ok((identity, refresh))
+        let photo = match self.config.provider {
+            SsoProvider::Entra { .. } => PhotoSource::Graph(tokens.access_token().clone()),
+            SsoProvider::Google { .. } => PhotoSource::Claim(
+                claims
+                    .picture()
+                    .and_then(|urls| urls.get(None))
+                    .map(|url| url.as_str().to_owned()),
+            ),
+        };
+        Ok((identity, refresh, photo))
+    }
+
+    /// The photo at `source`: `None` if there is none, or none oodi takes
+    /// (too large, not a PNG, JPEG, or WebP, or on another host). An error if
+    /// the provider didn't say. Never logs the URL, which names someone.
+    pub(super) async fn photo(&self, source: PhotoSource) -> Result<Option<Vec<u8>>, String> {
+        // Tests' providers serve photos themselves.
+        let local = Url::parse(self.issuer())
+            .ok()
+            .filter(|issuer| issuer.scheme() == "http")
+            .map(|issuer| issuer.origin().ascii_serialization());
+        let request = match source {
+            PhotoSource::Graph(token) => {
+                let graph = local.as_deref().unwrap_or(GRAPH);
+                self.http
+                    .0
+                    .get(format!("{graph}/v1.0/me/photo/$value"))
+                    .bearer_auth(token.secret())
+            }
+            PhotoSource::Claim(None) => return Ok(None),
+            PhotoSource::Claim(Some(url)) => {
+                let url = Url::parse(&url)
+                    .ok()
+                    .filter(|url| google_photo(url, local.as_deref()));
+                let Some(url) = url else {
+                    tracing::warn!("sso: ignored a profile photo on another host");
+                    return Ok(None);
+                };
+                self.http.0.get(url)
+            }
+        };
+        let mut response = request.send().await.map_err(|e| chain(&e.without_url()))?;
+        match response.status() {
+            StatusCode::OK => {}
+            StatusCode::NOT_FOUND => return Ok(None),
+            // Redirects too, which aren't followed.
+            status => return Err(format!("the provider answered {status}")),
+        }
+        let photo = match read_body(&mut response, photos::MAX_PHOTO).await {
+            Ok(photo) => photo,
+            Err(HttpError::TooLarge) => {
+                tracing::warn!("sso: ignored a profile photo over 1 MiB");
+                return Ok(None);
+            }
+            Err(HttpError::Request(error)) => return Err(chain(&error.without_url())),
+            Err(error) => return Err(error.to_string()),
+        };
+        if photos::image_type(&photo).is_none() {
+            tracing::warn!("sso: ignored a profile photo that isn't a PNG, JPEG, or WebP");
+            return Ok(None);
+        }
+        Ok(Some(photo))
     }
 
     /// The provider's own rules: who may sign in, and as what.
@@ -594,6 +677,16 @@ impl Provider {
             role,
         })
     }
+}
+
+/// Whether `url` is a Google photo's, or at `local`, a test's provider.
+pub(super) fn google_photo(url: &Url, local: Option<&str>) -> bool {
+    let google = url.scheme() == "https"
+        && url.port().is_none()
+        && url
+            .host_str()
+            .is_some_and(|host| host.ends_with(".googleusercontent.com"));
+    google || local.is_some_and(|local| url.origin().ascii_serialization() == local)
 }
 
 /// A name and email `profile` takes, whatever the provider sent.
@@ -925,7 +1018,7 @@ impl Team {
             return Err(failure);
         }
         let code = answer.code.ok_or(Failure::Rejected)?;
-        let (identity, refresh) = provider.finish(code, &started).await?;
+        let (identity, refresh, source) = provider.finish(code, &started).await?;
         if started
             .consent
             .as_ref()
@@ -947,12 +1040,13 @@ impl Team {
                 state: self.seal_for(Purpose::Sso, &again),
             });
         }
-        let (member, cookie) =
+        let (member, cookie, turn) =
             self.sso_admit(provider, identity, refresh, started.link.as_ref(), keep)?;
         Ok(Answered::SignedIn {
             member,
             cookie,
             then: started.then,
+            photo: photos::PhotoRequest { source, turn },
         })
     }
 
@@ -984,7 +1078,8 @@ impl Team {
     /// Signs `identity` in: the member it belongs to, the one it is being
     /// linked to, or a new one. Never one with the same email, which isn't
     /// proof of being them. The role is the provider's to set, even the last
-    /// admin's, though linking, which is done here, can't leave none.
+    /// admin's, though linking, which is done here, can't leave none. Returns
+    /// the member, their cookie, and their photo's turn.
     fn sso_admit(
         &self,
         provider: &Provider,
@@ -992,7 +1087,7 @@ impl Team {
         refresh: Option<String>,
         link: Option<&Link>,
         keep: Option<&Connection>,
-    ) -> Result<(Uuid, String), Failure> {
+    ) -> Result<(Uuid, String, u64), Failure> {
         let issuer = provider.issuer();
         let now = session::now();
         let mut store = self.store.lock().unwrap();
@@ -1045,6 +1140,7 @@ impl Team {
                     created: now,
                     invited_by: None,
                     last_sign_in: Some(now),
+                    photo: None,
                     disabled: false,
                     sign_in: vec![SignInMethod::Sso(account)],
                     sessions: Vec::new(),
@@ -1075,11 +1171,12 @@ impl Team {
             })?;
         *store = next;
         self.cut_ended(&store, keep);
+        let turn = self.next_photo_turn(id);
         drop(store);
         let linked = known.is_none() && link.is_some();
         let new = known.is_none() && link.is_none();
         tracing::info!(member = %id, role = ?identity.role, new, linked, "team: signed in with SSO");
-        Ok((id, cookie))
+        Ok((id, cookie, turn))
     }
 }
 
@@ -1267,8 +1364,11 @@ async fn callback(
             member,
             cookie,
             then,
+            photo,
         }) => {
             make_home(member).await;
+            // Tabs hear of it once it's here; signing in doesn't wait.
+            tokio::spawn(team.fetch_photo(provider, member, photo));
             handoff(&cookie, &then)
         }
         Ok(Answered::Consent { url, state }) => redirect(url.as_str(), Some(&state_cookie(&state))),

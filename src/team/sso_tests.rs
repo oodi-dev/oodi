@@ -40,6 +40,8 @@ struct State {
     /// Signs with a key it doesn't publish.
     forge: bool,
     key_id: String,
+    /// What its photo endpoints answer: 404 if `None`.
+    photo: Option<(StatusCode, Vec<u8>)>,
     exchanges: usize,
     discoveries: usize,
 }
@@ -128,7 +130,27 @@ impl Fake {
                 state.lock().unwrap().token(&form, google, &key, &other)
             }
         };
+        let photo = {
+            let state = state.clone();
+            move |headers: HeaderMap| async move {
+                // Graph wants the access token; Google's host mustn't get it.
+                let sent = headers.get(header::AUTHORIZATION);
+                assert_eq!(sent.is_some(), !google);
+                assert!(sent.is_none_or(|token| token == "Bearer access"));
+                let photo = state.lock().unwrap().photo.clone();
+                match photo {
+                    // A redirect leads to a photo, if followed.
+                    Some((status, body)) => {
+                        (status, [(header::LOCATION, "/moved")], body).into_response()
+                    }
+                    None => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        };
         let app = Router::new()
+            .route("/v1.0/me/photo/$value", get(photo.clone()))
+            .route("/photo", get(photo))
+            .route("/moved", get(|| async { png(9) }))
             .route("/.well-known/openid-configuration", get(discovery.clone()))
             .route(
                 &format!("/{TENANT}/v2.0/.well-known/openid-configuration"),
@@ -263,6 +285,38 @@ fn team_with(dir: &Path, fake: &Fake, rest: &str) -> Team {
     team
 }
 
+/// A PNG, as far as its content says, unlike another `n`'s.
+fn png(n: u8) -> Vec<u8> {
+    [&b"\x89PNG\r\n\x1a\n"[..], &[n]].concat()
+}
+
+/// Signs in, fetches the photo as the callback does, and returns the member
+/// and the photo they then have.
+async fn photo_after(team: &Team, fake: &Fake) -> (Uuid, Option<Vec<u8>>) {
+    let (url, cookie) = begin(team, None).await.unwrap();
+    let Ok(Answered::SignedIn { member, photo, .. }) =
+        finish(team, &cookie, fake.authorize(&url)).await
+    else {
+        panic!("not signed in");
+    };
+    team.fetch_photo(team.sso().unwrap(), member, photo).await;
+    (member, shown(team, member).await)
+}
+
+async fn shown(team: &Team, member: Uuid) -> Option<Vec<u8>> {
+    let viewer = Principal::Member(Uuid::new_v4());
+    let response = team
+        .avatar(Some(&viewer), &HeaderMap::new(), member)
+        .await
+        .ok()?;
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+    Some(bytes.unwrap().to_vec())
+}
+
+fn photo_files(dir: &Path) -> usize {
+    std::fs::read_dir(dir.join("state.avatars")).map_or(0, |files| files.count())
+}
+
 async fn begin(team: &Team, then: Option<&str>) -> Result<(Url, String), Failure> {
     team.sso_start(team.sso().unwrap(), Client::Unknown, then)
         .await
@@ -311,7 +365,10 @@ async fn entra_accounts_are_made_on_first_sign_in() {
     let (url, cookie) = begin(&team, Some("/s/1?x=1#y")).await.unwrap();
     let query = params(&url);
     let scopes: Vec<_> = query["scope"].split(' ').collect();
-    assert_eq!(scopes, ["openid", "profile", "email", "offline_access"]);
+    assert_eq!(
+        scopes,
+        ["openid", "profile", "email", "offline_access", "User.Read"]
+    );
     assert_eq!(query["response_type"], "code");
     assert_eq!(query["code_challenge_method"], "S256");
     assert_eq!(query["redirect_uri"], format!("{ORIGIN}/sso/callback"));
@@ -321,6 +378,7 @@ async fn entra_accounts_are_made_on_first_sign_in() {
         member,
         cookie,
         then,
+        ..
     }) = finish(&team, &cookie, fake.authorize(&url)).await
     else {
         panic!("not signed in");
@@ -829,6 +887,7 @@ impl Authenticator {
             created: 0,
             invited_by: None,
             last_sign_in: None,
+            photo: None,
             disabled: false,
             sign_in: vec![SignInMethod::Passkey(MemberPasskey {
                 id: id.clone(),
@@ -903,7 +962,8 @@ impl Authenticator {
     }
 }
 
-/// Links the provider's account to the member `sealed` names.
+/// Links the provider's account to the member `sealed` names, and fetches the
+/// photo as the callback does.
 async fn link(team: &Team, fake: &Fake, sealed: &str) -> Result<(Uuid, HeaderMap), Failure> {
     let (url, cookie) = team
         .link_by_passkey(team.sso().unwrap(), Client::Unknown, sealed, Some("/s/1"))
@@ -914,7 +974,9 @@ async fn link(team: &Team, fake: &Fake, sealed: &str) -> Result<(Uuid, HeaderMap
             member,
             cookie,
             then,
+            photo,
         } => {
+            team.fetch_photo(team.sso().unwrap(), member, photo).await;
             assert_eq!(then, format!("{ORIGIN}/s/1"));
             Ok((member, headers(&cookie)))
         }
@@ -952,7 +1014,10 @@ async fn linking_keeps_the_members_id_and_handle() {
         assert!(entry.sessions.is_empty() && entry.last_sign_in.is_none());
         assert_eq!(entry.passkeys().count(), 1);
     }
+    fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
     let (member, session) = link(&team, &fake, &sealed).await.unwrap();
+    // Linking brings the company account's photo.
+    assert_eq!(shown(&team, member).await, Some(png(1)));
     // Tasks, epics, panes, and workspaces are owned by this ID.
     assert_eq!(member, bob.member);
     assert_eq!(team.session(&session), Some(bob.member));
@@ -1268,4 +1333,234 @@ fn a_missing_or_empty_secret_stops_startup() {
     std::fs::remove_file(&config.client_secret_file).unwrap();
     assert!(Provider::new(config, ORIGIN).is_err());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn entra_photos_follow_each_sign_in() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    let (events, mut told) = tokio::sync::broadcast::channel(16);
+    let _ = team.events.set(events);
+    let ok = |body: Vec<u8>| Some((StatusCode::OK, body));
+    // None yet, then one, which tabs hear of.
+    let (member, photo) = photo_after(&team, &fake).await;
+    assert_eq!(photo, None);
+    while told.try_recv().is_ok() {}
+    fake.set(|state| state.photo = ok(png(1)));
+    assert_eq!(photo_after(&team, &fake).await, (member, Some(png(1))));
+    let first = team.directory()[0].photo.clone().unwrap();
+    assert!(told.try_recv().unwrap().contains(&first));
+    // The same again is no news; another is, and replaces the file.
+    photo_after(&team, &fake).await;
+    assert!(told.try_recv().is_err());
+    fake.set(|state| state.photo = ok(png(2)));
+    assert_eq!(photo_after(&team, &fake).await.1, Some(png(2)));
+    let second = team.directory()[0].photo.clone().unwrap();
+    assert_ne!(first, second);
+    assert!(told.try_recv().unwrap().contains(&second));
+    assert_eq!(photo_files(&dir), 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let avatars = dir.join("state.avatars");
+        let file = std::fs::read_dir(&avatars).unwrap().next().unwrap();
+        let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&avatars), 0o700);
+        assert_eq!(mode(&file.unwrap().path()), 0o600);
+    }
+    // While the provider can't say, or redirects, the photo stays.
+    for status in [
+        StatusCode::SERVICE_UNAVAILABLE,
+        StatusCode::FORBIDDEN,
+        StatusCode::FOUND,
+    ] {
+        fake.set(|state| state.photo = Some((status, png(3))));
+        assert_eq!(photo_after(&team, &fake).await.1, Some(png(2)), "{status}");
+    }
+    // A restart keeps it, and clears photos no member has, half-written
+    // ones too, but nothing else: a profile can have this directory.
+    let avatars = dir.join("state.avatars");
+    let orphan = format!("{}-{}", Uuid::new_v4(), "0a".repeat(16));
+    let upper = orphan.to_uppercase();
+    let others = [
+        "state.json",
+        "state.users",
+        "state.session-key",
+        "state.json.tmp",
+        &orphan[..36],
+        &format!("{orphan}0"),
+        &format!("{orphan}.bak"),
+        &format!("{upper}-x"),
+    ];
+    for name in others
+        .into_iter()
+        .chain([&*orphan, &format!("{orphan}.tmp")])
+    {
+        std::fs::write(avatars.join(name), "x").unwrap();
+    }
+    let team = team_with(&dir, &fake, "");
+    assert_eq!(shown(&team, member).await, Some(png(2)));
+    assert_eq!(photo_files(&dir), 1 + others.len());
+    for name in others {
+        assert!(avatars.join(name).exists(), "{name}");
+        std::fs::remove_file(avatars.join(name)).unwrap();
+    }
+    // What oodi doesn't take leaves none, and the sign-in works.
+    let mut large = png(0);
+    large.resize(photos::MAX_PHOTO + 1, 0);
+    for refused in [
+        None,
+        ok(large),
+        ok(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec()),
+        ok(b"GIF89a".to_vec()),
+        ok(Vec::new()),
+    ] {
+        fake.set(|state| state.photo = ok(png(4)));
+        assert_eq!(photo_after(&team, &fake).await.1, Some(png(4)));
+        fake.set(|state| state.photo = refused);
+        assert_eq!(photo_after(&team, &fake).await, (member, None));
+        assert_eq!(photo_files(&dir), 0);
+    }
+    let mut largest = png(0);
+    largest.resize(photos::MAX_PHOTO, 0);
+    fake.set(|state| state.photo = ok(largest.clone()));
+    assert_eq!(photo_after(&team, &fake).await.1, Some(largest));
+    // Gone with the member, as is one that arrives after that.
+    let (url, cookie) = begin(&team, None).await.unwrap();
+    let Ok(Answered::SignedIn { photo, .. }) = finish(&team, &cookie, fake.authorize(&url)).await
+    else {
+        panic!("not signed in");
+    };
+    team.add_test_member(Role::Admin);
+    team.change(None, |store| {
+        store.remove(member);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(photo_files(&dir), 0);
+    team.fetch_photo(team.sso().unwrap(), member, photo).await;
+    assert_eq!(photo_files(&dir), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn google_photos_come_only_from_its_host() {
+    let dir = temp();
+    let fake = Fake::start(true).await;
+    let team = team_with(&dir, &fake, "hosted-domain = \"example.com\"");
+    fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
+    assert_eq!(photo_after(&team, &fake).await.1, None);
+    let ours = format!("{}/photo", fake.issuer);
+    // The same server, by a name that isn't the provider's.
+    let other = ours.replace("localhost", "127.0.0.1");
+    for (picture, photo) in [(&ours, Some(png(1))), (&other, None)] {
+        fake.claims(json!({ "picture": picture }));
+        assert_eq!(photo_after(&team, &fake).await.1, photo, "{picture}");
+    }
+    let google = |url: &str| sso::google_photo(&Url::parse(url).unwrap(), None);
+    assert!(google("https://lh3.googleusercontent.com/a/x=s96-c"));
+    for url in [
+        "http://lh3.googleusercontent.com/a/x",
+        "https://lh3.googleusercontent.com:8443/a/x",
+        "https://googleusercontent.com.evil.com/",
+        "https://evilgoogleusercontent.com/",
+        "https://evil.com/lh3.googleusercontent.com",
+        "https://lh3.googleusercontent.com@evil.com/",
+        "file:///etc/passwd",
+    ] {
+        assert!(!google(url), "{url}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn photos_are_served_to_members_only() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
+    let (member, _) = photo_after(&team, &fake).await;
+    let mut headers = HeaderMap::new();
+    for refused in [None, Some(Principal::Guest(None))] {
+        let answer = team.avatar(refused.as_ref(), &headers, member).await;
+        assert_eq!(answer.err().map(|r| r.0), Some(StatusCode::FORBIDDEN));
+    }
+    let someone = Some(Principal::Member(Uuid::new_v4()));
+    let answer = team.avatar(someone.as_ref(), &headers, member).await;
+    let answer = answer.ok().unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(answer.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(answer.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(answer.headers()[header::CACHE_CONTROL], "private, no-cache");
+    headers.insert(
+        header::IF_NONE_MATCH,
+        answer.headers()[header::ETAG].clone(),
+    );
+    let answer = team.avatar(someone.as_ref(), &headers, member).await;
+    assert_eq!(answer.ok().unwrap().status(), StatusCode::NOT_MODIFIED);
+    // Members' shells could write to the file: only the photo is served, and
+    // the next sign-in puts it back.
+    let file = std::fs::read_dir(dir.join("state.avatars")).unwrap().next();
+    let file = file.unwrap().unwrap().path();
+    let mut large = png(1);
+    large.resize(photos::MAX_PHOTO + 1, 0);
+    for other in [b"<script>".to_vec(), png(2), large] {
+        std::fs::write(&file, other).unwrap();
+        assert_eq!(shown(&team, member).await, None);
+        assert_eq!(photo_after(&team, &fake).await, (member, Some(png(1))));
+        assert_eq!(std::fs::read(&file).unwrap(), png(1));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Two sign-ins, most likely within a second: the later one's photo stays,
+/// also when the earlier one's fetch starts or ends after it.
+#[tokio::test]
+async fn the_latest_sign_ins_photo_stays() {
+    let dir = temp();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    let provider = team.sso().unwrap();
+    let admit = || async {
+        let (url, cookie) = begin(&team, None).await.unwrap();
+        match finish(&team, &cookie, fake.authorize(&url)).await {
+            Ok(Answered::SignedIn { member, photo, .. }) => (member, photo),
+            _ => panic!("not signed in"),
+        }
+    };
+    for (newer, older) in [(Some(png(2)), Some(png(1))), (None, Some(png(3)))] {
+        let answer = |photo: &Option<Vec<u8>>| {
+            let photo = photo.clone().map(|photo| (StatusCode::OK, photo));
+            fake.set(|state| state.photo = photo);
+        };
+        let (member, first) = admit().await;
+        let (_, second) = admit().await;
+        answer(&newer);
+        team.fetch_photo(provider, member, second).await;
+        assert_eq!(shown(&team, member).await, newer);
+        answer(&older);
+        team.fetch_photo(provider, member, first).await;
+        assert_eq!(shown(&team, member).await, newer);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a link in the directory's place leads to is left alone.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_photo_directory_is_refused() {
+    let dir = temp();
+    let elsewhere = temp();
+    let orphan = elsewhere.join(format!("{}-{}", Uuid::new_v4(), "0a".repeat(16)));
+    std::fs::write(&orphan, "x").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, dir.join("state.avatars")).unwrap();
+    let fake = Fake::start(false).await;
+    let team = team_with(&dir, &fake, "");
+    fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
+    assert_eq!(photo_after(&team, &fake).await.1, None);
+    assert!(orphan.exists());
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(elsewhere).unwrap();
 }

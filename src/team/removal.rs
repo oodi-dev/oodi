@@ -276,6 +276,7 @@ mod tests {
             to: Some(MemberName {
                 id: ada,
                 name: "Test".into(),
+                photo: None,
             }),
             home: f.home.as_ref().map(|h| h.display().to_string()),
             archived: None,
