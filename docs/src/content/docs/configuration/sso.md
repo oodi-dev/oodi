@@ -253,5 +253,5 @@ app needs admin approval, grant admin consent as in step 7 of
 
 oodi asks the provider for your members' basic profile, photo, and email
 address, and for permission to [check on their access](#losing-access) later. It keeps that
-permission, a refresh token, in `state.users` beside `state.json`, readable only by the
+permission, a refresh token, in `oodi.db` beside `state.json`, readable only by the
 server's account. Members' shells run as that account, so they can read it too.

@@ -517,5 +517,5 @@ for one session. A repository neither trusts still asks, as it would
 anywhere. `[tasks] trust-worktrees = false` turns this off.
 
 Members, their passkeys and provider accounts, hashes of their access tokens, and
-pending invites are kept in `state.users` beside `state.json`, readable only by
+pending invites are kept in `oodi.db` beside `state.json`, readable only by
 the server's account.

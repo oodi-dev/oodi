@@ -2161,6 +2161,18 @@ pub async fn load_at_startup(
     }
 }
 
+/// Check the next start's mode without writing defaults or fetching colors.
+/// If config is ambiguous, rehearse the member migration too.
+pub fn team_for_upgrade() -> bool {
+    let Some(path) = config_path() else {
+        return true;
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => !matches!(team_startup_of(&text, &path, true), Ok(None)),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// `[team] url` and `[sso]` from config text that didn't load as a config.
 fn team_startup_of(
     text: &str,

@@ -67,22 +67,12 @@ pub fn standalone(mgr: &SessionManager, ids: &[crate::workspaces::WorkspaceId]) 
         .count()
 }
 
-/// What `hand_over` changed, for `give_back`.
+/// Records transferred with the removal.
 #[derive(Default)]
 pub struct Handed {
     pub tasks: Vec<crate::tasks::TaskId>,
     pub epics: Vec<crate::epics::EpicId>,
     pub workspaces: Vec<crate::workspaces::WorkspaceId>,
-}
-
-/// Transfer ownership in one commit under the manager write lock.
-pub fn hand_over(mgr: &SessionManager, from: Uuid, to: Option<Uuid>) -> Result<Handed, String> {
-    mgr.tasks.reassign(&mgr.epics, None, Some(from), to)
-}
-
-/// Undo the transfer if the separate member save failed.
-pub fn give_back(mgr: &SessionManager, handed: &Handed, from: Uuid, to: Option<Uuid>) {
-    let _ = mgr.tasks.reassign(&mgr.epics, Some(handed), to, Some(from));
 }
 
 /// Closes `member`'s panes as the successor, who owns any replacement session.
@@ -136,8 +126,16 @@ mod tests {
     async fn fixture() -> Fixture {
         let dir = std::env::temp_dir().join(format!("oodi-removal-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let team =
-            Arc::new(Team::new("http://localhost:5173", &dir.join("state.json"), "t").unwrap());
+        let saved = crate::saved_state::load(&dir);
+        let team = Arc::new(
+            Team::open(
+                "http://localhost:5173",
+                &dir.join("state.json"),
+                "t",
+                saved.database().unwrap(),
+            )
+            .unwrap(),
+        );
         let (ada, _) = team.add_test_member(Role::Admin);
         let (bob, _) = team.add_test_member(Role::Member);
         let handle = format!("bob-{}", Uuid::new_v4().simple());
@@ -149,7 +147,6 @@ mod tests {
         }
 
         let mut mgr = manager();
-        let saved = crate::saved_state::load(&dir);
         mgr.tasks.restore(&dir, saved.tasks, saved.workspaces);
         mgr.epics.restore(&dir, saved.epics);
         let task = |owner| {
@@ -251,6 +248,11 @@ mod tests {
 
         // With the access token: to the first enabled admin.
         let removed = f.team.remove_member(bob, None, None).await.unwrap();
+        let reloaded = crate::saved_state::load(&f.dir).database().unwrap();
+        let members = reloaded.lock().unwrap().members().unwrap();
+        assert!(members.member(bob).is_none());
+        assert_eq!(members.retired_handles.len(), 1);
+        drop(reloaded);
         let archived = f.home.as_ref().map(|home| {
             home.parent().unwrap().join(".archived").join(format!(
                 "{}-{}",
@@ -303,35 +305,23 @@ mod tests {
         assert_eq!(owned_panes(&*f.state.read().await, f.bob).len(), 2);
         drop(writer);
 
-        // Nor does a users store that can't be saved.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let users = f.dir.join("users");
-            std::fs::create_dir(&users).unwrap();
-            let team = Arc::new(
-                Team::new("http://localhost:5173", &users.join("state.json"), "t").unwrap(),
-            );
-            let (_, _) = team.add_test_member(Role::Admin);
-            let (cy, _) = team.add_test_member(Role::Member);
-            team.set_state(f.state.clone(), f.state.read().await.events().clone());
-            f.state
-                .read()
-                .await
-                .tasks
-                .update(f.hers, |t| t.owner = Some(cy));
-            std::fs::set_permissions(&users, std::fs::Permissions::from_mode(0o500)).unwrap();
-            let refused = team.remove_member(cy, None, None).await.unwrap_err();
-            std::fs::set_permissions(&users, std::fs::Permissions::from_mode(0o700)).unwrap();
-            assert_eq!(
-                refused.0,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "{}",
-                refused.1
-            );
-            assert_eq!(f.owners().await[0][1], Some(cy));
-            assert!(team.members().iter().any(|m| m.id == cy));
-        }
+        // Fail after the ownership updates, at the member deletion.
+        let db = rusqlite::Connection::open(f.dir.join(crate::database::NAME)).unwrap();
+        db.execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON members BEGIN SELECT RAISE(ABORT,'refused'); END").unwrap();
+        assert!(f.team.remove_member(f.bob, None, None).await.is_err());
+        assert_eq!(f.owners().await, before);
+        assert!(f.is_member(f.bob));
+        assert_eq!(owned_panes(&*f.state.read().await, f.bob).len(), 2);
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM members WHERE id=?1",
+                [f.bob.to_string()],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1
+        );
+        drop(db);
         std::fs::remove_dir_all(&f.dir).unwrap();
     }
 

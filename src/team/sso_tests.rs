@@ -928,7 +928,7 @@ impl Authenticator {
             sessions: Vec::new(),
             tokens: Vec::new(),
         });
-        store.save(&team.path).unwrap();
+        team.save(&store).unwrap();
         Self {
             member,
             id,

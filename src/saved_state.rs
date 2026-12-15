@@ -17,6 +17,28 @@ use crate::{database, epics, tasks, workspaces};
 /// `handoff-version`'s exit status when a file doesn't load.
 pub const DAMAGED_STATUS: i32 = 4;
 
+fn write_db(
+    db: &Mutex<database::Database>,
+    commit: impl FnOnce(&mut database::Database) -> database::Result<()>,
+) -> Result<(), String> {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    let write = || commit(&mut db.lock().unwrap()).map_err(|e| format!("oodi.db: {e}"));
+    if Handle::try_current().is_ok_and(|h| h.runtime_flavor() == RuntimeFlavor::MultiThread) {
+        tokio::task::block_in_place(write)
+    } else {
+        write()
+    }
+}
+
+pub fn save_members(
+    db: &Mutex<database::Database>,
+    members: &crate::team::users::Store,
+) -> Result<(), String> {
+    write_db(db, |db| {
+        db.commit_with_members(None, None, None, Some(members))
+    })
+}
+
 /// Where a store saves.
 #[derive(Default)]
 pub(crate) enum StoreFile {
@@ -96,15 +118,8 @@ impl Saver {
         &mut self,
         commit: impl FnOnce(&mut database::Database) -> database::Result<()>,
     ) -> Result<(), String> {
-        use tokio::runtime::{Handle, RuntimeFlavor};
         let result = if let StoreFile::Database(db) = &self.file {
-            let write = || commit(&mut db.lock().unwrap()).map_err(|e| format!("oodi.db: {e}"));
-            if Handle::try_current().is_ok_and(|h| h.runtime_flavor() == RuntimeFlavor::MultiThread)
-            {
-                tokio::task::block_in_place(write)
-            } else {
-                write()
-            }
+            write_db(db, commit)
         } else {
             self.check()
         };
@@ -301,15 +316,19 @@ impl Staged<'_, epics::Inner> {
         task_saver: &mut Saver,
         tasks: &tasks::Saved,
         places: &mut Staged<'_, workspaces::Inner>,
-        on_failure: Unsaved,
+        removal: Option<&crate::team::users::Store>,
     ) -> Result<(), String> {
         let (epics, saver) = self.store.parts();
-        let result = match on_failure {
-            Unsaved::Undo => {
+        let result = match removal {
+            Some(members) => {
                 saver.check()?;
-                places.save_with(task_saver, Some(tasks), Some(epics))
+                let (saved, other) = places.store.parts();
+                other.check()?;
+                other.record(task_saver.write(|db| {
+                    db.commit_with_members(Some(tasks), Some(epics), Some(saved), Some(members))
+                }))
             }
-            Unsaved::Keep => {
+            None => {
                 saver.changed();
                 places.keep_with(task_saver, tasks, Some(epics))
             }
@@ -384,6 +403,13 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
+    pub fn database(&self) -> Result<Arc<Mutex<database::Database>>, String> {
+        match &self.tasks.file {
+            StoreFile::Database(db) => Ok(db.clone()),
+            _ => Err("team mode needs a writable database".into()),
+        }
+    }
+
     pub fn restore(self, mgr: &mut crate::session::manager::SessionManager, dir: &Path) {
         if let StoreFile::Blocked(reason) = &self.tasks.file {
             mgr.automation.block(reason);
@@ -497,8 +523,8 @@ pub fn check(dir: &Path) -> Result<(), String> {
 }
 
 /// The old server still owns the profile. Never write its database.
-pub fn check_upgrade(dir: &Path) -> Result<(), String> {
-    Files::inspect(dir)?.preflight(true)
+pub fn check_upgrade(dir: &Path, team: bool) -> Result<(), String> {
+    Files::inspect(dir)?.preflight(true, team)
 }
 
 /// Reads and loads the files in `dir`.
@@ -526,14 +552,12 @@ impl Files {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        self.preflight(false)
+        self.preflight(false, true)
     }
 
-    fn preflight(&self, upgrade: bool) -> Result<(), String> {
+    fn preflight(&self, upgrade: bool, team: bool) -> Result<(), String> {
         self.check_json()?;
-        if !self.legacy {
-            return Ok(());
-        }
+
         let mut report = Report::default();
         let mut tasks = settle(
             self.dir.join(tasks::FILE_NAME),
@@ -556,7 +580,7 @@ impl Files {
             &mut places.value,
             saved,
             tasks.complete,
-            true,
+            self.legacy,
             tasks.next_id,
             places.next_id,
         );
@@ -565,13 +589,13 @@ impl Files {
             places: places.value,
         };
         if upgrade && !self.database {
-            database::try_import(&self.dir, saved, &pair)
+            database::try_import(&self.dir, saved, &pair, team)
         } else {
-            database::check_import(&self.dir, self.database, saved, &pair)
+            database::check_import(&self.dir, self.database, saved, &pair, team)
         }
         .map_err(|e| {
             format!(
-                "cannot import tasks.json, workspaces.json or epics.json into {}: {e}",
+                "cannot import tasks.json, workspaces.json, epics.json or state.users into {}: {e}",
                 self.dir.join(database::NAME).display()
             )
         })
@@ -627,7 +651,7 @@ impl Files {
                 places: workspaces.value.clone(),
             };
             let initial = (!files.database).then_some(&epics.value);
-            match database::Database::open(dir, initial, &pair) {
+            match database::Database::open(dir, initial, &pair, team) {
                 Ok(db) => {
                     epics.value = db.saved().clone();
                     let shared = Arc::new(Mutex::new(db));

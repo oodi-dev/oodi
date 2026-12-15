@@ -18,10 +18,14 @@ shells in their saved directories.
 [`oodi upgrade`](../internals/upgrade.md) preserves running programs and
 scrollback.
 
-oodi saves tasks, steps, workspaces, and epics in `oodi.db` beside the state
+oodi saves tasks, steps, workspaces, epics, and team members in `oodi.db` beside the state
 file. Keep the profile on a local disk. On upgrade, oodi imports any older
 `tasks.json`, `workspaces.json`, and `epics.json` files and adds `.imported`
-to their names. It also saves a copy of an existing database before
+to their names. The first start in team mode imports `state.users` and
+deletes it after verification because it contains credentials. A personal
+server leaves the file in place and includes it in backups until then.
+Keep the database and its copies private.
+oodi also saves a copy of an existing database before
 updating it. Epic docs stay in their Git folders.
 [`oodi backup`](backup.md) writes a copy of
 all saved state to one file.
@@ -38,7 +42,7 @@ Use a compatible version or [restore a backup](backup.md). A running
 database can have recent changes in `oodi.db-wal`, so use `oodi backup`
 to take a copy.
 
-During import, oodi keeps the original JSON files.
+During import, oodi keeps the original task, workspace, and epic JSON files.
 
 - A damaged file, or one from an incompatible version, is renamed, for example
   to `tasks.json.damaged-1765800000`. oodi starts without it and shows where it

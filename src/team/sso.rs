@@ -1020,7 +1020,7 @@ impl Team {
             store.invites.clear();
         }
         if changed {
-            store.save(&self.path)?;
+            crate::saved_state::save_members(&self.db, store)?;
         }
         self.sso = provider;
         Ok(())

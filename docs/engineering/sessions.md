@@ -101,9 +101,39 @@ dependencies can outlive their targets and stay in JSON. Saves compare
 against the last commit and write only changed rows. Usage still batches
 until the runner tick or another task save. Import, flush and retry run on blocking
 threads. Synchronous saves under locks use `block_in_place` on the server.
-Take locks in order of tasks, epics, workspaces, then database.
 
-If the first import fails, team mode refuses startup. A personal server
+Schema 3 adds the team settings, members, sign-in methods, sessions,
+personal tokens and invites (`database/members.rs`). The member handle is
+the primary key. A retired handle has a null ID and record. Methods belong
+to one member, with a unique issuer and subject for provider accounts.
+The photo version belongs to the member. Images stay in `state.avatars`
+and the signing key stays in `state.session-key`.
+
+Restore writes compact legacy member JSON and checks the 16 MiB import
+limit before swapping profiles. New default fields can grow an older file.
+
+Personal startup leaves an unimported `state.users` alone. A damaged or
+unreadable member file cannot block terminals, automation or other saves.
+The first team start imports the owner-only file, assigns missing handles
+and compares decoded rows with the source in one transaction. This runs
+with any schema migration or on its own if a personal start already created
+the tables. The single `team` row marks the import complete even when no
+members remain. Team startup refuses an invalid file.
+After commit and publication it deletes the file and syncs the directory
+on Unix. A SHA-256 digest in the team row identifies the verified file
+until cleanup finishes, so startup can finish an interrupted deletion.
+Upgrade checks the next start's team config without writing it or fetching
+colors, then checks any pending import or cleanup without deleting the file. Under the
+profile lock, startup deletes abandoned `oodi.db.new-*` files and sidecars
+left by interrupted imports, migration copies or upgrade checks. It also
+removes the legacy writer’s unfinished credential file, `state.users.tmp`.
+
+For removal and live team backup, lock the manager, members, tasks, epics,
+workspaces, then the database. Member-only saves leave pending task, epic
+and workspace changes queued. A failed retry cannot block a revocation.
+Removing a member commits the ownership transfer in the same transaction.
+
+If the initial task, workspace or epic import fails, team mode refuses startup. A personal server
 keeps the loaded records in memory with saving blocked and reports the
 reason in the banner and Health. It leaves the JSON in place and tries
 again on restart. `Loaded::restore` blocks automation until that restart.
@@ -181,13 +211,18 @@ asks a server.
   may end in a slash. The manifest must match what was found. A `format` or version
   that's later than this oodi's, or malformed, is refused.
 - `settle` changes the copy: `saved_state::check` must load it, member sessions,
-  personal tokens, and invites go (`Store::end_access`), `state.session-key` is
+  personal tokens, and invites go (`database::end_access` or the legacy
+  `Store::end_access`), `state.session-key` is
   new, and `state.paused` is written. Fields that hold a path in the old state directory are
   rewritten (`move_panes`, `move_epics`), never other text. oodi runs Git in a
   compaction's `worktree`, so that must be the one its epic and number make, and is
   derived from the new directory.
-- Format 3 includes tasks and workspaces in SQLite after migration. Format
-  2 can hold a schema 1 database alongside JSON. Restore rewrites epic paths
+- Format 4 uses the `team` row to decide where members live. Until import,
+  live and stopped backups verify and include `state.users`, even alongside
+  a schema 3 database. Restore clears access in the authoritative store.
+  Format 3 includes tasks
+  and workspaces in SQLite after migration. Format 2 can hold a schema 1
+  database alongside JSON. Restore rewrites epic paths
   without changing the schema. Format 1 restores JSON for import at startup.
   Close the staged database after rewriting paths. Move
   the old WAL, shared memory and rollback journal aside with the old state.

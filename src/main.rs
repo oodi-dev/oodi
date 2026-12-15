@@ -457,7 +457,7 @@ async fn main() {
         // Found now, the running server keeps its shells.
         let state_file = persistence::state_path(args.profile.as_deref());
         if let Some(dir) = state_file.ok().flatten().as_deref().and_then(Path::parent) {
-            if let Err(error) = saved_state::check_upgrade(dir) {
+            if let Err(error) = saved_state::check_upgrade(dir, config::team_for_upgrade()) {
                 eprintln!("{error}");
                 std::process::exit(saved_state::DAMAGED_STATUS);
             }
@@ -484,10 +484,7 @@ async fn main() {
     let mut config_error = None;
     // A users store means team mode was on: doubt about it stops startup.
     let team_was_on = match persistence::state_path(args.profile.as_deref()) {
-        Ok(Some(state)) => !matches!(
-            std::fs::symlink_metadata(team::users::path(&state)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound
-        ),
+        Ok(Some(state)) => database::team_was_on(&state),
         _ => false,
     };
     let mut team_startup = Ok(None);
@@ -635,8 +632,21 @@ async fn main() {
             eprintln!("oodi: {error}");
             std::process::exit(2);
         });
+    let saved = if let Some((dir, files)) = state_dir.zip(saved_files) {
+        let root = dir.to_owned();
+        let team = team_url.is_some();
+        Some(
+            tokio::task::spawn_blocking(move || files.load(&root, team))
+                .await
+                .unwrap_or_else(|e| state_error(e.to_string()))
+                .unwrap_or_else(state_error),
+        )
+    } else {
+        None
+    };
     if let Some(url) = &team_url {
         team::init(
+            saved.as_ref(),
             state_file.as_deref(),
             auth::shell_token().unwrap_or_default(),
             sso,
@@ -715,13 +725,7 @@ async fn main() {
             "oodi has no state directory: set HOME or XDG_STATE_HOME, then restart it",
         );
     }
-    if let Some((dir, files)) = state_dir.zip(saved_files) {
-        let root = dir.to_owned();
-        let team = team_url.is_some();
-        let saved = tokio::task::spawn_blocking(move || files.load(&root, team))
-            .await
-            .unwrap_or_else(|e| state_error(e.to_string()))
-            .unwrap_or_else(state_error);
+    if let Some((dir, saved)) = state_dir.zip(saved) {
         {
             let mut mgr = state.write().await;
             saved.restore(&mut mgr, dir);

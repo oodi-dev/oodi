@@ -14,7 +14,7 @@ use tar::{EntryType, Header};
 use super::capture::{Captured, Extent};
 
 /// Raised when an older oodi couldn't restore the archive.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 pub const MANIFEST: &str = "manifest.json";
 pub const STATE: &str = "state";
 
