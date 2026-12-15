@@ -559,6 +559,11 @@ async function codex() {
             const pause = { type: 'sleep', id: id('call_'), durationMs: 30000 };
             notify('item/started', { threadId: thread, turnId, item: question });
             notify('item/completed', { threadId: thread, turnId, item: question });
+            if (text.includes('pair')) {
+              const second = { ...question, id: id('call_'), text: 'Why?', questions: [{ title: 'Why?' }] };
+              notify('item/completed', { threadId: thread, turnId, item: second });
+              await say('Progress.\n\n'.repeat(50) + 'Still working.');
+            }
             if (text.includes('finish')) {
               await say('Reply when ready.');
               break;

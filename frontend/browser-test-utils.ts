@@ -464,3 +464,78 @@ export async function signInAs(browser: Browser, url: string, member: TeamMember
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
   return page;
 }
+
+/** Check the painted outline against every clipping ancestor, including the epic's scrolling grid. */
+export async function expectSectionRing(page: Page, name: string) {
+  const section = page.locator(`[data-agent-section="${name}"]:focus-visible`);
+  const result = await section.evaluate((el: HTMLElement) => {
+    const frame = el.dataset.agentSection === 'usage' ? el.parentElement! : el;
+    const content = el.firstElementChild!;
+    const bounds = () => content.getBoundingClientRect().toJSON();
+    const focused = bounds();
+    const style = getComputedStyle(frame);
+    const outline = [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor];
+    const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    el.blur();
+    const blurred = bounds();
+    el.focus({ preventScroll: true });
+
+    const clipped: string[] = [];
+    // A tall tab panel scrolls with the epic. Reveal each end in turn.
+    for (const block of ['start', 'end'] as const) {
+      frame.scrollIntoView({ block, behavior: 'instant' });
+      const rect = frame.getBoundingClientRect();
+      for (let parent = frame.parentElement; parent; parent = parent.parentElement) {
+        const css = getComputedStyle(parent);
+        if (css.display === 'contents' || css.overflow === 'visible') continue;
+        const box = parent.getBoundingClientRect();
+        const left = box.left + parent.clientLeft;
+        const top = box.top + parent.clientTop;
+        // clientWidth and clientHeight round to integer pixels.
+        if (rect.left - extent < left - 1 || rect.right + extent > left + parent.clientWidth + 1)
+          clipped.push('horizontal ' + parent.className);
+        if (block === 'start' && rect.top - extent < top - 1) clipped.push('top ' + parent.className);
+        if (block === 'end' && rect.bottom + extent > top + parent.clientHeight + 1)
+          clipped.push('bottom ' + parent.className);
+      }
+    }
+    return { focused, blurred, outline, clipped };
+  });
+  assert.deepEqual(result.outline.slice(0, 3), ['solid', '2px', '6px']);
+  assert.notEqual(result.outline[3], 'rgba(0, 0, 0, 0)');
+  assert.deepEqual(result.focused, result.blurred, name + ' content moved');
+  assert.deepEqual(result.clipped, [], name + ' ring clipped');
+}
+
+/** Scroll the epic itself while the outer detail has the keyboard. */
+export async function expectEpicScrollClear(page: Page) {
+  const detail = page.locator('[data-agent-section="detail"]');
+  await detail.focus();
+  await expectSectionRing(page, 'detail');
+  const result = await detail.evaluate((el) => {
+    const epic = el.querySelector<HTMLElement>('[data-epic-page]')!;
+    const column = epic.querySelector<HTMLElement>('[data-epic-details]')!;
+    const scroller = getComputedStyle(column).display === 'contents' ? epic : column;
+    // Fill the grid without creating more tasks on the server.
+    const row = epic.querySelector('[data-task-row]')!;
+    const copies = Array.from({ length: 25 }, () => row.cloneNode(true));
+    const saved = scroller.scrollTop;
+    row.after(...copies);
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    const { top, bottom } = el.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const crossed: number[] = [];
+    for (const offset of [max / 2, max]) {
+      scroller.scrollTop = offset;
+      for (const y of [top - 7, top - 1, bottom + 1, bottom + 7]) {
+        if (document.elementsFromPoint(x, y).some((node) => epic.contains(node))) crossed.push(y);
+      }
+    }
+    for (const copy of copies) copy.parentNode!.removeChild(copy);
+    scroller.scrollTop = saved;
+    return { max, crossed };
+  });
+  assert(result.max > 0, 'epic must scroll');
+  assert.deepEqual(result.crossed, [], 'epic paints in the detail gutter');
+}

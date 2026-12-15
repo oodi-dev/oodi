@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, expectActionKeys, expectAgentsHints, focusMatches, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
 import type { Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -198,6 +198,7 @@ try {
     // Enter on the view opens the selected one: focus goes to its detail.
     await press(page, 'Enter');
     assert(await focused(page, '[data-agent-section="detail"]'), 'enter focuses the detail');
+    await expectSectionRing(page, 'detail');
     await expectHints(page, ['tab: next control']);
     await press(page, 'Shift+Tab');
     assert(await focused(page, '[data-workspace-row="1"] button'), 'shift+tab goes to the list');
