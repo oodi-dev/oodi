@@ -1384,6 +1384,12 @@ export function TasksView({
           gap={3}
           tabIndex={-1}
           data-task-list
+          onMouseDown={(e) => {
+            // Blurring an emptied filter would remove the pressed control before its click.
+            if (nothing && !filtering && inFilter && (e.target as Element).closest('button, [role="radio"]')) {
+              e.preventDefault();
+            }
+          }}
           data-agent-section="list"
         >
           {list}

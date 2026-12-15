@@ -100,6 +100,29 @@ try {
     await escapeEmptyFilter();
   });
 
+  await step('clicks on empty list controls survive deleting the last character', async () => {
+    await filterTimelineThenList();
+    await filter.fill('z');
+    await press('Backspace');
+    assert.equal(await filter.inputValue(), '');
+    const timeline = page.getByRole('radio', { name: 'Timeline', exact: true });
+    await timeline.click();
+    await settled(page);
+    assert(await timeline.isChecked());
+
+    await filter.fill('z');
+    await page.getByRole('radio', { name: 'List', exact: true }).click();
+    await settled(page);
+    await press('/');
+    await press('Backspace');
+    assert.equal(await filter.inputValue(), '');
+    await page.locator('[data-task-view]').getByRole('button', { name: 'New task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New task' });
+    await dialog.waitFor();
+    await press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
   await step('editing through an empty query keeps typing in the field until blur', async () => {
     await filterTimelineThenList();
     await filter.fill('zz');
