@@ -784,8 +784,12 @@ async fn the_sign_in_page_leads_with_the_provider() {
     assert!(html.contains("<section id=\"setup\" hidden>"));
     let html = page(&team, Some(Failure::Disabled)).await;
     assert!(html.contains("This member is disabled."));
+    assert!(html.contains("Passkeys are for admins, for when Microsoft can't be reached."));
+    // Only an admin from before: the provider first would make them another.
     team.add_test_member(Role::Admin);
-    assert!(!page(&team, None).await.contains("id=\"setup\""));
+    let html = page(&team, None).await;
+    assert!(!html.contains("id=\"setup\""));
+    assert!(html.contains("Sign in with your passkey first, then link your Microsoft account in"));
     let google = Fake::start(true).await;
     let team = team_with(&temp(), &google, "hosted-domain = \"example.com\"");
     assert!(page(&team, None).await.contains("Sign in with Google"));
@@ -920,13 +924,15 @@ fn opened(team: &Team, headers: &HeaderMap) -> Connection {
 }
 
 #[tokio::test]
-async fn linking_keeps_a_members_tasks_and_home() {
+async fn linking_keeps_the_members_id_and_handle() {
     let dir = temp();
     let fake = Fake::start(false).await;
     let team = team_with(&dir, &fake, "");
     Authenticator::join(&team, Role::Admin, "Grace");
     // Not whom the provider's email names: the passkey says who.
     let bob = Authenticator::join(&team, Role::Member, "Bob");
+    // Windows has no homes.
+    #[cfg(unix)]
     let before = team.home_profile(bob.member).unwrap();
     let handle = |id| {
         let store = team.store.lock().unwrap();
@@ -946,9 +952,12 @@ async fn linking_keeps_a_members_tasks_and_home() {
     assert_eq!(member, bob.member);
     assert_eq!(team.session(&session), Some(bob.member));
     assert_eq!(handle(bob.member), "bob");
-    let after = team.home_profile(bob.member).unwrap();
-    assert_eq!(before.0, after.0);
-    assert_eq!(after.1.email.as_deref(), Some("bob@example.com"));
+    #[cfg(unix)]
+    {
+        let after = team.home_profile(bob.member).unwrap();
+        assert_eq!(before.0, after.0);
+        assert_eq!(after.1.email.as_deref(), Some("bob@example.com"));
+    }
     assert_eq!(refresh_token(&team, member).as_deref(), Some("refresh-1"));
     // The passkey is gone, with the step it led to.
     let view = |id| team.members().into_iter().find(|m| m.id == id).unwrap();
@@ -1021,6 +1030,21 @@ async fn google_consent_goes_on_linking() {
     else {
         panic!("not asked for consent");
     };
+    // Another account the second time isn't the one that was checked.
+    fake.claims(json!({ "sub": "subject-other" }));
+    let other = finish(&team, &state, fake.authorize(&url)).await;
+    assert_eq!(other.err(), Some(Failure::OtherAccount));
+    assert_eq!(team.members().len(), 1);
+    assert!(!team.members()[0].linked && team.members()[0].passkeys == 1);
+    fake.claims(json!({}));
+    let (url, cookie) = team
+        .link_by_passkey(provider, Client::Unknown, &bob.link(&team), None)
+        .await
+        .unwrap();
+    let Ok(Answered::Consent { url, state }) = finish(&team, &cookie, fake.authorize(&url)).await
+    else {
+        panic!("not asked for consent");
+    };
     let Ok(Answered::SignedIn { member, .. }) = finish(&team, &state, fake.authorize(&url)).await
     else {
         panic!("not signed in");
@@ -1061,16 +1085,31 @@ async fn admins_link_from_their_session_and_keep_their_passkeys() {
     let gone = finish(&team, &cookie, fake.authorize(&url)).await;
     assert_eq!(gone.err(), Some(Failure::Expired));
 
+    // Two tabs of this browser, and another browser.
+    let tabs = [opened(&team, &session), opened(&team, &session)];
+    let elsewhere = grace.session(&team);
+    let other_tab = opened(&team, &elsewhere);
     let (url, cookie) = start().await.ok().unwrap();
-    let Ok(Answered::SignedIn { member, .. }) = finish(&team, &cookie, fake.authorize(&url)).await
+    let Ok(Answered::SignedIn { member, cookie, .. }) =
+        finish(&team, &cookie, fake.authorize(&url)).await
     else {
         panic!("not linked");
     };
     assert_eq!(member, grace.member);
-    let account = team.account(member, &session).ok().unwrap();
+    // The new session takes the place of the one it was linked from only.
+    let linked = headers(&cookie);
+    assert!(team.session(&session).is_none() && tabs.iter().all(Connection::is_cut));
+    assert_eq!(team.session(&elsewhere), Some(member));
+    assert!(!other_tab.is_cut());
+    // So signing out leaves this browser nothing.
+    let tab = opened(&team, &linked);
+    team.sign_out(&linked, None).ok().unwrap();
+    assert!(team.session(&linked).is_none() && tab.is_cut());
+    let account = team.account(member, &elsewhere).ok().unwrap();
     assert!(account.linked && account.passkeys.len() == 1);
     assert_eq!(account.sso.as_deref(), Some("Microsoft"));
-    assert_eq!(start().await.err().unwrap().0, StatusCode::CONFLICT);
+    let again = team.link_by_session(provider, &elsewhere, None).await;
+    assert_eq!(again.err().unwrap().0, StatusCode::CONFLICT);
 
     // With the provider down, only the passkey gets in.
     fake.set(|state| state.down = true);
@@ -1112,6 +1151,7 @@ async fn the_last_admin_demoted_by_the_provider() {
     assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
 
     fake.claims(json!({}));
+    let session = grace.session(&team);
     let tab = opened(&team, &session);
     let asking = opened(&team, &session);
     let (url, cookie) = begin(&team, None).await.unwrap();
@@ -1195,7 +1235,8 @@ async fn turning_sso_on_settles_invites_and_passkeys() {
         let refused = team.create_invite(Role::Member, None);
         assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
         let html = page(&team, None).await;
-        assert!(html.contains("Use it once to link your Microsoft account"));
+        assert!(html.contains("Use it first to link your Microsoft account"));
+        assert!(html.contains("Admins sign in with it, then link in Settings → Account."));
         bob.link(&team);
     }
     // Without it again, nothing linked was lost.

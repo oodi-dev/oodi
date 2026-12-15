@@ -1286,13 +1286,29 @@ impl Team {
                 String::new()
             };
             let name = provider.name();
-            let passkeys = if self.store.lock().unwrap().awaits_links(provider.issuer()) {
-                format!(
-                    "Joined with a passkey before? Use it once to link your {name} \
+            let [members, admins] = {
+                let store = self.store.lock().unwrap();
+                [Role::Member, Role::Admin].map(|role| store.awaits_links(provider.issuer(), role))
+            };
+            // Starting with the provider would make them a second account.
+            let passkeys = match (members, admins) {
+                (true, true) => format!(
+                    "Joined with a passkey before? Use it first to link your {name} \
+                     account, so you keep your tasks and home. Admins sign in with it, \
+                     then link in Settings → Account."
+                ),
+                (true, false) => format!(
+                    "Joined with a passkey before? Use it first to link your {name} \
                      account, so you keep your tasks and home."
-                )
-            } else {
-                format!("Passkeys are for admins, for when {name} can't be reached.")
+                ),
+                (false, true) => format!(
+                    "Already an admin here? Sign in with your passkey first, then link \
+                     your {name} account in Settings → Account, so you keep your tasks \
+                     and home."
+                ),
+                (false, false) => {
+                    format!("Passkeys are for admins, for when {name} can't be reached.")
+                }
             };
             return page_with(
                 "Sign in",

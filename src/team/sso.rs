@@ -125,11 +125,12 @@ pub enum Failure {
     Disabled,
     InUse,
     LastAdmin,
+    OtherAccount,
     Server,
 }
 
 impl Failure {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Busy,
         Self::Expired,
         Self::Refused,
@@ -139,6 +140,7 @@ impl Failure {
         Self::Disabled,
         Self::InUse,
         Self::LastAdmin,
+        Self::OtherAccount,
         Self::Server,
     ];
 
@@ -154,6 +156,7 @@ impl Failure {
             Self::Disabled => "disabled",
             Self::InUse => "in-use",
             Self::LastAdmin => "last-admin",
+            Self::OtherAccount => "other-account",
             Self::Server => "server",
         }
     }
@@ -173,6 +176,7 @@ impl Failure {
             Self::Disabled => "This member is disabled. Ask an admin.",
             Self::InUse => "That company account already belongs to another member here. Link another one, or ask an admin to remove that member first.",
             Self::LastAdmin => "That company account isn't an admin's, so linking it would leave this team without an admin who has a passkey. Make it an admin's first.",
+            Self::OtherAccount => "The identity provider asked twice, and you picked a different account the second time. Try again with one account.",
             Self::Server => "oodi couldn't finish signing you in. Ask an admin to check its log.",
         }
     }
@@ -262,8 +266,9 @@ struct Started {
     verifier: String,
     /// Where to go once signed in: a URL of ours.
     then: String,
-    /// Whether the provider was told to ask for consent again.
-    consent: bool,
+    /// The account the provider was told to ask for consent again, by
+    /// subject: the only one this may sign in.
+    consent: Option<String>,
     /// The member the account is to be linked to, rather than its own.
     link: Option<Link>,
 }
@@ -479,7 +484,7 @@ impl Provider {
                 nonce: nonce.secret().clone(),
                 verifier: verifier.secret().clone(),
                 then,
-                consent: consent.is_some(),
+                consent: consent.map(str::to_owned),
                 link,
             },
         ))
@@ -921,9 +926,16 @@ impl Team {
         }
         let code = answer.code.ok_or(Failure::Rejected)?;
         let (identity, refresh) = provider.finish(code, &started).await?;
+        if started
+            .consent
+            .as_ref()
+            .is_some_and(|subject| *subject != identity.subject)
+        {
+            return Err(Failure::OtherAccount);
+        }
         let wants_consent = matches!(provider.config.provider, SsoProvider::Google { .. })
             && refresh.is_none()
-            && !started.consent
+            && started.consent.is_none()
             && self.lacks_refresh(provider, &identity, started.link.as_ref())?;
         if wants_consent {
             // Google gives a refresh token only with the first consent.
@@ -1044,6 +1056,11 @@ impl Team {
         next.settle_sso(issuer);
         if known.is_none() && link.is_some() && self.keeps_admin(&store, &next).is_err() {
             return Err(Failure::LastAdmin);
+        }
+        // This browser's cookie is about to name the new session, so nothing
+        // could sign the one it linked from out anymore.
+        if let Some(Proof::Session(session)) = link.map(|link| &link.proof) {
+            next.end_session(session);
         }
         let method = SessionMethod::Sso {
             issuer: issuer.to_owned(),

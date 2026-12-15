@@ -231,18 +231,20 @@ the provider; admins link from their session, `POST /api/team/account/link`
 state cookie, and the callback checks it again (`Link::check`): the member is
 enabled, the passkey or session that proved them is still theirs, and the
 identity is nobody else's. Linking adds the identity to the member and takes
-the role from the claims, but is refused if that leaves no admin with a
+the role from the claims, and ends the session it was started from (the new one
+takes its place in that browser), but is refused if that leaves no admin with a
 passkey (`keeps_admin`, as for `Team::change`). A failed link returns to the
 sign-in page with `&link`, which then doesn't go on by itself for a browser
 still signed in. Roles of linked members can't be changed here (409). Invites
 are refused (409), and pending ones dropped at startup. `POST
-/team/bootstrap/start` takes a setup link's code only, not the token.
-Google gives a refresh token only with the first consent, so a callback
-without one, for an account we hold none for, goes to the provider once more
-with `prompt=consent`. A `MemberSession` names its method (`SessionMethod`)
-and lasts `session-hours`; sessions from a provider no longer configured end at
-startup (`use_sso`). The sign-in page leads with the provider's button, and
-shows the first admin's setup form only for a setup link.
+/team/bootstrap/start` takes a setup link's code only, not the token. Google
+gives a refresh token only with the first consent, so a callback without one,
+for an account we hold none for, goes to the provider once more with
+`prompt=consent`, and only the same subject may answer. A `MemberSession` names
+its method (`SessionMethod`) and lasts `session-hours`; sessions from a
+provider no longer configured end at startup (`use_sso`). The sign-in page
+leads with the provider's button, and shows the first admin's setup form only
+for a setup link.
 Vite forwards `/sso/` with `dev-sso-proxy.ts`, not `server.proxy`, which logs
 URLs, and so codes, when the backend is down.
 `// browser-test-stack: team sso` runs a fake Entra tenant

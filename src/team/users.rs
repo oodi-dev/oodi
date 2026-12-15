@@ -475,14 +475,11 @@ impl Store {
             .retain(|i| i.created_by.is_none_or(|by| admins.contains(&by)));
     }
 
-    /// Whether an enabled member still has to link an account at `issuer`,
-    /// signing in with a passkey once to do it.
-    pub fn awaits_links(&self, issuer: &str) -> bool {
+    /// Whether an enabled member with `role` has a passkey but no account
+    /// linked at `issuer`.
+    pub fn awaits_links(&self, issuer: &str, role: Role) -> bool {
         self.members.iter().any(|m| {
-            m.role != Role::Admin
-                && !m.disabled
-                && !m.linked(issuer)
-                && m.passkeys().next().is_some()
+            m.role == role && !m.disabled && !m.linked(issuer) && m.passkeys().next().is_some()
         })
     }
 
