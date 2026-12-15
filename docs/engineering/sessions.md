@@ -120,7 +120,7 @@ After commit and publication it deletes the file and syncs the directory
 on Unix. A SHA-256 digest in the team row identifies the verified file
 until cleanup finishes, so startup can finish an interrupted deletion.
 Upgrade checks the next start's team config without writing it or fetching
-colors, then rehearses any import without deleting the file. Under the
+colors, then checks any pending import or cleanup without deleting the file. Under the
 profile lock, startup deletes abandoned `oodi.db.new-*` files and sidecars
 left by interrupted imports, migration copies or upgrade checks. It also
 removes the legacy writer’s unfinished credential file, `state.users.tmp`.

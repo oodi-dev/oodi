@@ -73,7 +73,7 @@ pub(super) fn import(tx: &Transaction, path: &Path) -> Result<String> {
 }
 
 // A crash can leave both files. Only unlink the source we verified.
-pub(super) fn cleanup(db: &Connection, dir: &Path) -> Result<()> {
+pub(super) fn cleanup(db: &Connection, dir: &Path, check_only: bool) -> Result<()> {
     let path = dir.join("state.users");
     let Some(hash) = db
         .query_row(
@@ -85,14 +85,21 @@ pub(super) fn cleanup(db: &Connection, dir: &Path) -> Result<()> {
     else {
         return Ok(());
     };
-    if super::exists(&path)? {
-        let json = crate::discovery::read_private_file(&path, 16 * 1024 * 1024)?;
+    let present = super::exists(&path)?;
+    if present {
+        let json = crate::discovery::read_private_file(&path, 16 * 1024 * 1024)
+            .map_err(|e| format!("cannot verify state.users after import: {e}"))?;
         if code_hash(&json) != hash {
             return Err("state.users changed after import. Move it to a secure location".into());
         }
-        std::fs::remove_file(&path).map_err(|e| format!("cannot remove state.users: {e}"))?;
-        super::sync_dir(&path)?;
     }
+    if check_only {
+        return Ok(());
+    }
+    if present {
+        std::fs::remove_file(&path).map_err(|e| format!("cannot remove state.users: {e}"))?;
+    }
+    super::sync_dir(&path)?;
     db.execute("UPDATE team SET imported_hash=NULL", [])?;
     Ok(())
 }
@@ -438,6 +445,28 @@ mod tests {
         let db = loaded.database().unwrap();
         assert_eq!(db.lock().unwrap().members().unwrap().members.len(), 2);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn upgrade_checks_interrupted_cleanup_without_removing_the_file() {
+        let dir = Scratch::new();
+        let root = dir.path();
+        let path = root.join("state.users");
+        database::legacy_schema(root, &Default::default(), 2);
+        example().save(&path).unwrap();
+        drop(database::connect(&root.join(NAME), &Pair::default(), Some(&path)).unwrap());
+        saved_state::check_upgrade(root, true).unwrap();
+        assert!(path.exists());
+        example().save(&path).unwrap();
+        saved_state::check_upgrade(root, false).unwrap();
+        assert!(saved_state::check_upgrade(root, true)
+            .unwrap_err()
+            .contains("state.users changed"));
+        assert!(saved_state::Files::read(root)
+            .unwrap()
+            .load(root, true)
+            .is_err());
+        assert!(path.exists());
     }
 
     #[test]

@@ -366,7 +366,11 @@ pub fn check_import(
     if existing {
         let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         settings(&db)?;
-        return preflight(&db, integrity(&db)?, MIGRATIONS, pair, users.as_deref()).map(drop);
+        let version = integrity(&db)?;
+        if team && version >= 3 {
+            members::cleanup(&db, dir, true)?;
+        }
+        return preflight(&db, version, MIGRATIONS, pair, users.as_deref()).map(drop);
     }
     let mut db = Connection::open_in_memory()?;
     settings(&db)?;
@@ -480,7 +484,7 @@ impl Database {
         if store.pair.tasks != pair.tasks || store.pair.places != pair.places {
             store.commit(Some(&pair.tasks), None, Some(&pair.places))?;
         }
-        if let Err(error) = members::cleanup(store.connection.as_ref().unwrap(), dir) {
+        if let Err(error) = members::cleanup(store.connection.as_ref().unwrap(), dir, false) {
             if team {
                 return Err(error);
             }
