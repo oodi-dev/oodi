@@ -1,4 +1,4 @@
-//! The users store: `state.users` beside the state file, owner-only JSON.
+//! The team store in oodi.db.
 //! Members, their roles and sign-in methods, and pending invites.
 
 use std::path::{Path, PathBuf};
@@ -249,30 +249,19 @@ impl Store {
         }
     }
 
-    /// Loads the store; passkeys bound to another host are dropped, so their
-    /// members enroll again.
-    pub fn load(path: &Path, rp_id: &str) -> Result<Self, String> {
-        let mut store = match crate::discovery::read_private_file(path, 16 * 1024 * 1024) {
-            Ok(text) => serde_json::from_str::<Store>(&text)
-                .map_err(|e| format!("{}: {e}", path.display()))?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::empty(rp_id))
-            }
-            Err(error) => return Err(format!("{}: {error}", path.display())),
-        };
-        if store.rp_id != rp_id {
+    /// Drop passkeys enrolled for another host.
+    pub fn bind(&mut self, rp_id: &str) {
+        if self.rp_id != rp_id {
             tracing::warn!(
-                "team: passkeys were enrolled for {}, not {rp_id}; members enroll again",
-                store.rp_id
+                "team: passkeys were enrolled for a different host; members enroll again"
             );
-            store.rp_id = rp_id.to_owned();
-            for member in &mut store.members {
+            self.rp_id = rp_id.to_owned();
+            for member in &mut self.members {
                 member
                     .sign_in
                     .retain(|method| !matches!(method, SignInMethod::Passkey(_)));
             }
         }
-        Ok(store)
     }
 
     /// Removes a member, retiring their handle.
@@ -675,6 +664,17 @@ pub fn passkey_from_p256(credential_id: &[u8], x: &[u8], y: &[u8]) -> Result<Pas
 mod tests {
     use super::*;
     use crate::connect::session;
+    use crate::epics::Scratch;
+
+    fn imported(dir: &Scratch) -> Store {
+        crate::saved_state::load(dir.path())
+            .database()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .members()
+            .unwrap()
+    }
 
     fn member(role: Role, passkey: bool) -> Member {
         Member {
@@ -759,11 +759,12 @@ mod tests {
         again.name = "Ada".into();
         store.add(again);
         assert_eq!(store.members.last().unwrap().handle, "ada-3");
-        let file = std::env::temp_dir().join(format!("oodi-users-{}.users", Uuid::new_v4()));
+        let dir = Scratch::new();
+        let file = dir.path().join("state.users");
         store.save(&file).unwrap();
-        let loaded = Store::load(&file, "oodi.example.com").unwrap();
+        let loaded = imported(&dir);
         assert_eq!(loaded.retired_handles, ["ada"]);
-        std::fs::remove_file(file).unwrap();
+        assert!(!file.exists());
         for bad in ["", "-a", "a-", "A", "a/b", ".."] {
             assert!(!is_handle(bad), "{bad}");
         }
@@ -881,9 +882,8 @@ mod tests {
 
     #[test]
     fn stores_round_trip_and_drop_passkeys_of_another_host() {
-        let dir = std::env::temp_dir().join(format!("oodi-users-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = path(&dir.join("state.json"));
+        let dir = Scratch::new();
+        let file = dir.path().join("state.users");
         let mut store = Store::empty("oodi.example.com");
         let admin = member(Role::Admin, true);
         let id = admin.id;
@@ -897,20 +897,22 @@ mod tests {
             )
             .unwrap();
         store.save(&file).unwrap();
-        let loaded = Store::load(&file, "oodi.example.com").unwrap();
+        let loaded = imported(&dir);
         assert!(loaded.signed_in(&session, 1_000).is_some());
         assert!(loaded.enrolled(&b64().encode(b"credential")));
-        let moved = Store::load(&file, "team.example.com").unwrap();
+        let mut moved = loaded;
+        moved.bind("team.example.com");
         assert_eq!(moved.members.len(), 1);
         assert!(moved.signed_in(&session, 1_000).is_none());
         assert!(moved.needs_bootstrap());
-        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!file.exists());
     }
 
     /// Stores from before SSO, whose sessions name only a passkey.
     #[test]
     fn stores_from_before_sso_load_with_their_members_and_passkeys() {
-        let file = std::env::temp_dir().join(format!("oodi-users-{}.users", Uuid::new_v4()));
+        let dir = Scratch::new();
+        let file = dir.path().join("state.users");
         let mut store = Store::empty("oodi.example.com");
         store.add(member(Role::Admin, true));
         let mut json = serde_json::to_value(&store).unwrap();
@@ -919,10 +921,10 @@ mod tests {
             { "id": b64().encode([7u8; 16]), "passkey": passkey, "created": 0, "expires": 2_000 }
         ]);
         crate::persistence::write_private(&file, json.to_string().as_bytes()).unwrap();
-        let loaded = Store::load(&file, "oodi.example.com").unwrap();
+        let loaded = imported(&dir);
         assert!(loaded.enrolled(&passkey) && loaded.has_admin());
         assert!(loaded.signed_in(&[7; 16], 1_000).is_some());
-        std::fs::remove_file(file).unwrap();
+        assert!(!file.exists());
     }
 
     #[test]

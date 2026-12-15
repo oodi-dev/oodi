@@ -334,7 +334,7 @@ impl Team {
         id: Uuid,
         by: Option<Uuid>,
     ) -> Result<MemberRemoval, Refusal> {
-        let (mut removal, _, _) = self.plan_removal(id, by)?;
+        let (mut removal, _, _) = self.plan_removal(&self.store(), id, by)?;
         if let Some(state) = self.state.get() {
             removal::count(&*state.read().await, id, &mut removal);
         }
@@ -345,10 +345,10 @@ impl Team {
     /// member, or the last enabled admin who can sign in.
     fn plan_removal(
         &self,
+        store: &Store,
         id: Uuid,
         by: Option<Uuid>,
     ) -> Result<(MemberRemoval, Option<Uuid>, Option<std::path::PathBuf>), Refusal> {
-        let store = self.store();
         // Checked again under the manager's lock: they may have changed.
         if let Some(by) = by {
             if !store
@@ -362,7 +362,7 @@ impl Team {
         let home = super::homes::home_of(&member.handle);
         let mut next = store.clone();
         next.remove(id);
-        self.keeps_admin(&store, &next)?;
+        self.keeps_admin(store, &next)?;
         let to = store.successor(id, by);
         let removal = MemberRemoval {
             sso: self.sso().is_some(),
@@ -412,22 +412,28 @@ impl Team {
             Some(state) => Some(state.write().await),
             None => None,
         };
-        let (mut removal, to, home) = self.plan_removal(id, by)?;
-        let failed = |error: String| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error);
-        // Handed over before they're gone, so nothing of theirs runs as a
-        // removed member; given back if removing them fails.
-        let handed = match mgr.as_deref() {
-            Some(mgr) => removal::hand_over(mgr, id, to).map_err(failed)?,
-            None => removal::Handed::default(),
+        let (mut removal, to, home, handed) = {
+            let mut store = self.store();
+            let (plan, to, home) = self.plan_removal(&store, id, by)?;
+            let mut next = store.clone();
+            next.remove(id).ok_or_else(no_member)?;
+            self.prepare_change(&store, &mut next)?;
+            let failed = |error: String| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error);
+            let handed = match mgr.as_deref() {
+                Some(mgr) => mgr
+                    .tasks
+                    .reassign(&mgr.epics, &next, id, to)
+                    .map_err(failed)?,
+                None => {
+                    crate::saved_state::save_members(&self.db, &next).map_err(failed)?;
+                    removal::Handed::default()
+                }
+            };
+            *store = next;
+            self.saved(&store);
+            self.cut_ended(&store, keep);
+            (plan, to, home, handed)
         };
-        if let Err(refused) = self.change(keep, |store| {
-            store.remove(id).map(drop).ok_or_else(no_member)
-        }) {
-            if let Some(mgr) = mgr.as_deref() {
-                removal::give_back(mgr, &handed, id, to);
-            }
-            return Err(refused);
-        }
         removal.tasks = handed.tasks.len();
         removal.epics = handed.epics.len();
         if let Some(mgr) = mgr.as_deref_mut() {

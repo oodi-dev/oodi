@@ -357,11 +357,11 @@ fn records(
     if mgr.epics.deleting() {
         return Ok(None);
     }
-    mgr.tasks
-        .backup(&mgr.epics, staging.path())
-        .map_err(Error::Unreadable)?;
     let take = || {
-        let keys = keys(source)?;
+        mgr.tasks
+            .backup(&mgr.epics, staging.path())
+            .map_err(Error::Unreadable)?;
+        let keys = keys(source, false)?;
         Ok((
             keys,
             Taken::take(source.dir(), staging.path(), |from, to| {
@@ -404,7 +404,9 @@ pub(super) fn stopped_with(
         crate::database::inspect(dir).map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
     let database = db.is_some();
     let imported = db.is_some_and(|(_, pair)| pair.is_some());
-    let mut files = keys(source)?;
+    let legacy_users = !crate::database::members_imported(dir)
+        .map_err(|e| Error::Unreadable(format!("oodi.db: {e}")))?;
+    let mut files = keys(source, legacy_users)?;
     for name in [
         "state.json",
         tasks::FILE_NAME,
@@ -495,9 +497,12 @@ fn open(path: &Path, links: Links) -> Result<Option<(File, Extent)>, Error> {
 }
 
 /// The tokens, keys, and members.
-fn keys(source: &Source) -> Result<Vec<(String, Vec<u8>)>, Error> {
+fn keys(source: &Source, legacy_users: bool) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let mut files = Vec::new();
     for (extension, limit, links) in KEYS {
+        if extension == "users" && !legacy_users {
+            continue;
+        }
         let path = source.state_file.with_extension(extension);
         let Some((file, extent)) = open(&path, links)? else {
             continue;

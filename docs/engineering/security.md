@@ -152,19 +152,21 @@ for a fresh sign-in shows a link to `/connect/login?reauth`.
 
 ## Team mode
 
-Team mode (`src/team/`, on when `[team] url` is set, read once at startup
-by `config::load_at_startup`: config that fails to load still yields it, and
-once `state.users` exists, a config it can't read or tell `[team]` from
-stops startup, so a typo can't turn it off) signs members in with discoverable passkeys at that
-URL (RP ID its host): `/connect/login` serves its page, `signin.js` reads the
-endpoints from `data-*` on `<main>`, ceremonies are under `/team/` (state
-sealed with its purpose, `seal_for`, so one ceremony's can't finish another;
-the per-client start rate limit), and the session is `__Host-oodi_member` under
-`state.session-key` with the label `team:<host>`, naming a random session ID
-that `state.users` (`users.rs`: members, roles, a list of sign-in methods,
-their sessions, invites) maps to an enabled member whose passkey is still
-enrolled; signing out (`/team/logout`) removes that session first. Team mode
-turns off oodi connect's owner passkeys (409), since signing out everywhere
+Team mode (`src/team/`) starts when `[team] url` is set.
+`config::load_at_startup` reads it even if another part of the config
+is invalid. Once `oodi.db` has a team row or `state.users` exists, an
+unreadable or ambiguous config stops startup so a typo can't turn off
+team mode.
+
+Members sign in with discoverable passkeys at the team URL. Its host is
+the RP ID. `/connect/login` serves the page and `signin.js` reads the
+endpoints from `data-*` on `<main>`. Ceremonies under `/team/` have a
+per-client start rate limit. `seal_for` binds each ceremony to its
+purpose. The `__Host-oodi_member` cookie is signed with `state.session-key`
+under the label `team:<host>`. It names a random session ID that the
+[member store](sessions.md#sqlite) maps to an enabled member whose passkey
+is still enrolled. Signing out (`/team/logout`) removes that session first.
+Team mode turns off oodi connect's owner passkeys (409), since signing out everywhere
 rotates `state.session-key`, which must never rotate in team mode. `protect_team` resolves each request to
 an `auth::Principal` in its extensions: `Member` by that cookie, `Admin` by
 the token only as Bearer (never relayed), `Pane` and `Token` by members' tokens
@@ -186,8 +188,9 @@ changes roles, disables, and removes (`Team::remove_member`, `team/removal.rs`,
 spawned so a dropped request still finishes, all under the manager's write
 lock: the plan is checked again, tasks, epics, and workspaces' creators pass
 to the remover or with the access token the first enabled admin
-(`Store::successor`) in one SQLite transaction (`Tasks::reassign`). A failed
-member file save reverses that transfer. On success their panes close, acting as the
+(`Store::successor`). `Tasks::reassign` commits the transfer, member deletion,
+credential deletion and handle retirement in one transaction. A failed commit
+leaves the member and ownership unchanged. On success their panes close, acting as the
 successor, and `homes::archive` moves their home to
 `<homes>/.archived/<handle>-<date>`, refusing a linked or open `.archived`
 and remembering it so no queued `ensure` makes it again. Work published
@@ -196,11 +199,13 @@ manager's lock: task insertion, promotion, epic and workspace creation), and
 the runner re-reads a task's owner before advancing it, drops an old
 owner's errors, and launches a step only while its actor owns the task.
 `GET /api/team/members/{id}/removal` previews the counts), and Settings → Account a member's own
-name, email, passkeys, and sessions. Store changes go through
-`Team::change`, all or nothing, refused if no enabled admin with a passkey
-(or with SSO, no enabled admin at all) would remain, then `cut_ended` cuts tracked connections whose member or
-session no longer signs in (but the one asking, which carries its reply with
-`Connection: close`). `protect_team` tracks the connection each member
+name, email, passkeys, and sessions. A failed revocation returns an error
+and leaves access unchanged. `Team::prepare_change` refuses edits and
+removals that would leave no enabled admin with a passkey (or with SSO,
+no enabled admin at all). After commit, `cut_ended` cuts tracked
+connections whose member or session no longer signs in. The requesting
+connection carries the reply with `Connection: close`.
+`protect_team` tracks the connection each member
 request came on (`Team::sign_in_request`, checking and tracking under one
 store lock, so no revocation slips between): direct connections are cuttable like relayed ones
 (`connection.rs`: `Listener` wraps accepted sockets in `Cuttable`, whose I/O
@@ -239,8 +244,12 @@ An account is `SignInMethod::Sso`, found by issuer and subject (Entra's `oid`,
 Google's `sub`), never by email: a member with the same address is someone
 else. The first sign-in makes the member; each one sets the role from the
 claims (`sso_admit`, which bypasses `Team::change`'s last-admin check, as the
-provider's demotion always applies) and replaces the refresh token, kept in
-`state.users` only. It also cuts the connections a demotion ends.
+provider's demotion always applies) and replaces the refresh token in
+`sign_in_methods`. It also cuts the connections a demotion ends.
+The database enforces uniqueness of the issuer and subject
+pair. Protect the database, its sidecars, migration copies and backups as
+credentials. Never log record contents or parser errors that quote them.
+
 With SSO, only admins sign in with passkeys. `Store::settle_sso` holds that at
 startup, in `Team::change`, and on each sign-in: passkey sessions of anyone
 else end, and their passkeys go once they are linked (hold an identity at the

@@ -1,5 +1,7 @@
 //! One connection per profile, used synchronously under the store lock.
+mod members;
 mod tasks;
+use crate::team::users::Store;
 use crate::{
     discovery,
     epics::{Epic, Saved},
@@ -18,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
      INSERT INTO counters VALUES ('epics', 0);
      CREATE TABLE epics (id INTEGER PRIMARY KEY, record TEXT NOT NULL CHECK(json_valid(record))) STRICT;",
     tasks::SCHEMA,
+    members::SCHEMA,
 ];
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -48,6 +51,7 @@ pub struct Database {
     path: PathBuf,
     connection: Option<Connection>,
     committed: Saved,
+    members: Option<Store>,
     pair: Pair,
     // A subsequent single-store save must also commit the other half
     // of a failed, retained transition.
@@ -165,7 +169,7 @@ fn migrate(
         uuid::Uuid::new_v4()
     ));
     snapshot(db, &copy)?;
-    apply(db, version, migrations, None, pair)
+    apply(db, version, migrations, None, pair, path.parent().unwrap())
 }
 
 fn apply(
@@ -174,6 +178,7 @@ fn apply(
     migrations: &[&str],
     initial: Option<&Saved>,
     pair: &Pair,
+    dir: &Path,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for sql in &migrations[version..] {
@@ -185,6 +190,9 @@ fn apply(
     if version < 2 && migrations.len() >= 2 {
         Pair::default().write(&tx, Some(&pair.tasks), Some(&pair.places), true)?;
         tasks::read(&tx)?;
+    }
+    if version < 3 && migrations.len() >= 3 {
+        members::import(&tx, dir)?;
     }
     tx.pragma_update(None, "user_version", migrations.len() as i64)?;
     read(&tx)?;
@@ -286,7 +294,14 @@ fn build(path: &Path, saved: &Saved, pair: &Pair, publish: bool) -> Result<()> {
     with_sibling(path, publish, |temp| {
         let mut db = writable(temp)?;
         wal(&db)?;
-        apply(&mut db, 0, MIGRATIONS, Some(saved), pair)?;
+        apply(
+            &mut db,
+            0,
+            MIGRATIONS,
+            Some(saved),
+            pair,
+            path.parent().unwrap(),
+        )?;
         // Close alone can silently fail to checkpoint a full disk.
         let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
         if busy != 0 {
@@ -336,11 +351,11 @@ pub fn check_import(dir: &Path, existing: bool, saved: &Saved, pair: &Pair) -> R
     if existing {
         let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         settings(&db)?;
-        return preflight(&db, integrity(&db)?, MIGRATIONS, pair).map(drop);
+        return preflight(&db, integrity(&db)?, MIGRATIONS, pair, dir).map(drop);
     }
     let mut db = Connection::open_in_memory()?;
     settings(&db)?;
-    apply(&mut db, 0, MIGRATIONS, Some(saved), pair)
+    apply(&mut db, 0, MIGRATIONS, Some(saved), pair, dir)
 }
 
 pub fn inspect(dir: &Path) -> Result<Option<(Saved, Option<Pair>)>> {
@@ -363,6 +378,9 @@ fn inspect_with(dir: &Path, flags: OpenFlags) -> Result<Option<(Saved, Option<Pa
     let db = Connection::open_with_flags(dir.join(NAME), flags)?;
     settings(&db)?;
     let version = integrity(&db)?;
+    if version >= 3 {
+        members::read(&db)?;
+    }
     Ok(Some((
         read(&db)?,
         (version >= 2).then(|| tasks::read(&db)).transpose()?,
@@ -370,7 +388,13 @@ fn inspect_with(dir: &Path, flags: OpenFlags) -> Result<Option<(Saved, Option<Pa
 }
 
 /// An upgrade must catch a failing migration before replacing the server.
-fn preflight(db: &Connection, version: usize, migrations: &[&str], pair: &Pair) -> Result<Saved> {
+fn preflight(
+    db: &Connection,
+    version: usize,
+    migrations: &[&str],
+    pair: &Pair,
+    dir: &Path,
+) -> Result<Saved> {
     if version == migrations.len() {
         return read(db);
     }
@@ -380,7 +404,7 @@ fn preflight(db: &Connection, version: usize, migrations: &[&str], pair: &Pair) 
         return Err("database busy during migration check".into());
     }
     copy.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF")?;
-    apply(&mut copy, version, migrations, None, pair)?;
+    apply(&mut copy, version, migrations, None, pair, dir)?;
     read(&copy)
 }
 
@@ -402,6 +426,7 @@ impl Database {
         let mut store = Self {
             path,
             committed,
+            members: members::read(&db)?,
             pair: tasks::read(&db)?,
             pending: None,
             connection: Some(db),
@@ -409,7 +434,12 @@ impl Database {
         if store.pair.tasks != pair.tasks || store.pair.places != pair.places {
             store.commit(Some(&pair.tasks), None, Some(&pair.places))?;
         }
+        members::cleanup(store.connection.as_ref().unwrap(), dir)?;
         Ok(store)
+    }
+
+    pub fn members(&self) -> Option<Store> {
+        self.members.clone()
     }
 
     pub fn saved(&self) -> &Saved {
@@ -473,6 +503,16 @@ impl Database {
         epics: Option<&Saved>,
         places: Option<&crate::workspaces::Saved>,
     ) -> Result<()> {
+        self.commit_with_members(tasks, epics, places, None)
+    }
+
+    pub fn commit_with_members(
+        &mut self,
+        tasks: Option<&crate::tasks::Saved>,
+        epics: Option<&Saved>,
+        places: Option<&crate::workspaces::Saved>,
+        members: Option<&Store>,
+    ) -> Result<()> {
         if self.connection.is_none() {
             self.connection = Some(connect(&self.path, &self.pair)?);
         }
@@ -487,6 +527,9 @@ impl Database {
             write(&tx, &self.committed, saved)?;
         }
         self.pair.write(&tx, tasks, places, false)?;
+        if let Some(store) = members {
+            members::write(&tx, self.members.as_ref(), store)?;
+        }
         if tx.total_changes() == before {
             // Probe the disk for check_saving and retries of refused changes.
             let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -495,6 +538,9 @@ impl Database {
         tx.commit()?;
         if let Some(saved) = epics {
             self.committed.clone_from(saved);
+        }
+        if let Some(store) = members {
+            self.members = Some(store.clone());
         }
         self.pair.committed(tasks, places);
         self.pending = None;
@@ -549,6 +595,42 @@ pub fn restore_epics(dir: &Path, saved: &Saved) -> Result<()> {
     Ok(())
 }
 
+/// Fail closed if the config is ambiguous and the team marker can't be checked.
+pub fn team_was_on(state: &Path) -> bool {
+    let check = || -> Result<bool> {
+        if exists(&state.with_extension("users"))? {
+            return Ok(true);
+        }
+        let dir = state.parent().ok_or("missing profile")?;
+        if !members_imported(dir)? {
+            return Ok(false);
+        }
+        let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        settings(&db)?;
+        Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM team)", [], |r| r.get(0))?)
+    };
+    check().unwrap_or(true)
+}
+
+pub fn members_imported(dir: &Path) -> Result<bool> {
+    if !present(dir)? {
+        return Ok(false);
+    }
+    let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? >= 3)
+}
+
+pub fn end_access(dir: &Path) -> Result<usize> {
+    let mut db = writable(&dir.join(NAME))?;
+    let tx = db.transaction()?;
+    let count: i64 = tx.query_row("SELECT count(id) FROM members", [], |r| r.get(0))?;
+    tx.execute_batch(
+        "DELETE FROM member_sessions; DELETE FROM personal_tokens; DELETE FROM invites;",
+    )?;
+    tx.commit()?;
+    Ok(count.try_into()?)
+}
+
 pub fn backup_stopped(dir: &Path, staging: &Path) -> Result<()> {
     let db = Connection::open_with_flags(dir.join(NAME), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     snapshot(&db, &staging.join(NAME))
@@ -556,9 +638,22 @@ pub fn backup_stopped(dir: &Path, staging: &Path) -> Result<()> {
 
 #[cfg(test)]
 pub fn schema_one(dir: &Path, saved: &Saved) {
+    legacy_schema(dir, saved, 1);
+}
+
+#[cfg(test)]
+pub fn legacy_schema(dir: &Path, saved: &Saved, version: usize) {
     let mut db = Connection::open(dir.join(NAME)).unwrap();
     settings(&db).unwrap();
-    apply(&mut db, 0, &MIGRATIONS[..1], Some(saved), &Pair::default()).unwrap();
+    apply(
+        &mut db,
+        0,
+        &MIGRATIONS[..version],
+        Some(saved),
+        &Pair::default(),
+        dir,
+    )
+    .unwrap();
 }
 
 #[cfg(test)]
@@ -644,7 +739,15 @@ mod tests {
         let source = Scratch::new();
         let path = source.path().join(NAME);
         let mut db = Connection::open(&path).unwrap();
-        apply(&mut db, 0, MIGRATIONS, Some(&example()), &Pair::default()).unwrap();
+        apply(
+            &mut db,
+            0,
+            MIGRATIONS,
+            Some(&example()),
+            &Pair::default(),
+            source.path(),
+        )
+        .unwrap();
         // Spill uncommitted pages, then freeze the files as at a crash.
         db.execute_batch(
             "PRAGMA journal_mode=DELETE;
@@ -679,6 +782,7 @@ mod tests {
             MIGRATIONS,
             Some(&example()),
             &Pair::default(),
+            dir.path(),
         )
         .unwrap();
         writer
@@ -748,12 +852,13 @@ mod tests {
         db.save(&example()).unwrap();
         let conn = db.connection.as_mut().unwrap();
         let migrations = [MIGRATIONS[0], "DELETE FROM epics; DROP TABLE absent"];
-        assert!(preflight(conn, 1, &migrations, &Pair::default()).is_err());
+        assert!(preflight(conn, 1, &migrations, &Pair::default(), dir).is_err());
         assert!(preflight(
             conn,
             1,
             &[MIGRATIONS[0], "DELETE FROM epics"],
-            &Pair::default()
+            &Pair::default(),
+            dir
         )
         .unwrap()
         .epics
@@ -771,7 +876,7 @@ mod tests {
             .unwrap();
         let copy = Connection::open(copy.path()).unwrap();
         for c in [&*conn, &copy] {
-            assert_eq!(integrity(c).unwrap(), 2);
+            assert_eq!(integrity(c).unwrap(), MIGRATIONS.len());
             assert!(read(c).unwrap() == example());
         }
     }

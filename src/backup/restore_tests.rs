@@ -534,13 +534,19 @@ fn sessions_invites_and_tokens_end() {
         };
         (member, cookie, team.test_pane_token(pane), personal.token)
     };
-    let users = team::users::path(&old.path().join("state.json"));
-    let mut store: team::users::Store =
-        serde_json::from_slice(&std::fs::read(&users).unwrap()).unwrap();
-    assert!(!store.members[0].sessions.is_empty());
+    let invite = team(old.path()).create_invite(Role::Admin, None).unwrap();
+    let code = invite.url.split_once('#').unwrap().1;
     let now = connect::session::now();
-    let code = store.invite(Role::Admin, None, now).unwrap();
-    store.save(&users).unwrap();
+    let members = |dir: &Path| {
+        saved_state::load(dir)
+            .database()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .members()
+            .unwrap()
+    };
+    assert!(members(old.path()).pending_invite(code, now).is_some());
 
     let headers = |cookie: &str| {
         let cookie = connect::session::named_cookie(team::MEMBER_COOKIE, cookie);
@@ -552,25 +558,32 @@ fn sessions_invites_and_tokens_end() {
     assert_eq!(team(old.path()).test_pane_token(pane), token);
     assert!(team(old.path()).token_principal(&personal).is_some());
 
-    let mut archive = Vec::new();
-    let source = Source {
-        state_file: old.path().join("state.json"),
-        profile: None,
-    };
-    archive::write(capture::stopped(&source).unwrap(), &mut archive).unwrap();
-    let new = Scratch::new();
-    let restored = restore(&archive, new.path()).unwrap();
-    assert_eq!((restored.members, restored.aside), (1, None));
-    assert_eq!(team(new.path()).session(&headers(&cookie)), None);
-    assert_ne!(team(new.path()).test_pane_token(pane), token);
-    assert!(team(new.path()).token_principal(&personal).is_none());
-    let users = team::users::path(&new.path().join("state.json"));
-    let store: team::users::Store = serde_json::from_slice(&std::fs::read(users).unwrap()).unwrap();
-    assert!(store.pending_invite(&code, now).is_none());
-    // The member is still one, with their passkey.
-    assert_eq!(store.members[0].id, member);
-    assert_eq!(store.members[0].passkeys().count(), 1);
-    assert!(store.members[0].sessions.is_empty() && store.members[0].tokens.is_empty());
+    for legacy in [false, true] {
+        if legacy {
+            let store = members(old.path());
+            store.save(&old.path().join("state.users")).unwrap();
+            std::fs::remove_file(old.path().join(crate::database::NAME)).unwrap();
+            crate::database::legacy_schema(old.path(), &Default::default(), 2);
+        }
+        let mut archive = Vec::new();
+        let source = Source {
+            state_file: old.path().join("state.json"),
+            profile: None,
+        };
+        archive::write(capture::stopped(&source).unwrap(), &mut archive).unwrap();
+        let new = Scratch::new();
+        let restored = restore(&archive, new.path()).unwrap();
+        assert_eq!((restored.members, restored.aside), (1, None));
+        assert_eq!(team(new.path()).session(&headers(&cookie)), None);
+        assert_ne!(team(new.path()).test_pane_token(pane), token);
+        assert!(team(new.path()).token_principal(&personal).is_none());
+        let store = members(new.path());
+        assert!(store.pending_invite(code, now).is_none());
+        // The member is still one, with their passkey.
+        assert_eq!(store.members[0].id, member);
+        assert_eq!(store.members[0].passkeys().count(), 1);
+        assert!(store.members[0].sessions.is_empty() && store.members[0].tokens.is_empty());
+    }
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -845,7 +858,7 @@ fn links_stay_in_the_state_directory() {
 
 #[test]
 fn all_archive_formats_replace_the_old_database_and_its_sidecars() {
-    for format in [1, 2, 3] {
+    for format in [1, 2, 3, 4] {
         let old = Scratch::new();
         let dir = Scratch::new();
         let mut items = backup();
@@ -859,8 +872,8 @@ fn all_archive_formats_replace_the_old_database_and_its_sidecars() {
         if format == 1 {
             items.push(("state/epics.json", Item::File(json)));
         } else {
-            if format == 2 {
-                crate::database::schema_one(old.path(), &saved);
+            if format < 4 {
+                crate::database::legacy_schema(old.path(), &saved, (format - 1) as usize);
             } else {
                 drop(
                     crate::database::Database::open(old.path(), Some(&saved), &Default::default())

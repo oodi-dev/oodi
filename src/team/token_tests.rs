@@ -157,6 +157,23 @@ async fn send(app: &Router, request: Request<Body>) -> (StatusCode, String) {
 }
 
 #[test]
+fn failed_revocation_keeps_the_token_until_a_successful_retry() {
+    let setup = Setup::new();
+    let (token, id) = setup.create(setup.bob);
+    let writer = crate::database::block(&setup.dir);
+    assert_eq!(
+        setup.team.revoke_token(setup.bob, id).unwrap_err().0,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert!(setup.team.token_principal(&token).is_some());
+    drop(writer);
+    let reload = || Team::new("http://localhost:5173", &setup.dir.join("state.json"), "t").unwrap();
+    assert!(reload().token_principal(&token).is_some());
+    setup.team.revoke_token(setup.bob, id).unwrap();
+    assert!(reload().token_principal(&token).is_none());
+}
+
+#[test]
 fn tokens_are_stored_hashed_and_bounded() {
     let setup = Setup::new();
     let team = &setup.team;
@@ -164,7 +181,10 @@ fn tokens_are_stored_hashed_and_bounded() {
     assert!(is_personal_token(&created.token));
     assert_eq!(created.info.label, "Laptop");
     assert_eq!(created.info.expires, created.info.created + 90 * DAY);
-    let saved = std::fs::read_to_string(setup.dir.join("state.users")).unwrap();
+    let db = rusqlite::Connection::open(setup.dir.join(crate::database::NAME)).unwrap();
+    let saved: String = db
+        .query_row("SELECT record FROM personal_tokens", [], |r| r.get(0))
+        .unwrap();
     assert!(saved.contains(&code_hash(&created.token)));
     assert!(!saved.contains(&created.token));
     for (label, days) in [

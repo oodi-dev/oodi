@@ -155,12 +155,14 @@ async fn backs_up_a_running_and_a_stopped_server() {
     for (name, text) in [
         ("state.passkeys", "keys"),
         ("state.session-key", "key"),
-        ("state.users", "members"),
         // Not a backup's: this machine's, and another profile's.
         ("state.tailscale", "route"),
     ] {
         std::fs::write(state.join(name), text).unwrap();
     }
+    let users = state.join("state.users");
+    std::fs::write(&users, r#"{"rp_id":"localhost"}"#).unwrap();
+    std::fs::set_permissions(&users, std::fs::Permissions::from_mode(0o600)).unwrap();
     for dir in ["log", "browser", "dev"] {
         std::fs::create_dir_all(state.join(dir)).unwrap();
         std::fs::write(state.join(dir).join("state.json"), "[]").unwrap();
@@ -197,7 +199,7 @@ async fn backs_up_a_running_and_a_stopped_server() {
     let unpacked = fixture.dir.clone();
     let check = |bytes: &[u8], name: &str| {
         let archive = Archive::read(bytes);
-        assert_eq!(archive.manifest["format"], 3);
+        assert_eq!(archive.manifest["format"], 4);
         assert_eq!(archive.manifest["oodi"], env!("CARGO_PKG_VERSION"));
         assert!(archive.manifest["profile"].is_null());
         let top: BTreeSet<_> = archive
@@ -215,13 +217,12 @@ async fn backs_up_a_running_and_a_stopped_server() {
             "state.json",
             "state.passkeys",
             "state.session-key",
-            "state.users",
         ];
         assert_eq!(top, BTreeSet::from(expected));
         assert!(archive.json("state.json").to_string().contains("kept"));
 
         assert_eq!(archive.files[&format!("state/{chat}")], b"{\"a chat\":1}\n");
-        assert_eq!(archive.files["state/state.users"], b"members");
+        assert!(!users.exists());
         // The epic's history works where it's unpacked.
         let dir = unpacked.join(name);
         Archive::unpack(bytes, &dir);

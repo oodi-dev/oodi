@@ -34,7 +34,7 @@ use tokio::sync::{broadcast, watch, Notify};
 use uuid::Uuid;
 
 use crate::epics::EpicId;
-use crate::saved_state::{unsaved, Saver, Saving, Stored, Unsaved};
+use crate::saved_state::{unsaved, Saver, Saving, Stored};
 use crate::telemetry::{Accepted, AgentUsage};
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase, Workspaces};
 use crate::AppState;
@@ -2091,7 +2091,7 @@ impl Tasks {
             true
         });
         let Inner { saved, saver, .. } = &mut *inner;
-        let _ = docs.save_all(saver, saved, &mut places, Unsaved::Keep);
+        let _ = docs.save_all(saver, saved, &mut places, None);
         self.workspaces.finish(places);
         epics.finish_removal(id, docs);
         drop(inner);
@@ -2102,52 +2102,41 @@ impl Tasks {
     pub(crate) fn reassign(
         &self,
         epics: &crate::epics::Epics,
-        only: Option<&crate::team::removal::Handed>,
-        from: Option<Uuid>,
+        members: &crate::team::users::Store,
+        from: Uuid,
         to: Option<Uuid>,
     ) -> Result<crate::team::removal::Handed, String> {
+        let from = Some(from);
         let mut inner = self.inner.lock().unwrap();
         let mut docs = epics.stage();
         let mut places = self.workspaces.stage();
         let mut handed = crate::team::removal::Handed::default();
         for task in &mut inner.saved.tasks {
-            if task.owner == from && only.is_none_or(|h| h.tasks.contains(&task.id)) {
+            if task.owner == from {
                 handed.tasks.push(task.id);
                 task.owner = to;
             }
         }
         for epic in &mut docs.records().epics {
-            if epic.owner == from && only.is_none_or(|h| h.epics.contains(&epic.id)) {
+            if epic.owner == from {
                 handed.epics.push(epic.id);
                 epic.owner = to;
             }
         }
         for w in &mut places.records().workspaces {
-            if w.created_by == from && only.is_none_or(|h| h.workspaces.contains(&w.id)) {
+            if w.created_by == from {
                 handed.workspaces.push(w.id);
                 w.created_by = to;
             }
         }
         let Inner { saved, saver, .. } = &mut *inner;
-        if let Err(e) = docs.save_all(
-            saver,
-            saved,
-            &mut places,
-            if only.is_some() {
-                Unsaved::Keep
-            } else {
-                Unsaved::Undo
-            },
-        ) {
-            if only.is_none() {
-                for t in &mut saved.tasks {
-                    if handed.tasks.contains(&t.id) {
-                        t.owner = from;
-                    }
+        if let Err(e) = docs.save_all(saver, saved, &mut places, Some(members)) {
+            for t in &mut saved.tasks {
+                if handed.tasks.contains(&t.id) {
+                    t.owner = from;
                 }
-                return Err(unsaved("ownership changes", &e));
             }
-            tracing::warn!("cannot save restored ownership: {e}");
+            return Err(unsaved("member and ownership changes", &e));
         }
         self.workspaces.finish(places);
         epics.finish(docs);

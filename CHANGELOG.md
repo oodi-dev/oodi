@@ -48,6 +48,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Team mode saves members in `oodi.db` and deletes `state.users` after verifying
+  the import. Removing a member and transferring their tasks, epics, and
+  workspaces now happen in one transaction
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A141-sqlite-members)).
 - oodi saves tasks, steps, and workspaces in `oodi.db`. A task and its workspace
   now change together, even if the server stops during a save. oodi keeps
   the original JSON files with an `.imported` suffix

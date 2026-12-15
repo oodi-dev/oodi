@@ -257,6 +257,9 @@ async fn a_refused_upgrade_keeps_its_shells() {
     {
         let path = fixture.state().join("oodi.db");
         let db = rusqlite::Connection::open(&path).unwrap();
+        let version: i64 = db
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         db.execute_batch("PRAGMA user_version=999").unwrap();
         let mut upgrade = fixture.command();
         upgrade.arg("upgrade");
@@ -268,7 +271,7 @@ async fn a_refused_upgrade_keeps_its_shells() {
         assert_eq!(output.status.code(), Some(3), "{error}");
         assert!(error.contains(&path.display().to_string()), "{error}");
         assert!(error.contains("newer"), "{error}");
-        db.execute_batch("PRAGMA user_version=2").unwrap();
+        db.pragma_update(None, "user_version", version).unwrap();
     }
     assert_eq!(instance().await, before);
     assert_eq!(say(&fixture.dir.join("again")).await, shell);

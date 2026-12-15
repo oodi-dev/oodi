@@ -101,7 +101,24 @@ dependencies can outlive their targets and stay in JSON. Saves compare
 against the last commit and write only changed rows. Usage still batches
 until the runner tick or another task save. Import, flush and retry run on blocking
 threads. Synchronous saves under locks use `block_in_place` on the server.
-Take locks in order of tasks, epics, workspaces, then database.
+
+Schema 3 adds the team settings, members, sign-in methods, sessions,
+personal tokens and invites (`database/members.rs`). The member handle is
+the primary key. A retired handle has a null ID and record. Methods belong
+to one member, with a unique issuer and subject for provider accounts.
+The photo version belongs to the member. Images stay in `state.avatars`
+and the signing key stays in `state.session-key`.
+
+Startup imports the owner-only `state.users` in the migration transaction,
+assigns any missing handles and compares the decoded rows with the source.
+After commit and publication it deletes the file and syncs the directory
+on Unix. A SHA-256 digest in the team row identifies the verified file
+until cleanup finishes, so startup can finish an interrupted deletion.
+Upgrade rehearses the import without deleting the file.
+
+For removal and live team backup, lock the manager, members, tasks, epics,
+workspaces, then the database. Member edits commit before success. Removing
+a member commits the ownership transfer in the same transaction.
 
 If the first import fails, team mode refuses startup. A personal server
 keeps the loaded records in memory with saving blocked and reports the
@@ -181,13 +198,16 @@ asks a server.
   may end in a slash. The manifest must match what was found. A `format` or version
   that's later than this oodi's, or malformed, is refused.
 - `settle` changes the copy: `saved_state::check` must load it, member sessions,
-  personal tokens, and invites go (`Store::end_access`), `state.session-key` is
+  personal tokens, and invites go (`database::end_access` or the legacy
+  `Store::end_access`), `state.session-key` is
   new, and `state.paused` is written. Fields that hold a path in the old state directory are
   rewritten (`move_panes`, `move_epics`), never other text. oodi runs Git in a
   compaction's `worktree`, so that must be the one its epic and number make, and is
   derived from the new directory.
-- Format 3 includes tasks and workspaces in SQLite after migration. Format
-  2 can hold a schema 1 database alongside JSON. Restore rewrites epic paths
+- Format 4 includes members in SQLite after migration. Stopped profiles
+  with an older schema still supply `state.users`. Format 3 includes tasks
+  and workspaces in SQLite after migration. Format 2 can hold a schema 1
+  database alongside JSON. Restore rewrites epic paths
   without changing the schema. Format 1 restores JSON for import at startup.
   Close the staged database after rewriting paths. Move
   the old WAL, shared memory and rollback journal aside with the old state.

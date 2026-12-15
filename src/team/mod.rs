@@ -139,6 +139,7 @@ pub fn shell_token_for(pane: Uuid, owner: Option<Uuid>) -> Option<String> {
 
 /// Loads the users store and sign-in keys; team mode needs a state file.
 pub fn init(
+    saved: Option<&crate::saved_state::Loaded>,
     state_file: Option<&Path>,
     token: &str,
     sso: Option<crate::config::SsoConfig>,
@@ -147,7 +148,12 @@ pub fn init(
         return Ok(None);
     };
     let state_file = state_file.ok_or("team mode needs a state directory for its users store")?;
-    let mut team = Team::new(url, state_file, token)?;
+    let mut team = Team::open(
+        url,
+        state_file,
+        token,
+        saved.ok_or("missing team database")?.database()?,
+    )?;
     let provider = sso
         .map(|sso| sso::Provider::new(sso, team.origin()))
         .transpose()?;
@@ -163,7 +169,7 @@ pub struct Team {
     host: String,
     webauthn: Webauthn,
     token: String,
-    path: PathBuf,
+    db: Arc<Mutex<crate::database::Database>>,
     /// Where members' photos are.
     photos: PathBuf,
     /// Each member's latest sign-in with a photo to fetch.
@@ -312,7 +318,19 @@ pub struct TeamMe {
 }
 
 impl Team {
+    #[cfg(test)]
     pub(crate) fn new(url: &str, state_file: &Path, token: &str) -> Result<Self, String> {
+        let dir = state_file.parent().unwrap();
+        let loaded = crate::saved_state::Files::read(dir)?.load(dir, true)?;
+        Self::open(url, state_file, token, loaded.database()?)
+    }
+
+    fn open(
+        url: &str,
+        state_file: &Path,
+        token: &str,
+        db: Arc<Mutex<crate::database::Database>>,
+    ) -> Result<Self, String> {
         let origin = Url::parse(url).map_err(|e| e.to_string())?;
         let host = origin
             .host_str()
@@ -321,10 +339,12 @@ impl Team {
         let webauthn = WebauthnBuilder::new(&host, &origin)
             .and_then(|builder| builder.rp_name("oodi").build())
             .map_err(|e| format!("passkeys for {host}: {e}"))?;
-        let path = users::path(state_file);
-        let mut store = Store::load(&path, &host)?;
-        if store.assign_handles() {
-            store.save(&path)?;
+        let existing = db.lock().unwrap().members();
+        let changed = existing.as_ref().is_none_or(|s| s.rp_id != host);
+        let mut store = existing.unwrap_or_else(|| Store::empty(&host));
+        store.bind(&host);
+        if changed {
+            crate::saved_state::save_members(&db, &store)?;
         }
         let photos = photos::dir(state_file);
         photos::prune(&photos, &store);
@@ -338,7 +358,7 @@ impl Team {
             host,
             webauthn,
             token: token.to_owned(),
-            path,
+            db,
             photos,
             photo_turns: Mutex::default(),
             store: Mutex::new(store),
@@ -484,18 +504,23 @@ impl Team {
         let mut store = self.store();
         let mut next = store.clone();
         let value = change(&mut next)?;
-        next.drop_orphaned_invites();
-        if let Some(issuer) = self.issuer() {
-            next.settle_sso(issuer);
-        }
-        self.keeps_admin(&store, &next)?;
-        // After that check, or an admin couldn't sign out everywhere.
-        next.suspend_ended(self.issuer(), session::now());
+        self.prepare_change(&store, &mut next)?;
         self.save(&next)
             .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
         *store = next;
         self.cut_ended(&store, keep);
         Ok(value)
+    }
+
+    fn prepare_change(&self, store: &Store, next: &mut Store) -> Result<(), Refusal> {
+        next.drop_orphaned_invites();
+        if let Some(issuer) = self.issuer() {
+            next.settle_sso(issuer);
+        }
+        self.keeps_admin(store, next)?;
+        // After that check, or an admin couldn't sign out everywhere.
+        next.suspend_ended(self.issuer(), session::now());
+        Ok(())
     }
 
     /// Refuses a change that leaves no enabled admin with a passkey, or
@@ -817,11 +842,15 @@ impl Team {
     /// when what they know of the members changed. Photos no member has any
     /// more are deleted.
     fn save(&self, store: &Store) -> Result<(), String> {
-        store.save(&self.path)?;
+        crate::saved_state::save_members(&self.db, store)?;
+        self.saved(store);
+        Ok(())
+    }
+
+    fn saved(&self, store: &Store) {
         if self.announce(store) {
             photos::prune(&self.photos, store);
         }
-        Ok(())
     }
 
     /// `unchanged_for_admin` for what waited for the manager's lock: a pane's
@@ -1911,12 +1940,17 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
         let state_file = crate::persistence::state_path(profile)?.ok_or("no state directory")?;
         let seeds: Vec<SeedMember> =
             serde_json::from_reader(std::io::stdin()).map_err(|e| e.to_string())?;
-        let path = users::path(&state_file);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let mut store = Store::load(&path, &host)?;
-        store.assign_handles();
+        let _lock = crate::persistence::ProfileLock::acquire(&state_file)?;
+        let dir = state_file.parent().unwrap();
+        let files = crate::saved_state::Files::read(dir)?;
+        files.check()?;
+        let db = files.load(dir, true)?.database()?;
+        let mut store = db
+            .lock()
+            .unwrap()
+            .members()
+            .unwrap_or_else(|| Store::empty(&host));
+        store.bind(&host);
         let decode = |text: &str| b64().decode(text).map_err(|e| e.to_string());
         let now = session::now();
         for seed in seeds {
@@ -1946,7 +1980,7 @@ pub fn seed_cli(args: &SeedArgs, profile: Option<&str>) -> i32 {
                 tokens: Vec::new(),
             });
         }
-        store.save(&path)
+        crate::saved_state::save_members(&db, &store)
     };
     match run() {
         Ok(()) => 0,
@@ -2272,9 +2306,7 @@ mod tests {
             header::COOKIE,
             format!("{MEMBER_COOKIE}={cookie}").parse().unwrap(),
         );
-        // A store that can't be written: a directory in its place.
-        std::fs::remove_file(&team.path).unwrap();
-        std::fs::create_dir(&team.path).unwrap();
+        let writer = crate::database::block(&dir);
         assert!(team.sign_out(&headers, None).is_err());
         assert_eq!(
             team.session(&headers),
@@ -2296,7 +2328,7 @@ mod tests {
             .is_err());
         assert_eq!(store.member(ada).unwrap().sessions.len(), sessions);
         drop(store);
-        std::fs::remove_dir(&team.path).unwrap();
+        drop(writer);
         team.sign_out(&headers, None).unwrap();
         assert_eq!(team.session(&headers), None);
         std::fs::remove_dir_all(dir).unwrap();

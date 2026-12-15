@@ -494,9 +494,15 @@ fn settle(staged: &Path, dir: &Path, manifest: &Manifest, flush: Flush) -> Resul
     }
     let users = team::users::path(&state_file);
     let mut members = 0;
-    if let Some(json) = read(&users)? {
-        let mut store: team::users::Store =
-            serde_json::from_slice(&json).map_err(|e| unfit(format!("state.users: {e}")))?;
+    if crate::database::members_imported(staged).map_err(|e| unfit(e.to_string()))? {
+        members =
+            crate::database::end_access(staged).map_err(|e| unfit(format!("oodi.db: {e}")))?;
+        if users.try_exists().map_err(|e| failed(&users, e))? {
+            std::fs::remove_file(&users).map_err(|e| failed(&users, e))?;
+        }
+    } else if let Some(json) = read(&users)? {
+        let mut store: team::users::Store = serde_json::from_slice(&json)
+            .map_err(|_| unfit("state.users: invalid member store".into()))?;
         members = store.members.len();
         store.end_access();
         store.save(&users)?;
