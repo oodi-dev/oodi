@@ -788,7 +788,7 @@ export function AccountSettings() {
         onOpenChange={setSigningOut}
         width={alertWidth}
         title="Sign out everywhere?"
-        description="Every browser you signed in with is signed out, this one too, and their terminals close."
+        description={`Every browser you signed in with is signed out, this one too, and their terminals close.${account.passkeys.length ? ' Your passkeys stay.' : ''}`}
         actionLabel="Sign out everywhere"
         isActionLoading={busy === 'sign-out'}
         onAction={() => void signOutEverywhere()}
