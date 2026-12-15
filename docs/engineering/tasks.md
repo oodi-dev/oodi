@@ -25,8 +25,11 @@ commits its activation with the task's first step. Cleanup commits the final
 task and workspace phases together. Promotion, release and deletion also
 commit both records before publishing. Git, windows and agent processes
 still have their own restart checks. Only the one-time JSON import interprets
-interrupted writes by older servers (`tasks/migrate.rs`). It also gives
-pre-workspace tasks their places.
+interrupted writes by older servers (`tasks/migrate.rs`). A cleaned workspace
+finishes a Ready or Merged task at the recorded cleanup time. Import validates
+embedded workspace fields before giving pre-workspace tasks their places.
+Numbering accounts for deleted tasks still named in wait histories and
+pending planner reports.
 
 Tasks reach tabs as `TaskView`, with the name of the
 repository they ask for (`Tasks::label`, kept in memory) until their workspace

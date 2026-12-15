@@ -1126,7 +1126,7 @@ impl Task {
         else {
             return;
         };
-        round.ended_at = Some(now());
+        round.ended_at = Some(self.finished_at.unwrap_or_else(now).max(round.started_at));
         round.state = ChecksState::Stopped;
     }
 
@@ -1314,7 +1314,7 @@ impl Task {
         if keep {
             return;
         }
-        let now = now();
+        let now = self.finished_at.unwrap_or_else(now);
         if let Some(open) = open {
             let waits = match open {
                 Some(index) => &mut self.steps[index].waits,
@@ -1991,7 +1991,7 @@ impl Tasks {
             .ok_or_else(|| format!("Missing workspace W{ws} for task {id}"))?;
         change(place);
         match place.phase {
-            WorkspacePhase::CleanedUp => Self::finish_cleanup(task),
+            WorkspacePhase::CleanedUp => Self::finish_cleanup(task, place.cleaned_up_at),
             WorkspacePhase::Active if task.phase == Phase::Setup => {
                 task.phase = Phase::Running;
                 task.steps = vec![task.first_step()];
@@ -2007,11 +2007,11 @@ impl Tasks {
         Ok(())
     }
 
-    fn finish_cleanup(task: &mut Task) {
+    fn finish_cleanup(task: &mut Task, cleaned_up_at: Option<u64>) {
         if !task.phase.finished() {
-            task.end_checks();
             task.phase = Phase::Done;
-            task.finished_at = Some(now());
+            task.finished_at = Some(cleaned_up_at.unwrap_or_else(now));
+            task.end_checks();
         }
         let before = task.attention.take();
         task.sync_waits(before.as_ref());
@@ -2034,7 +2034,7 @@ impl Tasks {
             .ok_or_else(|| format!("No task #{id}"))?;
         if let Some(workspace) = task.workspace {
             if phase == WorkspacePhase::CleanedUp && self.workspaces.get(workspace).is_none() {
-                Self::finish_cleanup(task);
+                Self::finish_cleanup(task, None);
                 self.save(&mut inner);
                 drop(inner);
                 self.publish();
@@ -2059,7 +2059,7 @@ impl Tasks {
         };
         task.workspace = Some(workspace);
         if phase == WorkspacePhase::CleanedUp {
-            Self::finish_cleanup(task);
+            Self::finish_cleanup(task, None);
         }
         let Inner { saved, saver, .. } = &mut *inner;
         let _ = places.keep_with(saver, saved, None);

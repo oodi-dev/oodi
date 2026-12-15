@@ -376,3 +376,53 @@ async fn a_failed_schema_one_import_keeps_both_files_authoritative() {
     assert_eq!(restarted.tasks.list(), saved.tasks);
     assert!(database::inspect(path).unwrap().unwrap().1.is_some());
 }
+
+#[test]
+fn import_finishes_interrupted_cleanup() {
+    let dir = Scratch::new();
+    let mut saved = history(2);
+    saved.tasks[1].phase = Phase::Merged;
+    let mut places = crate::workspaces::Saved::default();
+    for task in &mut saved.tasks {
+        task.waits.push(Wait {
+            since: 1200,
+            until: None,
+            reason: AttentionReason::Question,
+        });
+        task.check_rounds.push(ChecksRound {
+            after: task.steps.len(),
+            head: None,
+            started_at: 1190,
+            ended_at: None,
+            state: ChecksState::Running,
+            done: 0,
+            total: 1,
+            failed: vec![],
+        });
+        task.workspace = Some(places.insert(|id| Workspace {
+            phase: WorkspacePhase::CleanedUp,
+            cleaned_up_at: Some(1234),
+            ..Workspace::new(id, "W".into(), "/repo".into(), Some(Owner::Task(task.id)))
+        }));
+    }
+    std::fs::write(
+        dir.path().join(FILE_NAME),
+        serde_json::to_vec(&saved).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join(crate::workspaces::FILE_NAME),
+        serde_json::to_vec(&places).unwrap(),
+    )
+    .unwrap();
+    saved_state::check_upgrade(dir.path()).unwrap();
+    let mgr = loaded_from(dir.path());
+    for task in mgr.tasks.list() {
+        assert_eq!(task.phase, Phase::Done);
+        assert_eq!(task.finished_at, Some(1234));
+        assert_eq!(task.waits[0].until, task.finished_at);
+        assert_eq!(task.check_rounds[0].ended_at, task.finished_at);
+        assert_eq!(task.steps, saved.tasks[0].steps);
+    }
+    assert_eq!(loaded_from(dir.path()).tasks.list(), mgr.tasks.list());
+}
