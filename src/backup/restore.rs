@@ -780,7 +780,9 @@ pub(super) fn swap(
     for what in brings
         .iter()
         .map(PathBuf::as_path)
-        .chain([Path::new(JOURNAL)])
+        // Even a JSON-only restore needs these paths on first startup.
+        .chain([Path::new(JOURNAL), Path::new(crate::database::NAME)])
+        .chain(crate::database::SIDECARS.map(Path::new))
     {
         let path = dir.join(what);
         if !old.iter().any(|old| old == what) && exists(&path) {

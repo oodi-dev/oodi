@@ -177,6 +177,8 @@ asks a server.
 - Format 2 can hold `oodi.db`. Format 1 still restores `epics.json` for
   import at startup. Close the staged database after rewriting paths. Move
   the old WAL, shared memory and rollback journal aside with the old state.
+  Check that another profile occupies none of those paths or `oodi.db`
+  before swapping, even for a JSON archive.
 - `swap` moves the old state to `state.before-restore-<time>` and the new one in,
   entry by entry, as profiles named `chats` or `epics` share those directories
   (`SHARED`), which mustn't be links. A directory where a state file goes is

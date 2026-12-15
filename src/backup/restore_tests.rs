@@ -723,7 +723,15 @@ fn shared_directories_that_are_links_are_refused() {
 #[test]
 fn profiles_named_like_state_files_stay() {
     let kept = ["state.users", "tasks.json.damaged-1", "state.last-backup"];
-    for name in ["state.paused", "state.passkeys", JOURNAL] {
+    for name in [
+        "state.paused",
+        "state.passkeys",
+        JOURNAL,
+        crate::database::NAME,
+    ]
+    .into_iter()
+    .chain(crate::database::SIDECARS)
+    {
         let dir = Scratch::new();
         profile(dir.path());
         std::fs::remove_file(dir.path().join("state.last-backup")).unwrap();
