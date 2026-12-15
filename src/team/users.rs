@@ -7,8 +7,6 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{Passkey, Uuid};
 
-use crate::connect::session;
-
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
@@ -34,7 +32,6 @@ pub struct Member {
     pub last_sign_in: Option<u64>,
     #[serde(default)]
     pub disabled: bool,
-    /// A list, so SSO identities can join passkeys later.
     #[serde(default)]
     pub sign_in: Vec<SignInMethod>,
     /// Signed-in browsers; a session cookie names one, so signing out ends
@@ -47,10 +44,23 @@ pub struct Member {
 pub struct MemberSession {
     /// Random, base64url; what the cookie signs.
     pub id: String,
-    /// The passkey it signed in with: removing that ends it.
-    pub passkey: String,
+    /// What it signed in with: removing that ends it.
+    #[serde(flatten)]
+    pub method: SessionMethod,
     pub created: u64,
     pub expires: u64,
+}
+
+/// The sign-in method a session came from.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionMethod {
+    /// A passkey, by credential ID.
+    Passkey(String),
+    Sso {
+        issuer: String,
+        subject: String,
+    },
 }
 
 /// Sessions kept per member; the oldest go first.
@@ -62,8 +72,32 @@ pub const MAX_INVITES: usize = 100;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+// Few of them, all in one store.
+#[allow(clippy::large_enum_variant)]
 pub enum SignInMethod {
     Passkey(MemberPasskey),
+    Sso(SsoIdentity),
+}
+
+/// An account at the identity provider. The issuer and subject name it;
+/// never its email, which can change hands.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct SsoIdentity {
+    pub issuer: String,
+    /// Entra's `oid`, Google's `sub`.
+    pub subject: String,
+    pub created: u64,
+    pub last_used: Option<u64>,
+    /// Asks the provider whether it still admits them. Never logged or
+    /// returned from the API; `None` if the provider gave none.
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+}
+
+impl SsoIdentity {
+    pub fn is(&self, issuer: &str, subject: &str) -> bool {
+        self.issuer == issuer && self.subject == subject
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -111,15 +145,41 @@ fn b64() -> base64::engine::GeneralPurpose {
 
 impl Member {
     pub fn passkeys(&self) -> impl Iterator<Item = &MemberPasskey> {
-        self.sign_in.iter().map(|method| match method {
-            SignInMethod::Passkey(passkey) => passkey,
+        self.sign_in.iter().filter_map(|method| match method {
+            SignInMethod::Passkey(passkey) => Some(passkey),
+            SignInMethod::Sso(_) => None,
         })
     }
 
     pub fn passkeys_mut(&mut self) -> impl Iterator<Item = &mut MemberPasskey> {
-        self.sign_in.iter_mut().map(|method| match method {
-            SignInMethod::Passkey(passkey) => passkey,
+        self.sign_in.iter_mut().filter_map(|method| match method {
+            SignInMethod::Passkey(passkey) => Some(passkey),
+            SignInMethod::Sso(_) => None,
         })
+    }
+
+    pub fn identities(&self) -> impl Iterator<Item = &SsoIdentity> {
+        self.sign_in.iter().filter_map(|method| match method {
+            SignInMethod::Sso(identity) => Some(identity),
+            SignInMethod::Passkey(_) => None,
+        })
+    }
+
+    pub fn identities_mut(&mut self) -> impl Iterator<Item = &mut SsoIdentity> {
+        self.sign_in.iter_mut().filter_map(|method| match method {
+            SignInMethod::Sso(identity) => Some(identity),
+            SignInMethod::Passkey(_) => None,
+        })
+    }
+
+    /// Whether they can still sign in with what a session came from.
+    fn has_method(&self, method: &SessionMethod) -> bool {
+        match method {
+            SessionMethod::Passkey(id) => self.passkeys().any(|p| p.id == *id),
+            SessionMethod::Sso { issuer, subject } => {
+                self.identities().any(|i| i.is(issuer, subject))
+            }
+        }
     }
 }
 
@@ -240,21 +300,50 @@ impl Store {
         self.members.iter_mut().find(|m| m.id == id)
     }
 
-    /// The enabled member whose live session `id` is, while its passkey
-    /// stays enrolled.
+    /// The member the provider's account `subject` signs in.
+    pub fn sso_member(&self, issuer: &str, subject: &str) -> Option<&Member> {
+        self.members
+            .iter()
+            .find(|m| m.identities().any(|i| i.is(issuer, subject)))
+    }
+
+    /// Ends sessions from any provider but `issuer` (all of them without
+    /// SSO). Returns whether there were any.
+    pub fn end_other_sso_sessions(&mut self, issuer: Option<&str>) -> bool {
+        let mut ended = false;
+        for member in &mut self.members {
+            member.sessions.retain(|s| match &s.method {
+                SessionMethod::Sso { issuer: from, .. } if Some(from.as_str()) != issuer => {
+                    ended = true;
+                    false
+                }
+                _ => true,
+            });
+        }
+        ended
+    }
+
+    /// The enabled member whose live session `id` is, while what it signed
+    /// in with is still theirs.
     pub fn signed_in(&self, id: &[u8; 16], now: u64) -> Option<&Member> {
         let id = b64().encode(id);
         self.members.iter().find(|m| {
             !m.disabled
-                && m.sessions.iter().any(|s| {
-                    s.id == id && s.expires > now && m.passkeys().any(|p| p.id == s.passkey)
-                })
+                && m.sessions
+                    .iter()
+                    .any(|s| s.id == id && s.expires > now && m.has_method(&s.method))
         })
     }
 
-    /// Records a new session for `member`, signed in with `passkey`; its ID
-    /// goes in the cookie.
-    pub fn start_session(&mut self, member: Uuid, passkey: &str, now: u64) -> Option<[u8; 16]> {
+    /// Records a new session for `member`, signed in with `method`, for
+    /// `lifetime` seconds; its ID goes in the cookie.
+    pub fn start_session(
+        &mut self,
+        member: Uuid,
+        method: SessionMethod,
+        now: u64,
+        lifetime: u64,
+    ) -> Option<[u8; 16]> {
         let member = self.member_mut(member)?;
         let mut id = [0u8; 16];
         aws_lc_rs::rand::fill(&mut id).ok()?;
@@ -264,9 +353,9 @@ impl Store {
         }
         member.sessions.push(MemberSession {
             id: b64().encode(id),
-            passkey: passkey.to_owned(),
+            method,
             created: now,
-            expires: now + session::SESSION_LIFETIME.as_secs(),
+            expires: now + lifetime,
         });
         Some(id)
     }
@@ -439,6 +528,7 @@ pub fn passkey_from_p256(credential_id: &[u8], x: &[u8], y: &[u8]) -> Result<Pas
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connect::session;
 
     fn member(role: Role, passkey: bool) -> Member {
         Member {
@@ -575,15 +665,19 @@ mod tests {
         let ada = member(Role::Member, true);
         let id = ada.id;
         store.members.push(ada);
-        let passkey = b64().encode(b"credential");
-        let laptop = store.start_session(id, &passkey, 1_000).unwrap();
-        let phone = store.start_session(id, &passkey, 1_000).unwrap();
+        let passkey = SessionMethod::Passkey(b64().encode(b"credential"));
+        let lifetime = session::SESSION_LIFETIME.as_secs();
+        let laptop = store
+            .start_session(id, passkey.clone(), 1_000, lifetime)
+            .unwrap();
+        let phone = store
+            .start_session(id, passkey.clone(), 1_000, lifetime)
+            .unwrap();
         assert!(store.end_session(&laptop).is_some());
         assert!(store.end_session(&laptop).is_none());
         assert!(store.signed_in(&laptop, 1_000).is_none());
         assert!(store.signed_in(&phone, 1_000).is_some());
         // Expired, or its passkey removed.
-        let lifetime = session::SESSION_LIFETIME.as_secs();
         assert!(store.signed_in(&phone, 1_000 + lifetime).is_none());
         store.members[0].sign_in.clear();
         assert!(store.signed_in(&phone, 1_000).is_none());
@@ -591,9 +685,13 @@ mod tests {
         let mut store = Store::empty("oodi.example.com");
         store.members.push(member(Role::Member, true));
         let id = store.members[0].id;
-        let first = store.start_session(id, &passkey, 1_000).unwrap();
+        let first = store
+            .start_session(id, passkey.clone(), 1_000, lifetime)
+            .unwrap();
         for _ in 0..MAX_SESSIONS {
-            store.start_session(id, &passkey, 1_000).unwrap();
+            store
+                .start_session(id, passkey.clone(), 1_000, lifetime)
+                .unwrap();
         }
         assert_eq!(store.members[0].sessions.len(), MAX_SESSIONS);
         assert!(store.signed_in(&first, 1_000).is_none());
@@ -642,7 +740,12 @@ mod tests {
         let id = admin.id;
         store.members.push(admin);
         let session = store
-            .start_session(id, &b64().encode(b"credential"), 1_000)
+            .start_session(
+                id,
+                SessionMethod::Passkey(b64().encode(b"credential")),
+                1_000,
+                60,
+            )
             .unwrap();
         store.save(&file).unwrap();
         let loaded = Store::load(&file, "oodi.example.com").unwrap();
@@ -653,5 +756,59 @@ mod tests {
         assert!(moved.signed_in(&session, 1_000).is_none());
         assert!(moved.needs_bootstrap());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Stores from before SSO, whose sessions name only a passkey.
+    #[test]
+    fn stores_from_before_sso_load_with_their_members_and_passkeys() {
+        let file = std::env::temp_dir().join(format!("oodi-users-{}.users", Uuid::new_v4()));
+        let mut store = Store::empty("oodi.example.com");
+        store.add(member(Role::Admin, true));
+        let mut json = serde_json::to_value(&store).unwrap();
+        let passkey = b64().encode(b"credential");
+        json["members"][0]["sessions"] = serde_json::json!([
+            { "id": b64().encode([7u8; 16]), "passkey": passkey, "created": 0, "expires": 2_000 }
+        ]);
+        crate::connect::write_private(&file, json.to_string().as_bytes()).unwrap();
+        let loaded = Store::load(&file, "oodi.example.com").unwrap();
+        assert!(loaded.enrolled(&passkey) && loaded.has_admin());
+        assert!(loaded.signed_in(&[7; 16], 1_000).is_some());
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn sso_sessions_last_while_the_identity_and_issuer_do() {
+        let mut store = Store::empty("oodi.example.com");
+        let mut ada = member(Role::Member, false);
+        let id = ada.id;
+        ada.sign_in.push(SignInMethod::Sso(SsoIdentity {
+            issuer: "https://idp".into(),
+            subject: "ada".into(),
+            created: 0,
+            last_used: None,
+            refresh_token: None,
+        }));
+        store.members.push(ada);
+        assert_eq!(store.sso_member("https://idp", "ada").unwrap().id, id);
+        assert!(store.sso_member("https://other", "ada").is_none());
+        let method = SessionMethod::Sso {
+            issuer: "https://idp".into(),
+            subject: "ada".into(),
+        };
+        let session = store.start_session(id, method.clone(), 0, 10).unwrap();
+        // It survives the file.
+        let json = serde_json::to_string(&store).unwrap();
+        let mut store: Store = serde_json::from_str(&json).unwrap();
+        assert!(store.signed_in(&session, 9).is_some());
+        assert!(store.signed_in(&session, 10).is_none());
+        assert!(!store.end_other_sso_sessions(Some("https://idp")));
+        let mut unlinked = store.clone();
+        unlinked.members[0].sign_in.clear();
+        assert!(unlinked.signed_in(&session, 9).is_none());
+        assert!(store.end_other_sso_sessions(None));
+        assert!(store.signed_in(&session, 9).is_none());
+        // An account at the provider isn't a passkey to fall back on.
+        store.members[0].role = Role::Admin;
+        assert!(!store.has_admin());
     }
 }

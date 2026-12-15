@@ -150,6 +150,13 @@ async function login(button) {
   });
 }
 
+// Team mode's identity provider, which returns to where this page was headed.
+function singleSignOn(link) {
+  const here = location.pathname + location.search + location.hash;
+  const then = location.pathname === '/connect/login' ? new URLSearchParams(location.search).get('then') : here;
+  if (then) link.href = `/sso/start?then=${encodeURIComponent(then)}`;
+}
+
 // Team mode's first admin: the access token (or a setup link from
 // `oodi team-setup`, whose code is in the fragment), a name, and a passkey.
 function bootstrap(form) {
@@ -253,6 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const origin = document.querySelector('main')?.dataset.origin;
   if (origin && origin !== location.origin) {
     for (const control of document.querySelectorAll('button, input')) control.disabled = true;
+    document.getElementById('sso')?.remove();
     const link = document.createElement('a');
     link.href = origin + '/';
     link.textContent = origin;
@@ -261,14 +269,31 @@ document.addEventListener('DOMContentLoaded', () => {
     status.append(link, '.');
     return;
   }
+  const ssoLink = document.getElementById('sso');
+  const enrollButton = document.getElementById('enroll');
+  let loginButton = document.getElementById('login');
+  let bootstrapForm = document.getElementById('bootstrap');
+  const joinForm = document.getElementById('join');
+  if (ssoLink) {
+    singleSignOn(ssoLink);
+    // With a provider, the first admin's setup shows only for a setup link.
+    if (bootstrapForm && new URLSearchParams(location.hash.slice(1)).has('setup')) {
+      document.getElementById('sign-in').hidden = true;
+      document.getElementById('setup').hidden = false;
+      loginButton = null;
+    } else {
+      bootstrapForm = null;
+    }
+  }
   if (!window.PublicKeyCredential) {
-    showStatus('This browser has no passkey support.');
+    if (ssoLink && loginButton) {
+      loginButton.hidden = true;
+      login(loginButton).catch(failed);
+    } else {
+      showStatus('This browser has no passkey support.');
+    }
     return;
   }
-  const enrollButton = document.getElementById('enroll');
-  const loginButton = document.getElementById('login');
-  const bootstrapForm = document.getElementById('bootstrap');
-  const joinForm = document.getElementById('join');
   if (enrollButton) enroll(enrollButton);
   if (loginButton) login(loginButton).catch(failed);
   if (bootstrapForm) bootstrap(bootstrapForm);

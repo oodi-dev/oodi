@@ -6163,7 +6163,7 @@
           "Team"
         ],
         "summary": "Remove a member",
-        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
+        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. A member who signs in through the identity provider (`sso`) can come back as a new one for as long as it lets them in; disable them to keep them out. At least one enabled admin with a passkey must remain. Admins only.",
         "operationId": "remove-a-member",
         "parameters": [
           {
@@ -11808,7 +11808,8 @@
           "panes",
           "tasks",
           "epics",
-          "workspaces"
+          "workspaces",
+          "sso"
         ],
         "properties": {
           "panes": {
@@ -11846,6 +11847,10 @@
               "null"
             ],
             "description": "Their home, if it exists, which is archived."
+          },
+          "sso": {
+            "type": "boolean",
+            "description": "Whether they sign in through the identity provider, and so can come\nback as a new member for as long as it lets them in."
           },
           "archived": {
             "type": [

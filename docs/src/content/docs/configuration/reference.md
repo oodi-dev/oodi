@@ -409,6 +409,21 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # skeleton = "/etc/skel"   # what new homes start as a copy of
 # trusted-proxies = ["127.0.0.1", "::1"]
 
+# Team mode: members sign in through Microsoft Entra ID or Google Workspace.
+# Accounts are made on first sign-in. Read when oodi starts, which fails if
+# the table is incomplete. This example is for Entra; with Google, set issuer
+# to "https://accounts.google.com", and hosted-domain and admins in place of
+# the roles.
+# [sso]
+# issuer = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0"   # your tenant's ID
+# client-id = "11111111-1111-1111-1111-111111111111"   # the app registration's
+# client-secret-file = "/etc/oodi/sso-secret"   # a file holding only the secret
+# admin-role = "oodi.admin"   # Entra: the app role that makes an admin
+# member-role = "oodi.member"   # Entra: if set, only this role or admin-role may sign in
+# session-hours = 12   # how long a sign-in lasts, at most 168
+# # hosted-domain = "example.com"   # Google: the Workspace domain accounts must belong to
+# # admins = ["ada@example.com"]   # Google: who is an admin
+
 # Wallpaper shader layers, bottom first (at most 8). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >
 # Wallpaper to explore shaders and parameters and copy the full TOML.

@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Team mode: members can sign in with Microsoft Entra ID or Google Workspace.
+  Set up `[sso]` and their accounts are made on first sign-in, with admins
+  named by an Entra app role or by address
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A128-team-sso-sign-in)).
+
 ### Changed
 
 - Chat keeps open questions and permission requests above the message box.

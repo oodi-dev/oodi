@@ -2,6 +2,14 @@ import type { MemberRemoval } from '../generated/protocol';
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+/** How a removed member could come back, and how to keep them out. */
+export function returnNote(removal: MemberRemoval, disabled: boolean): string {
+  if (!removal.sso) return 'Invite them again to bring them back, with a new home.';
+  return `They can come back through single sign-on, as a new member with a new home, for as long as your identity provider lets them in. To keep them out, ${
+    disabled ? 'leave them disabled' : 'disable them'
+  } instead.`;
+}
+
 /** What the remove confirmation says removing a member affects. */
 export function removalSummary(removal: MemberRemoval, me: string | null): string {
   const work = [

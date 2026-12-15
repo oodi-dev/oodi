@@ -30,6 +30,7 @@ let
       root = ../frontend;
       fileset = fs.unions [
         ../frontend/bun.lock
+        ../frontend/dev-sso-proxy.ts
         ../frontend/index.html
         ../frontend/package.json
         ../frontend/public

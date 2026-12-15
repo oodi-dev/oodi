@@ -1773,6 +1773,8 @@ pub struct FileConfig {
     pub notifications: NotificationConfig,
     /// Team mode: members sign in with passkeys at `url`.
     pub team: TeamConfig,
+    /// Team mode: members sign in through an identity provider.
+    pub sso: Option<SsoConfig>,
 }
 
 impl Default for FileConfig {
@@ -1840,6 +1842,7 @@ impl Default for FileConfig {
             log: LogConfig::default(),
             notifications: NotificationConfig::default(),
             team: TeamConfig::default(),
+            sso: None,
         }
     }
 }
@@ -1866,6 +1869,209 @@ pub struct TeamConfig {
     pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
+/// `[sso]`: members sign in through their company's identity provider
+/// (OpenID Connect). Used only in team mode; read when oodi starts. Checked as
+/// a whole, so a table that is incomplete or contradicts itself never loads.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(try_from = "SsoTable")]
+pub struct SsoConfig {
+    /// As the provider's discovery document and ID tokens name it.
+    pub issuer: String,
+    pub provider: SsoProvider,
+    pub client_id: String,
+    /// The file holding the client secret.
+    pub client_secret_file: std::path::PathBuf,
+    /// How long a sign-in lasts.
+    pub session_hours: u64,
+}
+
+impl SsoConfig {
+    /// Whether anyone can become an admin through the provider.
+    pub fn names_admins(&self) -> bool {
+        match &self.provider {
+            SsoProvider::Entra { admin_role, .. } => admin_role.is_some(),
+            SsoProvider::Google { admins, .. } => !admins.is_empty(),
+        }
+    }
+}
+
+/// The provider's own rules for who gets in, and who is an admin.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SsoProvider {
+    Entra {
+        tenant: uuid::Uuid,
+        /// The app role that makes an admin.
+        admin_role: Option<String>,
+        /// The app role needed to sign in, if set; the admin role suffices.
+        member_role: Option<String>,
+    },
+    Google {
+        /// What the `hd` claim must name; lowercase.
+        hosted_domain: String,
+        /// Admins' email addresses; lowercase.
+        admins: Vec<String>,
+    },
+}
+
+/// `[sso]` as written.
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct SsoTable {
+    issuer: Option<String>,
+    client_id: Option<String>,
+    client_secret_file: Option<String>,
+    admin_role: Option<String>,
+    member_role: Option<String>,
+    hosted_domain: Option<String>,
+    admins: Option<Vec<String>>,
+    session_hours: Option<u64>,
+}
+
+const DEFAULT_SSO_SESSION_HOURS: u64 = 12;
+/// The session cookie's own lifetime: 7 days.
+const MAX_SSO_SESSION_HOURS: u64 = crate::connect::session::SESSION_LIFETIME.as_secs() / 3600;
+const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+/// The tenant of personal Microsoft accounts.
+const MICROSOFT_CONSUMERS: uuid::Uuid =
+    uuid::Uuid::from_u128(0x9188040d_6c67_4c5b_b112_36a304b66dad);
+
+impl TryFrom<SsoTable> for SsoConfig {
+    type Error = String;
+
+    fn try_from(table: SsoTable) -> Result<Self, String> {
+        let given = |key: &str, value: Option<String>| match value.map(|v| v.trim().to_owned()) {
+            Some(value) if value.is_empty() => Err(format!("[sso] {key} is empty")),
+            value => Ok(value),
+        };
+        let required = |key: &str, value: Option<String>| {
+            given(key, value)?.ok_or_else(|| format!("[sso] needs {key}"))
+        };
+        let (issuer, tenant) = sso_issuer(&required("issuer", table.issuer)?)?;
+        let client_id = required("client-id", table.client_id)?;
+        let secret = required("client-secret-file", table.client_secret_file)?;
+        let client_secret_file = expand_home(&secret);
+        if !client_secret_file.is_absolute() {
+            return Err(format!(
+                "[sso] client-secret-file {secret:?} must be an absolute path, or start with ~/"
+            ));
+        }
+        let admin_role = given("admin-role", table.admin_role)?;
+        let member_role = given("member-role", table.member_role)?;
+        let hosted_domain = given("hosted-domain", table.hosted_domain)?;
+        let provider = match tenant {
+            Some(tenant) => {
+                if hosted_domain.is_some() || table.admins.is_some() {
+                    return Err(
+                        "[sso] hosted-domain and admins are for Google; with Microsoft Entra ID, \
+                         use admin-role and member-role"
+                            .into(),
+                    );
+                }
+                SsoProvider::Entra {
+                    tenant,
+                    admin_role,
+                    member_role,
+                }
+            }
+            None => {
+                if admin_role.is_some() || member_role.is_some() {
+                    return Err(
+                        "[sso] admin-role and member-role are for Microsoft Entra ID; with \
+                         Google, use admins"
+                            .into(),
+                    );
+                }
+                let hosted_domain = hosted_domain
+                    .ok_or("[sso] needs hosted-domain with Google, or any account could sign in")?
+                    .to_lowercase();
+                let admins: Vec<String> = table
+                    .admins
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|email| email.trim().to_lowercase())
+                    .collect();
+                if let Some(bad) = admins.iter().find(|email| !email.contains('@')) {
+                    return Err(format!("[sso] admins: {bad:?} isn't an email address"));
+                }
+                SsoProvider::Google {
+                    hosted_domain,
+                    admins,
+                }
+            }
+        };
+        let session_hours = table.session_hours.unwrap_or(DEFAULT_SSO_SESSION_HOURS);
+        if !(1..=MAX_SSO_SESSION_HOURS).contains(&session_hours) {
+            return Err(format!(
+                "[sso] session-hours must be from 1 to {MAX_SSO_SESSION_HOURS}"
+            ));
+        }
+        Ok(Self {
+            issuer,
+            provider,
+            client_id,
+            client_secret_file,
+            session_hours,
+        })
+    }
+}
+
+/// The issuer as its provider spells it, which discovery and ID tokens are
+/// matched against, and the tenant an Entra one names, `None` for Google's.
+/// Others, and Entra's shared ones, which any tenant's accounts could use, are
+/// refused. `http://localhost` stands in for either in tests.
+fn sso_issuer(issuer: &str) -> Result<(String, Option<uuid::Uuid>), String> {
+    let issuer = issuer.trim_end_matches('/');
+    if issuer == GOOGLE_ISSUER {
+        return Ok((issuer.to_owned(), None));
+    }
+    let unknown = || {
+        format!(
+            "[sso] issuer {issuer:?} must be https://login.microsoftonline.com/<tenant id>/v2.0 \
+             or {GOOGLE_ISSUER}"
+        )
+    };
+    let url = reqwest::Url::parse(issuer).map_err(|_| unknown())?;
+    let local = url.scheme() == "http" && url.host_str() == Some("localhost");
+    if !local && url.origin().ascii_serialization() != "https://login.microsoftonline.com"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(unknown());
+    }
+    let origin = url.origin().ascii_serialization();
+    if local && url.path() == "/" {
+        return Ok((origin, None));
+    }
+    let tenant = url
+        .path()
+        .strip_prefix('/')
+        .and_then(|path| path.strip_suffix("/v2.0"))
+        .ok_or_else(unknown)?;
+    let shared =
+        || format!("[sso] issuer {issuer:?} is shared by many tenants; use your own tenant's ID");
+    if ["common", "organizations", "consumers"].contains(&tenant) {
+        return Err(shared());
+    }
+    // The discovery document names the tenant by ID, whatever was asked for.
+    let tenant: uuid::Uuid = tenant.parse().map_err(|_| {
+        format!("[sso] issuer {issuer:?} must name the tenant by its ID, not a domain")
+    })?;
+    if tenant == MICROSOFT_CONSUMERS {
+        return Err(shared());
+    }
+    Ok((format!("{origin}/{tenant}/v2.0"), Some(tenant)))
+}
+
+/// What turns team mode on, as read at startup.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TeamStartup {
+    /// `[team] url`.
+    pub url: String,
+    pub sso: Option<SsoConfig>,
+}
+
 /// A path that is absolute once `~/` is expanded: a relative one would mean
 /// something else in each directory it's used from.
 fn absolute_path<'de, D: serde::Deserializer<'de>>(
@@ -1888,16 +2094,20 @@ fn team_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<
         .map_err(serde::de::Error::custom)
 }
 
-/// Reads config.toml once at startup: the config, and `[team] url`, which
-/// decides how browsers sign in, so it fails closed. A file that won't load
-/// still yields its team URL when it parses as TOML; an invalid team URL is
-/// an error. When it exists but can't be read or parsed and `team_was_on` (a
-/// users store exists), it's an error too, so a mistake elsewhere can't turn team mode off
-/// and let the token sign browsers in again; oodi must not start.
+/// Reads config.toml once at startup: the config, and `[team] url` and
+/// `[sso]`, which decide how browsers sign in, so they fail closed. A file that
+/// won't load still yields both when it parses as TOML; an invalid team URL,
+/// or with one an invalid `[sso]`, is an error. When it exists but can't be
+/// read or parsed and `team_was_on` (a users store exists), it's an error too,
+/// so a mistake elsewhere can't turn team mode off and let the token sign
+/// browsers in again; oodi must not start.
 pub async fn load_at_startup(
     path: &std::path::Path,
     team_was_on: bool,
-) -> (Result<FileConfig, String>, Result<Option<String>, String>) {
+) -> (
+    Result<FileConfig, String>,
+    Result<Option<TeamStartup>, String>,
+) {
     let fail_closed = |error: String| {
         if team_was_on {
             Err(error)
@@ -1922,36 +2132,44 @@ pub async fn load_at_startup(
     };
     match toml::from_str::<FileConfig>(&text) {
         Ok(config) => {
-            let team = Ok(config.team.url.clone());
+            let team = Ok(config.team.url.clone().map(|url| TeamStartup {
+                url,
+                sso: config.sso.clone(),
+            }));
             (resolve_remote_colors(config).await, team)
         }
         Err(error) => (
             Err(error.to_string()),
-            team_url_of(&text, path, team_was_on),
+            team_startup_of(&text, path, team_was_on),
         ),
     }
 }
 
-/// `[team] url` from config text that didn't load as a config.
-fn team_url_of(
+/// `[team] url` and `[sso]` from config text that didn't load as a config.
+fn team_startup_of(
     text: &str,
     path: &std::path::Path,
     team_was_on: bool,
-) -> Result<Option<String>, String> {
+) -> Result<Option<TeamStartup>, String> {
     let table = match toml::from_str::<toml::Table>(text) {
         Ok(table) => table,
         Err(error) if team_was_on => return Err(format!("{}: {error}", path.display())),
         Err(_) => return Ok(None),
     };
-    match table.get("team") {
-        None => Ok(None),
+    let url = match table.get("team") {
+        None => return Ok(None),
         Some(toml::Value::Table(team)) => match team.get("url") {
-            None => Ok(None),
-            Some(toml::Value::String(url)) => parse_team_url(url).map(Some),
-            Some(_) => Err("[team] url must be a string".into()),
+            None => return Ok(None),
+            Some(toml::Value::String(url)) => parse_team_url(url)?,
+            Some(_) => return Err("[team] url must be a string".into()),
         },
-        Some(_) => Err("team must be a table, like [team]".into()),
-    }
+        Some(_) => return Err("team must be a table, like [team]".into()),
+    };
+    let sso = table
+        .get("sso")
+        .map(|sso| SsoConfig::deserialize(sso.clone()).map_err(|e| format!("[sso]: {e}")))
+        .transpose()?;
+    Ok(Some(TeamStartup { url, sso }))
 }
 
 /// The team URL as an origin: `https://`, or `http://localhost` for tests.
@@ -3300,6 +3518,21 @@ pub fn generate_config_toml() -> String {
 # skeleton = "/etc/skel"   # what new homes start as a copy of
 # trusted-proxies = ["127.0.0.1", "::1"]
 
+# Team mode: members sign in through Microsoft Entra ID or Google Workspace.
+# Accounts are made on first sign-in. Read when oodi starts, which fails if
+# the table is incomplete. This example is for Entra; with Google, set issuer
+# to "https://accounts.google.com", and hosted-domain and admins in place of
+# the roles.
+# [sso]
+# issuer = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0"   # your tenant's ID
+# client-id = "11111111-1111-1111-1111-111111111111"   # the app registration's
+# client-secret-file = "/etc/oodi/sso-secret"   # a file holding only the secret
+# admin-role = "oodi.admin"   # Entra: the app role that makes an admin
+# member-role = "oodi.member"   # Entra: if set, only this role or admin-role may sign in
+# session-hours = {DEFAULT_SSO_SESSION_HOURS}   # how long a sign-in lasts, at most {MAX_SSO_SESSION_HOURS}
+# # hosted-domain = "example.com"   # Google: the Workspace domain accounts must belong to
+# # admins = ["ada@example.com"]   # Google: who is an admin
+
 # Wallpaper shader layers, bottom first (at most {MAX_WALLPAPER_SHADER_LAYERS}). A generator draws
 # new content; an effect processes every layer beneath it. Use Settings >
 # Wallpaper to explore shaders and parameters and copy the full TOML.
@@ -4589,7 +4822,10 @@ palette:
         let team = |text: &str, was_on: bool| {
             std::fs::write(&path, text).unwrap();
             let path = path.clone();
-            async move { load_at_startup(&path, was_on).await }
+            async move {
+                let (config, team) = load_at_startup(&path, was_on).await;
+                (config, team.map(|team| team.map(|team| team.url)))
+            }
         };
         let url = Some("https://oodi.example.com".to_owned());
         // Any TOML spelling of the table, even when the config doesn't load.
@@ -4632,6 +4868,133 @@ palette:
         assert_eq!(load_at_startup(&path, true).await.1, Ok(None));
         assert!(path.is_file());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const ENTRA: &str =
+        "https://login.microsoftonline.com/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55/v2.0";
+
+    /// In team mode, an `[sso]` that isn't complete stops startup, also when
+    /// something else keeps the config from loading.
+    #[tokio::test]
+    async fn startup_fails_closed_on_a_bad_sso_table() {
+        let dir = std::env::temp_dir().join(format!("oodi-sso-config-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let startup = |sso: String, rest: &str| {
+            let text = format!("{rest}\n[team]\nurl = \"https://oodi.example.com\"\n{sso}");
+            std::fs::write(&path, text).unwrap();
+            let path = path.clone();
+            async move { load_at_startup(&path, false).await.1 }
+        };
+        let complete = format!(
+            "[sso]\nissuer = \"{ENTRA}\"\nclient-id = \"app\"\nclient-secret-file = \"/secret\"\n"
+        );
+        for rest in ["", "bogus = 1"] {
+            assert_eq!(
+                startup(String::new(), rest).await.unwrap().unwrap().sso,
+                None
+            );
+            let sso = startup(complete.clone(), rest).await.unwrap().unwrap().sso;
+            assert_eq!(sso.unwrap().session_hours, 12);
+            for bad in [
+                "[sso]\n".to_owned(),
+                format!("[sso]\nissuer = \"{ENTRA}\"\n"),
+                complete.replace("client-id", "client-ident"),
+                complete.replace("/secret", "secret"),
+                complete.replace("\"app\"", "\" \""),
+            ] {
+                assert!(startup(bad.clone(), rest).await.is_err(), "{rest} {bad}");
+            }
+        }
+        std::fs::write(
+            &path,
+            "sso = 1\n[team]\nurl = \"https://oodi.example.com\"\n",
+        )
+        .unwrap();
+        assert!(load_at_startup(&path, false).await.1.is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sso_takes_one_tenant_or_one_workspace() {
+        let parse = |issuer: &str, rest: &str| {
+            toml::from_str::<FileConfig>(&format!(
+                "[sso]\nissuer = \"{issuer}\"\nclient-id = \"app\"\n\
+                 client-secret-file = \"/secret\"\n{rest}"
+            ))
+            .map(|file| file.sso.unwrap())
+            .map_err(|e| e.to_string())
+        };
+        let entra = parse(ENTRA, "admin-role = \"a\"\nmember-role = \"m\"").unwrap();
+        assert_eq!(entra.issuer, ENTRA);
+        assert!(matches!(entra.provider, SsoProvider::Entra { .. }));
+        assert!(entra.names_admins());
+        assert!(!parse(ENTRA, "member-role = \"m\"").unwrap().names_admins());
+        // However it's spelled, it's matched as Entra spells it.
+        for spelled in [
+            "https://login.microsoftonline.com/8C4C21F6-9D61-4B2F-A1AB-0C4A1F6D3A55/v2.0/",
+            "https://login.microsoftonline.com/8c4c21f69d614b2fa1ab0c4a1f6d3a55/v2.0",
+            "https://LOGIN.microsoftonline.com:443/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55/v2.0",
+        ] {
+            assert_eq!(parse(spelled, "").unwrap().issuer, ENTRA, "{spelled}");
+        }
+        let google = "https://accounts.google.com";
+        let sso = parse(
+            google,
+            "hosted-domain = \"Example.com\"\nadmins = [\"Ada@Example.com\"]",
+        )
+        .unwrap();
+        assert_eq!(
+            sso.provider,
+            SsoProvider::Google {
+                hosted_domain: "example.com".into(),
+                admins: vec!["ada@example.com".into()],
+            }
+        );
+        assert!(sso.names_admins());
+        let adminless = parse(google, "hosted-domain = \"example.com\"").unwrap();
+        assert!(!adminless.names_admins());
+        for issuer in [
+            "https://login.microsoftonline.com/common/v2.0",
+            "https://login.microsoftonline.com/organizations/v2.0",
+            "https://login.microsoftonline.com/consumers/v2.0",
+            "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+            "https://login.microsoftonline.com/9188040D-6C67-4C5B-B112-36A304B66DAD/v2.0",
+            "https://login.microsoftonline.com/9188040d6c674c5bb11236a304b66dad/v2.0",
+            "https://login.microsoftonline.com/COMMON/v2.0",
+            "https://login.microsoftonline.com/example.com/v2.0",
+            "https://login.microsoftonline.com/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55",
+            "http://login.microsoftonline.com/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55/v2.0",
+            "https://idp.example.com",
+            "http://127.0.0.1:9000",
+        ] {
+            assert!(parse(issuer, "").is_err(), "{issuer}");
+        }
+        // Google needs its domain, and no setting that wouldn't apply.
+        assert!(parse(google, "").is_err());
+        assert!(parse(google, "admins = [\"ada@example.com\"]").is_err());
+        let domain = "hosted-domain = \"example.com\"\n";
+        assert!(parse(google, &format!("{domain}member-role = \"m\"")).is_err());
+        assert!(parse(google, &format!("{domain}admins = [\"ada\"]")).is_err());
+        assert!(parse(ENTRA, domain).is_err());
+        assert!(parse(ENTRA, "admins = []").is_err());
+        assert!(parse(ENTRA, "member-role = \"\"").is_err());
+        for (hours, ok) in [(0, false), (1, true), (168, true), (169, false)] {
+            let parsed = parse(ENTRA, &format!("session-hours = {hours}"));
+            assert_eq!(parsed.is_ok(), ok, "{hours}");
+        }
+        assert!(parse("http://localhost:9000", domain).is_ok());
+        let example = generate_config_toml();
+        let table = example
+            .lines()
+            .skip_while(|line| *line != "# [sso]")
+            .take_while(|line| line.starts_with('#'))
+            .map(|line| line.trim_start_matches('#').trim_start())
+            .filter(|line| !line.starts_with("hosted-domain") && !line.starts_with("admins"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let file: FileConfig = toml::from_str(&table).unwrap();
+        assert_eq!(file.sso.unwrap().session_hours, DEFAULT_SSO_SESSION_HOURS);
     }
 
     #[test]

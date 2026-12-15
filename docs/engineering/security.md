@@ -193,6 +193,43 @@ members whose keys tests hold; `// browser-test-stack: team` seeds Ada
 sends passkey 401s to `/connect/login?then=<path>` (`lib/signIn.ts`), which
 Vite proxies with `/team/`; `signin.js` follows `then` only to its own
 origin, judged from the parsed URL.
+With `[sso]` (`team/sso.rs`; `config::SsoConfig`, checked as a whole and read
+once at startup with `[team] url`, so one that is incomplete, or whose secret
+file can't be read, stops startup), members also sign in at an OpenID Connect
+provider: one Entra tenant or one Google Workspace domain. `GET /sso/start`
+(public, rate-limited like the ceremonies) seals the state, nonce, PKCE
+verifier, and where to return (`return_to`, the same rule as `signin.js`'s)
+into `__Host-oodi_sso`, 10 minutes, `SameSite=Lax`, since `GET /sso/callback`
+is a cross-site navigation. The callback spends that state before it asks the
+provider anything, so a replay never does, trades the code (the
+`openidconnect` crate over our `reqwest`: no redirects, 10 s, 1 MiB), and
+checks the ID token's signature (RS256, PS256, or ES256, never HMAC), issuer,
+audience, nonce, expiry, and `nbf` (ours: the crate skips it; a minute's
+leeway), then the provider's rules (`identify`): Entra's `tid` and, if set,
+`member-role`; Google's `hd`. The answer is a page of our own whose `Refresh`
+goes on into the app, as a redirect from the provider's site would arrive
+without the `Strict` session cookie; it replaces the callback, which holds the
+code, in the history. Failures redirect to `/connect/login?sso=<code>`, which
+shows `Failure`'s fixed text; the log has the provider's error code, never its
+text, tokens, or codes. They clear the state cookie, unless the answer was to
+another start (an older tab's), so that the latest one can still finish.
+Discovery and keys are fetched on demand and kept an hour, or until a token
+names an unknown key.
+An account is `SignInMethod::Sso`, found by issuer and subject (Entra's `oid`,
+Google's `sub`), never by email: a member with the same address is someone
+else. The first sign-in makes the member; each one sets the role from the
+claims (`sso_admit`, which bypasses `Team::change`'s last-admin check, as the
+provider's demotion always applies) and replaces the refresh token, kept in
+`state.users` only. Google gives one only with the first consent, so a callback
+without one, for an account we hold none for, goes to the provider once more
+with `prompt=consent`. A `MemberSession` names its method (`SessionMethod`)
+and lasts `session-hours`; sessions from a provider no longer configured end at
+startup (`use_sso`). The sign-in page leads with the provider's button, and
+shows the first admin's setup form only for a setup link.
+Vite forwards `/sso/` with `dev-sso-proxy.ts`, not `server.proxy`, which logs
+URLs, and so codes, when the backend is down.
+`// browser-test-stack: team sso` runs a fake Entra tenant
+(`frontend/test-sso-provider.ts`), changed with `provider()`.
 Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed
 off; tabs name them from `ServerMessage::Members`, every member's id and
 name, sent on connect and when `Team::save` changes them, in the title bar

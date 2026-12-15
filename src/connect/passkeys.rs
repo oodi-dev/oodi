@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use axum::{
     extract::{DefaultBodyLimit, Path as UrlPath, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
     Extension, Json, Router,
@@ -637,8 +637,11 @@ const STYLE: &str = "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height
     display:grid;place-items:center;background:#f6f5f2;color:#222}\
     @media (prefers-color-scheme:dark){body{background:#17171a;color:#e8e8e8}}\
     main{max-width:26rem;padding:1.5rem}h1{font-size:1.4rem;margin:0 0 .5rem}\
-    button{font:inherit;padding:.6rem 1.1rem;border-radius:.5rem;border:0;\
+    button,.button{font:inherit;padding:.6rem 1.1rem;border-radius:.5rem;border:1px solid #3b6fd8;\
     background:#3b6fd8;color:#fff;cursor:pointer}button:disabled{opacity:.6}\
+    .button{display:inline-block;text-decoration:none}\
+    button.secondary{background:transparent;color:inherit;border-color:#8888}\
+    [role=alert]{border-left:3px solid #d33;padding-left:.7rem}\
     #status{min-height:1.5em;opacity:.8}code{font-size:.9em}\
     label{display:block;margin:0 0 .8rem}input{display:block;width:100%;box-sizing:border-box;\
     font:inherit;margin-top:.25rem;padding:.45rem .6rem;border-radius:.4rem;border:1px solid #8888;\
@@ -804,10 +807,16 @@ pub fn routes(auth: Arc<Auth>) -> Router {
     Router::new()
         .route(
             "/connect/login",
-            get(|State(auth): State<Arc<Auth>>| async move {
+            get(|State(auth): State<Arc<Auth>>, uri: Uri| async move {
                 // Team mode signs members in here instead.
                 if let Some(team) = crate::team::get() {
-                    return Ok(team.login_page());
+                    let failure = uri
+                        .query()
+                        .unwrap_or_default()
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix("sso="))
+                        .and_then(crate::team::sso::Failure::from_code);
+                    return Ok(team.login_page(failure));
                 }
                 Ok::<_, Refusal>(passkeys(&auth)?.login_page())
             }),

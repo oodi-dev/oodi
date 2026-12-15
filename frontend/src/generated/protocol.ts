@@ -1369,6 +1369,11 @@ to: MemberName | null,
  */
 home: string | null,
 /**
+ * Whether they sign in through the identity provider, and so can come
+ * back as a new member for as long as it lets them in.
+ */
+sso: boolean,
+/**
  * Where their home was archived to (once removed).
  */
 archived: string | null,

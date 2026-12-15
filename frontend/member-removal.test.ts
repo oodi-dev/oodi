@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { removalSummary } from './src/lib/memberRemoval';
+import { removalSummary, returnNote } from './src/lib/memberRemoval';
 
 describe('removalSummary', () => {
   const removal = {
@@ -9,6 +9,7 @@ describe('removalSummary', () => {
     workspaces: 0,
     to: { id: 'a', name: 'Ada' },
     home: '/m/bob',
+    sso: false,
     archived: null,
     archive_error: null,
   };
@@ -29,5 +30,10 @@ describe('removalSummary', () => {
     expect(removalSummary({ ...removal, panes: 0, tasks: 0, epics: 0, to: null, home: null }, null)).toBe(
       'They own no tasks, epics, or workspaces.',
     );
+  });
+  test('says who can come back without an invite', () => {
+    expect(returnNote(removal, false)).toContain('Invite them again');
+    expect(returnNote({ ...removal, sso: true }, false)).toContain('To keep them out, disable them instead.');
+    expect(returnNote({ ...removal, sso: true }, true)).toContain('leave them disabled instead');
   });
 });
