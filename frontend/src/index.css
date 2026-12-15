@@ -93,6 +93,11 @@
   /* Override the editor's inline ten-row limit for long drafts. */
   max-height: clamp(22px, 100cqh - 190px, 220px) !important;
 }
+/* Keep Send in view when the actions need to scroll in a narrow split. */
+[data-chat-requests] + [data-chat-composer-row] .astryx-chat-composer > :last-child > :last-child {
+  flex-direction: row-reverse;
+  overflow-x: auto;
+}
 @container (height < 210px) {
   [data-chat-dock]:has([data-chat-requests]) {
     max-height: calc(100cqh - 30px);
@@ -100,7 +105,7 @@
   /* Share a row with Send when the dock has room for only one line. */
   [data-chat-requests] + [data-chat-composer-row] .astryx-chat-composer > :last-child {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(5rem, 1fr) auto;
     align-items: center;
     padding: 4px;
   }

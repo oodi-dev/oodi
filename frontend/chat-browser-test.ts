@@ -442,7 +442,7 @@ async function checkSplitRequest(page: Page, pane: string) {
     await settled(page);
     assert(await chat.getByRole('region', { name: 'Question' }).evaluate((el) => el === document.activeElement));
   };
-  await say(page, pane, 'async question then finish');
+  await say(page, pane, 'async question');
   await collapse.click();
   await clickMarker();
   await collapse.click();
@@ -455,6 +455,31 @@ async function checkSplitRequest(page: Page, pane: string) {
   await page.setViewportSize({ width: 1000, height: 267 });
   await settled(page);
   await checkRequestFits(chat);
+
+  // A running turn adds Send now and Stop beside Send. Keep space to type.
+  const narrow = await page.request.post(`${url}/api/panes/${pane}/split`, {
+    data: { direction: 'right', select: false },
+  });
+  assert(narrow.ok(), await narrow.text());
+  await page.setViewportSize({ width: 800, height: 300 });
+  await settled(page);
+  const input = composer(page, pane);
+  await clickInPlace(input);
+  await page.keyboard.type('continue');
+  await chat.getByRole('button', { name: 'Send now', exact: true }).waitFor();
+  await settled(page);
+  const width = await input.evaluate((el) => el.clientWidth);
+  assert(width >= 72, `Message shrank to ${width}px`);
+  const send = chat.getByRole('button', { name: 'Send', exact: true });
+  assert(
+    await send.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }),
+    'Send was clipped',
+  );
+  await send.click();
+  await shows(page, pane, 'Received continue');
 }
 
 const browser = await launchBrowser();
