@@ -261,8 +261,8 @@ async fn nothing_acts_after_a_restore_until_resumed() {
     oodi(&fixture, &["automation", "resume"]).await;
     let said = oodi(&fixture, &["automation"]).await;
     assert_eq!(said.trim(), "Automation runs.");
-    until("the merge", async || {
-        get(&fixture, due).await["phase"] == "merged"
+    until("the merge and cleanup", async || {
+        get(&fixture, due).await["phase"] == "done"
     })
     .await;
     assert!(lines(&calls)
@@ -393,8 +393,8 @@ async fn an_auto_merge_waits_for_its_worktree() {
     }
     std::fs::rename(&away, &worktree).unwrap();
     fixture.request("POST", &action, retry).await.unwrap();
-    until("the merge", async || {
-        get(&fixture, id).await["phase"] == "merged"
+    until("the merge and cleanup", async || {
+        get(&fixture, id).await["phase"] == "done"
     })
     .await;
 }
