@@ -127,7 +127,7 @@ many passkeys they have. Its menu on each member:
 | Make admin, Make member | Changes the role |
 | Disable | Signs them out and closes every tab and connection they opened, within seconds. They can't sign in until enabled again |
 | Enable | Lets them sign in again; their old sessions stay ended |
-| Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home |
+| Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home. Someone who signs in through [single sign-on](sso.md#removing-access) can come back without an invite; disable them instead to keep them out |
 
 At least one enabled admin with a passkey must remain, so the last one can't
 be demoted, disabled, or removed.

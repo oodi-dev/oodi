@@ -173,6 +173,31 @@ try {
     assert.notEqual(id, Bob.id);
   });
 
+  await step('removing a member says they can come back through the provider', async () => {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ignoreHTTPSErrors: true });
+    const admin = await context.newPage();
+    await admin.goto(url);
+    await pick(admin, root.name);
+    await terminal(admin);
+    await admin.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    const settings = admin.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: 'Members', exact: true }).click();
+    const remove = async (name: string) => {
+      await settings.getByRole('button', { name: `Manage ${name}` }).click();
+      await admin.getByRole('menuitem', { name: 'Remove' }).click();
+    };
+    const dialog = admin.getByRole('alertdialog');
+    await remove(bob.name);
+    await dialog.getByText('They can come back through single sign-on').waitFor();
+    await dialog.getByText('To keep them out, disable them instead.').waitFor();
+    assert.equal(await dialog.getByText('Invite them again').count(), 0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    // A member with only a passkey does need an invite.
+    await remove(Bob.name);
+    await dialog.getByText('Invite them again to bring them back').waitFor();
+    await context.close();
+  });
+
   await step('a member disabled here stays out, whatever the provider says', async () => {
     const { id } = await me(page);
     const response = await fetch(`${url}/api/team/members/${id}`, {

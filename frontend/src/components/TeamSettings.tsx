@@ -30,7 +30,7 @@ import type {
 } from '../generated/protocol';
 import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
-import { removalSummary } from '../lib/memberRemoval';
+import { removalSummary, returnNote } from '../lib/memberRemoval';
 import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
 import { useStore } from '../state/store';
@@ -177,16 +177,19 @@ export function MembersSettings({ me }: { me: TeamMe }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   // What removing the member being confirmed affects, or why it can't say.
   // Removing waits for it: no one is removed without seeing what it does.
-  const [removal, setRemoval] = useState<{ id: string; summary?: string; error?: string } | null>(null);
+  const [removal, setRemoval] = useState<{ id: string; summary?: string; back?: string; error?: string } | null>(null);
   const [previews, setPreviews] = useState(0);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   useEffect(() => {
     if (confirm?.kind !== 'remove') return;
-    const { id } = confirm.member;
+    const { id, disabled } = confirm.member;
     let current = true;
     setRemoval(null);
     call<MemberRemoval>(`/api/team/members/${id}/removal`)
-      .then((found) => current && setRemoval({ id, summary: removalSummary(found, me.id) }))
+      .then(
+        (found) =>
+          current && setRemoval({ id, summary: removalSummary(found, me.id), back: returnNote(found, disabled) }),
+      )
       .catch((failure: unknown) => current && setRemoval({ id, error: message(failure) }));
     return () => {
       current = false;
@@ -393,7 +396,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
               ? `Couldn’t check what they own: ${preview.error}`
               : `Their passkeys are removed, and every tab and connection they opened closes. ${
                   preview?.summary ?? 'Checking what they own…'
-                } Invite them again to bring them back, with a new home.`
+                } ${preview?.back ?? ''}`
             : 'They are signed out, every tab and connection they opened closes, and they can’t sign in until enabled again.'
         }
         actionLabel={confirm?.kind === 'remove' ? (preview?.error ? 'Try again' : 'Remove') : 'Disable'}

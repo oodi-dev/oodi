@@ -23,6 +23,9 @@ pub struct MemberRemoval {
     pub to: Option<MemberName>,
     /// Their home, if it exists, which is archived.
     pub home: Option<String>,
+    /// Whether they sign in through the identity provider, and so can come
+    /// back as a new member for as long as it lets them in.
+    pub sso: bool,
     /// Where their home was archived to (once removed).
     pub archived: Option<String>,
     /// Why their home couldn't be archived (once removed).
@@ -262,6 +265,7 @@ mod tests {
         // Previewed, nothing changes. A promoted workspace isn't counted:
         // it runs as its task's owner.
         let planned = MemberRemoval {
+            sso: false,
             panes: 2,
             tasks: 1,
             epics: 1,

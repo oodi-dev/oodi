@@ -320,6 +320,9 @@ impl Team {
         }
         let to = store.successor(id, by);
         let removal = MemberRemoval {
+            sso: self
+                .sso()
+                .is_some_and(|sso| member.identities().any(|i| i.issuer == sso.issuer())),
             to: to
                 .and_then(|to| store.member(to))
                 .map(|m| super::MemberName {
@@ -654,7 +657,7 @@ pub(crate) async fn preview_removal(
     operation_id = "remove-a-member",
     security(("token" = []), ("member" = [])),
     summary = "Remove a member",
-    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. At least one enabled admin with a passkey must remain. Admins only.",
+    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. A member who signs in through the identity provider (`sso`) can come back as a new one for as long as it lets them in; disable them to keep them out. At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
     responses(
         (status = 200, description = "Removed: what was affected", body = MemberRemoval),
