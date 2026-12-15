@@ -122,14 +122,16 @@ fn read(db: &Connection) -> Result<Saved> {
 }
 
 fn snapshot(db: &Connection, path: &Path) -> Result<()> {
-    discovery::create_private_file(path)?;
-    db.backup(rusqlite::MAIN_DB, path, rusqlite::backup::NO_PROGRESS)?;
-    Connection::open(path)?.execute_batch("PRAGMA journal_mode=DELETE")?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(path)?
-        .sync_all()?;
-    sync_dir(path)
+    // A failed or interrupted backup must never look like a finished copy.
+    with_sibling(path, true, |temp| {
+        db.backup(rusqlite::MAIN_DB, temp, rusqlite::backup::NO_PROGRESS)?;
+        Connection::open(temp)?.execute_batch("PRAGMA journal_mode=DELETE")?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(temp)?
+            .sync_all()?;
+        Ok(())
+    })
 }
 
 fn sync_dir(path: &Path) -> Result<()> {
@@ -268,10 +270,8 @@ fn writable(path: &Path) -> Result<Connection> {
 /// Build and checkpoint a private sibling. Preflight discards it instead of
 /// publishing it. JSON remains authoritative until the rename.
 fn build(path: &Path, saved: &Saved, publish: bool) -> Result<()> {
-    let temp = path.with_file_name(format!("{NAME}.new-{}", uuid::Uuid::new_v4()));
-    discovery::create_private_file(&temp)?;
-    let result = (|| -> Result<()> {
-        let mut db = writable(&temp)?;
+    with_sibling(path, publish, |temp| {
+        let mut db = writable(temp)?;
         wal(&db)?;
         apply(&mut db, 0, MIGRATIONS, Some(saved))?;
         // Close alone can silently fail to checkpoint a full disk.
@@ -280,13 +280,21 @@ fn build(path: &Path, saved: &Saved, publish: bool) -> Result<()> {
             return Err("couldn't checkpoint the imported database".into());
         }
         db.close().map_err(|(_, error)| error)?;
+        Ok(())
+    })
+}
+
+fn with_sibling(path: &Path, publish: bool, fill: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let temp = path.with_file_name(format!("{NAME}.new-{}", uuid::Uuid::new_v4()));
+    discovery::create_private_file(&temp)?;
+    let result = fill(&temp).and_then(|()| {
         if publish {
             std::fs::rename(&temp, path)?;
         } else {
             std::fs::remove_file(&temp)?;
         }
         sync_dir(path)
-    })();
+    });
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -564,6 +572,25 @@ mod tests {
         assert!(loaded.report.errors[0].contains(NAME));
         assert_eq!(fs::read(dir.join("epics.json")).unwrap(), json);
         assert!(!dir.join(NAME).exists());
+    }
+
+    #[test]
+    fn failed_copy_does_not_publish_a_migration_backup() {
+        let scratch = Scratch::new();
+        let dir = scratch.path();
+        let mut db = Database::open(dir, Some(&example())).unwrap();
+        let conn = db.connection.as_mut().unwrap();
+        // SQLite refuses to back up a source with an active write transaction.
+        conn.execute_batch("BEGIN IMMEDIATE; DELETE FROM epics")
+            .unwrap();
+        assert!(migrate(conn, &dir.join(NAME), 1, &[MIGRATIONS[0], "SELECT 1"]).is_err());
+        conn.execute_batch("ROLLBACK").unwrap();
+        assert!(read(conn).unwrap() == example());
+        assert!(!fs::read_dir(dir).unwrap().any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("oodi.db.before-")));
     }
 
     #[test]

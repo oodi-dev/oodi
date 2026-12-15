@@ -101,7 +101,8 @@ reason in the banner and Health. It leaves the JSON in place and tries
 again on restart.
 
 Append migrations to `MIGRATIONS`. The count applied is `PRAGMA user_version`.
-Before migrating an existing database, SQLite's backup API writes a private
+Before migrating an existing database, oodi uses SQLite's backup API to
+write a private sibling. Only the synced copy gets the name
 `oodi.db.before-v<target>-<uuid>`. All pending migrations, row validation and
 the version change share a transaction. Keep transactions synchronous and
 inside the store locks.
