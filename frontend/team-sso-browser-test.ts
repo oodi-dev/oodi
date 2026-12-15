@@ -152,8 +152,11 @@ for (const type of [chromium, webkit]) {
       await terminal(admin);
       assert.equal((await me(admin)).role, 'admin');
       await provider({ users: [{ ...root, roles: ['oodi.member'] }] });
-      await admin.evaluate(() => fetch('/team/logout', { method: 'POST' }));
-      await admin.goto(url);
+      // Its socket closes, and the app goes to the sign-in page by itself.
+      await Promise.all([
+        admin.waitForURL(/\/connect\/login/),
+        admin.evaluate(() => void fetch('/team/logout', { method: 'POST' })),
+      ]);
       await pick(admin, root.name);
       await terminal(admin);
       assert.equal((await me(admin)).role, 'member');
