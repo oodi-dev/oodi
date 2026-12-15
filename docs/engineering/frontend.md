@@ -195,7 +195,8 @@ In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 scroller with Views (`pinTop`), which measures the two together; the drawer
 keeps it beside its close button. `useTeamMe` reads who is signed in from the store;
 `useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`
-message. Draw members with `MemberAvatar`. Initials use the theme's accent and
+message. Draw members with `MemberAvatar`, which shows the photo whose version
+that message gave (`memberPhotos`), else initials. Initials use the theme's accent and
 its ink, which `astryx-theme.ts` keeps readable in every palette.
 Long names and emails scroll within the menu's details, so its items stay in
 view in short windows. The items have IDs, so a live role change doesn't

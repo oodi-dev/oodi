@@ -6341,6 +6341,116 @@
         ]
       }
     },
+    "/api/team/members/{member_id}/avatar": {
+      "get": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Get a member's photo",
+        "description": "Their profile photo, which oodi fetched from the identity provider when they last signed in through it: a PNG, JPEG, or WebP of at most 1 MiB. For every member, not only admins. Revalidate it with its `ETag`.",
+        "operationId": "get-member-photo",
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "description": "Member ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The one `If-None-Match` names is current"
+          },
+          "400": {
+            "description": "A malformed ID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such member, no photo of them, or team mode is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "token": []
+          },
+          {
+            "member": []
+          }
+        ]
+      }
+    },
     "/api/team/invites": {
       "get": {
         "tags": [
@@ -11786,7 +11896,7 @@
       },
       "MemberName": {
         "type": "object",
-        "description": "A member's id and display name: what every tab gets, to name pane owners.",
+        "description": "A member's id, display name, and photo: what every tab gets, to name pane\nowners and draw avatars.",
         "required": [
           "id",
           "name"
@@ -11798,6 +11908,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of their photo, at `/api/team/members/{id}/avatar`; `null`\nwithout one."
           }
         }
       },

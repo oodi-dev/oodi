@@ -91,10 +91,10 @@ export function AccountMenu({ me, closeSurfaces }: { me: TeamMe; closeSurfaces: 
           {...props}
         >
           {rail ? (
-            <MemberAvatar name={me.name} />
+            <MemberAvatar id={me.id} name={me.name} />
           ) : (
             <HStack gap={2} vAlign="center" className="min-w-0">
-              <MemberAvatar name={me.name} />
+              <MemberAvatar id={me.id} name={me.name} />
               <span className="truncate">{me.name}</span>
             </HStack>
           )}

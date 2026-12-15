@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Team mode: avatars show members' profile photos from Microsoft Entra ID or
+  Google Workspace, updated each time they sign in
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A133-sso-profile-photos)).
 - In team mode, your avatar in the top-left corner shows who is signed in.
   Its menu opens your account settings and, for admins, Members, and signs
   you out. Settings → Members shows avatars too

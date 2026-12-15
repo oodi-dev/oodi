@@ -226,13 +226,26 @@ with `prompt=consent`. A `MemberSession` names its method (`SessionMethod`)
 and lasts `session-hours`; sessions from a provider no longer configured end at
 startup (`use_sso`). The sign-in page leads with the provider's button, and
 shows the first admin's setup form only for a setup link.
+After the callback answers, a task fetches the member's photo
+(`Team::fetch_photo`, `team/photos.rs`), so it can't delay or fail a sign-in:
+Google's `picture` claim, only from `https://*.googleusercontent.com`, or
+Microsoft Graph's `/me/photo/$value` with the access token (scope
+`User.Read`), which is kept nowhere else. No redirects, 1 MiB, and PNG, JPEG,
+or WebP by content, never SVG. None, or one that breaks these rules, removes
+the old photo; an answer that says nothing (errors, redirects) keeps it. Photos
+are owner-only files in `state.avatars`, named `<member>-<version>`;
+`Member::photo` holds the version, and `Team::save` deletes files no member
+names. `GET /api/team/members/{id}/avatar` serves them to any member, checks the
+content again, and revalidates by `ETag`, so a signed-out browser shows none.
+In tests with an `http://localhost` issuer, photos come from the issuer's origin.
 Vite forwards `/sso/` with `dev-sso-proxy.ts`, not `server.proxy`, which logs
 URLs, and so codes, when the backend is down.
 `// browser-test-stack: team sso` runs a fake Entra tenant
 (`frontend/test-sso-provider.ts`), changed with `provider()`.
 Panes have owners (`Pane::owner`, in `PaneSnapshot`, saved and handed
-off; tabs name them from `ServerMessage::Members`, every member's id and
-name, sent on connect and when `Team::save` changes a name, email, or role
+off; tabs name them from `ServerMessage::Members`, every member's id,
+name, and photo version, sent on connect and when `Team::save` changes one of
+these, an email, or a role
 (which tell a tab to refetch `/api/team/me`, `useSyncTeamMe`), in the title bar
 or corner and the switcher's window rows): the member a request or command acts as (`Principal::member`) is
 scoped onto its future with `team::acting` (a task-local: `protect_team`

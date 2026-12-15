@@ -132,6 +132,7 @@ use crate::{
         crate::team::api::list_members,
         crate::team::api::change_member,
         crate::team::api::preview_removal,
+        crate::team::api::member_photo,
         crate::team::api::remove_member,
         crate::team::api::list_invites,
         crate::team::api::create_invite,

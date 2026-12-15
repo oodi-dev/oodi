@@ -32,6 +32,11 @@ In the [Microsoft Entra admin center](https://entra.microsoft.com):
    **Assignment required?** to **Yes**, so only people you assign get in.
    Otherwise everyone in the tenant can sign in, unless you set `member-role`.
 6. Under **Users and groups**, assign people, and pick their role.
+7. Back in the app registration, under **API permissions**, check that
+   Microsoft Graph's delegated permission **User.Read** is listed, and add it
+   if not. oodi asks for it to fetch [profile photos](#profile-photos). Select
+   **Grant admin consent**, so people aren't asked themselves. If your tenant
+   doesn't let people consent to apps, nobody can sign in without this.
 
 Save the secret in a file only oodi's account can read, then add the provider
 to `config.toml`:
@@ -115,6 +120,18 @@ Keep one admin with a passkey, so you can still get in when the provider is
 down or the client secret has expired. The first admin can also be set up with
 `oodi team-setup` on the server (see [The first admin](access.md#the-first-admin)).
 
+## Profile photos
+
+Avatars show people's photos from Entra or Google, and their initials without
+one. oodi's server fetches the photo each time someone signs in through the
+provider, so a new one shows after their next sign-in. Browsers get photos
+only from oodi.
+
+oodi takes PNG, JPEG, and WebP photos of up to 1 MiB. It keeps them in
+`state.avatars` beside `state.json`, readable only by the server's account, and
+deletes a member's photo when they are removed. A problem with a photo never
+stops a sign-in; oodi's log says what it was.
+
 ## Removing access
 
 To keep someone out, disable them in **Settings → Members**, as well as
@@ -141,7 +158,7 @@ The sign-in page says what kind of problem it was, and oodi's log says more.
 If the provider itself reports a redirect URI that doesn't match, register
 exactly `[team] url` followed by `/sso/callback`.
 
-oodi asks the provider for your members' basic profile and email address, and
-for permission to check on their access later. It keeps that permission, a
+oodi asks the provider for your members' basic profile, photo, and email
+address, and for permission to check on their access later. It keeps that permission, a
 refresh token, in `state.users` beside `state.json`, readable only by the
 server's account. Members' shells run as that account, so they can read it too.

@@ -1523,9 +1523,10 @@ pub enum ServerMessage {
     TaskProfiles {
         profiles: Vec<crate::tasks::profiles::TaskProfile>,
     },
-    /// Every team member's id and name, to name pane owners; sent on connect
-    /// (empty outside team mode) and when a name, email, or role changes, so
-    /// tabs refetch `/api/team/me`.
+    /// Every team member's id, name, and photo version, to name pane owners
+    /// and draw avatars; sent on connect (empty outside team mode) and when
+    /// one of these, an email, or a role changes, so tabs refetch
+    /// `/api/team/me`.
     Members {
         members: Vec<crate::team::MemberName>,
     },
