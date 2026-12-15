@@ -1568,6 +1568,15 @@ try {
       await page.setViewportSize({ width: 900, height });
       await expectUsageInView();
       assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
+      // A reconnect indicator changes the scrollable content height before the user scrolls.
+      if (!expand && height === 330) {
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+        });
+        await nav.locator('[data-frame-status] [role="progressbar"]').waitFor();
+        await settled(page);
+      }
       await navBody.evaluate((body) => (body.scrollTop = 0));
       await settled(page);
       assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
@@ -1588,6 +1597,12 @@ try {
           await settled(page);
           assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, `task dot count ${count} at ${height}px`);
         }
+      }
+      if (!expand && height === 330) {
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setControlConnectionState('connected');
+        });
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await expectUsageInView();

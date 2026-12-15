@@ -185,6 +185,8 @@ sidebar reveals the selected link. Keep following it as Views and the status
 move in or out of the scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes (including extra rows
 of task dots on the rail). Scrolling the link fully back into view resumes it.
+Compare only the observed sizes to distinguish reflow from manual scrolling.
+A reconnect indicator below the link can change the scroll height alone.
 
 Live panes uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.

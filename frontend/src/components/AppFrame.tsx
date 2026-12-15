@@ -160,8 +160,9 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   useEffect(() => {
     if (!scroller || !topEl) return;
     const link = agentsTab && scroller.querySelector(`[data-agents-page="${agentsTab}"]`);
-    // Reflow can clamp scrollTop before ResizeObserver runs.
-    const layout = () => `${scroller.clientHeight}:${scroller.scrollHeight}`;
+    // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
+    // sizes. Content below the link can change scrollHeight without a callback.
+    const layout = () => `${scroller.clientHeight}:${topEl.offsetHeight}`;
     let lastLayout = layout();
     let lastTop = scroller.scrollTop;
     const onScroll = () => {
