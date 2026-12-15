@@ -1061,7 +1061,7 @@ mod tests {
     }
 
     #[test]
-    fn automated_prompts_leave_codex_questions_open() {
+    fn prompts_leave_codex_questions_open() {
         let (mut host, _) = codex_states("codex-question.jsonl");
         assert_eq!(host.transcript.state().pending.len(), 1);
         host.command(HostCommand::prompt("Continue the task"), true);
@@ -1074,6 +1074,8 @@ mod tests {
             }
         ));
         host.command(HostCommand::prompt("Blue"), false);
+        assert_eq!(host.transcript.state().pending.len(), 1);
+        host.typed("Blue");
         assert!(host.transcript.state().pending.is_empty());
     }
 

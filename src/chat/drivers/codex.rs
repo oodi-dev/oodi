@@ -1478,7 +1478,12 @@ impl Codex {
                     .iter()
                     .map(|(id, text)| (id.clone(), json!({ "answers": [text] })))
                     .collect();
-                (json!({ "answers": answers }), "answered".into())
+                let outcome = if answers.is_empty() {
+                    "dismissed"
+                } else {
+                    "answered"
+                };
+                (json!({ "answers": answers }), outcome.into())
             }
             Pending::AsyncQuestions(count) => {
                 // Only the user's answers belong in the steer.
@@ -1518,6 +1523,11 @@ impl Codex {
             Pending::Elicitation(fields) => {
                 let accept = option == Some("accept") || !answer.answers.is_empty();
                 let action = if accept { "accept" } else { "decline" };
+                let outcome = if !accept && fields.as_ref().is_some_and(|f| !f.is_empty()) {
+                    "dismissed"
+                } else {
+                    action
+                };
                 let content = match (accept, fields) {
                     (true, Some(fields)) => Value::Object(
                         answer
@@ -1532,7 +1542,7 @@ impl Codex {
                 };
                 (
                     json!({ "action": action, "content": content }),
-                    action.into(),
+                    outcome.into(),
                 )
             }
         };
@@ -1722,17 +1732,6 @@ impl Driver for Codex {
                 }
                 let input = self.input(&text, &images)?;
                 let now = self.running && delivery == Delivery::Now;
-                // A typed reply has no question ID. Codex receives it as ordinary input.
-                self.pending.retain(|request_id, (_, request)| {
-                    if automated || !matches!(request, Pending::AsyncQuestions(_)) {
-                        return true;
-                    }
-                    out.event(ChatEvent::RequestDone {
-                        request_id: request_id.clone(),
-                        outcome: Some("answered".into()),
-                    });
-                    false
-                });
                 self.queue_prompt(text, images.len() as u32, input, now, automated, out);
                 if !now {
                     return Ok(());
@@ -1816,6 +1815,29 @@ impl Driver for Codex {
 mod tests {
     use super::*;
     use crate::chat::drivers::fixtures;
+
+    #[test]
+    fn skipping_an_elicitation_dismisses_only_forms() {
+        for (params, outcome) in [
+            (
+                json!({"mode":"form","requestedSchema":{"properties":{"name":{"type":"string"}}}}),
+                "dismissed",
+            ),
+            (json!({"mode":"url","url":"https://example.org"}), "decline"),
+        ] {
+            let mut codex = Codex::new(Options::default());
+            let mut out = Out::default();
+            codex.on_request(json!(7), "mcpServer/elicitation/request", &params, &mut out);
+            codex.answer("7", Answer::default(), &mut out).unwrap();
+            assert_eq!(
+                out.writes[0]["result"],
+                json!({"action":"decline","content":null})
+            );
+            assert!(
+                matches!(out.events.last(), Some(ChatEvent::RequestDone { outcome: Some(s), .. }) if s == outcome)
+            );
+        }
+    }
 
     #[test]
     fn elicitation_answers_have_the_requested_json_types() {
@@ -2918,7 +2940,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_steers_answer_all_async_questions_only() {
+    fn typed_steers_leave_questions_open_until_skipped() {
         let mut codex = Codex::new(Options::default());
         codex.thread = Some("t".into());
         let mut out = Out::default();
@@ -2940,18 +2962,18 @@ mod tests {
         codex
             .command(HostCommand::prompt("The interactive default"), &mut out)
             .unwrap();
-        assert_eq!(out.events.len(), 3);
-        for event in &out.events[..2] {
-            assert!(matches!(event,ChatEvent::RequestDone {outcome:Some(s),..} if s == "answered"));
+        assert!(matches!(
+            out.events.as_slice(),
+            [ChatEvent::UserMessage { .. }]
+        ));
+        let mut skipped = Out::default();
+        for id in ["async:a", "async:b", "7"] {
+            codex.answer(id, Answer::default(), &mut skipped).unwrap();
+            assert!(
+                matches!(skipped.events.last(), Some(ChatEvent::RequestDone { request_id, outcome: Some(s) }) if request_id == id && s == "dismissed")
+            );
         }
-        assert!(matches!(out.events[2], ChatEvent::UserMessage { .. }));
-        assert!(codex
-            .answer("async:a", Answer::default(), &mut out)
-            .is_err());
-        assert!(codex
-            .answer("async:b", Answer::default(), &mut out)
-            .is_err());
-        assert!(codex.pending.contains_key("7"));
+        assert_eq!(skipped.writes, [json!({"id":7,"result":{"answers":{}}})]);
         assert_eq!(out.writes.len(), 1);
         assert_eq!(out.writes[0]["method"], "turn/steer");
         assert_eq!(

@@ -717,7 +717,7 @@ export function AgentUsageView() {
     <VStack
       ref={rootRef}
       gap={6}
-      className={panes.length === 0 ? 'h-full' : undefined}
+      className="absolute inset-y-0 -inset-x-4 overflow-auto px-4"
       data-agent-usage={panes.length > 0 || undefined}
       tabIndex={-1}
       data-agent-section="usage"

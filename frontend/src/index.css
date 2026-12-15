@@ -66,6 +66,54 @@
   }
 }
 
+/* Keep the request header and a strip of transcript above the composer.
+   Float the scroll button in that strip instead of reserving another row. */
+[data-chat-scroller] > :last-child:has([data-chat-requests]) {
+  background: var(--btm-chat-background);
+}
+[data-chat-scroller] > :last-child:has([data-chat-requests]) > :first-child {
+  position: absolute;
+  inset: auto 0 100%;
+  pointer-events: none;
+}
+[data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
+  pointer-events: auto;
+}
+[data-chat-dock]:has([data-chat-requests]) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100cqh - 44px);
+}
+[data-chat-requests] + [data-chat-composer-row] {
+  flex-shrink: 0;
+  max-height: max(44px, 100cqh - 116px);
+  overflow-y: auto;
+}
+[data-chat-requests] + [data-chat-composer-row] [contenteditable] {
+  /* Override the editor's inline ten-row limit for long drafts. */
+  max-height: clamp(22px, 100cqh - 190px, 220px) !important;
+}
+/* Keep Send in view when the actions need to scroll in a narrow split. */
+[data-chat-requests] + [data-chat-composer-row] .astryx-chat-composer > :last-child > :last-child {
+  flex-direction: row-reverse;
+  overflow-x: auto;
+}
+@container (height < 210px) {
+  [data-chat-dock]:has([data-chat-requests]) {
+    max-height: calc(100cqh - 30px);
+  }
+  /* Share a row with Send when the dock has room for only one line. */
+  [data-chat-requests] + [data-chat-composer-row] .astryx-chat-composer > :last-child {
+    display: grid;
+    grid-template-columns: minmax(5rem, 1fr) auto;
+    align-items: center;
+    padding: 4px;
+  }
+  [data-chat-requests] + [data-chat-composer-row] textarea {
+    height: 32px;
+  }
+}
+
 /* Native color input drawn as a plain swatch. */
 .btm-color-swatch {
   appearance: none;
@@ -775,13 +823,41 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 }
 
 /* An Agents view page's section (list, detail) with the keyboard. */
-[data-agent-section]:focus-visible {
+[data-agent-section]:not([data-agent-section='usage']):focus-visible,
+#agents-usage:has(> [data-agent-section]:focus-visible) {
   outline: 2px solid var(--color-text-primary);
-  outline-offset: -2px;
-  border-radius: 4px;
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+
+/* Extend both epic scrollports into the gutter without moving their contents.
+   The inner grid uses display: contents until the planner is beside it. */
+[data-epic-page][data-agent-split],
+[data-epic-page] > [data-epic-details] {
+  margin: -8px;
+  padding: 8px;
+}
+
+/* Keep scrolling rows inside the detail while its own outline is visible. */
+[data-agent-section='detail']:focus-visible > [data-epic-page][data-agent-split] {
+  clip-path: inset(8px 0);
+}
+
+[data-agent-section][role='tabpanel'] {
+  scroll-margin: 8px;
+}
+
+/* Usage scrolls by keyboard. Its narrower frame owns the ring. */
+[data-agent-section='usage']:focus-visible {
+  outline: none;
+  clip-path: inset(0 16px);
 }
 
 /* A Usage chart with the keyboard, whose arrows move through time. */
+.btm-usage-chart {
+  scroll-margin-block: 4px;
+}
+
 .btm-usage-chart:focus-visible {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 2px;
