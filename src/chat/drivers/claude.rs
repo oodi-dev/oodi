@@ -724,7 +724,11 @@ impl Claude {
         out.event(ChatEvent::RequestDone {
             request_id: request_id.into(),
             outcome: Some(if pending.question {
-                "answered".into()
+                if response["behavior"] == "deny" {
+                    "dismissed".into()
+                } else {
+                    "answered".into()
+                }
             } else {
                 answer_outcome(&response)
             }),
@@ -1504,6 +1508,25 @@ mod tests {
                 &mut out
             )
             .is_err());
+    }
+
+    #[test]
+    fn skipping_a_question_denies_the_tool_without_interrupting() {
+        let mut claude = driver();
+        let mut out = Out::default();
+        let (_, line) = fixtures::load("claude-question.jsonl")
+            .into_iter()
+            .find(|(incoming, line)| *incoming && line["type"] == "control_request")
+            .unwrap();
+        let id = line["request_id"].as_str().unwrap().to_owned();
+        claude.receive(line, &mut out);
+        claude.answer(&id, Answer::default(), &mut out).unwrap();
+        let reply = &out.writes[0]["response"]["response"];
+        assert_eq!(reply["behavior"], "deny");
+        assert_ne!(reply["interrupt"], true);
+        assert!(
+            matches!(out.events.last(), Some(ChatEvent::RequestDone { outcome: Some(s), .. }) if s == "dismissed")
+        );
     }
 
     #[test]
