@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { SideNav, SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
@@ -143,27 +143,70 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
     closeSurfaces();
     setOverlay({ mode: 'prompt', title: 'New session', value: '', action: 'new-session' });
   };
+  const agentsRoute = parseAgentsPath(location.pathname);
+  const agentsTab = agentsRoute?.tab;
   const [pinTop, setPinTop] = useState(true);
   const [topEl, setTopEl] = useState<HTMLDivElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  // The drawer is expanded whatever the saved setting.
+  const statusScrolls = collapsed && !drawer ? shortRail : shortNav;
+  // Keep tracking across Views remounts, even when background task dots change the pin.
+  const followPage = useRef(true);
+  useEffect(() => {
+    followPage.current = true;
+  }, [agentsTab, collapsed, drawer, statusScrolls, scroller]);
   // The marker is display: contents; its parent is SideNav's scroller.
   const bodyRef = useCallback((el: HTMLDivElement | null) => setScroller(el?.parentElement ?? null), []);
   useEffect(() => {
     if (!scroller || !topEl) return;
+    const link = agentsTab && scroller.querySelector(`[data-agents-page="${agentsTab}"]`);
+    // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
+    // sizes. Content below the link can change scrollHeight without a callback.
+    const layout = () => `${scroller.clientHeight}:${topEl.offsetHeight}`;
+    let lastLayout = layout();
+    let lastTop = scroller.scrollTop;
+    const onScroll = () => {
+      if (!link || scroller.scrollTop === lastTop) return;
+      lastTop = scroller.scrollTop;
+      if (lastLayout !== layout()) {
+        lastLayout = layout();
+        return;
+      }
+      const view = scroller.getBoundingClientRect();
+      const row = link.getBoundingClientRect();
+      const padding = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+      const above = Math.min(padding, lastTop);
+      const below = Math.min(padding, scroller.scrollHeight - scroller.clientHeight - lastTop);
+      followPage.current = row.top >= view.top + above - 0.5 && row.bottom <= view.bottom - below + 0.5;
+    };
     const measure = () => {
       // The list's room with them pinned: unpinned, it shares the scroller.
       const room = pinTop ? scroller.clientHeight : scroller.clientHeight - topEl.offsetHeight;
-      setPinTop(room >= MIN_SESSION_LIST_HEIGHT + (pinTop ? 0 : PIN_HYSTERESIS));
+      const pin = room >= MIN_SESSION_LIST_HEIGHT + (pinTop ? 0 : PIN_HYSTERESIS);
+      setPinTop(pin);
+      // Wait for Views to settle. The scroller's scroll padding clears both fades.
+      if (pin === pinTop && link && followPage.current) link.scrollIntoView({ block: 'nearest' });
+      lastTop = scroller.scrollTop;
+      lastLayout = layout();
+    };
+    const onResize = () => {
+      followPage.current = true;
+      measure();
     };
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
     observer.observe(topEl);
-    return () => observer.disconnect();
-  }, [scroller, topEl, pinTop]);
+    if (link) {
+      scroller.addEventListener('scroll', onScroll);
+      window.addEventListener('resize', onResize);
+    }
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [scroller, topEl, pinTop, agentsTab, collapsed, drawer, statusScrolls]);
   const agentsShown = isAgentsPath(location.pathname);
-  const agentsRoute = parseAgentsPath(location.pathname);
-  // The drawer is expanded whatever the saved setting.
-  const statusScrolls = collapsed && !drawer ? shortRail : shortNav;
   const needsYou = useNeedsYou();
   const top = (
     <div ref={setTopEl}>

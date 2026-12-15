@@ -1531,6 +1531,87 @@ try {
   await setTailscale(null);
   await expanded(true);
 
+  const prefixKey = async (key: string) => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press(key);
+  };
+  // Usage is the last page. Keep the entire link clear of the scroll fades and fixed controls.
+  const expectUsageInView = async () => {
+    await settled(page);
+    await waitForAsync(page, () => {
+      const body = document.querySelector('.btm-nav-body')!.parentElement!;
+      const link = body.querySelector('[data-agents-page="usage"][aria-current="page"]');
+      if (!link) return false;
+      const view = body.getBoundingClientRect();
+      const row = link.getBoundingClientRect();
+      const style = getComputedStyle(body);
+      const top = Math.min(body.scrollTop, parseFloat(style.scrollPaddingTop));
+      const bottom = Math.min(body.scrollHeight - body.clientHeight - body.scrollTop, parseFloat(style.scrollPaddingBottom));
+      const x = row.left + row.width / 2;
+      return (
+        row.top >= view.top + top - 1 &&
+        row.bottom <= view.bottom - bottom + 1 &&
+        link.contains(document.elementFromPoint(x, row.top + 1)) &&
+        link.contains(document.elementFromPoint(x, row.bottom - 1))
+      );
+    });
+  };
+  for (const expand of [true, false]) {
+    await expanded(expand);
+    await page.setViewportSize({ width: 1150, height: 530 });
+    await settled(page);
+    await prefixKey('u');
+    await page.waitForURL(/\/agents\/usage$/);
+    await expectUsageInView();
+    // Task dots grow Views both inside the scroller and pinned above it.
+    for (const height of expand ? [330] : [330, 450]) {
+      await page.setViewportSize({ width: 900, height });
+      await expectUsageInView();
+      assert(await navBody.evaluate((body) => body.scrollTop > 0), 'Usage requires scrolling in a short window');
+      // A reconnect indicator changes the scrollable content height before the user scrolls.
+      if (!expand && height === 330) {
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+        });
+        await nav.locator('[data-frame-status] [role="progressbar"]').waitFor();
+        await settled(page);
+      }
+      await navBody.evaluate((body) => (body.scrollTop = 0));
+      await settled(page);
+      assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, 'manual scrolling sticks');
+      if (!expand) {
+        for (const count of [1, 5, 0]) {
+          await page.evaluate(async (count) => {
+            const { useStore } = await import('/src/state/store.tsx' as string);
+            useStore.setState({
+              tasks: Array.from({ length: count }, (_, i) => ({
+                id: i + 1,
+                phase: 'running',
+                attention: null,
+                steps: [{ kind: 'implement', launched: true }],
+              })),
+            });
+          }, count);
+          await waitForAsync(page, (n) => document.querySelectorAll('nav [data-task-dot]').length === n, count);
+          await settled(page);
+          assert.equal(await navBody.evaluate((body) => body.scrollTop), 0, `task dot count ${count} at ${height}px`);
+        }
+      }
+      if (!expand && height === 330) {
+        await page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          useStore.getState().setControlConnectionState('connected');
+        });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expectUsageInView();
+    }
+    await pageLink('live').click();
+    await page.waitForURL(/\/agents\/live$/);
+  }
+  await expanded(true);
+
   // Many cores: the CPU plot groups them so its bars stay left of the average.
   const cores = await context.newPage();
   await cores.routeWebSocket(/\/ws\/sysstat/, (ws) => {
@@ -1655,10 +1736,6 @@ try {
       throw new Error(`${step} at ${page.url()} (${page.viewportSize()?.width}px): focus on ${at}`);
     });
   const viewHasFocus = (step: string) => focusOn('[data-agents-view]', step);
-  const prefixKey = async (key: string) => {
-    await page.keyboard.press('Control+a');
-    await page.keyboard.press(key);
-  };
   const filterThenSwitch = async (key: string, query: string, to: RegExp) => {
     await page.keyboard.press('/');
     await focusOn('[data-agent-filter] input', `/ before prefix ${key}`);
