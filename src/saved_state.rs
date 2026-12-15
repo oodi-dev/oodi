@@ -547,8 +547,14 @@ impl Files {
             "workspaces",
             &mut report,
         );
+        let empty = epics::Saved::default();
+        let saved = match &self.epics {
+            Read::Parsed(value) => value,
+            _ => &empty,
+        };
         tasks.value.prepare(
             &mut places.value,
+            saved,
             tasks.complete,
             true,
             tasks.next_id,
@@ -557,11 +563,6 @@ impl Files {
         let pair = database::Pair {
             tasks: tasks.value.saved,
             places: places.value,
-        };
-        let empty = epics::Saved::default();
-        let saved = match &self.epics {
-            Read::Parsed(value) => value,
-            _ => &empty,
         };
         if upgrade && !self.database {
             database::try_import(&self.dir, saved, &pair)
@@ -592,6 +593,7 @@ impl Files {
         let mut epics = settle(dir.join(epics::FILE_NAME), files.epics, pair, &mut report);
         tasks.value.prepare(
             &mut workspaces.value,
+            &epics.value,
             tasks.complete,
             files.legacy,
             tasks.next_id,
@@ -1538,5 +1540,53 @@ mod tests {
         mgr.tasks
             .restore(dir.path(), loaded.tasks, loaded.workspaces);
         assert_eq!(mgr.tasks.list().len(), 3);
+    }
+
+    #[test]
+    fn import_reserves_task_numbers_kept_only_in_history() {
+        for planner in [false, true] {
+            let dir = Scratch::new();
+            if planner {
+                let mut epic = epics::new_epic(1, "Epic".into(), None);
+                epic.planner = Some(epics::Planner {
+                    briefed: true,
+                    unheard: vec![epics::Heard {
+                        task: 1,
+                        entry: "Done".into(),
+                    }],
+                });
+                database::schema_one(
+                    dir.path(),
+                    &epics::Saved {
+                        next_id: 2,
+                        epics: vec![epic],
+                    },
+                );
+            } else {
+                let mgr = manager();
+                let id = create(&mgr, spec()).unwrap();
+                let mut task = mgr.tasks.get(id).unwrap();
+                task.blocked = Some(tasks::Blocked {
+                    after: vec![2],
+                    until: Some(10),
+                });
+                std::fs::write(
+                    dir.path().join(tasks::FILE_NAME),
+                    serde_json::to_vec(&tasks::Saved {
+                        next_id: 2,
+                        tasks: vec![task],
+                        stopped_at: None,
+                    })
+                    .unwrap(),
+                )
+                .unwrap();
+            }
+            let (mgr, _) = start(dir.path());
+            assert_eq!(
+                create(&mgr, spec()).unwrap(),
+                if planner { 2 } else { 3 },
+                "planner={planner}"
+            );
+        }
     }
 }

@@ -1662,6 +1662,7 @@ impl File {
     pub(crate) fn prepare(
         &mut self,
         places: &mut crate::workspaces::Saved,
+        epics: &crate::epics::Saved,
         complete: bool,
         legacy: bool,
         task_floor: u64,
@@ -1703,6 +1704,18 @@ impl File {
                 .iter()
                 .flat_map(|t| t.dependencies.iter().map(|d| d.task)),
         );
+        // Even a deleted task can still appear in a timeline or planner queue.
+        let waits = saved
+            .tasks
+            .iter()
+            .filter_map(|t| t.blocked.as_ref())
+            .flat_map(|b| b.after.iter().copied());
+        let news = epics
+            .epics
+            .iter()
+            .filter_map(|e| e.planner.as_ref())
+            .flat_map(|p| p.unheard.iter().map(|h| h.task));
+        let used = used.chain(waits).chain(news);
         saved.next_id = saved
             .next_id
             .max(task_floor)
