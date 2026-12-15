@@ -1786,6 +1786,7 @@ mod middleware_tests {
             format!("/ws/pane/{pane}"),
             format!("/ws/panes/{pane}/agent-host/x"),
             format!("/api/panes/{pane}/chat"),
+            format!("/api/team/members/{pane}/avatar"),
         ] {
             assert_eq!(route(Method::GET, path), None);
         }
