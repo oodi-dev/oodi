@@ -654,7 +654,7 @@ async fn main() {
         if db
             .lock()
             .unwrap()
-            .paused(automation.paused())
+            .paused(automation.pause())
             .unwrap_or_else(|e| state_error(e.to_string()))
         {
             automation.recover_pause();

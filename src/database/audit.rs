@@ -283,13 +283,11 @@ impl Backups {
     }
 }
 
-pub(super) fn local(tx: &Transaction, action: &str) -> Result<()> {
-    Actor::local().append(tx, action, "server", None)
-}
-
-pub(super) fn restore(tx: &Transaction) -> Result<()> {
+pub(super) fn restore(tx: &Transaction, at: u64) -> Result<()> {
     tx.execute("INSERT OR IGNORE INTO automation_pause VALUES(1)", [])?;
-    local(tx, "restore")
+    let mut entry = Actor::local().entry("restore", "server", None);
+    entry.time = at;
+    entry.insert(tx)
 }
 
 impl Database {
@@ -299,9 +297,9 @@ impl Database {
 
     // Import a legacy pause once. A crash after unlinking the file but
     // before committing a resume leaves the database guard in place.
-    pub fn paused(&mut self, file: bool) -> Result<bool> {
+    pub fn paused(&mut self, file: Option<crate::pause::AutomationPause>) -> Result<bool> {
         if self.members.is_none() {
-            return Ok(file);
+            return Ok(file.is_some());
         }
         let tx = self
             .connection
@@ -312,11 +310,15 @@ impl Database {
             tx.query_row("SELECT EXISTS(SELECT 1 FROM automation_pause)", [], |r| {
                 r.get(0)
             })?;
-        if file && !guarded {
-            restore(&tx)?;
+        if let Some(pause) = file.filter(|_| !guarded) {
+            let at = pause
+                .restored_at
+                .filter(|&t| t <= i64::MAX as u64)
+                .unwrap_or_else(crate::tasks::now);
+            restore(&tx, at)?;
         }
         tx.commit()?;
-        Ok(file || guarded)
+        Ok(file.is_some() || guarded)
     }
 
     pub fn resume(

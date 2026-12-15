@@ -738,11 +738,11 @@ pub fn backup_members(dir: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
     Ok(Some(members::import(&tx, path)?.into_bytes()))
 }
 
-pub fn end_access(dir: &Path) -> Result<usize> {
+pub fn end_access(dir: &Path, restored_at: u64) -> Result<usize> {
     let mut db = writable(&dir.join(NAME))?;
     let tx = db.transaction()?;
     if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? >= 4 {
-        audit::restore(&tx)?;
+        audit::restore(&tx, restored_at)?;
     }
     let count: i64 = tx.query_row("SELECT count(id) FROM members", [], |r| r.get(0))?;
     tx.execute_batch(

@@ -581,12 +581,12 @@ fn sessions_invites_and_tokens_end() {
         let restored_team = team(new.path());
         {
             let mut db = restored_team.database().lock().unwrap();
-            assert!(db.paused(true).unwrap());
-            assert!(db.paused(true).unwrap());
+            assert!(db.paused(Some(Default::default())).unwrap());
+            assert!(db.paused(Some(Default::default())).unwrap());
             assert!(db.resume(|| Err("unlink failed".into())).is_err());
-            assert!(db.paused(false).unwrap());
+            assert!(db.paused(None).unwrap());
             db.resume(|| Ok(())).unwrap();
-            assert!(!db.paused(false).unwrap());
+            assert!(!db.paused(None).unwrap());
             let log = db
                 .audit_page(&crate::audit::Filter {
                     subject: Some("server".into()),

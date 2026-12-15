@@ -265,7 +265,8 @@ removes the file first and stays paused if that fails. Tabs learn of it through 
 Schema 4 adds the team audit log and a one-row `automation_pause` table.
 Restore sets the guard and appends the restore while ending member access
 in the staged database. With an imported team, an older restore's `state.paused`
-imports both in one transaction. Either guard pauses the server. Resume
+imports both in one transaction using the restore time from the file when
+available. Either guard pauses the server. Resume
 removes the file before committing the deletion of the database guard and
 the audit entry. A failed commit or crash leaves the database guard in
 place. Only after commit does the server wake automation. Check and clear
