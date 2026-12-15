@@ -23,11 +23,11 @@ export type CheckSummary = {
   failed: { names: string[]; reason: string } | null;
 };
 
-/** The hourly checks with the identity provider, summed up; `null` with nobody to check. */
+/** The hourly checks of members with access, summed up; `null` without any the provider signs in. */
 export function checkSummary(
-  members: Pick<MemberView, 'name' | 'linked' | 'suspended' | 'checked' | 'check_error'>[],
+  members: Pick<MemberView, 'name' | 'linked' | 'disabled' | 'suspended' | 'checked' | 'check_error'>[],
 ): CheckSummary | null {
-  const checked = members.filter((member) => member.linked && !member.suspended);
+  const checked = members.filter((member) => member.linked && !member.disabled && !member.suspended);
   if (!checked.length) return null;
   const failed = checked.filter((member) => member.check_error !== null);
   const times = (failed.length ? failed : checked).map((member) => member.checked ?? 0);

@@ -21,6 +21,7 @@ test('sums up the checks with the provider', () => {
   const member = (name: string, checked: number | null, check_error: string | null = null, suspended = false) => ({
     name,
     linked: true,
+    disabled: false,
     suspended,
     checked,
     check_error,
@@ -33,6 +34,10 @@ test('sums up the checks with the provider', () => {
     failed: { names: ['Bob', 'Cy'], reason: 'Down.' },
   });
   expect(checkSummary([member('Ada', null, 'Down.')])?.at).toBeNull();
+  // Disabled members are checked too, but have no access to keep.
+  const off = { ...member('Bob', 5, 'Down.'), disabled: true };
+  expect(checkSummary([off])).toBeNull();
+  expect(checkSummary([member('Ada', 10), off])).toEqual({ at: 10, failed: null });
   expect(failedTitle(['Bob', 'Cy'], 'Google')).toBe('Couldn’t check Bob and Cy with Google');
   expect(failedTitle(['A', 'B', 'C'], 'Google')).toBe('Couldn’t check 3 members with Google');
 });
