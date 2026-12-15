@@ -1219,7 +1219,7 @@ impl Team {
                 &format!(
                     "<h1>Join {host}</h1>\
                      <p>This team doesn't use invites. Sign in with your company account.</p>\
-                     <p><a class=\"button\" href=\"/sso/start\">Sign in with {}</a></p>",
+                     <p><a class=\"button\" href=\"{origin}/sso/start\">Sign in with {}</a></p>",
                     provider.name()
                 ),
             );

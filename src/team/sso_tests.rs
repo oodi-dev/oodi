@@ -766,10 +766,15 @@ fn names_and_emails_are_made_to_fit() {
     assert_eq!(display(Some(&"x".repeat(500)), None).0.len(), MAX_NAME);
 }
 
-async fn page(team: &Team, failure: Option<Failure>) -> String {
-    let body = team.login_page(failure).into_body();
-    let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+async fn text(response: Response) -> String {
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
     String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+async fn page(team: &Team, failure: Option<Failure>) -> String {
+    text(team.login_page(failure)).await
 }
 
 /// With SSO, no admin having a passkey doesn't put the setup form first.
@@ -1234,6 +1239,10 @@ async fn turning_sso_on_settles_invites_and_passkeys() {
         assert!(team.invites().is_empty());
         let refused = team.create_invite(Role::Member, None);
         assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+        // An invite link sent before leads to the provider, at the team's URL.
+        let html = text(team.join_page()).await;
+        assert!(html.contains(&format!("href=\"{ORIGIN}/sso/start\"")));
+        assert!(!html.contains("id=\"join\""));
         let html = page(&team, None).await;
         assert!(html.contains("Use it first to link your Microsoft account"));
         assert!(html.contains("Admins sign in with it, then link in Settings → Account."));
