@@ -243,9 +243,23 @@ function focusPageSection(from: Element) {
 }
 
 /** The Tasks page's text filter; Escape clears it, then goes to the list. */
-export function TasksFilter({ filter, onChange }: { filter: string; onChange: (filter: string) => void }) {
+export function TasksFilter({
+  filter,
+  onChange,
+  onDismiss,
+}: {
+  filter: string;
+  onChange: (filter: string) => void;
+  onDismiss?: () => void;
+}) {
   return (
-    <div data-agent-filter>
+    <div
+      data-agent-filter
+      onClick={(e) => {
+        // Astryx refocuses the input after its clear button runs.
+        if ((e.target as Element).closest('button')) onDismiss?.();
+      }}
+    >
       <TextInput
         type="search"
         label="Filter tasks"
@@ -261,7 +275,8 @@ export function TasksFilter({ filter, onChange }: { filter: string; onChange: (f
           e.stopPropagation();
           e.preventDefault();
           if (filter) onChange('');
-          else focusPageSection(e.currentTarget);
+          if (onDismiss) onDismiss();
+          else if (!filter) focusPageSection(e.currentTarget);
         }}
       />
     </div>
@@ -439,11 +454,15 @@ export function TasksView({
   const nothing = listed.length === 0;
   const navigate = useNavigate();
   const tasksLoaded = useStore((s) => s.tasksLoaded);
-  // With no tasks, the detail's empty state takes the full width.
-  const showList = !timeline && !nothing && (!narrow || !selected);
+  // The section with focus, and whether the filter (in the panel or the view's header) has it.
+  const [section, setSection] = useState<string | null>(null);
+  const [inFilter, setInFilter] = useState(false);
+  // Deleting the last character keeps the empty list editable until blur.
+  const keepToolbar = narrow && (filtering || (section === 'list' && inFilter));
+  const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
-  const showDetail = timeline ? !!selected : !narrow || !!selected || nothing;
+  const showDetail = timeline ? !!selected : !narrow || !showList;
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(null);
@@ -456,9 +475,6 @@ export function TasksView({
 
   const host = usePageKeysHost();
   const rootRef = useRef<HTMLDivElement>(null);
-  // The section with focus, and whether the filter (in the panel or the view's header) has it.
-  const [section, setSection] = useState<string | null>(null);
-  const [inFilter, setInFilter] = useState(false);
   const [inAgent, setInAgent] = useState(false);
   // The task whose list or timeline row has focus, and the group whose header has it.
   const [rowAt, setRowAt] = useState<number | null>(null);
@@ -507,6 +523,14 @@ export function TasksView({
     };
   }, []);
 
+  const sectionNamed = (name: string) =>
+    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
+  // Resizing or switching layouts can remove the focused control without a blur.
+  useLayoutEffect(() => {
+    if (document.activeElement !== document.body) return;
+    if (inFilter || (section && !sectionNamed(section))) host?.focusView();
+  });
+
   // Focus dropped from a row that moved comes back to it.
   useEffect(() => {
     const id = rowFocus.current;
@@ -515,8 +539,6 @@ export function TasksView({
     rootRef.current?.querySelector<HTMLElement>(`[data-task-row="${id}"] button`)?.focus({ preventScroll: true });
   });
 
-  const sectionNamed = (name: string) =>
-    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
   /** Focuses the list or timeline, else the detail, else the view. */
   const focusMain = () => {
     const to = sectionNamed('list') ?? sectionNamed('timeline') ?? sectionNamed('detail');
@@ -1262,7 +1284,11 @@ export function TasksView({
     <VStack gap={2} className={timeline ? 'shrink-0' : undefined}>
       <HStack gap={2} vAlign="center">
         <div className="min-w-0 flex-1">
-          <TasksFilter filter={filter} onChange={setFilter} />
+          <TasksFilter
+            filter={filter}
+            onChange={setFilter}
+            onDismiss={nothing && !timeline ? host?.focusView : undefined}
+          />
         </div>
         <TasksLayoutSwitch layout={layout} onChange={onLayoutChange} />
       </HStack>
@@ -1358,9 +1384,16 @@ export function TasksView({
           gap={3}
           tabIndex={-1}
           data-task-list
+          onMouseDown={(e) => {
+            // Blurring an emptied filter would remove the pressed control before its click.
+            if (nothing && !filtering && inFilter && (e.target as Element).closest('button, [role="radio"]')) {
+              e.preventDefault();
+            }
+          }}
           data-agent-section="list"
         >
           {list}
+          {nothing && empty}
         </VStack>
       )}
       {showTimeline && (

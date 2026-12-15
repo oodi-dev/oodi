@@ -20,6 +20,9 @@ actions, saved state, and API types can change in any release.
 - The Agents sidebar keeps the selected page visible when you resize the
   window, including when the sidebar is collapsed
   ([#464](https://github.com/oodi-dev/oodi/pull/464)).
+- On narrow screens, empty lists in Tasks and Needs you keep the active
+  filter visible so you can tap to clear it
+  ([#465](https://github.com/oodi-dev/oodi/pull/465)).
 - Keyboard focus rings in Agents no longer cover text and step bars
   ([#462](https://github.com/oodi-dev/oodi/pull/462)).
 - When no commands match your search, the command palette shows only
