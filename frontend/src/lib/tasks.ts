@@ -438,6 +438,7 @@ export const ATTENTION_LABELS: Record<AttentionReason, string> = {
   conflicts: 'Conflicts',
   forge_unreachable: 'Forge unreachable',
   pr_closed: 'Pull request closed',
+  missing: 'Repository or worktree gone',
   usage_limit: 'Usage limit',
 };
 

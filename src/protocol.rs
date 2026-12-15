@@ -17,6 +17,7 @@ fn generated_protocol_is_current() {
         Layout::decl(&config),
         AgentState::decl(&config),
         AgentStatus::decl(&config),
+        crate::pause::AutomationPause::decl(&config),
         crate::telemetry::AgentUsage::decl(&config),
         crate::telemetry::UsageBucket::decl(&config),
         crate::telemetry::ModelTelemetry::decl(&config),

@@ -13,6 +13,8 @@ const TOKEN: &str = "test-token-for-a-real-server";
 pub struct Fixture {
     pub dir: PathBuf,
     pub port: u16,
+    /// Added to the environment, or replacing it.
+    pub env: Vec<(String, String)>,
     server: Option<Child>,
 }
 
@@ -36,6 +38,7 @@ impl Fixture {
         Self {
             dir,
             port,
+            env: Vec::new(),
             server: None,
         }
     }
@@ -54,6 +57,7 @@ impl Fixture {
             .env("XDG_CONFIG_HOME", self.dir.join("config"))
             .env("OODI_AUTH_TOKEN", TOKEN)
             .env("OODI_NO_UPDATE_CHECK", "1")
+            .envs(self.env.iter().cloned())
             .current_dir(&self.dir)
             .stdin(Stdio::null());
         command

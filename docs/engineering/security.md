@@ -46,6 +46,14 @@ archive is streamed to the client, not written to a path it names, and isn't
 encrypted. Copies made on the way are in an owner-only directory, removed when
 the archive ends; `remove_abandoned` clears one a crash left after a day.
 
+A restore (`backup/restore.rs`) is only a command, on a stopped profile. It takes
+the archive's names, links, and sizes as untrusted until checked, but not what
+the files say: epics' folders come with their Git config and hooks. As an old
+store would bring back access ended since, it ends member sessions,
+personal tokens, and invites, and replaces `state.session-key`, which also signs pane tokens and relayed
+sign-ins. Members, passkeys, and `state.token` are the backup's. The old state is
+left in an owner-only directory, with its keys.
+
 ## oodi connect
 
 oodi connect reaches servers through a relay that routes by TLS SNI and never

@@ -154,6 +154,8 @@ use crate::{
         server::api_shutdown,
         crate::backup::api_backup,
         crate::backup::api_backup_saved,
+        crate::pause::api_automation,
+        crate::pause::api_resume,
         server::api_openapi,
     )
 )]
@@ -967,6 +969,20 @@ mod tests {
                 M::POST,
                 "/api/server/backup/{id}/saved",
                 format!("/api/server/backup/{NIL}/saved"),
+                None,
+            ),
+            (
+                S::OK,
+                M::GET,
+                "/api/server/automation",
+                "/api/server/automation".into(),
+                None,
+            ),
+            (
+                S::NO_CONTENT,
+                M::POST,
+                "/api/server/automation/resume",
+                "/api/server/automation/resume".into(),
                 None,
             ),
             (

@@ -73,9 +73,22 @@ pub fn spawn(state: AppState) {
                 mgr.tasks.changes(),
             )
         };
-        resume_interrupted(&state).await;
         let mut tick = tokio::time::interval(TICK / timer_speed());
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let automation = state.read().await.automation.clone();
+        if automation.paused() {
+            // Now, so the user sees them before resuming, and again then,
+            // when some may be back.
+            check_places(&state).await;
+            loop {
+                tokio::select! {
+                    () = automation.resumed() => break,
+                    _ = tick.tick() => state.read().await.tasks.flush(),
+                }
+            }
+            check_places(&state).await;
+        }
+        resume_interrupted(&state).await;
         let mut runner = Runner::default();
         loop {
             let ticked = tokio::select! {
@@ -108,12 +121,127 @@ pub fn spawn(state: AppState) {
     });
 }
 
+/// Whether Git has a repository or worktree at `dir`, without running it.
+pub(crate) fn has_git(dir: &Path) -> bool {
+    let git = dir.join(".git");
+    match std::fs::read_to_string(&git) {
+        // A worktree's names its part of the repository.
+        Ok(text) => text
+            .trim()
+            .strip_prefix("gitdir: ")
+            .is_some_and(|at| dir.join(at).is_dir()),
+        Err(_) => git.is_dir() || (dir.join("HEAD").is_file() && dir.join("objects").is_dir()),
+    }
+}
+
+/// Why `task` can't go on: the repository it's in, or the worktree its next
+/// step needs, is gone, and setting either up again would redo work. After a
+/// restore, also a worktree that was only left to merge or clean up, as it
+/// may have held work that wasn't pushed.
+fn missing_place(task: &Placed, restored: bool) -> Need {
+    let root = task.repo_root()?;
+    if !has_git(Path::new(root)) {
+        let message = format!(
+            "Its repository {root} is gone. Clone or restore it there, then retry, or cancel \
+the task."
+        );
+        return Some((AttentionReason::Missing, Some(message), None));
+    }
+    let needed = match task.phase {
+        Phase::Running => true,
+        Phase::Ready => restored && !task.cleaned_up(),
+        _ => false,
+    };
+    let worktree = task.worktree().filter(|_| needed)?;
+    if has_git(Path::new(worktree)) {
+        return None;
+    }
+    let branch = task.branch().unwrap_or("BRANCH");
+    let merge = match task.phase {
+        Phase::Ready => ", merge the pull request yourself",
+        _ => "",
+    };
+    let message = format!(
+        "Its worktree {worktree} is gone, with any work that wasn't pushed. Restore it, or run \
+`git worktree prune` and `git worktree add {worktree} {branch}` in {root} once that branch is \
+there, then retry{merge}, or cancel the task."
+    );
+    Some((AttentionReason::Missing, Some(message), None))
+}
+
+/// Whether oodi may prompt the agent in `pane` by itself: not if its task is
+/// held for the user, or its repository or worktree is gone.
+pub(crate) fn may_prompt(mgr: &SessionManager, pane: Uuid) -> bool {
+    let ws = crate::workspaces::control::of_pane(mgr, pane);
+    let task = mgr.tasks.list_placed().into_iter().find(|task| {
+        !task.phase.finished()
+            && (task.agent_panes().contains(&pane)
+                || ws
+                    .as_ref()
+                    .is_some_and(|ws| task.task.workspace == Some(ws.id)))
+    });
+    if let Some(task) = task {
+        let held = task.attention.as_ref().is_some_and(|a| a.reason.holds());
+        if held
+            || mgr.tasks.check_workspace(&task).is_err()
+            || (has_place(&task) && missing_place(&task, false).is_some())
+        {
+            return false;
+        }
+    }
+    ws.and_then(|ws| ws.worktree)
+        .is_none_or(|worktree| has_git(Path::new(&worktree)))
+}
+
+/// Whether a task in its phase works in its repository.
+fn has_place(task: &Task) -> bool {
+    matches!(
+        task.phase,
+        Phase::Setup | Phase::Running | Phase::Ready | Phase::Merged
+    )
+}
+
+/// Before a retry clears why `task` is held: an error if its repository or
+/// worktree is gone, which then holds it. Not only for a ready task's next
+/// step: without its worktree it would merge.
+pub(super) async fn check_place(state: &AppState, task: &Placed) -> Result<(), String> {
+    if !has_place(task) || state.read().await.tasks.check_workspace(task).is_err() {
+        return Ok(());
+    }
+    let Some(missing) = missing_place(task, true) else {
+        return Ok(());
+    };
+    let message = missing.1.clone().unwrap_or_default();
+    attend(state, task, Some(missing)).await;
+    Err(message)
+}
+
+/// After a restore, marks tasks whose repository or worktree isn't on this
+/// machine, and clears the mark where it's back. One held for another reason
+/// stays so: its retry checks (`check_place`).
+async fn check_places(state: &AppState) {
+    let tasks = state.read().await.tasks.list_placed();
+    for task in tasks {
+        let reason = task.attention.as_ref().map(|a| a.reason);
+        let marked = reason == Some(AttentionReason::Missing);
+        let held = !marked && reason.is_some_and(AttentionReason::holds);
+        let loaded = state.read().await.tasks.check_workspace(&task).is_ok();
+        if !has_place(&task) || held || !loaded {
+            continue;
+        }
+        let missing = missing_place(&task, true);
+        if missing.is_some() || marked {
+            attend(state, &task, missing).await;
+        }
+    }
+}
+
 /// At startup, restarts steps whose agent didn't survive: after a restart,
 /// panes come back with a fresh shell, or none until a tab attaches. After
 /// `oodi upgrade` agents still run, and their steps go on.
 pub(super) async fn resume_interrupted(state: &AppState) {
     let mut mgr = state.write().await;
-    let (tasks, stopped) = (mgr.tasks.list_placed(), mgr.tasks.stopped_at());
+    let (tasks, stopped) = (mgr.tasks.list_placed(), mgr.tasks.take_stopped_at());
     let mut killed = false;
     for task in tasks {
         let Some(step) = task.current_step() else {
@@ -354,6 +482,17 @@ impl Runner {
             // then it runs next pass, as its new owner.
             if !owned_by(state, task.id, task.owner).await {
                 continue;
+            }
+            // A running agent has its place, or will say so.
+            let alive = match task.current_step().and_then(|step| step.pane_id) {
+                Some(pane) => agent_alive(&*state.read().await, &task, pane),
+                None => false,
+            };
+            if !alive {
+                if let Some(missing) = missing_place(&task, false) {
+                    attend(state, &task, Some(missing)).await;
+                    continue;
+                }
             }
             let advanced = match crate::team::RunAs::member(task.owner).await {
                 Ok(_) => {
@@ -3219,7 +3358,7 @@ mod tests {
         runner.step(&state, &get(&state, id).await).await.unwrap();
         let held = get(&state, id).await;
         let until = held.limit_wait.as_ref().unwrap().until;
-        let due = state.read().await.chats.review(until).due[0];
+        let due = state.read().await.chats.review(until, false).due[0];
         let action = switch(&held);
         let (a, b) = tokio::join!(act(&state, id, action.clone()), act(&state, id, action));
         assert_ne!(a.is_ok(), b.is_ok(), "{a:?}, {b:?}");
@@ -3326,7 +3465,7 @@ mod tests {
             let mgr = state.read().await;
             match case {
                 "automatic" => {
-                    let due = mgr.chats.review(until).due[0];
+                    let due = mgr.chats.review(until, false).due[0];
                     assert!(mgr.chats.deliver(&due, until).unwrap());
                 }
                 "manual" => {
@@ -3334,7 +3473,7 @@ mod tests {
                 }
                 "hostless" => {
                     mgr.chats.detach(pane, conn);
-                    let due = mgr.chats.review(until).due[0];
+                    let due = mgr.chats.review(until, false).due[0];
                     assert!(mgr.chats.begin_launch(&due, until));
                 }
                 "prompt" => mgr
@@ -3381,6 +3520,150 @@ mod tests {
                 assert!(state.read().await.chats.paused(pane), "{case}");
             }
         }
+    }
+
+    /// A chat's time comes without the task's runner, so it asks too.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn chats_of_held_or_misplaced_tasks_resume_only_when_asked() {
+        use crate::chat::event::{ChatEvent, HostCommand, SeqEvent, ServerToHost, TurnEnd};
+        let (_runner, state, task, pane, mut commands, conn) = stalled_chat().await;
+        let (parent, _, _) = repository().await;
+        let (repo, worktree) = (parent.join("repo"), parent.join("worktree"));
+        state.read().await.tasks.set_workspace(task.id, |ws| {
+            ws.repo_root = Some(repo.to_str().unwrap().into());
+            ws.worktree = Some(worktree.to_str().unwrap().into());
+        });
+        // Reset long ago, but after the turn.
+        let limited = async |seq| {
+            let turn = [
+                ChatEvent::TurnStarted,
+                ChatEvent::TurnEnded {
+                    reason: TurnEnd::UsageLimit,
+                    usage: None,
+                    message: None,
+                    resets_at: Some(2000),
+                },
+            ];
+            let events = (seq..).zip(turn);
+            let events = events.map(|(seq, event)| SeqEvent {
+                seq,
+                at: 1_000_000,
+                event,
+            });
+            show_chat(&state, pane, conn, events.collect()).await;
+        };
+        limited(1).await;
+        while commands.try_recv().is_ok() {}
+        let mut prompted = async || {
+            crate::chat::resume::pass(&state).await;
+            std::iter::from_fn(|| commands.try_recv().ok()).any(|message| {
+                matches!(
+                    message,
+                    ServerToHost::Command {
+                        command: HostCommand::Prompt { .. },
+                        ..
+                    }
+                )
+            })
+        };
+        // The worktree is there, but what it's a worktree of isn't.
+        std::fs::rename(&repo, parent.join("away")).unwrap();
+        assert!(worktree.join(".git").is_file());
+        assert!(!prompted().await);
+        std::fs::rename(parent.join("away"), &repo).unwrap();
+        let hold = async |reason: Option<AttentionReason>| {
+            state.read().await.tasks.update(task.id, |task| {
+                task.attention = reason.map(|reason| Attention {
+                    reason,
+                    message: None,
+                    pane_id: None,
+                    since: 0,
+                });
+            });
+        };
+        hold(Some(AttentionReason::Missing)).await;
+        assert!(!prompted().await);
+        hold(None).await;
+        assert!(prompted().await);
+        // The user's own resume goes ahead.
+        limited(3).await;
+        hold(Some(AttentionReason::Missing)).await;
+        assert!(!prompted().await);
+        let resumed = state.read().await.chats.resume_now(pane, 4, now());
+        assert!(resumed.unwrap().is_none());
+        assert!(prompted().await);
+        std::fs::remove_dir_all(parent).unwrap();
+    }
+
+    /// As its attention suggests, also if the repository never comes back.
+    #[tokio::test]
+    async fn a_task_without_its_repository_can_be_canceled_and_deleted() {
+        let (parent, state, id) = repository().await;
+        std::fs::rename(parent.join("repo"), parent.join("away")).unwrap();
+        check_places(&state).await;
+        let reason = get(&state, id).await.attention.as_ref().map(|a| a.reason);
+        assert_eq!(reason, Some(AttentionReason::Missing));
+        for action in [
+            TaskAction::Cancel {
+                keep_workspace: false,
+            },
+            TaskAction::CleanUp { keep_branch: false },
+            TaskAction::Delete,
+        ] {
+            let what = format!("{action:?}");
+            act(&state, id, action).await.expect(&what);
+        }
+        // What may have held work stays.
+        assert!(parent.join("worktree").is_dir());
+        std::fs::remove_dir_all(parent).unwrap();
+    }
+
+    /// What held a task before a restore still does once its place is back.
+    #[tokio::test]
+    async fn a_missing_place_replaces_no_other_hold() {
+        let (parent, state, id) = repository().await;
+        let (repo, worktree) = (parent.join("repo"), parent.join("worktree"));
+        let away = parent.join("away");
+        for held in [AttentionReason::Error, AttentionReason::PrClosed] {
+            state.read().await.tasks.update(id, |task| {
+                task.phase = Phase::Ready;
+                task.attention = Some(Attention {
+                    reason: held,
+                    message: Some("why".into()),
+                    pane_id: None,
+                    since: 0,
+                });
+            });
+            let before = get(&state, id).await.attention.clone();
+            std::fs::rename(&repo, &away).unwrap();
+            check_places(&state).await;
+            assert_eq!(get(&state, id).await.attention, before);
+            std::fs::rename(&away, &repo).unwrap();
+            check_places(&state).await;
+            assert_eq!(get(&state, id).await.attention, before);
+
+            // Nor does its retry skip the worktree, without which it'd merge.
+            std::fs::rename(&worktree, &away).unwrap();
+            for _ in 0..2 {
+                let error = act(&state, id, TaskAction::Retry).await.unwrap_err();
+                assert!(error.contains("worktree"), "{error}");
+                let attention = get(&state, id).await.attention.clone().unwrap();
+                assert_eq!(attention.reason, AttentionReason::Missing);
+            }
+            std::fs::rename(&away, &worktree).unwrap();
+            act(&state, id, TaskAction::Retry).await.unwrap();
+            assert_eq!(get(&state, id).await.attention, None);
+        }
+        // One that only its place held goes on by itself once it's back.
+        std::fs::rename(&worktree, &away).unwrap();
+        check_places(&state).await;
+        let reason = get(&state, id).await.attention.as_ref().map(|a| a.reason);
+        assert_eq!(reason, Some(AttentionReason::Missing));
+        std::fs::rename(&away, &worktree).unwrap();
+        check_places(&state).await;
+        assert_eq!(get(&state, id).await.attention, None);
+        std::fs::remove_dir_all(parent).unwrap();
     }
 
     #[cfg(unix)]

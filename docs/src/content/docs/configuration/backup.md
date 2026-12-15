@@ -5,8 +5,8 @@ sidebar:
 ---
 
 `oodi backup` writes one archive of everything oodi saves about a server, as
-of one moment. Make one daily if losing your tasks, epics, or team accounts
-would hurt.
+of one moment, and [`oodi restore`](#restore) rebuilds the server from it. Make
+one daily if losing your tasks, epics, or team accounts would hurt.
 
 ```sh
 oodi backup                    # a file named by the time, in this directory
@@ -156,10 +156,99 @@ tar -tzf oodi-backup-20261215-030000.tar.gz
 tar -xzOf oodi-backup-20261215-030000.tar.gz manifest.json
 ```
 
-Try your backups now and then: decrypt one and list it.
+## Restore
 
-oodi has no command to restore a backup yet. To restore one by hand, stop oodi,
-move the files of its [state directory](profiles.md) away, and unpack the
-contents of `state/` in their place. Before you start oodi again, note that it
-continues where the backup was: unfinished tasks may push or merge, and members
-removed since can sign in again.
+`oodi restore` rebuilds a server from an archive, on the same machine or
+another one:
+
+```sh
+oodi restore oodi-backup-20261215-030000.tar.gz
+age -d -i oodi-backup.key oodi-20261215-030000.tar.gz.age | oodi restore -
+```
+
+1. Stop the old server for good, also if it's on another machine. Two servers
+   with one backup's state would both push and merge, and both would answer
+   for the same oodi connect address.
+2. Install the oodi version that made the backup, or a later one.
+3. Put back what isn't in the archive: `config.toml`, the repositories and
+   worktrees at their old paths, and members' homes.
+4. In a terminal outside oodi, run `oodi restore`, with `--profile NAME` for
+   another [profile](profiles.md).
+5. Start oodi, and [check it](#automation-is-paused) before you resume
+   automation.
+
+The whole archive is checked before anything changes. A damaged one, or one from
+a later oodi version, is refused. What the restore replaces moves to
+`state.before-restore-<time>` in the [state directory](profiles.md), and comes
+back if the restore fails. That directory holds credentials: delete it once you
+don't need it. If the restore is cut short, for example by a power failure, oodi
+doesn't start until you run `oodi restore` again, which first puts the old state
+back.
+
+Sign-ins from before the restore end: everyone in a team signs in again, invites
+have to be sent again, and open shells' tokens no longer work. Members make new
+[personal access tokens](access.md#personal-access-tokens), and keep their
+passkeys.
+
+:::caution
+Anyone you removed or demoted after the backup is back as they were. In team
+mode, look through Settings → Members right after a restore. The server's access
+token is the backup's too.
+:::
+
+Symbolic links in epics' docs that lead outside the state directory can't be
+restored, so `oodi backup` fails and names them. Remove the link, or copy the
+file it leads to. `chats`, `epics`, and `state.avatars` in the state directory must
+be directories, not links to some elsewhere: `oodi restore` refuses to replace
+what's behind a link.
+
+### Automation is paused
+
+A backup doesn't know what happened after it was made: a task may be merged
+already, or its branch may be gone. So after a restore, nothing acts by itself.
+Tasks, pushes, merges, conflict fixes, epic planners, and compactions wait, as
+do chats due to continue after a usage limit. That lasts until someone resumes
+it, also when you restart or upgrade oodi. Your own terminals and chats work, and
+you can create drafts and edit or cancel tasks. Starting a task is refused.
+
+A banner says so in every tab. First look through the tasks and epics:
+
+- Cancel tasks that were finished, canceled, or redone since the backup.
+- Tasks whose repository or worktree isn't on this machine are marked
+  **Repository or worktree gone**. Put it back at the path shown, then retry the
+  task once automation is resumed, or cancel it. Retrying is refused while it's
+  gone. oodi doesn't make the worktree again, as it may have held
+  work that wasn't pushed.
+
+Then choose **Resume** in the banner or run `oodi automation resume`. In team
+mode only admins can. Unfinished tasks go on at once. `oodi automation` says
+whether it's paused.
+
+### Try it: a restore drill
+
+A backup you've never restored may not be one. Every few months, restore the
+latest into a new directory, beside the running server. Open a terminal outside
+oodi, with bash or zsh, and use it for the whole drill:
+
+```sh
+drill=$(mktemp -d) && export XDG_STATE_HOME="$drill/state" XDG_CONFIG_HOME="$drill/config"
+oodi restore oodi-backup-20261215-030000.tar.gz
+rm -f "$drill/state/oodi/state.connect"
+oodi --port 8099
+```
+
+The first command keeps everything the drill writes, and its settings, apart from
+the real server's. The third keeps the copy off oodi connect, where it would
+compete with the real server. The last starts it with default settings and without
+team mode, on a port of its own, and you sign in with the access token in
+`$drill/state/oodi/state.token`. **Don't resume automation in it**: its tasks are
+your real ones.
+
+Check that the latest tasks, epics, and chats are there, and open an epic's docs.
+Note how long it took, and whether you found the archive, its key, and
+`config.toml` without the server's disk. Then stop it with Ctrl-C, delete the
+copy, which holds credentials, and close the terminal:
+
+```sh
+rm -rf "${drill:?}"
+```

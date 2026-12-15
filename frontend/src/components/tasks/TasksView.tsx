@@ -2032,6 +2032,8 @@ function attentionTitle(task: Task): string {
         : 'Can’t reach the pull request; oodi keeps trying';
     case 'pr_closed':
       return 'The pull request was closed';
+    case 'missing':
+      return 'The task’s repository or worktree is gone';
     default:
       return 'Something went wrong';
   }

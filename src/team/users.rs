@@ -500,6 +500,16 @@ impl Store {
         self.end_session(id);
     }
 
+    /// Ends every session, personal access token, and pending invite, as after a
+    /// restore, which would bring back ones ended since.
+    pub fn end_access(&mut self) {
+        self.invites.clear();
+        for member in &mut self.members {
+            member.sessions.clear();
+            member.tokens.clear();
+        }
+    }
+
     /// Whether a credential ID is enrolled for anyone.
     pub fn enrolled(&self, credential_id: &str) -> bool {
         self.members

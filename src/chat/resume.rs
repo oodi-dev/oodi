@@ -27,13 +27,17 @@ pub fn spawn(state: AppState) {
 
 /// One pass: statuses, lookups, and due resumes. Returns seconds until the
 /// next pass is needed.
-async fn pass(state: &AppState) -> Option<u64> {
+pub(crate) async fn pass(state: &AppState) -> Option<u64> {
     let Review {
         shown,
         due,
         look_up,
         next,
-    } = state.read().await.chats.review(super::limit::now_seconds());
+    } = {
+        let mgr = state.read().await;
+        let held = mgr.automation.paused();
+        mgr.chats.review(super::limit::now_seconds(), held)
+    };
     if !shown.is_empty() {
         let mut mgr = state.write().await;
         let mut changed = false;
@@ -86,6 +90,10 @@ async fn pass(state: &AppState) -> Option<u64> {
         });
     }
     for due in due {
+        // Checked again each pass.
+        if !due.manual && !crate::tasks::may_prompt(&*state.read().await, due.pane) {
+            continue;
+        }
         resume(state, &due).await;
     }
     next

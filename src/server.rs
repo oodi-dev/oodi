@@ -240,6 +240,7 @@ pub fn create_app(state: AppState) -> Router {
         .merge(crate::epics::api::routes())
         .merge(crate::chat::api::routes())
         .merge(crate::backup::routes())
+        .merge(crate::pause::routes())
         .nest_service("/mcp", crate::mcp::mcp_service(state.clone()))
         .route(
             "/",

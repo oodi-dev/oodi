@@ -114,6 +114,8 @@ pub struct Due {
     pub seq: u64,
     /// A host runs the chat; else one must start first.
     pub live: bool,
+    /// The user resumes it, rather than its time having come.
+    pub manual: bool,
 }
 
 /// `RESUME_DELAY`, or the hidden `OODI_LIMIT_RESUME_DELAY` (seconds) for
@@ -664,8 +666,9 @@ impl Chats {
     }
 
     /// Brings browsers' pauses and panes' statuses up to date, and finds
-    /// pauses due at `now` (Unix seconds) and resets to look up.
-    pub fn review(&self, now: u64) -> Review {
+    /// pauses due at `now` (Unix seconds) and resets to look up. With
+    /// automation `held`, only those the user resumed.
+    pub fn review(&self, now: u64, held: bool) -> Review {
         let enabled = self.enabled();
         let mut review = Review::default();
         let mut soon = |wait: u64| {
@@ -696,6 +699,9 @@ impl Chats {
                 continue;
             };
             let seq = pause.seq;
+            if held && chat.resume_now != Some(seq) {
+                continue;
+            }
             if pause.resets_at.is_none() && chat.lookup.is_none_or(|(at, _, _)| at != seq) {
                 chat.lookup = Some((seq, Instant::now(), false));
                 look_up.push((*pane, chat.info.id, seq, chat.info.agent));
@@ -721,6 +727,7 @@ impl Chats {
                     chat: chat.info.id,
                     seq,
                     live: hosted,
+                    manual: forced,
                 }),
             }
         }
@@ -878,6 +885,7 @@ impl Chats {
             chat: chat.info.id,
             seq,
             live: false,
+            manual: true,
         };
         chat.attempted(seq, None, now);
         Ok(Some(due))
@@ -2017,7 +2025,7 @@ mod tests {
         let pause = chats.snapshot(pane, None).unwrap().pause.unwrap();
         assert_eq!((pause.seq, pause.resumes_at), (2, 1000 + RESUME_DELAY));
         // Not yet.
-        let review = chats.review(1000);
+        let review = chats.review(1000, false);
         assert!(review.due.is_empty());
         assert_eq!(review.next, Some(RESUME_DELAY));
         assert!(review.look_up.is_empty());
@@ -2028,28 +2036,31 @@ mod tests {
             chat: chat.id,
             seq: 2,
             live: true,
+            manual: false,
         };
-        assert_eq!(chats.review(now).due, [due]);
+        assert_eq!(chats.review(now, false).due, [due]);
         assert_eq!(chats.deliver(&due, now), Ok(true));
         assert!(resume_sent(&mut rx));
         assert_eq!(chats.typed(pane), 0);
         // Sent once, then again after a backoff until the agent takes it.
         assert_eq!(chats.deliver(&due, now), Ok(false));
-        let review = chats.review(now);
+        let review = chats.review(now, false);
         assert!(review.due.is_empty());
         assert_eq!(review.next, Some(backoff(0)));
-        assert_eq!(chats.review(now + backoff(0)).due, [due]);
+        // Not by itself while automation is paused.
+        assert!(chats.review(now + backoff(0), true).due.is_empty());
+        assert_eq!(chats.review(now + backoff(0), false).due, [due]);
         // The turn it starts ends the pause; hitting the limit again, with
         // no reset known, pauses again, retrying after 30 minutes unless
         // the plan limits say when.
         chats.host_events(pane, conn, vec![at(3, ChatEvent::TurnStarted)]);
         assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
         chats.host_events(pane, conn, vec![limited(4, None)]);
-        let review = chats.review(0);
+        let review = chats.review(0, false);
         assert_eq!(review.look_up, [(pane, chat.id, 4, AgentCli::Claude)]);
         assert_eq!(review.next, Some(RETRY_AFTER));
         // Asked once.
-        assert!(chats.review(0).look_up.is_empty());
+        assert!(chats.review(0, false).look_up.is_empty());
         let saved = chats.lookup_done(pane, chat.id, 4, Some(500)).unwrap();
         assert_eq!(
             saved.limit,
@@ -2071,14 +2082,19 @@ mod tests {
         // once.
         assert!(chats.resume_now(pane, 2, 0).is_err());
         assert_eq!(chats.resume_now(pane, 4, 0), Ok(None));
-        let due = Due { seq: 4, ..due };
-        assert_eq!(chats.review(0).due, [due]);
+        let due = Due {
+            seq: 4,
+            manual: true,
+            ..due
+        };
+        // The user asked, so also while automation is paused.
+        assert_eq!(chats.review(0, true).due, [due]);
         // Don't resume cancels it, and the status stays waiting.
         assert!(chats.dont_resume(pane, 2).is_err());
         let saved = chats.dont_resume(pane, 4).unwrap();
         assert!(saved.limit.unwrap().dont_resume);
         assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
-        assert!(chats.review(10_000).due.is_empty());
+        assert!(chats.review(10_000, false).due.is_empty());
         let (_, shown) = chats.shown(pane).unwrap();
         assert_eq!(
             (shown.state, shown.message.as_deref()),
@@ -2092,7 +2108,7 @@ mod tests {
         );
         chats.set_resume_after_limit(false);
         assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
-        let review = chats.review(10_000);
+        let review = chats.review(10_000, false);
         assert!(review.due.is_empty());
         let (_, _, shown) = &review.shown[0];
         let shown = shown.as_ref().unwrap();
@@ -2112,33 +2128,33 @@ mod tests {
             .send(pane, HostCommand::prompt("go on"), false)
             .unwrap();
         assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
-        assert!(chats.review(10_000).due.is_empty());
+        assert!(chats.review(10_000, false).due.is_empty());
         while rx.try_recv().is_ok() {}
         // Or oodi's own follow-up (a task's).
         let (chats, pane, _, _, _rx) = paused();
         chats
             .send(pane, HostCommand::prompt("go on"), true)
             .unwrap();
-        assert!(chats.review(10_000).due.is_empty());
+        assert!(chats.review(10_000, false).due.is_empty());
         assert_eq!(chats.typed(pane), 0);
         // Or replayed from the agent (typed in the pane).
         let (chats, pane, _, conn, _) = paused();
         chats.host_events(pane, conn, vec![user(3)]);
         assert!(chats.snapshot(pane, None).unwrap().pause.is_none());
-        assert!(chats.review(10_000).due.is_empty());
+        assert!(chats.review(10_000, false).due.is_empty());
     }
 
     #[test]
     fn a_pause_dismissed_after_it_was_due_sends_nothing() {
         let (chats, pane, chat, _, mut rx) = paused();
         let now = 2000;
-        let due = chats.review(now).due[0];
+        let due = chats.review(now, false).due[0];
         chats.dont_resume(pane, 2).unwrap();
         assert_eq!(chats.deliver(&due, now), Ok(false));
         assert!(!resume_sent(&mut rx));
         // Nor does one due for another chat or turn.
         let (chats, pane, _, _, mut rx) = paused();
-        let due = chats.review(now).due[0];
+        let due = chats.review(now, false).due[0];
         for due in [Due { chat, ..due }, Due { seq: 1, ..due }] {
             assert_eq!(chats.deliver(&due, now), Ok(false));
         }
@@ -2157,7 +2173,7 @@ mod tests {
         let pane = Uuid::new_v4();
         let chat = info();
         chats.insert_loaded(pane, chat.clone(), vec![limited(2, None)]);
-        let review = chats.review(0);
+        let review = chats.review(0, false);
         assert_eq!(review.look_up, [(pane, chat.id, 2, AgentCli::Claude)]);
         let saved = chats.lookup_done(pane, chat.id, 2, Some(500)).unwrap();
         // Another chat's or an earlier turn's lookup changes nothing.
@@ -2167,7 +2183,7 @@ mod tests {
         assert!(chats.lookup_done(pane, chat.id, 1, Some(9)).is_none());
         let chats = Chats::default();
         chats.insert_loaded(pane, saved, vec![limited(2, None)]);
-        assert_eq!(chats.review(0).next, Some(500 + RESUME_DELAY));
+        assert_eq!(chats.review(0, false).next, Some(500 + RESUME_DELAY));
         // A record of another turn doesn't count.
         let chats = Chats::default();
         let other = PaneChat {
@@ -2179,7 +2195,7 @@ mod tests {
             ..chat
         };
         chats.insert_loaded(pane, other, vec![limited(2, None)]);
-        assert_eq!(chats.review(0).next, Some(RETRY_AFTER));
+        assert_eq!(chats.review(0, false).next, Some(RETRY_AFTER));
     }
 
     #[test]
@@ -2192,7 +2208,7 @@ mod tests {
             ..limited(2, Some(50))
         };
         chats.insert_loaded(pane, chat.clone(), vec![ended]);
-        chats.review(0);
+        chats.review(0, false);
         chats.lookup_done(pane, chat.id, 2, Some(200));
         let pause = chats.snapshot(pane, None).unwrap().pause.unwrap();
         assert_eq!(pause.resets_at, Some(200));
@@ -2207,13 +2223,13 @@ mod tests {
         let (_, conn, _) = chats.attach(pane, chat.clone(), true, tx);
         chats.host_events(pane, conn, vec![limited(2, None)]);
         let now = RETRY_AFTER;
-        let review = chats.review(now);
+        let review = chats.review(now, false);
         assert_eq!(review.look_up.len(), 1);
         assert!(review.due.is_empty());
         assert_eq!(review.next, Some(1));
         // Due once the lookup found nothing.
         assert!(chats.lookup_done(pane, chat.id, 2, None).is_none());
-        assert_eq!(chats.review(now).due.len(), 1);
+        assert_eq!(chats.review(now, false).due.len(), 1);
     }
 
     #[test]
@@ -2223,19 +2239,19 @@ mod tests {
         let chat = info();
         chats.insert_loaded(pane, chat.clone(), vec![limited(2, Some(1000))]);
         let now = 2000;
-        let due = chats.review(now).due[0];
+        let due = chats.review(now, false).due[0];
         assert!(!due.live);
         assert!(chats.begin_launch(&due, now));
         // The launch failed: no second one until the backoff.
         assert!(!chats.begin_launch(&due, now));
-        assert!(chats.review(now + 1).due.is_empty());
-        let due = chats.review(now + backoff(0)).due[0];
+        assert!(chats.review(now + 1, false).due.is_empty());
+        let due = chats.review(now + backoff(0), false).due[0];
         assert!(chats.begin_launch(&due, now + backoff(0)));
         // This one's host attaches: the resume goes to it at once.
         let (tx, mut rx) = mpsc::unbounded_channel();
         chats.attach(pane, chat.clone(), true, tx);
         let now = now + backoff(0) + 1;
-        let due = chats.review(now).due[0];
+        let due = chats.review(now, false).due[0];
         assert!(due.live);
         assert_eq!(chats.deliver(&due, now), Ok(true));
         assert!(resume_sent(&mut rx));
@@ -2245,7 +2261,7 @@ mod tests {
     fn a_resume_lost_with_its_host_is_sent_again() {
         let (chats, pane, chat, conn, mut rx) = paused();
         let now = 2000;
-        let due = chats.review(now).due[0];
+        let due = chats.review(now, false).due[0];
         assert_eq!(chats.deliver(&due, now), Ok(true));
         assert!(resume_sent(&mut rx));
         // The host went before the agent took it; a new one gets it once
@@ -2255,8 +2271,8 @@ mod tests {
         let info = chats.info(pane).unwrap();
         assert_eq!(info.id, chat);
         chats.attach(pane, info, true, tx);
-        assert!(chats.review(now + 1).due.is_empty());
-        let due = chats.review(now + REHOST_WAIT).due[0];
+        assert!(chats.review(now + 1, false).due.is_empty());
+        let due = chats.review(now + REHOST_WAIT, false).due[0];
         assert_eq!(chats.deliver(&due, now + REHOST_WAIT), Ok(true));
         assert!(resume_sent(&mut rx));
     }
@@ -2279,7 +2295,7 @@ mod tests {
         chats.insert_loaded(pane, chat, vec![background, limited(2, Some(1000))]);
         // After a restart, before the reset: waiting, saying when it
         // resumes, despite the background work.
-        let review = chats.review(500);
+        let review = chats.review(500, false);
         let [(shown_pane, _, Some(shown))] = &review.shown[..] else {
             panic!("{:?}", review.shown.len())
         };
@@ -2287,10 +2303,10 @@ mod tests {
         assert_eq!(shown.state, AgentState::Waiting);
         assert!(shown.message.as_ref().unwrap().contains("resumes at"));
         // Given once.
-        assert!(chats.review(500).shown.is_empty());
+        assert!(chats.review(500, false).shown.is_empty());
         // Ended with the pause.
         chats.dont_resume(pane, 2).unwrap();
-        let review = chats.review(500);
+        let review = chats.review(500, false);
         assert!(matches!(&review.shown[..], [(_, _, None)]));
     }
 

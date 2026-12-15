@@ -271,6 +271,9 @@ try {
     const pane = planned.agent!.pane_id!;
     await turnEnded(pane, 'its agent never answered');
     writeFileSync(path.join(planned.worktree!, 'idea.txt'), 'An idea.\n');
+    // Its branch rename would have Git show every file as new for a moment.
+    const hold = path.join(agents, 'hold-implementer');
+    writeFileSync(hold, '');
     const request = { title: 'Plan it', plan: { planner: { cli: 'claude' } }, implementer: { cli: 'claude' }, stages: [] };
     const promoted = await rest('POST', `/api/workspaces/${id}/action`, { type: 'promote', task: request });
     assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
@@ -285,6 +288,7 @@ try {
     // Committed after the plan, before the implementer started.
     assert.equal(git(planned.worktree!, 'status', '--porcelain', '--', 'idea.txt'), '');
     assert.match(git(planned.worktree!, 'log', '-1', '--format=%s', '--', 'idea.txt'), new RegExp(`^Task ${owner}: work from W${id}$`));
+    rmSync(hold);
     assert((await panes(page)).includes(pane), 'the workspace’s agent was closed');
     assert.equal((await chat(pane)).live, true);
   });

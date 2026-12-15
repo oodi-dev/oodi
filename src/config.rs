@@ -677,6 +677,17 @@ pub enum SubCommand {
     /// the server running or stopped; in team mode only admins may. The
     /// archive isn't encrypted and holds credentials, so keep it private.
     Backup(crate::backup::BackupArgs),
+    /// Replace the profile's saved state with a backup's. oodi must be
+    /// stopped. The archive is checked first, and what was there is moved
+    /// aside. Members sign in again, their access tokens and pending invites
+    /// end, and tasks, merges, planners, compactions, and paused chats wait
+    /// until `oodi automation resume`.
+    Restore(crate::backup::RestoreArgs),
+    /// Say whether automation is paused after a restore, or resume it.
+    Automation {
+        #[command(subcommand)]
+        command: Option<crate::pause::AutomationCommand>,
+    },
     /// Print server events as they happen, one line each, until interrupted:
     /// sessions, windows, and panes created, renamed, selected, or closed;
     /// agent state changes; notifications; widgets and popups. Inside an oodi
@@ -2794,6 +2805,8 @@ pub struct ClientConfig {
     /// Why saved tasks, workspaces, or epics didn't load at this start, and
     /// where their files are. Set by `SessionManager`.
     pub state_errors: Vec<String>,
+    /// Set while automation is paused after a restore. Set by `SessionManager`.
+    pub automation_pause: Option<crate::pause::AutomationPause>,
     /// Whether session-only overrides are applied. Set by `SessionManager`.
     pub has_overrides: bool,
 }
@@ -4017,6 +4030,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
             .collect(),
         config_error: None,
         state_errors: Vec::new(),
+        automation_pause: None,
         has_overrides: false,
     }
 }

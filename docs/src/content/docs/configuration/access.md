@@ -256,6 +256,7 @@ The list shows when each token expires and when it was last used. A token
 stops working at once, and the connections it opened close, when:
 
 - you revoke it, or it expires
+- the server is [restored from a backup](backup.md#restore)
 - you are removed from the team
 - single sign-on is turned on and you aren't an admin. It works again once you
   [link your company account](sso.md#members-who-joined-before).
@@ -309,6 +310,7 @@ trusted-proxies = ["127.0.0.1", "::1"]
 | CLI, REST, MCP | Access token as `Authorization: Bearer` | The token works as before, acting as an admin. Shells in a member's pane get a pane token instead (see below), and members make [personal access tokens](#personal-access-tokens) for their own machines |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
+| Resume automation after a [restore](backup.md#restore) | Anyone signed in | Admins, and the token |
 | [Backups](backup.md) (`oodi backup`) | Anyone signed in, but not over oodi connect | Admins, and the token, but not over oodi connect |
 | Invites and members | None | Admins, and the token (`oodi invite`, the REST API's Team routes) |
 | Browser, Neovim GUI, VS Code | Available | Off: they would run as the server's one account, with one shared profile and logins. Their buttons and palette entries are gone, their keys say so, `editor` falls back to oodi's own, and `oodi open-editor --kind neovim` or `--kind vscode` runs `$EDITOR` |

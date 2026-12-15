@@ -185,6 +185,14 @@ turned off before a fix and on cancel (`disarm`). `merge` claims the task (`merg
 task lock, and cancel refuses while it's set, so no merge follows a cancel.
 At startup (`resume_interrupted`), a step whose pane runs no program (a
 restart, not an upgrade) gets a new agent, told the step was interrupted.
+After a restore the runner waits until automation is resumed (Paused automation in
+[sessions](sessions.md)); actions that start work (`TaskAction::runs`) are refused
+meanwhile. A task whose repository is gone, or whose worktree a step needs,
+gets `AttentionReason::Missing` and holds until the user retries it
+(`missing_place`), as making a worktree again would redo work that may be lost. A
+restore also marks `Ready` tasks without their worktree (`check_places`), but never
+replaces another hold. Retry looks again before it clears any hold
+(`check_place`), as a `Ready` task would merge.
 The fake `gh` serves one pull request for `tasks-checks-browser-test.ts`.
 The new task form's model menus come from `GET /api/agent-models/{cli}`
 (`agent_models.rs`), which, like plan limits, asks each CLI without a prompt:

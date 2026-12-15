@@ -31,8 +31,69 @@ const KEYS: [(&str, u64, Links); 7] = [
 const MEBIBYTE: u64 = 1024 * 1024;
 const CHATS: &str = "chats";
 const AVATARS: &str = "state.avatars";
+
+/// Which names in `dir`, a directory of the state directory, are a backup's;
+/// none for a directory that isn't one's. A profile of that name keeps its
+/// state there too.
+pub(super) fn held_in(dir: &str) -> Option<fn(&str) -> bool> {
+    match dir {
+        CHATS => Some(|name| name.ends_with(".jsonl")),
+        // `<member>-<version>`.
+        AVATARS => Some(|name| {
+            name.get(..36)
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        }),
+        epics::DIR_NAME => {
+            Some(|name| name == epics::folder::COMPACTIONS || name.parse::<epics::EpicId>().is_ok())
+        }
+        _ => None,
+    }
+}
+
+/// Whether a file `name` in the state directory is a backup's.
+pub(super) fn holds(name: &str) -> bool {
+    let records = [
+        tasks::FILE_NAME,
+        crate::workspaces::FILE_NAME,
+        epics::FILE_NAME,
+    ];
+    name == "state.json"
+        || name == tasks::profiles::FILE_NAME
+        || records.contains(&name)
+        || records
+            .iter()
+            .any(|record| name.starts_with(&format!("{record}.damaged-")))
+        || name
+            .strip_prefix("state.")
+            .is_some_and(|key| KEYS.iter().any(|(extension, ..)| *extension == key))
+}
+
+/// Whether the link at `path` in an archive names something outside the state
+/// directory, wherever that is.
+pub(super) fn leaves(path: &str, target: &str) -> bool {
+    if target.starts_with(['/', '\\']) || target.get(1..2) == Some(":") {
+        return true;
+    }
+    // Below `state/`, without the link's own name.
+    let names = path.split('/').filter(|name| !name.is_empty()).count();
+    let mut depth = names.saturating_sub(2);
+    let mut entered = false;
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            // What it goes up from may be a link too, so where to isn't known.
+            ".." if depth == 0 || entered => return true,
+            ".." => depth -= 1,
+            _ => entered = true,
+        }
+    }
+    false
+}
+
 /// Where a backup copies to: `state.backup-<uuid>` beside `state.json`.
 const STAGING: &str = "state.backup-";
+/// Where a restore unpacks to, likewise.
+pub(super) const UNPACKING: &str = "state.restore-";
 /// In a staging directory, tells it from a profile's.
 const MARKER: &str = "oodi-backup-copies";
 const MARKED: &[u8] = b"Copies for an oodi backup being made.\n";
@@ -101,11 +162,16 @@ pub struct Access {
 pub struct Staging {
     root: PathBuf,
     copies: PathBuf,
+    kept: std::cell::Cell<bool>,
 }
 
 impl Staging {
     fn new(state_dir: &Path) -> Result<Self, Error> {
-        let root = state_dir.join(format!("{STAGING}{}", uuid::Uuid::new_v4()));
+        Self::named(state_dir, STAGING)
+    }
+
+    pub(super) fn named(state_dir: &Path, prefix: &str) -> Result<Self, Error> {
+        let root = state_dir.join(format!("{prefix}{}", uuid::Uuid::new_v4()));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -113,11 +179,17 @@ impl Staging {
         let staging = Self {
             copies: root.join("state"),
             root,
+            kept: Default::default(),
         };
         let marker = staging.root.join(MARKER);
         std::fs::write(&marker, MARKED).map_err(|e| failed(&marker, e))?;
         std::fs::create_dir(&staging.copies).map_err(|e| failed(&staging.copies, e))?;
         Ok(staging)
+    }
+
+    /// Leaves the directory when this goes.
+    pub(super) fn keep(&self) {
+        self.kept.set(true);
     }
 
     /// Where the copies are.
@@ -128,14 +200,23 @@ impl Staging {
 
 impl Drop for Staging {
     fn drop(&mut self) {
+        if self.kept.get() {
+            return;
+        }
         if let Err(error) = std::fs::remove_dir_all(&self.root) {
             tracing::warn!("cannot remove {}: {error}", self.root.display());
         }
     }
 }
 
-/// Removes what backups cut short (a crash, an upgrade) left in `state_dir`.
+/// Removes what backups and restores cut short (a crash, an upgrade) left in
+/// `state_dir`.
 pub fn remove_abandoned(state_dir: &Path) {
+    remove_left(state_dir, &[STAGING, UNPACKING], ABANDONED);
+}
+
+/// Removes directories named by `prefixes` unchanged for `age`.
+pub(super) fn remove_left(state_dir: &Path, prefixes: &[&str], age: Duration) {
     let Ok(entries) = std::fs::read_dir(state_dir) else {
         return;
     };
@@ -143,12 +224,12 @@ pub fn remove_abandoned(state_dir: &Path) {
         let name = entry.file_name();
         let ours = name
             .to_str()
-            .and_then(|name| name.strip_prefix(STAGING))
+            .and_then(|name| prefixes.iter().find_map(|prefix| name.strip_prefix(prefix)))
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
         let old = || {
             let made = entry.metadata().and_then(|meta| meta.modified()).ok();
             made.and_then(|made| made.elapsed().ok())
-                .is_some_and(|age| age > ABANDONED)
+                .is_some_and(|since| since >= age)
         };
         if ours && old() && marked(&entry.path()) {
             let _ = std::fs::remove_dir_all(entry.path());
@@ -156,7 +237,7 @@ pub fn remove_abandoned(state_dir: &Path) {
     }
 }
 
-/// Whether a backup made `dir`, rather than a profile of such a name.
+/// Whether a backup or restore made `dir`, rather than a profile of such a name.
 fn marked(dir: &Path) -> bool {
     let marker = dir.join(MARKER);
     let profile = ["state.json", "state.lock"]
@@ -229,6 +310,7 @@ pub async fn running(state: &AppState, source: &Source, access: Access) -> Resul
         files.push(("state.json".into(), sessions.into_bytes()));
         copy_epics(&dir, staging.path())?;
         check_folders(&files, staging.path())?;
+        check_links(staging.path(), "state")?;
         let linked = taken.copy()?;
         Ok(Captured {
             at,
@@ -292,19 +374,9 @@ fn records(
         ))
     };
     let (keys, taken) = match &access.team {
-        Some(team) => {
-            let pane_gone = match access.principal {
-                Some(Principal::Pane { pane, owner }) => mgr
-                    .find_pane(pane)
-                    .is_none_or(|pane| pane.owner != Some(owner)),
-                _ => false,
-            };
-            if pane_gone {
-                return Err(Error::Refused);
-            }
-            team.unchanged_for_admin(access.principal.as_ref(), take)
-                .ok_or(Error::Refused)?
-        }
+        Some(team) => team
+            .still_admin(&mgr, access.principal.as_ref(), take)
+            .ok_or(Error::Refused)?,
         None => take(),
     }?;
     files.extend(keys);
@@ -330,6 +402,9 @@ pub(super) fn stopped_with(
     taken: impl FnOnce(),
 ) -> Result<Captured, Error> {
     let dir = source.dir();
+    if let Some(error) = super::restore::cut_short(dir) {
+        return Err(Error::Unreadable(error));
+    }
     let mut files = keys(source)?;
     for name in [
         "state.json",
@@ -359,6 +434,7 @@ pub(super) fn stopped_with(
     let linked = files_taken.copy()?;
     copy_epics(dir, staging.path())?;
     check_folders(&files, staging.path())?;
+    check_links(staging.path(), "state")?;
     Ok(Captured {
         at: tasks::now(),
         profile: source.profile.clone(),
@@ -472,14 +548,8 @@ impl Taken {
         staging: &Path,
         link: impl Fn(&Path, &Path) -> std::io::Result<()>,
     ) -> Result<(), Error> {
-        for (name, ours) in [
-            (CHATS, (|name| name.ends_with(".jsonl")) as fn(&str) -> bool),
-            // `<member>-<version>`; a profile of that name keeps its state here.
-            (AVATARS, |name| {
-                name.get(..36)
-                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-            }),
-        ] {
+        for name in [CHATS, AVATARS] {
+            let ours = |file: &str| held_in(name).is_some_and(|ours| ours(file));
             let from = dir.join(name);
             let entries = match std::fs::read_dir(&from) {
                 Ok(entries) => entries,
@@ -556,6 +626,30 @@ fn check_folders(files: &[(String, Vec<u8>)], staging: &Path) -> Result<(), Erro
     }
 }
 
+/// Refuses links that leave the state directory, as restoring does. `path` is
+/// `dir`'s in the archive.
+fn check_links(dir: &Path, path: &str) -> Result<(), Error> {
+    for entry in std::fs::read_dir(dir).map_err(|e| failed(dir, e))? {
+        let entry = entry.map_err(|e| failed(dir, e))?;
+        let path = format!("{path}/{}", entry.file_name().to_string_lossy());
+        let kind = entry.file_type().map_err(|e| failed(&entry.path(), e))?;
+        if kind.is_dir() {
+            check_links(&entry.path(), &path)?;
+        } else if kind.is_symlink() {
+            let target = std::fs::read_link(entry.path()).map_err(|e| failed(&entry.path(), e))?;
+            if leaves(&path, &target.to_string_lossy()) {
+                let name = path.strip_prefix("state/").unwrap_or(&path);
+                return Err(Error::Failed(format!(
+                    "{name} in the state directory links to {}, outside it, which can't be \
+                     restored: remove the link",
+                    target.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 enum CopyError {
     /// The file went before it was copied.
     Gone(PathBuf),
@@ -590,10 +684,11 @@ fn copy_epics(dir: &Path, staging: &Path) -> Result<(), Error> {
     for entry in entries {
         let entry = entry.map_err(|e| failed(&from, e))?;
         let name = entry.file_name();
-        let ours = name.to_str().is_some_and(|name| {
-            name == epics::folder::COMPACTIONS || name.parse::<epics::EpicId>().is_ok()
-        });
-        if !ours {
+        let ours = held_in(epics::DIR_NAME);
+        if !name
+            .to_str()
+            .is_some_and(|name| ours.is_some_and(|ours| ours(name)))
+        {
             continue;
         }
         let kind = entry.file_type().map_err(|e| failed(&entry.path(), e))?;

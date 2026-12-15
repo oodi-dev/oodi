@@ -44,6 +44,7 @@ mod pane_exit;
 mod pane_git;
 mod pane_ports;
 mod paste_image;
+mod pause;
 mod persistence;
 mod popup;
 mod process;
@@ -243,6 +244,12 @@ async fn main() {
         ),
         Some(config::SubCommand::Backup(backup)) => {
             std::process::exit(backup::run(args.profile.as_deref(), backup).await)
+        }
+        Some(config::SubCommand::Restore(restore)) => {
+            std::process::exit(backup::restore::run(args.profile.as_deref(), restore).await)
+        }
+        Some(config::SubCommand::Automation { command }) => {
+            std::process::exit(pause::run(args.profile.as_deref(), command.as_ref()).await)
         }
         Some(config::SubCommand::Confirm {
             message,
@@ -594,6 +601,11 @@ async fn main() {
         }),
     };
     let state_dir = state_file.as_deref().and_then(Path::parent);
+    // What's there may be part of the old state and part of the backup.
+    if let Some(error) = state_dir.and_then(backup::restore::cut_short) {
+        eprintln!("oodi: not starting: {error}");
+        std::process::exit(2);
+    }
     // A team's records are others' too, so an admin fixes them first.
     let saved_files = state_dir.map(saved_state::Files::read);
     if let Some(files) = saved_files.as_ref().filter(|_| team_url.is_some()) {
@@ -607,6 +619,11 @@ async fn main() {
     }
     if let Some(path) = &state_file {
         backup::configure(path, args.profile.clone());
+        let automation = pause::Automation::load(path);
+        if automation.paused() {
+            tracing::info!("automation is paused: `oodi automation resume` resumes it");
+        }
+        state.write().await.set_automation(automation);
     }
     let auth = auth::load_token(state_file.as_deref())
         .and_then(|token| auth::Auth::new(token, &args.host, args.port, &args.public_url))

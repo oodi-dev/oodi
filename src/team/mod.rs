@@ -824,6 +824,21 @@ impl Team {
         Ok(())
     }
 
+    /// `unchanged_for_admin` for what waited for the manager's lock: a pane's
+    /// principal must also still be its pane's.
+    pub(crate) fn still_admin<R>(
+        &self,
+        mgr: &crate::session::manager::SessionManager,
+        principal: Option<&Principal>,
+        f: impl FnOnce() -> R,
+    ) -> Option<R> {
+        if let Some(Principal::Pane { pane, owner }) = principal {
+            mgr.find_pane(*pane)
+                .filter(|pane| pane.owner == Some(*owner))?;
+        }
+        self.unchanged_for_admin(principal, f)
+    }
+
     /// Runs `f` if `principal` is an admin, while neither the users store,
     /// their role in it, nor the photos change.
     pub(crate) fn unchanged_for_admin<R>(

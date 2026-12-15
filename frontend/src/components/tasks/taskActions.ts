@@ -51,7 +51,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
     backToDraft: task.phase === 'blocked',
     cancel: !draft && !finished,
     delete: draft || finished,
-    retry: !draft && !!attention && (attention.reason === 'error' || attention.reason === 'pr_closed'),
+    retry: !draft && !!attention && ['error', 'pr_closed', 'missing'].includes(attention.reason),
     merge: task.phase === 'ready' && open && task.merge_requested_at == null,
     cleanUp:
       (finished || task.phase === 'ready' || task.phase === 'merged') &&

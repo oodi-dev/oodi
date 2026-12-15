@@ -415,6 +415,7 @@ pub async fn create(
     new: NewEpic,
 ) -> Result<EpicSummary, CreateError> {
     if new.planner || new.from_workspace.is_some() {
+        state.read().await.automation.check()?;
         if let Some(role) = crate::tasks::control::role_of(state, caller).await {
             return Err(format!(
                 "This pane is {}, which can't start an epic's planner. Suggest it to the user \
@@ -973,6 +974,7 @@ pub async fn close(state: &AppState, id: EpicId, canceled: bool) -> Result<(), S
 pub async fn start_all(state: &AppState, id: EpicId, planner: Option<Uuid>) -> Result<(), String> {
     let drafts: Vec<TaskId> = {
         let mgr = state.read().await;
+        mgr.automation.check()?;
         if mgr
             .epics
             .get(id)

@@ -123,7 +123,7 @@ pub fn branch(number: u64) -> String {
 }
 
 /// Where epic `id`'s compaction `number` has its worktree.
-fn worktree_path(root: &Path, id: EpicId, number: u64) -> PathBuf {
+pub(crate) fn worktree_path(root: &Path, id: EpicId, number: u64) -> PathBuf {
     root.join(folder::COMPACTIONS)
         .join(format!("{id}-{number}"))
 }
@@ -186,6 +186,7 @@ pub async fn start(state: &AppState, id: EpicId, doc: Option<String>) -> Result<
     let doc = doc.map(|d| super::control::check_doc(&d)).transpose()?;
     let (epics, agent) = {
         let mgr = state.read().await;
+        mgr.automation.check()?;
         let config = mgr.file_config();
         let agent = config
             .epics
@@ -602,6 +603,8 @@ pub async fn review(epics: &Epics, id: EpicId) -> Result<CompactionReview, Strin
 /// Advances compactions from their saved state.
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
+        let automation = state.read().await.automation.clone();
+        automation.resumed().await;
         let (mut changes, mut statuses) = {
             let mgr = state.read().await;
             (mgr.epics.changes(), mgr.statuses().subscribe())

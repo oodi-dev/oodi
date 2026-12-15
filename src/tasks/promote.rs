@@ -206,6 +206,7 @@ pub async fn promote(
     id: WorkspaceId,
     request: TaskRequest,
 ) -> Result<TaskId, String> {
+    state.read().await.automation.check()?;
     let workspaces = state.read().await.workspaces.clone();
     // Not during its setup, a cleanup, or another promotion.
     let _busy = workspaces

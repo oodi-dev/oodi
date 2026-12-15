@@ -98,6 +98,8 @@ to end after it was asked (`Launched::seq`), then squashes what it left into
 one commit on the base (`folder::squash_worktree`) and counts tokens before
 and after (`Review`); a host gone after a restart is resumed once on its
 session, and a closed window or stopped agent goes to `Review` with `error`.
+After a restore, planners and compactions can't start and running ones wait until
+automation is resumed (`pause.rs`).
 A turn started from its chat during review goes back to `Running`. Review
 records the files changed outside its docs (`unexpected`), which refuse
 Accept. `accept` (only in `Review`, not mid-turn) names the number and the
