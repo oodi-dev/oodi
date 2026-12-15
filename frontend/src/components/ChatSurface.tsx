@@ -1,4 +1,15 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useImperativeHandle,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   ChatComposer,
   ChatComposerDrawer,
@@ -37,7 +48,20 @@ import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { Token } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
-import { Check, CheckCircle2, Circle, CircleDot, Ellipsis, ImageIcon, Sigma, SquareTerminal } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  CheckCircle2,
+  Circle,
+  CircleDot,
+  Ellipsis,
+  ImageIcon,
+  Sigma,
+  SquareTerminal,
+} from 'lucide-react';
 import type { AgentCli, AgentModels, Answer, ChatImage, Delivery, PaneChat } from '../generated/protocol';
 import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
@@ -52,6 +76,7 @@ import {
   MAX_ROWS,
   toolTarget,
   type ChatView,
+  type RequestRow,
   type Row,
 } from '../lib/chat/model';
 import { searchPaths } from '../lib/nativeEditor/quickOpen';
@@ -577,6 +602,8 @@ function Transcript({
 }) {
   const connection = chatConnection(paneId);
   const grouped = useMemo(() => (view ? blocks(view.rows) : []), [view, view?.version]);
+  const panel = useRef<(id: string) => void>(null);
+  const reveal = useCallback((id: string) => panel.current?.(id), []);
   // Stable, so rows that didn't change aren't rendered again.
   const answer = useCallback(
     (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
@@ -588,7 +615,21 @@ function Transcript({
       ref={scrollRef}
       data-chat-scroller
       density="compact"
-      composer={composer}
+      style={{ containerType: 'size' }}
+      composer={
+        <div className="min-w-0 w-full">
+          {view && view.pending.length > 0 && (
+            <RequestPanel
+              ref={panel}
+              pending={view.pending}
+              live={canSend}
+              canExplainDenial={view.agent === 'claude'}
+              answer={answer}
+            />
+          )}
+          {composer}
+        </div>
+      }
       scrollButton={<ChatScrollButton scrollRef={scrollRef} />}
     >
       <ChatMessageList
@@ -611,15 +652,7 @@ function Transcript({
           block.rows[0].kind === 'tool' ? (
             <ToolGroup key={block.key} rows={block.rows} openPath={openPath} />
           ) : (
-            <RowView
-              key={block.key}
-              row={block.rows[0]}
-              rev={block.rows[0].rev}
-              live={canSend}
-              math={math}
-              canExplainDenial={view?.agent === 'claude'}
-              answer={answer}
-            />
+            <RowView key={block.key} row={block.rows[0]} rev={block.rows[0].rev} math={math} reveal={reveal} />
           ),
         )}
       </ChatMessageList>
@@ -629,17 +662,13 @@ function Transcript({
 
 const RowView = memo(function RowView({
   row,
-  live,
   math,
-  canExplainDenial,
-  answer,
+  reveal,
 }: {
   row: Row;
   rev: number;
-  live: boolean;
   math: boolean;
-  canExplainDenial: boolean;
-  answer: (requestId: string, answer: Answer) => void;
+  reveal: (id: string) => void;
 }) {
   switch (row.kind) {
     case 'user':
@@ -691,9 +720,26 @@ const RowView = memo(function RowView({
         </ChatMessage>
       );
     case 'permission':
-      return <PermissionCard row={row} live={live} canExplainDenial={canExplainDenial} answer={answer} />;
-    case 'question':
-      return <QuestionCard row={row} live={live} answer={answer} />;
+    case 'question': {
+      const title = requestTitle(row);
+      if (row.done)
+        return (
+          <ChatSystemMessage data-chat-row={`${row.kind}-done`} className={WRAP}>
+            {title}
+            {row.outcome ? ` · ${row.outcome}` : ''}
+          </ChatSystemMessage>
+        );
+      return (
+        <button
+          type="button"
+          data-chat-marker={row.kind}
+          className="block max-w-full truncate text-left text-sm underline cursor-pointer"
+          onClick={() => reveal(row.requestId)}
+        >
+          {row.kind === 'question' ? 'Question' : 'Permission'} · {title}
+        </button>
+      );
+    }
     case 'turn':
       if (row.reason === 'done') return null;
       return (
@@ -909,10 +955,111 @@ function ToolDetail({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
   );
 }
 
-/**
- * A request card fits the chat: in the message's column it would otherwise
- * be as wide as its longest word (a path, a URL), which it then cuts off.
- */
+function requestTitle(row: RequestRow) {
+  return row.kind === 'permission' ? row.title : row.questions.map((q) => q.question).join(' ');
+}
+
+function RequestPanel({
+  ref,
+  pending,
+  live,
+  canExplainDenial,
+  answer,
+}: {
+  ref: Ref<(id: string) => void>;
+  pending: RequestRow[];
+  live: boolean;
+  canExplainDenial: boolean;
+  answer: (requestId: string, answer: Answer) => void;
+}) {
+  const [selected, select] = useState<string | null>(null);
+  const [collapsed, collapse] = useState(false);
+  const index = Math.max(
+    0,
+    pending.findIndex((row) => row.requestId === selected),
+  );
+  const current = pending[index];
+  const body = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  useImperativeHandle(
+    ref,
+    () => (id) => {
+      select(id);
+      collapse(false);
+      setTarget(id);
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    if (target) {
+      body.current?.parentElement?.scrollTo(0, 0);
+      body.current?.focus({ preventScroll: true });
+      setTarget(null);
+    }
+  }, [target]);
+
+  const toggle = collapsed ? 'Expand request' : 'Collapse request';
+  const kind = current.kind === 'question' ? 'Question' : 'Permission';
+  return (
+    <div data-chat-requests className="flex flex-col mb-1 min-w-0" style={{ maxHeight: 'min(26rem, 42cqh)' }}>
+      <HStack gap={1} vAlign="center" className="shrink-0">
+        <IconButton
+          label={toggle}
+          size="sm"
+          variant="ghost"
+          icon={collapsed ? <ChevronUp /> : <ChevronDown />}
+          onClick={() => collapse(!collapsed)}
+        />
+        <span className="truncate flex-1 text-sm">{collapsed ? requestTitle(current) : kind}</span>
+        {pending.length > 1 && (
+          <>
+            <IconButton
+              label="Previous request"
+              size="sm"
+              variant="ghost"
+              icon={<ChevronLeft />}
+              onClick={() => select(pending[(index + pending.length - 1) % pending.length].requestId)}
+            />
+            <span className="text-sm whitespace-nowrap">
+              {index + 1} of {pending.length}
+            </span>
+            <IconButton
+              label="Next request"
+              size="sm"
+              variant="ghost"
+              icon={<ChevronRight />}
+              onClick={() => select(pending[(index + 1) % pending.length].requestId)}
+            />
+          </>
+        )}
+      </HStack>
+      {/* Keep drafts and selections mounted until the request resolves. */}
+      {pending.map((row) => (
+        <div
+          key={row.requestId}
+          hidden={collapsed || row !== current}
+          data-chat-row={row.kind}
+          className="overflow-y-auto overscroll-contain"
+        >
+          <div
+            ref={row === current ? body : null}
+            data-chat-request={row.requestId}
+            role="region"
+            aria-label={row.kind === 'question' ? 'Question' : 'Permission'}
+            tabIndex={-1}
+          >
+            {row.kind === 'permission' ? (
+              <PermissionCard row={row} live={live} canExplainDenial={canExplainDenial} answer={answer} />
+            ) : (
+              <QuestionCard row={row} live={live} answer={answer} />
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const REQUEST_CARD = `max-w-full ${WRAP}`;
 
 function PermissionCard({
@@ -927,53 +1074,44 @@ function PermissionCard({
   answer: (requestId: string, answer: Answer) => void;
 }) {
   const [reason, setReason] = useState('');
-  if (row.done)
-    return (
-      <ChatSystemMessage data-chat-row="permission-done" className={WRAP}>
-        {row.title}
-        {row.outcome ? ` · ${row.outcome}` : ''}
-      </ChatSystemMessage>
-    );
   return (
-    <ChatMessage sender="assistant" data-chat-row="permission" className="min-w-0">
-      <Card padding={3} variant="yellow" className={REQUEST_CARD} data-chat-request={row.requestId}>
-        <VStack gap={2}>
-          <Text weight="semibold">{row.title}</Text>
-          {row.detail && (
-            <Text size="sm" color="secondary" className="whitespace-pre-wrap">
-              {row.detail}
-            </Text>
-          )}
-          {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
-            <TextInput
-              label="Reason for denying (optional)"
+    <Card padding={3} variant="yellow" className={REQUEST_CARD}>
+      <VStack gap={2}>
+        <Text weight="semibold">{row.title}</Text>
+        {row.detail && (
+          <Text size="sm" color="secondary" className="whitespace-pre-wrap">
+            {row.detail}
+          </Text>
+        )}
+        {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
+          <TextInput
+            label="Reason for denying (optional)"
+            size="sm"
+            value={reason}
+            onChange={setReason}
+            isDisabled={!live}
+          />
+        )}
+        <HStack gap={1} wrap="wrap">
+          {row.options.map((option, i) => (
+            <Button
+              key={option.id}
               size="sm"
-              value={reason}
-              onChange={setReason}
+              label={option.label}
+              variant={i === 0 ? 'primary' : 'secondary'}
               isDisabled={!live}
+              onClick={() =>
+                answer(row.requestId, {
+                  option_id: option.id,
+                  text: option.id === 'deny' ? reason.trim() || null : null,
+                  answers: {},
+                })
+              }
             />
-          )}
-          <HStack gap={1} wrap="wrap">
-            {row.options.map((option, i) => (
-              <Button
-                key={option.id}
-                size="sm"
-                label={option.label}
-                variant={i === 0 ? 'primary' : 'secondary'}
-                isDisabled={!live}
-                onClick={() =>
-                  answer(row.requestId, {
-                    option_id: option.id,
-                    text: option.id === 'deny' ? reason.trim() || null : null,
-                    answers: {},
-                  })
-                }
-              />
-            ))}
-          </HStack>
-        </VStack>
-      </Card>
-    </ChatMessage>
+          ))}
+        </HStack>
+      </VStack>
+    </Card>
   );
 }
 
@@ -988,13 +1126,6 @@ function QuestionCard({
 }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [custom, setCustom] = useState<Record<string, string>>({});
-  if (row.done)
-    return (
-      <ChatSystemMessage data-chat-row="question-done" className={WRAP}>
-        {row.questions.map((q) => q.question).join(' ')}
-        {row.outcome ? ` · ${row.outcome}` : ''}
-      </ChatSystemMessage>
-    );
   const single = row.questions.length === 1 ? row.questions[0] : null;
   const answered = (id: string) => !!custom[id]?.trim() || !!picked[id]?.length;
   const submit = (choice?: string) => {
@@ -1010,62 +1141,62 @@ function QuestionCard({
     answer(row.requestId, { option_id: null, text: null, answers, selections });
   };
   return (
-    <ChatMessage sender="assistant" data-chat-row="question" className="min-w-0">
-      <Card padding={3} variant="blue" className={REQUEST_CARD} data-chat-request={row.requestId}>
-        <VStack gap={3}>
-          {row.questions.map((question) => (
-            <VStack key={question.id} gap={1}>
-              {question.header && (
-                <Text size="sm" color="secondary">
-                  {question.header}
-                </Text>
-              )}
-              <Text weight="semibold">{question.question}</Text>
-              <HStack gap={1} wrap="wrap">
-                {question.options.map((option) => (
-                  <Button
-                    key={option.label}
-                    size="sm"
-                    label={option.label}
-                    tooltip={option.description ?? undefined}
-                    variant={picked[question.id]?.includes(option.label) ? 'primary' : 'secondary'}
-                    isDisabled={!live}
-                    onClick={() => {
-                      if (single && !question.multi_select) {
-                        submit(option.label);
-                      } else {
-                        const prior = picked[question.id] ?? [];
-                        const next =
-                          question.multi_select && prior.includes(option.label)
-                            ? prior.filter((value) => value !== option.label)
-                            : [...(question.multi_select ? prior : []), option.label];
-                        setPicked({ ...picked, [question.id]: next });
-                        if (!question.multi_select) setCustom({ ...custom, [question.id]: '' });
-                      }
-                    }}
-                  />
-                ))}
-              </HStack>
-              <TextInput
-                label="Other answer"
-                isLabelHidden
-                placeholder="Other…"
-                size="sm"
-                isDisabled={!live}
-                value={custom[question.id] ?? ''}
-                onChange={(value) => {
-                  setCustom({ ...custom, [question.id]: value });
-                  if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && single && answered(question.id)) {
-                    event.preventDefault();
-                    submit();
-                  }
-                }}
-              />
-            </VStack>
-          ))}
+    <Card padding={3} variant="blue" className={REQUEST_CARD}>
+      <VStack gap={3}>
+        {row.questions.map((question) => (
+          <VStack key={question.id} gap={1}>
+            {question.header && (
+              <Text size="sm" color="secondary">
+                {question.header}
+              </Text>
+            )}
+            <Text weight="semibold">{question.question}</Text>
+            <HStack gap={1} wrap="wrap">
+              {question.options.map((option) => (
+                <Button
+                  key={option.label}
+                  size="sm"
+                  label={option.label}
+                  tooltip={option.description ?? undefined}
+                  variant={picked[question.id]?.includes(option.label) ? 'primary' : 'secondary'}
+                  isDisabled={!live}
+                  onClick={() => {
+                    if (single && !question.multi_select) {
+                      submit(option.label);
+                    } else {
+                      const prior = picked[question.id] ?? [];
+                      const next =
+                        question.multi_select && prior.includes(option.label)
+                          ? prior.filter((value) => value !== option.label)
+                          : [...(question.multi_select ? prior : []), option.label];
+                      setPicked({ ...picked, [question.id]: next });
+                      if (!question.multi_select) setCustom({ ...custom, [question.id]: '' });
+                    }
+                  }}
+                />
+              ))}
+            </HStack>
+            <TextInput
+              label={question.options.length ? 'Other answer' : 'Your answer'}
+              isLabelHidden
+              placeholder={question.options.length ? 'Other…' : 'Your answer…'}
+              size="sm"
+              isDisabled={!live}
+              value={custom[question.id] ?? ''}
+              onChange={(value) => {
+                setCustom({ ...custom, [question.id]: value });
+                if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && single && answered(question.id)) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
+            />
+          </VStack>
+        ))}
+        <HStack gap={1}>
           {(!single || single.multi_select || !!custom[single.id]) && (
             <Button
               size="sm"
@@ -1075,9 +1206,16 @@ function QuestionCard({
               onClick={() => submit()}
             />
           )}
-        </VStack>
-      </Card>
-    </ChatMessage>
+          <Button
+            size="sm"
+            label="Skip"
+            variant="secondary"
+            isDisabled={!live}
+            onClick={() => answer(row.requestId, { option_id: null, text: null, answers: {} })}
+          />
+        </HStack>
+      </VStack>
+    </Card>
   );
 }
 

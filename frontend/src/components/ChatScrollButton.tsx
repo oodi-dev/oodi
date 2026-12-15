@@ -56,6 +56,11 @@ export function ChatScrollButton({ scrollRef }: { scrollRef: RefObject<HTMLEleme
       last = now;
       if (!locked && !chasing) setNewMessages(true);
     });
+    // ChatLayout follows message growth, but the sticky dock also changes height.
+    const dockResize = new ResizeObserver(() => {
+      if (locked) el.scrollTop = el.scrollHeight;
+    });
+    if (el.lastElementChild) dockResize.observe(el.lastElementChild);
     observer.observe(el, { childList: true, subtree: true });
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('scrollend', onScrollEnd);
@@ -70,6 +75,7 @@ export function ChatScrollButton({ scrollRef }: { scrollRef: RefObject<HTMLEleme
     };
     return () => {
       observer.disconnect();
+      dockResize.disconnect();
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('scrollend', onScrollEnd);
       chaseRef.current = () => {};

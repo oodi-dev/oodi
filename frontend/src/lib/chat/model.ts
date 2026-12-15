@@ -71,6 +71,15 @@ export type Row = Base &
     | { kind: 'reset'; reset: ResetKind; trigger: string | null }
   );
 
+export type RequestRow = Extract<Row, { kind: 'permission' | 'question' }>;
+
+function openRequests(rows: Row[]) {
+  // A snapshot can append pending requests older than its first event.
+  return rows
+    .filter((row): row is RequestRow => (row.kind === 'permission' || row.kind === 'question') && !row.done)
+    .sort((a, b) => Number(a.key) - Number(b.key));
+}
+
 export interface Totals {
   input: number;
   output: number;
@@ -89,7 +98,7 @@ export interface ChatView {
   hidden: number;
   plan: PlanEntry[] | null;
   /** Requests waiting for an answer, oldest first. */
-  pending: Row[];
+  pending: RequestRow[];
   lastTurn: ChatState['last_turn'];
   /** Paused on a usage limit until oodi resumes it. */
   pause: ChatPause | null;
@@ -210,7 +219,7 @@ export function applySnapshot(view: ChatView, snapshot: ChatSnapshot) {
   for (const event of snapshot.state.pending) {
     if (!indexOf(view).has(`r:${requestOf(event)}`)) push(view, event);
   }
-  view.pending = view.rows.filter((row) => (row.kind === 'permission' || row.kind === 'question') && !row.done);
+  view.pending = openRequests(view.rows);
   view.lastSeq = snapshot.last_seq;
   view.version++;
 }
@@ -230,7 +239,7 @@ export function apply(view: ChatView, events: SeqEvent[]): boolean {
   }
   if (changed) {
     trim(view);
-    view.pending = view.rows.filter((row) => (row.kind === 'permission' || row.kind === 'question') && !row.done);
+    view.pending = openRequests(view.rows);
     view.version++;
   }
   return changed;

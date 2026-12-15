@@ -291,6 +291,56 @@ async function checkRequestFocus(page: Page) {
       await page.keyboard.press('Control+c');
     }
   }
+  await page.setViewportSize({ width: 375, height: 420 });
+  await say(page, pane, 'async question pair');
+  const panel = chat.locator('[data-chat-requests]');
+  const scroller = chat.locator('[data-chat-scroller]');
+  const bottom = () =>
+    until('following the dock', () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  await panel.getByText('1 of 2').waitFor();
+  await panel.getByText('Which color?').waitFor();
+  assert(await focused(input));
+  await shows(page, pane, 'Progress.');
+  const draft = panel.getByLabel('Other answer');
+  await draft.fill('Green');
+  await button('Next request').click();
+  const why = panel.getByRole('textbox', { name: 'Your answer' });
+  assert.equal(await why.getAttribute('placeholder'), 'Your answer…');
+  await why.fill('Because');
+  await shows(page, pane, 'Still working.');
+  await bottom();
+  const bounds = await panel.boundingBox();
+  const message = await input.boundingBox();
+  assert(
+    bounds && message && bounds.y > 0 && bounds.y + bounds.height <= message.y && message.y + message.height <= 420,
+  );
+  await button('Collapse request').click();
+  await bottom();
+  await button('Expand request').click();
+  await bottom();
+  assert.equal(await why.inputValue(), 'Because');
+  await button('Collapse request').click();
+  const marker = chat.locator('[data-chat-marker]').filter({ hasText: 'Which color?' });
+  await marker.focus();
+  await until('reading older messages', () =>
+    scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')),
+  );
+  const top = await scroller.evaluate((el) => el.scrollTop);
+  await marker.press('Enter');
+  await settled(page);
+  assert(await focused(panel.getByRole('region')));
+  assert.equal(await scroller.evaluate((el) => el.scrollTop), top);
+  assert.equal(await draft.inputValue(), 'Green');
+  await say(page, pane, 'keep going');
+  await shows(page, pane, 'Received keep going');
+  await panel.getByText('1 of 2').waitFor();
+  await button('Skip').click();
+  await chat.locator('[data-chat-row="question-done"]').filter({ hasText: 'Which color? · dismissed' }).waitFor();
+  assert.equal(await why.inputValue(), 'Because');
+  await button('Skip').click();
+  await panel.waitFor({ state: 'detached' });
+  await waitState(page, pane, 'done');
   return pane;
 }
 
@@ -1190,6 +1240,8 @@ try {
   await agyCard.getByRole('button', { name: 'Red, white', exact: true }).click();
   await agyCard.getByRole('button', { name: 'Blue', exact: true }).click();
   await agyCard.getByPlaceholder('Other…').fill('Other, Blue');
+  await surface(page, agy).getByRole('button', { name: 'Collapse request' }).click();
+  await surface(page, agy).getByRole('button', { name: 'Expand request' }).click();
   await agyCard.getByRole('button', { name: 'Answer', exact: true }).click();
   await shows(page, agy, 'You picked 1,2 with Other, Blue.');
   await surface(page, agy).getByRole('button', { name: 'Chat actions', exact: true }).click();

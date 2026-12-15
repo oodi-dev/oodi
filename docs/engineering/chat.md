@@ -134,6 +134,20 @@ control while the answer is in flight, or another client can answer.
 
 ## Questions during a turn
 
+`RequestPanel` shows the oldest open question or permission above Message.
+Navigate with the arrows or activate a one-line transcript marker to expand
+and focus its card. New requests leave focus alone. Cards stay mounted by
+request ID until resolved so navigating, collapsing and streaming preserve
+drafts and selections. Finished markers show the outcome. The card scrolls
+within a fraction of the chat height. `ChatScrollButton` observes the sticky
+dock so readers following output stay at the bottom when it resizes.
+
+Skip sends an empty `Answer`. Claude denies the tool without interrupting,
+Codex returns an empty answer map for a tool request or silently dismisses
+an async question, and Grok and Antigravity cancel the question. Permission
+cards keep their own actions. A question without options labels its field
+“Your answer”.
+
 Emit `ChatEvent::Question` for a structured request. While a request is
 pending, `Shown` reports the pane as blocked even if the agent keeps working.
 The task runner uses that status for attention and notifications. Answer
@@ -148,11 +162,14 @@ on normal completion and clear them on interruption or failure.
   A `call_` ID also occurs on `send_message_to_user_async` updates with
   null questions. In default mode the model from task 70 advertised only
   the async question tool even with `default_mode_request_user_input`
-  enabled. A typed prompt resolves all pending async questions. Automated
-  prompts leave them open. A card answer resolves just that card. Replies
+  enabled. Message and automated prompts leave async questions open. The
+  pane stays “Needs you” until each is answered or skipped. Typing in the
+  underlying terminal still answers the oldest request. The panel ignores
+  `isBlocking`. A card answer resolves just that card. Replies
   steer a running turn, waking `clock.sleep` (its `sleep` items carry
   `durationMs`), or start a new turn if Codex already finished.
-- Claude Code sends `AskUserQuestion` through `can_use_tool`. Grok Build
+- Claude Code 2.1.347 sends `AskUserQuestion` through `can_use_tool`. Its
+  installed tool guidance says to stop and wait for the answer. Grok Build
   2.0.21 sends `_x.ai/ask_user_question`. Both key answers by question
   text. Grok accepts an answer map keyed by ID but treats it as a decline.
 - Antigravity 1.5.30 needs `clientCapabilities.elicitation.form` for
@@ -161,7 +178,11 @@ on normal completion and clear them on interruption or failure.
   choices and send free text in the matching `qN_other` field. The browser
   sends multi-select labels separately in `Answer.selections` so commas
   in labels and write-ins survive. Other drivers get joined text. Decline
-  unrecognized forms without submitting partial answers.
+  unrecognized forms without submitting partial answers. The installed
+  binary has `AskQuestionTool.requestAnswers` and handles an unanswered
+  elicitation. This is a blocking form. Inspection of both installed CLIs
+  and the recorded exchanges found no async question variant for Claude
+  or Antigravity.
 - OpenCode 1.19.6 and Copilot 1.0.125 omit `question` and `ask_user`
   respectively from their ACP model tools. Forced calls failed in local
   provider tests. Ordinary text stays in the conversation.
