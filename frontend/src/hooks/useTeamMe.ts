@@ -11,8 +11,8 @@ export function useTeamMe(): TeamMe | null {
 
 /**
  * Keeps `useTeamMe` current. Run once, by the app shell. The server sends the
- * members on connect and when a name, email, or role changes; each time, this
- * asks who we are now.
+ * members on connect and when a name, photo, email, or role changes; each
+ * time, this asks who we are now.
  */
 export function useSyncTeamMe() {
   const teamUrl = useStore((s) => s.config?.team_url ?? null);

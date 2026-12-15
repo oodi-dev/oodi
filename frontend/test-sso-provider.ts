@@ -1,8 +1,9 @@
 /**
  * A fake Entra tenant for `team sso` browser-test stacks: discovery, keys, a
- * page to pick who signs in, and tokens. Its issuer is on `localhost`, as
- * oodi's config asks, and its page on `127.0.0.1`, another site than the app's,
- * so its answers are cross-site navigations, as a real provider's.
+ * page to pick who signs in, tokens, and photos, as Microsoft Graph has them.
+ * Its issuer is on `localhost`, as oodi's config asks, and its page on
+ * `127.0.0.1`, another site than the app's, so its answers are cross-site
+ * navigations, as a real provider's.
  */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -14,6 +15,8 @@ export type ProviderUser = {
   roles: string[];
   /** Refused at the provider, as one who isn't assigned to the app. */
   disabled?: boolean;
+  /** Their photo at Microsoft Graph, base64; without one, it answers 404. */
+  photo?: string;
 };
 
 export type ProviderChange = {
@@ -33,6 +36,7 @@ export function startProvider(redirectUri: string) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const users = new Map<string, ProviderUser>();
   const codes = new Map<string, { user: ProviderUser; nonce: string; challenge: string }>();
+  const accessTokens = new Map<string, string>();
   let tokenError: string | null = null;
   let down = false;
 
@@ -96,13 +100,22 @@ export function startProvider(redirectUri: string) {
     if (!code || code.challenge !== challenge || form.get('redirect_uri') !== redirectUri) {
       return refuse('invalid_grant');
     }
+    const accessToken = randomBytes(18).toString('base64url');
+    accessTokens.set(accessToken, code.user.id);
     return Response.json({
-      access_token: randomBytes(18).toString('base64url'),
+      access_token: accessToken,
       token_type: 'Bearer',
       expires_in: 3600,
       refresh_token: randomBytes(18).toString('base64url'),
       id_token: idToken(code.user, code.nonce),
     });
+  };
+
+  const photo = (authorization: string | null) => {
+    const id = accessTokens.get(authorization?.replace('Bearer ', '') ?? '');
+    if (!id) return new Response(null, { status: 401 });
+    const data = users.get(id)?.photo;
+    return data ? new Response(Buffer.from(data, 'base64')) : new Response(null, { status: 404 });
   };
 
   const server = Bun.serve({
@@ -137,6 +150,8 @@ export function startProvider(redirectUri: string) {
           return pick(url.searchParams);
         case '/token':
           return token(new URLSearchParams(await request.text()));
+        case '/v1.0/me/photo/$value':
+          return photo(request.headers.get('authorization'));
         default:
           return new Response(null, { status: 404 });
       }

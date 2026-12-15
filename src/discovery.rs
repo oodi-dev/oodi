@@ -64,8 +64,14 @@ pub fn create_private_file(path: &Path) -> std::io::Result<File> {
 /// The size limit for registrations and token files.
 pub const SMALL_FILE: u64 = 16 * 1024;
 
-/// Read an owner-only regular file of at most `limit` bytes.
+/// Read an owner-only regular text file of at most `limit` bytes.
 pub fn read_private_file(path: &Path, limit: u64) -> std::io::Result<String> {
+    String::from_utf8(read_private_bytes(path, limit)?)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Read an owner-only regular file of at most `limit` bytes.
+pub fn read_private_bytes(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -84,8 +90,8 @@ pub fn read_private_file(path: &Path, limit: u64) -> std::io::Result<String> {
     if metadata.len() > limit {
         return Err(std::io::ErrorKind::FileTooLarge.into());
     }
-    let mut contents = String::new();
-    file.take(limit).read_to_string(&mut contents)?;
+    let mut contents = Vec::new();
+    file.take(limit).read_to_end(&mut contents)?;
     Ok(contents)
 }
 

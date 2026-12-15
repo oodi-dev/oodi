@@ -309,7 +309,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
               <ListItem
                 key={member.id}
                 data-member={member.name}
-                startContent={<MemberAvatar name={member.name} />}
+                startContent={<MemberAvatar id={member.id} name={member.name} />}
                 label={
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <Text>{self ? `${member.name} (you)` : member.name}</Text>

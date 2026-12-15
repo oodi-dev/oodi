@@ -80,6 +80,8 @@ interface AppStore {
   setTaskProfiles: (taskProfiles: TaskProfile[]) => void;
   /** Team members' names by id, to name pane owners (team mode only). */
   memberNames: Map<string, string>;
+  /** The version of each member's photo by id, for those with one. */
+  memberPhotos: Map<string, string>;
   setMembers: (members: MemberName[]) => void;
   /** Who this tab is signed in as; null until known (team mode only, `useTeamMe`). */
   teamMe: TeamMe | null;
@@ -371,8 +373,13 @@ export const useStore = create<AppStore>((set, get) => ({
   taskProfiles: [],
   setTaskProfiles: (taskProfiles) => set({ taskProfiles }),
   memberNames: new Map(),
+  memberPhotos: new Map(),
   teamMe: null,
-  setMembers: (members) => set({ memberNames: new Map(members.map((m) => [m.id, m.name])) }),
+  setMembers: (members) =>
+    set({
+      memberNames: new Map(members.map((m) => [m.id, m.name])),
+      memberPhotos: new Map(members.flatMap((m) => (m.photo ? [[m.id, m.photo]] : []))),
+    }),
   setForges: (statuses) => set({ forges: new Map(statuses.map((s) => [forgeKey(s.repo_id, s.branch), s])) }),
   agentTelemetry: {},
   updateAgentTelemetry: (panes, replace = false, removed = []) =>

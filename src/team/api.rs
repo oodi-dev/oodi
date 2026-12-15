@@ -17,6 +17,8 @@ use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
 use super::removal::{self, MemberRemoval};
 use super::users::{Role, SessionMethod, Store, INVITE_LIFETIME};
 use super::{not_a_member, session, team, Team, MAX_LABEL, MEMBER_COOKIE};
+#[cfg(test)]
+use crate::api::Binary;
 use crate::auth::Principal;
 use crate::connect::passkeys::Refusal;
 use crate::connection::Connection;
@@ -325,10 +327,7 @@ impl Team {
                 .is_some_and(|sso| member.identities().any(|i| i.issuer == sso.issuer())),
             to: to
                 .and_then(|to| store.member(to))
-                .map(|m| super::MemberName {
-                    id: m.id,
-                    name: m.name.clone(),
-                }),
+                .map(super::MemberName::from),
             home: home
                 .as_ref()
                 .filter(|home| home.symlink_metadata().is_ok())
@@ -648,6 +647,32 @@ pub(crate) async fn preview_removal(
     let team = team()?;
     let by = team.admin(principal.as_deref())?;
     Ok(Json(team.removal(member_id, by).await?))
+}
+
+#[cfg_attr(test, utoipa::path(
+    get,
+    path = "/api/team/members/{member_id}/avatar",
+    tag = "Team",
+    operation_id = "get-member-photo",
+    security(("token" = []), ("member" = [])),
+    summary = "Get a member's photo",
+    description = "Their profile photo, which oodi fetched from the identity provider when they last signed in through it: a PNG, JPEG, or WebP of at most 1 MiB. For every member, not only admins. Revalidate it with its `ETag`.",
+    params(("member_id", description = "Member ID")),
+    responses(
+        (status = 200, description = "The photo", content((inline(Binary) = "image/png"), (inline(Binary) = "image/jpeg"), (inline(Binary) = "image/webp"))),
+        (status = 304, description = "The one `If-None-Match` names is current"),
+        (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
+        (status = 404, description = "No such member, no photo of them, or team mode is off", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn member_photo(
+    principal: P,
+    headers: HeaderMap,
+    Path(member_id): Path<Uuid>,
+) -> Result<Response, Refusal> {
+    team()?
+        .avatar(principal.as_deref(), &headers, member_id)
+        .await
 }
 
 #[cfg_attr(test, utoipa::path(
@@ -1023,6 +1048,7 @@ pub fn routes() -> Router {
             "/api/team/members/{member_id}/removal",
             get(preview_removal),
         )
+        .route("/api/team/members/{member_id}/avatar", get(member_photo))
         .route("/api/team/invites", get(list_invites).post(create_invite))
         .route(
             "/api/team/invites/{invite_id}",

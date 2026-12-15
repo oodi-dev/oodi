@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod openapi;
+#[cfg(test)]
+pub(crate) use openapi::Binary;
 mod pane_io;
 mod panes;
 mod sessions;
