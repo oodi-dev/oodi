@@ -213,8 +213,11 @@ panes view so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
 
 Tasks and Needs you share a text filter across layouts. On narrow screens
-an empty List keeps the toolbar while the filter is active. Clearing it
-returns to the compact empty state. Timeline always keeps the layout switch.
+an empty List keeps the toolbar while the query is active or the field is
+focused. Deleting the last character keeps the field editable until blur.
+Escape and the clear button collapse the empty toolbar immediately. If a
+resize or layout switch removes the focused section, Agents takes focus
+so page keys still work. Timeline always keeps the layout switch.
 
 Needs you is the Tasks page filtered
 to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
