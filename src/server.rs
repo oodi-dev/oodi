@@ -297,7 +297,7 @@ pub(crate) struct UpgradeRequest {
         (status = 202, description = "Upgrading; clients reconnect to the new binary"),
         (status = 403, description = "In team mode, only admins may upgrade", body = String, content_type = "text/plain"),
         (status = 409, description = "This server can't hand off to that binary; only a restart can", body = String, content_type = "text/plain"),
-        (status = 423, description = "An upgrade is in progress, or the built-in Neovim has unsaved changes", body = String, content_type = "text/plain"),
+        (status = 423, description = "An upgrade is in progress, the built-in Neovim has unsaved changes, or saved tasks, workspaces, or epics don't load", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn api_upgrade(

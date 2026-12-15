@@ -8,11 +8,35 @@ restored; restored panes spawn fresh shells lazily in their saved cwd. A
 per-profile OS file lock prevents two oodi processes from owning the same
 profile.
 
+`saved_state.rs` loads `tasks.json`, `workspaces.json`, and `epics.json`
+beside `state.json`. All three are read before anything is repaired
+(`reattach`, `drop_orphans`), pruned (epic sessions, old chats), or saved. A
+missing file is a new store. One that exists but doesn't load is never
+overwritten:
+
+- In team mode the server doesn't start (exit status 2) and names the file.
+- A personal server renames an unparsable file to `<name>.damaged-<Unix time>`
+  and starts without it. A file it can't read stays in place and its store
+  doesn't save in that run (`StoreFile::Blocked`). Tasks and workspaces name
+  each other by number, so if either can't be read, neither saves.
+- While a damaged copy is there, now or at later starts, the store is
+  incomplete (`Stored::complete`): nothing is pruned or deleted for lack of
+  its records, and new records are numbered from the copy's `next_id`. Check
+  `Tasks::incomplete` or `Epics::incomplete` before treating an unknown record
+  as gone, and use `Tasks::keeps_chat` before deleting a chat.
+- Tabs show a banner (`ClientConfig::state_errors`) for that run. Health's
+  Saved tasks row also lists copies from earlier starts until they're deleted.
+
+`persistence::write_private` saves these stores and other owner-only files:
+it syncs a temporary file, renames it, then syncs the directory on Unix.
+
 `oodi upgrade` (`handoff.rs`) keeps them instead: it asks the profile's server
 (`POST /api/server/upgrade`) to re-exec into the CLI's binary in the same
 process, after running that binary's hidden `handoff-version` with the
 server's arguments, which the exec passes on. It refuses
-while the built-in Neovim has unsaved changes. The server holds the state
+while the built-in Neovim has unsaved changes, or if `handoff-version` can't
+load the saved tasks, workspaces, or epics (`saved_state::check`, which changes
+nothing; exit status 4). The server holds the state
 lock, quits Neovim (`:qall`) and stops VS Code, stops every PTY reader (unread
 output stays in the kernel), and writes session snapshots, replay
 journals, title/cwd, program-set colors, kitty keyboard flags, OSC 133 prompt state, agent telemetry, the native editor's unsaved buffers, any partly read escape sequence, and

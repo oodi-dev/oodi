@@ -13,6 +13,7 @@ import { VscodeSurface } from './components/VscodeSurface';
 import { BrowserSurface } from './components/BrowserSurface';
 import { StatusBar } from './components/StatusBar';
 import { ConfigErrorBanner } from './components/ConfigErrorBanner';
+import { StateErrorBanner } from './components/StateErrorBanner';
 import { Overlay } from './components/Overlay';
 import { PanesView } from './components/PanesView';
 import { AgentsView } from './components/AgentsView';
@@ -264,7 +265,14 @@ function AppInner({
         <WallpaperImage url={wallpaper} opacity={wallpaperOpacity} blur={wallpaperBlur} saturate={wallpaperSaturate} />
       ) : null}
       <Layout
-        header={config?.config_error ? <ConfigErrorBanner /> : undefined}
+        header={
+          config?.config_error || config?.state_errors.length ? (
+            <>
+              {config.config_error && <ConfigErrorBanner />}
+              {config.state_errors.length > 0 && <StateErrorBanner errors={config.state_errors} />}
+            </>
+          ) : undefined
+        }
         content={
           <LayoutContent isScrollable={false} padding={0} className="relative min-h-0 overflow-hidden">
             {/* The panes view, with its recent windows view (prefix + w). */}

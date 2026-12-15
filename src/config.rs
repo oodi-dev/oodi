@@ -2786,6 +2786,9 @@ pub struct ClientConfig {
     pub fonts: Vec<FontEntry>,
     /// Why config.toml was last rejected, while it still is. Set by `SessionManager`.
     pub config_error: Option<String>,
+    /// Why saved tasks, workspaces, or epics didn't load at this start, and
+    /// where their files are. Set by `SessionManager`.
+    pub state_errors: Vec<String>,
     /// Whether session-only overrides are applied. Set by `SessionManager`.
     pub has_overrides: bool,
 }
@@ -4008,6 +4011,7 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
             })
             .collect(),
         config_error: None,
+        state_errors: Vec::new(),
         has_overrides: false,
     }
 }

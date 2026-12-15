@@ -178,8 +178,6 @@ mod tests {
         }
 
         let mut mgr = manager();
-        mgr.workspaces
-            .set_loaded(dir.join("workspaces.json"), Default::default(), false);
         mgr.tasks.load(dir.join("tasks.json"));
         mgr.epics.load(dir.join("epics.json"));
         let task = |owner| {
@@ -244,10 +242,6 @@ mod tests {
                 ]
             };
             let reloaded = manager();
-            let saved = crate::workspaces::Saved::read(&self.dir.join("workspaces.json"));
-            reloaded
-                .workspaces
-                .set_loaded(self.dir.join("x.json"), saved, false);
             reloaded.tasks.load(self.dir.join("tasks.json"));
             reloaded.epics.load(self.dir.join("epics.json"));
             [of(&*self.state.read().await), of(&reloaded)]

@@ -434,6 +434,39 @@ fn config_check(file: Option<&str>, error: Option<&str>) -> HealthCheck {
     result
 }
 
+/// Whether saved tasks, workspaces, and epics loaded, and any damaged files
+/// set aside that are still there.
+fn state_check(report: &crate::saved_state::Report) -> HealthCheck {
+    let result = |status, value| {
+        check(
+            "Saved tasks",
+            "Tasks, workspaces, and epics, as loaded when oodi started.",
+            status,
+            value,
+        )
+    };
+    let kept: Vec<_> = report
+        .kept
+        .iter()
+        .filter(|file| file.exists())
+        .map(|file| display(file))
+        .collect();
+    let mut notes = report.errors.clone();
+    if !kept.is_empty() {
+        notes.push(format!(
+            "Damaged files kept: {}. While they're there, oodi doesn't prune old chats or \
+             records that may belong to them. To restore one, stop oodi and put a repaired copy \
+             back under its old name. Then, or if you don't need it, delete the kept file.",
+            kept.join(", ")
+        ));
+    }
+    match (report.errors.is_empty(), kept.is_empty()) {
+        (true, true) => result(HealthStatus::Ok, "Loaded"),
+        (true, false) => result(HealthStatus::Warning, "Damaged files kept").note(notes.join(" ")),
+        (false, _) => result(HealthStatus::Error, "Not loaded").note(notes.join(" ")),
+    }
+}
+
 async fn shell_check(shell: String) -> HealthCheck {
     let purpose = "What new panes run.";
     let argv = crate::shell::argv(&shell);
@@ -689,7 +722,7 @@ fn language_servers() -> Vec<(String, LanguageServerConfig, String)> {
 /// Every check, named, none started.
 /// Agents and Git are found and run as `run_as`, the member asking.
 async fn plan(state: &AppState, run_as: RunAs) -> Plan {
-    let (shell, editor, vscode_kind, config_error, config_file) = {
+    let (shell, editor, vscode_kind, config_error, config_file, state_report) = {
         let state = state.read().await;
         let config = state.config();
         (
@@ -698,6 +731,7 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
             config.vscode.server,
             config.config_error.clone(),
             crate::config::config_path().map(|path| display(&path)),
+            state.state_report().clone(),
         )
     };
     let vscode_name = match vscode_kind {
@@ -793,6 +827,7 @@ async fn plan(state: &AppState, run_as: RunAs) -> Plan {
                 planned("Config file", |_| async move {
                     config_check(config_file.as_deref(), config_error.as_deref())
                 }),
+                planned("Saved tasks", |_| async move { state_check(&state_report) }),
                 planned("Default shell", |_| shell_check(shell.clone())),
             ],
         ),
@@ -929,6 +964,24 @@ pub(crate) mod tests {
             ripgrep(Probe::default(), false).status,
             HealthStatus::Warning
         );
+    }
+
+    #[test]
+    fn damaged_files_are_reported_until_they_go() {
+        let file = std::env::temp_dir().join(format!("oodi-kept-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "").unwrap();
+        let mut report = crate::saved_state::Report {
+            errors: vec!["tasks.json is damaged.".into()],
+            kept: vec![file.clone()],
+        };
+        assert_eq!(state_check(&report).status, HealthStatus::Error);
+        // At the next start.
+        report.errors.clear();
+        let result = state_check(&report);
+        assert_eq!(result.status, HealthStatus::Warning);
+        assert!(result.note.unwrap().contains(&display(&file)));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(state_check(&report).status, HealthStatus::Ok);
     }
 
     #[test]

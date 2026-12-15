@@ -1063,6 +1063,11 @@ fonts: Array<FontEntry>,
  */
 config_error: string | null,
 /**
+ * Why saved tasks, workspaces, or epics didn't load at this start, and
+ * where their files are. Set by `SessionManager`.
+ */
+state_errors: Array<string>,
+/**
  * Whether session-only overrides are applied. Set by `SessionManager`.
  */
 has_overrides: boolean, };

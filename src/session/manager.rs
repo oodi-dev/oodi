@@ -99,6 +99,8 @@ pub struct SessionManager {
     system_color_mode: ColorMode,
     /// Why config.toml was rejected; cleared when it loads.
     config_error: Option<String>,
+    /// How tasks, workspaces, and epics loaded.
+    state_report: crate::saved_state::Report,
     /// `file_config` + `overrides`, resolved — this is what the browser sees.
     config: ClientConfig,
     events: broadcast::Sender<String>,
@@ -192,6 +194,7 @@ impl SessionManager {
             saved_config: None,
             system_color_mode: ColorMode::default(),
             config_error: None,
+            state_report: Default::default(),
             config,
             events,
             statuses,
@@ -893,6 +896,16 @@ impl SessionManager {
         &self.config
     }
 
+    /// Records how tasks, workspaces, and epics loaded, for the user.
+    pub fn set_state_report(&mut self, report: crate::saved_state::Report) {
+        self.state_report = report;
+        self.config.state_errors = self.state_report.errors.clone();
+    }
+
+    pub fn state_report(&self) -> &crate::saved_state::Report {
+        &self.state_report
+    }
+
     fn resolve(&self) -> ClientConfig {
         let mut config = crate::config::resolve_with_overrides(
             &self.file_config,
@@ -900,6 +913,7 @@ impl SessionManager {
             self.system_color_mode,
         );
         config.config_error = self.config_error.clone();
+        config.state_errors = self.state_report.errors.clone();
         config.has_overrides = self.has_overrides;
         config.cli_shell = self.cli_shell.clone();
         config
@@ -1466,7 +1480,7 @@ impl SessionManager {
         self.telemetry.pane_closed(pane.id, pane.pty.is_guest());
         self.chats
             .pane_closed(pane.id, pane.chat.as_ref().map(|chat| chat.id), |chat| {
-                self.tasks.references_chat(chat)
+                self.tasks.keeps_chat(chat)
             });
         if self.popups.close_pane(pane.id) {
             crate::popup::broadcast(self);

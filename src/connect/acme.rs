@@ -217,7 +217,7 @@ impl Stored {
 
     fn save(&self, path: &Path) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        super::write_private(path, &json)
+        crate::persistence::write_private(path, &json)
     }
 }
 

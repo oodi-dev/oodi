@@ -307,7 +307,8 @@ fn journal_events(journal: &[Output]) -> Vec<Event> {
 pub enum Refusal {
     /// Only a restart can move the server to the new binary.
     Incompatible(String),
-    /// Retry later, e.g. once Neovim's buffers are saved.
+    /// Retry later, e.g. once Neovim's buffers are saved or a damaged state
+    /// file is fixed.
     Busy(String),
 }
 
@@ -386,6 +387,10 @@ async fn check(exe: &Path) -> Result<(&'static Context, String), Refusal> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().next().unwrap_or_default();
+        // A restart wouldn't load it either.
+        if output.status.code() == Some(crate::saved_state::DAMAGED_STATUS) {
+            return Err(Refusal::Busy(format!("{}; fix it first", reason.trim())));
+        }
         let reason = reason.trim().trim_start_matches("error: ");
         return Err(incompatible(format!(
             "{} cannot take over this server ({reason}); restart it instead",

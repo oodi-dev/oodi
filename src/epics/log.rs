@@ -266,6 +266,11 @@ pub async fn log_finished(state: &crate::AppState) -> std::collections::HashSet<
         };
         // An epic oodi no longer has: there's no log to write.
         let dir = epics.dir(epic).filter(|_| epics.get(epic).is_some());
+        // Unless it's only missing from what loaded.
+        if dir.is_none() && epics.incomplete() {
+            failed.insert(task.id);
+            continue;
+        }
         let mut logged_text = None;
         if let Some(dir) = dir {
             let date = date(task.finished_at.unwrap_or_else(crate::tasks::now));

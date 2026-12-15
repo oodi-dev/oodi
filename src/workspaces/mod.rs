@@ -22,6 +22,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::epics::EpicId;
+use crate::saved_state::StoreFile;
 use crate::tasks::TaskId;
 
 pub type WorkspaceId = u64;
@@ -321,32 +322,12 @@ impl Saved {
         self.workspaces.push(make(id));
         id
     }
-
-    pub(crate) fn read(path: &Path) -> Self {
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                tracing::warn!("ignoring {}: {error}", path.display());
-                Self::default()
-            }),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(error) => {
-                tracing::warn!("cannot read {}: {error}", path.display());
-                Self::default()
-            }
-        }
-    }
-
-    pub(crate) fn write(&self, path: &Path) -> std::io::Result<()> {
-        let json = serde_json::to_vec_pretty(self).unwrap();
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, path))
-    }
 }
 
 #[derive(Default)]
 struct Inner {
     saved: Saved,
-    path: Option<PathBuf>,
+    file: StoreFile,
     /// The last save failed, so the file lacks changes.
     unsaved: bool,
 }
@@ -442,12 +423,12 @@ impl Workspaces {
         })
     }
 
-    /// Takes `saved` as loaded from `path`, and saves changes there from
+    /// Takes `saved` as loaded from `file`, and saves changes there from
     /// now on; `changed` if it differs from the file, for `ensure_saved`.
-    pub(crate) fn set_loaded(&self, path: PathBuf, saved: Saved, changed: bool) {
+    pub(crate) fn set_loaded(&self, file: StoreFile, saved: Saved, changed: bool) {
         let mut inner = self.inner.lock().unwrap();
         inner.saved = saved;
-        inner.path = Some(path);
+        inner.file = file;
         inner.unsaved = changed;
         drop(inner);
         self.publish();
@@ -542,13 +523,11 @@ impl Workspaces {
             }
         };
         set(&mut inner, to);
-        if let Some(path) = inner.path.clone() {
-            if let Err(error) = inner.saved.write(&path) {
-                set(&mut inner, from);
-                return Err(format!("oodi couldn't save its workspaces ({error})"));
-            }
-            inner.unsaved = false;
+        if let Err(error) = inner.file.write(&inner.saved) {
+            set(&mut inner, from);
+            return Err(format!("oodi couldn't save its workspaces ({error})"));
         }
+        inner.unsaved = false;
         drop(inner);
         self.publish();
         Ok(ids)
@@ -586,12 +565,7 @@ impl Workspaces {
     }
 
     fn save(inner: &mut Inner) {
-        let Some(path) = &inner.path else { return };
-        let result = inner.saved.write(path);
-        if let Err(error) = &result {
-            tracing::warn!("cannot save {}: {error}", path.display());
-        }
-        inner.unsaved = result.is_err();
+        inner.unsaved = inner.file.write(&inner.saved).is_err();
     }
 }
 
@@ -606,13 +580,13 @@ mod tests {
         let path = dir.join(FILE_NAME);
         let (events, mut rx) = broadcast::channel(16);
         let workspaces = Workspaces::new(events);
-        workspaces.set_loaded(path.clone(), Saved::default(), false);
+        workspaces.set_loaded(StoreFile::At(path.clone()), Saved::default(), false);
         let id = workspaces.transact(|saved| {
             saved.insert(|id| Workspace::new(id, "t".into(), "/r".into(), Some(Owner::Task(4))))
         });
         assert_eq!(id, 1);
         workspaces.update(id, |w| w.branch = Some("task-4".into()));
-        let saved = Saved::read(&path);
+        let saved: Saved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.next_id, 2);
         assert_eq!(saved.workspaces[0].branch.as_deref(), Some("task-4"));
         assert_eq!(saved.workspaces[0].owner, Some(Owner::Task(4)));

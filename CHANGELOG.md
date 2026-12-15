@@ -24,6 +24,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- oodi no longer replaces a damaged or unreadable tasks, workspaces, or epics
+  file with an empty one. It keeps the file and tells you where it is. In team
+  mode the server doesn't start until the file is fixed, and `oodi upgrade`
+  finds the problem before your shells are at risk
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A135-keep-damaged-state)).
 - The Agents sidebar keeps the selected page visible when you resize the
   window, including when the sidebar is collapsed
   ([#464](https://github.com/oodi-dev/oodi/pull/464)).

@@ -18,6 +18,28 @@ shells in their saved directories.
 [`oodi upgrade`](../internals/upgrade.md) preserves running programs and
 scrollback.
 
+Tasks, workspaces, and epics are saved beside it, in `tasks.json`,
+`workspaces.json`, and `epics.json`.
+
+### Damaged files
+
+oodi never overwrites a tasks, workspaces, or epics file that it can't load:
+
+- A damaged file, or one from an incompatible version, is renamed, for example
+  to `tasks.json.damaged-1765800000`. oodi starts without it and shows where it
+  is.
+- A file oodi can't read, for example because of its permissions, stays where
+  it is. Changes to those records aren't saved until you fix the file and
+  restart oodi. If either the tasks or the workspaces file can't be read,
+  neither is saved.
+- In [team mode](access.md), the server doesn't start until you repair the file,
+  restore a copy, or move it away.
+
+To restore a damaged file, stop oodi and put a repaired copy back under its old
+name. This replaces anything added since. Delete the `.damaged-` file once you
+don't need it. While it's there, oodi keeps old chats and other records that may
+belong to it, and lists it in Health.
+
 ## Profiles
 
 A profile is a separate server with its own sessions, state file, and
