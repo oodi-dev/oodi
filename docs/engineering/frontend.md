@@ -197,6 +197,9 @@ its close button. `useTeamMe` reads who is signed in from the store;
 `useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`
 message. Draw members with `MemberAvatar`. Initials use the theme's accent and
 its ink, which `astryx-theme.ts` keeps readable in every palette.
+Long names and emails scroll within the menu's details, so its items stay in
+view in short windows. The items have IDs, so a live role change doesn't
+remount the focused one; if Members goes while focused, the first item takes over.
 
 In `AppFrame`, changing the Agents page, resizing the window or toggling the
 sidebar reveals the selected link. Keep following it as Views and the status

@@ -24,6 +24,13 @@ const initials = (page: Page) =>
   trigger(page)
     .locator('.astryx-avatar-fallback')
     .evaluate((el) => getComputedStyle(el, '::before').content.match(/"([^"]*)"/)?.[1]);
+/** Waits for the menu item reading `item` to have the keyboard. */
+const focused = (page: Page, item: string) =>
+  waitForAsync(
+    page,
+    (item) => !!document.activeElement?.matches('[role="menuitem"]') && document.activeElement.textContent === item,
+    item,
+  );
 const post = (page: Page, path: string, body: object) =>
   page.evaluate(
     ([path, body]) =>
@@ -71,19 +78,18 @@ try {
     }
     const items = dialog.getByRole('menuitem');
     assert.deepEqual(await items.allInnerTexts(), ['Account settings', 'Members', 'Sign out']);
-    const focused = (item: string) =>
-      waitForAsync(ada, (item) => document.activeElement?.textContent === item, item);
-    await focused('Account settings');
+    await focused(ada, 'Account settings');
     await settled(ada);
+    assert.equal(await ada.getByRole('tooltip').filter({ visible: true }).count(), 0, 'a tooltip behind the menu');
     await shot(ada, 'menu');
     await ada.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await waitForAsync(ada, () => !!document.activeElement?.matches('[data-account-menu]'));
 
     await ada.keyboard.press('Enter');
-    await focused('Account settings');
+    await focused(ada, 'Account settings');
     await ada.keyboard.press('ArrowDown');
-    await focused('Members');
+    await focused(ada, 'Members');
     await ada.keyboard.press('Enter');
     const settings = ada.getByRole('dialog', { name: 'Settings' });
     await settings.getByRole('tab', { name: 'Members', exact: true, selected: true }).waitFor();
@@ -132,6 +138,30 @@ try {
     await bob.keyboard.press('Escape');
     await bob.getByRole('button', { name: `Account: ${renamed.name}`, exact: true }).waitFor();
     assert.equal(await initials(bob), 'BB');
+  });
+
+  await step('role changes keep the open menu’s keyboard focus', async () => {
+    const { id } = (await bob.evaluate(() => fetch('/api/team/me').then((r) => r.json()))) as { id: string };
+    const members = bob.getByRole('menuitem', { name: 'Members' });
+    await trigger(bob).focus();
+    await bob.keyboard.press('Enter');
+    await focused(bob, 'Account settings');
+    await bob.keyboard.press('ArrowDown');
+    await focused(bob, 'Sign out');
+    assert.equal(await post(ada, `/api/team/members/${id}`, { role: 'admin' }), 200);
+    await members.waitFor();
+    await settled(bob);
+    await focused(bob, 'Sign out');
+    await bob.keyboard.press('ArrowUp');
+    await focused(bob, 'Members');
+    // The focused item goes: the first one takes over.
+    assert.equal(await post(ada, `/api/team/members/${id}`, { role: 'member' }), 200);
+    await members.waitFor({ state: 'detached' });
+    await focused(bob, 'Account settings');
+    await bob.keyboard.press('ArrowDown');
+    await focused(bob, 'Sign out');
+    await bob.keyboard.press('Escape');
+    await details(bob).waitFor({ state: 'hidden' });
   });
 
   const name = `Bob ${'van der Berg '.repeat(5)}`.trim();
@@ -200,6 +230,70 @@ try {
     assert(box.y >= 0 && box.y + box.height <= 320, 'the menu fits a short window');
     await shot(bob, 'short-menu');
     await bob.keyboard.press('Escape');
+  });
+
+  // The longest the server takes.
+  const longName = 'N'.repeat(100);
+  const longEmail = `${'e'.repeat(242)}@example.com`;
+  await step('long details scroll instead of hiding the items in a short window', async () => {
+    const before = await ada.evaluate(() => fetch('/api/team/me').then((r) => r.json()));
+    assert.equal(await post(ada, '/api/team/account', { name: longName, email: longEmail }), 200);
+    await ada.setViewportSize({ width: 1000, height: 320 });
+    await ada.getByRole('button', { name: `Account: ${longName}` }).waitFor();
+    await settled(ada);
+    await trigger(ada).focus();
+    await ada.keyboard.press('Enter');
+    await focused(ada, 'Account settings');
+    await settled(ada);
+    await shot(ada, 'short-long');
+    // All in view at once, with no scrolling.
+    for (const item of await ada.getByRole('menuitem').all()) {
+      const box = (await item.boundingBox())!;
+      assert(box.y + box.height <= 320, `${await item.innerText()} ends at ${box.y + box.height}px`);
+      await item.click({ trial: true });
+    }
+    await ada.keyboard.press('Shift+Tab');
+    await waitForAsync(ada, () => !!document.activeElement?.matches('[data-account-details]'));
+    await ada.keyboard.press('End');
+    await waitForAsync(ada, () => {
+      const el = document.querySelector('[data-account-details]')!;
+      return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    });
+    await ada.getByRole('menuitem', { name: 'Account settings' }).click();
+    const settings = ada.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: 'Account', exact: true, selected: true }).waitFor();
+    await ada.keyboard.press('Escape');
+    await settings.waitFor({ state: 'hidden' });
+
+    // The sheet, on a phone held sideways.
+    const context = await browser.newContext({
+      ...devices['Pixel 7 landscape'],
+      storageState: await ada.context().storageState(),
+    });
+    const phone = await context.newPage();
+    await phone.goto(url);
+    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await trigger(phone).tap();
+    await details(phone).waitFor();
+    await settled(phone);
+    await shot(phone, 'sheet-long');
+    // Demoted with Members focused, as with a phone's keyboard.
+    const item = (name: string) => phone.getByRole('button', { name, exact: true });
+    const { id } = before as { id: string };
+    const bobId = (await bob.evaluate(() => fetch('/api/team/me').then((r) => r.json()))).id as string;
+    assert.equal(await post(ada, `/api/team/members/${bobId}`, { role: 'admin' }), 200);
+    await item('Members').focus();
+    assert.equal(await post(bob, `/api/team/members/${id}`, { role: 'member' }), 200);
+    await item('Members').waitFor({ state: 'detached' });
+    await waitForAsync(phone, () => document.activeElement?.closest('li')?.textContent?.includes('Account settings') ?? false);
+    assert.equal(await post(bob, `/api/team/members/${id}`, { role: 'admin' }), 200);
+    assert.equal(await post(ada, `/api/team/members/${bobId}`, { role: 'member' }), 200);
+    await item('Members').waitFor();
+    await phone.getByText('Account settings', { exact: true }).tap();
+    await phone.getByRole('dialog', { name: 'Settings' }).getByRole('textbox', { name: 'Name', exact: true }).waitFor();
+    await context.close();
+    assert.equal(await post(ada, '/api/team/account', { name: before.name, email: before.email }), 200);
+    await ada.setViewportSize({ width: 1200, height: 800 });
   });
 
   await step('the phone drawer shows the avatar and name beside its close button', async () => {
