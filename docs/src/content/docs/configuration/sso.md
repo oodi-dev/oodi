@@ -156,9 +156,11 @@ The sign-in page says what kind of problem it was, and oodi's log says more.
 | The identity provider can't be reached | The server's network, and the tenant ID in `issuer` |
 
 If the provider itself reports a redirect URI that doesn't match, register
-exactly `[team] url` followed by `/sso/callback`.
+exactly `[team] url` followed by `/sso/callback`. If Microsoft says that the
+app needs admin approval, grant admin consent as in step 7 of
+[its setup](#microsoft-entra-id).
 
 oodi asks the provider for your members' basic profile, photo, and email
-address, and for permission to check on their access later. It keeps that permission, a
-refresh token, in `state.users` beside `state.json`, readable only by the
+address, and for permission to check on their access later. It keeps that
+permission, a refresh token, in `state.users` beside `state.json`, readable only by the
 server's account. Members' shells run as that account, so they can read it too.

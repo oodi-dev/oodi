@@ -238,9 +238,10 @@ are owner-only files in `state.avatars`, named `<member>-<version>`;
 member names, by that exact name pattern, since a profile named
 `state.avatars` shares the directory; a symlink in its place is refused. Each
 sign-in takes a turn under the store lock (`next_photo_turn`), and only the
-latest one's photo is saved. `GET /api/team/members/{id}/avatar` serves them to any
-member, with a bounded read that checks the digest, and revalidates by `ETag`, so a signed-out browser shows none.
-In tests with an `http://localhost` issuer, photos come from the issuer's origin.
+latest one's photo is saved. `GET /api/team/members/{id}/avatar` serves them
+to any member and the access token, with a bounded read that checks the
+digest, and revalidates by `ETag`, so a signed-out browser shows none. In
+tests with an `http://localhost` issuer, photos come from the issuer's origin.
 Vite forwards `/sso/` with `dev-sso-proxy.ts`, not `server.proxy`, which logs
 URLs, and so codes, when the backend is down.
 `// browser-test-stack: team sso` runs a fake Entra tenant

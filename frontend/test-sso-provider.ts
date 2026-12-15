@@ -1,8 +1,9 @@
 /**
  * A fake Entra tenant for `team sso` browser-test stacks: discovery, keys, a
- * page to pick who signs in, tokens, and photos, as Microsoft Graph has them. Its issuer is on `localhost`, as
- * oodi's config asks, and its page on `127.0.0.1`, another site than the app's,
- * so its answers are cross-site navigations, as a real provider's.
+ * page to pick who signs in, tokens, and photos, as Microsoft Graph has them.
+ * Its issuer is on `localhost`, as oodi's config asks, and its page on
+ * `127.0.0.1`, another site than the app's, so its answers are cross-site
+ * navigations, as a real provider's.
  */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
