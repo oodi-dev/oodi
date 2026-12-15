@@ -13,7 +13,7 @@ export type ProviderUser = {
   name: string;
   email: string;
   roles: string[];
-  /** Refused at the provider, as one who isn't assigned to the app. */
+  /** Refused at the provider, as one who isn't assigned to the app, also when refreshing. */
   disabled?: boolean;
   /** Their photo at Microsoft Graph, base64; without one, it answers 404. */
   photo?: string;
@@ -36,12 +36,13 @@ export function startProvider(redirectUri: string) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const users = new Map<string, ProviderUser>();
   const codes = new Map<string, { user: ProviderUser; nonce: string; challenge: string }>();
+  const refreshTokens = new Map<string, string>();
   const accessTokens = new Map<string, string>();
   let tokenError: string | null = null;
   let down = false;
 
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const idToken = (user: ProviderUser, nonce: string) => {
+  const idToken = (user: ProviderUser, nonce?: string) => {
     const now = Math.floor(Date.now() / 1000);
     const text = `${part({ alg: 'RS256', typ: 'JWT', kid: 'test' })}.${part({
       iss: issuer,
@@ -92,6 +93,23 @@ export function startProvider(redirectUri: string) {
     const refuse = (error: string) => Response.json({ error }, { status: 400 });
     if (tokenError) return refuse(tokenError);
     if (form.get('client_id') !== CLIENT || form.get('client_secret') !== secret) return refuse('invalid_client');
+    const grant = (user: ProviderUser, nonce?: string) => {
+      const accessToken = randomBytes(18).toString('base64url');
+      const refreshToken = randomBytes(18).toString('base64url');
+      accessTokens.set(accessToken, user.id);
+      refreshTokens.set(refreshToken, user.id);
+      return Response.json({
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: 3600,
+        refresh_token: refreshToken,
+        id_token: idToken(user, nonce),
+      });
+    };
+    if (form.get('grant_type') === 'refresh_token') {
+      const user = users.get(refreshTokens.get(form.get('refresh_token') ?? '') ?? '');
+      return user && !user.disabled ? grant(user) : refuse('invalid_grant');
+    }
     const code = codes.get(form.get('code') ?? '');
     codes.delete(form.get('code') ?? '');
     const challenge = createHash('sha256')
@@ -100,15 +118,7 @@ export function startProvider(redirectUri: string) {
     if (!code || code.challenge !== challenge || form.get('redirect_uri') !== redirectUri) {
       return refuse('invalid_grant');
     }
-    const accessToken = randomBytes(18).toString('base64url');
-    accessTokens.set(accessToken, code.user.id);
-    return Response.json({
-      access_token: accessToken,
-      token_type: 'Bearer',
-      expires_in: 3600,
-      refresh_token: randomBytes(18).toString('base64url'),
-      id_token: idToken(code.user, code.nonce),
-    });
+    return grant(code.user, code.nonce);
   };
 
   const photo = (authorization: string | null) => {

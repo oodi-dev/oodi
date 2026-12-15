@@ -3257,7 +3257,7 @@ pub async fn act_within(
 }
 
 /// Whom an action on a task owned by `owner` runs as: the owner, but with
-/// the owner gone or disabled (not `available`), stopping and cleaning up
+/// the owner gone, disabled, or suspended (not `available`), stopping and cleaning up
 /// run as `actor`, who asks, so a removed member's tasks can still be
 /// cleaned up. Anything else fails as the owner.
 fn acts_as(

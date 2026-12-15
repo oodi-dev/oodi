@@ -31,8 +31,9 @@ use openidconnect::{
     ClaimsVerificationError, Client as OidcClient, ClientId, ClientSecret, CsrfToken,
     EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest,
     HttpResponse, IdToken, IdTokenClaims, IdTokenFields, IssuerUrl, LoginHint, Nonce,
-    OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError,
-    Scope, SignatureVerificationError, StandardErrorResponse, StandardTokenResponse, TokenResponse,
+    NonceVerifier, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl,
+    RefreshToken, RequestTokenError, Scope, SignatureVerificationError, StandardErrorResponse,
+    StandardTokenResponse, TokenResponse,
 };
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{Url, Uuid};
@@ -241,6 +242,10 @@ impl Link {
         if member.disabled {
             return Err(Failure::Disabled);
         }
+        // Only signing in through the provider lifts it.
+        if member.suspended {
+            return Err(Failure::Expired);
+        }
         let proven = match &self.proof {
             Proof::Passkey(hash) => member.passkeys().any(|p| code_hash(&p.id) == *hash),
             Proof::Session(id) => store
@@ -323,6 +328,8 @@ pub(super) struct Unanswered {
 enum HttpError {
     Request(reqwest::Error),
     TooLarge,
+    /// It is down or overloaded, whatever its answer says.
+    Busy(StatusCode),
     Other(openidconnect::http::Error),
 }
 
@@ -331,6 +338,7 @@ impl std::fmt::Display for HttpError {
         match self {
             Self::Request(error) => write!(f, "{error}"),
             Self::TooLarge => f.write_str("the answer is too large"),
+            Self::Busy(status) => write!(f, "the provider answered {status}"),
             Self::Other(error) => write!(f, "{error}"),
         }
     }
@@ -350,7 +358,11 @@ impl<'c> AsyncHttpClient<'c> for Http {
         Box::pin(async move {
             let request = request.try_into().map_err(HttpError::Request)?;
             let mut response = self.0.execute(request).await.map_err(HttpError::Request)?;
-            let mut answer = openidconnect::http::Response::builder().status(response.status());
+            let status = response.status();
+            if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+                return Err(HttpError::Busy(status));
+            }
+            let mut answer = openidconnect::http::Response::builder().status(status);
             for (name, value) in response.headers() {
                 answer = answer.header(name, value);
             }
@@ -408,6 +420,10 @@ impl Provider {
 
     pub fn issuer(&self) -> &str {
         &self.config.issuer
+    }
+
+    pub(super) fn client_id(&self) -> &str {
+        &self.config.client_id
     }
 
     /// What the sign-in button calls it.
@@ -534,17 +550,7 @@ impl Provider {
             Failure::Rejected
         })?;
         let nonce = Nonce::new(started.nonce.clone());
-        let claims = match verify(&client, token, &nonce) {
-            // Signed with a key newer than those cached.
-            Err(ClaimsVerificationError::SignatureVerification(
-                SignatureVerificationError::NoMatchingKey,
-            )) => verify(&self.client(true).await?, token, &nonce),
-            verified => verified,
-        }
-        .map_err(|error| {
-            tracing::warn!("sso: refused an ID token: {}", chain(&error));
-            Failure::Rejected
-        })?;
+        let claims = self.claims(&client, token, &nonce).await?;
         let identity = self.identify(&claims)?;
         let refresh = tokens.refresh_token().map(|token| token.secret().clone());
         let photo = match self.config.provider {
@@ -557,6 +563,99 @@ impl Provider {
             ),
         };
         Ok((identity, refresh, photo))
+    }
+
+    /// What `token` says, once it is known to be the provider's, for us, and
+    /// valid now.
+    async fn claims(
+        &self,
+        client: &Oidc,
+        token: &Token,
+        nonce: impl NonceVerifier + Copy,
+    ) -> Result<Claims, Failure> {
+        match verify(client, token, nonce) {
+            // Signed with a key newer than those cached.
+            Err(ClaimsVerificationError::SignatureVerification(
+                SignatureVerificationError::NoMatchingKey,
+            )) => verify(&self.client(true).await?, token, nonce),
+            verified => verified,
+        }
+        .map_err(|error| {
+            tracing::warn!("sso: refused an ID token: {}", chain(&error));
+            Failure::Rejected
+        })
+    }
+
+    /// Asks whether the account `subject` is still admitted, with its
+    /// refresh token.
+    pub(super) async fn check(&self, subject: &str, token: &str) -> Checked {
+        let tokens = match self.refresh(token).await {
+            Ok(tokens) => tokens,
+            Err(failure) => {
+                return Checked {
+                    refresh: None,
+                    outcome: Err(failure),
+                }
+            }
+        };
+        let outcome = self.recheck(subject, &tokens).await;
+        Checked {
+            // Kept even if the rest of the answer isn't readable, as the one
+            // it replaces may be spent; never another account's.
+            refresh: tokens
+                .refresh_token()
+                .filter(|_| outcome != Err(CheckFailure::OtherAccount))
+                .map(|token| token.secret().clone()),
+            outcome,
+        }
+    }
+
+    async fn refresh(&self, token: &str) -> Result<Tokens, CheckFailure> {
+        let client = self.client(false).await?;
+        let token = RefreshToken::new(token.to_owned());
+        let mut request = client.exchange_refresh_token(&token).map_err(|_| {
+            tracing::warn!("sso: the provider names no token endpoint");
+            CheckFailure::Unavailable
+        })?;
+        if let SsoProvider::Entra { .. } = self.config.provider {
+            // As at sign-in, so that it sends an ID token again.
+            for scope in ["openid", "profile", "email", "offline_access", "User.Read"] {
+                request = request.add_scope(Scope::new(scope.into()));
+            }
+        }
+        request
+            .request_async(&self.http)
+            .await
+            .map_err(check_failure)
+    }
+
+    /// The role a refreshed ID token gives `subject`: `None` if there is no
+    /// token, or it doesn't say.
+    async fn recheck(&self, subject: &str, tokens: &Tokens) -> Result<Option<Role>, CheckFailure> {
+        let Some(token) = tokens.id_token() else {
+            return Ok(None);
+        };
+        let client = self.client(false).await?;
+        let claims = self.claims(&client, token, any_nonce).await?;
+        let extra = claims.additional_claims();
+        let (theirs, silent) = match self.config.provider {
+            SsoProvider::Entra { .. } => (extra.oid.as_deref() == Some(subject), false),
+            // Google doesn't promise these claims, and a missing one mustn't
+            // suspend or demote anyone.
+            SsoProvider::Google { .. } => (
+                claims.subject().as_str() == subject,
+                extra.hd.is_none() || claims.email().is_none() || claims.email_verified().is_none(),
+            ),
+        };
+        if !theirs {
+            tracing::warn!("sso: a refreshed ID token is another account's");
+            return Err(CheckFailure::OtherAccount);
+        }
+        if silent && extra.hd.is_none() {
+            return Ok(None);
+        }
+        let identity = self.identify(&claims)?;
+        Ok((!silent).then_some(identity.role))
     }
 
     /// The photo at `source`: `None` if there is none, or none oodi takes
@@ -708,7 +807,16 @@ pub(super) fn display(name: Option<&str>, email: Option<String>) -> (String, Opt
     (name, email)
 }
 
-fn verify(client: &Oidc, token: &Token, nonce: &Nonce) -> Result<Claims, ClaimsVerificationError> {
+/// Refreshed ID tokens answer no request of ours, so there is none to match.
+fn any_nonce(_: Option<&Nonce>) -> Result<(), String> {
+    Ok(())
+}
+
+fn verify(
+    client: &Oidc,
+    token: &Token,
+    nonce: impl NonceVerifier,
+) -> Result<Claims, ClaimsVerificationError> {
     let verifier = client
         .id_token_verifier()
         // Public-key signatures only, whatever the discovery document lists.
@@ -756,6 +864,76 @@ fn token_failure(
         RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
             tracing::warn!("sso: the provider's token answer wasn't readable");
             Failure::Unavailable
+        }
+    }
+}
+
+/// Why a check didn't find someone admitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CheckFailure {
+    /// The provider no longer admits them.
+    Refused,
+    // The rest say nothing about them.
+    Unavailable,
+    /// It refuses oodi itself, as once the client secret expired.
+    App,
+    Rejected,
+    /// The answer was about someone else.
+    OtherAccount,
+    /// Not asked: the refresh token was issued to another client ID, so the
+    /// provider would refuse it whoever it is for.
+    OtherClient,
+}
+
+/// What the provider said about an account.
+pub(super) struct Checked {
+    /// The refresh token to use next time, if it changed.
+    pub refresh: Option<String>,
+    /// Their role, if the answer says.
+    pub outcome: Result<Option<Role>, CheckFailure>,
+}
+
+impl From<Failure> for CheckFailure {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::NotAllowed => Self::Refused,
+            Failure::Unavailable => Self::Unavailable,
+            _ => Self::Rejected,
+        }
+    }
+}
+
+/// Tells a refusal of the person from everything else that goes wrong. Only
+/// errors known to be about them count: an unknown one suspends nobody.
+fn check_failure(
+    error: RequestTokenError<HttpError, StandardErrorResponse<CoreErrorResponseType>>,
+) -> CheckFailure {
+    match error {
+        RequestTokenError::ServerResponse(answer) => match answer.error() {
+            CoreErrorResponseType::InvalidGrant => CheckFailure::Refused,
+            CoreErrorResponseType::Extension(code) => match code.as_str() {
+                "interaction_required"
+                | "login_required"
+                | "consent_required"
+                | "access_denied" => CheckFailure::Refused,
+                "server_error" | "temporarily_unavailable" => CheckFailure::Unavailable,
+                _ => {
+                    tracing::warn!("sso: the provider refused a check: {code:?}");
+                    CheckFailure::App
+                }
+            },
+            code => {
+                tracing::warn!("sso: the provider refused a check: {code:?}");
+                CheckFailure::App
+            }
+        },
+        RequestTokenError::Request(error) => {
+            tracing::warn!("sso: checking a member: {}", chain(&error));
+            CheckFailure::Unavailable
+        }
+        RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
+            tracing::warn!("sso: the provider's answer to a check wasn't readable");
+            CheckFailure::Unavailable
         }
     }
 }
@@ -831,11 +1009,12 @@ pub(super) fn return_to(origin: &str, then: Option<&str>) -> String {
 impl Team {
     /// Signs members in through `provider`. Sessions from another provider,
     /// or from any without one, end; with one, so do invites and what
-    /// `settle_sso` does.
+    /// `settle_sso` does. Suspended members it can't restore are disabled.
     pub(super) fn use_sso(&mut self, provider: Option<Provider>) -> Result<(), String> {
         let issuer = provider.as_ref().map(|p| p.issuer().to_owned());
         let store = self.store.get_mut().unwrap();
-        let mut changed = store.end_other_sso_sessions(issuer.as_deref());
+        let mut changed = store.end_other_sso_sessions(issuer.as_deref())
+            | store.disable_stranded(issuer.as_deref());
         if let Some(issuer) = &issuer {
             changed |= store.settle_sso(issuer) | !store.invites.is_empty();
             store.invites.clear();
@@ -915,9 +1094,7 @@ impl Team {
     ) -> Result<(Url, String), Refusal> {
         let (member, session) = self.signed_in(headers).ok_or_else(not_a_member)?;
         let linked = self
-            .store
-            .lock()
-            .unwrap()
+            .store()
             .member(member)
             .is_some_and(|m| m.linked(provider.issuer()));
         if linked {
@@ -936,7 +1113,7 @@ impl Team {
         link: Link,
         then: Option<&str>,
     ) -> Result<(Url, String), Failure> {
-        link.check(&self.store.lock().unwrap(), provider.issuer(), None)?;
+        link.check(&self.store(), provider.issuer(), None)?;
         let then = return_to(&self.origin, then);
         let (url, started) = provider.begin(then, Some(link), None).await?;
         Ok((url, self.seal_for(Purpose::Sso, &started)))
@@ -1050,8 +1227,8 @@ impl Team {
         })
     }
 
-    /// Whether no refresh token is held for this account; refused for a
-    /// disabled member, or an account that can't be linked, who needn't
+    /// Whether no refresh token we can use is held for this account; refused
+    /// for a disabled member, or an account that can't be linked, who needn't
     /// consent first.
     fn lacks_refresh(
         &self,
@@ -1059,7 +1236,7 @@ impl Team {
         identity: &Identity,
         link: Option<&Link>,
     ) -> Result<bool, Failure> {
-        let store = self.store.lock().unwrap();
+        let store = self.store();
         if let Some(link) = link {
             link.check(&store, provider.issuer(), Some(identity))?;
         }
@@ -1069,9 +1246,11 @@ impl Team {
         if member.disabled {
             return Err(Failure::Disabled);
         }
-        let held = member
-            .identities()
-            .any(|i| i.is(provider.issuer(), &identity.subject) && i.refresh_token.is_some());
+        let held = member.identities().any(|i| {
+            i.is(provider.issuer(), &identity.subject)
+                && i.refresh_token.is_some()
+                && i.client_id.as_deref() == Some(provider.client_id())
+        });
         Ok(!held)
     }
 
@@ -1090,7 +1269,7 @@ impl Team {
     ) -> Result<(Uuid, String, u64), Failure> {
         let issuer = provider.issuer();
         let now = session::now();
-        let mut store = self.store.lock().unwrap();
+        let mut store = self.store();
         let mut next = store.clone();
         if let Some(link) = link {
             link.check(&store, issuer, Some(&identity))?;
@@ -1102,6 +1281,8 @@ impl Team {
             created: now,
             last_used: Some(now),
             refresh_token: refresh.clone(),
+            client_id: Some(provider.client_id().to_owned()),
+            checked: Some(now),
         };
         let id = match (known, link) {
             (Some(id), _) => {
@@ -1111,13 +1292,19 @@ impl Team {
                 }
                 member.role = identity.role;
                 member.last_sign_in = Some(now);
+                member.suspended = false;
                 if let Some(account) = member
                     .identities_mut()
                     .find(|i| i.is(issuer, &identity.subject))
                 {
                     account.last_used = Some(now);
-                    if refresh.is_some() {
+                    account.checked = Some(now);
+                    // One issued to another client is no use, even if there
+                    // is none to replace it.
+                    let client = Some(provider.client_id());
+                    if refresh.is_some() || account.client_id.as_deref() != client {
                         account.refresh_token = refresh;
+                        account.client_id = client.map(str::to_owned);
                     }
                 }
                 id
@@ -1142,6 +1329,7 @@ impl Team {
                     last_sign_in: Some(now),
                     photo: None,
                     disabled: false,
+                    suspended: false,
                     sign_in: vec![SignInMethod::Sso(account)],
                     sessions: Vec::new(),
                 });
@@ -1170,6 +1358,7 @@ impl Team {
                 Failure::Server
             })?;
         *store = next;
+        self.forget_check_failure(id);
         self.cut_ended(&store, keep);
         let turn = self.next_photo_turn(id);
         drop(store);

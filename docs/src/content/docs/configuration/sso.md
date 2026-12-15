@@ -104,8 +104,9 @@ The sign-in page shows **Sign in with Microsoft** or **Sign in with Google**,
 and **Sign in with a passkey** below it, for admins and for
 [members who joined before](#members-who-joined-before).
 
-- The provider sets a person's role each time they sign in through it, so
-  their role can't be changed in **Settings → Members**.
+- The provider sets a person's role when they sign in through it and at each
+  [hourly check](#losing-access), so their role can't be changed in
+  **Settings → Members**.
 - Their name and email come from the provider the first time. They can change
   both in **Settings → Account**, and later sign-ins don't change them back.
 - People are recognized by their account at the provider, never by their
@@ -143,7 +144,8 @@ members without a passkey can't get back into their accounts.
 
 Only admins have passkeys. Signing in with one doesn't ask the provider, so it
 works when the provider is down or the client secret has expired. The session
-lasts 7 days.
+lasts 7 days. It doesn't work for an admin the provider has
+[refused](#losing-access), until they sign in through it again.
 
 Keep one admin who isn't linked, with a passkey stored somewhere safe. The
 provider can't demote that admin, whatever changes there. An admin it demotes
@@ -165,15 +167,63 @@ oodi takes PNG, JPEG, and WebP photos of up to 1 MiB. It keeps them in
 deletes a member's photo when they are removed. A problem with a photo never
 stops a sign-in; oodi's log says what it was.
 
+## Losing access
+
+About once an hour, oodi asks the provider whether it still admits each linked
+member, signed in or not. Someone it refuses, or whose answer shows they no
+longer qualify, is **suspended**:
+
+- Their sessions end, and their tabs, terminals, and other connections close.
+- The tokens in their panes' shells stop working, so `oodi` and agents there
+  can't use oodi's API.
+- An admin's passkeys are refused too.
+- Nothing new starts for them. Their tasks and epics stop with an error.
+
+So access ends here within about an hour of when the provider starts refusing
+them. That can be later than when you remove their access there: the provider
+decides when a change reaches the apps people have signed in to, and oodi goes
+by its answer. When timing matters, also [disable them
+here](#removing-access).
+
+What already runs in their panes keeps running, as the server's account. To
+stop it, close the panes, or [remove the member](access.md#removing-a-member).
+
+They get access back by signing in through the provider again, with their
+tasks, panes, and home as they were. Tasks that stopped need **Retry**. A
+revoked sign-in, a password reset, or a new sign-in rule at the provider can
+suspend someone who should have access: they only have to sign in again.
+
+The check also follows roles. With Entra, someone who lost the admin role
+becomes a member, and someone without a required `member-role` is suspended.
+With Google, a changed address can have the same effect on an admin, if Google
+includes it in its answer.
+
+Nobody is suspended because the provider is down, or because it refuses oodi
+itself, such as when the client secret has expired. oodi tries again every few
+minutes. **Settings → Members** shows admins the error and the last successful
+check. Access isn't checked until this is fixed, so look at it soon, and disable
+anyone who has to be out meanwhile.
+
+If you change `client-id`, the permissions oodi holds were given to the old one.
+Nobody is suspended, but oodi can't check anyone until they sign in through the
+provider again, so ask everyone to.
+
+If the provider gave oodi no refresh token for someone, there is nothing to
+check with. They are suspended once their last session through the provider
+ends: when they sign out, or at most `session-hours` after they signed in. An
+admin's passkey session doesn't prolong this.
+
+If you turn `[sso]` off or change the provider, suspended members become
+disabled, and an admin can enable them.
+
 ## Removing access
 
-To keep someone out, disable them in **Settings → Members**, as well as
-removing their access at the provider. Disabling ends their sessions at once
-and refuses both their company account and their passkeys.
+To keep someone out at once, disable them in **Settings → Members**, as well as
+removing their access at the provider. Disabling ends their sessions within
+seconds and refuses both their company account and their passkeys.
 
-- Removing access only at the provider stops their next sign-in through it.
-  Sessions they already have go on until they expire, and an admin's passkey
-  still signs them in.
+- Removing access only at the provider takes [up to about an hour from when the
+  provider starts refusing them](#losing-access), which may not be at once.
 - Disabling a member who isn't linked yet doesn't cover their company account:
   the provider could still let them in as a new member.
 - Removing the member here isn't enough either: for as long as the provider
@@ -190,6 +240,7 @@ The sign-in page says what kind of problem it was, and oodi's log says more.
 | oodi couldn't finish signing you in | The client ID or secret is wrong, or the secret has expired |
 | That company account already belongs to another member | They signed in with it before linking. See [Members who joined before](#members-who-joined-before) |
 | That company account isn't an admin's | Give the account the admin role, or add its address to `admins`, then link it |
+| Your access is suspended | The provider [refused them, or oodi can't check with it](#losing-access). They sign in through it instead of with a passkey |
 | The identity provider can't be reached | The server's network, and the tenant ID in `issuer` |
 
 If the provider itself reports a redirect URI that doesn't match, register
@@ -198,6 +249,6 @@ app needs admin approval, grant admin consent as in step 7 of
 [its setup](#microsoft-entra-id).
 
 oodi asks the provider for your members' basic profile, photo, and email
-address, and for permission to check on their access later. It keeps that
+address, and for permission to [check on their access](#losing-access) later. It keeps that
 permission, a refresh token, in `state.users` beside `state.json`, readable only by the
 server's account. Members' shells run as that account, so they can read it too.

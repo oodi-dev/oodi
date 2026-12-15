@@ -20,7 +20,8 @@
  * `team sso` adds sign-in through a fake Entra tenant (`test-sso-provider.ts`),
  * which tests change with `provider` (`browser-test-utils.ts`), and serves the
  * app over HTTPS with a certificate of its own (`trustStack`); `team sso
- * bootstrap` leaves out the admin.
+ * bootstrap` leaves out the admin, and `team sso checks` has the server check
+ * members with the provider every second or two instead of hourly.
  * Members' homes are made in the stack's `homes` directory from its `skel`,
  * and the server's own `HOME` is its empty `account` directory.
  * A `// browser-test-stack: surface-stubs` line puts stub `nvim`, `code`,
@@ -193,7 +194,7 @@ function baseEnv() {
   return env;
 }
 
-type Team = 'admin' | 'bootstrap' | 'sso' | 'sso bootstrap' | undefined;
+type Team = 'admin' | 'bootstrap' | 'sso' | 'sso bootstrap' | 'sso checks' | undefined;
 type StackRun = (
   url: string,
   backendUrl: string,
@@ -503,6 +504,7 @@ async function withPorts(
           // Never ask GitHub for releases; tests fake update status.
           OODI_NO_UPDATE_CHECK: '1',
           OODI_TEST_FAST_TASKS: '1',
+          ...(team === 'sso checks' ? { OODI_TEST_FAST_SSO_CHECKS: '1' } : {}),
           // A chat paused on a usage limit resumes a second after the reset.
           OODI_LIMIT_RESUME_DELAY: '1',
           OODI_AGENT_IMAGE_RELEASES: `http://127.0.0.1:${releasesPort}`,
@@ -638,7 +640,7 @@ async function runFile(index: number, entry: Run, retry = false): Promise<void> 
   const source = readFileSync(path.resolve(frontend, test), 'utf8');
   const animations = process.env.OODI_TEST_ANIMATIONS === '1' || /^\/\/ browser-test-stack: animations$/m.test(source);
   const baseConfig = animations ? '' : 'animations = false\n';
-  const teamLine = /^\/\/ browser-test-stack: team(?: (bootstrap|sso|sso bootstrap))?$/m.exec(source);
+  const teamLine = /^\/\/ browser-test-stack: team(?: (bootstrap|sso|sso bootstrap|sso checks))?$/m.exec(source);
   const team: Team = teamLine ? ((teamLine[1] as Team) ?? 'admin') : undefined;
   let code: number;
   let error = '';
