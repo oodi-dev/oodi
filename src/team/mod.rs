@@ -209,6 +209,18 @@ enum Purpose {
     Join,
     AddPasskey,
     Sso,
+    Link,
+}
+
+/// What a passkey sign-in leads to.
+enum PasskeySignIn {
+    SignedIn {
+        member: Uuid,
+        cookie: String,
+    },
+    /// With SSO, for anyone but an admin: the sealed step to link their
+    /// account at the provider (`sso::Link`).
+    Link(String),
 }
 
 /// Sign-in state the browser hands back, sealed (`Keys::seal`).
@@ -255,6 +267,8 @@ pub struct TeamMe {
     pub name: String,
     pub email: Option<String>,
     pub role: Role,
+    /// The identity provider members sign in through, if any.
+    pub sso: Option<String>,
 }
 
 impl Team {
@@ -402,7 +416,8 @@ impl Team {
 
     /// Changes the store through `change`, all or nothing: it's saved, or
     /// left as it was. Refused if it would leave no enabled admin who can
-    /// sign in. Then cuts connections whose sessions it ended, but `keep`.
+    /// sign in (`keeps_admin`). Then cuts connections whose sessions it
+    /// ended, but `keep`.
     fn change<T>(
         &self,
         keep: Option<&Connection>,
@@ -412,14 +427,29 @@ impl Team {
         let mut next = store.clone();
         let value = change(&mut next)?;
         next.drop_orphaned_invites();
-        if store.has_admin() && !next.has_admin() {
-            return Err(last_admin());
+        if let Some(issuer) = self.issuer() {
+            next.settle_sso(issuer);
         }
+        self.keeps_admin(&store, &next)?;
         self.save(&next)
             .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
         *store = next;
         self.cut_ended(&store, keep);
         Ok(value)
+    }
+
+    /// Refuses a change that leaves no enabled admin with a passkey, or
+    /// none who can sign in at all, if there was one before.
+    fn keeps_admin(&self, before: &Store, after: &Store) -> Result<(), Refusal> {
+        let issuer = self.issuer();
+        let refuse = |message: &str| Err(Refusal(StatusCode::CONFLICT, message.into()));
+        if before.has_admin() && !after.has_admin() {
+            return refuse("At least one enabled admin with a passkey must remain.");
+        }
+        if before.has_any_admin(issuer) && !after.has_any_admin(issuer) {
+            return refuse("At least one enabled admin must remain.");
+        }
+        Ok(())
     }
 
     /// Ends the request's session, if it has one; other browsers stay
@@ -673,6 +703,7 @@ impl Team {
                 name: "Access token".into(),
                 email: None,
                 role: Role::Admin,
+                sso: self.provider_name(),
             }),
             Principal::Member(id) | Principal::Pane { owner: id, .. } => {
                 let store = self.store.lock().unwrap();
@@ -682,6 +713,7 @@ impl Team {
                     name: member.name.clone(),
                     email: member.email.clone(),
                     role: member.role,
+                    sso: self.provider_name(),
                 })
             }
             Principal::Guest(_) => None,
@@ -765,11 +797,13 @@ impl Team {
         Ok((sealed, options))
     }
 
+    /// Signs a member in with their passkey. With SSO, only an admin: it
+    /// leads others to linking their account at the provider.
     fn login_finish(
         &self,
         sealed: &str,
         credential: &PublicKeyCredential,
-    ) -> Result<(Uuid, String), Refusal> {
+    ) -> Result<PasskeySignIn, Refusal> {
         let expired = || Refusal::unauthorized("This sign-in expired. Try again.");
         let unknown = || Refusal::unauthorized("This passkey isn't enrolled for a member here.");
         let ceremony: SignIn = self.open_for(Purpose::SignIn, sealed).ok_or_else(expired)?;
@@ -808,17 +842,27 @@ impl Team {
         let entry = store
             .member_mut(member)
             .filter(|m| !m.disabled)
-            .and_then(|m| {
-                m.last_sign_in = Some(now);
-                m.passkeys_mut().find(|p| p.id == credential_id)
-            })
             .ok_or_else(unknown)?;
-        entry.passkey.update_credential(&result);
-        entry.last_used = Some(now);
+        let links = self.sso.is_some() && entry.role != Role::Admin;
+        if !links {
+            entry.last_sign_in = Some(now);
+        }
+        let passkey = entry
+            .passkeys_mut()
+            .find(|p| p.id == credential_id)
+            .ok_or_else(unknown)?;
+        passkey.passkey.update_credential(&result);
+        passkey.last_used = Some(now);
+        if links {
+            self.save(&store)
+                .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+            let link = sso::Link::by_passkey(member, &credential_id);
+            return Ok(PasskeySignIn::Link(self.seal_for(Purpose::Link, &link)));
+        }
         let cookie = self.new_passkey_session(&mut store, member, &credential_id, now)?;
         drop(store);
         tracing::info!(%member, "team: signed in");
-        Ok((member, cookie))
+        Ok(PasskeySignIn::SignedIn { member, cookie })
     }
 
     /// A setup link for the first admin, to open at the team URL. Only the
@@ -869,6 +913,13 @@ impl Team {
                         "This setup link was used or has expired. Run `oodi team-setup` for a new one.",
                     ));
                 }
+            }
+            // With SSO, the sign-in page has no setup form but a link's.
+            (None, _) if self.sso.is_some() => {
+                return Err(Refusal(
+                    StatusCode::FORBIDDEN,
+                    "Use a setup link: run `oodi team-setup` on the server.".into(),
+                ))
             }
             // The token never works over a relay.
             (None, _) if relayed => {
@@ -985,6 +1036,7 @@ impl Team {
         client: Client,
     ) -> Result<(String, serde_json::Value), Refusal> {
         self.admit(client)?;
+        self.takes_invites()?;
         let invite = self
             .store
             .lock()
@@ -1074,6 +1126,7 @@ impl Team {
         let (name, user, existing) = {
             let store = self.store.lock().unwrap();
             let member = store.member(member).ok_or_else(not_a_member)?;
+            self.may_add_passkey(member)?;
             if member.passkeys().count() >= MAX_PASSKEYS {
                 return Err(Refusal(
                     StatusCode::CONFLICT,
@@ -1137,6 +1190,7 @@ impl Team {
                 ));
             }
             let member = store.member_mut(member).ok_or_else(not_a_member)?;
+            self.may_add_passkey(member)?;
             if member.passkeys().count() >= MAX_PASSKEYS {
                 return Err(Refusal(
                     StatusCode::CONFLICT,
@@ -1158,6 +1212,18 @@ impl Team {
     fn join_page(&self) -> Response {
         let origin = escape(&self.origin);
         let host = escape(&self.host);
+        if let Some(provider) = &self.sso {
+            return page_with(
+                "Join",
+                &format!(" data-origin=\"{origin}\""),
+                &format!(
+                    "<h1>Join {host}</h1>\
+                     <p>This team doesn't use invites. Sign in with your company account.</p>\
+                     <p><a class=\"button\" href=\"/sso/start\">Sign in with {}</a></p>",
+                    provider.name()
+                ),
+            );
+        }
         page_with(
             "Join",
             &format!(
@@ -1188,17 +1254,13 @@ impl Team {
             " data-origin=\"{origin}\" data-session=\"/team/session\" \
              data-login-start=\"/team/login/start\" data-login-finish=\"/team/login/finish\" \
              data-bootstrap-start=\"/team/bootstrap/start\" \
-             data-bootstrap-finish=\"/team/bootstrap/finish\""
+             data-bootstrap-finish=\"/team/bootstrap/finish\" data-link=\"/team/link\""
         );
-        let bootstrap = |hidden: &str| {
+        let bootstrap = |hidden: &str, intro: &str| {
             format!(
                 "<section id=\"setup\"{hidden}>\
                     <h1>Set up team mode for {host}</h1>\
-                     <p>No admin can sign in yet. Enter the access token from the server \
-                     (the file <code>oodi</code> names when it starts), or open a setup \
-                     link from <code>oodi team-setup</code>, then name the first admin and \
-                     create their passkey. After this, the token no longer signs browsers \
-                     in.</p>\
+                     <p>{intro}</p>\
                      <form id=\"bootstrap\">\
                      <label>Access token<input name=\"token\" type=\"password\" \
                      autocomplete=\"current-password\" required></label>\
@@ -1215,25 +1277,50 @@ impl Team {
             });
             // A setup link (`oodi team-setup`) reveals the setup form.
             let setup = if self.needs_bootstrap() {
-                bootstrap(" hidden")
+                bootstrap(
+                    " hidden",
+                    "Name an admin and create their passkey, which signs in \
+                     without your identity provider.",
+                )
             } else {
                 String::new()
+            };
+            let name = provider.name();
+            let passkeys = if self.store.lock().unwrap().awaits_links(provider.issuer()) {
+                format!(
+                    "Joined with a passkey before? Use it once to link your {name} \
+                     account, so you keep your tasks and home."
+                )
+            } else {
+                format!("Passkeys are for admins, for when {name} can't be reached.")
             };
             return page_with(
                 "Sign in",
                 &endpoints,
                 &format!(
                     "<section id=\"sign-in\"><h1>Sign in to {host}</h1>{failure}\
-                     <p>Use your company account.</p>\
-                     <p><a id=\"sso\" class=\"button\" href=\"/sso/start\">Sign in with {}</a></p>\
+                     <div id=\"ways\"><p>Use your company account.</p>\
+                     <p><a id=\"sso\" class=\"button\" href=\"/sso/start\">Sign in with {name}</a></p>\
+                     <p>{passkeys}</p>\
                      <p><button id=\"login\" class=\"secondary\" type=\"button\">\
-                     Sign in with a passkey</button></p></section>{setup}",
-                    provider.name()
+                     Sign in with a passkey</button></p></div>\
+                     <p id=\"signed-in\" hidden>You're still signed in. \
+                     <a href=\"/\">Continue to oodi</a></p></section>\
+                     <section id=\"link\" hidden><h1>Link your {name} account</h1>\
+                     <p>You now sign in to {host} with {name} instead of a passkey. Link \
+                     your account once to keep your tasks and home.</p>\
+                     <p><button id=\"link-start\" type=\"button\">Continue with {name}</button></p>\
+                     </section>{setup}"
                 ),
             );
         }
         if self.needs_bootstrap() {
-            return page_with("Set up team mode", &endpoints, &bootstrap(""));
+            let intro = "No admin can sign in yet. Enter the access token from the server \
+                 (the file <code>oodi</code> names when it starts), or open a setup \
+                 link from <code>oodi team-setup</code>, then name the first admin and \
+                 create their passkey. After this, the token no longer signs browsers \
+                 in.";
+            return page_with("Set up team mode", &endpoints, &bootstrap("", intro));
         }
         page_with(
             "Sign in",
@@ -1297,13 +1384,6 @@ impl Team {
             .unwrap();
         (id, cookie)
     }
-}
-
-fn last_admin() -> Refusal {
-    Refusal(
-        StatusCode::CONFLICT,
-        "At least one enabled admin with a passkey must remain.".into(),
-    )
 }
 
 /// A member's name and email, trimmed and checked.
@@ -1389,6 +1469,7 @@ pub fn public_route(method: &Method, path: &str) -> bool {
             "/team/logout"
                 | "/team/login/start"
                 | "/team/login/finish"
+                | "/team/link"
                 | "/team/bootstrap/start"
                 | "/team/bootstrap/finish"
                 | "/team/join/start"
@@ -1474,11 +1555,21 @@ pub fn routes() -> Router {
         .route(
             "/team/login/finish",
             post(|Json(body): Json<LoginFinish>| async move {
-                let (member, cookie) = team()?.login_finish(&body.ceremony, &body.credential)?;
-                make_home(member).await;
-                Ok::<_, Refusal>(signed_in(cookie))
+                let signed = team()?.login_finish(&body.ceremony, &body.credential)?;
+                Ok::<_, Refusal>(match signed {
+                    PasskeySignIn::SignedIn { member, cookie } => {
+                        make_home(member).await;
+                        signed_in(cookie)
+                    }
+                    PasskeySignIn::Link(link) => (
+                        [(header::CACHE_CONTROL, "no-store")],
+                        Json(serde_json::json!({ "link": link })),
+                    )
+                        .into_response(),
+                })
             }),
         )
+        .route("/team/link", post(sso::start_link))
         .route(
             "/team/bootstrap/start",
             post(

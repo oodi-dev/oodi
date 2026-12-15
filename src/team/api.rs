@@ -38,8 +38,12 @@ pub struct MemberView {
     #[cfg_attr(test, ts(type = "number | null"))]
     pub last_sign_in: Option<u64>,
     pub disabled: bool,
-    /// How many passkeys they can sign in with.
+    /// How many passkeys they can sign in with. With single sign-on, only
+    /// admins can; others use theirs once, to link their account.
     pub passkeys: usize,
+    /// Whether they sign in through the identity provider, which then sets
+    /// their role.
+    pub linked: bool,
 }
 
 /// A pending invite. Its code is only in the link, shown once.
@@ -80,6 +84,11 @@ pub struct Account {
     pub handle: String,
     /// Their home, which their panes start with as `HOME`.
     pub home: Option<String>,
+    /// The identity provider's name with single sign-on (Microsoft, Google).
+    /// Only admins have passkeys then.
+    pub sso: Option<String>,
+    /// Whether they sign in through it.
+    pub linked: bool,
     pub passkeys: Vec<AccountPasskey>,
 }
 
@@ -166,7 +175,7 @@ fn no_member() -> Refusal {
 }
 
 impl Team {
-    fn member_view(store: &Store, id: Uuid) -> Option<MemberView> {
+    fn member_view(&self, store: &Store, id: Uuid) -> Option<MemberView> {
         let member = store.member(id)?;
         Some(MemberView {
             id: member.id,
@@ -181,6 +190,7 @@ impl Team {
             last_sign_in: member.last_sign_in,
             disabled: member.disabled,
             passkeys: member.passkeys().count(),
+            linked: self.issuer().is_some_and(|issuer| member.linked(issuer)),
         })
     }
 
@@ -210,7 +220,7 @@ impl Team {
         store
             .members
             .iter()
-            .filter_map(|m| Self::member_view(&store, m.id))
+            .filter_map(|m| self.member_view(&store, m.id))
             .collect()
     }
 
@@ -230,6 +240,7 @@ impl Team {
         role: Role,
         created_by: Option<Uuid>,
     ) -> Result<CreatedInvite, Refusal> {
+        self.takes_invites()?;
         let created = self.change(None, |store| {
             let code = store
                 .invite(role, created_by, session::now())
@@ -265,6 +276,17 @@ impl Team {
         let view = self.change(keep, |store| {
             let member = store.member_mut(id).ok_or_else(no_member)?;
             if let Some(role) = change.role {
+                if let Some(provider) = self.sso() {
+                    if role != member.role && member.linked(provider.issuer()) {
+                        return Err(Refusal(
+                            StatusCode::CONFLICT,
+                            format!(
+                                "{} sets this member's role; change it there.",
+                                provider.name()
+                            ),
+                        ));
+                    }
+                }
                 member.role = role;
             }
             if let Some(disabled) = change.disabled {
@@ -274,7 +296,7 @@ impl Team {
                 }
                 member.disabled = disabled;
             }
-            Ok(Self::member_view(store, id).unwrap())
+            Ok(self.member_view(store, id).unwrap())
         })?;
         tracing::info!(member = %id, role = ?view.role, disabled = view.disabled, "team: member changed");
         Ok(view)
@@ -315,14 +337,11 @@ impl Team {
         let home = super::homes::home_of(&member.handle);
         let mut next = store.clone();
         next.remove(id);
-        if store.has_admin() && !next.has_admin() {
-            return Err(super::last_admin());
-        }
+        self.keeps_admin(&store, &next)?;
         let to = store.successor(id, by);
         let removal = MemberRemoval {
-            sso: self
-                .sso()
-                .is_some_and(|sso| member.identities().any(|i| i.issuer == sso.issuer())),
+            sso: self.sso().is_some(),
+            linked: self.issuer().is_some_and(|issuer| member.linked(issuer)),
             to: to
                 .and_then(|to| store.member(to))
                 .map(|m| super::MemberName {
@@ -444,6 +463,8 @@ impl Team {
             role: member.role,
             handle: member.handle.clone(),
             home: super::homes::home_of(&member.handle).map(|home| home.display().to_string()),
+            sso: self.provider_name(),
+            linked: self.issuer().is_some_and(|issuer| member.linked(issuer)),
             passkeys: member
                 .passkeys()
                 .map(|p| AccountPasskey {
@@ -507,8 +528,9 @@ impl Team {
         })
     }
 
-    /// Removes one of `member`'s passkeys, never the last; sessions signed
-    /// in with it end, and their connections close.
+    /// Removes one of `member`'s passkeys, never the last unless they sign in
+    /// through the provider; sessions signed in with it end, and their
+    /// connections close.
     pub(crate) fn remove_passkey(
         &self,
         member: Uuid,
@@ -520,7 +542,8 @@ impl Team {
             if !entry.passkeys().any(|p| p.id == passkey) {
                 return Err(no_passkey());
             }
-            if entry.passkeys().count() <= 1 {
+            let linked = self.issuer().is_some_and(|issuer| entry.linked(issuer));
+            if entry.passkeys().count() <= 1 && !linked {
                 return Err(Refusal(
                     StatusCode::CONFLICT,
                     "This is your last passkey; add another before removing it.".into(),
@@ -600,14 +623,14 @@ pub(crate) async fn list_members(principal: P) -> Result<Json<Vec<MemberView>>, 
     operation_id = "change-a-member",
     security(("token" = []), ("member" = [])),
     summary = "Change a member",
-    description = "Changes a member's role, or disables or enables them. Disabling ends their sessions and closes every connection they opened. At least one enabled admin with a passkey must remain. Admins only.",
+    description = "Changes a member's role, or disables or enables them. Disabling ends their sessions and closes every connection they opened. With single sign-on, the provider sets the role of everyone who signs in through it. At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
     request_body = MemberChange,
     responses(
         (status = 200, description = "The member, changed", body = MemberView),
         (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),
         (status = 404, description = "No such member, or team mode is off", body = String, content_type = "text/plain"),
-        (status = 409, description = "No enabled admin would remain", body = String, content_type = "text/plain"),
+        (status = 409, description = "No enabled admin would remain, or the identity provider sets their role", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn change_member(
@@ -657,7 +680,7 @@ pub(crate) async fn preview_removal(
     operation_id = "remove-a-member",
     security(("token" = []), ("member" = [])),
     summary = "Remove a member",
-    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. A member who signs in through the identity provider (`sso`) can come back as a new one for as long as it lets them in; disable them to keep them out. At least one enabled admin with a passkey must remain. Admins only.",
+    description = "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. With single sign-on (`sso`), they can come back as a new member for as long as the identity provider lets them in. Disabling keeps out one who signs in through it (`linked`). At least one enabled admin with a passkey must remain. Admins only.",
     params(("member_id", description = "Member ID")),
     responses(
         (status = 200, description = "Removed: what was affected", body = MemberRemoval),
@@ -706,11 +729,11 @@ pub(crate) async fn list_invites(principal: P) -> Result<Json<Vec<InviteView>>, 
     operation_id = "create-an-invite",
     security(("token" = []), ("member" = [])),
     summary = "Invite a member",
-    description = "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. At most 100 can be pending. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Admins only.",
+    description = "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. At most 100 can be pending. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Refused with single sign-on, where the identity provider decides who joins. Admins only.",
     request_body = NewInvite,
     responses(
         (status = 201, description = "The invite and its link", body = CreatedInvite),
-        (status = 409, description = "100 invites are pending, the most there can be", body = String, content_type = "text/plain"),
+        (status = 409, description = "100 invites are pending, the most there can be, or single sign-on is on", body = String, content_type = "text/plain"),
         (status = 403, description = "Not an admin", body = String, content_type = "text/plain"),
         (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
     ),
@@ -836,13 +859,13 @@ pub(crate) async fn rename_passkey(
     operation_id = "remove-a-passkey",
     security(("member" = [])),
     summary = "Remove one of your passkeys",
-    description = "Browsers that signed in with it are signed out, and their connections close. The last passkey can't be removed.",
+    description = "Browsers that signed in with it are signed out, and their connections close. The last passkey can't be removed, except by an admin who signs in through the identity provider while another admin has one.",
     params(("passkey_id", description = "Passkey ID")),
     responses(
         (status = 204, description = "Removed"),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
         (status = 404, description = "No such passkey, or team mode is off", body = String, content_type = "text/plain"),
-        (status = 409, description = "It is the last passkey", body = String, content_type = "text/plain"),
+        (status = 409, description = "It is your last passkey, or the last of any admin", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn remove_passkey(
@@ -893,12 +916,12 @@ pub(crate) async fn sign_out_everywhere(principal: P, connection: C) -> Result<R
     operation_id = "start-adding-a-passkey",
     security(("member" = [])),
     summary = "Start adding a passkey",
-    description = "Starts enrolling another passkey for the signed-in member. Pass `options.publicKey` to `navigator.credentials.create`, then send the credential and `ceremony` to finish, within 2 minutes. A member has at most 10 passkeys.",
+    description = "Starts enrolling another passkey for the signed-in member. Pass `options.publicKey` to `navigator.credentials.create`, then send the credential and `ceremony` to finish, within 2 minutes. A member has at most 10 passkeys. With single sign-on, only admins have them.",
     responses(
         (status = 200, description = "The ceremony", body = PasskeyCeremony),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
         (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
-        (status = 409, description = "The member has 10 passkeys", body = String, content_type = "text/plain"),
+        (status = 409, description = "The member has 10 passkeys, or isn't an admin with single sign-on", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn start_passkey(principal: P) -> Result<Json<PasskeyCeremony>, Refusal> {
@@ -921,7 +944,7 @@ pub(crate) async fn start_passkey(principal: P) -> Result<Json<PasskeyCeremony>,
         (status = 401, description = "The ceremony expired, or the passkey wasn't accepted", body = String, content_type = "text/plain"),
         (status = 403, description = "Not a member", body = String, content_type = "text/plain"),
         (status = 404, description = "Team mode is off", body = String, content_type = "text/plain"),
-        (status = 409, description = "The passkey is already enrolled, or the member has 10", body = String, content_type = "text/plain"),
+        (status = 409, description = "The passkey is already enrolled, the member has 10, or isn't an admin with single sign-on", body = String, content_type = "text/plain"),
     ),
 ))]
 pub(crate) async fn finish_passkey(
@@ -934,6 +957,43 @@ pub(crate) async fn finish_passkey(
     let label = crate::connect::passkeys::device_label(&headers);
     team.passkey_finish(member, &body.ceremony, &body.credential, label)?;
     Ok(Json(team.account(member, &headers)?))
+}
+
+#[derive(Deserialize, Default)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+pub struct LinkAccount {
+    /// Where to return to afterward: a path on this server.
+    #[serde(default)]
+    pub then: Option<String>,
+}
+
+#[cfg_attr(test, utoipa::path(
+    post,
+    path = "/api/team/account/link",
+    tag = "Team",
+    operation_id = "link-account",
+    security(("member" = [])),
+    summary = "Link your account at the identity provider",
+    description = "With single sign-on, starts linking the company account of an admin who signs in with a passkey, from the browser they are signed in with. Open `url` in that browser. From then on, the provider sets their role. Other members link theirs by signing in with their passkey.",
+    request_body = LinkAccount,
+    responses(
+        (status = 200, description = "Where to go on", body = super::sso::LinkStarted),
+        (status = 403, description = "Not a member signed in with a browser", body = String, content_type = "text/plain"),
+        (status = 404, description = "Team mode or single sign-on is off", body = String, content_type = "text/plain"),
+        (status = 409, description = "An account is linked already", body = String, content_type = "text/plain"),
+        (status = 503, description = "The identity provider can't be reached", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn link_account(
+    headers: HeaderMap,
+    Json(body): Json<LinkAccount>,
+) -> Result<Response, Refusal> {
+    let team = team()?;
+    let provider = super::sso::provider(team)?;
+    let (url, state) = team
+        .link_by_session(provider, &headers, body.then.as_deref())
+        .await?;
+    Ok(super::sso::link_started(&url, &state))
 }
 
 /// oodi's skill and hooks for each agent, in the member's home.
@@ -1029,6 +1089,7 @@ pub fn routes() -> Router {
             axum::routing::delete(revoke_invite),
         )
         .route("/api/team/account", get(get_account).post(change_account))
+        .route("/api/team/account/link", post(link_account))
         .route("/api/team/account/passkeys/start", post(start_passkey))
         .route("/api/team/account/passkeys/finish", post(finish_passkey))
         .route(

@@ -31,6 +31,7 @@ import type {
 import { cliLabel } from '../lib/agents';
 import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
+import { disableNote, signInMethods } from '../lib/memberSignIn';
 import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
 import { useStore } from '../state/store';
@@ -260,65 +261,71 @@ export function MembersSettings({ me }: { me: TeamMe }) {
     <VStack gap={6}>
       {error && <Banner status="error" title={error} />}
       {archiveError && <Banner status="warning" title={archiveError} />}
-      <VStack gap={3}>
-        <HStack gap={1} vAlign="center">
-          <Heading level={3}>Invite</Heading>
-          <InfoTip
-            label="About invites"
-            content="An invite link works once, for 72 hours. Whoever opens it gives a name and email and creates a passkey. `oodi invite` prints one too."
-          />
-        </HStack>
-        <HStack gap={2} vAlign="end" wrap="wrap">
-          <Selector
-            label="Role"
-            options={ROLE_OPTIONS}
-            value={role}
-            onChange={(value) => setRole((value ?? 'member') as Role)}
-            width={200}
-          />
-          <Button
-            label="Create invite link"
-            variant="primary"
-            isLoading={busy === 'invite'}
-            onClick={() => void invite()}
-          />
-        </HStack>
-        {created && <InviteLink invite={created} />}
-        {invites.length > 0 && (
-          <List hasDividers edge="flush" aria-label="Pending invites">
-            {invites.map((pending) => (
-              <ListItem
-                key={pending.id}
-                label={`Invite for a new ${pending.role}`}
-                description={
-                  <Text type="supporting" color="secondary">
-                    {pending.created_by ? `From ${pending.created_by} · ` : ''}
-                    expires <Timestamp value={pending.expires} format="relative" type="inherit" color="inherit" />
-                  </Text>
-                }
-                endContent={
-                  <IconButton
-                    label="Revoke invite"
-                    tooltip="Revoke"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Trash2 />}
-                    isDisabled={!!busy}
-                    onClick={() => void revoke(pending.id)}
-                  />
-                }
-              />
-            ))}
-          </List>
-        )}
-      </VStack>
+      {!me.sso && (
+        <VStack gap={3}>
+          <HStack gap={1} vAlign="center">
+            <Heading level={3}>Invite</Heading>
+            <InfoTip
+              label="About invites"
+              content="An invite link works once, for 72 hours. Whoever opens it gives a name and email and creates a passkey. `oodi invite` prints one too."
+            />
+          </HStack>
+          <HStack gap={2} vAlign="end" wrap="wrap">
+            <Selector
+              label="Role"
+              options={ROLE_OPTIONS}
+              value={role}
+              onChange={(value) => setRole((value ?? 'member') as Role)}
+              width={200}
+            />
+            <Button
+              label="Create invite link"
+              variant="primary"
+              isLoading={busy === 'invite'}
+              onClick={() => void invite()}
+            />
+          </HStack>
+          {created && <InviteLink invite={created} />}
+          {invites.length > 0 && (
+            <List hasDividers edge="flush" aria-label="Pending invites">
+              {invites.map((pending) => (
+                <ListItem
+                  key={pending.id}
+                  label={`Invite for a new ${pending.role}`}
+                  description={
+                    <Text type="supporting" color="secondary">
+                      {pending.created_by ? `From ${pending.created_by} · ` : ''}
+                      expires <Timestamp value={pending.expires} format="relative" type="inherit" color="inherit" />
+                    </Text>
+                  }
+                  endContent={
+                    <IconButton
+                      label="Revoke invite"
+                      tooltip="Revoke"
+                      variant="ghost"
+                      size="sm"
+                      icon={<Trash2 />}
+                      isDisabled={!!busy}
+                      onClick={() => void revoke(pending.id)}
+                    />
+                  }
+                />
+              ))}
+            </List>
+          )}
+        </VStack>
+      )}
 
       <VStack gap={3}>
         <HStack gap={1} vAlign="center">
           <Heading level={3}>Members</Heading>
           <InfoTip
             label="About members"
-            content="Members share the server's Unix account and can read each other's files and processes; roles guard against mistakes, not malice. At least one enabled admin must remain."
+            content={`Members share the server's Unix account and can read each other's files and processes; roles guard against mistakes, not malice. At least one enabled admin must remain.${
+              me.sso
+                ? ` New people join by signing in with ${me.sso}, which sets the role of everyone linked to it.`
+                : ''
+            }`}
           />
           <IconButton
             label="Refresh members"
@@ -354,7 +361,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                     ) : (
                       'never signed in'
                     )}
-                    {` · ${member.passkeys} ${member.passkeys === 1 ? 'passkey' : 'passkeys'}`}
+                    {` · ${signInMethods(member, me.sso)}`}
                   </Text>
                 }
                 endContent={
@@ -364,9 +371,16 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                     isDisabled={!!busy}
                     alignment="end"
                     items={[
-                      member.role === 'admin'
-                        ? { label: 'Make member', onClick: () => void change(member, { role: 'member' }) }
-                        : { label: 'Make admin', onClick: () => void change(member, { role: 'admin' }) },
+                      {
+                        label: member.role === 'admin' ? 'Make member' : 'Make admin',
+                        // The provider sets it at each sign-in.
+                        ...(me.sso && member.linked
+                          ? { isDisabled: true, description: `${me.sso} sets their role` }
+                          : {
+                              onClick: () =>
+                                void change(member, { role: member.role === 'admin' ? 'member' : 'admin' }),
+                            }),
+                      },
                       member.disabled
                         ? { label: 'Enable', onClick: () => void change(member, { disabled: false }) }
                         : { label: 'Disable', onClick: () => setConfirm({ kind: 'disable', member }) },
@@ -394,10 +408,14 @@ export function MembersSettings({ me }: { me: TeamMe }) {
           confirm?.kind === 'remove'
             ? preview?.error
               ? `Couldn’t check what they own: ${preview.error}`
-              : `Their passkeys are removed, and every tab and connection they opened closes. ${
+              : `${
+                  confirm.member.passkeys ? 'Their passkeys are removed, and every' : 'Every'
+                } tab and connection they opened closes. ${
                   preview?.summary ?? 'Checking what they own…'
                 } ${preview?.back ?? ''}`
-            : 'They are signed out, every tab and connection they opened closes, and they can’t sign in until enabled again.'
+            : confirm
+              ? disableNote(confirm.member, me.sso)
+              : ''
         }
         actionLabel={confirm?.kind === 'remove' ? (preview?.error ? 'Try again' : 'Remove') : 'Disable'}
         isActionLoading={busy === 'change' || busy === 'remove' || (confirm?.kind === 'remove' && !preview)}
@@ -581,6 +599,7 @@ export function AccountSettings() {
   const [email, setEmail] = useState('');
   const [removing, setRemoving] = useState<AccountPasskey | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [linking, setLinking] = useState(false);
 
   // Replies update the account; the name and email draft is set only on
   // load and by a save it still matches.
@@ -642,6 +661,12 @@ export function AccountSettings() {
       if (passkey.current) location.assign(signInPath());
       else setAccount(await call<Account>('/api/team/account'));
     });
+  const link = () =>
+    run('link', async () => {
+      const then = location.pathname + location.search + location.hash;
+      const { url } = await call<{ url: string }>('/api/team/account/link', 'POST', { then });
+      location.assign(url);
+    });
   const signOutEverywhere = () =>
     run('sign-out', async () => {
       await call('/api/team/account/sign-out-everywhere', 'POST');
@@ -669,35 +694,60 @@ export function AccountSettings() {
       {/* Members get no homes on Windows. */}
       {account.home !== null && <HomeSection home={account.home} />}
 
-      <VStack gap={3}>
-        <HStack gap={1} vAlign="center">
-          <Heading level={3}>Passkeys</Heading>
-          <InfoTip
-            label="About passkeys"
-            content="You sign in with any of these. Removing one signs out the browsers that signed in with it."
-          />
-        </HStack>
-        <List hasDividers edge="flush" aria-label="Your passkeys">
-          {account.passkeys.map((passkey) => (
-            <PasskeyRow
-              key={passkey.id}
-              passkey={passkey}
-              last={account.passkeys.length <= 1}
-              busy={!!busy}
-              onRename={(label) => rename(passkey, label)}
-              onRemove={() => setRemoving(passkey)}
+      {account.sso && (
+        <VStack gap={3}>
+          <HStack gap={1} vAlign="center">
+            <Heading level={3}>Company account</Heading>
+            <InfoTip
+              label="About your company account"
+              content={`Once linked, you sign in with ${account.sso}, which also sets your role here. You keep your tasks and home.`}
             />
-          ))}
-        </List>
-        <HStack gap={2} wrap="wrap">
-          <Button
-            label="Add a passkey"
-            isLoading={busy === 'add'}
-            isDisabled={!!busy && busy !== 'add'}
-            onClick={() => void add()}
-          />
-        </HStack>
-      </VStack>
+          </HStack>
+          {account.linked ? (
+            <Text>You sign in with {account.sso}.</Text>
+          ) : (
+            <HStack>
+              <Button label={`Link ${account.sso} account`} isDisabled={!!busy} onClick={() => setLinking(true)} />
+            </HStack>
+          )}
+        </VStack>
+      )}
+
+      {(!account.sso || account.role === 'admin') && (
+        <VStack gap={3}>
+          <HStack gap={1} vAlign="center">
+            <Heading level={3}>Passkeys</Heading>
+            <InfoTip
+              label="About passkeys"
+              content={
+                account.sso
+                  ? `Only admins have passkeys. They sign you in when ${account.sso} can't be reached. Removing one signs out the browsers that signed in with it.`
+                  : 'You sign in with any of these. Removing one signs out the browsers that signed in with it.'
+              }
+            />
+          </HStack>
+          <List hasDividers edge="flush" aria-label="Your passkeys">
+            {account.passkeys.map((passkey) => (
+              <PasskeyRow
+                key={passkey.id}
+                passkey={passkey}
+                last={account.passkeys.length <= 1 && !account.linked}
+                busy={!!busy}
+                onRename={(label) => rename(passkey, label)}
+                onRemove={() => setRemoving(passkey)}
+              />
+            ))}
+          </List>
+          <HStack gap={2} wrap="wrap">
+            <Button
+              label="Add a passkey"
+              isLoading={busy === 'add'}
+              isDisabled={!!busy && busy !== 'add'}
+              onClick={() => void add()}
+            />
+          </HStack>
+        </VStack>
+      )}
 
       <VStack gap={3}>
         <Heading level={3}>Sessions</Heading>
@@ -723,11 +773,22 @@ export function AccountSettings() {
         onAction={() => removing && void remove(removing).then(() => setRemoving(null))}
       />
       <AlertDialog
+        isOpen={linking}
+        onOpenChange={setLinking}
+        width={alertWidth}
+        title={`Link your ${account.sso} account?`}
+        description={`You go to ${account.sso} to sign in. From then on, it sets your role here: if your account there isn’t an admin’s, you become a member and lose your passkeys. A link can’t be undone.`}
+        actionLabel="Continue"
+        actionVariant="primary"
+        isActionLoading={busy === 'link'}
+        onAction={() => void link().then(() => setLinking(false))}
+      />
+      <AlertDialog
         isOpen={signingOut}
         onOpenChange={setSigningOut}
         width={alertWidth}
         title="Sign out everywhere?"
-        description="Every browser you signed in with is signed out, this one too, and their terminals close. Your passkeys stay."
+        description="Every browser you signed in with is signed out, this one too, and their terminals close."
         actionLabel="Sign out everywhere"
         isActionLoading={busy === 'sign-out'}
         onAction={() => void signOutEverywhere()}

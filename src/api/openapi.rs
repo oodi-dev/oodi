@@ -138,6 +138,7 @@ use crate::{
         crate::team::api::revoke_invite,
         crate::team::api::get_account,
         crate::team::api::change_account,
+        crate::team::api::link_account,
         crate::team::api::start_passkey,
         crate::team::api::finish_passkey,
         crate::team::api::rename_passkey,

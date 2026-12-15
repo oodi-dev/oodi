@@ -6033,7 +6033,7 @@
           "Team"
         ],
         "summary": "Change a member",
-        "description": "Changes a member's role, or disables or enables them. Disabling ends their sessions and closes every connection they opened. At least one enabled admin with a passkey must remain. Admins only.",
+        "description": "Changes a member's role, or disables or enables them. Disabling ends their sessions and closes every connection they opened. With single sign-on, the provider sets the role of everyone who signs in through it. At least one enabled admin with a passkey must remain. Admins only.",
         "operationId": "change-a-member",
         "parameters": [
           {
@@ -6109,7 +6109,7 @@
             }
           },
           "409": {
-            "description": "No enabled admin would remain",
+            "description": "No enabled admin would remain, or the identity provider sets their role",
             "content": {
               "text/plain": {
                 "schema": {
@@ -6163,7 +6163,7 @@
           "Team"
         ],
         "summary": "Remove a member",
-        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. A member who signs in through the identity provider (`sso`) can come back as a new one for as long as it lets them in; disable them to keep them out. At least one enabled admin with a passkey must remain. Admins only.",
+        "description": "Removes a member with their passkeys, and closes every connection they opened. Their tasks, epics, and standalone workspaces pass to you (with the access token: to the first enabled admin); steps already running stop with their panes and run as the new owner once restarted. Their panes and the popups over them close. Their home moves to `<homes>/.archived/<handle>-<date>`, never deleted. With single sign-on (`sso`), they can come back as a new member for as long as the identity provider lets them in. Disabling keeps out one who signs in through it (`linked`). At least one enabled admin with a passkey must remain. Admins only.",
         "operationId": "remove-a-member",
         "parameters": [
           {
@@ -6408,7 +6408,7 @@
           "Team"
         ],
         "summary": "Invite a member",
-        "description": "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. At most 100 can be pending. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Admins only.",
+        "description": "Makes a single-use invite link, `<team url>/team/join#<code>`, valid for 72 hours, as `oodi invite` does. At most 100 can be pending. Whoever opens it gives a name and email and enrolls a passkey. The code is only in the link, which can't be shown again. Refused with single sign-on, where the identity provider decides who joins. Admins only.",
         "operationId": "create-an-invite",
         "requestBody": {
           "content": {
@@ -6472,7 +6472,7 @@
             }
           },
           "409": {
-            "description": "100 invites are pending, the most there can be",
+            "description": "100 invites are pending, the most there can be, or single sign-on is on",
             "content": {
               "text/plain": {
                 "schema": {
@@ -6757,13 +6757,140 @@
         ]
       }
     },
+    "/api/team/account/link": {
+      "post": {
+        "tags": [
+          "Team"
+        ],
+        "summary": "Link your account at the identity provider",
+        "description": "With single sign-on, starts linking the company account of an admin who signs in with a passkey, from the browser they are signed in with. Open `url` in that browser. From then on, the provider sets their role. Other members link theirs by signing in with their passkey.",
+        "operationId": "link-account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where to go on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed JSON body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member signed in with a browser; or the request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Team mode or single sign-on is off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An account is linked already",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "No `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A body that doesn't match its schema",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider can't be reached",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "member": []
+          }
+        ]
+      }
+    },
     "/api/team/account/passkeys/start": {
       "post": {
         "tags": [
           "Team"
         ],
         "summary": "Start adding a passkey",
-        "description": "Starts enrolling another passkey for the signed-in member. Pass `options.publicKey` to `navigator.credentials.create`, then send the credential and `ceremony` to finish, within 2 minutes. A member has at most 10 passkeys.",
+        "description": "Starts enrolling another passkey for the signed-in member. Pass `options.publicKey` to `navigator.credentials.create`, then send the credential and `ceremony` to finish, within 2 minutes. A member has at most 10 passkeys. With single sign-on, only admins have them.",
         "operationId": "start-adding-a-passkey",
         "responses": {
           "200": {
@@ -6807,7 +6934,7 @@
             }
           },
           "409": {
-            "description": "The member has 10 passkeys",
+            "description": "The member has 10 passkeys, or isn't an admin with single sign-on",
             "content": {
               "text/plain": {
                 "schema": {
@@ -6894,7 +7021,7 @@
             }
           },
           "409": {
-            "description": "The passkey is already enrolled, or the member has 10",
+            "description": "The passkey is already enrolled, the member has 10, or isn't an admin with single sign-on",
             "content": {
               "text/plain": {
                 "schema": {
@@ -7062,7 +7189,7 @@
           "Team"
         ],
         "summary": "Remove one of your passkeys",
-        "description": "Browsers that signed in with it are signed out, and their connections close. The last passkey can't be removed.",
+        "description": "Browsers that signed in with it are signed out, and their connections close. The last passkey can't be removed, except by an admin who signs in through the identity provider while another admin has one.",
         "operationId": "remove-a-passkey",
         "parameters": [
           {
@@ -7120,7 +7247,7 @@
             }
           },
           "409": {
-            "description": "It is the last passkey",
+            "description": "It is your last passkey, or the last of any admin",
             "content": {
               "text/plain": {
                 "schema": {
@@ -7505,6 +7632,7 @@
           "name",
           "role",
           "handle",
+          "linked",
           "passkeys"
         ],
         "properties": {
@@ -7534,6 +7662,17 @@
               "null"
             ],
             "description": "Their home, which their panes start with as `HOME`."
+          },
+          "sso": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity provider's name with single sign-on (Microsoft, Google).\nOnly admins have passkeys then."
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Whether they sign in through it."
           },
           "passkeys": {
             "type": "array",
@@ -11708,6 +11847,31 @@
           }
         }
       },
+      "LinkAccount": {
+        "type": "object",
+        "properties": {
+          "then": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to return to afterward: a path on this server."
+          }
+        }
+      },
+      "LinkStarted": {
+        "type": "object",
+        "description": "Where to go on to link an account at the provider.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The provider's page, to open in this browser, which got a cookie for\nits answer."
+          }
+        }
+      },
       "Listener": {
         "type": "object",
         "required": [
@@ -11809,7 +11973,8 @@
           "tasks",
           "epics",
           "workspaces",
-          "sso"
+          "sso",
+          "linked"
         ],
         "properties": {
           "panes": {
@@ -11850,7 +12015,11 @@
           },
           "sso": {
             "type": "boolean",
-            "description": "Whether they sign in through the identity provider, and so can come\nback as a new member for as long as it lets them in."
+            "description": "Whether the team signs in through an identity provider, so they can\ncome back as a new member for as long as it lets them in."
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Whether they sign in through it, so disabling them keeps them out."
           },
           "archived": {
             "type": [
@@ -11877,7 +12046,8 @@
           "role",
           "created",
           "disabled",
-          "passkeys"
+          "passkeys",
+          "linked"
         ],
         "properties": {
           "id": {
@@ -11923,8 +12093,12 @@
           },
           "passkeys": {
             "type": "integer",
-            "description": "How many passkeys they can sign in with.",
+            "description": "How many passkeys they can sign in with. With single sign-on, only\nadmins can; others use theirs once, to link their account.",
             "minimum": 0
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Whether they sign in through the identity provider, which then sets\ntheir role."
           }
         }
       },

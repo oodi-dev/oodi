@@ -92,17 +92,19 @@ then create a passkey. You are now the first admin. After that, the token no
 longer signs browsers in.
 
 When the team URL is reached through oodi connect, the token isn't accepted
-there. Run `oodi team-setup` on the server instead: it prints a setup link,
-good once and for 15 minutes, that takes the token's place on the setup page.
+there, nor with [single sign-on](sso.md). Run `oodi team-setup` on the server
+instead: it prints a setup link, good once and for 15 minutes, that takes the
+token's place on the setup page.
 
 ### Signing in with your company's accounts
 
-Members can also sign in through Microsoft Entra ID or Google Workspace,
-without an invite. See [Single sign-on](sso.md).
+Members can sign in through Microsoft Entra ID or Google Workspace instead.
+Invites are off then, and only admins keep passkeys. See
+[Single sign-on](sso.md).
 
 ### Inviting members
 
-Admins invite people from **Settings → Members**: pick a role (member or
+Without single sign-on, admins invite people from **Settings → Members**: pick a role (member or
 admin) and select **Create invite link**. The CLI does the same:
 
 ```sh
@@ -120,14 +122,15 @@ invites are listed under **Members**, where an admin can revoke one. At most
 ### Managing members
 
 **Settings → Members** lists everyone with their role, last sign-in, and how
-many passkeys they have. Its menu on each member:
+they sign in: their passkeys, and with single sign-on, whether they are linked
+to the provider. Its menu on each member:
 
 | Action | What it does |
 | --- | --- |
-| Make admin, Make member | Changes the role |
+| Make admin, Make member | Changes the role. Not for members linked to a provider, which sets theirs |
 | Disable | Signs them out and closes every tab and connection they opened, within seconds. They can't sign in until enabled again |
 | Enable | Lets them sign in again; their old sessions stay ended |
-| Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home. Someone who signs in through [single sign-on](sso.md#removing-access) can come back without an invite; disable them instead to keep them out |
+| Remove | Deletes them and their passkeys, and closes their connections. Their work passes to you, their panes close, and their home is archived (see [Removing a member](#removing-a-member)). Invite them again to bring them back, with a new home. With [single sign-on](sso.md#removing-access), they can come back as a new member while the provider lets them in |
 
 At least one enabled admin with a passkey must remain, so the last one can't
 be demoted, disabled, or removed.
@@ -163,7 +166,11 @@ stop until they are enabled again, and their home stays where it is.
   installed since (see [Homes](#homes)).
 - **Add a passkey**, for another device or a security key, and rename or
   remove passkeys. Your last passkey can't be removed. Removing one signs
-  out the browsers that signed in with it.
+  out the browsers that signed in with it. With single sign-on, only admins
+  have passkeys.
+- **Company account**, with single sign-on, shows whether you sign in through
+  the provider. Admins link their account there
+  (see [Members who joined before](sso.md#members-who-joined-before)).
 - **Sign out** ends this browser's session. **Sign out everywhere** ends
   every session of yours, this one too, and closes their tabs.
 

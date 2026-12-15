@@ -172,6 +172,11 @@ impl Member {
         })
     }
 
+    /// Whether an account at the provider `issuer` is theirs.
+    pub fn linked(&self, issuer: &str) -> bool {
+        self.identities().any(|i| i.issuer == issuer)
+    }
+
     /// Whether they can still sign in with what a session came from.
     fn has_method(&self, method: &SessionMethod) -> bool {
         match method {
@@ -323,6 +328,27 @@ impl Store {
         ended
     }
 
+    /// With SSO, only admins sign in with passkeys. Ends other members'
+    /// passkey sessions, and drops their passkeys once they are linked at
+    /// `issuer`; until then, a passkey is how they link. Returns whether
+    /// anything changed.
+    pub fn settle_sso(&mut self, issuer: &str) -> bool {
+        let mut changed = false;
+        for member in self.members.iter_mut().filter(|m| m.role != Role::Admin) {
+            let before = member.sessions.len() + member.sign_in.len();
+            member
+                .sessions
+                .retain(|s| !matches!(s.method, SessionMethod::Passkey(_)));
+            if member.linked(issuer) {
+                member
+                    .sign_in
+                    .retain(|method| !matches!(method, SignInMethod::Passkey(_)));
+            }
+            changed |= before != member.sessions.len() + member.sign_in.len();
+        }
+        changed
+    }
+
     /// The enabled member whose live session `id` is, while what it signed
     /// in with is still theirs.
     pub fn signed_in(&self, id: &[u8; 16], now: u64) -> Option<&Member> {
@@ -449,12 +475,32 @@ impl Store {
             .retain(|i| i.created_by.is_none_or(|by| admins.contains(&by)));
     }
 
-    /// Whether an enabled admin can sign in.
+    /// Whether an enabled member still has to link an account at `issuer`,
+    /// signing in with a passkey once to do it.
+    pub fn awaits_links(&self, issuer: &str) -> bool {
+        self.members.iter().any(|m| {
+            m.role != Role::Admin
+                && !m.disabled
+                && !m.linked(issuer)
+                && m.passkeys().next().is_some()
+        })
+    }
+
+    /// Whether an enabled admin has a passkey.
     pub fn has_admin(&self) -> bool {
         !self.needs_bootstrap()
     }
 
-    /// Until an enabled admin can sign in, the access token sets one up.
+    /// Whether an enabled admin can sign in, by passkey or, with SSO, at the
+    /// provider `issuer`.
+    pub fn has_any_admin(&self, issuer: Option<&str>) -> bool {
+        self.has_admin()
+            || self.members.iter().any(|m| {
+                m.role == Role::Admin && !m.disabled && issuer.is_some_and(|i| m.linked(i))
+            })
+    }
+
+    /// Until an enabled admin has a passkey, one can be set up.
     pub fn needs_bootstrap(&self) -> bool {
         !self
             .members

@@ -18,7 +18,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::get,
-    Router,
+    Extension, Json, Router,
 };
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType,
@@ -37,11 +37,12 @@ use openidconnect::{
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{Url, Uuid};
 
-use super::users::{Member, Role, SessionMethod, SignInMethod, SsoIdentity};
-use super::{make_home, profile, team, Purpose, Team, MAX_NAME, MEMBER_COOKIE};
+use super::users::{code_hash, Member, Role, SessionMethod, SignInMethod, SsoIdentity, Store};
+use super::{make_home, not_a_member, profile, team, Purpose, Team, MAX_NAME, MEMBER_COOKIE};
 use crate::config::{SsoConfig, SsoProvider};
 use crate::connect::passkeys::{escape, Refusal};
 use crate::connect::session;
+use crate::connection::Connection;
 use crate::sign_in_limit::Client;
 
 /// Carries a started sign-in across the provider's pages. `Lax`, as the
@@ -122,11 +123,13 @@ pub enum Failure {
     Rejected,
     NotAllowed,
     Disabled,
+    InUse,
+    LastAdmin,
     Server,
 }
 
 impl Failure {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Busy,
         Self::Expired,
         Self::Refused,
@@ -134,6 +137,8 @@ impl Failure {
         Self::Rejected,
         Self::NotAllowed,
         Self::Disabled,
+        Self::InUse,
+        Self::LastAdmin,
         Self::Server,
     ];
 
@@ -147,6 +152,8 @@ impl Failure {
             Self::Rejected => "rejected",
             Self::NotAllowed => "not-allowed",
             Self::Disabled => "disabled",
+            Self::InUse => "in-use",
+            Self::LastAdmin => "last-admin",
             Self::Server => "server",
         }
     }
@@ -164,7 +171,83 @@ impl Failure {
             Self::Rejected => "The identity provider's answer wasn't valid. Try again, or ask an admin to check oodi's log.",
             Self::NotAllowed => "Your account has no access to this server. Ask an admin.",
             Self::Disabled => "This member is disabled. Ask an admin.",
+            Self::InUse => "That company account already belongs to another member here. Link another one, or ask an admin to remove that member first.",
+            Self::LastAdmin => "That company account isn't an admin's, so linking it would leave this team without an admin who has a passkey. Make it an admin's first.",
             Self::Server => "oodi couldn't finish signing you in. Ask an admin to check its log.",
+        }
+    }
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        let status = match failure {
+            Failure::Busy => StatusCode::TOO_MANY_REQUESTS,
+            Failure::Expired => StatusCode::UNAUTHORIZED,
+            Failure::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Failure::Server => StatusCode::INTERNAL_SERVER_ERROR,
+            _ => StatusCode::FORBIDDEN,
+        };
+        Self(status, failure.message().into())
+    }
+}
+
+/// A member about to link their account at the provider, and what showed it
+/// was them.
+#[derive(Serialize, Deserialize, Clone)]
+pub(super) struct Link {
+    expires: u64,
+    member: Uuid,
+    proof: Proof,
+}
+
+/// Checked again once the provider answers.
+#[derive(Serialize, Deserialize, Clone)]
+enum Proof {
+    /// A passkey's credential ID, hashed, as the state cookie has to fit it.
+    Passkey(String),
+    Session([u8; 16]),
+}
+
+impl Link {
+    pub(super) fn by_passkey(member: Uuid, credential_id: &str) -> Self {
+        Self::new(member, Proof::Passkey(code_hash(credential_id)))
+    }
+
+    fn new(member: Uuid, proof: Proof) -> Self {
+        Self {
+            expires: session::now() + START_TTL,
+            member,
+            proof,
+        }
+    }
+
+    /// Whether they may link `identity`'s account at `issuer` (any, if not
+    /// known yet).
+    fn check(
+        &self,
+        store: &Store,
+        issuer: &str,
+        identity: Option<&Identity>,
+    ) -> Result<(), Failure> {
+        let member = store.member(self.member).ok_or(Failure::Expired)?;
+        if member.disabled {
+            return Err(Failure::Disabled);
+        }
+        let proven = match &self.proof {
+            Proof::Passkey(hash) => member.passkeys().any(|p| code_hash(&p.id) == *hash),
+            Proof::Session(id) => store
+                .signed_in(id, session::now())
+                .is_some_and(|m| m.id == self.member),
+        };
+        if !proven {
+            return Err(Failure::Expired);
+        }
+        match identity.and_then(|i| store.sso_member(issuer, &i.subject)) {
+            Some(other) if other.id != self.member => Err(Failure::InUse),
+            Some(_) => Ok(()),
+            // Linked meanwhile, to another account.
+            None if member.linked(issuer) => Err(Failure::Expired),
+            None => Ok(()),
         }
     }
 }
@@ -181,6 +264,8 @@ struct Started {
     then: String,
     /// Whether the provider was told to ask for consent again.
     consent: bool,
+    /// The member the account is to be linked to, rather than its own.
+    link: Option<Link>,
 }
 
 /// Someone the provider vouches for, as its rules see them.
@@ -212,6 +297,8 @@ pub(super) struct Unanswered {
     /// Whether the cookie's sign-in is still waiting: this answered another,
     /// such as an older tab's, or was made up by some site.
     pub waiting: bool,
+    /// Whether it was to link an account.
+    pub linking: bool,
 }
 
 #[derive(Debug)]
@@ -346,7 +433,12 @@ impl Provider {
 
     /// The provider's page to sign in at, and what its answer must match.
     /// `consent` names the account to ask for consent again.
-    async fn begin(&self, then: String, consent: Option<&str>) -> Result<(Url, Started), Failure> {
+    async fn begin(
+        &self,
+        then: String,
+        link: Option<Link>,
+        consent: Option<&str>,
+    ) -> Result<(Url, Started), Failure> {
         let client = self.client(false).await?;
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         let mut request = client
@@ -373,6 +465,9 @@ impl Provider {
             request = request
                 .add_prompt(CoreAuthPrompt::Consent)
                 .set_login_hint(LoginHint::new(subject.to_owned()));
+        } else if link.is_some() {
+            // It lasts, so not just whichever account the browser is in.
+            request = request.add_prompt(CoreAuthPrompt::SelectAccount);
         }
         let (url, state, nonce) = request.url();
         Ok((
@@ -385,6 +480,7 @@ impl Provider {
                 verifier: verifier.secret().clone(),
                 then,
                 consent: consent.is_some(),
+                link,
             },
         ))
     }
@@ -635,12 +731,18 @@ pub(super) fn return_to(origin: &str, then: Option<&str>) -> String {
 }
 
 impl Team {
-    /// Signs members in through `provider` too. Sessions from another
-    /// provider, or from any without one, end.
+    /// Signs members in through `provider`. Sessions from another provider,
+    /// or from any without one, end; with one, so do invites and what
+    /// `settle_sso` does.
     pub(super) fn use_sso(&mut self, provider: Option<Provider>) -> Result<(), String> {
         let issuer = provider.as_ref().map(|p| p.issuer().to_owned());
         let store = self.store.get_mut().unwrap();
-        if store.end_other_sso_sessions(issuer.as_deref()) {
+        let mut changed = store.end_other_sso_sessions(issuer.as_deref());
+        if let Some(issuer) = &issuer {
+            changed |= store.settle_sso(issuer) | !store.invites.is_empty();
+            store.invites.clear();
+        }
+        if changed {
             store.save(&self.path)?;
         }
         self.sso = provider;
@@ -651,6 +753,97 @@ impl Team {
         self.sso.as_ref()
     }
 
+    pub(super) fn issuer(&self) -> Option<&str> {
+        self.sso().map(Provider::issuer)
+    }
+
+    /// The provider's name, as in "Sign in with Microsoft".
+    pub(super) fn provider_name(&self) -> Option<String> {
+        self.sso().map(|provider| provider.name().to_owned())
+    }
+
+    /// Refused with SSO, where the provider decides who joins.
+    pub(super) fn takes_invites(&self) -> Result<(), Refusal> {
+        match self.sso() {
+            Some(provider) => Err(Refusal(
+                StatusCode::CONFLICT,
+                format!(
+                    "Invites are off with single sign-on: people join by signing in with {}.",
+                    provider.name()
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses a passkey for anyone but an admin, with SSO.
+    pub(super) fn may_add_passkey(&self, member: &Member) -> Result<(), Refusal> {
+        match self.sso() {
+            Some(provider) if member.role != Role::Admin => Err(Refusal(
+                StatusCode::CONFLICT,
+                format!(
+                    "Only admins have passkeys here; you sign in with {}.",
+                    provider.name()
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Starts linking an account at the provider, for who `sealed` names
+    /// after signing in with their passkey.
+    pub(super) async fn link_by_passkey(
+        &self,
+        provider: &Provider,
+        client: Client,
+        sealed: &str,
+        then: Option<&str>,
+    ) -> Result<(Url, String), Failure> {
+        self.admit(client).map_err(|_| Failure::Busy)?;
+        let link: Link = self
+            .open_for(Purpose::Link, sealed)
+            .filter(|link: &Link| link.expires > session::now())
+            .ok_or(Failure::Expired)?;
+        self.link_start(provider, link, then).await
+    }
+
+    /// The same for the member a request's session is, an admin who signed
+    /// in with a passkey.
+    pub(super) async fn link_by_session(
+        &self,
+        provider: &Provider,
+        headers: &HeaderMap,
+        then: Option<&str>,
+    ) -> Result<(Url, String), Refusal> {
+        let (member, session) = self.signed_in(headers).ok_or_else(not_a_member)?;
+        let linked = self
+            .store
+            .lock()
+            .unwrap()
+            .member(member)
+            .is_some_and(|m| m.linked(provider.issuer()));
+        if linked {
+            return Err(Refusal(
+                StatusCode::CONFLICT,
+                format!("Your {} account is linked already.", provider.name()),
+            ));
+        }
+        let link = Link::new(member, Proof::Session(session));
+        Ok(self.link_start(provider, link, then).await?)
+    }
+
+    async fn link_start(
+        &self,
+        provider: &Provider,
+        link: Link,
+        then: Option<&str>,
+    ) -> Result<(Url, String), Failure> {
+        link.check(&self.store.lock().unwrap(), provider.issuer(), None)?;
+        let then = return_to(&self.origin, then);
+        let (url, started) = provider.begin(then, Some(link), None).await?;
+        Ok((url, self.seal_for(Purpose::Sso, &started)))
+    }
+
     /// Starts a sign-in: the provider's page, and the state cookie's value.
     pub(super) async fn sso_start(
         &self,
@@ -659,16 +852,20 @@ impl Team {
         then: Option<&str>,
     ) -> Result<(Url, String), Failure> {
         self.admit(client).map_err(|_| Failure::Busy)?;
-        let (url, started) = provider.begin(return_to(&self.origin, then), None).await?;
+        let (url, started) = provider
+            .begin(return_to(&self.origin, then), None, None)
+            .await?;
         Ok((url, self.seal_for(Purpose::Sso, &started)))
     }
 
-    /// Finishes the sign-in `cookie` carries with the provider's answer.
+    /// Finishes the sign-in `cookie` carries with the provider's answer,
+    /// which came on the connection `keep`.
     pub(super) async fn sso_finish(
         &self,
         provider: &Provider,
         cookie: Option<&str>,
         answer: Callback,
+        keep: Option<&Connection>,
     ) -> Result<Answered, Unanswered> {
         let started: Started = cookie
             .and_then(|cookie| self.open_for(Purpose::Sso, cookie))
@@ -676,8 +873,10 @@ impl Team {
                 failure: Failure::Expired,
                 then: None,
                 waiting: false,
+                linking: false,
             })?;
         let then = Some(started.then.clone());
+        let linking = started.link.is_some();
         let same = answer.state.as_ref().is_some_and(|state| {
             crate::auth::constant_time_eq(state.as_bytes(), started.state.as_bytes())
         });
@@ -686,14 +885,16 @@ impl Team {
                 failure: Failure::Expired,
                 then,
                 waiting: true,
+                linking,
             });
         }
-        self.sso_answer(provider, started, answer)
+        self.sso_answer(provider, started, answer, keep)
             .await
             .map_err(|failure| Unanswered {
                 failure,
                 then,
                 waiting: false,
+                linking,
             })
     }
 
@@ -703,6 +904,7 @@ impl Team {
         provider: &Provider,
         started: Started,
         answer: Callback,
+        keep: Option<&Connection>,
     ) -> Result<Answered, Failure> {
         // Before anything else, so a replay never reaches the provider.
         if started.expires <= session::now() || !self.spend(started.id.clone(), started.expires) {
@@ -722,18 +924,19 @@ impl Team {
         let wants_consent = matches!(provider.config.provider, SsoProvider::Google { .. })
             && refresh.is_none()
             && !started.consent
-            && self.lacks_refresh(provider, &identity)?;
+            && self.lacks_refresh(provider, &identity, started.link.as_ref())?;
         if wants_consent {
             // Google gives a refresh token only with the first consent.
             let (url, again) = provider
-                .begin(started.then, Some(&identity.subject))
+                .begin(started.then, started.link, Some(&identity.subject))
                 .await?;
             return Ok(Answered::Consent {
                 url,
                 state: self.seal_for(Purpose::Sso, &again),
             });
         }
-        let (member, cookie) = self.sso_admit(provider, identity, refresh)?;
+        let (member, cookie) =
+            self.sso_admit(provider, identity, refresh, started.link.as_ref(), keep)?;
         Ok(Answered::SignedIn {
             member,
             cookie,
@@ -742,9 +945,18 @@ impl Team {
     }
 
     /// Whether no refresh token is held for this account; refused for a
-    /// disabled member, who needn't consent first.
-    fn lacks_refresh(&self, provider: &Provider, identity: &Identity) -> Result<bool, Failure> {
+    /// disabled member, or an account that can't be linked, who needn't
+    /// consent first.
+    fn lacks_refresh(
+        &self,
+        provider: &Provider,
+        identity: &Identity,
+        link: Option<&Link>,
+    ) -> Result<bool, Failure> {
         let store = self.store.lock().unwrap();
+        if let Some(link) = link {
+            link.check(&store, provider.issuer(), Some(identity))?;
+        }
         let Some(member) = store.sso_member(provider.issuer(), &identity.subject) else {
             return Ok(true);
         };
@@ -757,22 +969,35 @@ impl Team {
         Ok(!held)
     }
 
-    /// Signs `identity` in: the member it belongs to, or a new one. Never
-    /// one with the same email, which isn't proof of being them. The role is
-    /// the provider's to set, even the last admin's.
+    /// Signs `identity` in: the member it belongs to, the one it is being
+    /// linked to, or a new one. Never one with the same email, which isn't
+    /// proof of being them. The role is the provider's to set, even the last
+    /// admin's, though linking, which is done here, can't leave none.
     fn sso_admit(
         &self,
         provider: &Provider,
         identity: Identity,
         refresh: Option<String>,
+        link: Option<&Link>,
+        keep: Option<&Connection>,
     ) -> Result<(Uuid, String), Failure> {
         let issuer = provider.issuer();
         let now = session::now();
         let mut store = self.store.lock().unwrap();
         let mut next = store.clone();
+        if let Some(link) = link {
+            link.check(&store, issuer, Some(&identity))?;
+        }
         let known = next.sso_member(issuer, &identity.subject).map(|m| m.id);
-        let id = match known {
-            Some(id) => {
+        let account = SsoIdentity {
+            issuer: issuer.to_owned(),
+            subject: identity.subject.clone(),
+            created: now,
+            last_used: Some(now),
+            refresh_token: refresh.clone(),
+        };
+        let id = match (known, link) {
+            (Some(id), _) => {
                 let member = next.member_mut(id).expect("the member just found");
                 if member.disabled {
                     return Err(Failure::Disabled);
@@ -790,7 +1015,14 @@ impl Team {
                 }
                 id
             }
-            None => {
+            (None, Some(link)) => {
+                let member = next.member_mut(link.member).expect("the member checked");
+                member.sign_in.push(SignInMethod::Sso(account));
+                member.role = identity.role;
+                member.last_sign_in = Some(now);
+                link.member
+            }
+            (None, None) => {
                 let id = Uuid::new_v4();
                 next.add(Member {
                     handle: String::new(),
@@ -802,20 +1034,17 @@ impl Team {
                     invited_by: None,
                     last_sign_in: Some(now),
                     disabled: false,
-                    sign_in: vec![SignInMethod::Sso(SsoIdentity {
-                        issuer: issuer.to_owned(),
-                        subject: identity.subject.clone(),
-                        created: now,
-                        last_used: Some(now),
-                        refresh_token: refresh,
-                    })],
+                    sign_in: vec![SignInMethod::Sso(account)],
                     sessions: Vec::new(),
                 });
                 id
             }
         };
-        // Those of an admin the provider just demoted.
-        next.drop_orphaned_invites();
+        // The passkeys of a member just linked, or an admin just demoted.
+        next.settle_sso(issuer);
+        if known.is_none() && link.is_some() && self.keeps_admin(&store, &next).is_err() {
+            return Err(Failure::LastAdmin);
+        }
         let method = SessionMethod::Sso {
             issuer: issuer.to_owned(),
             subject: identity.subject,
@@ -828,8 +1057,11 @@ impl Team {
                 Failure::Server
             })?;
         *store = next;
+        self.cut_ended(&store, keep);
         drop(store);
-        tracing::info!(member = %id, role = ?identity.role, new = known.is_none(), "team: signed in with SSO");
+        let linked = known.is_none() && link.is_some();
+        let new = known.is_none() && link.is_none();
+        tracing::info!(member = %id, role = ?identity.role, new, linked, "team: signed in with SSO");
         Ok((id, cookie))
     }
 }
@@ -876,15 +1108,17 @@ fn redirect(location: &str, cookie: Option<&str>) -> Response {
 }
 
 /// Back to the sign-in page, which says what went wrong and offers another
-/// try, or goes on if this browser is signed in after all. A sign-in still
-/// `waiting` for its answer keeps its cookie.
-pub(super) fn back_to_sign_in(failure: Failure, then: Option<&str>, waiting: bool) -> Response {
+/// try, or goes on if this browser is signed in after all (linking an
+/// account, it says so instead). A sign-in still `waiting` for its answer
+/// keeps its cookie.
+pub(super) fn back_to_sign_in(no: &Unanswered) -> Response {
     let mut url = Url::parse("http://localhost/connect/login").expect("a valid URL");
     url.query_pairs_mut()
-        .append_pair("sso", failure.code())
-        .extend_pairs(then.map(|then| ("then", then)));
+        .append_pair("sso", no.failure.code())
+        .extend_pairs(no.linking.then_some(("link", "")))
+        .extend_pairs(no.then.as_deref().map(|then| ("then", then)));
     let location = format!("{}?{}", url.path(), url.query().unwrap_or_default());
-    let clear = (!waiting).then(clear_state_cookie);
+    let clear = (!no.waiting).then(clear_state_cookie);
     redirect(&location, clear.as_deref())
 }
 
@@ -933,7 +1167,7 @@ pub(super) fn handoff(cookie: &str, then: &str) -> Response {
     response
 }
 
-fn provider(team: &Team) -> Result<&Provider, Refusal> {
+pub(super) fn provider(team: &Team) -> Result<&Provider, Refusal> {
     team.sso()
         .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "Single sign-on isn't set up.".into()))
 }
@@ -949,15 +1183,60 @@ async fn start(
         match team.sso_start(provider, client, then.as_deref()).await {
             Ok((url, state)) => redirect(url.as_str(), Some(&state_cookie(&state))),
             Err(failure) => {
-                let then = return_to(team.origin(), then.as_deref());
-                // Another tab's may still be waiting.
-                back_to_sign_in(failure, Some(&then), true)
+                back_to_sign_in(&Unanswered {
+                    failure,
+                    then: Some(return_to(team.origin(), then.as_deref())),
+                    // Another tab's may still be.
+                    waiting: true,
+                    linking: false,
+                })
             }
         },
     )
 }
 
+#[derive(Deserialize)]
+pub(super) struct LinkStart {
+    link: String,
+    then: Option<String>,
+}
+
+/// Where to go on to link an account at the provider.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+pub struct LinkStarted {
+    /// The provider's page, to open in this browser, which got a cookie for
+    /// its answer.
+    pub url: String,
+}
+
+pub(super) fn link_started(url: &Url, state: &str) -> Response {
+    (
+        [
+            (header::SET_COOKIE, state_cookie(state)),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+        ],
+        Json(LinkStarted {
+            url: url.to_string(),
+        }),
+    )
+        .into_response()
+}
+
+/// `POST /team/link`: on to the provider from a passkey sign-in.
+pub(super) async fn start_link(
+    client: Client,
+    Json(body): Json<LinkStart>,
+) -> Result<Response, Refusal> {
+    let team = team()?;
+    let (url, state) = team
+        .link_by_passkey(provider(team)?, client, &body.link, body.then.as_deref())
+        .await?;
+    Ok(link_started(&url, &state))
+}
+
 async fn callback(
+    connection: Option<Extension<Connection>>,
     headers: HeaderMap,
     query: Result<Query<Callback>, QueryRejection>,
 ) -> Result<Response, Refusal> {
@@ -965,7 +1244,8 @@ async fn callback(
     let provider = provider(team)?;
     let answer = query.map(|Query(answer)| answer).unwrap_or_default();
     let cookie = session::cookie_from(&headers, STATE_COOKIE);
-    Ok(match team.sso_finish(provider, cookie, answer).await {
+    let finished = team.sso_finish(provider, cookie, answer, connection.as_deref());
+    Ok(match finished.await {
         Ok(Answered::SignedIn {
             member,
             cookie,
@@ -975,7 +1255,7 @@ async fn callback(
             handoff(&cookie, &then)
         }
         Ok(Answered::Consent { url, state }) => redirect(url.as_str(), Some(&state_cookie(&state))),
-        Err(no) => back_to_sign_in(no.failure, no.then.as_deref(), no.waiting),
+        Err(no) => back_to_sign_in(&no),
     })
 }
 
