@@ -55,6 +55,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- The file browser keeps videos and images fully visible in split and maximized
+  previews, including video controls in short windows
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A144-fit-media-previews)).
 - A change to a task, workspace, or epic that can't be saved, for example on a
   full disk, now fails with an error instead of being lost at the next restart.
   oodi keeps retrying the changes it makes itself, and Health shows failed
