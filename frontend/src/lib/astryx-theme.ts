@@ -177,6 +177,10 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
     tokens,
     components: {
       kbd: { base: { fontFamily: 'var(--font-family-code)' } },
+      // An opaque fill with its own ink, so initials read on any surface and theme.
+      'avatar-fallback': {
+        base: { backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' },
+      },
       // Palette surfaces instead of the inverted foreground slab.
       toast: {
         base: {

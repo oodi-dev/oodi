@@ -33,8 +33,8 @@ import { useAlertWidth } from '../lib/dialogSize';
 import { removalSummary, returnNote } from '../lib/memberRemoval';
 import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
-import { useStore } from '../state/store';
 import { needsPasskey } from './AuthGate';
+import { MemberAvatar } from './MemberAvatar';
 import { QrCode } from './QrCode';
 
 /** A failed request, with the server's message. */
@@ -65,11 +65,10 @@ const REFRESH_MS = 5000;
  * Calls `refresh` every few seconds while the tab is visible, and when it is
  * shown or focused again, so what others change shows up.
  */
-function useRefresh(refresh: () => void, enabled = true) {
+function useRefresh(refresh: () => void) {
   const latest = useRef(refresh);
   latest.current = refresh;
   useEffect(() => {
-    if (!enabled) return;
     const tick = () => {
       if (document.visibilityState === 'visible') latest.current();
     };
@@ -81,34 +80,7 @@ function useRefresh(refresh: () => void, enabled = true) {
       window.removeEventListener('focus', tick);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [enabled]);
-}
-
-/** Who this tab is signed in as, in team mode; `null` until known or outside it. */
-export function useTeamMe(): TeamMe | null {
-  const teamUrl = useStore((s) => s.config?.team_url ?? null);
-  const [me, setMe] = useState<TeamMe | null>(null);
-  const generation = useRef(0);
-  const load = useCallback(() => {
-    const mine = ++generation.current;
-    fetch('/api/team/me', { cache: 'no-store' })
-      .then((response) => (response.ok ? (response.json() as Promise<TeamMe>) : null))
-      .then((value) => {
-        // Keep the last answer over a failed refresh.
-        if (mine === generation.current && value) setMe(value);
-      })
-      .catch(() => {});
   }, []);
-  useEffect(() => {
-    if (!teamUrl) return;
-    load();
-    return () => {
-      generation.current++;
-    };
-  }, [teamUrl, load]);
-  // A role an admin changes shows without reopening Settings.
-  useRefresh(load, !!teamUrl);
-  return teamUrl ? me : null;
 }
 
 /**
@@ -337,6 +309,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
               <ListItem
                 key={member.id}
                 data-member={member.name}
+                startContent={<MemberAvatar name={member.name} />}
                 label={
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <Text>{self ? `${member.name} (you)` : member.name}</Text>

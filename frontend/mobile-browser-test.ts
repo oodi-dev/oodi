@@ -491,15 +491,24 @@ try {
   assert(await focusedInput());
   await page.keyboard.press('Enter');
   await takeInput(page);
+  // The shell refuses what was typed; its output and prompt would draw over the next step.
+  await page.waitForFunction(() =>
+    /not found[^]*[$#]/.test(document.querySelector('[data-pane-terminal]')?.textContent ?? ''),
+  );
 
   // Swipes scroll full-screen applications like the wheel, even after a redraw
   // detaches the touched node, which then alone receives the touch's events.
   await write(page, '\x1b[?1049h\x1b[H\x1b[31mred\x1b[m');
-  await page.locator('[data-pane-terminal] .term-row span', { hasText: 'red' }).waitFor();
   const lines = await page.evaluate(async () => {
     const term = (window as unknown as { term: { measureCell(): { height: number }; write(data: string): void } }).term;
     const element = document.querySelector('[data-pane-terminal]')!;
-    const target = [...element.querySelectorAll('.term-row span')].find((span) => span.textContent === 'red')!;
+    const red = () => [...element.querySelectorAll('.term-row span')].find((span) => span.textContent === 'red');
+    let target = red();
+    for (let frame = 0; !target && frame < 600; frame++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      target = red();
+    }
+    if (!target) throw new Error(`no red span: ${element.textContent}`);
     const rect = element.getBoundingClientRect();
     // WebKit only constructs Touch on iOS; the handlers read clientX/Y.
     const send = (type: string, y: number) => {
@@ -980,6 +989,7 @@ try {
     const box = document.querySelector('dialog.btm-side-nav > div')!.getBoundingClientRect();
     return box.left === 0 && box.width === innerWidth;
   });
+  assert.equal(await page.locator('[data-account-menu]').count(), 0, 'no account outside team mode');
   await drawer.getByRole('button', { name: 'Close navigation' }).tap();
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
 
