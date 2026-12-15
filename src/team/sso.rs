@@ -1168,11 +1168,18 @@ impl Team {
                 linking,
             });
         }
+        let session_link = matches!(
+            started.link.as_ref().map(|l| &l.proof),
+            Some(Proof::Session(_))
+        );
         let link = started.link.as_ref().map(|l| l.member);
         let mut subject = started.consent.clone();
         self.sso_answer(provider, started, answer, keep, &mut subject)
             .await
-            .inspect_err(|_| {
+            .inspect_err(|failure| {
+                if session_link || *failure == Failure::Unavailable {
+                    return;
+                }
                 let known = subject
                     .as_deref()
                     .and_then(|s| self.store().sso_member(provider.issuer(), s).map(|m| m.id));

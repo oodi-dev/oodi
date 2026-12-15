@@ -126,7 +126,8 @@ Usage: oodi audit [OPTIONS]
 Options:
       --since <SINCE>      Include events from this Unix second
       --until <UNTIL>      Exclude events from this Unix second onward
-      --actor <ACTOR>      Member handle or UUID, or an actor kind such as server
+      --kind <KIND>        Actor kind (member, pane, token, admin, server or local)
+      --actor <ACTOR>      Member handle or UUID
       --subject <SUBJECT>  Exact subject, such as task:42, epic:7 or member:ada
       --before <BEFORE>    Return entries older than this entry ID
       --limit <LIMIT>      Entries per page (1–200, default 50)

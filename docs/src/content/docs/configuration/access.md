@@ -153,6 +153,7 @@ automation after a restore. Run `oodi audit` for the latest 50 entries as JSON.
 
 ```sh
 oodi audit --subject task:42
+oodi audit --kind pane --actor ada
 oodi audit --actor ada --since 1767225600 --until 1767312000
 oodi audit --subject member:bob --limit 20
 oodi audit --subject member:bob --limit 20 --before 431
@@ -163,8 +164,10 @@ number to `--before`. A null `next` ends the list. The limit is 1 to 200.
 The same filters work as query parameters on `GET /api/server/audit`.
 Times are Unix seconds, including `since` and excluding `until`.
 
-- Filter by a member’s handle or UUID, or by how someone acted. The actor
-  is `member` for a browser, `pane` for a pane token, `token` for a personal
+- Use `--actor` for a member’s handle or UUID and `--kind` for how they acted.
+  For example, `--actor admin` finds the member named `admin`, while
+  `--kind admin` finds requests using the server access token.
+  Use `member` for a browser, `pane` for a pane token, `token` for a personal
   access token, `admin` for the server access token, or `local` for a stopped
   backup or restore. When `server` acts for an owner, the entry names that owner.
   Names and handles stay in old entries after removal.
@@ -173,10 +176,12 @@ Times are Unix seconds, including `since` and excluding `until`.
   The log covers sign-ins, roles, disabling and removing members, invites,
   personal token creation and revocation, task and epic activity, backups,
   restores, and resuming automation. A backup entry records capture, before
-  delivery. Check Health to confirm the client reported saving it.
+  delivery. If the database is busy, oodi sends the archive and retries
+  the log entry later. Check Health to confirm the client reported saving it.
 - A failed sign-in names the account someone tried to use. It does not prove
   who tried. Only known accounts appear, at most once per minute per member,
-  with room for the latest 10,000 failures across the team.
+  with room for the latest 10,000 failures across the team. Provider outages
+  and failed attempts to link accounts from Settings don’t count.
 
 Set `audit-days = 90` under `[team]` and restart to keep 90 days instead of
 365. Use at least one day. Older entries are deleted hourly. Backups keep

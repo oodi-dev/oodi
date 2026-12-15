@@ -463,6 +463,10 @@ and fixed details. Never serialize records, prompts, labels, credentials,
 invite hashes, provider responses or errors. Successful sign-ins follow new
 sessions. Failures require a known member, with one per member per minute
 and a global cap of 10,000. A failed attempt identifies the claimed account.
+Account linking from a signed-in session and provider outages don't count.
+Provider decisions, including those retained after a failed save, and
+invite expiry belong to the server even during a member request. Use
+`actor` for handles or UUIDs and `kind` for the authentication method.
 Hourly maintenance prunes by `[team] audit-days` (365 by default).
 
 `GET /api/server/audit` checks the current admin role under the member lock.

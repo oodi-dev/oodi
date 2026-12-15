@@ -8141,9 +8141,18 @@
             }
           },
           {
+            "name": "kind",
+            "in": "query",
+            "description": "Actor kind (member, pane, token, admin, server or local).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "actor",
             "in": "query",
-            "description": "Member handle or UUID, or an actor kind such as server.",
+            "description": "Member handle or UUID.",
             "required": false,
             "schema": {
               "type": "string"

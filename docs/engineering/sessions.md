@@ -264,11 +264,19 @@ removes the file first and stays paused if that fails. Tabs learn of it through 
 
 Schema 4 adds the team audit log and a one-row `automation_pause` table.
 Restore sets the guard and appends the restore while ending member access
-in the staged database. On team startup, an older restore's `state.paused`
+in the staged database. With an imported team, an older restore's `state.paused`
 imports both in one transaction. Either guard pauses the server. Resume
 removes the file before committing the deletion of the database guard and
 the audit entry. A failed commit or crash leaves the database guard in
-place. Only after commit does the server wake automation.
+place. Only after commit does the server wake automation. Check and clear
+the guard even if this start uses personal mode.
+
+A failed audit write never discards a captured backup. Live and stopped
+captures warn and queue the entry in the private `state.audit-backups`
+file when possible. A live server also keeps the entry in memory. Startup,
+the next store commit and subsequent captures retry it. The backup UUID
+prevents duplicates after an interrupted cleanup. Restore moves the old
+queue aside with the profile.
 
 ## Upgrade
 

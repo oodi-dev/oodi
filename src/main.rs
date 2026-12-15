@@ -649,6 +649,17 @@ async fn main() {
     } else {
         None
     };
+    if let Some(db) = saved.as_ref().and_then(|s| s.database().ok()) {
+        let automation = state.read().await.automation.clone();
+        if db
+            .lock()
+            .unwrap()
+            .paused(automation.paused())
+            .unwrap_or_else(|e| state_error(e.to_string()))
+        {
+            automation.recover_pause();
+        }
+    }
     if let Some(url) = &team_url {
         team::init(
             saved.as_ref(),
@@ -667,16 +678,6 @@ async fn main() {
             std::process::exit(2);
         });
         if let Some(team) = team::get() {
-            let automation = state.read().await.automation.clone();
-            if team
-                .database()
-                .lock()
-                .unwrap()
-                .paused(automation.paused())
-                .unwrap_or_else(|e| state_error(e.to_string()))
-            {
-                automation.recover_pause();
-            }
             let events = state.read().await.events().clone();
             team.set_state(state.clone(), events);
         }

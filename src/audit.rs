@@ -18,6 +18,10 @@ pub fn principal() -> Option<Principal> {
     REQUEST.try_with(|p| *p).ok().flatten()
 }
 
+pub fn as_server<T>(work: impl FnOnce() -> T) -> T {
+    REQUEST.sync_scope(None, work)
+}
+
 pub async fn request<F: Future>(who: Option<Principal>, work: F) -> F::Output {
     REQUEST.scope(who, Box::pin(work)).await
 }
@@ -65,7 +69,10 @@ pub struct Filter {
     /// Exclude events from this Unix second onward.
     #[arg(long)]
     pub until: Option<u64>,
-    /// Member handle or UUID, or an actor kind such as server.
+    /// Actor kind (member, pane, token, admin, server or local).
+    #[arg(long)]
+    pub kind: Option<String>,
+    /// Member handle or UUID.
     #[arg(long)]
     pub actor: Option<String>,
     /// Exact subject, such as task:42, epic:7 or member:ada.

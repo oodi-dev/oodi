@@ -241,7 +241,7 @@ pub fn create_app(state: AppState) -> Router {
         .merge(crate::chat::api::routes())
         .merge(crate::backup::routes())
         .merge(crate::pause::routes())
-        .route("/api/server/audit",axum::routing::get(crate::audit::api))
+        .route("/api/server/audit", get(crate::audit::api))
         .nest_service("/mcp", crate::mcp::mcp_service(state.clone()))
         .route(
             "/",

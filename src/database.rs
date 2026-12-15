@@ -14,6 +14,7 @@ pub(crate) use tasks::Pair;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
+pub const BACKUP_QUEUE: &str = "state.audit-backups";
 pub const NAME: &str = "oodi.db";
 pub const SIDECARS: [&str; 3] = ["oodi.db-wal", "oodi.db-shm", "oodi.db-journal"];
 const MIGRATIONS: &[&str] = &[
@@ -55,6 +56,8 @@ pub struct Database {
     committed: Saved,
     task_log: audit::Pending<crate::tasks::Saved>,
     epic_log: audit::Pending<Saved>,
+    backups: audit::Backups,
+    member_log: audit::Pending<Store>,
     members: Option<Store>,
     pair: Pair,
     // A subsequent single-store save must also commit the other half
@@ -480,8 +483,10 @@ impl Database {
         let mut store = Self {
             path,
             committed,
+            backups: audit::Backups::load(dir),
             task_log: Default::default(),
             epic_log: Default::default(),
+            member_log: Default::default(),
             members: members::read(&db)?,
             pair: tasks::read(&db)?,
             pending: None,
@@ -496,6 +501,7 @@ impl Database {
             }
             tracing::warn!("could not finish removing state.users: {error}");
         }
+        store.retry_backups();
         Ok(store)
     }
 
@@ -605,7 +611,8 @@ impl Database {
                     .write(&tx, store, &self.committed, saved, audit::epics)?;
             }
             if let Some(next) = members {
-                audit::members(&tx, store, next)?;
+                self.member_log
+                    .write(&tx, store, store, next, audit::members)?;
             }
         }
         if tx.total_changes() == before {
@@ -619,6 +626,7 @@ impl Database {
             self.committed.clone_from(saved);
         }
         if let Some(store) = members {
+            self.member_log = Default::default();
             self.members = Some(store.clone());
         }
         if tasks.is_some() {
@@ -628,6 +636,7 @@ impl Database {
         if !member_only {
             self.pending = None;
         }
+        self.retry_backups();
         Ok(())
     }
 
@@ -739,12 +748,11 @@ pub fn end_access(dir: &Path) -> Result<usize> {
 
 pub fn audit_stopped_backup(dir: &Path) -> Result<()> {
     if members_imported(dir)? {
-        let mut db = writable(&dir.join(NAME))?;
-        if integrity(&db)? >= 4 {
-            let tx = db.transaction()?;
-            audit::local(&tx, "backup")?;
-            tx.commit()?;
+        let mut db = writable(&dir.join(NAME)).ok();
+        if let Some(db) = &db {
+            db.busy_timeout(Duration::ZERO)?;
         }
+        audit::Backups::load(dir).stopped(db.as_mut())?;
     }
     Ok(())
 }

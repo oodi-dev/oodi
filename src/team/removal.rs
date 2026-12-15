@@ -423,6 +423,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audit_distinguishes_handles_and_kinds_and_records_back_to_draft() {
+        use crate::{
+            audit::{request, Filter},
+            auth::Principal,
+            tasks::Phase,
+        };
+        let f = fixture().await;
+        f.team.set_test_handle(f.bob, "admin");
+        f.team.create_invite(Role::Member, Some(f.ada)).unwrap();
+        let mgr = f.state.read().await;
+        request(Some(Principal::Member(f.bob)), async {
+            mgr.tasks.update(f.his, |t| t.phase = Phase::Blocked);
+            mgr.tasks.update(f.his, |t| t.phase = Phase::Draft);
+        })
+        .await;
+        request(Some(Principal::Admin), async {
+            mgr.tasks.update(f.his, |t| t.phase = Phase::Setup);
+        })
+        .await;
+        let db = f.team.database().lock().unwrap();
+        let page = db
+            .audit_page(&Filter {
+                actor: Some("admin".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page.entries.len(), 2);
+        assert_eq!(page.entries[0].action, "task.returned_to_draft");
+        assert_eq!(page.entries[1].action, "task.started");
+        let page = db
+            .audit_page(&Filter {
+                kind: Some("admin".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].actor, "admin");
+        drop(db);
+        std::fs::remove_dir_all(&f.dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn audit_keeps_the_runner_on_retry_by_another_member() {
         use crate::{
             audit::{request, Filter},

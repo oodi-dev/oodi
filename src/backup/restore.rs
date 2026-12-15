@@ -752,6 +752,7 @@ fn replaced(dir: &Path) -> Result<Vec<PathBuf>, String> {
             }
         } else if (capture::holds(text)
             || crate::database::SIDECARS.contains(&text)
+            || text == crate::database::BACKUP_QUEUE
             || text == "state.last-backup"
             || text == "state.paused")
             && !is_dir(&entry)?

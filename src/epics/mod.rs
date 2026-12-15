@@ -357,6 +357,10 @@ impl Epics {
         !self.inner.lock().unwrap().claimed.is_empty()
     }
 
+    pub(crate) fn database(&self) -> Option<std::sync::Arc<Mutex<crate::database::Database>>> {
+        self.inner.lock().unwrap().saver.database()
+    }
+
     pub(crate) fn backup(
         &self,
         dir: &Path,

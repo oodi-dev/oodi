@@ -756,7 +756,7 @@ starts a task outside the epic. Suggest it to the user instead."
             let state = state.clone();
             let task = *task;
             let actor = crate::team::actor();
-            tokio::spawn(crate::team::acting(actor, async move {
+            crate::audit::spawn(crate::team::acting(actor, async move {
                 crate::tasks::promote(&state, id, task).await
             }))
             .await
@@ -1971,6 +1971,53 @@ mod tests {
             let placed = state.read().await.tasks.placed(task).unwrap();
             assert!(!placed.steps[0].adopted);
             assert_eq!(placed.owner, created_by);
+        }
+    }
+
+    #[tokio::test]
+    async fn audit_promotion_keeps_the_requesting_pane() {
+        use crate::team::{users::Role, Team};
+        let (_, repo) = repo().await;
+        let dir = crate::epics::Scratch::new();
+        let team = Team::new(
+            "http://localhost:5173",
+            &dir.path().join("state.json"),
+            "test",
+        )
+        .unwrap();
+        let (owner, _) = team.add_test_member(Role::Member);
+        let mut mgr = crate::tasks::tests::loaded_from(dir.path());
+        mgr.create_session(Some("other".into())).await;
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        let ws = standalone(&state, &repo, |_| {}).await;
+        let pane = Uuid::new_v4();
+        let who = crate::auth::Principal::Pane { pane, owner };
+        let id = crate::audit::request(
+            Some(who),
+            crate::team::acting(Some(owner), promote(&state, ws.id, "Fix")),
+        )
+        .await
+        .unwrap();
+        let page = team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&crate::audit::Filter {
+                subject: Some(format!("task:{id}")),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            page.entries
+                .iter()
+                .map(|e| e.action.as_str())
+                .collect::<Vec<_>>(),
+            ["task.started", "task.created"]
+        );
+        for event in page.entries {
+            assert_eq!(event.actor, "pane");
+            assert_eq!(event.pane, Some(pane));
+            assert_eq!(event.member, Some(owner));
         }
     }
 

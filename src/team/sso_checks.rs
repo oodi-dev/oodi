@@ -211,7 +211,8 @@ impl Team {
     /// Makes `next` the store, even if it can't be saved: access must end, and
     /// after a restart the next check finds the same.
     fn apply(&self, store: &mut Store, next: Store) {
-        if let Err(error) = self.save(&next) {
+        if let Err(error) = crate::audit::as_server(|| self.save(&next)) {
+            self.db.lock().unwrap().retain_provider(&next);
             tracing::error!("team: saving what the identity provider said: {error}");
         }
         *store = next;
@@ -266,5 +267,105 @@ fn set_role(store: &mut Store, id: Uuid, role: Role) {
     if let Some(member) = store.member_mut(id).filter(|m| m.role != role) {
         member.role = role;
         tracing::info!(member = %id, ?role, "team: the identity provider changed their role");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{audit::request, auth::Principal, team::tokens::NewToken};
+
+    #[tokio::test]
+    async fn audit_automatic_changes_are_never_the_next_callers() {
+        let dir = crate::epics::Scratch::new();
+        let team = Team::new(
+            "http://localhost:5173",
+            &dir.path().join("state.json"),
+            "test",
+        )
+        .unwrap();
+        let (ada, _) = team.add_test_member(Role::Admin);
+        let (bob, _) = team.add_test_member(Role::Member);
+        let lock = crate::database::block(dir.path());
+        {
+            let mut store = team.store();
+            let mut next = store.clone();
+            next.suspend(bob);
+            next.member_mut(bob).unwrap().role = Role::Admin;
+            team.apply(&mut store, next);
+        }
+        drop(lock);
+        request(Some(Principal::Member(ada)), async {
+            team.create_token(
+                ada,
+                &NewToken {
+                    label: "test".into(),
+                    days: None,
+                },
+            )
+            .unwrap();
+            let mut store = team.store();
+            let mut next = store.clone();
+            assert!(next.disable_stranded(None));
+            team.apply(&mut store, next);
+            let mut next = store.clone();
+            next.suspend(ada);
+            team.apply(&mut store, next);
+        })
+        .await;
+        let log = team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&Default::default())
+            .unwrap();
+        assert!(!log.entries.iter().any(|e| e.action == "member.reinstated"));
+        let automatic = log
+            .entries
+            .iter()
+            .filter(|e| matches!(e.action.as_str(), "member.suspended" | "member.role"))
+            .collect::<Vec<_>>();
+        assert_eq!(automatic.len(), 3);
+        assert!(automatic
+            .iter()
+            .all(|e| e.actor == "server" && e.member.is_none()));
+        assert!(log
+            .entries
+            .iter()
+            .any(|e| e.action == "token.created" && e.member == Some(ada)));
+    }
+
+    #[tokio::test]
+    async fn audit_expired_invites_are_server_events() {
+        let dir = crate::epics::Scratch::new();
+        let team = Team::new(
+            "http://localhost:5173",
+            &dir.path().join("state.json"),
+            "test",
+        )
+        .unwrap();
+        let (ada, _) = team.add_test_member(Role::Admin);
+        {
+            let mut store = team.store();
+            store.invite(Role::Member, Some(ada), 1).unwrap();
+            team.save(&store).unwrap();
+        }
+        request(Some(Principal::Member(ada)), async {
+            team.create_invite(Role::Member, Some(ada)).unwrap();
+        })
+        .await;
+        let log = team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&Default::default())
+            .unwrap();
+        let expired = log
+            .entries
+            .iter()
+            .find(|e| e.action == "invite.expired")
+            .unwrap();
+        assert_eq!(expired.actor, "server");
+        assert!(expired.member.is_none());
     }
 }
