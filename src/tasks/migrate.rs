@@ -11,9 +11,9 @@ use super::{Task, TaskId};
 use crate::workspaces::{Saved, Workspace, WorkspacePhase};
 
 /// A task's place as saved before workspaces.
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(default)]
-struct OldPlace {
+pub(crate) struct OldPlace {
     id: TaskId,
     repo_root: Option<String>,
     repo_name: Option<String>,
@@ -81,17 +81,27 @@ pub(super) fn ownership(saved: &mut super::Saved, places: &mut Saved, complete: 
     }
 }
 
+/// Validate embedded workspace fields before accepting the task file.
+/// Ignoring a malformed place would lose the worktree on import.
+pub(super) fn places(raw: &serde_json::Value) -> serde_json::Result<HashMap<TaskId, OldPlace>> {
+    let mut places = HashMap::new();
+    if let Some(tasks) = raw.get("tasks").and_then(|t| t.as_array()) {
+        for task in tasks.iter().filter(|t| t["workspace"].is_null()) {
+            let place = OldPlace::deserialize(task)?;
+            if place.is_set() {
+                places.insert(place.id, place);
+            }
+        }
+    }
+    Ok(places)
+}
+
 /// Give tasks from before workspaces a place.
-pub(super) fn convert(raw: &serde_json::Value, tasks: &mut [Task], workspaces: &mut Saved) {
-    let Some(old) = raw.get("tasks").and_then(|t| t.as_array()) else {
-        return;
-    };
-    let mut places: HashMap<TaskId, OldPlace> = old
-        .iter()
-        .filter_map(|task| OldPlace::deserialize(task).ok())
-        .filter(OldPlace::is_set)
-        .map(|place| (place.id, place))
-        .collect();
+pub(super) fn convert(
+    mut places: HashMap<TaskId, OldPlace>,
+    tasks: &mut [Task],
+    workspaces: &mut Saved,
+) {
     for task in tasks.iter_mut().filter(|t| t.workspace.is_none()) {
         let Some(place) = places.remove(&task.id) else {
             continue;
@@ -368,6 +378,25 @@ mod tests {
         let worktree = format!("/src/repo-task-{}", old.kept);
         assert_eq!(kept.worktree(), Some(worktree.as_str()));
         assert!(old.dir.join("tasks.json.imported").exists());
+        std::fs::remove_dir_all(old.dir).unwrap();
+    }
+
+    #[test]
+    fn import_detects_a_damaged_embedded_workspace() {
+        let old = old_file();
+        let path = old.dir.join("tasks.json");
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        file["tasks"][old.running as usize - 1]["window_id"] = "bad uuid".into();
+        let bytes = serde_json::to_vec(&file).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let error = crate::saved_state::check_upgrade(&old.dir).unwrap_err();
+        assert!(error.contains("tasks.json"));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let loaded = crate::saved_state::load(&old.dir);
+        assert!(!loaded.tasks.complete);
+        assert_eq!(std::fs::read(&loaded.report.kept[0]).unwrap(), bytes);
+        drop(loaded);
         std::fs::remove_dir_all(old.dir).unwrap();
     }
 }

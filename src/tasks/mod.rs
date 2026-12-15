@@ -1654,8 +1654,8 @@ pub const FILE_NAME: &str = "tasks.json";
 #[derive(Default, Clone)]
 pub(crate) struct File {
     pub saved: Saved,
-    /// Its JSON, for what `migrate` converts.
-    pub raw: serde_json::Value,
+    /// Workspaces embedded in older tasks.
+    pub places: HashMap<TaskId, migrate::OldPlace>,
 }
 
 impl File {
@@ -1687,7 +1687,7 @@ impl File {
             .map_or(task_floor, |last| task_floor.max(last.saturating_add(1)));
         if legacy {
             migrate::ownership(saved, places, complete);
-            migrate::convert(&self.raw, &mut saved.tasks, places);
+            migrate::convert(std::mem::take(&mut self.places), &mut saved.tasks, places);
         }
         // After the last damaged tasks copy is removed, its workspaces
         // can finally be discarded.
@@ -1726,7 +1726,8 @@ impl File {
         let mut raw = serde_json::from_slice(bytes)?;
         migrate::rename_fields(&mut raw);
         let saved = Saved::deserialize(&raw)?;
-        Ok(Self { saved, raw })
+        let places = migrate::places(&raw)?;
+        Ok(Self { saved, places })
     }
 }
 
