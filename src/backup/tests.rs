@@ -90,10 +90,15 @@ fn a_full_disk_fails_the_archive() {
         state_file,
         profile: None,
     };
+    // At one time, as another may compress to fewer bytes.
+    let capture = || capture::Captured {
+        at: 1_700_000_000,
+        ..capture::stopped(&source).unwrap()
+    };
     let mut whole = Vec::new();
-    archive::write(capture::stopped(&source).unwrap(), &mut whole).unwrap();
+    archive::write(capture(), &mut whole).unwrap();
     for room in [0, 1, whole.len() / 2, whole.len() - 1] {
-        let captured = capture::stopped(&source).unwrap();
+        let captured = capture();
         assert!(archive::write(captured, Full(room)).is_err(), "{room}");
     }
     // The copies went too.
