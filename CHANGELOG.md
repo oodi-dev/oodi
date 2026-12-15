@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- `oodi backup` writes sessions, tasks, workspaces, epics, chats, members, and
+  keys to one archive, with the server running or stopped. Health shows when
+  the last one was made and warns a team without a recent one. See Backups in
+  the docs for daily, encrypted backups
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A137-oodi-backup)).
 - Team mode: avatars show members' profile photos from Microsoft Entra ID or
   Google Workspace, updated each time they sign in
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A133-sso-profile-photos)).

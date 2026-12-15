@@ -2345,6 +2345,24 @@ impl Tasks {
         self.save(&mut inner);
     }
 
+    /// `tasks.json`, `workspaces.json`, and `epics.json` as of one moment, as
+    /// if the server stopped then.
+    pub(crate) fn backup(
+        &self,
+        epics: &crate::epics::Epics,
+    ) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+        let mut inner = self.inner.lock().unwrap();
+        inner.file.check()?;
+        inner.saved.stopped_at = Some(now());
+        let tasks = serde_json::to_vec_pretty(&inner.saved);
+        inner.saved.stopped_at = None;
+        Ok(vec![
+            (FILE_NAME, tasks.map_err(|e| e.to_string())?),
+            (crate::workspaces::FILE_NAME, self.workspaces.backup()?),
+            (crate::epics::FILE_NAME, epics.backup()?),
+        ])
+    }
+
     /// When the previous server shut down, if it did so cleanly.
     fn stopped_at(&self) -> Option<u64> {
         self.inner.lock().unwrap().stopped_at

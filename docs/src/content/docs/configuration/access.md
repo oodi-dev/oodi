@@ -235,6 +235,7 @@ trusted-proxies = ["127.0.0.1", "::1"]
 | CLI, REST, MCP | Access token as `Authorization: Bearer` | The token works as before, acting as an admin. Shells in a member's pane get a pane token instead (see below) |
 | Pairing links (`/pair`) | Sign a device in | Refused |
 | Upgrade and shut down over the API | Anyone signed in | Admins, and the token |
+| [Backups](backup.md) (`oodi backup`) | Anyone signed in, but not over oodi connect | Admins, and the token, but not over oodi connect |
 | Invites and members | None | Admins, and the token (`oodi invite`, the REST API's Team routes) |
 | Browser, Neovim GUI, VS Code | Available | Off: they would run as the server's one account, with one shared profile and logins. Their buttons and palette entries are gone, their keys say so, `editor` falls back to oodi's own, and `oodi open-editor --kind neovim` or `--kind vscode` runs `$EDITOR` |
 | oodi connect | Your passkeys for the machine | Members sign in there only when its address is the team URL; otherwise relayed requests are refused. The machine's own passkeys can't be enrolled, listed, or removed |

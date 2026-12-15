@@ -51,6 +51,13 @@ try {
     'startup panes have no owner',
   );
 
+  const backup = `${url}/api/server/backup`;
+  const backupStatus = async () => {
+    const response = await bob.request.get(`${url}/api/health`);
+    const { groups } = (await response.json()) as { groups: { checks: { name: string; status: string }[] }[] };
+    return groups.flatMap((g) => g.checks).find((c) => c.name === 'Backup')?.status;
+  };
+
   const pane = await step("a member's new window is theirs", async () => {
     const sessionId = await bob.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -279,6 +286,23 @@ try {
     assert.match(await answered, /rc=0$/m);
   });
 
+  await step("a member and their pane get no backup, which holds everyone's keys", async () => {
+    const out = await inShell(bob, pane, 'backup-bob', `"$OODI_BIN" backup '${scratch}/bob.tar.gz'`);
+    assert.match(out, /Only an admin can do this/, out);
+    assert.match(out, /rc=1$/m, out);
+    const left = readdirSync(scratch).filter((name) => name.includes('bob.tar.gz'));
+    assert.deepEqual(left, []);
+    assert.equal((await bob.request.post(backup)).status(), 403);
+    const made = await fetch(backup, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(made.status, 200);
+    assert.equal(made.headers.get('content-type'), 'application/gzip');
+    await made.arrayBuffer();
+    // Nor may he say that one was stored, which Health waits for.
+    const saved = await bob.request.post(`${backup}/${made.headers.get('x-oodi-backup')}/saved`);
+    assert.equal(saved.status(), 403);
+    assert.equal(await backupStatus(), 'warning');
+  });
+
   await step("`oodi invite` works from an admin's pane, not a member's", async () => {
     const refused = await inShell(bob, pane, 'invite-bob', `"$OODI_BIN" invite`);
     assert.match(refused, /Only an admin can do this/, refused);
@@ -302,6 +326,11 @@ try {
     const invited = await inShell(ada, adaPane, 'invite-ada', `"$OODI_BIN" invite`);
     assert.match(invited, new RegExp(`^${url}/team/join#\\S+$`, 'm'), invited);
     assert.match(invited, /rc=0$/m, invited);
+
+    const backedUp = await inShell(ada, adaPane, 'backup-ada', `"$OODI_BIN" backup '${scratch}/ada.tar.gz'`);
+    assert.match(backedUp, /rc=0$/m, backedUp);
+    assert(existsSync(path.join(scratch, 'ada.tar.gz')));
+    assert.equal(await backupStatus(), 'ok');
 
     // Disabling Bob stops his pane's token too.
     const disabled = await ada.request.post(`${url}/api/team/members/${bobId}`, { data: { disabled: true } });

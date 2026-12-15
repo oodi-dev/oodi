@@ -322,6 +322,18 @@ impl Epics {
         self.inner.lock().unwrap().claimed.contains(&id)
     }
 
+    /// Whether an epic is being deleted, whose folder may go before it does.
+    pub(crate) fn deleting(&self) -> bool {
+        !self.inner.lock().unwrap().claimed.is_empty()
+    }
+
+    /// What `epics.json` would hold now.
+    pub(crate) fn backup(&self) -> Result<Vec<u8>, String> {
+        let inner = self.inner.lock().unwrap();
+        inner.file.check()?;
+        serde_json::to_vec_pretty(&inner.saved).map_err(|e| e.to_string())
+    }
+
     pub(crate) fn release(&self, id: EpicId) {
         self.inner.lock().unwrap().claimed.remove(&id);
     }

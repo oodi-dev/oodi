@@ -1946,7 +1946,7 @@ async fn without_a_refresh_token_access_ends_with_the_last_session() {
     expire_sso(&team, member);
     assert!(team.pane_principal(&token).await.is_none());
     assert!(view(&team, member).suspended);
-    for way in 0..4 {
+    for way in 0..5 {
         let (_, _) = sign_in(&team, &fake).await.unwrap();
         let by_passkey = grace.session(&team);
         expire_sso(&team, member);
@@ -1954,7 +1954,12 @@ async fn without_a_refresh_token_access_ends_with_the_last_session() {
             0 => assert!(team.session(&by_passkey).is_none()),
             1 => assert!(team.sign_in_request(&by_passkey, None).is_none()),
             2 => assert!(grace.sign_in(&team).is_err()),
-            _ => assert!(!team.is_admin(&Principal::Member(member))),
+            3 => assert!(!team.is_admin(&Principal::Member(member))),
+            // A backup, which holds everyone's sessions.
+            _ => {
+                let admin = Principal::Member(member);
+                assert!(team.unchanged_for_admin(Some(&admin), || ()).is_none());
+            }
         }
     }
     // What was open is cut without asking the provider anything.
