@@ -122,7 +122,8 @@ until cleanup finishes, so startup can finish an interrupted deletion.
 Upgrade checks the next start's team config without writing it or fetching
 colors, then rehearses any import without deleting the file. Under the
 profile lock, startup deletes abandoned `oodi.db.new-*` files and sidecars
-left by interrupted imports, migration copies or upgrade checks.
+left by interrupted imports, migration copies or upgrade checks. It also
+removes the legacy writer’s unfinished credential file, `state.users.tmp`.
 
 For removal and live team backup, lock the manager, members, tasks, epics,
 workspaces, then the database. Member-only saves leave pending task, epic

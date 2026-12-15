@@ -387,7 +387,7 @@ pub fn startup(dir: &Path) -> Result<Option<(Saved, Option<Pair>)>> {
     }
 }
 
-// Private staging databases and sidecars can contain credentials.
+// Staging databases, sidecars and old JSON writes can contain credentials.
 // Only startup holds the profile lock. Never follow links or enter profiles.
 fn remove_abandoned(dir: &Path) -> Result<()> {
     let entries = match std::fs::read_dir(dir) {
@@ -398,10 +398,8 @@ fn remove_abandoned(dir: &Path) -> Result<()> {
     let mut removed = false;
     for entry in entries {
         let entry = entry?;
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with("oodi.db.new-")
+        let name = entry.file_name();
+        if (name == "state.users.tmp" || name.to_string_lossy().starts_with("oodi.db.new-"))
             && entry.file_type()?.is_file()
         {
             std::fs::remove_file(entry.path())
@@ -784,11 +782,15 @@ mod tests {
                 }
                 fs::create_dir(dir.join("oodi.db.new-profile")).unwrap();
             }
+            let abandoned = dir.join("state.users.tmp");
+            fs::write(&abandoned, b"unfinished credential write").unwrap();
             saved_state::check(dir).unwrap();
+            assert!(abandoned.exists());
             assert_eq!(orphan.exists(), !published);
             assert!(path.exists());
             assert!(saved_state::load(dir).epics.value == saved);
             assert!(!path.exists());
+            assert!(!abandoned.exists());
             if !published {
                 assert!(!orphan.exists());
                 for suffix in ["-wal", "-shm", "-journal"] {
