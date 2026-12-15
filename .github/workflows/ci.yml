@@ -13,13 +13,13 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Rust (${{ matrix.platform }})
+    runs-on: namespace-profile-oodi-${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         # Pull requests run Linux only; main and manual runs add macOS and Windows.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["linux-amd64"]' || '["linux-amd64", "macos", "windows"]') }}
     steps:
       # Generated files are compared byte for byte.
       - name: Keep LF line endings
@@ -58,7 +58,7 @@ jobs:
 
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-default
     steps:
       - uses: actions/checkout@v7
 
@@ -90,7 +90,7 @@ jobs:
 
   nix:
     name: Nix source package
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-oodi-linux-amd64
     steps:
       - uses: actions/checkout@v7
 
@@ -119,7 +119,7 @@ jobs:
 
   browser:
     name: Browser (${{ matrix.shard }}/6)
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-oodi-linux-amd64
     strategy:
       fail-fast: false
       matrix:
@@ -132,7 +132,7 @@ jobs:
       - name: Test
         run: |
           mkdir -p "$RUNNER_TEMP/browser-tests"
-          TMPDIR="$RUNNER_TEMP/browser-tests" just test-browser --shard ${{ matrix.shard }}/6
+          TMPDIR="$RUNNER_TEMP/browser-tests" just test-browser --jobs 2 --shard ${{ matrix.shard }}/6
 
       - name: Upload failed stack logs
         if: failure()

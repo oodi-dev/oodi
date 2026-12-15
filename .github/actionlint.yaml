@@ -1,0 +1,7 @@
+self-hosted-runner:
+  labels:
+    - namespace-profile-default
+    - namespace-profile-oodi-linux-amd64
+    - namespace-profile-oodi-linux-arm64
+    - namespace-profile-oodi-macos
+    - namespace-profile-oodi-windows

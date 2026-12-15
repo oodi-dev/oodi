@@ -26,10 +26,11 @@ that Bun and Chromium reach Vite on a different port. It requires IPv6 loopback.
 
 On macOS the harness keeps the display awake (`caffeinate`): WebKit can't click while
 it sleeps.
-Files run up to 4 at once by core count (`--jobs N`, 1 in CI, where the job is
-split into six `--shard I/N` jobs instead), with Vite's dependency cache built
-first (`vite optimize`) so concurrent stacks don't race to build it, and output
-printed per file as it ends. Stacks put a fake
+Locally, up to four files run at once based on core count. CI splits the suite
+into six shards (`--shard I/6`) and runs two files at once on each runner
+(`--jobs 2`). Each runner builds Vite's dependency cache first (`vite optimize`)
+so concurrent stacks don't race to build it. Output prints as each file ends.
+Stacks put a fake
 `multipass` (`frontend/test-bin`) first on the server's `PATH`, logging its calls
 to the stack's `multipass` dir (`sandbox-browser-test.ts`), so no test starts a VM,
 a fake `agy`, whose `--version` waits while the stack's `agy/hold` exists,
