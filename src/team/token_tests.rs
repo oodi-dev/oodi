@@ -487,6 +487,51 @@ async fn a_revoked_pane_socket_gives_up_the_size() {
     until(async || size().await == (90, 25)).await;
 }
 
+/// What the other sockets hold is let go as if they had closed.
+#[tokio::test]
+async fn revoked_sockets_clean_up() {
+    use futures_util::SinkExt;
+    let setup = Setup::new();
+    let (state, address, pane) = setup.serve().await;
+    let (token, id) = setup.create(setup.bob);
+    let file = setup.dir.canonicalize().unwrap().join("edited.txt");
+    std::fs::write(&file, "x").unwrap();
+    let control = connect(address, "/ws/control", &token).await;
+    let mut host = connect(address, &format!("/ws/panes/{pane}/agent-host"), &token).await;
+    let mut editor = connect(address, "/ws/editor", &token).await;
+    let text =
+        |value: serde_json::Value| tokio_tungstenite::tungstenite::Message::text(value.to_string());
+    let hello = serde_json::json!({
+        "type": "hello", "chat_id": Uuid::new_v4(), "agent": "claude", "last_seq": 0,
+    });
+    host.send(text(hello)).await.unwrap();
+    let open = serde_json::json!({ "type": "open", "req": 1, "path": file, "resume": null });
+    editor.send(text(open)).await.unwrap();
+    // The hub tells each new socket what is open.
+    let edited = async || {
+        let hub = crate::native_editor::hub();
+        let (socket, mut told) = hub.connect();
+        let open = told.recv().await.unwrap();
+        hub.disconnect(socket);
+        open.contains("edited.txt")
+            && open.contains(setup.dir.file_name().unwrap().to_str().unwrap())
+    };
+    until(async || {
+        let mgr = state.read().await;
+        mgr.client_count() == 1 && mgr.chats.live(pane) && edited().await
+    })
+    .await;
+    setup.team.revoke_token(setup.bob, id).unwrap();
+    for socket in [control, host, editor] {
+        rest(socket).await;
+    }
+    until(async || {
+        let mgr = state.read().await;
+        mgr.client_count() == 0 && !mgr.chats.live(pane) && !edited().await
+    })
+    .await;
+}
+
 /// Requests on a files socket go on apart from it, but not past its token.
 #[tokio::test]
 async fn a_revoked_files_socket_answers_nothing_more() {
