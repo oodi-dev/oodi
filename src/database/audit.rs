@@ -58,7 +58,10 @@ impl<'a> Actor<'a> {
     }
 
     fn current(store: &'a Store, owner: Option<Uuid>) -> Self {
-        let who = crate::audit::principal();
+        Self::from_principal(store, crate::audit::principal(), owner)
+    }
+
+    fn from_principal(store: &'a Store, who: Option<Principal>, owner: Option<Uuid>) -> Self {
         let (kind, pane) = match who {
             Some(Principal::Member(_)) => ("member", None),
             Some(Principal::Pane { pane, .. }) => ("pane", Some(pane)),
@@ -98,6 +101,10 @@ impl<'a> Actor<'a> {
             subject: subject.into(),
             detail: detail.map(str::to_owned),
         }
+    }
+
+    fn backup(&self) -> Entry {
+        self.entry("backup", "server", Some(&Uuid::new_v4().to_string()))
     }
 
     fn append(
@@ -229,12 +236,11 @@ impl Backups {
     }
 
     pub(super) fn stopped(&mut self, db: Option<&mut rusqlite::Connection>) -> Result<()> {
-        self.record(db, Actor::local())
+        self.record(db, Actor::local().backup())
     }
 
-    fn record(&mut self, db: Option<&mut rusqlite::Connection>, actor: Actor) -> Result<()> {
-        self.entries
-            .push(actor.entry("backup", "server", Some(&Uuid::new_v4().to_string())));
+    fn record(&mut self, db: Option<&mut rusqlite::Connection>, entry: Entry) -> Result<()> {
+        self.entries.push(entry);
         if let Err(error) = self.flush(db) {
             let json = serde_json::to_vec(&self.entries)?;
             let path = self
@@ -346,10 +352,13 @@ impl Database {
         Ok(())
     }
 
-    pub fn audit_backup(&mut self) -> Result<()> {
-        let store = self.members.as_ref().ok_or("team unavailable")?;
-        self.backups
-            .record(self.connection.as_mut(), Actor::current(store, None))
+    pub fn backup_entry(&self, who: Option<Principal>) -> Option<Entry> {
+        let store = self.members.as_ref()?;
+        Some(Actor::from_principal(store, who, None).backup())
+    }
+
+    pub fn audit_backup(&mut self, entry: Entry) -> Result<()> {
+        self.backups.record(self.connection.as_mut(), entry)
     }
 
     pub fn retry_backups(&mut self) {

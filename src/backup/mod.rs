@@ -179,7 +179,7 @@ pub(crate) async fn api_backup(
         principal: principal.map(|Extension(principal)| principal),
     };
     match capture::running(&state, source, access).await {
-        Ok(captured) => send(captured, crate::team::get().map(|t| t.as_ref())),
+        Ok(captured) => send(captured),
         Err(capture::Error::Unreadable(error)) => {
             (StatusCode::CONFLICT, format!("Can't back up: {error}.")).into_response()
         }
@@ -196,12 +196,7 @@ pub(crate) async fn api_backup(
 }
 
 /// Streams the archive as it's compressed, holding no lock.
-fn send(captured: capture::Captured, team: Option<&crate::team::Team>) -> Response {
-    if let Some(team) = team {
-        if let Err(error) = team.database().lock().unwrap().audit_backup() {
-            tracing::warn!("cannot record backup: {error}");
-        }
-    }
+fn send(captured: capture::Captured) -> Response {
     let (tx, rx) = mpsc::channel::<std::io::Result<Bytes>>(8);
     let id = Uuid::new_v4();
     let at = captured.at;
