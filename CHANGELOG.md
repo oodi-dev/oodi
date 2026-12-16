@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.254] - 2026-12-16
+
 ### Changed
 
 - Blue toasts tell you when an agent finishes or waits for a prompt, or a task
