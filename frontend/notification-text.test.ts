@@ -87,3 +87,7 @@ test('links accept angle brackets and quoted titles while enforcing HTTP(S)', ()
   expect(notificationParts('[PR](<file:///tmp/x> "title")')).toEqual([{ text: 'PR' }]);
   expect(notificationParts('see[PR](https://a.b/c)')).toEqual([{ text: 'see' }, { text: 'PR', url }]);
 });
+
+test('keeps code in link labels and ignores parentheses inside quoted titles', () => {
+  expect(notificationParts('[`_foo_`](https://a.b "a ) b")')).toEqual([{ text: '_foo_', url: 'https://a.b' }]);
+});

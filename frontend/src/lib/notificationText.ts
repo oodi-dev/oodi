@@ -23,6 +23,14 @@ function destination(text: string, start: number) {
   let depth = 1;
   for (let i = start; i < text.length; i++) {
     if (text[i] === '\n') return;
+    // Parentheses in a quoted title aren't part of the destination.
+    if ((text[i] === '"' || text[i] === "'") && /\s/.test(text[i - 1])) {
+      const end = text.indexOf(text[i], i + 1);
+      if (end < 0) break;
+      if (text.slice(i, end).includes('\n')) return;
+      i = end;
+      continue;
+    }
     if (text[i] === '(') depth++;
     if (text[i] === ')' && --depth === 0) {
       const url = text
@@ -69,7 +77,7 @@ export function notificationParts(source: string, literal = false): Part[] {
     } else {
       const link = destination(source, inline.lastIndex);
       if (!link || (!link.url && /\w/.test(source[match.index - 1] ?? ''))) continue;
-      const text = prose(match[2]).replace(/`([^`]+)`/g, '$1');
+      const text = plainNotification(match[2]);
       held.push([link.url ? { text, url: link.url } : { text }]);
       inline.lastIndex = link.end;
     }
