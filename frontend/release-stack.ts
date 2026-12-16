@@ -45,8 +45,11 @@ export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<
     dir = mkdtempSync(path.join(tmpdir(), 'oodi-release-'));
     const url = `http://127.0.0.1:${port}`;
     const token = randomBytes(18).toString('base64url');
+    const inherited = baseEnv();
+    // Git hooks and -c options can redirect commands outside the fixture.
+    for (const key of Object.keys(inherited)) if (key.startsWith('GIT_')) delete inherited[key];
     const env = {
-      ...baseEnv(),
+      ...inherited,
       ...makeXdg(dir),
       HOME: dir,
       GIT_CONFIG_GLOBAL: '/dev/null',

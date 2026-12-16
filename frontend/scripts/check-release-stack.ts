@@ -89,17 +89,23 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 
 const target = mkdtempSync(path.join(tmpdir(), 'oodi-stub-'));
 const original = process.env.CARGO_TARGET_DIR;
+const gitDir = process.env.GIT_DIR;
 try {
   process.env.CARGO_TARGET_DIR = target;
+  process.env.GIT_DIR = path.join(target, 'caller.git');
   const launch = () => withReleaseStack(async () => assert.fail('unexpected startup'));
   await assert.rejects(launch(), /just build/);
   mkdirSync(path.join(target, 'release'));
   const stub = path.join(target, 'release', 'oodi');
-  writeFileSync(stub, '#!/bin/sh\necho "stub failure $OODI_AUTH_TOKEN" >&2\nexit 3\n', { mode: 0o700 });
+  writeFileSync(stub, '#!/bin/sh\n[ -z "$GIT_DIR" ] || exit 4\necho "stub failure $OODI_AUTH_TOKEN" >&2\nexit 3\n', {
+    mode: 0o700,
+  });
   await assert.rejects(launch(), /code 3\)\nstub failure \[redacted\]$/);
   writeFileSync(stub, '#!/bin/sh\necho "no listener"\nexec sleep 30\n');
   await assert.rejects(launch(), /poll timed out .*release server readiness\nno listener$/);
 } finally {
+  if (gitDir === undefined) delete process.env.GIT_DIR;
+  else process.env.GIT_DIR = gitDir;
   if (original === undefined) delete process.env.CARGO_TARGET_DIR;
   else process.env.CARGO_TARGET_DIR = original;
   rmSync(target, { recursive: true, force: true });
