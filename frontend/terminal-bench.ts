@@ -132,7 +132,10 @@ try {
       return Array.from({ length: t.rowCount }, (_, y) => t.readRow(y).text);
     }, pane);
 
-  async function replay(name: string, expected: string[], minRows?: number) {
+  const scrollLine = (i: number) => String(i).padStart(6, '0') + 'abcdefghijklmnopqrstuvwxyz'.repeat(4).slice(0, 94);
+  const scrollCount = 80000;
+
+  async function replay(name: 'short-replay' | 'full-replay', expected: string[]) {
     const p = await context.newPage();
     try {
       const start = performance.now();
@@ -145,14 +148,25 @@ try {
       const wallMs = performance.now() - start;
       const live = await history(page);
       const fresh = await history(p);
+      // About 3 MiB of numbered lines remain behind the 5 MiB burst.
+      const minRows = name === 'full-replay' ? 25000 : live.length;
       assert(
-        fresh.length >= (minRows ?? live.length) && fresh.length <= live.length,
+        fresh.length >= minRows && fresh.length <= live.length,
         `Unexpected replay length: ${fresh.length} fresh, ${live.length} live`,
       );
       const offset = live.length - fresh.length;
       // Only eviction can truncate the oldest retained line.
-      for (let y = offset ? 1 : 0; y < fresh.length; y++)
+      const first = offset ? 1 : 0;
+      for (let y = first; y < fresh.length; y++)
         assert.equal(fresh[y], live[offset + y], `Replay mismatch at row ${y}`);
+      if (name === 'full-replay') {
+        // The checked tail starts with the last two numbered lines.
+        const tailStart = fresh.length - rows.length + end + 1 - expected.length;
+        for (let y = first; y < tailStart; y++) {
+          const number = scrollCount - 2 - (tailStart - y);
+          assert.equal(fresh[y].trimEnd(), scrollLine(number), `Unexpected scroll output at row ${y}`);
+        }
+      }
       results.push({ name, liveRows: live.length, freshRows: fresh.length, ...round({ wallMs }) });
     } finally {
       await p.close();
@@ -277,15 +291,17 @@ try {
     'TUI_END\n';
   await burst('tui-300-short', tuiData, ['TUI_END']);
   const seq = Array.from({ length: 200000 }, (_, i) => `${i + 1}\n`).join('');
-  const line = (i: number) => String(i).padStart(6, '0') + 'abcdefghijklmnopqrstuvwxyz'.repeat(4).slice(0, 94);
-  const scroll = Array.from({ length: 80000 }, (_, i) => line(i) + '\n').join('');
+  const scroll = Array.from({ length: scrollCount }, (_, i) => scrollLine(i) + '\n').join('');
 
   // Refill beyond the 8 MiB journal cap before each arm so eviction sees
   // the same stream. Bracket the browser-only clear with retained history.
   for (const arm of ['full', 'cleared', 'refilled']) {
     const suffix = arm === 'full' ? '' : '-' + arm;
     await burst('seq-200k' + suffix, seq, ['199999', '200000']);
-    const expected = await burst('scroll-80k' + suffix, scroll, [line(79998), line(79999)]);
+    const expected = await burst('scroll-80k' + suffix, scroll, [
+      scrollLine(scrollCount - 2),
+      scrollLine(scrollCount - 1),
+    ]);
     const browserRows = await page.evaluate(
       async ({ pane, clear }) => {
         const { useStore } = await import('/src/state/store.tsx' as string);
@@ -299,8 +315,7 @@ try {
     await settled(page);
     const tui = await burst('tui-300-' + arm, tuiData, ['TUI_END']);
     if (arm === 'full') {
-      // About 3 MiB of numbered lines remain behind the 5 MiB burst.
-      await replay('full-replay', [...expected, ...tui], 25000);
+      await replay('full-replay', [...expected, ...tui]);
     }
   }
   await burst('tui-300-repeat', tuiData, ['TUI_END']);

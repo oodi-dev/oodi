@@ -93,7 +93,10 @@ idle median gap of 25 ms or more.
   ends after terminal reveal and verification of the expected tail.
   It includes app load. Outside timing, compare all retained text rows
   from the end, allowing eviction to cut the oldest row of a shorter
-  replay. Require at least 25,000 rows after the first full-history burst.
+  replay. Also check numbered lines against the generated sequence so shared
+  errors in both tabs fail the run. The 25,000-row minimum assumes a
+  121×36 grid and a roughly 5 MiB burst. Larger grids can evict more
+  history. Check the grid before interpreting a short replay as data loss.
   Output polling waits 20 ms between probes and
   replay readiness waits 50 ms. Probes add work and can run late under load.
 
