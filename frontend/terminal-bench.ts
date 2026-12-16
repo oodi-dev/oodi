@@ -117,9 +117,10 @@ try {
     );
     const wallMs = performance.now() - start;
     const taskMs = ((await metrics()).TaskDuration - before.TaskDuration) * 1000;
+    assert(lines, name ?? 'shell setup');
     const index = lines.findIndex((row) => row.startsWith(mark));
     const suffix = [...expected, mark + '0'];
-    assert.deepEqual(lines.slice(index - expected.length, index + 1), suffix, name);
+    assert.deepEqual(lines.slice(index - expected.length, index + 1), suffix, name ?? 'shell setup');
     if (name) results.push({ name, bytes, ...round({ wallMs, taskMs }) });
     return suffix;
   }
