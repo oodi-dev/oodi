@@ -24,7 +24,7 @@ oodiReadLegacyService() {
     if [[ "$previous" == "${hash%% *}" ]]; then
         previous=$oodiDefinition
     fi
-    oodiRecordService "$previous $(cat "$oodiDir/service-package" 2>/dev/null || true)"
+    printf '%s %s\n' "$previous" "$(cat "$oodiDir/service-package" 2>/dev/null || true)"
 }
 
 # An old-generation switch can replace just the package, leaving the
@@ -43,25 +43,33 @@ oodiRecordPlist() {
 }
 
 oodiPrepareAgent() {
-    local job root path
+    local job root path applied=
     oodiLoaded=false
     mkdir -p "$oodiState/roots"
     rm -f "$oodiState/pending"
     if ! job=$(/bin/launchctl print "$oodiTarget" 2>/dev/null); then
+        rm -f "$oodiState/applied"
         return 0
     fi
     oodiLoaded=true
     if [[ -f "$oodiState/installed" ]]; then
         # A rollback or another installer may have reloaded the label.
-        if [[ ! -f "$oodiPlist" || "$(oodiFingerprint)" != "$(<"$oodiState/installed")" ]]; then
-            oodiRecordService ""
+        if [[ -f "$oodiPlist" && "$(oodiFingerprint)" == "$(<"$oodiState/installed")" ]]; then
+            applied=$(cat "$oodiState/applied" 2>/dev/null || true)
         fi
     elif [[ -n ${oldGenPath:-} && -f "$oodiDir/service-definition" ]] &&
         cmp -s "$oodiPlist" "$oldGenPath/LaunchAgents/${oodiPlist##*/}"; then
-        oodiReadLegacyService
-    else
-        oodiRecordService ""
+        applied=$(oodiReadLegacyService)
     fi
+
+    # Login can load the staged plist even if activation never finishes.
+    # Retain only what both generations have in common until success.
+    if [[ "${applied%% *}" != "$oodiDefinition" ]]; then
+        applied=
+    elif [[ "$applied" != "$oodiReceipt" ]]; then
+        applied=$oodiDefinition
+    fi
+    oodiRecordService "$applied"
 
     # A login may have replaced the loaded definition since the last switch.
     for root in "$oodiState/roots/"*; do

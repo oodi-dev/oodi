@@ -110,19 +110,23 @@ old=$(pid)
 outside/switch "$dir/outside"
 wait_for ready
 launchctl print "$target" | grep -- "--port $((port+2)) " >/dev/null
-# An old module and another installer both replace the same launchd label.
-# Neither updates this module's applied record.
-for installer in rollback foreign; do
+# Login can load a staged definition before an interrupted switch is
+# retried. Old modules and foreign installers can replace it too.
+plist="Library/LaunchAgents/$label.plist"
+for installer in login rollback foreign; do
     old=$(pid)
+    if [[ "$installer" == login ]]; then
+        if INTERRUPT=1 change/switch "$dir/change"; then exit 1; fi
+        cmp "$plist" "change/LaunchAgents/$label.plist"
+    fi
     launchctl bootout "$target"
     wait_for unloaded
-    plist="Library/LaunchAgents/$label.plist"
     if [[ "$installer" == rollback ]]; then
         cp -f "first/LaunchAgents/$label.plist" "$plist"
         ln -sfn "$dir/first" previous
         echo "$definition" > .local/state/oodi/service-definition
         echo "$package" > .local/state/oodi/service-package
-    else
+    elif [[ "$installer" == foreign ]]; then
         cp -f "change/LaunchAgents/$label.plist" "$plist"
         ln -sfn "$dir/outside" previous
     fi
