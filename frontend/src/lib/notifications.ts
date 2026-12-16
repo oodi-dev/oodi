@@ -5,7 +5,7 @@ export interface Notification {
   level: NotificationLevel;
   neutral?: boolean;
   body?: string;
-  event?: string;
+  literalBody?: boolean;
   paneId?: string;
   /** The task it is about, which it links to instead of the pane. */
   taskId?: number;

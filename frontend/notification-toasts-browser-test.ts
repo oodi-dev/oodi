@@ -105,8 +105,22 @@ try {
       assert.equal(response.status, 204);
       await settled(active);
     };
+    // Make this the OS target, then look away without leaving the page.
+    await active.evaluate(() => {
+      (window as any).Notification = class {
+        static permission = 'granted';
+        constructor(title: string, options: NotificationOptions) {
+          (window as any).lastNotification = { title, body: options.body };
+        }
+      };
+    });
+    const lastNotification = () => active.evaluate(() => (window as any).lastNotification);
+    await setFocused(active, true);
+    await settled(active);
+    await setFocused(active, false);
     const link = 'https://github.com/oodi-dev/oodi/pull/77';
     await hook({ hook_event_name: 'Stop', last_assistant_message: `Merged ([PR #77](${link}))` });
+    assert.deepEqual(await lastNotification(), { title: 'Claude finished', body: 'Merged (PR #77)' });
     const finished = toasts(active).filter({ hasText: 'Claude finished' });
     assert.equal(await finished.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'accent');
     assert.equal(await finished.getByRole('link', { name: 'PR #77' }).getAttribute('href'), link);
@@ -131,6 +145,8 @@ try {
     const command = 'grep -E "foo[a-z](bar|baz)" src && echo `pwd`';
     await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } });
     await toasts(active).getByText(command, { exact: true }).waitFor();
+    assert.deepEqual(await lastNotification(), { title: 'Permission: Bash', body: command });
+    await setFocused(active, true);
   });
 
   await step('a toast acknowledged while a client was away goes on reconnect, despite a newer alert', async () => {

@@ -44,8 +44,8 @@ test('permission bodies keep command syntax in toasts and OS text', () => {
     'grep -E "foo[a-z](bar|baz)" src',
     'find . -name _foo_ -delete',
   ]) {
-    expect(notificationParts(command, 'PermissionRequest')).toEqual([{ text: command }]);
-    expect(plainNotification(command, 'PermissionRequest')).toBe(command);
+    expect(notificationParts(command, true)).toEqual([{ text: command }]);
+    expect(plainNotification(command, true)).toBe(command);
   }
 });
 

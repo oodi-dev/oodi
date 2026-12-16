@@ -1038,7 +1038,14 @@ pub(crate) async fn api_pane_notify(
     };
     if let Some((event, alert)) = alert {
         tracing::info!(pane_id = %pane_id, event = %event, title = %title_log, "hook notification delivered");
-        alert_pane(&mut mgr, pane_id, event, alert, None);
+        alert_pane(
+            &mut mgr,
+            pane_id,
+            event,
+            alert,
+            None,
+            agent_event == Some(AgentEvent::PermissionRequest),
+        );
     }
     StatusCode::NO_CONTENT.into_response()
 }
@@ -1055,7 +1062,7 @@ pub(crate) fn deliver_pane_alert(
         return;
     }
     tracing::info!(pane_id = %pane_id, event = %event, title = alert.title.as_deref().unwrap_or("-"), "held notification delivered");
-    alert_pane(mgr, pane_id, event, alert, None);
+    alert_pane(mgr, pane_id, event, alert, None, false);
 }
 
 /// Marks the pane and notifies every client, of `task_id` if it's a task's.
@@ -1066,6 +1073,7 @@ pub(crate) fn alert_pane(
     event: String,
     alert: PaneAlert,
     task_id: Option<crate::tasks::TaskId>,
+    literal_body: bool,
 ) -> bool {
     let Some(pane) = mgr.find_pane_mut(pane_id) else {
         return false;
@@ -1074,6 +1082,7 @@ pub(crate) fn alert_pane(
     ws::control::broadcast_state(mgr);
     let msg = ws::control::ServerMessage::PaneNotification {
         neutral: alert.neutral,
+        literal_body,
         pane_id,
         event,
         level: alert.level,
@@ -1119,6 +1128,7 @@ pub(crate) async fn api_notify(
     let mgr = state.read().await;
     let msg = ws::control::ServerMessage::Notification {
         neutral: false,
+        literal_body: false,
         level,
         title,
         body: cap_text(body.body, 1000),
@@ -2619,6 +2629,11 @@ mod pane_notification_tests {
                     assert_eq!(
                         event["neutral"],
                         matches!(title, "Claude finished" | "Claude is waiting for you"),
+                        "{title}"
+                    );
+                    assert_eq!(
+                        event["literal_body"],
+                        title.starts_with("Permission:") || title == "Claude needs permission",
                         "{title}"
                     );
                     titles.push(title.to_string());

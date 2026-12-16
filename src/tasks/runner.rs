@@ -1492,6 +1492,8 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
         AttentionReason::AgentError => NotificationLevel::Error,
         _ => NotificationLevel::Attention,
     };
+    // A blocked agent's message can be the command awaiting permission.
+    let literal_body = reason == AttentionReason::Blocked;
     let title = format!("Task #{id} needs you: {title}");
     // Marked like an agent's alert, so no toast shows while its pane is in
     // view; a click shows the task.
@@ -1502,12 +1504,20 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
             title: Some(title.clone()),
             body: body.clone(),
         };
-        if crate::server::alert_pane(&mut mgr, pane_id, "TaskAttention".into(), alert, Some(id)) {
+        if crate::server::alert_pane(
+            &mut mgr,
+            pane_id,
+            "TaskAttention".into(),
+            alert,
+            Some(id),
+            literal_body,
+        ) {
             return;
         }
     }
     let msg = ServerMessage::Notification {
         neutral: false,
+        literal_body,
         level,
         title,
         body,
@@ -1557,6 +1567,7 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
     };
     let msg = ServerMessage::Notification {
         neutral: matches!(what, Announcing::Ready),
+        literal_body: false,
         level,
         title,
         body: None,
@@ -3859,6 +3870,7 @@ mod tests {
         assert_eq!(event["pane_id"], pane.to_string());
         assert_eq!(event["level"], "attention");
         assert_eq!(event["body"], "Which one?");
+        assert_eq!(event["literal_body"], false);
         // A click shows the task.
         assert_eq!(event["task_id"], task.id);
         assert!(event["title"]
@@ -3868,6 +3880,14 @@ mod tests {
         // Marked unread, as an agent's own alert would be.
         let unread = state.read().await.find_pane(pane).unwrap().unread.clone();
         assert_eq!(unread.unwrap().body.as_deref(), Some("Which one?"));
+
+        let command = "echo `pwd`";
+        let blocked = (AttentionReason::Blocked, Some(command.into()), Some(pane));
+        attend(&state, &task, Some(blocked)).await;
+        let event = next();
+        assert_eq!(event["event"], "TaskAttention");
+        assert_eq!(event["body"], command);
+        assert_eq!(event["literal_body"], true);
 
         let checks = (
             AttentionReason::ChecksFailed,

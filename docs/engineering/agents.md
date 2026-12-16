@@ -200,9 +200,9 @@ own flag because a pane can retain an earlier, more severe alert.
 
 `frontend/src/lib/notificationText.ts` converts Markdown to plain text for
 toasts and OS notifications. Toasts also use the HTTP(S) destinations.
-A truncated Markdown destination leaves the label as plain text. Both
-paths display `PermissionRequest` bodies literally because they can contain
-shell commands.
+A truncated Markdown destination leaves the label as plain text. The server sets
+`literal_body` on permission requests and blocked task alerts, which can
+contain shell commands. Both paths keep their text intact.
 
 ## Plan limits
 

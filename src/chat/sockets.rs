@@ -340,7 +340,7 @@ fn alert_permissions(
             title: Some("Permission needed".into()),
             body: Some("Codex is waiting for your approval.".into()),
         };
-        crate::server::alert_pane(mgr, pane_id, "PermissionRequest".into(), alert, None);
+        crate::server::alert_pane(mgr, pane_id, "PermissionRequest".into(), alert, None, true);
     }
 }
 

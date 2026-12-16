@@ -50,9 +50,9 @@ function bareLinks(text: string): Part[] {
   return parts;
 }
 
-export function notificationParts(source: string, event?: string): Part[] {
+export function notificationParts(source: string, literal = false): Part[] {
   // Permission bodies can be shell commands. Even backticks are significant.
-  if (event === 'PermissionRequest') return [{ text: source }];
+  if (literal) return bareLinks(source);
 
   // Hold code and links out of the prose so emphasis can span them.
   let code = 0xe000;
@@ -86,8 +86,8 @@ export function notificationParts(source: string, event?: string): Part[] {
   return parts;
 }
 
-export function plainNotification(source: string, event?: string) {
-  return notificationParts(source, event)
+export function plainNotification(source: string, literal = false) {
+  return notificationParts(source, literal)
     .map((part) => part.text)
     .join('');
 }
