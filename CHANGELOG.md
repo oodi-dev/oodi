@@ -17,9 +17,10 @@ actions, saved state, and API types can change in any release.
   Single sign-on in the docs
   ([#469](https://github.com/oodi-dev/oodi/pull/469)).
 - Team mode: when you turn on single sign-on, members who joined with a passkey
-  link their company account once and keep their tasks and home. From then on
-  only admins have passkeys, and invites are off. Settings → Members shows how
-  each person signs in
+  link their company account once and keep their tasks and home. Tell them to sign
+  in with their passkey first: starting with the company account makes a second,
+  separate member. From then on only admins have passkeys, and invites are off.
+  Settings → Members shows how each person signs in
   ([#470](https://github.com/oodi-dev/oodi/pull/470)).
 - Team mode: with single sign-on, oodi asks the provider about once an hour
   whether it still admits each linked member, and follows their role. Someone it
