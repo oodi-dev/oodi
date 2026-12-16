@@ -283,7 +283,7 @@ mod tests {
                 "Bob's"
             );
         }
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -388,12 +388,13 @@ mod tests {
         assert_eq!(second.entries[0].actor, "pane");
         assert_eq!(second.next, None);
         assert!(page(Filter {
-            until: Some(runner.time),
+            // The earlier event's: they can fall in different seconds.
+            until: Some(second.entries[0].time),
             ..filter
         })
         .entries
         .is_empty());
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -419,7 +420,7 @@ mod tests {
         assert_eq!(count("sign_in.failed"), 10000);
         assert_eq!(count("sign_in"), 2);
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -461,7 +462,7 @@ mod tests {
         assert_eq!(page.entries.len(), 1);
         assert_eq!(page.entries[0].actor, "admin");
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -486,7 +487,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["task.canceled", "task.created"]
         );
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -521,7 +522,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["task.canceled", "task.started", "task.created"]
         );
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -560,7 +561,7 @@ mod tests {
         assert_eq!(merged[0].actor, "server");
         assert_eq!(merged[0].member, Some(f.bob));
         assert_eq!(page.entries[0].member, Some(f.ada));
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     #[tokio::test]
@@ -582,7 +583,7 @@ mod tests {
         }
         assert!(f.team.store().invites.is_empty());
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     /// A save that fails leaves everything as it was, on disk too.
@@ -621,7 +622,7 @@ mod tests {
             1
         );
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     /// Two admins removing Bob at once: one does, to themselves.
@@ -641,7 +642,7 @@ mod tests {
         let to = won.to.map(|to| to.id);
         assert_eq!(f.owners().await[0][0], to);
         assert_eq!(f.owners().await[0][3], to);
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     /// A request dropped while it waits for the manager still removes them
@@ -666,7 +667,7 @@ mod tests {
             .expect("the removal stopped with its request");
         assert!(!f.is_member(f.bob));
         assert_eq!(f.owners().await[0][0], Some(f.ada));
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     /// An admin removing themselves, who owns every pane: the session that
@@ -702,7 +703,7 @@ mod tests {
             .collect();
         assert_eq!(owners, [Some(f.ada)]);
         drop(mgr);
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 
     /// Work published after the handover, for a member who's gone, is
@@ -716,6 +717,6 @@ mod tests {
         assert!(refused.contains("removed"), "{refused}");
         assert!(f.team.check_owner(Some(f.ada)).is_ok());
         assert!(f.team.check_owner(None).is_ok());
-        std::fs::remove_dir_all(&f.dir).unwrap();
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 }

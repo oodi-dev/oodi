@@ -30,11 +30,12 @@ impl Fixture {
         let dir = std::env::temp_dir().join(format!("oodi-real-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("state/oodi/chats")).unwrap();
         std::fs::create_dir_all(dir.join("config/oodi")).unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // Below the ports systems give out, which another program could get
+        // before the server has this one.
+        let port = std::iter::repeat_with(|| 20_000 + (uuid::Uuid::new_v4().as_u128() % 12_000))
+            .map(|port| port as u16)
+            .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+            .unwrap();
         Self {
             dir,
             port,

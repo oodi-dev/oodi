@@ -316,11 +316,18 @@ async function checkRequestFocus(page: Page) {
     }
   }
   await page.setViewportSize({ width: 375, height: 420 });
-  await say(page, pane, 'async question pair');
+  await settled(page);
   const panel = chat.locator('[data-chat-requests]');
   const scroller = chat.locator('[data-chat-scroller]');
   const bottom = () =>
     until('following the dock', () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+  // A resize amid the last reply's scrolling can stop the chat following.
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await bottom();
+  await until('following after the resize', () =>
+    scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring')),
+  );
+  await say(page, pane, 'async question pair');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await panel.getByText('1 of 2').waitFor();
   await panel.getByText('Which color?').waitFor();
