@@ -1,6 +1,13 @@
 use std::process::Command;
 
 fn main() {
+    // Windows gives the main thread 1 MB, which a debug build's `main`
+    // overflows. Others give it 8 MB.
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
+        let stack = if msvc { "/STACK:" } else { "-Wl,--stack," };
+        println!("cargo:rustc-link-arg-bins={stack}8388608");
+    }
     println!("cargo:rerun-if-env-changed=OODI_UPDATE_PROTOCOL");
     // Protocol generation must not depend on compiling a frontend that still
     // imports the previous generated contract. rust_embed only needs a folder
