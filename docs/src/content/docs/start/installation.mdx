@@ -413,11 +413,16 @@ and you can run `oodi upgrade` later.
 
 On macOS you can switch from an oodi pane. Changes to Home Manager's
 launch wrapper or the default coreutils store path keep your shells running.
-Changing service arguments or environment variables, such as the port or
-`SHELL`, requires a restart. If a restart is needed, including after a failed
-upgrade, launchd waits for activation to finish and then replaces the service.
-This ends running shells. Check `~/Library/Logs/oodi-reload.log` if the
-server doesn't come back. If activation was interrupted, run the switch again.
+The same goes for a rebuild that changes only the store hash of
+`service.shell` or `home.sessionVariables.SHELL`. New panes keep using the
+previous shell build until the service reloads or you log in again.
+
+Changing the port, choosing a different shell, or changing an explicit
+`service.environment` value requires a restart. For these changes and failed
+upgrades, launchd waits for activation to finish, including the outer system
+activation under nix-darwin. It then replaces the service, ending running
+shells. Check `~/Library/Logs/oodi-reload.log` if the server doesn't come back.
+If activation was interrupted, run the switch again.
 
 #### Unreleased versions
 

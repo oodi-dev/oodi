@@ -12,7 +12,8 @@ receipt=${7-}
 trap '/bin/launchctl remove "$job"' EXIT
 exec >>"$log" 2>&1
 echo "$(/bin/date) Waiting for $caller before reloading $target"
-while kill -0 "$caller" 2>/dev/null; do /bin/sleep 0.2; done
+# The outer nix-darwin activation belongs to root.
+while /bin/ps -p "$caller" -o pid= >/dev/null; do /bin/sleep 0.2; done
 
 # A later switch may have superseded this request.
 if [ -n "$state" ] && [ "$(cat "$state/pending" 2>/dev/null)" != "$job" ]; then

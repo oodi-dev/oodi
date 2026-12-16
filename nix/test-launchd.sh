@@ -28,6 +28,9 @@ cli() {
 pid() {
     launchctl print "$target" 2>/dev/null | awk '$1 == "pid" {print $3}'
 }
+unloaded() {
+    ! launchctl print "$target" >/dev/null 2>&1
+}
 ready() {
     [[ -n $(pid) && $(pid) != "$old" && ! -e "$state/pending" ]] &&
         cli list-panes -a >/dev/null 2>&1
@@ -56,14 +59,17 @@ build change "$((port+1))"
 build refuse "$((port+1))"
 build fail "$((port+1))"
 build outside "$((port+2))"
+build shellA "$((port+2))"
+build shellB "$((port+2))"
 old=
 first/switch "$dir/first"
 wait_for ready
 # Recreate the old module's separate markers.
-read -r definition package < "$state/applied"
+read -r definition package < first/legacy
 echo "$definition" > "$dir/.local/state/oodi/service-definition"
 echo "$package" > "$dir/.local/state/oodi/service-package"
-rm "$state/applied"
+rm "$state/applied" "$state/installed"
+ln -s "$dir/first" previous
 old=$(pid)
 inside "echo \$\$ > $dir/before"
 switch upgrade
@@ -80,7 +86,17 @@ cmp "Library/LaunchAgents/$label.plist" "upgrade/LaunchAgents/$label.plist"
 inside "INTERRUPT=1 $dir/change/switch $dir/change || touch $dir/interrupted"
 wait_for test -f interrupted
 test "$(pid)" = "$old"
-switch change
+# Model nix-darwin doing more work after the user activation returns.
+cat > activate <<'EOF'
+#!/bin/bash
+set -e
+dir=${0%/*}
+/bin/bash -c '"$1/change/switch" "$1/change"; exit $?' bash "$dir"
+sleep 1
+touch "$dir/system.finished"
+EOF
+inside "/bin/bash $dir/activate > $dir/change.log 2>&1"
+wait_for test -f system.finished
 wait_for ready
 launchctl print "$target" | grep -- "--port $((port+1)) " >/dev/null
 old=$(pid)
@@ -94,6 +110,37 @@ old=$(pid)
 outside/switch "$dir/outside"
 wait_for ready
 launchctl print "$target" | grep -- "--port $((port+2)) " >/dev/null
+# An old module and another installer both replace the same launchd label.
+# Neither updates this module's applied record.
+for installer in rollback foreign; do
+    old=$(pid)
+    launchctl bootout "$target"
+    wait_for unloaded
+    plist="Library/LaunchAgents/$label.plist"
+    if [[ "$installer" == rollback ]]; then
+        cp -f "first/LaunchAgents/$label.plist" "$plist"
+        ln -sfn "$dir/first" previous
+        echo "$definition" > .local/state/oodi/service-definition
+        echo "$package" > .local/state/oodi/service-package
+    else
+        cp -f "change/LaunchAgents/$label.plist" "$plist"
+        ln -sfn "$dir/outside" previous
+    fi
+    launchctl bootstrap "gui/$UID" "$dir/$plist"
+    wait_for ready
+    old=$(pid)
+    outside/switch "$dir/outside"
+    wait_for ready
+    launchctl print "$target" | grep -- "--port $((port+2)) " >/dev/null
+done
+
+old=$(pid)
+shellA/switch "$dir/shellA"
+wait_for ready
+old=$(pid)
+switch shellB
+test "$(pid)" = "$old"
+test -L "$state/roots/"*-bash
 launchctl bootout "$target"
 trap - EXIT
 rm -rf "$dir"

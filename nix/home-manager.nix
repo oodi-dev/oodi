@@ -1,5 +1,6 @@
 {
   config,
+  darwinConfig,
   lib,
   pkgs,
   ...
@@ -17,8 +18,9 @@ let
 
   settingsFormat = pkgs.formats.toml { };
 
-  programArguments =
-    exe:
+  programArguments = argumentsWithShell cfg.service.shell;
+  argumentsWithShell =
+    shell: exe:
     [
       exe
     ]
@@ -31,8 +33,8 @@ let
     ]
     ++ lib.optional (cfg.service.profile != null) "--profile"
     ++ lib.optional (cfg.service.profile != null) cfg.service.profile
-    ++ lib.optional (cfg.service.shell != null) "--shell"
-    ++ lib.optional (cfg.service.shell != null) (toString cfg.service.shell)
+    ++ lib.optional (shell != null) "--shell"
+    ++ lib.optional (shell != null) (toString shell)
     ++ lib.optional cfg.service.tailscale "--tailscale"
     ++ cfg.service.extraArgs;
 
@@ -70,15 +72,29 @@ let
 
   configFile = settingsFormat.generate "oodi-config.toml" cfg.settings;
 
-  # Everything an in-place upgrade can't change, since it keeps the running
-  # server's arguments and environment.
+  # Only ignore shell store hashes on Darwin. Keep names, versions,
+  # executables and explicit service.environment values significant.
+  shellIdentity =
+    placeholder: shell:
+    let
+      match = builtins.match "/nix/store/[a-z0-9]{32}-(.*)" (toString shell);
+    in
+    if isDarwin && shell != null && match != null then
+      "/nix/store/${placeholder}-${builtins.head match}"
+    else
+      shell;
   definitionJSON =
     environment:
     builtins.toJSON {
-      arguments = programArguments "oodi";
+      arguments = argumentsWithShell (shellIdentity "@shellHash@" cfg.service.shell) "oodi";
       inherit environment;
     };
-  serviceDefinition = builtins.hashString "sha256" (definitionJSON serviceEnvironment);
+  definitionEnvironment =
+    serviceEnvironment
+    // lib.optionalAttrs (configuredShell != null && !(cfg.service.environment ? SHELL)) {
+      SHELL = toString (shellIdentity "@envHash@" configuredShell);
+    };
+  serviceDefinition = builtins.hashString "sha256" (definitionJSON definitionEnvironment);
   upgradeCommand = lib.escapeShellArgs (
     [ (lib.getExe cfg.package) ]
     ++ lib.optionals (cfg.service.profile != null) [
@@ -93,8 +109,8 @@ let
   darwinService = cfg.service.enable && isDarwin;
   # Recognize the previous module's definition on the first switch.
   legacyDefinition = definitionJSON (
-    serviceEnvironment
-    // {
+    definitionEnvironment
+    // lib.optionalAttrs (!(cfg.service.environment ? PATH)) {
       PATH = lib.replaceStrings [ coreutilsBin ] [ "@coreutils@" ] defaultEnvironment.PATH;
     }
   );
@@ -366,9 +382,7 @@ in
           oodiState=${lib.escapeShellArg "${config.xdg.stateHome}/home-manager/oodi"}
           oodiDefinition=${serviceDefinition}
           oodiReceipt="$oodiDefinition ${cfg.package}"
-          oodiLegacy=${
-            lib.escapeShellArg (lib.optionalString (!(cfg.service.environment ? PATH)) legacyDefinition)
-          }
+          oodiLegacy=${lib.escapeShellArg legacyDefinition}
           oodiPrepareAgent
         fi
       ''
@@ -380,6 +394,8 @@ in
           if [[ ! -v DRY_RUN ]]; then
             oodiLog=${lib.escapeShellArg "${config.home.homeDirectory}/Library/Logs/oodi-reload.log"}
             oodiHelper=${lib.escapeShellArg (builtins.readFile ../src/reload-launchd.sh)}
+            oodiCaller=$$
+            ${lib.optionalString (darwinConfig != null) "oodiFindSystemActivation"}
             oodiUpgradeAgent ${upgradeCommand}
           fi
         ''

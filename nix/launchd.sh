@@ -4,20 +4,42 @@ oodiRecordService() {
     mv -f "$oodiState/applied.new" "$oodiState/applied"
 }
 
-# Recognize the old module's PATH before replacing the installed plist.
+# Reconstruct the old module's hash with the installed store paths.
 oodiReadLegacyService() {
-    local previous oldPath hash
+    local previous oldPath hash legacy=$oodiLegacy
     previous=$(cat "$oodiDir/service-definition")
-    if [[ -n "$oodiLegacy" ]]; then
-        oldPath=$(/usr/bin/plutil -extract EnvironmentVariables.PATH raw "$oodiPlist" 2>/dev/null || true)
-        if [[ "$oldPath" =~ :(/nix/store/[^:]+-coreutils-[^:]+/bin): ]]; then
-            hash=$(printf %s "${oodiLegacy/@coreutils@/${BASH_REMATCH[1]}}" | sha256sum)
-            if [[ "$previous" == "${hash%% *}" ]]; then
-                previous=$oodiDefinition
-            fi
-        fi
+    oldPath=$(/usr/bin/plutil -extract EnvironmentVariables.PATH raw "$oodiPlist" 2>/dev/null || true)
+    if [[ "$oldPath" =~ :(/nix/store/[^:]+-coreutils-[^:]+/bin): ]]; then
+        legacy=${legacy/@coreutils@/${BASH_REMATCH[1]}}
+    fi
+    oldPath=$(/usr/bin/plutil -extract EnvironmentVariables.SHELL raw "$oodiPlist" 2>/dev/null || true)
+    if [[ "$oldPath" =~ ^/nix/store/([a-z0-9]{32})- ]]; then
+        legacy=${legacy/@envHash@/${BASH_REMATCH[1]}}
+    fi
+    oldPath=$(/usr/bin/plutil -extract ProgramArguments.2 raw "$oodiPlist" 2>/dev/null || true)
+    if [[ "$oldPath" =~ --shell[[:space:]]+/nix/store/([a-z0-9]{32})- ]]; then
+        legacy=${legacy/@shellHash@/${BASH_REMATCH[1]}}
+    fi
+    hash=$(printf %s "$legacy" | sha256sum)
+    if [[ "$previous" == "${hash%% *}" ]]; then
+        previous=$oodiDefinition
     fi
     oodiRecordService "$previous $(cat "$oodiDir/service-package" 2>/dev/null || true)"
+}
+
+# An old-generation switch can replace just the package, leaving the
+# plist identical. Include its markers in the fingerprint too.
+oodiFingerprint() {
+    {
+        cat "$oodiPlist"
+        if [[ -f "$oodiDir/service-package" ]]; then cat "$oodiDir/service-package"; fi
+        if [[ -f "$oodiDir/service-definition" ]]; then cat "$oodiDir/service-definition"; fi
+    } | sha256sum
+}
+
+oodiRecordPlist() {
+    oodiFingerprint > "$oodiState/installed.new"
+    mv -f "$oodiState/installed.new" "$oodiState/installed"
 }
 
 oodiPrepareAgent() {
@@ -29,8 +51,16 @@ oodiPrepareAgent() {
         return 0
     fi
     oodiLoaded=true
-    if [[ ! -f "$oodiState/applied" && -f "$oodiDir/service-definition" ]]; then
+    if [[ -f "$oodiState/installed" ]]; then
+        # A rollback or another installer may have reloaded the label.
+        if [[ ! -f "$oodiPlist" || "$(oodiFingerprint)" != "$(<"$oodiState/installed")" ]]; then
+            oodiRecordService ""
+        fi
+    elif [[ -n ${oldGenPath:-} && -f "$oodiDir/service-definition" ]] &&
+        cmp -s "$oodiPlist" "$oldGenPath/LaunchAgents/${oodiPlist##*/}"; then
         oodiReadLegacyService
+    else
+        oodiRecordService ""
     fi
 
     # A login may have replaced the loaded definition since the last switch.
@@ -40,6 +70,7 @@ oodiPrepareAgent() {
         fi
     done
     if cmp -s "$oodiSource" "$oodiPlist"; then
+        oodiRecordPlist
         return 0
     fi
 
@@ -54,6 +85,23 @@ oodiPrepareAgent() {
     # setupLaunchAgents skips a loaded agent with a matching plist.
     install -Dm444 -T "$oodiSource" "$oodiPlist.new"
     mv -f "$oodiPlist.new" "$oodiPlist"
+    oodiRecordPlist
+}
+
+# nix-darwin still has other users and /run/current-system to update
+# after launchctl asuser and sudo return to its activation shell.
+oodiFindSystemActivation() {
+    local pid=$PPID parent uid exe command
+    while (( pid > 1 )); do
+        read -r parent uid exe command < <(/bin/ps -ww -p "$pid" -o ppid=,uid=,comm=,args=) || break
+        # macOS may hide the arguments of the root-owned activation shell.
+        if [[ "$command" =~ ^([^[:space:]]*/bash[[:space:]]+)?/[^[:space:]]+/activate([[:space:]]|$) ]] ||
+            [[ $uid == 0 && ${exe##*/} == bash && "$command" != *" "* ]]; then
+            oodiCaller=$pid
+            return 0
+        fi
+        pid=$parent
+    done
 }
 
 oodiUpgradeAgent() {
@@ -62,6 +110,7 @@ oodiUpgradeAgent() {
     if ! $oodiLoaded; then
         # Home Manager just bootstrapped the current generation.
         rm -f "$oodiState/roots/"*
+        oodiRecordPlist
         oodiRecordService "$oodiReceipt"
         return
     fi
@@ -84,6 +133,6 @@ oodiUpgradeAgent() {
     job="${oodiTarget##*/}.reload.$$"
     echo "$job" > "$oodiState/pending"
     /bin/launchctl submit -l "$job" -- /bin/sh -c "$oodiHelper" \
-        oodi-reload "$job" "$$" "$oodiTarget" "$oodiPlist" "$oodiLog" "$oodiState" "$oodiReceipt"
+        oodi-reload "$job" "$oodiCaller" "$oodiTarget" "$oodiPlist" "$oodiLog" "$oodiState" "$oodiReceipt"
     warnEcho "oodi will restart after activation; see $oodiLog"
 }

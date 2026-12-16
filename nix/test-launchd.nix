@@ -21,10 +21,22 @@ let
     "/usr/sbin"
     "/sbin"
   ];
+  shell = pkgs.writeShellScriptBin "bash" ''
+    # ${variant}
+    exec /bin/bash "$@"
+  '';
+  shellTest = pkgs.lib.hasPrefix "shell" variant;
+  useStoreShell =
+    shellTest
+    || builtins.elem variant [
+      "first"
+      "upgrade"
+    ];
+  packageVariant = if shellTest then "shell" else variant;
   package = pkgs.writeShellScriptBin "oodi" ''
     if [[ "$*" == *upgrade ]]; then
-      echo ${variant} >> ${home}/attempts
-      case ${variant} in
+      echo ${packageVariant} >> ${home}/attempts
+      case ${packageVariant} in
         fail) exit 1 ;;
         refuse) exit 3 ;;
       esac
@@ -34,11 +46,12 @@ let
   inherit
     (import <home-manager/modules> {
       inherit pkgs;
-      extraSpecialArgs.darwinConfig = null;
+      extraSpecialArgs.darwinConfig = if variant == "change" then { } else null;
       configuration = {
         imports = [ ./home-manager.nix ];
         home = {
           username = "oodi-test";
+          sessionVariables = pkgs.lib.optionalAttrs useStoreShell { SHELL = "${shell}/bin/bash"; };
           homeDirectory = home;
           stateVersion = "26.05";
         };
@@ -47,7 +60,7 @@ let
           inherit package;
           service = {
             profile = "launchd-test";
-            shell = "/bin/bash";
+            shell = if useStoreShell then "${shell}/bin/bash" else "/bin/bash";
             inherit port;
             environment = {
               OODI_NO_UPDATE_CHECK = "1";
@@ -59,6 +72,13 @@ let
     })
     config
     ;
+  agent = config.launchd.agents.oodi.config;
+  oldDefinition = builtins.hashString "sha256" (
+    builtins.toJSON {
+      arguments = [ "oodi" ] ++ builtins.tail agent.ProgramArguments;
+      environment = agent.EnvironmentVariables;
+    }
+  );
   a = config.home.activation;
   tools = with pkgs; [
     coreutils
@@ -71,6 +91,7 @@ let
     set -euo pipefail
     export HOME=${home} PATH=${pkgs.lib.makeBinPath tools}:/nix/var/nix/profiles/default/bin:/bin:/usr/bin
     newGenPath="$1"
+    if [[ -e "$HOME/previous" ]]; then oldGenPath="$HOME/previous"; fi
     run() { if [[ ! -v DRY_RUN ]]; then "$@"; fi; }
     warnEcho() { echo "$@"; }
     verboseEcho() { :; }
@@ -91,6 +112,7 @@ pkgs.runCommand "oodi-test-switch" { } ''
   mkdir -p $out
   ${config.home.extraBuilderCommands}
   ${pkgs.lib.optionalString (variant == "first") ''
+    echo "${oldDefinition} ${package}" > "$out/legacy"
     mv "$out/LaunchAgents" "$out/original"
     mkdir "$out/LaunchAgents"
     sed -E 's|/nix/store/[a-z0-9]+-launchd-certificate-environment|${wrapper}|g' \

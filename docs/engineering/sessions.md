@@ -344,12 +344,22 @@ prunes stale roots after login. Home Manager handles initial bootstrap and
 removal. The default coreutils bin directory uses a stable home symlink.
 
 `$XDG_STATE_HOME/home-manager/oodi/applied` records the definition hash and
-package together after bootstrap or a successful upgrade. The first switch
-checks the old hash with the installed coreutils path before replacing it.
-A different definition or failed upgrade (except status 3) submits
-`src/reload-launchd.sh` to launchd. It waits for the activation PID to exit
-before bootout, so later steps can finish. Only successful bootstrap commits
-the new record. A later switch supersedes a waiting job via `pending`.
+package together after bootstrap or a successful upgrade. Its sibling
+`installed` fingerprints the staged plist and legacy markers. If a rollback
+or another installer changes them, discard the applied record. Staging
+updates only the fingerprint, so an interrupted switch can retry. Import
+legacy markers only when the previous generation matches the installed
+plist, reconstructing its hash with the installed coreutils and shell paths.
+
+On Darwin the definition ignores the store hash of `service.shell` and
+`home.sessionVariables.SHELL`. GC roots keep the loaded shell available for
+new panes until reload or login. Explicit `service.environment` overrides
+remain significant. A different definition or failed upgrade (except status 3)
+submits `src/reload-launchd.sh` to launchd. Under nix-darwin, walk the parent
+processes to find the outer activation shell. The job uses `ps` to wait
+for that root-owned PID before bootout, so later steps can finish. Only
+successful bootstrap commits the new record. A later switch supersedes a
+waiting job via `pending`.
 `oodi install` from a pane submits the same script without Home Manager state.
 
 On a Mac with `nixpkgs` and `home-manager` on `NIX_PATH`, run
