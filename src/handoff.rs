@@ -34,7 +34,7 @@ use crate::ws::control::ServerMessage;
 use crate::AppState;
 
 /// Bump on any change to the handoff file.
-pub const VERSION: u32 = 29;
+pub const VERSION: u32 = 30;
 const ENV: &str = "OODI_HANDOFF";
 
 struct Context {

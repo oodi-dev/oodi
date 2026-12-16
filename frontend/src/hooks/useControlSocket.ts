@@ -9,6 +9,7 @@ import { needsPasskey } from '../components/AuthGate';
 import { openInEditor } from '../lib/openInEditor';
 import { revealInEditor } from '../lib/nativeEditor/reveal';
 import { vscodeRequestEditor } from '../lib/vscodeFallback';
+import { plainNotification } from '../lib/notificationText';
 import { atLeast, dismissNotification } from '../lib/notifications';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
@@ -45,7 +46,7 @@ function findPane(sessions: SessionSnapshot[], paneId: string): PaneSnapshot | u
 }
 
 const sameAlert = (a: PaneAlert | null, b: PaneAlert | null) =>
-  a?.level === b?.level && a?.title === b?.title && a?.body === b?.body;
+  a?.neutral === b?.neutral && a?.level === b?.level && a?.title === b?.title && a?.body === b?.body;
 
 /**
  * Dismisses pane toasts once the pane is gone, acknowledged, or working again.
@@ -177,7 +178,7 @@ export function useControlSocket() {
       const taskShown = (taskId: number | undefined, away: boolean) =>
         taskId != null && !away && window.location.pathname === taskPath(taskId);
       const notifyOs = (
-        msg: { level: NotificationLevel; body: string | null; os_client: number | null },
+        msg: { literal_body: boolean; level: NotificationLevel; body: string | null; os_client: number | null },
         title: string,
         tag?: string,
         onClick?: () => void,
@@ -193,7 +194,10 @@ export function useControlSocket() {
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted'
         ) {
-          const notification = new Notification(title, { body: msg.body ?? undefined, tag });
+          const notification = new Notification(plainNotification(title), {
+            body: msg.body == null ? undefined : plainNotification(msg.body, msg.literal_body),
+            tag,
+          });
           notification.onclick = () => {
             window.focus();
             onClick?.();
@@ -266,7 +270,9 @@ export function useControlSocket() {
               const label = msg.title || msg.event;
               // One per pane: a newer one replaces it, as the OS notification's tag does.
               showToast(label, msg.level, {
+                neutral: msg.neutral,
                 body: msg.body ?? undefined,
+                literalBody: msg.literal_body,
                 paneId: msg.pane_id,
                 taskId,
                 id: paneToastId(paneId),
@@ -287,6 +293,8 @@ export function useControlSocket() {
           );
           if (!taskShown(taskId, !windowAttended())) {
             showToast(msg.title, msg.level, {
+              literalBody: msg.literal_body,
+              neutral: msg.neutral,
               body: msg.body ?? undefined,
               taskId,
               ...(taskId != null && { id: taskToastId(taskId) }),

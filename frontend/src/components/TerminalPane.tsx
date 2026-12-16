@@ -345,7 +345,7 @@ export function TerminalPane({
       s.allSessions
         .find((session) => session.id === sessionId)
         ?.windows.flatMap((win) => win.panes)
-        .find((pane) => pane.id === paneId)?.unread?.level ?? null,
+        .find((pane) => pane.id === paneId)?.unread ?? null,
   );
 
   const accentGlow = withAlpha(borderColor, 0.2);

@@ -331,7 +331,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                 />
                 {updateLabel && (
                   <StatusDot
-                    variant="warning"
+                    variant="accent"
                     label={updateLabel}
                     // The button's name already says it.
                     aria-hidden

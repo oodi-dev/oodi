@@ -199,7 +199,10 @@ interface AppStore {
   showToast: (
     message: string,
     level?: NotificationLevel,
-    opts?: Pick<Notification, 'body' | 'paneId' | 'taskId' | 'persistent' | 'id' | 'action'>,
+    opts?: Pick<
+      Notification,
+      'neutral' | 'literalBody' | 'body' | 'paneId' | 'taskId' | 'persistent' | 'id' | 'action'
+    >,
   ) => void;
   toggleLatex: (paneId: string) => void;
   setFileBrowserOpen: (

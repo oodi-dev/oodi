@@ -346,6 +346,9 @@ impl NotificationLevel {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct PaneAlert {
+    /// Attention without a warning, such as a finished turn.
+    #[serde(default)]
+    pub neutral: bool,
     pub level: NotificationLevel,
     pub title: Option<String>,
     pub body: Option<String>,

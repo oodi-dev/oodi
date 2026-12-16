@@ -95,6 +95,60 @@ try {
     assert.equal(await toasts(active).count(), 0);
   });
 
+  await step('finished turns are blue with linked text and permissions stay yellow', async () => {
+    const hook = async (event: object) => {
+      const response = await fetch(`${url}/api/panes/${otherPaneId}/notify`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ agent: 'claude', session_id: 'toast', ...event }),
+      });
+      assert.equal(response.status, 204);
+      await settled(active);
+    };
+    // Make this the OS target, then look away without leaving the page.
+    await active.evaluate(() => {
+      (window as any).Notification = class {
+        static permission = 'granted';
+        constructor(title: string, options: NotificationOptions) {
+          (window as any).lastNotification = { title, body: options.body };
+        }
+      };
+    });
+    const lastNotification = () => active.evaluate(() => (window as any).lastNotification);
+    await setFocused(active, true);
+    await settled(active);
+    await setFocused(active, false);
+    const link = 'https://github.com/oodi-dev/oodi/pull/77';
+    await hook({ hook_event_name: 'Stop', last_assistant_message: `Merged ([PR #77](${link}))` });
+    assert.deepEqual(await lastNotification(), { title: 'Claude finished', body: 'Merged (PR #77)' });
+    const finished = toasts(active).filter({ hasText: 'Claude finished' });
+    assert.equal(await finished.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'accent');
+    assert.equal(await finished.getByRole('link', { name: 'PR #77' }).getAttribute('href'), link);
+    const unread = active.locator('[aria-label="Terminal controls"] [role="img"][aria-label^="Merged"]');
+    assert.equal(await unread.getAttribute('data-variant'), 'success');
+    const status = `${url}/api/panes/${otherPaneId}/agent-status`;
+    assert.equal((await active.request.post(status, { headers, data: { state: 'blocked' } })).status(), 204);
+    await settled(active);
+    assert.equal(
+      await active
+        .locator('[aria-label="Terminal controls"] [aria-label="Agent blocked"]')
+        .getAttribute('data-variant'),
+      'warning',
+    );
+    assert.equal((await active.request.delete(status, { headers })).status(), 204);
+    await settled(active);
+    await hook({ hook_event_name: 'UserPromptSubmit' });
+    await hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt' });
+    const blocked = toasts(active).filter({ hasText: 'Claude needs permission' });
+    assert.equal(await blocked.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'warning');
+    await hook({ hook_event_name: 'UserPromptSubmit' });
+    const command = 'grep -E "foo[a-z](bar|baz)" src && echo `pwd`';
+    await hook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } });
+    await toasts(active).getByText(command, { exact: true }).waitFor();
+    assert.deepEqual(await lastNotification(), { title: 'Permission: Bash', body: command });
+    await setFocused(active, true);
+  });
+
   await step('a toast acknowledged while a client was away goes on reconnect, despite a newer alert', async () => {
     const notify = (title: string) =>
       fetch(`${url}/api/panes/${otherPaneId}/notify`, {
@@ -145,7 +199,9 @@ try {
       });
       assert(res.ok, `notify: ${res.status}`);
     }
-    await toasts(page).filter({ hasText: `${tag} ${count - 1}` }).waitFor({ timeout: 5000 });
+    await toasts(page)
+      .filter({ hasText: `${tag} ${count - 1}` })
+      .waitFor({ timeout: 5000 });
     await settled(page);
   };
 

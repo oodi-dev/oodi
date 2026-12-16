@@ -111,7 +111,11 @@ default: AgentModel | null, error: string | null, };
 export type NotificationLevel = "info" | "attention" | "success" | "error";
 
 // prettier-ignore
-export type PaneAlert = { level: NotificationLevel, title: string | null, body: string | null, };
+export type PaneAlert = {
+/**
+ * Attention without a warning, such as a finished turn.
+ */
+neutral: boolean, level: NotificationLevel, title: string | null, body: string | null, };
 
 // prettier-ignore
 export type PaneGit = {
@@ -2811,7 +2815,7 @@ export type ServerMessage = { "type": "agent_telemetry", panes: Array<AgentTelem
 /**
  * Stays until dismissed.
  */
-persistent: boolean, } | { "type": "pane_notification", pane_id: string, event: string, level: NotificationLevel, title: string | null, body: string | null,
+persistent: boolean, } | { "type": "pane_notification", neutral: boolean, literal_body: boolean, pane_id: string, event: string, level: NotificationLevel, title: string | null, body: string | null,
 /**
  * The client that should show an OS notification; `None` lets every client decide.
  */
@@ -2819,7 +2823,7 @@ os_client: number | null,
 /**
  * The task it is about, which a click shows.
  */
-task_id: number | null, } | { "type": "notification", level: NotificationLevel, title: string, body: string | null,
+task_id: number | null, } | { "type": "notification", neutral: boolean, literal_body: boolean, level: NotificationLevel, title: string, body: string | null,
 /**
  * The client that should show an OS notification; `None` lets every client decide.
  */

@@ -329,6 +329,7 @@ mod agent_status_tests {
                     agent_id: None,
                     agent_since: Some(1),
                     unread: Some(PaneAlert {
+                        neutral: false,
                         level: NotificationLevel::Attention,
                         title: Some("Done".to_string()),
                         body: Some("private reply".to_string()),

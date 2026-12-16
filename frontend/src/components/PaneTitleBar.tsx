@@ -1,11 +1,11 @@
 import type { AgentState, AgentStatus } from '../state/types';
-import type { NotificationLevel } from '../protocol/messages';
+import { dotVariant } from '../lib/notifications';
 import { Token, type TokenProps } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Layout';
-import { StatusDot, type StatusDotProps } from '@astryxdesign/core/StatusDot';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { Button } from '@astryxdesign/core/Button';
 import { clsx } from 'clsx';
@@ -14,7 +14,7 @@ import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
 import { ForgeBadge } from './ForgeBadge';
-import type { ForgeStatus } from '../generated/protocol';
+import type { PaneAlert, ForgeStatus } from '../generated/protocol';
 
 /** Collapse a home-directory prefix to `~` so cwds read like the shell prompt. */
 function shortCwd(cwd: string | null | undefined): string | null {
@@ -22,13 +22,6 @@ function shortCwd(cwd: string | null | undefined): string | null {
   const collapsed = cwd.replace(/^(?:\/(?:Users|home)|[A-Za-z]:\/Users)\/[^/]+/, '~');
   return collapsed || cwd;
 }
-
-const NOTIFICATION_VARIANTS: Record<NotificationLevel, StatusDotProps['variant']> = {
-  attention: 'warning',
-  error: 'error',
-  success: 'success',
-  info: 'accent',
-};
 
 interface Props {
   index: number;
@@ -39,8 +32,8 @@ interface Props {
   cols: number | null;
   rows: number | null;
   isActive: boolean;
-  /** Level of the pending notification for this pane, or null if none. */
-  notification: NotificationLevel | null;
+  /** Pending notification for this pane, or null if none. */
+  notification: PaneAlert | null;
   /** LaTeX formulas detected on screen; the chip is hidden at 0. */
   latexCount?: number;
   latexOpen?: boolean;
@@ -112,7 +105,10 @@ export function PaneTitleBar({
           />
         )}
         {notification && (
-          <StatusDot variant={NOTIFICATION_VARIANTS[notification]} label={`${notification} notification`} />
+          <StatusDot
+            variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
+            label={`${notification.level} notification`}
+          />
         )}
         {cols && rows ? (
           <Text size="sm" color="secondary" hasTabularNumbers>

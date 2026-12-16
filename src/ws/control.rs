@@ -1415,6 +1415,8 @@ pub enum ServerMessage {
         persistent: bool,
     },
     PaneNotification {
+        neutral: bool,
+        literal_body: bool,
         pane_id: Uuid,
         event: String,
         level: NotificationLevel,
@@ -1428,6 +1430,8 @@ pub enum ServerMessage {
     },
     /// A notification for every client, not tied to a pane.
     Notification {
+        neutral: bool,
+        literal_body: bool,
         level: NotificationLevel,
         title: String,
         body: Option<String>,
