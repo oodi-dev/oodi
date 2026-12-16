@@ -107,6 +107,7 @@ let
 
   label = "com.oodi-dev.server";
   darwinService = cfg.service.enable && isDarwin;
+  launchdState = lib.escapeShellArg "${config.xdg.stateHome}/home-manager/oodi";
   # Recognize the previous module's definition on the first switch.
   legacyDefinition = definitionJSON (
     definitionEnvironment
@@ -134,6 +135,18 @@ in
   # modules, while documenting programs.oodi as the canonical interface.
   imports = [
     (lib.mkAliasOptionModule [ "services" "oodi" ] [ "programs" "oodi" ])
+    # Cleanup also runs when the entire program is disabled.
+    {
+      home.activation.cleanupOodi = lib.mkIf (isDarwin && !(cfg.enable && cfg.service.enable)) (
+        lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
+          oodiState=${launchdState}
+          if [[ ! -v DRY_RUN && -d "$oodiState" ]] &&
+              ! /bin/launchctl print "gui/$UID/${label}" >/dev/null 2>&1; then
+            rm -f "$oodiState/roots/"* "$oodiState/pending" "$oodiState/applied" "$oodiState/installed"
+          fi
+        ''
+      );
+    }
   ];
 
   options.programs.oodi = {
@@ -379,7 +392,7 @@ in
           oodiSource="$newGenPath/LaunchAgents/${label}.plist"
           oodiStateHome=${lib.escapeShellArg serviceEnvironment.XDG_STATE_HOME}
           oodiDir="$oodiStateHome/oodi"
-          oodiState=${lib.escapeShellArg "${config.xdg.stateHome}/home-manager/oodi"}
+          oodiState=${launchdState}
           oodiDefinition=${serviceDefinition}
           oodiReceipt="$oodiDefinition ${cfg.package}"
           oodiLegacy=${lib.escapeShellArg legacyDefinition}

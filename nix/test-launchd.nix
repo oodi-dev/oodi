@@ -59,6 +59,7 @@ let
           enable = true;
           inherit package;
           service = {
+            enable = variant != "disabled";
             profile = "launchd-test";
             shell = if useStoreShell then "${shell}/bin/bash" else "/bin/bash";
             inherit port;
@@ -90,6 +91,7 @@ let
   switch = pkgs.writeShellScript "test-switch" ''
     set -euo pipefail
     export HOME=${home} PATH=${pkgs.lib.makeBinPath tools}:/nix/var/nix/profiles/default/bin:/bin:/usr/bin
+    VERBOSE_ARG=
     newGenPath="$1"
     if [[ -e "$HOME/previous" ]]; then oldGenPath="$HOME/previous"; fi
     run() { if [[ ! -v DRY_RUN ]]; then "$@"; fi; }
@@ -98,10 +100,11 @@ let
     errorEcho() { echo "$@"; }
     run ln -sfn ${package} "$HOME/.nix-profile"
     run ln -sfn ${pkgs.coreutils}/bin "$HOME/.local/share/oodi/coreutils-bin"
-    ${a.prepareOodi.data}
+    ${a.prepareOodi.data or ""}
     ${a.setupLaunchAgents.data}
     if [[ -v INTERRUPT ]]; then exit 1; fi
-    ${a.upgradeOodi.data}
+    ${a.upgradeOodi.data or ""}
+    ${a.cleanupOodi.data or ""}
     # Give a premature bootout a chance to kill activation.
     sleep 0.5
     run touch "$HOME/${variant}.finished"

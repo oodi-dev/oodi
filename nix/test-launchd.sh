@@ -20,7 +20,7 @@ build() {
     nix-build nix/test-launchd.nix -o "$1" --argstr variant "$1" --arg port "$2" \
         --argstr home "$dir" --argstr label "$label"
     if grep -q 'com\.oodi-dev\.server' "$1/switch"; then exit 1; fi
-    test -f "$1/LaunchAgents/$label.plist"
+    if [[ "$1" != disabled ]]; then test -f "$1/LaunchAgents/$label.plist"; fi
 }
 cli() {
     HOME="$dir" XDG_STATE_HOME="$dir/.local/state" bin/oodi --profile launchd-test "$@"
@@ -61,6 +61,7 @@ build fail "$((port+1))"
 build outside "$((port+2))"
 build shellA "$((port+2))"
 build shellB "$((port+2))"
+build disabled "$port"
 old=
 first/switch "$dir/first"
 wait_for ready
@@ -145,7 +146,15 @@ old=$(pid)
 switch shellB
 test "$(pid)" = "$old"
 test -L "$state/roots/"*-bash
-launchctl bootout "$target"
+ln -sfn "$dir/shellB" previous
+DRY_RUN=1 disabled/switch "$dir/disabled"
+test "$(pid)" = "$old"
+test -L "$state/roots/"*-bash
+disabled/switch "$dir/disabled"
+wait_for unloaded
+test ! -e "$plist"
+test ! -e "$state/applied"
+test -z "$(ls -A "$state/roots")"
 trap - EXIT
 rm -rf "$dir"
 echo "LaunchAgent switches passed"

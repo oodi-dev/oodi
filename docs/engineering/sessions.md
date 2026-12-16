@@ -341,7 +341,9 @@ pin the store paths in `launchctl print` first. The installed file may be
 several generations ahead of the loaded certificate wrapper. A kickstart
 still needs that wrapper. A reload releases the roots, and the next switch
 prunes stale roots after login. Home Manager handles initial bootstrap and
-removal. The default coreutils bin directory uses a stable home symlink.
+removal. When the service or program is disabled, `cleanupOodi` releases
+the roots and activation records after the agent is unloaded. The default
+coreutils bin directory uses a stable home symlink.
 
 `$XDG_STATE_HOME/home-manager/oodi/applied` records the definition hash and
 package together after bootstrap or a successful upgrade. Its sibling
