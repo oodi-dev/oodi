@@ -672,6 +672,7 @@ task is paused until you retry. The task needs you in these cases:
 | Conflicts             | The pull request still conflicts with its base after resolutions  |
 | Pull request closed   | The pull request was closed without merging                       |
 | Forge unreachable     | The forge's CLI keeps failing to reach the pull request, or finds none at its address (deleted, moved, or hidden from its login); oodi keeps checking and clears this once it finds it |
+| Repository or worktree gone | The task needs one that isn't at its path any more; the message says how to put it back. Then **Retry** |
 | Error                 | Setup, a push, or the forge's CLI failed; the message says what   |
 
 Under a task's actions is the agent it most wants you to see, the current
@@ -707,7 +708,7 @@ Other actions:
 | Dismiss            | Hides a wait for an answer or an agent error you know is nothing, until the agent works again; if it then stops again without reporting, the task asks again |
 | Mark step done     | Ends the step without the agent's report                                  |
 | Restart step       | Closes the step's pane and starts a new agent for it; a fix, the implementer's own review, a plan revision, or the planner's implementation is sent to it again |
-| Retry              | Tries again after an error, or after you reopen a closed pull request     |
+| Retry              | Tries again after an error, or after you reopen a closed pull request or put back a missing repository or worktree |
 | Merge              | Asks the forge to merge at the commit last checked                       |
 | Add review         | Adds a review stage after the others; see [Changing review stages](#changing-review-stages) |
 | Fix checks         | Has the implementer fix the failed checks once more, or before the rest end |

@@ -37,7 +37,9 @@ If your bashrc replaces them, emit OSC 7 and OSC 133 A/C marks yourself.
   terminal, or use the desktop app.
 - No in-place upgrade. To update, quit oodi and the desktop app, replace
   `oodi.exe` or run the new installer, and start it again. Running shells end;
-  sessions, windows, and pane directories are restored.
+  sessions, windows, and pane directories are restored. From 0.0.252 or earlier,
+  [copy the state](../start/installation.mdx#from-00252-or-earlier) before you
+  start the new one.
 - No [VS Code](../features/vscode.md), [browser](../features/browser.md), or
   [sandboxed sessions](../features/sandbox.md).
 - The [process viewer](../features/process-viewer.md) doesn't count programs

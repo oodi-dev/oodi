@@ -30,7 +30,11 @@ The server keeps the app version it started with. When the app is newer, the
 server's card shows **Upgrade**, which moves it to the app's version in place
 and keeps its shells (macOS and Linux). If the two versions can't hand over in
 place, the server refuses and says why. Then stop and start it, which closes
-its shells, as on Windows. For automatic startup at login, connect to a
+its shells, as on Windows. But if its saved state doesn't load, for example on a
+full disk, fix that and choose **Upgrade** again, even if a server up to 0.0.252
+says to restart it: a restart would end its shells and not help. Before you
+upgrade from 0.0.252 or earlier,
+[copy the state](installation.mdx#from-00252-or-earlier). For automatic startup at login, connect to a
 [service](installation.mdx#run-it-as-a-service).
 
 **Stop** asks first, because it closes the server's shells.

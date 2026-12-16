@@ -172,8 +172,11 @@ again. From 0.0.252 or earlier, a tab may say "restart it instead" even then.
 ### From 0.0.252 or earlier
 
 Later releases keep tasks, workspaces, epics, and team members in one database,
-`oodi.db`. The first start moves them there. Nothing changes for you, and shells,
-running tasks, and team members' sign-ins go on.
+`oodi.db`. The first start moves them there. Nothing changes for you, and with
+`oodi upgrade`, shells, running tasks, and team members' sign-ins go on. The old
+`tasks.json`, `workspaces.json`, and `epics.json` stay, with `.imported` added to
+their names. `state.users` is deleted once its members are in the database, as
+it holds credentials.
 
 Before you upgrade, copy your profile's
 [state directory](../configuration/profiles.md) and `config.toml`:
@@ -184,6 +187,11 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/oodi"   # add /<name> for a named p
 cp -Rp "$STATE" ~/oodi-0.0.252/state
 cp -p "${XDG_CONFIG_HOME:-$HOME/.config}/oodi/config.toml" ~/oodi-0.0.252/
 ```
+
+On Windows, quit oodi first, then copy the state directory and `config.toml`. By
+default they are `%LOCALAPPDATA%\oodi` and `%APPDATA%\oodi\config.toml`. If
+`XDG_STATE_HOME` or `XDG_CONFIG_HOME` is set, it replaces `%LOCALAPPDATA%` or
+`%APPDATA%`.
 
 The copy holds access tokens, and in team mode everyone's sign-ins. Keep it
 private, and delete it once you don't need it. The directory without a name also
