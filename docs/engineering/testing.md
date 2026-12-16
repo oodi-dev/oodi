@@ -107,6 +107,41 @@ header size. These categories exclude HTML, API traffic and other assets.
 The benchmark expects JS and WASM to transfer on the first visit
 and come from cache on the second.
 
+### File search and Git diff
+
+```sh
+bun frontend/files-bench.ts 5 1000,50000
+```
+
+The arguments are the number of runs and the unrelated file counts (defaults
+shown). Each run and size gets a new server, browser and Git repository in the
+stack's directory, made before timing starts. The order of the sizes alternates.
+Unrelated files share their content and sit 100 to a folder under ten root
+folders. Every size has the same 40 matching paths and one changed file with
+30 additions and 30 deletions in one hunk. The first output line records the
+file lister the server finds on `PATH`, the Git version and the bundled
+libgit2 crate version. Then comes a line per stack and a summary per size, which
+takes the median of a stack's repeats before the median and range across stacks.
+
+- `search.first` lists the files. Three `reused` searches use that list.
+  After a rename and a 6 s wait, `refreshed` gets results from the stale list
+  (`refreshing`) and then from a new one, told apart by the renamed path.
+  The stale rows may be replaced before a frame shows them.
+- `git.status` opens Git mode, and `git.diff` moves from the section header to
+  the changed file. Each is done four times, the first listed separately in the
+  summary. `other` summarizes requests made at the same time. Opening Git mode
+  loads the file tree first, which asks for the status of each root folder.
+- `control` sends requests from a page with the file browser closed, with and
+  without line counts, and runs the lister and `git` directly, process startup
+  included.
+
+Times start at the `input` or `keydown` event. `visible` ends on the first
+animation frame where the rows or the whole diff match exactly. Search includes
+the input's 300 ms debounce. `sentMs` is when the request left, `requestMs` runs
+from there until the page handles the reply, so a busy main thread adds to it,
+and `renderMs` from the reply to the visible result. Sizes are the bytes of the
+JSON messages. The script fails if a payload, path, diff row or total is wrong.
+
 ## Windows
 
 Pull requests run Linux only. Test a branch on Windows and macOS with
