@@ -221,7 +221,7 @@ async function switchWindow(api: APIRequestContext, tabs: Tab[], session: string
   const [origin] = raw;
   assert.equal(origin.clicks.length, 1);
   const click = origin.origin + origin.clicks[0];
-  const viewers = raw.map((tab, i) => {
+  const results = raw.map((tab, i) => {
     assert.equal(tab.wrong, undefined);
     const states = tab.messages.filter((m) => m.type === 'state');
     assert(states.length > 0, 'no state received');
@@ -288,9 +288,9 @@ async function switchWindow(api: APIRequestContext, tabs: Tab[], session: string
       messages.every((m) => m.type !== 'state' || m.active === undefined || m.active === to.window),
       'stale selection after the switch',
     );
-    Object.assign(viewers[i], { laterStates: messages.filter((m) => m.type === 'state').length });
+    Object.assign(results[i], { laterStates: messages.filter((m) => m.type === 'state').length });
   }
-  return { send: origin.origin + sent[0].at - click, ping, viewers };
+  return { send: origin.origin + sent[0].at - click, ping, tabs: results };
 }
 
 type Sample = Awaited<ReturnType<typeof switchWindow>>;
@@ -381,7 +381,7 @@ async function measure(runs: number, traceDir?: string) {
             for (const to of target.slice(1)) {
               const sample = await go(to);
               assert(
-                sample.viewers.every((v) => v.attach),
+                sample.tabs.every((v) => v.attach),
                 'expected a new pane socket',
               );
               record('first', sample);
@@ -390,10 +390,10 @@ async function measure(runs: number, traceDir?: string) {
               const sample = await go(target[i % TARGET_WINDOWS]);
               // Sockets opened on the first visit stay open.
               assert(
-                sample.viewers.every((v) => !v.attach || v.attach.start < 0),
+                sample.tabs.every((v) => !v.attach || v.attach.start < 0),
                 'revisit reconnected its pane',
               );
-              for (const viewer of sample.viewers) viewer.attach = undefined as never;
+              for (const viewer of sample.tabs) viewer.attach = undefined as never;
               record('revisit', sample);
             }
             // Selecting the shown window broadcasts to idle tabs, whose clocks should agree.
@@ -467,20 +467,20 @@ for (const kind of ['first', 'revisit'])
       );
       for (let tab = 0; tab < viewers; tab++) {
         const values = (pick: (sample: Sample) => number) => spread(group.map((s) => pick(s.sample)));
-        const received = (sample: Sample) => sample.viewers[tab].messages.filter((m) => !m.sent);
+        const received = (sample: Sample) => sample.tabs[tab].messages.filter((m) => !m.sent);
         const row: Record<string, string | number> = {
           n: group.length,
           send: values((s) => s.send),
-          state: values((s) => s.viewers[tab].state),
-          handled: values((s) => s.viewers[tab].handled),
-          parse: values((s) => s.viewers[tab].parse),
-          usable: values((s) => s.viewers[tab].usable),
+          state: values((s) => s.tabs[tab].state),
+          handled: values((s) => s.tabs[tab].handled),
+          parse: values((s) => s.tabs[tab].parse),
+          usable: values((s) => s.tabs[tab].usable),
         };
         if (kind === 'first') {
-          row.attachStart = values((s) => s.viewers[tab].attach.start);
-          row.attachReady = values((s) => s.viewers[tab].attach.ready);
+          row.attachStart = values((s) => s.tabs[tab].attach.start);
+          row.attachReady = values((s) => s.tabs[tab].attach.ready);
         }
-        for (const key of Object.keys(METRICS)) row[key] = values((s) => s.viewers[tab].cpu[key]);
+        for (const key of Object.keys(METRICS)) row[key] = values((s) => s.tabs[tab].cpu[key]);
         if (tab === 0) row.ping = values((s) => s.ping);
         row.messages = values((s) => received(s).length);
         row.bytes = values((s) => received(s).reduce((sum, m) => sum + m.bytes, 0));
