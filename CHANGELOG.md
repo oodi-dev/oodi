@@ -22,9 +22,10 @@ actions, saved state, and API types can change in any release.
   each person signs in
   ([#470](https://github.com/oodi-dev/oodi/pull/470)).
 - Team mode: with single sign-on, oodi asks the provider about once an hour
-  whether it still admits each member, and follows their role. Someone it
+  whether it still admits each linked member, and follows their role. Someone it
   refuses is signed out and their terminals close until they sign in through it
-  again. What runs in their panes goes on. An outage locks nobody out
+  again. What runs in their panes goes on. An outage at the provider suspends
+  nobody, but signing in through it has to wait until it's back
   ([#475](https://github.com/oodi-dev/oodi/pull/475)).
 - Team mode: personal access tokens let members use the `oodi` CLI, REST API,
   and MCP server as themselves from their own machines. Create and revoke them
@@ -70,8 +71,10 @@ actions, saved state, and API types can change in any release.
   with status 3 and the server goes on unchanged. Fix what it names and run it
   again. Don't restart the server, even if a tab still running 0.0.252 says to
   ([#485](https://github.com/oodi-dev/oodi/pull/485)).
-- A task whose repository or worktree is gone waits, marked **Repository or
-  worktree gone**, until you put it back and retry, or cancel the task
+- A task that needs a repository or worktree that is gone waits, marked
+  **Repository or worktree gone**. Put it back and retry, or cancel the task.
+  After a restore, a task whose files are back when you resume automation goes on
+  without a retry
   ([#476](https://github.com/oodi-dev/oodi/pull/476)).
 - Chat keeps open questions and permission requests above the message box.
   You can switch between requests, collapse them, or skip a question.

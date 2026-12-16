@@ -200,9 +200,17 @@ mode, look through Settings → Members right after a restore. The server's acce
 token is the backup's too.
 :::
 
-Symbolic links in epics' docs that lead outside the state directory can't be
-restored, so `oodi backup` fails and names them. Remove the link, or copy the
-file it leads to. `chats`, `epics`, and `state.avatars` in the state directory must
+On macOS and Linux, symbolic links in epics' docs are backed up if they stay
+inside the state directory. Those that lead outside it can't be restored, so
+`oodi backup` fails and names them. Remove the link, or copy the file it leads
+to.
+
+On Windows, `oodi backup` leaves out every symbolic link in epics' folders and
+still succeeds, so replace links with the files they lead to, or copy those
+separately. `oodi restore` there refuses an archive with any such link, for
+example one made on macOS or Linux.
+
+`chats`, `epics`, and `state.avatars` in the state directory must
 be directories, not links to some elsewhere: `oodi restore` refuses to replace
 what's behind a link.
 
@@ -217,11 +225,14 @@ you can create drafts and edit or cancel tasks. Starting a task is refused.
 
 A banner says so in every tab. First look through the tasks and epics:
 
-- Cancel tasks that were finished, canceled, or redone since the backup.
+- Cancel tasks that were finished, canceled, or redone since the backup, and any
+  others you don't want. Do it before you resume: they can run, push, and merge
+  right after.
 - Tasks whose repository or worktree isn't on this machine are marked
-  **Repository or worktree gone**. Put it back at the path shown, then retry the
-  task once automation is resumed, or cancel it. Retrying is refused while it's
-  gone. oodi doesn't make the worktree again, as it may have held
+  **Repository or worktree gone**. Put it back at the path shown, or cancel the
+  task. If it's back when you resume, the task goes on by itself, unless it was
+  also waiting for you for another reason. If you put it back later, choose
+  **Retry** then. oodi doesn't make the worktree again, as it may have held
   work that wasn't pushed.
 
 Then choose **Resume** in the banner or run `oodi automation resume`. In team
