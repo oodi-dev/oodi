@@ -225,7 +225,7 @@ async function sample(api: APIRequestContext, server: number, panes: string[], t
 
   const halves = [middle.at - start.at, end.at - middle.at];
   const perSecond = (value: number) => +((value * 1000) / (halves[0] + halves[1])).toFixed(3);
-  const metric = (name: string) => perSecond(metrics[1]!.get(name)! - metrics[0]!.get(name)!);
+  const metric = (name: string, scale = 1) => perSecond((metrics[1]!.get(name)! - metrics[0]!.get(name)!) * scale);
   const usages = Object.fromEntries(
     [...groups].map(([name, pids]) => [
       name,
@@ -248,8 +248,8 @@ async function sample(api: APIRequestContext, server: number, panes: string[], t
         [...afterTraffic].map(([key, value]) => [key, value - (traffic.get(key) ?? 0)]).filter(([, value]) => value),
       ),
       page: {
-        taskMsPerS: +(metric('TaskDuration') * 1000).toFixed(2),
-        scriptMsPerS: +(metric('ScriptDuration') * 1000).toFixed(2),
+        taskMsPerS: metric('TaskDuration', 1000),
+        scriptMsPerS: metric('ScriptDuration', 1000),
         layoutsPerS: metric('LayoutCount'),
         stylesPerS: metric('RecalcStyleCount'),
         heapMiB: MiB(metrics[1]!.get('JSHeapUsedSize')!),
@@ -275,7 +275,6 @@ const PLAN: Record<Load, { viewers: ('none' | 'tab')[]; phases: string[] }> = {
 async function measure(run: number, load: Load) {
   const launched = performance.now();
   const bench = async ({ url, token, pid, dir }: ReleaseStack) => {
-    // Loaded long before the first check, as if set before startup.
     const api = await request.newContext({ baseURL: url, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
     let browser: Browser | undefined;
     const sleepers: Bun.Subprocess[] = [];

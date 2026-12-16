@@ -107,6 +107,39 @@ header size. These categories exclude HTML, API traffic and other assets.
 The benchmark expects JS and WASM to transfer on the first visit
 and come from cache on the second.
 
+### Idle cost
+
+After `just build`, measure what quiet shells cost (macOS only, as it reads
+`proc_pid_rusage`):
+
+```sh
+bun frontend/idle-bench.ts              # 1, then 20, then 1 pane
+bun frontend/idle-bench.ts processes    # 600 unrelated host processes
+bun frontend/idle-bench.ts animations   # cursor blink, then all CSS animations off
+bun frontend/idle-bench.ts updates      # check-for-updates on and off
+```
+
+Options are `--runs` (3), `--seconds` (60), `--settle` (15), `--panes` (20) and
+`--processes` (600). Keep 60 seconds for the pane comparison to include
+work that recurs each minute. It takes about an hour. Leave the host idle.
+
+Each server warms up for 75 seconds, past the one-time update check. The pane
+comparison samples without a browser, then with one focused tab that stays open
+while windows are added unselected and closed. A second server goes through the
+same samples without extra panes, to show drift, and the order alternates.
+
+Each sample prints one JSON line. For the server, its shells and each Chromium
+process type it gives CPU milliseconds and wakeups per second, CPU for each half
+of the sample, and resident memory and footprint at its end. Summed resident
+memory counts shared pages more than once. `reapedMs` is the CPU time of exited
+children, which shows short-lived subprocesses. Traffic counts WebSocket
+messages and HTTP requests over the whole sample, without protocol pings.
+The sample fails if panes, shells or browser processes change, a terminal's text
+changes, or the tab isn't in front showing only the first pane.
+
+`withReleaseStack` sets `OODI_NO_UPDATE_CHECK`. This benchmark unsets it, as
+checks are on by default, and points `HTTPS_PROXY` at a closed port.
+
 ## Windows
 
 Pull requests run Linux only. Test a branch on Windows and macOS with
