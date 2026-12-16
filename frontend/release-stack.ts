@@ -89,7 +89,14 @@ export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<
       throw new Error(`${error}\n${tail}`.replaceAll(token, '[redacted]'));
     }
     const readyMs = performance.now() - start;
-    return await run({ url, token, dir, pid: child.pid, readyMs });
+    try {
+      return await run({ url, token, dir, pid: child.pid, readyMs });
+    } catch (error) {
+      // Playwright includes authorization and cookie headers in request errors.
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes(token)) throw new Error(message.replaceAll(token, '[redacted]'));
+      throw error;
+    }
   } finally {
     if (server) {
       server.kill();

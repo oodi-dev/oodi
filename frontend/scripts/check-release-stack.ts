@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, request } from 'playwright';
 import { probePort } from '../browser-stack-env';
 import { withReleaseStack } from '../release-stack';
 import { poll } from '../browser-test-utils';
@@ -37,6 +37,27 @@ await assert.rejects(
 );
 assert(!existsSync(directory));
 assert.equal(await probePort('127.0.0.1', port), port);
+
+let credential = '';
+await assert.rejects(
+  withReleaseStack(async ({ url, token, pid }) => {
+    credential = token;
+    const api = await request.newContext({ baseURL: url });
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      assert((await api.get('/api/sessions', { headers })).ok());
+      process.kill(pid, 'SIGTERM');
+      await poll(() => probePort('127.0.0.1', Number(new URL(url).port)));
+      await api.get('/api/sessions', { headers });
+    } finally {
+      await api.dispose();
+    }
+  }),
+  (error: Error) => {
+    assert(!error.message.includes(credential), 'request error exposed the credential');
+    return error.message.includes('ECONNREFUSED');
+  },
+);
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   const child = Bun.spawn([process.execPath, import.meta.path, 'child'], {
