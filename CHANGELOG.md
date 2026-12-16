@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.253] - 2026-12-16
+
 ### Added
 
 - Team mode: members can sign in with Microsoft Entra ID or Google Workspace
