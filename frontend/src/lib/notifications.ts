@@ -3,6 +3,7 @@ import type { NotificationLevel } from '../protocol/messages';
 export interface Notification {
   message: string;
   level: NotificationLevel;
+  neutral?: boolean;
   body?: string;
   paneId?: string;
   /** The task it is about, which it links to instead of the pane. */
@@ -24,6 +25,11 @@ export interface NotificationSink {
   show: (notification: Notification) => void;
   dismiss: (id: string) => void;
   dismissAll: () => void;
+}
+
+export function dotVariant(level: NotificationLevel, neutral = false, unread = false) {
+  if (level === 'attention') return neutral ? (unread ? 'success' : 'accent') : 'warning';
+  return level === 'info' ? 'accent' : level;
 }
 
 const RANK: Record<NotificationLevel, number> = { info: 0, success: 1, attention: 2, error: 3 };

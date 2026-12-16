@@ -13817,6 +13817,10 @@
           "level"
         ],
         "properties": {
+          "neutral": {
+            "type": "boolean",
+            "description": "Attention without a warning, such as a finished turn."
+          },
           "level": {
             "$ref": "#/components/schemas/NotificationLevel"
           },

@@ -8,6 +8,14 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Blue toasts tell you when an agent finishes or waits for a prompt, or a task
+  is ready to merge. Yellow flags warnings and requests for help. Toasts show
+  clickable Markdown links, and OS notifications show their labels. Upgrading
+  from 0.0.253 requires a server restart
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A158-notification-colors-links)).
+
 ## [0.0.253] - 2026-12-16
 
 ### Added

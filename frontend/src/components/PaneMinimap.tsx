@@ -6,6 +6,7 @@ const HEIGHT = 81;
 
 /** A pane's dot: an unread notification, else an agent needing a look or at work. */
 function dotColor(pane: PaneSnapshot, theme: Theme): string | null {
+  if (pane.unread?.neutral) return theme.green;
   const level =
     pane.unread?.level ??
     (pane.agent_status.state === 'blocked'

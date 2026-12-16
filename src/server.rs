@@ -707,18 +707,37 @@ impl PaneNotifyRequest {
     }
 
     /// Explicit `title`/`body` override the event's defaults field by field.
-    fn resolve_title_body(&self, event: &str) -> (Option<String>, Option<String>) {
-        let (title, body) = self.event_title_body(event);
+    fn resolve_title_body(
+        &self,
+        event: &str,
+        detected: Option<&str>,
+    ) -> (Option<String>, Option<String>) {
+        let (title, body) = self.event_title_body(event, detected);
         (
             cap_text(self.title.clone().or(title), 200),
             cap_text(self.body.clone().or(body), 1000),
         )
     }
 
-    fn event_title_body(&self, event: &str) -> (Option<String>, Option<String>) {
+    fn event_title_body(
+        &self,
+        event: &str,
+        detected: Option<&str>,
+    ) -> (Option<String>, Option<String>) {
+        let agent = || {
+            use crate::agents::AgentCli;
+            let name = self.agent.as_deref().or(detected).unwrap_or_default();
+            match AgentCli::ALL.into_iter().find(|a| {
+                a.program().eq_ignore_ascii_case(name) || a.label().eq_ignore_ascii_case(name)
+            }) {
+                Some(AgentCli::Claude) => "Claude",
+                Some(agent) => agent.label(),
+                None => "Agent",
+            }
+        };
         match event {
             "Stop" => (
-                Some("Done".to_string()),
+                Some(format!("{} finished", agent())),
                 self.last_assistant_message
                     .as_ref()
                     .map(|m| truncate_msg(m, 200)),
@@ -762,9 +781,15 @@ impl PaneNotifyRequest {
                 (Some(format!("Permission: {tool}")), desc)
             }
             "Notification" => (
-                self.notification_type
-                    .clone()
-                    .or_else(|| Some("Notification".to_string())),
+                Some(match self.notification_type.as_deref() {
+                    Some(kind) if kind.eq_ignore_ascii_case("idle_prompt") => {
+                        format!("{} is waiting for you", agent())
+                    }
+                    Some(kind) if kind.eq_ignore_ascii_case("permission_prompt") => {
+                        format!("{} needs permission", agent())
+                    }
+                    kind => kind.unwrap_or("Notification").to_owned(),
+                }),
                 self.message.clone(),
             ),
             _ => (None, None),
@@ -917,7 +942,6 @@ pub(crate) async fn api_pane_notify(
     }
     let event = body.resolve_event();
     let level = body.level.unwrap_or_else(|| infer_level(&event));
-    let (title, notif_body) = body.resolve_title_body(&event);
     let lineage = if matches!(
         event.as_str(),
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" | "SessionEnd"
@@ -928,13 +952,15 @@ pub(crate) async fn api_pane_notify(
     } else {
         return StatusCode::NO_CONTENT.into_response();
     };
-    let report = body.agent_report(&event, notif_body.as_deref(), lineage);
-    let agent_alert =
-        body.hook_event_name.is_some() || body.hook_event_name_camel.is_some() || report.is_some();
     let mut mgr = state.write().await;
     if mgr.find_pane(pane_id).is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let detected = mgr.agent_status(pane_id).and_then(|status| status.agent);
+    let (title, notif_body) = body.resolve_title_body(&event, detected.as_deref());
+    let report = body.agent_report(&event, notif_body.as_deref(), lineage);
+    let agent_alert =
+        body.hook_event_name.is_some() || body.hook_event_name_camel.is_some() || report.is_some();
     let repeated = body.repeats_hook_state(&event, mgr.hook_agent_state(pane_id));
     if let Some(report) = report {
         match mgr.apply_agent_report(pane_id, report, Instant::now()) {
@@ -993,6 +1019,8 @@ pub(crate) async fn api_pane_notify(
         return StatusCode::NO_CONTENT.into_response();
     }
     let alert = PaneAlert {
+        neutral: level == ws::control::NotificationLevel::Attention
+            && (event == "Stop" || (event == "Notification" && idle_prompt)),
         level,
         title,
         body: notif_body,
@@ -1045,6 +1073,7 @@ pub(crate) fn alert_pane(
     pane.notify(alert.clone());
     ws::control::broadcast_state(mgr);
     let msg = ws::control::ServerMessage::PaneNotification {
+        neutral: alert.neutral,
         pane_id,
         event,
         level: alert.level,
@@ -1089,6 +1118,7 @@ pub(crate) async fn api_notify(
     tracing::info!(title = %title, "notification");
     let mgr = state.read().await;
     let msg = ws::control::ServerMessage::Notification {
+        neutral: false,
         level,
         title,
         body: cap_text(body.body, 1000),
@@ -2435,13 +2465,16 @@ mod pane_notification_tests {
             ),
             (
                 serde_json::json!({"hook_event_name": "Notification", "notification_type": "permission_prompt", "message": "Claude needs your permission"}),
-                Some("permission_prompt"),
+                Some("Agent needs permission"),
             ),
             (
                 serde_json::json!({"hook_event_name": "PermissionRequest", "tool_use_id": "t2", "tool_name": "Edit"}),
                 None,
             ),
-            (serde_json::json!({"hook_event_name": "Stop"}), Some("Done")),
+            (
+                serde_json::json!({"hook_event_name": "Stop"}),
+                Some("Agent finished"),
+            ),
             (
                 serde_json::json!({"hook_event_name": "Notification", "notification_type": "idle_prompt", "message": "Claude is waiting for your input"}),
                 None,
@@ -2626,13 +2659,13 @@ mod pane_notification_tests {
         program(State::Working).await;
         program(State::Blocked).await;
         hook(permission.clone()).await;
-        assert_eq!(titles(), ["permission_prompt"]);
+        assert_eq!(titles(), ["Claude needs permission"]);
         program(State::Working).await;
 
         // A new dialog, announced by its notification first.
         program(State::Blocked).await;
         hook(permission.clone()).await;
-        assert_eq!(titles(), ["permission_prompt"]);
+        assert_eq!(titles(), ["Claude needs permission"]);
         hook(serde_json::json!({"hook_event_name": "PermissionRequest", "tool_use_id": "t4", "tool_name": "Edit"})).await;
         assert_eq!(titles(), Vec::<String>::new());
         program(State::Working).await;
@@ -2640,7 +2673,7 @@ mod pane_notification_tests {
 
         program(State::Done).await;
         hook(serde_json::json!({"hook_event_name": "Stop"})).await;
-        assert_eq!(titles(), ["Done"]);
+        assert_eq!(titles(), ["Claude finished"]);
         hook(idle.clone()).await;
         assert_eq!(titles(), Vec::<String>::new());
 
@@ -2648,7 +2681,7 @@ mod pane_notification_tests {
         program(State::Working).await;
         program(State::Done).await;
         hook(idle.clone()).await;
-        assert_eq!(titles(), ["idle_prompt"]);
+        assert_eq!(titles(), ["Claude is waiting for you"]);
 
         // A state the hooks didn't announce swallows nothing: this turn ended
         // without a Stop hook.
@@ -2656,10 +2689,10 @@ mod pane_notification_tests {
         hook(serde_json::json!({"hook_event_name": "UserPromptSubmit"})).await;
         program(State::Blocked).await;
         hook(permission).await;
-        assert_eq!(titles(), ["permission_prompt"]);
+        assert_eq!(titles(), ["Claude needs permission"]);
         program(State::Done).await;
         hook(idle).await;
-        assert_eq!(titles(), ["idle_prompt"]);
+        assert_eq!(titles(), ["Claude is waiting for you"]);
     }
 
     #[tokio::test]
@@ -2944,7 +2977,7 @@ mod pane_notification_tests {
             (
                 stop("NO_TOOL_CALL", true, ""),
                 AgentState::Done,
-                Some(("Done", "attention")),
+                Some(("Agent finished", "attention")),
             ),
             (start.clone(), AgentState::Working, None),
             (
@@ -3044,6 +3077,7 @@ mod pane_notification_tests {
         assert_eq!(
             unread().await,
             Some(PaneAlert {
+                neutral: false,
                 level: ws::control::NotificationLevel::Attention,
                 title: Some("Done".into()),
                 body: Some("details".into()),
@@ -3082,7 +3116,7 @@ mod pane_notification_tests {
         }))
         .unwrap();
         assert_eq!(
-            request.resolve_title_body("Notification"),
+            request.resolve_title_body("Notification", None),
             (
                 Some("Claude Code".to_string()),
                 Some("Claude needs your permission to use Bash".to_string())
@@ -3096,9 +3130,38 @@ mod pane_notification_tests {
         }))
         .unwrap();
         assert_eq!(
-            request.resolve_title_body("Stop"),
-            (Some("Done".to_string()), Some("custom body".to_string()))
+            request.resolve_title_body("Stop", None),
+            (
+                Some("Agent finished".to_string()),
+                Some("custom body".to_string())
+            )
         );
+    }
+
+    #[test]
+    fn agent_titles_keep_attention() {
+        for (event, kind, expected) in [
+            ("Stop", "", "Codex finished"),
+            ("Notification", "idle_prompt", "Codex is waiting for you"),
+            (
+                "Notification",
+                "permission_prompt",
+                "Codex needs permission",
+            ),
+        ] {
+            let request: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
+                "agent": "codex", "notification_type": kind
+            }))
+            .unwrap();
+            assert_eq!(
+                request.resolve_title_body(event, None).0.as_deref(),
+                Some(expected)
+            );
+            assert_eq!(
+                infer_level(event),
+                ws::control::NotificationLevel::Attention
+            );
+        }
     }
 
     #[test]
@@ -3109,7 +3172,7 @@ mod pane_notification_tests {
             "body": format!("first line\n{}", "b".repeat(2000)),
         }))
         .unwrap();
-        let (title, body) = request.resolve_title_body("custom");
+        let (title, body) = request.resolve_title_body("custom", None);
         assert_eq!(title, Some(format!("{}…", "t".repeat(200))));
         let body = body.unwrap();
         assert!(body.starts_with("first line\nbbb"));
@@ -3392,7 +3455,7 @@ mod pane_notification_tests {
         let failed = stop("ERROR");
         assert_eq!(failed.resolve_event(), "StopFailure");
         assert_eq!(
-            failed.resolve_title_body("StopFailure").0.as_deref(),
+            failed.resolve_title_body("StopFailure", None).0.as_deref(),
             Some("Failed: error")
         );
         let failure = |payload: &PaneNotifyRequest| {

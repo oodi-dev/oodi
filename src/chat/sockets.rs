@@ -335,6 +335,7 @@ fn alert_permissions(
         tracing::info!(pane_id = %pane_id, request_id = %request_id, "chat permission alert delivered");
         // Generic: a request's title can quote a command.
         let alert = crate::session::PaneAlert {
+            neutral: false,
             level: crate::ws::control::NotificationLevel::Attention,
             title: Some("Permission needed".into()),
             body: Some("Codex is waiting for your approval.".into()),

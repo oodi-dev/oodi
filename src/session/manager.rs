@@ -3433,6 +3433,7 @@ mod agent_tests {
             text: None,
         };
         let alert = || PaneAlert {
+            neutral: false,
             level: crate::ws::control::NotificationLevel::Attention,
             title: Some("Done".into()),
             body: None,

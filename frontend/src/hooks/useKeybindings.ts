@@ -867,7 +867,7 @@ export function runAction(
     }
     case 'rename-session':
       if (session?.owner) {
-        store.showToast(SYSTEM_SESSION_TIP, 'attention');
+        store.showToast(SYSTEM_SESSION_TIP, 'info');
         break;
       }
       openOverlay({

@@ -393,6 +393,18 @@ the task.
   from a click. With several tabs or the desktop app connected, only the one
   you focused most recently notifies.
 
+A **blue** toast brings news, such as an agent finishing a turn, waiting
+for your next prompt, or a task becoming ready to merge. **Yellow** means
+something needs your attention, such as a permission request. **Green**
+means success, and **red** means failure. On panes and windows, a finished
+or idle agent's unread dot is green because blue already means work in
+progress.
+
+Toasts show Markdown links by name and open HTTP and HTTPS links. OS
+notifications show just the link text. The notification level controls
+which messages reach the OS. Finished turns and idle prompts still reach
+you at the default `attention` setting.
+
 ```toml
 [notifications]
 os = true

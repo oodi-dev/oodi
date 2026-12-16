@@ -5,6 +5,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { Button } from '@astryxdesign/core/Button';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Token } from '@astryxdesign/core/Token';
+import { dotVariant } from '../lib/notifications';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { KeyCap } from './KeyHint';
@@ -146,7 +147,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
             .sort(
               (a, b) =>
                 ['error', 'attention', 'success', 'info'].indexOf(a.level) -
-                ['error', 'attention', 'success', 'info'].indexOf(b.level),
+                  ['error', 'attention', 'success', 'info'].indexOf(b.level) || Number(a.neutral) - Number(b.neutral),
             )[0];
           const agent = [...win.panes].sort(
             (a, b) => AGENT_ORDER.indexOf(a.agent_status.state) - AGENT_ORDER.indexOf(b.agent_status.state),
@@ -172,7 +173,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
                 ) : level ? (
                   <StatusDot
                     label={notification?.body ?? `Agent ${agent?.agent_status.state}`}
-                    variant={level === 'attention' ? 'warning' : level === 'info' ? 'accent' : level}
+                    variant={dotVariant(level, notification?.neutral, true)}
                     isPulsing={animations && (level === 'attention' || level === 'error')}
                     // Hollow like other waiting dots, else it reads as working with animations off.
                     className={waiting ? 'btm-agent-dot' : undefined}

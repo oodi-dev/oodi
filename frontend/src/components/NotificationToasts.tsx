@@ -6,27 +6,20 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
-import { dismissAllNotifications, subscribeNotifications } from '../lib/notifications';
-import { findUrls } from '../lib/urlDetect';
+import { dotVariant, dismissAllNotifications, subscribeNotifications } from '../lib/notifications';
+import { notificationParts } from '../lib/notificationText';
 import { useStore } from '../state/store';
 
-/** Text with its HTTP(S) URLs as links. */
 function linkify(text: string): ReactNode {
-  const urls = findUrls(text);
-  if (urls.length === 0) return text;
-  const parts: ReactNode[] = [];
-  let at = 0;
-  for (const { url, start, end } of urls) {
-    parts.push(
-      text.slice(at, start),
-      <Link key={start} href={url} target="_blank" className="break-all">
-        {url}
-      </Link>,
-    );
-    at = end;
-  }
-  parts.push(text.slice(at));
-  return parts;
+  return notificationParts(text).map(({ text, url }, index) =>
+    url ? (
+      <Link key={index} href={url} target="_blank" className="break-all">
+        {text}
+      </Link>
+    ) : (
+      text
+    ),
+  );
 }
 
 /**
@@ -95,7 +88,7 @@ export function NotificationToasts() {
       dismissAll: () => {
         for (const dismiss of [...shown.values()]) dismiss();
       },
-      show: ({ message, level, body, paneId, taskId, persistent, id, action }) => {
+      show: ({ message, level, neutral, body, paneId, taskId, persistent, id, action }) => {
         const key = String(++toastKeys);
         // An overwrite replaces its namesake's row without hiding it.
         const replaced = id && byId.get(id);
@@ -114,10 +107,7 @@ export function NotificationToasts() {
               <HStack gap={2} align="start">
                 {/* Center the dot on the first title line. */}
                 <HStack align="center" className="h-lh shrink-0">
-                  <StatusDot
-                    label={level}
-                    variant={level === 'attention' ? 'warning' : level === 'info' ? 'accent' : level}
-                  />
+                  <StatusDot label={level} variant={dotVariant(level, neutral)} />
                 </HStack>
                 <Text weight="semibold">{linkify(message)}</Text>
               </HStack>

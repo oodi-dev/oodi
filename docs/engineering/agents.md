@@ -188,6 +188,19 @@ as their root and `ANTIGRAVITY_CONFIG_REL_DIR` relative to it. The CLI
 exports `ANTIGRAVITY_APP_DATA_DIR` to children such as context providers.
 See [Team mode](security.md#team-mode) for sign-in.
 
+## Notification presentation
+
+`PaneAlert` and the control socket's notification messages carry `neutral`
+for a finished turn, an idle prompt or a task ready to merge. These keep
+the `attention` level for toast eligibility, unread priority and OS filtering.
+Toasts use accent for neutral news. Unread dots use success for finished
+and idle agents and keep pulsing where enabled. The message carries its
+own flag because a pane can retain an earlier, more severe alert.
+
+`frontend/src/lib/notificationText.ts` converts Markdown to plain text for
+toasts and OS notifications. Toasts also use the HTTP(S) destinations.
+A truncated Markdown destination leaves the label as plain text.
+
 ## Plan limits
 
 `oodi agent-limits` makes one authenticated GET through `api_client`.

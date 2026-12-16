@@ -1497,6 +1497,7 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
     // view; a click shows the task.
     if let Some(pane_id) = pane_id {
         let alert = PaneAlert {
+            neutral: false,
             level,
             title: Some(title.clone()),
             body: body.clone(),
@@ -1506,6 +1507,7 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
         }
     }
     let msg = ServerMessage::Notification {
+        neutral: false,
         level,
         title,
         body,
@@ -1554,6 +1556,7 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
         ),
     };
     let msg = ServerMessage::Notification {
+        neutral: matches!(what, Announcing::Ready),
         level,
         title,
         body: None,
@@ -3918,6 +3921,7 @@ mod tests {
         let sent = notifications(&mut events);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["level"], "attention");
+        assert_eq!(sent[0]["neutral"], true);
         assert_eq!(sent[0]["task_id"], id);
         assert_eq!(
             sent[0]["title"],

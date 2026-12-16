@@ -332,7 +332,7 @@ export function SessionSwitcher({ send }: Props) {
       return;
     }
     if (sess.owner) {
-      useStore.getState().showToast(SYSTEM_SESSION_TIP, 'attention');
+      useStore.getState().showToast(SYSTEM_SESSION_TIP, 'info');
       return;
     }
     setOverlay({
