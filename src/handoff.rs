@@ -25,6 +25,7 @@ use crate::pty::kitty_keyboard::KittyKeyboard;
 use crate::pty::program_status::Record;
 use crate::pty::replay::Output;
 use crate::pty::{set_cloexec, Exited, Handoff};
+use crate::saved_state::UNLOADED;
 use crate::session::manager::SessionSnapshot;
 use crate::session::NotificationLevel;
 use crate::telemetry::TelemetryStore;
@@ -394,12 +395,29 @@ async fn check(exe: &Path) -> Result<(&'static Context, String), Refusal> {
     .await
     .map_err(|_| incompatible(format!("{} did not respond", exe.display())))?
     .map_err(|e| incompatible(format!("cannot run {}: {e}", exe.display())))?;
+    // Never "restart it instead": that would hide the records too.
+    let older = |version: &str| {
+        let dir = context.state_file.as_deref().and_then(Path::parent);
+        if !dir.is_some_and(|dir| dir.join(crate::database::NAME).exists()) {
+            return Ok(());
+        }
+        Err(Refusal::Busy(format!(
+            "oodi {version}is older and can't read this server's oodi.db, so its tasks, epics, \
+             and members would be gone. See \"Going back\" under Installation in the docs"
+        )))
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().next().unwrap_or_default();
         // A restart wouldn't load it either.
         if output.status.code() == Some(crate::saved_state::DAMAGED_STATUS) {
-            return Err(Refusal::Busy(format!("{}; fix it first", reason.trim())));
+            let reason = reason.trim();
+            let reason = reason.strip_prefix(UNLOADED).unwrap_or(reason);
+            return Err(Refusal::Busy(format!("{reason}; fix it first")));
+        }
+        // It predates `handoff-version`, and so the database.
+        if reason.contains("handoff-version") {
+            older("")?;
         }
         let reason = reason.trim().trim_start_matches("error: ");
         return Err(incompatible(format!(
@@ -407,16 +425,22 @@ async fn check(exe: &Path) -> Result<(&'static Context, String), Refusal> {
             exe.display()
         )));
     }
-    // `<handoff version> <oodi version>`
+    // `<handoff version> <oodi version> <database schema>`
     let version = String::from_utf8_lossy(&output.stdout);
     let mut version = version.split_whitespace();
-    if version.next() != Some(&VERSION.to_string()) {
+    let handoff = version.next();
+    let target = version.next().unwrap_or("?").to_string();
+    // 0.0.252 and earlier print no schema.
+    let schema = version.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    if schema < crate::database::SCHEMA {
+        older(&format!("{target} "))?;
+    }
+    if handoff != Some(&VERSION.to_string()) {
         return Err(incompatible(format!(
             "{} cannot take over this server (handoff version {VERSION}); restart it instead",
             exe.display()
         )));
     }
-    let target = version.next().unwrap_or("?").to_string();
     crate::ws::nvim::check_saved()
         .await
         .map_err(Refusal::Busy)?;
@@ -658,6 +682,16 @@ pub async fn run_cli(profile: Option<&str>) -> i32 {
     }
 }
 
+/// Why this binary can't load the state of a server up to 0.0.252, whose
+/// `body` says to restart: that would end its shells, and fail the same way.
+fn unloaded(body: &str) -> Option<String> {
+    let (_, reason) = body.split_once(UNLOADED)?;
+    let reason = reason
+        .strip_suffix("); restart it instead")
+        .unwrap_or(reason);
+    Some(format!("{reason}; fix it first"))
+}
+
 async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> {
     let failed = |error: String| (1, error);
     if crate::send_notification::elsewhere(profile) {
@@ -699,6 +733,9 @@ async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> 
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
+        if let Some(reason) = unloaded(&body) {
+            return Err((KEPT, reason));
+        }
         let code = if status == reqwest::StatusCode::LOCKED {
             KEPT
         } else {
@@ -736,6 +773,23 @@ async fn upgrade_server(profile: Option<&str>) -> Result<String, (i32, String)> 
 mod tests {
     use super::*;
     use ts_rs::TS;
+
+    #[test]
+    fn an_older_server_is_not_restarted_over_state_that_does_not_load() {
+        // As 0.0.252 words it.
+        let body = format!(
+            "/bin/oodi cannot take over this server ({UNLOADED}cannot import tasks.json (full)); \
+             restart it instead"
+        );
+        assert_eq!(
+            unloaded(&body).unwrap(),
+            "cannot import tasks.json (full); fix it first"
+        );
+        assert!(unloaded(
+            "/bin/oodi cannot take over this server (handoff version 29); restart it instead"
+        )
+        .is_none());
+    }
 
     /// A change to the handoff file's shape needs a new `VERSION`, or the old
     /// server execs a binary that can't read its handoff.

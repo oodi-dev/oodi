@@ -16,6 +16,9 @@ use crate::{database, epics, tasks, workspaces};
 
 /// `handoff-version`'s exit status when a file doesn't load.
 pub const DAMAGED_STATUS: i32 = 4;
+/// What it prints before the reason. Servers up to 0.0.252 don't know the
+/// status and say to restart, so `oodi upgrade` looks for this in their reply.
+pub const UNLOADED: &str = "its saved state doesn't load: ";
 
 fn write_db(
     db: &Mutex<database::Database>,
@@ -664,14 +667,14 @@ impl Files {
             match database::Database::open(dir, initial, &pair, team) {
                 Ok(db) => {
                     epics.value = db.saved().clone();
+                    archive_legacy(dir, epics::FILE_NAME, files.database, &db, &mut report);
+                    for name in [tasks::FILE_NAME, workspaces::FILE_NAME] {
+                        archive_legacy(dir, name, !files.legacy, &db, &mut report);
+                    }
                     let shared = Arc::new(Mutex::new(db));
                     tasks.file = StoreFile::Database(shared.clone());
                     workspaces.file = StoreFile::Database(shared.clone());
                     epics.file = StoreFile::Database(shared);
-                    archive_legacy(dir, epics::FILE_NAME, files.database, &mut report);
-                    for name in [tasks::FILE_NAME, workspaces::FILE_NAME] {
-                        archive_legacy(dir, name, !files.legacy, &mut report);
-                    }
                 }
                 Err(e) if !team && files.legacy => {
                     let reason = format!(
@@ -706,9 +709,20 @@ impl Files {
 }
 
 /// Also finish a rename interrupted after publishing the database.
-fn archive_legacy(dir: &Path, name: &str, skipped: bool, report: &mut Report) {
+fn archive_legacy(
+    dir: &Path,
+    name: &str,
+    skipped: bool,
+    db: &database::Database,
+    report: &mut Report,
+) {
     let legacy = dir.join(name);
     if legacy.is_file() {
+        let skipped = skipped
+            && !db.imported(dir, name).unwrap_or_else(|e| {
+                tracing::warn!("cannot tell whether {name} was imported: {e}");
+                false
+            });
         let mut to = dir.join(format!("{name}.imported"));
         if to.symlink_metadata().is_ok() {
             to = dir.join(format!("{name}.imported-{}", uuid::Uuid::new_v4()));
@@ -716,6 +730,9 @@ fn archive_legacy(dir: &Path, name: &str, skipped: bool, report: &mut Report) {
         match std::fs::rename(&legacy, &to) {
             Ok(()) => {
                 crate::persistence::sync_parent(&legacy);
+                if let Err(e) = db.renamed(name) {
+                    tracing::warn!("cannot note that {name} was renamed: {e}");
+                }
                 if skipped {
                     report.errors.push(format!(
                         "oodi uses oodi.db, so it moved {name} to {} without reading it. \
@@ -1050,6 +1067,44 @@ mod tests {
                 assert!(report.errors[0].contains(name));
                 assert_eq!(std::fs::read(kept).unwrap(), damaged);
             }
+        }
+    }
+
+    #[test]
+    fn an_import_cut_short_before_the_renames_is_complete() {
+        for renamed in 0..=LEGACY.len() {
+            let dir = legacy();
+            let files = Files::read(dir.path()).unwrap();
+            let (Read::Parsed(tasks), Read::Parsed(places), Read::Parsed(epics)) =
+                (files.tasks, files.workspaces, files.epics)
+            else {
+                panic!("a file didn't load")
+            };
+            let pair = database::Pair {
+                tasks: tasks.saved,
+                places,
+            };
+            // Killed once the database had its name.
+            drop(database::Database::open(dir.path(), Some(&epics), &pair, false).unwrap());
+            let path = |name: &str| dir.path().join(name);
+            for name in &LEGACY[..renamed] {
+                std::fs::rename(path(name), path(&format!("{name}.imported"))).unwrap();
+            }
+            let (mgr, report) = start(dir.path());
+            assert!(report.errors.is_empty(), "{:?}", report.errors);
+            assert_eq!(change(&mgr), (4, 4, 4));
+            drop(mgr);
+            for name in LEGACY {
+                assert!(!path(name).exists());
+                // Put back, it's another file.
+                std::fs::copy(path(&format!("{name}.imported")), path(name)).unwrap();
+            }
+            let (mgr, report) = start(dir.path());
+            // A crash can also come between a rename and its note.
+            let unread = LEGACY.len() - renamed;
+            assert!(report.errors.len() >= unread, "{:?}", report.errors);
+            assert!(report.errors.iter().all(|e| e.contains("without reading")));
+            assert!(mgr.tasks.get(4).is_some());
         }
     }
 

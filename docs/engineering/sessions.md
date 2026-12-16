@@ -148,6 +148,15 @@ write a private sibling. Only the synced copy gets the name
 the version change share a transaction. Keep transactions synchronous and
 inside the store locks.
 
+Schema 5 adds `imports`, the SHA-256 of each JSON file imported, written in
+the import's transaction and deleted once the file has its `.imported` name.
+If oodi is stopped between the two, the next start renames the files
+without reporting them as unread. Any other file by such a name is one the
+database doesn't have, for example from running 0.0.252 again.
+
+`tests/upgrade.rs` starts on the state a 0.0.252 server saved
+(`tests/fixtures/state-0.0.252`).
+
 ## Backup
 
 `src/backup/` is `oodi backup`: one tar.gz of a profile's state.
@@ -306,7 +315,15 @@ the readers and writers restart, tabs get an error toast, and `oodi upgrade`
 reports the error (`upgrade_error` in `/api/info`). If a pane's reader or
 writer doesn't stop within 2 s, the upgrade fails before the exec; one that
 stops later restarts without its state. `handoff-version` prints
-the handoff version and the oodi version.
+the handoff version, the oodi version, and the database schema. The server
+refuses a binary whose schema is older than its own once there is an `oodi.db`
+(0.0.252 and earlier print none), as that would start without its records. It
+checks that before the handoff version, whose refusal suggests a restart.
+Servers up to 0.0.252 don't know exit status 4, and answer it with "restart it
+instead", so the reason starts with `saved_state::UNLOADED`, by which
+`oodi upgrade` tells it and exits with 3. They pass on only the first line of
+stderr, so `handoff-version` runs before logging starts. The SQL under "Going
+back" in the installation docs is tested by `tests/upgrade.rs`.
 It exits with status 3 whenever the server keeps running unchanged, and checks
 the pid to tell an exec from a service manager's restart. Bump
 `handoff::VERSION` whenever the handoff file changes; `just protocol` then

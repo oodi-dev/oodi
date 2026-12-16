@@ -312,6 +312,25 @@ async fn main() {
         Some(config::SubCommand::Tmux(command)) => {
             std::process::exit(tmux_cli::run(args.profile.as_deref(), command.clone()).await)
         }
+        // Before logging starts: servers up to 0.0.252 read only the first line
+        // of stderr, which a log that can't open would take.
+        Some(config::SubCommand::HandoffVersion) => {
+            // Found now, the running server keeps its shells.
+            let state_file = persistence::state_path(args.profile.as_deref());
+            if let Some(dir) = state_file.ok().flatten().as_deref().and_then(Path::parent) {
+                if let Err(error) = saved_state::check_upgrade(dir, config::team_for_upgrade()) {
+                    eprintln!("{}{error}", saved_state::UNLOADED);
+                    std::process::exit(saved_state::DAMAGED_STATUS);
+                }
+            }
+            println!(
+                "{} {} {}",
+                handoff::VERSION,
+                config::VERSION,
+                database::SCHEMA
+            );
+            return;
+        }
         _ => {}
     }
 
@@ -454,19 +473,6 @@ async fn main() {
 
     if let Some(config::SubCommand::Restart) = args.command {
         service::restart();
-        return;
-    }
-
-    if let Some(config::SubCommand::HandoffVersion) = args.command {
-        // Found now, the running server keeps its shells.
-        let state_file = persistence::state_path(args.profile.as_deref());
-        if let Some(dir) = state_file.ok().flatten().as_deref().and_then(Path::parent) {
-            if let Err(error) = saved_state::check_upgrade(dir, config::team_for_upgrade()) {
-                eprintln!("{error}");
-                std::process::exit(saved_state::DAMAGED_STATUS);
-            }
-        }
-        println!("{} {}", handoff::VERSION, config::VERSION);
         return;
     }
 

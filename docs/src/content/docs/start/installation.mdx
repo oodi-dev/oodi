@@ -147,12 +147,14 @@ The desktop app finds a running service and offers to connect to it.
 
 ## Upgrading
 
+From 0.0.252 or earlier, [copy the state first](#from-00252-or-earlier).
+
 Update the installed binary, then run `oodi upgrade` to move the running
 server to it. For Homebrew, run:
 
 ```sh
 brew update && brew upgrade oodi   # or run the install script again
-oodi upgrade
+oodi upgrade                       # with --profile <name> for a named profile
 ```
 
 `oodi upgrade` keeps running shells and their scrollback
@@ -162,6 +164,187 @@ replace the binary, and start it again.
 
 For the desktop app, quit it, then run `brew upgrade --cask oodi`
 or the new installer.
+
+If `oodi upgrade` exits with status 3, the server goes on unchanged. Don't restart
+it: fix what the error names, such as a full disk, then run `oodi upgrade`
+again. From 0.0.252 or earlier, a tab may say "restart it instead" even then.
+
+### From 0.0.252 or earlier
+
+Later releases keep tasks, workspaces, epics, and team members in one database,
+`oodi.db`. The first start moves them there. Nothing changes for you, and shells,
+running tasks, and team members' sign-ins go on.
+
+Before you upgrade, copy your profile's
+[state directory](../configuration/profiles.md) and `config.toml`:
+
+```sh
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/oodi"   # add /<name> for a named profile
+(umask 077; mkdir ~/oodi-0.0.252)
+cp -Rp "$STATE" ~/oodi-0.0.252/state
+cp -p "${XDG_CONFIG_HOME:-$HOME/.config}/oodi/config.toml" ~/oodi-0.0.252/
+```
+
+The copy holds access tokens, and in team mode everyone's sign-ins. Keep it
+private, and delete it once you don't need it. The directory without a name also
+holds your named profiles, so their state is in that copy too.
+
+### Going back
+
+0.0.252 can't read `oodi.db`. Started on newer state, it shows no tasks,
+workspaces, epics, or team members, closes epics' own sessions, and in time
+deletes the chats of tasks it doesn't know. So `oodi upgrade` refuses to go
+back, and you write the files it needs yourself, on macOS or Linux. Until then,
+keep the newer binary installed: the next restart starts whichever is there.
+
+Don't put the old copy of the state directory back. 0.0.252 starts working on
+unfinished tasks at once: it would run, push, and merge what was finished since,
+and let people in who were removed. The steps below take tasks, workspaces, and
+epics as they were when the newer oodi first started, hold the unfinished tasks,
+and take members as they are now. They leave other profiles alone and need
+`sqlite3` 3.38 or later.
+
+What you did since the upgrade isn't in 0.0.252: new tasks, workspaces, and
+epics, and changes to older ones. Their branches, worktrees, and docs stay on
+disk.
+
+If `oodi.db` is damaged, first [restore a backup](../configuration/backup.md) with
+the newer oodi. Then check the state directory for `tasks.json.imported`,
+`workspaces.json.imported`, and `epics.json.imported`. If you deleted them or
+restored a backup, which doesn't have them, copy the files without `.imported`
+from the copy you made before the upgrade and add it to their names. A
+file that's still missing counts as empty.
+
+1. In team mode, make sure that an enabled admin has a passkey under
+   **Settings → Members**. 0.0.252 has no single sign-on, so members without a
+   passkey can't sign in until an admin invites them again, as new members.
+
+2. Stop the server. Its shells end. If it's the service, stop it without
+   uninstalling it and note its options, such as `--profile`, `--host`,
+   `--port`, and `--public-url`:
+
+   ```sh
+   # Linux
+   systemctl --user stop oodi
+   systemctl --user cat oodi
+   # macOS
+   launchctl bootout gui/$(id -u)/com.oodi-dev.server
+   cat ~/Library/LaunchAgents/com.oodi-dev.server.plist
+   ```
+
+3. Go to the profile's state directory, keep a copy, and write the task,
+   workspace, and epic files. Every unfinished task is held until you retry it,
+   and new ones get numbers that weren't used:
+
+   ```sh
+   STATE="${XDG_STATE_HOME:-$HOME/.local/state}/oodi"   # add /<name> for a named profile
+   cd "$STATE" && (umask 077; mkdir ~/oodi-newer) && cp -Rp . ~/oodi-newer/state &&
+   (umask 077; sqlite3 -init /dev/null -bail oodi.db <<'SQL'
+   .output tasks.json
+   WITH old(file) AS (SELECT coalesce(CAST(readfile('tasks.json.imported') AS TEXT),
+     '{"next_id":1,"tasks":[]}'))
+   SELECT json_set(file,
+     '$.next_id', max(file ->> '$.next_id', (SELECT next_id FROM counters WHERE name = 'tasks')),
+     '$.tasks', json((SELECT json_group_array(json(
+       CASE WHEN value ->> '$.phase' IN ('draft', 'done', 'canceled') THEN value
+       ELSE json_set(value, '$.attention', json_object('reason', 'error', 'message',
+         'Held after going back to 0.0.252. Cancel it if it was finished since, or retry.',
+         'pane_id', NULL, 'since', unixepoch())) END)) FROM json_each(file, '$.tasks'))))
+   FROM old;
+   .output workspaces.json
+   WITH old(file) AS (SELECT coalesce(CAST(readfile('workspaces.json.imported') AS TEXT),
+     '{"next_id":1,"workspaces":[]}'))
+   SELECT json_set(file, '$.next_id', max(file ->> '$.next_id',
+     (SELECT next_id FROM counters WHERE name = 'workspaces'))) FROM old;
+   .output epics.json
+   WITH old(file) AS (SELECT coalesce(CAST(readfile('epics.json.imported') AS TEXT),
+     '{"next_id":1,"epics":[]}'))
+   SELECT json_set(file, '$.next_id', max(file ->> '$.next_id',
+     (SELECT next_id FROM counters WHERE name = 'epics'))) FROM old;
+   SQL
+   )
+   ```
+
+4. In team mode, also write the members, which the first start deleted from
+   `state.users`:
+
+   ```sh
+   (umask 077; sqlite3 -init /dev/null -bail oodi.db > state.users <<'SQL'
+   SELECT json_object(
+     'rp_id', (SELECT rp_id FROM team),
+     'members', json((SELECT json_group_array(json(json_set(record,
+       '$.disabled', json(iif(record ->> '$.disabled' OR coalesce(record ->> '$.suspended', 0),
+         'true', 'false')),
+       '$.sessions', json('[]'), '$.sign_in',
+       json((SELECT json_group_array(json(record)) FROM sign_in_methods
+        WHERE member = members.id AND record ->> '$.kind' = 'passkey')))))
+       FROM members WHERE id IS NOT NULL)),
+     'invites', json('[]'),
+     'retired_handles', json((SELECT json_group_array(handle) FROM members WHERE id IS NULL)));
+   SQL
+   )
+   # The admins who can sign in. If it prints none, don't go on.
+   sqlite3 -init /dev/null :memory: "SELECT value ->> '$.name'
+     FROM json_each(CAST(readfile('state.users') AS TEXT), '$.members')
+     WHERE value ->> '$.role' = 'admin' AND NOT value ->> '$.disabled'
+       AND json_array_length(value, '$.sign_in') > 0"
+   ```
+
+   Everyone signs in again with their passkey, and pending invites and personal
+   access tokens are gone. Members that single sign-on suspended are disabled.
+   Leave the members' homes where they are: each member keeps their handle, and
+   the handles of removed ones aren't given out again.
+
+5. Move the newer oodi's files away:
+
+   ```sh
+   mkdir ~/oodi-newer/database &&
+   find . -maxdepth 1 \( -name 'oodi.db*' -o -name '*.json.imported*' \) \
+     -exec mv {} ~/oodi-newer/database/ \;
+   ```
+
+6. Make `config.toml` one that 0.0.252 can read: remove `[sso]` and, under
+   `[team]`, `audit-days`, or put your copy back. With a setting it doesn't know,
+   0.0.252 ignores the whole file but the team URL, and looks for members' homes
+   in `~/members`. Keep `url` and `homes` under `[team]` as they are. To also keep
+   chats from going on by themselves after a usage limit, set
+   `resume-after-limit = false` under `[chat]`.
+
+   All profiles share this file, so without `[sso]`, the newer servers of other
+   profiles start without single sign-on too.
+
+7. Download the binary from the
+   [0.0.252 release](https://github.com/oodi-dev/oodi/releases/tag/v0.0.252). If
+   other profiles stay on the newer oodi, give it a path of its own. Start it on
+   another port first, where browsers and proxies don't look for it:
+
+   ```sh
+   oodi --no-browser --port 8014   # with your --profile
+   ```
+
+   It must not print `failed to load config`. In another terminal, `oodi task list`
+   (with your `--profile`) shows the unfinished tasks waiting for you. Cancel
+   those that were finished since or that belong to a removed member. That can
+   also cancel tasks waiting for them, which you then create again. Then stop the
+   server with `Ctrl+C`.
+
+8. Start it as before. For the service, run `install` with the options you noted,
+   such as `oodi --profile work --port 8005 install`. Retry the other tasks when
+   you're ready. If a task's pane is gone, restart its step.
+
+With Home Manager, do steps 1 to 5 before you activate the configuration with
+0.0.252. Step 6 is then your `settings`. If the service isn't running after
+activation, log out and in.
+
+`~/oodi-newer` holds tokens and sign-ins too, so delete it once you don't need it.
+
+Upgrading again later works like the first time and goes on with 0.0.252's
+records. Before you go back once more, give `~/oodi-newer` another name.
+To get the newer oodi's own records back instead, stop 0.0.252, move the files in
+`~/oodi-newer/database` back into the state directory, and start the newer one. It
+sets aside what 0.0.252 wrote. In team mode, first delete `state.users` and move
+away the homes of members who joined on 0.0.252, as their handles can be given out
+again.
 
 ## Other ways to install
 

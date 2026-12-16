@@ -1,0 +1,47 @@
+{
+  "next_id": 3,
+  "epics": [
+    {
+      "id": 1,
+      "title": "Ship it",
+      "state": "open",
+      "repo": "@DIR@/repo",
+      "planner_starts": false,
+      "planner_agent": null,
+      "planner": {
+        "briefed": true,
+        "unheard": [
+          {
+            "task": 3,
+            "entry": "## #3 Done: merged 2026-12-16\n\nRepository: repo, pull request: https://github.com/test/repo/pull/1\n\n### Implementation\n\nAdds hello.txt.\n"
+          }
+        ]
+      },
+      "by_reference": [
+        "log.md"
+      ],
+      "created_at": 1797401556,
+      "closed_at": null,
+      "compaction": null,
+      "compactions": 0,
+      "owner": "ea77d9d2-45e7-48be-8bb3-24fc25956cb0"
+    },
+    {
+      "id": 2,
+      "title": "Old epic",
+      "state": "closed",
+      "repo": null,
+      "planner_starts": false,
+      "planner_agent": null,
+      "planner": null,
+      "by_reference": [
+        "log.md"
+      ],
+      "created_at": 1797401557,
+      "closed_at": 1797401557,
+      "compaction": null,
+      "compactions": 0,
+      "owner": "ea77d9d2-45e7-48be-8bb3-24fc25956cb0"
+    }
+  ]
+}

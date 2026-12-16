@@ -1,0 +1,12 @@
+{"chat":{"id":"41bb9852-d8c4-4364-860f-874bf72677a4","agent":"claude","session_id":"9d0f1dd1-1ddf-4502-b174-7ef0f7300204"}}
+{"seq":1,"at":1797401627302,"type":"session_info","info":{"session_id":"9d0f1dd1-1ddf-4502-b174-7ef0f7300204","model":null,"models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":null,"efforts":null,"commands":[]}}
+{"seq":2,"at":1797401627302,"type":"user_message","text":"bob says hi","images":0,"queued":false,"now":false,"automated":true}
+{"seq":3,"at":1797401627302,"type":"turn_started"}
+{"seq":4,"at":1797401627345,"type":"session_info","info":{"session_id":"9d0f1dd1-1ddf-4502-b174-7ef0f7300204","model":null,"models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":null,"efforts":null,"commands":[{"name":"review","description":"Review the changes"},{"name":"compact","description":"Compact the conversation"}]}}
+{"seq":5,"at":1797401627345,"type":"session_info","info":{"session_id":"9d0f1dd1-1ddf-4502-b174-7ef0f7300204","model":"fake-opus","models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":null,"efforts":["low","max"],"commands":[{"name":"review","description":"Review the changes"},{"name":"compact","description":"Compact the conversation"}]}}
+{"seq":7,"at":1797401627347,"type":"session_info","info":{"session_id":"9d0f1dd1-1ddf-4502-b174-7ef0f7300204","model":"fake-opus","models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":"max","efforts":["low","max"],"commands":[{"name":"review","description":"Review the changes"},{"name":"compact","description":"Compact the conversation"}]}}
+{"seq":9,"at":1797401627378,"type":"context","used":42000,"size":null}
+{"seq":10,"at":1797401627378,"type":"thinking","id":"msg_1:r0","text":"Thinking about it."}
+{"seq":13,"at":1797401627409,"type":"assistant_message","id":"msg_1:t0","text":"You said: bob says hi"}
+{"seq":14,"at":1797401627409,"type":"context","used":42000,"size":1000000}
+{"seq":15,"at":1797401627409,"type":"turn_ended","reason":"done","usage":{"input_tokens":1200,"output_tokens":340,"cached_tokens":800,"cost_usd":0.0123},"message":null}

@@ -1,0 +1,12 @@
+{"chat":{"id":"42af9ee5-b765-40b0-a8aa-cd2ffaa270a4","agent":"claude","session_id":"54955627-bf18-4be6-9de0-8d3cb7b9988f"}}
+{"seq":1,"at":1797401624086,"type":"session_info","info":{"session_id":"54955627-bf18-4be6-9de0-8d3cb7b9988f","model":null,"models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":null,"efforts":null,"commands":[]}}
+{"seq":2,"at":1797401624086,"type":"user_message","text":"hello there","images":0,"queued":false,"now":false,"automated":true}
+{"seq":3,"at":1797401624086,"type":"turn_started"}
+{"seq":4,"at":1797401624125,"type":"session_info","info":{"session_id":"54955627-bf18-4be6-9de0-8d3cb7b9988f","model":null,"models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":null,"efforts":null,"commands":[{"name":"review","description":"Review the changes"},{"name":"compact","description":"Compact the conversation"}]}}
+{"seq":5,"at":1797401624125,"type":"session_info","info":{"session_id":"54955627-bf18-4be6-9de0-8d3cb7b9988f","model":"fake-opus","models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":null,"efforts":["low","max"],"commands":[{"name":"review","description":"Review the changes"},{"name":"compact","description":"Compact the conversation"}]}}
+{"seq":7,"at":1797401624126,"type":"session_info","info":{"session_id":"54955627-bf18-4be6-9de0-8d3cb7b9988f","model":"fake-opus","models":null,"mode":"auto","modes":[{"id":"default","name":"Ask"},{"id":"acceptEdits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}],"effort":"max","efforts":["low","max"],"commands":[{"name":"review","description":"Review the changes"},{"name":"compact","description":"Compact the conversation"}]}}
+{"seq":9,"at":1797401624158,"type":"context","used":42000,"size":null}
+{"seq":10,"at":1797401624158,"type":"thinking","id":"msg_1:r0","text":"Thinking about it."}
+{"seq":13,"at":1797401624190,"type":"assistant_message","id":"msg_1:t0","text":"You said: hello there"}
+{"seq":14,"at":1797401624190,"type":"context","used":42000,"size":1000000}
+{"seq":15,"at":1797401624190,"type":"turn_ended","reason":"done","usage":{"input_tokens":1200,"output_tokens":340,"cached_tokens":800,"cost_usd":0.0123},"message":null}

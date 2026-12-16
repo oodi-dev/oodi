@@ -1,0 +1,203 @@
+{
+  "rp_id": "localhost",
+  "members": [
+    {
+      "id": "1b4dd1f1-139d-4585-92c4-cf714a451414",
+      "handle": "ada",
+      "name": "Ada",
+      "email": "ada@example.com",
+      "role": "admin",
+      "created": 1797401555,
+      "invited_by": null,
+      "last_sign_in": 1797401555,
+      "disabled": false,
+      "sign_in": [
+        {
+          "kind": "passkey",
+          "id": "97rU1v988TMq71kmYZwHnQ",
+          "label": "Seeded",
+          "created": 1797401555,
+          "last_used": 1797401555,
+          "passkey": {
+            "cred": {
+              "cred_id": "97rU1v988TMq71kmYZwHnQ",
+              "cred": {
+                "type_": "ES256",
+                "key": {
+                  "EC_EC2": {
+                    "curve": "SECP256R1",
+                    "x": "6wpP3SzM-beRsTLJMcatzVsL7igh90jxpftxM27ogMg",
+                    "y": "DDkVW81Z8P7UkkEf0YRTLdwqdeiapRBkahttHix7uOg"
+                  }
+                }
+              },
+              "counter": 0,
+              "transports": null,
+              "user_verified": true,
+              "backup_eligible": false,
+              "backup_state": false,
+              "registration_policy": "required",
+              "extensions": {
+                "cred_protect": "NotRequested",
+                "hmac_create_secret": "NotRequested",
+                "appid": "NotRequested",
+                "cred_props": "NotRequested"
+              },
+              "attestation": {
+                "data": "None",
+                "metadata": "None"
+              },
+              "attestation_format": "none"
+            }
+          }
+        }
+      ],
+      "sessions": [
+        {
+          "id": "B4_hmdSx7wgtKCpbOKp9dg",
+          "passkey": "97rU1v988TMq71kmYZwHnQ",
+          "created": 1797401555,
+          "expires": 4102444800
+        }
+      ]
+    },
+    {
+      "id": "ea77d9d2-45e7-48be-8bb3-24fc25956cb0",
+      "handle": "bob",
+      "name": "Bob",
+      "email": "bob@example.com",
+      "role": "member",
+      "created": 1797401555,
+      "invited_by": null,
+      "last_sign_in": 1797401555,
+      "disabled": false,
+      "sign_in": [
+        {
+          "kind": "passkey",
+          "id": "P6LlI6ArRCax3ZojjKqaIQ",
+          "label": "Seeded",
+          "created": 1797401555,
+          "last_used": 1797401555,
+          "passkey": {
+            "cred": {
+              "cred_id": "P6LlI6ArRCax3ZojjKqaIQ",
+              "cred": {
+                "type_": "ES256",
+                "key": {
+                  "EC_EC2": {
+                    "curve": "SECP256R1",
+                    "x": "fRW75HZN9MScgXfm7SEGiY3bDm1MH2pNgw7qsug89Do",
+                    "y": "E1kqoeYtrtcEJi2uDJV24OmQHYC1lHWXk_cX1He6KUo"
+                  }
+                }
+              },
+              "counter": 0,
+              "transports": null,
+              "user_verified": true,
+              "backup_eligible": false,
+              "backup_state": false,
+              "registration_policy": "required",
+              "extensions": {
+                "cred_protect": "NotRequested",
+                "hmac_create_secret": "NotRequested",
+                "appid": "NotRequested",
+                "cred_props": "NotRequested"
+              },
+              "attestation": {
+                "data": "None",
+                "metadata": "None"
+              },
+              "attestation_format": "none"
+            }
+          }
+        }
+      ],
+      "sessions": [
+        {
+          "id": "_fYYp8Ra5m-JJftGOizZdw",
+          "passkey": "P6LlI6ArRCax3ZojjKqaIQ",
+          "created": 1797401555,
+          "expires": 4102444800
+        },
+        {
+          "id": "0osgPhcmKrj1dnIsyCMwRA",
+          "passkey": "P6LlI6ArRCax3ZojjKqaIQ",
+          "created": 1797401555,
+          "expires": 4102444800
+        }
+      ]
+    },
+    {
+      "id": "cd890cca-545b-4283-9496-e978000a21a4",
+      "handle": "cleo",
+      "name": "Cleo",
+      "email": "cleo@example.com",
+      "role": "member",
+      "created": 1797401555,
+      "invited_by": null,
+      "last_sign_in": null,
+      "disabled": true,
+      "sign_in": [
+        {
+          "kind": "passkey",
+          "id": "DtXsYvtkpi4FuyXH2vk-kA",
+          "label": "Seeded",
+          "created": 1797401555,
+          "last_used": null,
+          "passkey": {
+            "cred": {
+              "cred_id": "DtXsYvtkpi4FuyXH2vk-kA",
+              "cred": {
+                "type_": "ES256",
+                "key": {
+                  "EC_EC2": {
+                    "curve": "SECP256R1",
+                    "x": "scB4GIdO8ggXCCGtKz6HxmZ2pMgFE7-H58VN3HYo4x8",
+                    "y": "a00_MlNeQCIUCINfzob9ug2h4B7SE215JGPZn4h_Mdw"
+                  }
+                }
+              },
+              "counter": 0,
+              "transports": null,
+              "user_verified": true,
+              "backup_eligible": false,
+              "backup_state": false,
+              "registration_policy": "required",
+              "extensions": {
+                "cred_protect": "NotRequested",
+                "hmac_create_secret": "NotRequested",
+                "appid": "NotRequested",
+                "cred_props": "NotRequested"
+              },
+              "attestation": {
+                "data": "None",
+                "metadata": "None"
+              },
+              "attestation_format": "none"
+            }
+          }
+        }
+      ],
+      "sessions": []
+    }
+  ],
+  "invites": [
+    {
+      "code_hash": "5XuvdABm_q0My4ZwtVTdsTCwqdX8z_a6EC0toywYxZY",
+      "role": "member",
+      "created": 1797401555,
+      "expires": 4102444800,
+      "created_by": "1b4dd1f1-139d-4585-92c4-cf714a451414"
+    },
+    {
+      "code_hash": "VZxclRTYSnCxRkONQ6CUp7068HAEgH21QsbmAKAC6fs",
+      "role": "admin",
+      "created": 1797401555,
+      "expires": 4102444800,
+      "created_by": "1b4dd1f1-139d-4585-92c4-cf714a451414"
+    }
+  ],
+  "retired_handles": [
+    "dora"
+  ]
+}
