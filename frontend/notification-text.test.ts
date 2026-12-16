@@ -101,6 +101,13 @@ test('formatting never changes a bare URL query or fragment', () => {
   expect(plainNotification('Keep *foo*.*')).toBe('Keep *foo*.*');
 });
 
+test('a cut destination never becomes a bare link or leaves opening punctuation', () => {
+  expect(plainNotification('Merged ([PR…')).toBe('Merged PR…');
+  expect(plainNotification('Merged ([PR #77](https://github.com/org/…')).toBe('Merged PR #77');
+  expect(plainNotification('**Merged [PR](https://a…')).toBe('Merged PR');
+  expect(notificationParts('See[PR](https://github.com/…')).toEqual([{ text: 'See' }, { text: 'PR' }]);
+});
+
 test('keeps code in link labels and ignores parentheses inside quoted titles', () => {
   expect(notificationParts('[`_foo_`](https://a.b "a ) b")')).toEqual([{ text: '_foo_', url: 'https://a.b' }]);
 });

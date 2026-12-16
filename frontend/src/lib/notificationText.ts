@@ -5,18 +5,16 @@ interface Part {
   url?: string;
 }
 
-function prose(text: string) {
-  return (
-    text
-      .replace(/^[ \t]*(?:#{1,6}|[-+*]|\d+[.)])[ \t]+/gm, '')
-      // Keep glob stars next to path separators and file extensions.
-      .replace(/(?<![\w/\\*])(\*{1,3})(?![\s*./])([^*\n]+?)(?<![\s/])\1(?![\w/\\*]|\.[\w*])/g, '$2')
-      // Preserve dunder names and separate identifiers like "_private and other_".
-      .replace(/(?<![\w/\\])(_{1,2})(?![\s_/])([^_\n]+?)(?<![\s/])\1(?![\w/\\]|\.\w)/g, (match, marker, inner) =>
-        (marker === '__' ? /\s/.test(inner) : !/\s/.test(inner)) ? inner : match,
-      )
-      .replace(/(?<![\w/\\*])(?:\*{1,3}|`)(?=[^\s*./])([^*`\n]*…)$/, '$1')
-  );
+function prose(text: string, truncated: boolean) {
+  const plain = text
+    .replace(/^[ \t]*(?:#{1,6}|[-+*]|\d+[.)])[ \t]+/gm, '')
+    // Keep glob stars next to path separators and file extensions.
+    .replace(/(?<![\w/\\*])(\*{1,3})(?![\s*./])([^*\n]+?)(?<![\s/])\1(?![\w/\\*]|\.[\w*])/g, '$2')
+    // Preserve dunder names and separate identifiers like "_private and other_".
+    .replace(/(?<![\w/\\])(_{1,2})(?![\s_/])([^_\n]+?)(?<![\s/])\1(?![\w/\\]|\.\w)/g, (match, marker, inner) =>
+      (marker === '__' ? /\s/.test(inner) : !/\s/.test(inner)) ? inner : match,
+    );
+  return truncated ? plain.replace(/(?<![\w/\\*])(?:\*{1,3}|`)(?=[^\s*./])([^*`\n]+)$/, '$1') : plain;
 }
 
 function destination(text: string, start: number) {
@@ -39,11 +37,11 @@ function destination(text: string, start: number) {
         .replace(/\s+(?:"[^"]*"|'[^']*')$/, '')
         .replace(/^<(.+)>$/, '$1');
       const valid = /^https?:\/\/[^\s]+$/i.test(url) && URL.canParse(url);
-      return { end: i + 1, url: valid ? url : undefined };
+      return { end: i + 1, cut: false, url: valid ? url : undefined };
     }
   }
   // Only an explicit truncation marker justifies dropping the rest of the line.
-  if (text.endsWith('…')) return { end: text.length, url: undefined };
+  if (text.endsWith('…')) return { end: text.length, cut: true, url: undefined };
 }
 
 function bareLinks(text: string): Part[] {
@@ -73,11 +71,20 @@ export function notificationParts(source: string, literal = false): Part[] {
   const inline = /`([^`\n]+)`|\[([^\[\]\n]+)\]\(|\bhttps?:\/\//gi;
   let at = 0;
   for (let match; (match = inline.exec(source));) {
+    let before = source.slice(at, match.index);
     if (match[1]) {
       held.push(bareLinks(match[1]));
     } else if (match[2]) {
       const link = destination(source, inline.lastIndex);
-      if (!link || (!link.url && /\w/.test(source[match.index - 1] ?? ''))) continue;
+      if (!link) continue;
+      // An indexed call like handlers[i](event) is ordinary text.
+      if (
+        !link.url &&
+        /\w/.test(source[match.index - 1] ?? '') &&
+        !(link.cut && /^<?https?:\/\//i.test(source.slice(inline.lastIndex)))
+      )
+        continue;
+      if (link.cut && before.endsWith('(')) before = before.slice(0, -1);
       const text = plainNotification(match[2]);
       held.push([link.url ? { text, url: link.url } : { text }]);
       inline.lastIndex = link.end;
@@ -87,15 +94,15 @@ export function notificationParts(source: string, literal = false): Part[] {
       held.push([{ text: bare.url, url: bare.url }]);
       inline.lastIndex = bare.end;
     }
-    masked += source.slice(at, match.index) + marker;
+    masked += before + marker;
     at = inline.lastIndex;
   }
 
   const parts: Part[] = [];
   masked += source.slice(at);
   // The cap can fall in the label, before a destination starts.
-  masked = masked.replace(/(?<![\w/\\])\[([^\[\]\n]*)\]?…$/, '$1…');
-  const chunks = prose(masked).split(marker);
+  masked = masked.replace(/(?<![\w/\\])\(?\[([^\[\]\n]*)\]?…$/, '$1…');
+  const chunks = prose(masked, source.endsWith('…')).split(marker);
   for (const [index, text] of chunks.entries()) {
     parts.push(...bareLinks(text));
     if (held[index]) parts.push(...held[index]);
