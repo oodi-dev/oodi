@@ -21,7 +21,8 @@ scrollback.
 oodi saves tasks, steps, workspaces, epics, and team members in `oodi.db` beside the state
 file. Keep the profile on a local disk. On upgrade, oodi imports any older
 `tasks.json`, `workspaces.json`, and `epics.json` files and adds `.imported`
-to their names. The first start in team mode imports `state.users` and
+to their names. oodi doesn't read those again: keep them while you may want to
+[go back to 0.0.252](../start/installation.mdx#going-back). The first start in team mode imports `state.users` and
 deletes it after verification because it contains credentials. A personal
 server leaves the file in place and includes it in backups until then.
 Keep the database and its copies private.

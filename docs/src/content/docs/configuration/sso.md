@@ -13,6 +13,15 @@ Set up team mode first, since you need its address, `[team] url`. Read its
 [trust model](access.md#trust-model) too: everyone the provider lets in shares
 one Unix account.
 
+:::caution
+Single sign-on is new. It's tested against a simulated provider, but hasn't yet
+been tried against real Microsoft Entra ID and Google Workspace tenants. Keep
+[an admin with a passkey](#keep-an-admin-with-a-passkey), so you can still get
+in if it doesn't work with yours. After setting it up, check that people who
+shouldn't get in are refused, and that [removing someone's
+access](#losing-access) at the provider ends it here.
+:::
+
 ## Microsoft Entra ID
 
 In the [Microsoft Entra admin center](https://entra.microsoft.com):

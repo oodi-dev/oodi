@@ -42,8 +42,8 @@ tell whether that program stored it.
 - Chats.
 - Access tokens, passkeys, the oodi connect registration, and in team mode the
   members, their sessions, hashes of their personal access tokens, invites,
-  photos, and with [single sign-on](sso.md#losing-access), the provider's
-  refresh tokens.
+  photos, [audit log](access.md#audit-log), and with
+  [single sign-on](sso.md#losing-access), the provider's refresh tokens.
 
 It doesn't cover:
 
@@ -55,6 +55,10 @@ It doesn't cover:
 - Running programs, scrollback, and unsaved text in the editor.
 - The built-in browser's and VS Code's data, and logs.
 - A token set with `OODI_AUTH_TOKEN`.
+- The `.imported` files left from [upgrading from
+  0.0.252](../start/installation.mdx#from-00252-or-earlier). 0.0.252 can't
+  restore a backup, so keep them, and the copy you made before upgrading, while
+  you may want to [go back](../start/installation.mdx#going-back).
 
 For repositories, worktrees, and homes, take snapshots of the disk, such as your
 cloud provider's scheduled ones or ZFS or Btrfs snapshots, and push often. A

@@ -10,93 +10,100 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
-- Team admins can use `oodi audit` or the REST API to see who signed in,
-  changed access, ran tasks and epics, made or restored backups, or resumed
-  automation. Entries stay for a year by default
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A142-team-audit)).
-
-- `oodi restore` rebuilds a server from a backup. Members sign in again and make
-  new access tokens, and tasks, merges, planners, and waiting chats stay paused
-  until you choose Resume in the banner or run `oodi automation resume`.
-  `oodi backup` now refuses links in epics' docs that lead outside the state
-  directory
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A138-restore-paused-automation)).
+- Team mode: members can sign in with Microsoft Entra ID or Google Workspace
+  instead of a passkey and an invite. Their accounts are made on first sign-in,
+  and an Entra app role or a list of addresses names the admins. Not yet tried
+  against real Entra and Google tenants, so keep an admin with a passkey. See
+  Single sign-on in the docs
+  ([#469](https://github.com/oodi-dev/oodi/pull/469)).
+- Team mode: when you turn on single sign-on, members who joined with a passkey
+  link their company account once and keep their tasks and home. From then on
+  only admins have passkeys, and invites are off. Settings → Members shows how
+  each person signs in
+  ([#470](https://github.com/oodi-dev/oodi/pull/470)).
+- Team mode: with single sign-on, oodi asks the provider about once an hour
+  whether it still admits each member, and follows their role. Someone it
+  refuses is signed out and their terminals close until they sign in through it
+  again. What runs in their panes goes on. An outage locks nobody out
+  ([#475](https://github.com/oodi-dev/oodi/pull/475)).
+- Team mode: personal access tokens let members use the `oodi` CLI, REST API,
+  and MCP server as themselves from their own machines. Create and revoke them
+  in Settings → Account
+  ([#477](https://github.com/oodi-dev/oodi/pull/477)).
+- Team mode: your avatar in the top-left corner shows who is signed in. Its menu
+  opens your account settings and, for admins, Members, and signs you out. With
+  single sign-on, avatars show people's profile photos
+  ([#468](https://github.com/oodi-dev/oodi/pull/468),
+  [#471](https://github.com/oodi-dev/oodi/pull/471)).
+- Team mode: admins can see who signed in, changed access, ran tasks and epics,
+  made or restored backups, or resumed automation, with `oodi audit` or the REST
+  API. Entries stay for a year unless you set `audit-days`
+  ([#483](https://github.com/oodi-dev/oodi/pull/483)).
 - `oodi backup` writes sessions, tasks, workspaces, epics, chats, members, and
   keys to one archive, with the server running or stopped. Health shows when
   the last one was made and warns a team without a recent one. See Backups in
-  the docs for daily, encrypted backups
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A137-oodi-backup)).
-- Team mode: avatars show members' profile photos from Microsoft Entra ID or
-  Google Workspace, updated each time they sign in
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A133-sso-profile-photos)).
-- In team mode, your avatar in the top-left corner shows who is signed in.
-  Its menu opens your account settings and, for admins, Members, and signs
-  you out. Settings → Members shows avatars too
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A132-account-menu-avatar)).
-- Team mode: members can sign in with Microsoft Entra ID or Google Workspace.
-  Set up `[sso]` and their accounts are made on first sign-in, with admins
-  named by an Entra app role or by address
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A128-team-sso-sign-in)).
-- Team mode: with single sign-on, members who joined with a passkey link their
-  company account and keep their tasks and home. Only admins keep passkeys,
-  invites are off, and Settings → Members shows how each person signs in
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A129-link-members-to-sso)).
-- Team mode: with single sign-on, oodi checks hourly whether the provider still
-  admits each member and follows their role. Someone it refuses loses their
-  sessions, terminals, and passkeys until they sign in through it again;
-  outages change nothing. Settings → Members shows the last check
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A130-suspend-refused-members)).
-- Team mode: personal access tokens let members use the `oodi` CLI, REST API,
-  and MCP server as themselves from their own machines. Create, list, and revoke
-  them in Settings → Account
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A131-personal-access-tokens)).
+  the docs for what it leaves out and for daily, encrypted backups
+  ([#474](https://github.com/oodi-dev/oodi/pull/474)).
+- `oodi restore` rebuilds a server from a backup. Members sign in again and make
+  new access tokens. Tasks, merges, planners, and chats waiting for a usage limit
+  stay paused until you choose Resume in the banner or run
+  `oodi automation resume`
+  ([#476](https://github.com/oodi-dev/oodi/pull/476)).
 
 ### Changed
 
-- Copy the state directory and `config.toml` before you upgrade from 0.0.252 if
-  you may want to go back: 0.0.252 can't read `oodi.db`, and `oodi upgrade`
-  refuses to return to it.
-  Installation in the docs has the steps
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A147-rehearse-upgrade)).
-- Team mode saves members in `oodi.db` and deletes `state.users` after verifying
-  the import. Removing a member and transferring their tasks, epics, and
-  workspaces now happen in one transaction
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A141-sqlite-members)).
-- oodi saves tasks, steps, and workspaces in `oodi.db`. A task and its workspace
-  now change together, even if the server stops during a save. oodi keeps
-  the original JSON files with an `.imported` suffix
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A140-sqlite-tasks)).
-- oodi imports epics into `oodi.db` on first start and keeps the original
-  `epics.json.imported`. Epic docs stay in Git. Backups include the database,
-  and older archives still restore
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A139-sqlite-epics)).
-
+- Tasks, workspaces, epics, and team members are now saved in one database,
+  `oodi.db`, in the state directory. The first start moves them there, and
+  `oodi upgrade` keeps shells, running tasks, and sign-ins going as before.
+  `tasks.json`, `workspaces.json`, and `epics.json` stay, with `.imported` added
+  to their names. `state.users` is deleted once its members are in the database,
+  as it holds credentials. Epics' docs stay in their folders
+  ([#479](https://github.com/oodi-dev/oodi/pull/479),
+  [#481](https://github.com/oodi-dev/oodi/pull/481),
+  [#482](https://github.com/oodi-dev/oodi/pull/482)).
+- **Before you upgrade from 0.0.252**, copy the state directory and
+  `config.toml`. 0.0.252 can't read `oodi.db`, so `oodi upgrade` refuses to go
+  back to it. You can still go back by hand, without what you did since the
+  upgrade. Upgrading, under Installation in the docs, has the steps for both
+  ([#485](https://github.com/oodi-dev/oodi/pull/485)).
+- If `oodi upgrade` can't move your records, for example on a full disk, it exits
+  with status 3 and the server goes on unchanged. Fix what it names and run it
+  again. Don't restart the server, even if a tab still running 0.0.252 says to
+  ([#485](https://github.com/oodi-dev/oodi/pull/485)).
+- A task whose repository or worktree is gone waits, marked **Repository or
+  worktree gone**, until you put it back and retry, or cancel the task
+  ([#476](https://github.com/oodi-dev/oodi/pull/476)).
 - Chat keeps open questions and permission requests above the message box.
   You can switch between requests, collapse them, or skip a question.
   Sending a message leaves open Codex questions pending
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A121-pin-chat-requests)).
+  ([#461](https://github.com/oodi-dev/oodi/pull/461)).
 
 ### Fixed
 
-- On Linux, an agent started through a wrapper script no longer sometimes
-  loses its status a second later, as if it had exited
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A146-windows-ci)).
-- Tabs no longer sometimes show tasks, workspaces, or epics as they were before
-  the last of several quick changes
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A146-windows-ci)).
-- The file browser keeps videos and images fully visible in split and maximized
-  previews, including video controls in short windows
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A144-fit-media-previews)).
 - A change to a task, workspace, or epic that can't be saved, for example on a
   full disk, now fails with an error instead of being lost at the next restart.
   oodi keeps retrying the changes it makes itself, and Health shows failed
   saves and low disk space
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A136-report-failed-saves)).
-- oodi no longer replaces a damaged or unreadable tasks, workspaces, or epics
-  file with an empty one. It keeps the file and tells you where it is. In team
-  mode the server doesn't start until the file is fixed, and `oodi upgrade`
-  finds the problem before your shells are at risk
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A135-keep-damaged-state)).
+  ([#473](https://github.com/oodi-dev/oodi/pull/473)).
+- Damaged or unreadable saved tasks, workspaces, or epics are no longer replaced
+  with an empty list. `oodi upgrade` refuses and names the file while your shells
+  go on. If you start oodi anyway, a personal server keeps the file and tells you
+  where it is, and a team server doesn't start until it's fixed. Neither starts
+  with a damaged `oodi.db`
+  ([#472](https://github.com/oodi-dev/oodi/pull/472),
+  [#479](https://github.com/oodi-dev/oodi/pull/479)).
+- A task and its workspace no longer get out of step when the server stops
+  during a save
+  ([#481](https://github.com/oodi-dev/oodi/pull/481)).
+- Tabs no longer sometimes show tasks, workspaces, or epics as they were before
+  the last of several quick changes
+  ([#484](https://github.com/oodi-dev/oodi/pull/484)).
+- On Linux, an agent started through a wrapper script no longer sometimes
+  loses its status a second later, as if it had exited
+  ([#484](https://github.com/oodi-dev/oodi/pull/484)).
+- The file browser keeps videos and images fully visible in split and maximized
+  previews, including video controls in short windows
+  ([#478](https://github.com/oodi-dev/oodi/pull/478)).
 - The Agents sidebar keeps the selected page visible when you resize the
   window, including when the sidebar is collapsed
   ([#464](https://github.com/oodi-dev/oodi/pull/464)).
