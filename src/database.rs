@@ -95,8 +95,10 @@ fn private(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{READ_CONTROL, WRITE_DAC};
+        // SetSecurityInfo also reads the descriptor it changes.
         let file = std::fs::OpenOptions::new()
-            .access_mode(windows_sys::Win32::Storage::FileSystem::WRITE_DAC)
+            .access_mode(READ_CONTROL | WRITE_DAC)
             .open(path)?;
         discovery::acl::restrict(&file)?;
     }
