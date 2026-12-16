@@ -14,7 +14,7 @@ actions, saved state, and API types can change in any release.
   is ready to merge. Yellow flags warnings and requests for help. Toasts show
   clickable Markdown links, and OS notifications show their labels. Upgrading
   from 0.0.253 requires a server restart
-  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A158-notification-colors-links)).
+  ([#487](https://github.com/oodi-dev/oodi/pull/487)).
 
 ## [0.0.253] - 2026-12-16
 

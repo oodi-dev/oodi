@@ -5,62 +5,89 @@ interface Part {
   url?: string;
 }
 
-// Require word boundaries outside emphasis, and leave path separators and globs alone.
 function prose(text: string) {
-  return text
-    .replace(/^[ \t]*(?:#{1,6}|[-+*]|\d+[.)])[ \t]+/gm, '')
-    .replace(/(?<![\w/\\*])(\*{1,3}|_{1,3})(?=[^\s*_/.])([^\n*/]*?[^\s*/])\1(?![\w/\\*]|\.\w)/g, '$2');
+  return (
+    text
+      .replace(/^[ \t]*(?:#{1,6}|[-+*]|\d+[.)])[ \t]+/gm, '')
+      // Keep glob stars next to path separators and file extensions.
+      .replace(/(?<![\w/\\*])(\*{1,3})(?![\s*./])([^*\n]+?)(?<![\s/])\1(?![\w/\\*]|\.\w)/g, '$2')
+      // Preserve dunder names and separate identifiers like "_private and other_".
+      .replace(/(?<![\w/\\])(_{1,2})(?![\s_/])([^_\n]+?)(?<![\s/])\1(?![\w/\\]|\.\w)/g, (match, marker, inner) =>
+        (marker === '__' ? /\s/.test(inner) : !/\s/.test(inner)) ? inner : match,
+      )
+      .replace(/(?<![\w/\\*])(?:\*{1,3}|`)(?=[^\s*./])([^*`\n]*…)$/, '$1')
+  );
 }
 
 function destination(text: string, start: number) {
   let depth = 1;
   for (let i = start; i < text.length; i++) {
-    if (text[i] === '\n') return { end: i };
+    if (text[i] === '\n') return;
     if (text[i] === '(') depth++;
     if (text[i] === ')' && --depth === 0) {
-      const url = text.slice(start, i);
+      const url = text
+        .slice(start, i)
+        .trim()
+        .replace(/\s+(?:"[^"]*"|'[^']*')$/, '')
+        .replace(/^<(.+)>$/, '$1');
       const valid = /^https?:\/\/[^\s]+$/i.test(url) && URL.canParse(url);
       return { end: i + 1, url: valid ? url : undefined };
     }
   }
-  // The server caps the first line, possibly in the middle of the destination.
-  return { end: text.length };
+  // Only an explicit truncation marker justifies dropping the rest of the line.
+  if (text.endsWith('…')) return { end: text.length, url: undefined };
 }
 
-export function notificationParts(source: string): Part[] {
+function bareLinks(text: string): Part[] {
   const parts: Part[] = [];
-  function append(text: string) {
-    let at = 0;
-    for (const { url, start, end } of findUrls(text)) {
-      if (at < start) parts.push({ text: text.slice(at, start) });
-      parts.push({ text: url, url });
-      at = end;
-    }
-    if (at < text.length) parts.push({ text: text.slice(at) });
+  let offset = 0;
+  for (const { url, start, end } of findUrls(text)) {
+    if (offset < start) parts.push({ text: text.slice(offset, start) });
+    parts.push({ text: url, url });
+    offset = end;
   }
+  if (offset < text.length) parts.push({ text: text.slice(offset) });
+  return parts;
+}
 
-  // The ellipsis can also land before the destination starts.
+export function notificationParts(source: string, event?: string): Part[] {
+  // Permission bodies can be shell commands. Even backticks are significant.
+  if (event === 'PermissionRequest') return [{ text: source }];
+
+  // Hold code and links out of the prose so emphasis can span them.
+  let code = 0xe000;
+  while (source.includes(String.fromCodePoint(code))) code++;
+  const marker = String.fromCodePoint(code);
+  const held: Part[][] = [];
+  let masked = '';
   source = source.replace(/(?<![\w/\\])\[([^\[\]\n]*)\]?…$/, '$1…');
   const inline = /`([^`\n]+)`|\[([^\[\]\n]+)\]\(/g;
   let at = 0;
   for (let match; (match = inline.exec(source));) {
-    append(prose(source.slice(at, match.index)));
     if (match[1]) {
-      append(match[1]);
+      held.push(bareLinks(match[1]));
     } else {
-      const { url, end } = destination(source, inline.lastIndex);
+      const link = destination(source, inline.lastIndex);
+      if (!link || (!link.url && /\w/.test(source[match.index - 1] ?? ''))) continue;
       const text = prose(match[2]).replace(/`([^`]+)`/g, '$1');
-      parts.push(url ? { text, url } : { text });
-      inline.lastIndex = end;
+      held.push([link.url ? { text, url: link.url } : { text }]);
+      inline.lastIndex = link.end;
     }
+    masked += source.slice(at, match.index) + marker;
     at = inline.lastIndex;
   }
-  append(prose(source.slice(at)));
+
+  const parts: Part[] = [];
+  const chunks = prose(masked + source.slice(at)).split(marker);
+  for (const [index, text] of chunks.entries()) {
+    parts.push(...bareLinks(text));
+    if (held[index]) parts.push(...held[index]);
+  }
   return parts;
 }
 
-export function plainNotification(source: string) {
-  return notificationParts(source)
+export function plainNotification(source: string, event?: string) {
+  return notificationParts(source, event)
     .map((part) => part.text)
     .join('');
 }

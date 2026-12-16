@@ -106,7 +106,7 @@ export function PaneTitleBar({
         )}
         {notification && (
           <StatusDot
-            variant={dotVariant(notification.level, notification.neutral, true)}
+            variant={dotVariant(notification.level, notification.neutral && agentStatus?.state !== 'blocked', true)}
             label={`${notification.level} notification`}
           />
         )}

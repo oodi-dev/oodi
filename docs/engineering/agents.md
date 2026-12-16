@@ -194,12 +194,15 @@ See [Team mode](security.md#team-mode) for sign-in.
 for a finished turn, an idle prompt or a task ready to merge. These keep
 the `attention` level for toast eligibility, unread priority and OS filtering.
 Toasts use accent for neutral news. Unread dots use success for finished
-and idle agents and keep pulsing where enabled. The message carries its
+and idle agents and keep pulsing where enabled. A blocked agent takes
+precedence over neutral alerts in its pane and window. The message carries its
 own flag because a pane can retain an earlier, more severe alert.
 
 `frontend/src/lib/notificationText.ts` converts Markdown to plain text for
 toasts and OS notifications. Toasts also use the HTTP(S) destinations.
-A truncated Markdown destination leaves the label as plain text.
+A truncated Markdown destination leaves the label as plain text. Both
+paths display `PermissionRequest` bodies literally because they can contain
+shell commands.
 
 ## Plan limits
 

@@ -2423,6 +2423,7 @@ mod pane_notification_tests {
         let event: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
         assert_eq!(event["type"], "notification");
         assert_eq!(event["level"], "attention");
+        assert_eq!(event["neutral"], false);
         assert_eq!(event["title"], "Build done");
         assert_eq!(event["body"], "ok");
     }
@@ -2613,7 +2614,14 @@ mod pane_notification_tests {
             while let Ok(event) = events.try_recv() {
                 let event: serde_json::Value = serde_json::from_str(&event).unwrap();
                 if event["type"] == "pane_notification" {
-                    titles.push(event["title"].as_str().unwrap().to_string());
+                    let title = event["title"].as_str().unwrap();
+                    assert_eq!(event["level"], "attention", "{title}");
+                    assert_eq!(
+                        event["neutral"],
+                        matches!(title, "Claude finished" | "Claude is waiting for you"),
+                        "{title}"
+                    );
+                    titles.push(title.to_string());
                 }
             }
             titles

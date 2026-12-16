@@ -10,8 +10,8 @@ import { dotVariant, dismissAllNotifications, subscribeNotifications } from '../
 import { notificationParts } from '../lib/notificationText';
 import { useStore } from '../state/store';
 
-function linkify(text: string): ReactNode {
-  return notificationParts(text).map(({ text, url }, index) =>
+function linkify(text: string, event?: string): ReactNode {
+  return notificationParts(text, event).map(({ text, url }, index) =>
     url ? (
       <Link key={index} href={url} target="_blank" className="break-all">
         {text}
@@ -88,7 +88,7 @@ export function NotificationToasts() {
       dismissAll: () => {
         for (const dismiss of [...shown.values()]) dismiss();
       },
-      show: ({ message, level, neutral, body, paneId, taskId, persistent, id, action }) => {
+      show: ({ message, level, neutral, body, event, paneId, taskId, persistent, id, action }) => {
         const key = String(++toastKeys);
         // An overwrite replaces its namesake's row without hiding it.
         const replaced = id && byId.get(id);
@@ -112,7 +112,7 @@ export function NotificationToasts() {
                 <Text weight="semibold">{linkify(message)}</Text>
               </HStack>
               {/* Agent reports can run long; the task or pane has the rest. */}
-              {body && <Text maxLines={6}>{linkify(body)}</Text>}
+              {body && <Text maxLines={6}>{linkify(body, event)}</Text>}
             </VStack>
           ),
           endContent: action ? (

@@ -178,7 +178,7 @@ export function useControlSocket() {
       const taskShown = (taskId: number | undefined, away: boolean) =>
         taskId != null && !away && window.location.pathname === taskPath(taskId);
       const notifyOs = (
-        msg: { level: NotificationLevel; body: string | null; os_client: number | null },
+        msg: { event?: string; level: NotificationLevel; body: string | null; os_client: number | null },
         title: string,
         tag?: string,
         onClick?: () => void,
@@ -195,7 +195,7 @@ export function useControlSocket() {
           Notification.permission === 'granted'
         ) {
           const notification = new Notification(plainNotification(title), {
-            body: msg.body == null ? undefined : plainNotification(msg.body),
+            body: msg.body == null ? undefined : plainNotification(msg.body, msg.event),
             tag,
           });
           notification.onclick = () => {
@@ -272,6 +272,7 @@ export function useControlSocket() {
               showToast(label, msg.level, {
                 neutral: msg.neutral,
                 body: msg.body ?? undefined,
+                event: msg.event,
                 paneId: msg.pane_id,
                 taskId,
                 id: paneToastId(paneId),
