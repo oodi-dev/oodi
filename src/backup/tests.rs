@@ -687,4 +687,7 @@ async fn audit_backup_keeps_the_admin_who_authorized_capture() {
     assert_eq!(event.member, Some(ada));
     assert_eq!(event.name.as_deref(), Some("Test"));
     assert!(event.handle.is_some());
+    // Until it's all sent, the archive's writer has files open.
+    let sent = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+    assert!(!sent.unwrap().is_empty());
 }
