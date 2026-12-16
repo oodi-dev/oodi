@@ -1221,13 +1221,11 @@ pub async fn invite_cli(args: &InviteArgs, profile: Option<&str>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::epics::Scratch;
     use crate::team::users::{MemberPasskey, SignInMethod};
-    use std::path::PathBuf;
 
-    fn temp() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("oodi-team-api-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp() -> Scratch {
+        Scratch::new()
     }
 
     fn team(dir: &std::path::Path) -> Team {
@@ -1305,7 +1303,6 @@ mod tests {
         team.create_invite(Role::Admin, None).unwrap();
         let reloaded = Team::new("http://localhost:5173", &dir.join("state.json"), "t").unwrap();
         assert_eq!(reloaded.invites()[0].role, Role::Admin);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -1341,7 +1338,6 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(team.members().len(), 1);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -1378,7 +1374,6 @@ mod tests {
             .await
             .unwrap();
         assert!(cy_tab.is_cut() && !asking.is_cut());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// An admin who stops being one takes their pending invites along; the
@@ -1400,7 +1395,6 @@ mod tests {
         team.change_member(bob, &demote, None).unwrap();
         let left: Vec<_> = team.invites().into_iter().map(|i| i.id).collect();
         assert_eq!(left, [by_token.invite.id]);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A disable that starts after a request's sign-in check, but before
@@ -1448,7 +1442,6 @@ mod tests {
             connection.is_cut(),
             "the connection signed in meanwhile stayed open"
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1530,7 +1523,6 @@ mod tests {
         team.sign_out_everywhere(ada, Some(&asking)).unwrap();
         assert!(laptop_tab.is_cut() && !asking.is_cut());
         assert_eq!(team.session(&laptop), None);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1568,6 +1560,5 @@ mod tests {
             StatusCode::FORBIDDEN
         );
         assert_eq!(member(Some(&Principal::Member(bob))).unwrap(), bob);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

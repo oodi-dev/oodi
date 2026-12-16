@@ -1147,8 +1147,7 @@ mod middleware_tests {
     #[tokio::test]
     async fn pane_tokens_act_as_their_panes_owner() {
         use crate::session::manager::SessionManager;
-        let dir = std::env::temp_dir().join(format!("oodi-pane-token-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let token = "a".repeat(64);
         let team = Arc::new(
             crate::team::Team::new("http://localhost:5173", &dir.join("state.json"), &token)
@@ -1359,14 +1358,12 @@ mod middleware_tests {
             app.oneshot(request).await.unwrap().status(),
             StatusCode::UNAUTHORIZED
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Team mode: members by passkey session; the token only as Bearer.
     #[tokio::test]
     async fn team_mode_takes_members_and_the_token_only_as_bearer() {
-        let dir = std::env::temp_dir().join(format!("oodi-team-auth-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let token = "a".repeat(64);
         let team = Arc::new(
             crate::team::Team::new("http://localhost:5173", &dir.join("state.json"), &token)
@@ -1518,7 +1515,6 @@ mod middleware_tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Disabling a member closes their WebSockets, direct and relayed, and
@@ -1530,8 +1526,7 @@ mod middleware_tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-        let dir = std::env::temp_dir().join(format!("oodi-team-cut-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let token = "a".repeat(64);
         let team = Arc::new(
             crate::team::Team::new("http://localhost:5173", &dir.join("state.json"), &token)
@@ -1653,7 +1648,8 @@ mod middleware_tests {
         );
         assert!(closes(cy_direct).await, "Cy's other socket stayed open");
         let _ = cy;
-        let _ = std::fs::remove_dir_all(dir);
+        // What serves keeps the team until the runtime ends.
+        team.database().lock().unwrap().close();
     }
 
     #[tokio::test]

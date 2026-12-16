@@ -4156,7 +4156,7 @@ pub(crate) mod tests {
             repo_name("git@github.com:o/castle").as_deref(),
             Some("castle")
         );
-        let dir = std::env::temp_dir().join(format!("oodi-repo-name-{}", Uuid::new_v4().simple()));
+        let dir = crate::epics::Scratch::new();
         let main = dir.join("proj");
         let linked = dir.join("proj-task-3");
         std::fs::create_dir_all(main.join(".git/worktrees/proj-task-3")).unwrap();
@@ -4179,7 +4179,6 @@ pub(crate) mod tests {
         let bare = dir.join("castle.git");
         std::fs::create_dir_all(&bare).unwrap();
         assert_eq!(repo_name(bare.to_str().unwrap()).as_deref(), Some("castle"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     pub(crate) fn manager() -> crate::session::manager::SessionManager {
@@ -4497,8 +4496,7 @@ pub(crate) mod tests {
 
     #[test]
     fn usage_is_saved_on_flush() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let path = dir.join("tasks.json");
         let mgr = manager();
         mgr.tasks.load(path.clone());
@@ -4528,7 +4526,6 @@ pub(crate) mod tests {
         assert!(events.try_recv().unwrap().contains("\"tasks\""));
         mgr.tasks.flush();
         assert!(events.try_recv().is_err(), "only once");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test(start_paused = true)]
@@ -4630,8 +4627,7 @@ pub(crate) mod tests {
 
     #[test]
     fn attempts_a_shutdown_stopped_end_then() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let path = dir.join("tasks.json");
         let mgr = manager();
         mgr.tasks.load(path.clone());
@@ -4668,7 +4664,6 @@ pub(crate) mod tests {
         step.started_at = started;
         step.restart_from(Some(started - 50));
         assert_eq!(step.attempts[0].ended_at, started);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -5148,14 +5143,13 @@ pub(crate) mod tests {
     /// having made `held-NAME`.
     #[cfg(unix)]
     pub(crate) struct FakeGh {
-        pub dir: PathBuf,
+        pub dir: crate::epics::Scratch,
     }
 
     #[cfg(unix)]
     impl FakeGh {
         pub fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!("oodi-fake-gh-{}", Uuid::new_v4()));
-            std::fs::create_dir_all(&dir).unwrap();
+            let dir = crate::epics::Scratch::new();
             let script = format!(
                 r#"#!/bin/sh
 d='{}'
@@ -5220,13 +5214,6 @@ esac
 
         pub fn log(&self) -> String {
             std::fs::read_to_string(self.dir.join("log")).unwrap_or_default()
-        }
-    }
-
-    #[cfg(unix)]
-    impl Drop for FakeGh {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 
@@ -5612,8 +5599,7 @@ esac
 
     #[test]
     fn saves_and_loads_tasks() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let path = dir.join("tasks.json");
         let mgr = manager();
         mgr.tasks.load(path.clone());
@@ -5622,7 +5608,6 @@ esac
         other.tasks.load(path);
         assert_eq!(other.tasks.list().len(), 1);
         assert_eq!(create(&other, spec()).unwrap(), 2);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     pub(crate) fn loaded_from(dir: &std::path::Path) -> crate::session::manager::SessionManager {
@@ -5651,8 +5636,7 @@ esac
 
     #[test]
     fn deleting_removes_the_workspace_in_the_same_commit() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let mgr = loaded_from(&dir);
         let id = create(&mgr, spec()).unwrap();
         let kept = create(&mgr, spec()).unwrap();
@@ -5670,13 +5654,11 @@ esac
         assert_eq!(left, [Some(Owner::Task(kept))]);
         assert_eq!(create(&again, spec()).unwrap(), 3);
         assert_eq!(again.tasks.own_workspace(3), Ok(3));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn never_reuses_a_workspace_id_a_task_names() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let mgr = manager();
         let first = create(&mgr, spec()).unwrap();
         assert_eq!(mgr.tasks.own_workspace(first), Ok(1));
@@ -5689,7 +5671,6 @@ esac
         let second = create(&again, spec()).unwrap();
         assert_eq!(again.tasks.own_workspace(second), Ok(2));
         assert_eq!(again.tasks.placed(first).unwrap().workspace, None);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -5743,8 +5724,7 @@ esac
 
     #[tokio::test]
     async fn stages_change_only_where_they_have_not_started() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let path = dir.join("tasks.json");
         let mgr = manager();
         mgr.tasks.load(path.clone());
@@ -5829,7 +5809,6 @@ esac
             assert!(act(&state, id, remove(1)).await.is_err());
         }
         assert_eq!(stages().await.len(), 2);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

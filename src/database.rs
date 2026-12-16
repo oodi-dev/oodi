@@ -672,6 +672,12 @@ impl Database {
         Ok(())
     }
 
+    /// Closes its file, as Windows can't delete one in use.
+    #[cfg(test)]
+    pub fn close(&mut self) {
+        self.connection = None;
+    }
+
     #[cfg(unix)]
     pub fn handoff(
         &mut self,

@@ -18,17 +18,16 @@ use tower::ServiceExt;
 const AT_ONCE: Duration = Duration::from_secs(3);
 
 struct Setup {
-    dir: std::path::PathBuf,
     team: Arc<Team>,
     auth: Arc<Auth>,
     ada: Uuid,
     bob: Uuid,
+    dir: crate::epics::Scratch,
 }
 
 impl Setup {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("oodi-tokens-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let access = "a".repeat(64);
         let team =
             Arc::new(Team::new("http://localhost:5173", &dir.join("state.json"), &access).unwrap());
@@ -127,7 +126,10 @@ impl Setup {
 impl Drop for Setup {
     fn drop(&mut self) {
         TEST_TEAM.set(None);
-        let _ = std::fs::remove_dir_all(&self.dir);
+        // What it serves keeps the team until the runtime ends.
+        if let Ok(mut db) = self.team.database().lock() {
+            db.close();
+        }
     }
 }
 

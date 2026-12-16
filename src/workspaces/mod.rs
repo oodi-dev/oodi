@@ -608,8 +608,7 @@ mod tests {
 
     #[test]
     fn numbers_from_one_and_saves_changes() {
-        let dir = std::env::temp_dir().join(format!("oodi-ws-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
 
         let (events, mut rx) = broadcast::channel(16);
         let workspaces = Workspaces::new(events);
@@ -632,7 +631,6 @@ mod tests {
         // No change, no message.
         workspaces.update(id, |w| w.branch = Some("task-4".into()));
         assert!(rx.try_recv().is_err());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

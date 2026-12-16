@@ -2,7 +2,7 @@
 //! be refused.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use aws_lc_rs::{digest, rand::SystemRandom, rsa, signature, signature::KeyPair};
@@ -19,6 +19,7 @@ use super::sso::{self, Answered, Callback, Failure, Provider, Unanswered};
 use super::users::{Role, SignInMethod};
 use super::*;
 use crate::config::{FileConfig, SsoConfig};
+use crate::epics::Scratch;
 
 const TENANT: &str = "8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55";
 const CLIENT: &str = "oodi-client";
@@ -299,10 +300,8 @@ fn params(url: &Url) -> HashMap<String, String> {
     url.query_pairs().into_owned().collect()
 }
 
-fn temp() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("oodi-sso-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+fn temp() -> Scratch {
+    Scratch::new()
 }
 
 /// A team whose members sign in through `fake`.
@@ -456,22 +455,21 @@ async fn entra_accounts_are_made_on_first_sign_in() {
     reloaded.use_sso(None).unwrap();
     assert_eq!(reloaded.session(&ada), None);
     assert_eq!(reloaded.members().len(), 1);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Everything an ID token can get wrong, and that none signs anyone in.
 #[tokio::test]
 async fn tokens_that_prove_too_little_are_refused() {
-    let dir = temp();
+    let (dir, other) = (temp(), temp());
     let entra = Fake::start(false).await;
     let google = Fake::start(true).await;
     let teams = [
         (
-            team_with(&temp(), &entra, "member-role = \"oodi.member\""),
+            team_with(&dir, &entra, "member-role = \"oodi.member\""),
             &entra,
         ),
         (
-            team_with(&temp(), &google, "hosted-domain = \"example.com\""),
+            team_with(&other, &google, "hosted-domain = \"example.com\""),
             &google,
         ),
     ];
@@ -522,7 +520,6 @@ async fn tokens_that_prove_too_little_are_refused() {
             assert!(sign_in(team, fake).await.is_ok(), "{nbf}");
         }
     }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -576,7 +573,6 @@ async fn callbacks_answer_one_start_once() {
     assert_eq!(again.err(), expired);
     assert_eq!(fake.state.lock().unwrap().exchanges, 1);
     assert_eq!(team.members().len(), 1);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -633,7 +629,6 @@ async fn an_email_links_nobody_and_disabled_members_stay_out() {
     .unwrap();
     let (back, _) = sign_in(&team, &fake).await.unwrap();
     assert_ne!(back, member);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -662,7 +657,6 @@ async fn google_admins_are_verified_addresses_of_the_domain() {
         assert_eq!(sign_in(&team, &fake).await.unwrap().0, ada);
         assert!(!team.is_admin(&Principal::Member(ada)), "{claims}");
     }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Google gives a refresh token only with the first consent, so a member
@@ -696,7 +690,6 @@ async fn google_is_asked_for_consent_when_no_refresh_token_is_held() {
     fake.set(|state| state.refresh = None);
     sign_in(&team, &fake).await.unwrap();
     assert_eq!(refresh_token(&team, member).as_deref(), Some("kept"));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -744,12 +737,12 @@ async fn the_provider_failing_is_told_apart_from_its_refusals() {
     assert_eq!(fake.state.lock().unwrap().discoveries, before + 1);
     // A discovery document of another issuer.
     fake.set(|state| state.issuer = "https://evil.example.com".into());
-    let team = team_with(&temp(), &fake, "");
+    let other = temp();
+    let team = team_with(&other, &fake, "");
     assert_eq!(
         sign_in(&team, &fake).await.err(),
         Some(Failure::Unavailable)
     );
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -764,7 +757,6 @@ async fn starts_are_rate_limited() {
     }
     assert_eq!(start().await.err(), Some(Failure::Busy));
     assert!(begin(&team, None).await.is_ok());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -891,9 +883,9 @@ async fn the_sign_in_page_leads_with_the_provider() {
     assert!(!html.contains("id=\"setup\""));
     assert!(html.contains("Sign in with your passkey first, then link your Microsoft account in"));
     let google = Fake::start(true).await;
-    let team = team_with(&temp(), &google, "hosted-domain = \"example.com\"");
+    let other = temp();
+    let team = team_with(&other, &google, "hosted-domain = \"example.com\"");
     assert!(page(&team, None).await.contains("Sign in with Google"));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A passkey a test signs in with, as a browser would.
@@ -1061,7 +1053,6 @@ async fn audit_sso_outages_leave_room_for_a_failed_sign_in() {
             (failure == Failure::Refused).then_some(bob.member)
         );
     }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1115,7 +1106,6 @@ async fn linking_keeps_the_members_id_and_handle() {
     let reloaded = team_with(&dir, &fake, "");
     assert_eq!(sign_in(&reloaded, &fake).await.unwrap().0, bob.member);
     assert_eq!(reloaded.members().len(), 2);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1153,7 +1143,6 @@ async fn an_account_in_use_links_to_nobody_else() {
         link(&team, &fake, &started).await.err(),
         Some(Failure::Expired)
     );
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1194,7 +1183,6 @@ async fn google_consent_goes_on_linking() {
         panic!("not signed in");
     };
     assert_eq!(member, bob.member);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1273,7 +1261,6 @@ async fn admins_link_from_their_session_and_keep_their_passkeys() {
     );
     let session = grace.session(&team);
     assert!(team.is_admin(&Principal::Member(team.session(&session).unwrap())));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Demoted by the provider, even the last admin loses their passkeys and
@@ -1333,7 +1320,6 @@ async fn the_last_admin_demoted_by_the_provider() {
     let link = team.issue_setup_link().ok().unwrap();
     let code = link.split_once("#setup=").unwrap().1.to_owned();
     assert!(setup("", Some(code)).is_ok());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1366,7 +1352,6 @@ async fn an_only_admin_without_a_passkey_stays() {
     grace.link(&team);
     let added = team.passkey_start(grace.member);
     assert_eq!(added.err().unwrap().0, StatusCode::CONFLICT);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Turning SSO on ends invites and passkey sessions, but an admin's.
@@ -1399,7 +1384,6 @@ async fn turning_sso_on_settles_invites_and_passkeys() {
     // Without it again, nothing linked was lost.
     let team = Team::new(ORIGIN, &dir.join("state.json"), "token").unwrap();
     assert_eq!(team.session(&bob.session(&team)), Some(bob.member));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -1418,7 +1402,6 @@ fn a_missing_or_empty_secret_stops_startup() {
     assert!(Provider::new(config.clone(), ORIGIN).is_err());
     std::fs::remove_file(&config.client_secret_file).unwrap();
     assert!(Provider::new(config, ORIGIN).is_err());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1527,7 +1510,6 @@ async fn entra_photos_follow_each_sign_in() {
     assert_eq!(photo_files(&dir), 0);
     team.fetch_photo(team.sso().unwrap(), member, photo).await;
     assert_eq!(photo_files(&dir), 0);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1557,7 +1539,6 @@ async fn google_photos_come_only_from_its_host() {
     ] {
         assert!(!google(url), "{url}");
     }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1597,7 +1578,6 @@ async fn photos_are_served_to_members_only() {
         assert_eq!(photo_after(&team, &fake).await, (member, Some(png(1))));
         assert_eq!(std::fs::read(&file).unwrap(), png(1));
     }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Two sign-ins, most likely within a second: the later one's photo stays,
@@ -1629,7 +1609,6 @@ async fn the_latest_sign_ins_photo_stays() {
         team.fetch_photo(provider, member, first).await;
         assert_eq!(shown(&team, member).await, newer);
     }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// What a link in the directory's place leads to is left alone.
@@ -1640,15 +1619,13 @@ async fn a_linked_photo_directory_is_refused() {
     let elsewhere = temp();
     let orphan = elsewhere.join(format!("{}-{}", Uuid::new_v4(), "0a".repeat(16)));
     std::fs::write(&orphan, "x").unwrap();
-    std::os::unix::fs::symlink(&elsewhere, dir.join("state.avatars")).unwrap();
+    std::os::unix::fs::symlink(&*elsewhere, dir.join("state.avatars")).unwrap();
     let fake = Fake::start(false).await;
     let team = team_with(&dir, &fake, "");
     fake.set(|state| state.photo = Some((StatusCode::OK, png(1))));
     assert_eq!(photo_after(&team, &fake).await.1, None);
     assert!(orphan.exists());
-    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
-    std::fs::remove_dir_all(dir).unwrap();
-    let _ = std::fs::remove_dir_all(elsewhere);
+    assert_eq!(std::fs::read_dir(&*elsewhere).unwrap().count(), 1);
 }
 
 /// Checks `team`'s members as if `minutes` had passed.
@@ -1736,7 +1713,6 @@ async fn a_refused_member_is_suspended_until_they_sign_in_again() {
     // Windows has no homes.
     #[cfg(unix)]
     assert!(team.work_home(member).is_ok());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Their panes outlast their sessions, so the checks do too.
@@ -1761,7 +1737,6 @@ async fn members_without_a_session_are_checked() {
     );
     assert!(view(&team, member).suspended);
     assert!(team.pane_principal(&token).await.is_none());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// The provider refuses tokens of another client as it does a person's, so
@@ -1824,7 +1799,6 @@ async fn a_changed_client_id_suspends_nobody() {
     };
     assert!(finish(&team, &state, fake.authorize(&url)).await.is_ok());
     assert_eq!(refresh_token(&team, grace.member), None);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1892,7 +1866,6 @@ async fn only_refusals_of_the_person_suspend() {
     });
     check_after(&team, 25 * 60).await;
     assert!(view(&team, member).suspended);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1943,7 +1916,6 @@ async fn checks_follow_roles() {
     fake.claims(json!({}));
     check_after(&team, 180).await;
     assert!(view(&team, member).suspended);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Google doesn't promise these claims in a refreshed ID token.
@@ -1971,7 +1943,6 @@ async fn claims_google_leaves_out_change_nothing() {
     fake.claims(json!({ "hd": "elsewhere.com" }));
     check_after(&team, 300).await;
     assert!(view(&team, member).suspended);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -2035,7 +2006,6 @@ async fn without_a_refresh_token_access_ends_with_the_last_session() {
     team.sign_out_everywhere(member, None).ok().unwrap();
     assert!(team.pane_principal(&token).await.is_none());
     assert!(fake.state.lock().unwrap().refreshes.is_empty());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A personal token of `member`'s, as used now.
@@ -2098,7 +2068,6 @@ async fn without_a_refresh_token_personal_tokens_end_with_the_last_session() {
     };
     let ended = tokio::time::timeout(at_once, ended).await;
     assert!(ended.expect("it outlived the other session").is_none());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Tokens from before SSO wait until the provider knows their member; an
@@ -2119,7 +2088,6 @@ async fn tokens_from_before_sso_wait_for_the_link() {
     assert!(team.token_principal(&members).is_none());
     link(&team, &fake, &sealed).await.ok().unwrap();
     assert!(team.token_principal(&members).is_some());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// What the provider said of an older refresh token, or before the latest
@@ -2153,7 +2121,6 @@ async fn signing_in_during_a_check_wins() {
     team.settle_check(provider, &asked, refused(), later);
     assert_eq!(team.session(&session), Some(member));
     assert_eq!(refresh_token(&team, member), None);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Without the provider they were refused by, nothing would lift a
@@ -2169,5 +2136,4 @@ async fn turning_sso_off_disables_the_suspended() {
     team.use_sso(None).unwrap();
     let after = view(&team, member);
     assert!(after.disabled && !after.suspended);
-    let _ = std::fs::remove_dir_all(dir);
 }

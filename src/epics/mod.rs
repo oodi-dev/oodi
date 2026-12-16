@@ -682,19 +682,29 @@ mod flow_tests;
 #[cfg(test)]
 mod planner_tests;
 
-/// A temporary directory, removed when dropped.
+/// A temporary directory, removed when dropped. Declare it before what holds
+/// its files open, or Windows keeps it.
 #[cfg(test)]
 pub(crate) struct Scratch(PathBuf);
 
 #[cfg(test)]
 impl Scratch {
     pub(crate) fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("oodi-epics-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("oodi-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(crate::pane_git::real_path(&dir))
     }
 
     pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
         &self.0
     }
 }
