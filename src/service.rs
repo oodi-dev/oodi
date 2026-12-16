@@ -287,6 +287,37 @@ fn install_macos(args: &CliArgs, print: bool) {
     // Load it into the per-user GUI domain.
     let domain = gui_domain();
     let service_target = format!("{domain}/{LABEL}");
+    // Bootout hangs up this pane before it can run bootstrap.
+    if std::env::var_os("OODI_PANE_ID").is_some() {
+        let pid = std::process::id().to_string();
+        let job = format!("{LABEL}.reload.{pid}");
+        let log = log_path()
+            .expect("resolved HOME")
+            .with_file_name("oodi-reload.log");
+        let log = log.to_string_lossy();
+        if !run_launchctl(
+            &[
+                "submit",
+                "-l",
+                &job,
+                "--",
+                "/bin/sh",
+                "-c",
+                include_str!("reload-launchd.sh"),
+                "oodi-reload",
+                &job,
+                &pid,
+                &service_target,
+                &plist_path.to_string_lossy(),
+                &log,
+            ],
+            false,
+        ) {
+            fail("could not schedule the oodi service reload");
+        }
+        println!("Scheduled oodi service reload. Shells will stop. See {log}");
+        return;
+    }
     // `bootout` first so re-running the installer (e.g. after a port change)
     // replaces a stale registration rather than failing "already loaded".
     run_launchctl(
@@ -566,7 +597,10 @@ fn gui_domain() -> String {
 /// `ignore_failure` is set, a non-zero exit is swallowed (used for the
 /// best-effort `bootout`/`enable` calls); otherwise output is surfaced.
 fn run_launchctl(args: &[&str], ignore_failure: bool) -> bool {
-    match std::process::Command::new("launchctl").args(args).output() {
+    match std::process::Command::new("/bin/launchctl")
+        .args(args)
+        .output()
+    {
         Ok(out) => {
             if out.status.success() {
                 return true;
@@ -574,7 +608,7 @@ fn run_launchctl(args: &[&str], ignore_failure: bool) -> bool {
             if !ignore_failure {
                 let stderr = String::from_utf8_lossy(&out.stderr);
                 if !stderr.trim().is_empty() {
-                    eprintln!("launchctl {}: {}", args.join(" "), stderr.trim());
+                    eprintln!("launchctl {}: {}", args[0], stderr.trim());
                 }
             }
             false

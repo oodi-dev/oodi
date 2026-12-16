@@ -334,6 +334,44 @@ a desktop server kept running, when the app is newer; `upgrade_status.rs`
 (release comparison, upgrade progress from `/api/info`) is shared with the
 launcher, as `discovery.rs` is.
 
+On macOS, `nix/home-manager.nix` sources `nix/launchd.sh` before
+`setupLaunchAgents`. Home Manager skips a loaded GUI agent with a matching
+plist and no changed restart triggers. Stage its new plist atomically and
+pin the store paths in `launchctl print` first. The installed file may be
+several generations ahead of the loaded certificate wrapper. A kickstart
+still needs that wrapper. A reload releases the roots, and the next switch
+prunes stale roots after login. Home Manager handles initial bootstrap and
+removal. When the service or program is disabled, `cleanupOodi` releases
+the roots and activation records after the agent is unloaded. The default
+coreutils bin directory uses a stable home symlink.
+
+`$XDG_STATE_HOME/home-manager/oodi/applied` records the definition hash and
+package together after bootstrap or a successful upgrade. Its sibling
+`installed` fingerprints the staged plist and legacy markers. If a rollback
+or another installer changes them, discard the applied record. Login can
+load a staged plist after an interruption. Before staging a new definition,
+clear the applied record so a retry or rollback reloads the right agent.
+For a package change, keep the definition hash so either switch can
+upgrade in place. Import legacy markers only when the previous generation
+matches the installed plist, reconstructing its hash with the installed
+coreutils and shell paths.
+
+On Darwin the definition ignores the store hash of `service.shell` and
+`home.sessionVariables.SHELL`. GC roots keep the loaded shell available for
+new panes until reload or login. Explicit `service.environment` overrides
+remain significant. A different definition or failed upgrade (except status 3)
+submits `src/reload-launchd.sh` to launchd. Under nix-darwin, walk the parent
+processes to find the outer activation shell. The job uses `ps` to wait
+for that root-owned PID before bootout, so later steps can finish. Only
+successful bootstrap commits the new record. A later switch supersedes a
+waiting job via `pending`.
+`oodi install` from a pane submits the same script without Home Manager state.
+
+On a Mac with `nixpkgs` and `home-manager` on `NIX_PATH`, run
+`bash nix/test-launchd.sh [path-to-oodi]` (default `target/debug/oodi`).
+It runs the generated launchd activation steps with a throwaway label,
+home, profile and ports. The fixture needs Home Manager's certificate wrapper.
+
 `discovery.rs` is shared with the Tauri launcher. After binding, standalone
 servers (not bundled desktop servers) publish an owner-only `state.server`
 record beside their state file, containing the loopback endpoint and

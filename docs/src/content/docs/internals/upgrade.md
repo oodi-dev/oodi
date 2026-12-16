@@ -91,6 +91,30 @@ new binary inherits them. The handoff file carries the server's in-memory state.
   records it as `upgrade_error` in `/api/info` so the CLI can report it. Your
   shells never noticed anything.
 
+## Home Manager on macOS
+
+Stopping the LaunchAgent hangs up every pane, including one running the
+switch. Home Manager would then exit before it could start the replacement.
+For an already loaded agent, oodi installs the new plist before Home Manager
+checks for changes. The running agent keeps its launch command until the
+next reload or login. Nix garbage collection roots keep that command usable
+if launchd needs to restart the server after a crash. They also keep the
+old shell available to new panes when only the Nix store hash changes for
+`service.shell` or `home.sessionVariables.SHELL`. Explicit overrides in
+`service.environment` still count as service changes.
+
+A switch checks the installed plist and previous module's package and
+definition markers against the last switch. A rollback or another installer
+can replace the agent, in which case oodi reloads the requested definition.
+
+When only the package changes, activation runs `oodi upgrade`. A change to
+the service arguments or environment, or an upgrade failure other than
+status 3, schedules a separate launchd job. It waits for activation to exit
+(the outer system activation under nix-darwin), unloads the old agent,
+retries loading the new plist if needed, and logs the result in
+`~/Library/Logs/oodi-reload.log`. Running `oodi install` in a pane uses the
+same job.
+
 ## Keeping the two versions compatible
 
 Both binaries must agree on the handoff format. A test compares it against
