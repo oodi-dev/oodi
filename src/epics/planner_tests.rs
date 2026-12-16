@@ -16,7 +16,7 @@ use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase};
 use crate::AppState;
 
 /// A server with a session (its first pane is the planner's) and two epics.
-async fn app() -> (AppState, Scratch, Uuid, EpicId, EpicId) {
+async fn app() -> (Scratch, AppState, Uuid, EpicId, EpicId) {
     let scratch = Scratch::new();
     let mut mgr = manager();
     mgr.epics.set_dir(scratch.path().to_path_buf());
@@ -34,7 +34,7 @@ async fn app() -> (AppState, Scratch, Uuid, EpicId, EpicId) {
     let state: AppState = Arc::new(RwLock::new(mgr));
     let mine = epic(&state, "Mine").await;
     let other = epic(&state, "Other").await;
-    (state, scratch, pane, mine, other)
+    (scratch, state, pane, mine, other)
 }
 
 async fn persist_epics(state: &AppState, scratch: &Scratch) {
@@ -130,7 +130,7 @@ async fn epic_act(
 
 #[tokio::test]
 async fn planners_draft_and_edit_in_their_epic_only() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     plan_in(&state, pane, mine).await;
     let planner = from(pane);
     let role = crate::tasks::control::role_of(&state, planner).await;
@@ -242,7 +242,7 @@ async fn planners_draft_and_edit_in_their_epic_only() {
 
 #[tokio::test]
 async fn only_start_enabled_planners_can_append_reviews_in_their_epic() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     plan_in(&state, pane, mine).await;
     let planner = from(pane);
     let user = TaskCaller::default();
@@ -316,7 +316,7 @@ fn add_review() -> TaskAction {
 
 #[tokio::test]
 async fn planner_review_authority_is_rechecked_at_the_write() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let id = control_create(&state, TaskCaller::default(), false, Some(mine))
         .await
@@ -392,7 +392,7 @@ async fn planner_review_authority_is_rechecked_at_the_write() {
 
 #[tokio::test]
 async fn planner_reviews_stay_with_the_same_team_member() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     plan_in(&state, pane, mine).await;
     let (ada, bob) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
     state.write().await.find_pane_mut(pane).unwrap().owner = ada;
@@ -425,7 +425,7 @@ async fn switching_a_paused_step_rechecks_planner_authority_and_survives_restart
     use crate::chat::store::{resume_delay, PaneChat};
     use crate::tasks::{Interface, LimitPause, LimitWait, Step, StepKind};
 
-    let (state, scratch, planner, mine, other) = app().await;
+    let (scratch, state, planner, mine, other) = app().await;
     let path = scratch.path().join("tasks.json");
     persist_epics(&state, &scratch).await;
     let ws = plan_in(&state, planner, mine).await;
@@ -579,7 +579,7 @@ async fn switching_a_paused_step_rechecks_planner_authority_and_survives_restart
 
 #[tokio::test]
 async fn planners_edit_and_close_their_epic_only() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let planner = from(pane);
     let doc = |doc: &str| EpicAction::Reference { doc: doc.into() };
@@ -673,7 +673,7 @@ async fn planners_edit_and_close_their_epic_only() {
 
 #[tokio::test]
 async fn tasks_agents_and_planners_start_no_planners() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     plan_in(&state, pane, mine).await;
     let new = NewEpic {
         title: "Nested".into(),
@@ -712,7 +712,7 @@ async fn tasks_agents_and_planners_start_no_planners() {
 
 #[tokio::test]
 async fn delete_waits_for_the_planners_workspace() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let user = TaskCaller::default();
     let refused = epic_act(&state, user, mine, EpicAction::Delete)
@@ -734,7 +734,7 @@ async fn delete_waits_for_the_planners_workspace() {
 
 #[tokio::test]
 async fn planners_hear_of_finished_tasks_once_logged() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     plan_in(&state, pane, mine).await;
     let task = draft(&state, Some(mine)).await;
     let quiet = draft(&state, None).await;
@@ -777,7 +777,7 @@ async fn planners_hear_of_finished_tasks_once_logged() {
 
 #[tokio::test]
 async fn the_planners_prompt_has_its_job_and_the_context() {
-    let (state, _scratch, _, mine, _) = app().await;
+    let (_scratch, state, _, mine, _) = app().await;
     let text = super::planner::prompt(&state, mine, "").await.unwrap();
     assert!(text.starts_with("You are the planner of oodi epic E1: Mine."));
     assert!(
@@ -809,7 +809,7 @@ async fn the_planners_prompt_has_its_job_and_the_context() {
 
 #[tokio::test]
 async fn standalone_workspaces_become_planners() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     let ws = {
         let mgr = state.read().await;
         let window = crate::workspaces::window_of(&mgr, pane).unwrap();
@@ -917,7 +917,7 @@ async fn with_worktree(state: &AppState, scratch: &Scratch, ws: WorkspaceId) -> 
 
 #[tokio::test]
 async fn closing_changes_nothing_until_the_planners_workspace_can_go() {
-    let (state, scratch, pane, mine, _) = app().await;
+    let (scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let worktree = with_worktree(&state, &scratch, ws).await;
     let root = worktree.with_file_name("repo");
@@ -960,7 +960,7 @@ async fn closing_changes_nothing_until_the_planners_workspace_can_go() {
 
 #[tokio::test]
 async fn a_failed_cleanup_is_retried_by_closing_again() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     // As left by a cleanup that failed after the epic closed.
     state.read().await.epics.update(mine, |e| {
@@ -1029,7 +1029,7 @@ async fn a_failed_cleanup_is_retried_by_closing_again() {
 
 #[tokio::test]
 async fn planners_promote_no_workspaces() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     plan_in(&state, pane, mine).await;
     let standalone = state.read().await.workspaces.transact(|saved| {
         saved.insert(|id| Workspace {
@@ -1057,7 +1057,7 @@ async fn planners_promote_no_workspaces() {
 
 #[tokio::test]
 async fn planner_selection_survives_retries_and_can_be_replaced() {
-    let (state, scratch, _, _, _) = app().await;
+    let (scratch, state, _, _, _) = app().await;
     let user = TaskCaller::default();
     let spec = AgentSpec {
         cli: AgentCli::Codex,
@@ -1137,7 +1137,7 @@ async fn planner_selection_survives_retries_and_can_be_replaced() {
 
 #[tokio::test]
 async fn planner_options_require_a_new_planner_and_valid_values() {
-    let (state, _scratch, _, id, _) = app().await;
+    let (_scratch, state, _, id, _) = app().await;
     let new = NewEpic {
         title: "No planner".into(),
         model: Some("  ".into()),
@@ -1180,7 +1180,7 @@ async fn planner_options_require_a_new_planner_and_valid_values() {
 
 #[tokio::test]
 async fn a_refused_restart_changes_nothing() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let heard = super::Heard {
         task: 7,
@@ -1237,7 +1237,7 @@ async fn a_refused_restart_changes_nothing() {
 
 #[tokio::test]
 async fn only_the_planners_agent_counts_as_it() {
-    let (state, _scratch, pane, mine, _) = app().await;
+    let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let mut mgr = state.write().await;
     let agent = |launched_at| crate::workspaces::WorkspaceAgent {
@@ -1301,7 +1301,7 @@ async fn only_the_planners_agent_counts_as_it() {
 
 #[tokio::test]
 async fn planners_writes_are_checked_with_them() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     let within = crate::tasks::Within {
         epic: mine,
         planner: Some(pane),
@@ -1344,7 +1344,7 @@ async fn planners_writes_are_checked_with_them() {
 
 #[tokio::test]
 async fn tasks_agents_draft_in_their_epic_and_cannot_edit_drafts() {
-    let (state, _scratch, _, mine, other) = app().await;
+    let (_scratch, state, _, mine, other) = app().await;
     let (task, agent) = {
         let mgr = state.read().await;
         let task = crate::tasks::create(&mgr, spec()).unwrap();
@@ -1398,7 +1398,7 @@ async fn tasks_agents_draft_in_their_epic_and_cannot_edit_drafts() {
 
 #[tokio::test]
 async fn planners_compact_their_docs_but_leave_accepting_to_the_user() {
-    let (state, _scratch, pane, mine, other) = app().await;
+    let (_scratch, state, pane, mine, other) = app().await;
     plan_in(&state, pane, mine).await;
     let planner = from(pane);
     let compact = || EpicAction::Compact { doc: None };
@@ -1714,7 +1714,7 @@ mod conflicts {
 #[tokio::test]
 async fn epics_stay_while_tasks_or_workspaces_did_not_load() {
     for name in [crate::tasks::FILE_NAME, crate::workspaces::FILE_NAME] {
-        let (state, scratch, pane, mine, _) = app().await;
+        let (scratch, state, pane, mine, _) = app().await;
         let path = scratch.path().join(crate::tasks::FILE_NAME);
         persist_epics(&state, &scratch).await;
         plan_in(&state, pane, mine).await;
@@ -1758,7 +1758,7 @@ async fn epics_stay_while_tasks_or_workspaces_did_not_load() {
 #[tokio::test]
 async fn what_belongs_to_an_epic_that_did_not_load_waits() {
     use crate::workspaces::control::{Caller, WorkspaceAction};
-    let (state, scratch, pane, mine, _) = app().await;
+    let (scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let task = draft(&state, Some(mine)).await;
     {

@@ -152,7 +152,7 @@ mod tests {
     use crate::workspaces::{WorkspacePhase, FILE_NAME};
 
     struct Old {
-        dir: std::path::PathBuf,
+        dir: crate::epics::Scratch,
         drafts: TaskId,
         blocked: TaskId,
         running: TaskId,
@@ -166,8 +166,7 @@ mod tests {
 
     /// A `tasks.json` as saved before workspaces, with a task of each kind.
     fn old_file() -> Old {
-        let dir = std::env::temp_dir().join(format!("oodi-migrate-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let mgr = manager();
         let drafts = create_draft(&mgr, TaskRequest::Explicit(spec())).unwrap();
         let blocked = create(&mgr, spec()).unwrap();
@@ -328,7 +327,6 @@ mod tests {
         let again = loaded_from(&old.dir);
         assert_eq!(again.workspaces.list(), mgr.workspaces.list());
         assert_eq!(again.tasks.list(), mgr.tasks.list());
-        std::fs::remove_dir_all(old.dir).unwrap();
     }
 
     #[test]
@@ -360,7 +358,6 @@ mod tests {
             );
         }
         assert_eq!(again.workspaces.list().len(), 4);
-        std::fs::remove_dir_all(old.dir).unwrap();
     }
 
     #[test]
@@ -382,7 +379,6 @@ mod tests {
         let worktree = format!("/src/repo-task-{}", old.kept);
         assert_eq!(kept.worktree(), Some(worktree.as_str()));
         assert!(old.dir.join("tasks.json.imported").exists());
-        std::fs::remove_dir_all(old.dir).unwrap();
     }
 
     #[test]
@@ -401,6 +397,5 @@ mod tests {
         assert!(!loaded.tasks.complete);
         assert_eq!(std::fs::read(&loaded.report.kept[0]).unwrap(), bytes);
         drop(loaded);
-        std::fs::remove_dir_all(old.dir).unwrap();
     }
 }

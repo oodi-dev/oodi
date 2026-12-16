@@ -448,8 +448,7 @@ mod tests {
 
     #[tokio::test]
     async fn drafts_take_their_profile_when_started() {
-        let dir = std::env::temp_dir().join(format!("oodi-draft-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let path = dir.join("tasks.json");
         let mgr = manager();
         mgr.tasks.load(path.clone());
@@ -481,7 +480,6 @@ mod tests {
         let task = state.read().await.tasks.get(id).unwrap();
         assert_eq!(task.merge, MergeMode::Manual);
         assert_eq!(task.phase, super::super::Phase::Setup);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
@@ -565,8 +563,7 @@ mod tests {
 
     #[test]
     fn saves_and_loads_profiles() {
-        let dir = std::env::temp_dir().join(format!("oodi-profiles-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let mgr = manager();
         mgr.tasks.load(dir.join("tasks.json"));
         mgr.tasks.profiles.save(&profile()).unwrap();
@@ -574,13 +571,11 @@ mod tests {
         let other = manager();
         other.tasks.load(dir.join("tasks.json"));
         assert_eq!(other.tasks.profiles.list(), mgr.tasks.profiles.list());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn failed_writes_keep_the_saved_profiles_and_send_no_update() {
-        let dir = std::env::temp_dir().join(format!("oodi-profiles-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let mgr = manager();
         mgr.tasks.load(dir.join("tasks.json"));
         let profiles = &mgr.tasks.profiles;
@@ -610,6 +605,5 @@ mod tests {
         std::fs::remove_dir(&tmp).unwrap();
         profiles.save(&changed).unwrap();
         assert_eq!(profiles.list()[0].merge, MergeMode::Manual);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

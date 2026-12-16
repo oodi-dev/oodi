@@ -131,16 +131,18 @@ fn profile(dir: &Path) {
     }
 }
 
-/// Every file and directory below `dir` but the lock, which stays.
+/// Every file and directory below `dir` but locks, which stay and, held, can't
+/// be read on Windows.
 fn tree(dir: &Path) -> BTreeMap<String, String> {
     fn walk(dir: &Path, root: &Path, all: &mut BTreeMap<String, String>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.strip_prefix(root).unwrap().to_str().unwrap();
+            let name = &name.replace(std::path::MAIN_SEPARATOR, "/");
             if path.is_dir() {
                 all.insert(format!("{name}/"), String::new());
                 walk(&path, root, all);
-            } else if name != "state.lock" {
+            } else if path.file_name().unwrap() != "state.lock" {
                 let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
                 all.insert(name.to_owned(), text);
             }
@@ -428,7 +430,9 @@ fn a_refused_archive_changes_nothing() {
     let before = tree(dir.path());
     for (what, archive, says) in refused() {
         let error = restore(&archive, dir.path()).expect_err(what);
-        assert!(error.contains(says), "{what}: {error}");
+        // Windows restores no links, so it stops at any that stays inside.
+        let unlinked = cfg!(windows) && error.contains("links can't be restored here");
+        assert!(error.contains(says) || unlinked, "{what}: {error}");
         assert_eq!(tree(dir.path()), before, "{what}");
         // Nor is a new profile made: its lock stays, as another may hold it.
         let new = Scratch::new();
@@ -710,9 +714,10 @@ fn paths_in_the_old_state_directory_move() {
     let epic = &json(epics::FILE_NAME)["epics"][0];
     assert_eq!(epic["title"], "/old/oodi");
     assert_eq!(epic["repo"], "/new/r");
+    let worktree = epic["compaction"]["worktree"].as_str().unwrap();
     assert_eq!(
-        epic["compaction"]["worktree"],
-        "/new/epics/.compactions/3-1"
+        Path::new(worktree),
+        Path::new("/new/epics/.compactions/3-1")
     );
 }
 

@@ -78,6 +78,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- On Linux, an agent started through a wrapper script no longer sometimes
+  loses its status a second later, as if it had exited
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A146-windows-ci)).
+- Tabs no longer sometimes show tasks, workspaces, or epics as they were before
+  the last of several quick changes
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A146-windows-ci)).
 - The file browser keeps videos and images fully visible in split and maximized
   previews, including video controls in short windows
   ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A144-fit-media-previews)).

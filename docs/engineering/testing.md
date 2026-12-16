@@ -61,6 +61,18 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Windows
+
+Pull requests run Linux only. Test a branch on Windows and macOS with
+`gh workflow run ci.yml --ref BRANCH`. Helpers that only `#[cfg(unix)]` tests
+use need it too, or Clippy fails there. Windows can't delete or move a
+directory holding an open file, such as a live manager's `oodi.db`. Make a
+test's directory with `epics::Scratch`, which deletes it when dropped, and
+declare it before the managers, teams, and connections that use it, as locals
+drop in reverse. In a fixture's struct, make it the last field, as those drop
+in order. Where a spawned server keeps the team until the runtime ends, close
+its database first (`Database::close`).
+
 ## Balancing browser shards
 
 `--shard I/N` assigns the longest files first to the shard with the least

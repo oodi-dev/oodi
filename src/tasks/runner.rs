@@ -2454,7 +2454,7 @@ mod tests {
 
     #[tokio::test]
     async fn finishing_waits_for_stages_changed_meanwhile() {
-        let (parent, state, id) = repository().await;
+        let (_parent, state, id) = repository().await;
         let seen = get(&state, id).await;
         state.read().await.tasks.update(id, |t| t.stages.clear());
         finish(&state, &seen, 0).await.unwrap();
@@ -2463,14 +2463,13 @@ mod tests {
         assert_eq!(task.steps[0].ended_at, None);
         finish(&state, &task, 0).await.unwrap();
         assert_eq!(get(&state, id).await.phase, Phase::Ready);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     /// Bob's task handed to Ada during a pass: what was under way as Bob
     /// neither marks her task nor opens a pane of his.
     #[tokio::test]
     async fn a_pass_drops_what_its_old_owner_left() {
-        let (parent, state, id) = repository().await;
+        let (_parent, state, id) = repository().await;
         let (ada, bob) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
         state.read().await.tasks.update(id, |t| t.owner = bob);
         let seen = get(&state, id).await;
@@ -2491,7 +2490,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(panes(&*state.read().await), before);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[test]
@@ -2614,7 +2612,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn an_implementer_started_outside_the_epic_is_replaced_for_its_fix() {
-        let (parent, state, id) = repository().await;
+        let (_parent, state, id) = repository().await;
         let scratch = crate::epics::Scratch::new();
         state
             .read()
@@ -2691,7 +2689,6 @@ mod tests {
         let task = get(&state, id).await;
         assert!(replace_unrooted(&state, &task, &adopted, borrowed, quoted.as_ref()).await);
         assert!(state.read().await.find_pane(borrowed).is_some());
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
@@ -2746,7 +2743,7 @@ mod tests {
         drop(mgr);
 
         // A planner that implements keeps its pane.
-        let (parent2, state, id) = repository().await;
+        let (_parent2, state, id) = repository().await;
         let planner = get(&state, id).await.shell_pane();
         state.read().await.tasks.update(id, |t| {
             t.plan = Some(PlanStage {
@@ -2762,8 +2759,6 @@ mod tests {
         let task = get(&state, id).await;
         assert!(task.follows_up(&task.steps[1]));
         assert!(state.read().await.find_pane(planner.unwrap()).is_some());
-        let _ = std::fs::remove_dir_all(parent);
-        let _ = std::fs::remove_dir_all(parent2);
     }
 
     fn get_sync(mgr: &SessionManager, id: TaskId) -> Placed {
@@ -3596,7 +3591,6 @@ mod tests {
         let resumed = state.read().await.chats.resume_now(pane, 4, now());
         assert!(resumed.unwrap().is_none());
         assert!(prompted().await);
-        std::fs::remove_dir_all(parent).unwrap();
     }
 
     /// As its attention suggests, also if the repository never comes back.
@@ -3619,7 +3613,6 @@ mod tests {
         }
         // What may have held work stays.
         assert!(parent.join("worktree").is_dir());
-        std::fs::remove_dir_all(parent).unwrap();
     }
 
     /// What held a task before a restore still does once its place is back.
@@ -3666,7 +3659,6 @@ mod tests {
         std::fs::rename(&away, &worktree).unwrap();
         check_places(&state).await;
         assert_eq!(get(&state, id).await.attention, None);
-        std::fs::remove_dir_all(parent).unwrap();
     }
 
     #[cfg(unix)]
@@ -3897,8 +3889,7 @@ mod tests {
 
     #[tokio::test]
     async fn ready_to_merge_notifies_once_per_head() {
-        let dir = std::env::temp_dir().join(format!("oodi-tasks-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let mgr = crate::tasks::tests::loaded_from(&dir);
         let id = crate::tasks::create(&mgr, crate::tasks::tests::spec()).unwrap();
         let ready = crate::tasks::tests::ready(Some(ChecksState::Passed));
@@ -3991,7 +3982,6 @@ mod tests {
         .await;
         announce(&state, id, ready).await;
         assert_eq!(notifications(&mut events).len(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
@@ -4167,12 +4157,10 @@ mod tests {
 
     /// A repository on `main` with a worktree on `task-1`, whose task has
     /// reported its implementation. The window's shell is elsewhere.
-    async fn repository() -> (PathBuf, AppState, TaskId) {
-        let parent = std::env::temp_dir().join(format!("oodi-task-run-{}", Uuid::new_v4()));
-        let repo = parent.join("repo");
-        std::fs::create_dir_all(&repo).unwrap();
-        let parent = crate::pane_git::real_path(&parent);
+    async fn repository() -> (crate::epics::Scratch, AppState, TaskId) {
+        let parent = crate::epics::Scratch::new();
         let (repo, worktree) = (parent.join("repo"), parent.join("worktree"));
+        std::fs::create_dir(&repo).unwrap();
         let path = worktree.to_str().unwrap();
         for args in [
             &["init", "-q", "-b", "main"][..],
@@ -4334,9 +4322,7 @@ mod tests {
 
     #[tokio::test]
     async fn task_and_workspace_wait_for_the_same_worktree_registration() {
-        let parent = std::env::temp_dir().join(format!("oodi-setup-{}", Uuid::new_v4()));
-        std::fs::create_dir(&parent).unwrap();
-        let parent = crate::pane_git::real_path(&parent);
+        let parent = crate::epics::Scratch::new();
         let repo = parent.join("proj");
         let other = parent.join("other");
         for dir in [&repo, &other] {
@@ -4427,12 +4413,13 @@ mod tests {
         assert_eq!(owned.owner, Some(Owner::Task(id)));
         for (workspace, branch) in [(owned, "task-1"), (store.get(ws).unwrap(), "ws-a")] {
             assert_eq!(workspace.phase, WorkspacePhase::Active);
-            assert_eq!(workspace.repo_root.as_deref(), repo.to_str());
+            // As paths, since Git writes slashes on Windows.
+            let at = |path: &Option<String>| path.as_ref().map(PathBuf::from);
+            assert_eq!(at(&workspace.repo_root).as_ref(), Some(&repo));
             let path = parent.join(format!("proj-{branch}"));
-            assert_eq!(workspace.worktree.as_deref(), path.to_str());
+            assert_eq!(at(&workspace.worktree).as_ref(), Some(&path));
             assert_eq!(git::branch(&path).await.unwrap(), branch);
         }
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
@@ -4513,7 +4500,6 @@ mod tests {
         let ws = task.workspace.as_ref().unwrap();
         assert!(workspaces::owns_branch(&worktree, ws, "1-other", true).await);
         assert!(!workspaces::owns_branch(&worktree, ws, "1-other", false).await);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
@@ -4537,7 +4523,6 @@ mod tests {
             let mgr = state.read().await;
             assert!(mgr.find_pane(task.shell_pane().unwrap()).is_none());
             assert!(get_sync(&mgr, id).cleaned_up());
-            let _ = std::fs::remove_dir_all(parent);
         }
     }
 
@@ -4554,7 +4539,6 @@ mod tests {
         let branches = git::git(&repo, &["branch"]).await.unwrap();
         assert!(branches.contains("other"), "{branches}");
         assert!(!branches.contains("task-1"), "{branches}");
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
@@ -4573,12 +4557,11 @@ mod tests {
             .unwrap();
         assert!(git::holds_branch(&repo, "task-1", &newer).await);
         assert!(git::holds_branch(&repo, "gone", &merged).await);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
     async fn reopens_a_closed_window() {
-        let (parent, state, id) = repository().await;
+        let (_parent, state, id) = repository().await;
         let seen = get(&state, id).await;
         {
             let mut mgr = state.write().await;
@@ -4621,7 +4604,6 @@ mod tests {
             .update(id, |t| t.phase = Phase::Canceled);
         assert_eq!(reopen().await.unwrap(), None);
         assert_eq!(panes().await, before);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
@@ -4647,12 +4629,11 @@ mod tests {
         }
         let (session, created) = task_session(&ws, &repo).await;
         assert!(session != local && created);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[tokio::test]
     async fn canceled_tasks_get_no_attention_or_panes() {
-        let (parent, state, id) = repository().await;
+        let (_parent, state, id) = repository().await;
         state.read().await.tasks.update(id, |t| {
             t.steps[0].report = None;
         });
@@ -4678,7 +4659,6 @@ mod tests {
         let before = panes().await;
         launch(&state, &seen, 0).await.unwrap();
         assert_eq!(panes().await, before);
-        let _ = std::fs::remove_dir_all(parent);
     }
 
     /// A ready task whose implementation was pushed as `a` at time 1000.

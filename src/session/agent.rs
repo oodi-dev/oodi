@@ -360,6 +360,11 @@ fn copilot_is_tui(args: &[String]) -> bool {
 }
 
 pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
+    // Mid-exec, Linux names a wrapper script but shows no arguments yet. Taken
+    // for an agent, it would end at the next scan, along with its hook status.
+    if cfg!(target_os = "linux") && process.command.is_empty() {
+        return None;
+    }
     let executable = process
         .command
         .first()
@@ -1603,6 +1608,21 @@ mod tests {
         }
         let detected = detect_pane_agents(&processes, &[(pane, 10, Some(12))]);
         assert_eq!(detected[0].1.pid, 12);
+    }
+
+    /// A `claude` script is named before its interpreter's arguments show.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_wrapper_script_mid_exec_is_no_agent() {
+        let starting = PaneProcess {
+            pid: 11,
+            parent: Some(10),
+            start_time: 11,
+            name: "claude".into(),
+            command: Vec::new(),
+            process_group: None,
+        };
+        assert_eq!(agent_name(&starting), None);
     }
 
     #[test]

@@ -14,11 +14,11 @@ use crate::tasks::tests::{manager, spec};
 use crate::tasks::{Phase, Step, StepKind, TaskAction, TaskId};
 use crate::AppState;
 
-async fn app() -> (AppState, Scratch) {
+async fn app() -> (Scratch, AppState) {
     let scratch = Scratch::new();
     let mgr = manager();
     mgr.epics.set_dir(scratch.path().to_path_buf());
-    (Arc::new(RwLock::new(mgr)), scratch)
+    (scratch, Arc::new(RwLock::new(mgr)))
 }
 
 async fn epic(state: &AppState, body: &str) -> EpicId {
@@ -83,7 +83,7 @@ async fn reference(state: &AppState, id: EpicId, doc: &str, on: bool) {
 
 #[tokio::test]
 async fn prompts_quote_included_docs_in_link_order() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(
         &state,
         "See [the spec](specs/api.md) and [design](design.md).",
@@ -136,7 +136,7 @@ async fn prompts_quote_included_docs_in_link_order() {
 
 #[tokio::test]
 async fn new_docs_and_reverts_commit_and_recount() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Goal.").await;
     let act = |action: EpicAction| control::act(&state, TaskCaller::default(), id, action);
     let tokens = |state: AppState| async move {
@@ -221,7 +221,7 @@ async fn new_docs_and_reverts_commit_and_recount() {
 
 #[tokio::test]
 async fn new_docs_stay_in_the_folder_and_in_git() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Goal.").await;
     let act = |action: EpicAction| control::act(&state, TaskCaller::default(), id, action);
     let new_doc = |doc: &str| act(EpicAction::NewDoc { doc: doc.into() });
@@ -287,7 +287,7 @@ async fn new_docs_stay_in_the_folder_and_in_git() {
 
 #[tokio::test]
 async fn a_step_keeps_its_snapshot_across_a_restart() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Version one. See [the spec](spec.md).").await;
     write(&state, id, "spec.md", "# Spec\nAll of it.\n").await;
     let first = quote(&state, id).await;
@@ -352,7 +352,7 @@ async fn a_step_keeps_its_snapshot_across_a_restart() {
 
 #[tokio::test]
 async fn follow_ups_carry_only_what_changed() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Version one. See [the spec](spec.md).").await;
     write(&state, id, "spec.md", "# Spec\nSecret one.\n").await;
     reference(&state, id, "spec.md", true).await;
@@ -446,7 +446,7 @@ async fn follow_ups_carry_only_what_changed() {
 
 #[tokio::test]
 async fn finished_tasks_are_logged_once() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "").await;
     let task = task_in(&state, Some(id)).await;
     let dependent = task_in(&state, Some(id)).await;
@@ -500,7 +500,7 @@ async fn finished_tasks_are_logged_once() {
 
 #[tokio::test]
 async fn lifecycle_refusals() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let caller = TaskCaller::default();
     let id = epic(&state, "").await;
     let act = |action: EpicAction| {
@@ -612,7 +612,7 @@ async fn lifecycle_refusals() {
 
 #[tokio::test]
 async fn closing_keeps_drafts_parked_until_reopened() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let caller = TaskCaller::default();
     let id = epic(&state, "").await;
     let merged = task_in(&state, Some(id)).await;
@@ -686,7 +686,7 @@ async fn closing_keeps_drafts_parked_until_reopened() {
 
 #[tokio::test]
 async fn a_close_that_canceled_refuses_drafts_joining_after() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "").await;
     // As if it joined after `cancel_all` listed the epic's tasks.
     let late = task_in(&state, Some(id)).await;
@@ -706,7 +706,7 @@ async fn a_close_that_canceled_refuses_drafts_joining_after() {
 
 #[tokio::test]
 async fn task_agents_drafts_join_their_tasks_epic() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "").await;
     let task = task_in(&state, Some(id)).await;
     let pane = Uuid::new_v4();
@@ -728,7 +728,7 @@ async fn task_agents_drafts_join_their_tasks_epic() {
 
 #[tokio::test]
 async fn drafts_keep_their_epic_when_edited_or_started() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let caller = TaskCaller::default();
     let id = epic(&state, "").await;
     let upstream = task_in(&state, Some(id)).await;
@@ -831,7 +831,7 @@ async fn drafts_keep_their_epic_when_edited_or_started() {
 
 #[tokio::test]
 async fn deleting_claims_the_epic_and_creating_lists_it_once_ready() {
-    let (state, scratch) = app().await;
+    let (scratch, state) = app().await;
     let caller = TaskCaller::default();
     let id = epic(&state, "").await;
     let dir = state.read().await.epics.dir(id).unwrap();
@@ -895,7 +895,7 @@ async fn deleting_claims_the_epic_and_creating_lists_it_once_ready() {
 
 #[tokio::test]
 async fn numbers_skip_folders_left_behind() {
-    let (state, scratch) = app().await;
+    let (scratch, state) = app().await;
     let id = epic(&state, "Keep me").await;
     let dir = state.read().await.epics.dir(id).unwrap();
     // oodi.db lost: the old folder keeps its number.
@@ -911,7 +911,7 @@ async fn numbers_skip_folders_left_behind() {
 
 #[tokio::test]
 async fn titles_are_one_line() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let new = |title: &str| NewEpic {
         title: title.into(),
         body: String::new(),
@@ -934,7 +934,7 @@ async fn titles_are_one_line() {
 
 #[tokio::test]
 async fn quotes_take_edits_not_yet_committed() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "See [notes](notes.md).").await;
     let before = write(&state, id, "notes.md", "Old.").await;
     let dir = state.read().await.epics.dir(id).unwrap();
@@ -951,7 +951,7 @@ async fn quotes_take_edits_not_yet_committed() {
 
 #[tokio::test]
 async fn resumed_chats_keep_their_epics_folder() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "").await;
     let task = task_in(&state, Some(id)).await;
     let quoted = quote(&state, id).await;
@@ -970,7 +970,7 @@ async fn resumed_chats_keep_their_epics_folder() {
 #[tokio::test]
 async fn docs_open_over_the_docs_window_made_again_when_closed() {
     use crate::session::{SessionOwner, SystemTag};
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Goal").await;
     let owner = SessionOwner::Epic { id };
     let open = |doc: &str| EpicAction::OpenDoc { doc: doc.into() };
@@ -1101,7 +1101,7 @@ async fn new_agent_block(state: &AppState, task: TaskId) -> (String, Quoted) {
 
 #[tokio::test]
 async fn prompts_quote_the_log_entries_of_dependencies() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Goal.").await;
     let epic_of = state.read().await.epics.get(id).unwrap();
     assert!(epic_of.by_reference.contains(folder::LOG));
@@ -1195,7 +1195,7 @@ async fn prompts_quote_the_log_entries_of_dependencies() {
 
 #[tokio::test]
 async fn follow_ups_list_a_longer_log_without_its_entries() {
-    let (state, _scratch) = app().await;
+    let (_scratch, state) = app().await;
     let id = epic(&state, "Goal.").await;
     let first = task_in(&state, Some(id)).await;
     let later = task_in(&state, Some(id)).await;

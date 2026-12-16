@@ -18,17 +18,16 @@ use tower::ServiceExt;
 const AT_ONCE: Duration = Duration::from_secs(3);
 
 struct Setup {
-    dir: std::path::PathBuf,
     team: Arc<Team>,
     auth: Arc<Auth>,
     ada: Uuid,
     bob: Uuid,
+    dir: crate::epics::Scratch,
 }
 
 impl Setup {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("oodi-tokens-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let access = "a".repeat(64);
         let team =
             Arc::new(Team::new("http://localhost:5173", &dir.join("state.json"), &access).unwrap());
@@ -96,7 +95,7 @@ impl Setup {
         let (exits, _) = tokio::sync::mpsc::unbounded_channel();
         let (meta, _) = tokio::sync::mpsc::unbounded_channel();
         let mut mgr = crate::session::manager::SessionManager::new(
-            "/bin/sh".into(),
+            if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
             crate::config::FileConfig::default(),
             exits,
             meta,
@@ -127,7 +126,10 @@ impl Setup {
 impl Drop for Setup {
     fn drop(&mut self) {
         TEST_TEAM.set(None);
-        let _ = std::fs::remove_dir_all(&self.dir);
+        // What it serves keeps the team until the runtime ends.
+        if let Ok(mut db) = self.team.database().lock() {
+            db.close();
+        }
     }
 }
 
@@ -580,6 +582,8 @@ async fn a_revoked_files_socket_answers_nothing_more() {
         assert!(ran.unwrap().success());
     }
     let session = state.read().await.pane_infos()[0].session_id;
+    // As Git lists it.
+    let listed = crate::pane_git::real_path(&repo);
     let mut socket = connect(address, "/ws/files", &token).await;
     // It takes as long as the manager is busy.
     let busy = state.write().await;
@@ -589,7 +593,7 @@ async fn a_revoked_files_socket_answers_nothing_more() {
         "payload": {
             "root": repo,
             "session_id": session,
-            "op": { "kind": "open", "path": repo.canonicalize().unwrap() },
+            "op": { "kind": "open", "path": listed },
         },
     });
     let message = tokio_tungstenite::tungstenite::Message::text(open.to_string());
@@ -722,7 +726,8 @@ async fn a_revoked_backup_fails_and_leaves_no_file() {
             let mut files = std::fs::read_dir(&out).unwrap();
             files
                 .next()
-                .is_some_and(|f| f.unwrap().metadata().unwrap().len() == sent as u64)
+                // Not the entry's own, which Windows updates only on close.
+                .is_some_and(|f| f.unwrap().path().metadata().unwrap().len() == sent as u64)
         })
         .await;
         setup.team.revoke_token(setup.ada, id).unwrap();

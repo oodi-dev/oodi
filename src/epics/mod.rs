@@ -210,6 +210,8 @@ pub struct Epics {
     /// Where each epic's planner agent runs, as last synced.
     planners: Mutex<HashMap<EpicId, uuid::Uuid>>,
     events: broadcast::Sender<String>,
+    /// Held from taking a snapshot until it's sent, so the newest is last.
+    sending: Mutex<()>,
     /// Sent on every change.
     changes: tokio_watch::Sender<()>,
     /// Held while Git runs in a folder, so commits don't race.
@@ -228,6 +230,7 @@ impl Epics {
             computed: Mutex::default(),
             planners: Mutex::default(),
             events,
+            sending: Mutex::default(),
             changes: tokio_watch::Sender::default(),
             git: tokio::sync::Mutex::new(()),
             edits: Mutex::default(),
@@ -569,6 +572,7 @@ impl Epics {
 
     fn publish(&self) {
         self.changes.send_replace(());
+        let _sending = self.sending.lock().unwrap();
         let _ = self.events.send(self.message());
     }
 
@@ -682,19 +686,29 @@ mod flow_tests;
 #[cfg(test)]
 mod planner_tests;
 
-/// A temporary directory, removed when dropped.
+/// A temporary directory, removed when dropped. Declare it before what holds
+/// its files open, or Windows keeps it.
 #[cfg(test)]
 pub(crate) struct Scratch(PathBuf);
 
 #[cfg(test)]
 impl Scratch {
     pub(crate) fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("oodi-epics-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("oodi-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(crate::pane_git::real_path(&dir))
     }
 
     pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
         &self.0
     }
 }
@@ -741,6 +755,34 @@ mod tests {
         again.load(path);
         assert_eq!(again.list(), epics.list());
         assert_eq!(again.insert(|id| new_epic(id, "Two".into(), None)), 2);
+    }
+
+    /// Tabs keep the last message they get.
+    #[test]
+    fn changes_at_once_are_sent_in_order() {
+        let (events, mut sent) = broadcast::channel(1024);
+        let epics = Epics::new(events);
+        let id = epics.insert(|id| new_epic(id, "0".into(), None));
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..100 {
+                        epics.update(id, |e| {
+                            e.title = (e.title.parse::<u32>().unwrap() + 1).to_string()
+                        });
+                    }
+                });
+            }
+        });
+        let mut last = 0;
+        while let Ok(message) = sent.try_recv() {
+            let message: serde_json::Value = serde_json::from_str(&message).unwrap();
+            let title = message["epics"][0]["title"].as_str().unwrap();
+            let count: u32 = title.parse().unwrap();
+            assert!(count >= last, "{count} after {last}");
+            last = count;
+        }
+        assert_eq!(last, 400);
     }
 
     /// Startup drops a system session whose epic is gone, but not when the

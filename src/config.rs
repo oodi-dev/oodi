@@ -4910,6 +4910,22 @@ palette:
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The example config, its paths absolute on Windows too.
+    fn example_config() -> String {
+        let example = generate_config_toml();
+        if cfg!(windows) {
+            example.replace("\"/etc/", "\"C:/etc/")
+        } else {
+            example
+        }
+    }
+
+    /// An absolute path, which needs a drive on Windows.
+    const SECRET: &str = if cfg!(windows) {
+        "C:/secret"
+    } else {
+        "/secret"
+    };
     const ENTRA: &str =
         "https://login.microsoftonline.com/8c4c21f6-9d61-4b2f-a1ab-0c4a1f6d3a55/v2.0";
 
@@ -4927,7 +4943,7 @@ palette:
             async move { load_at_startup(&path, false).await.1 }
         };
         let complete = format!(
-            "[sso]\nissuer = \"{ENTRA}\"\nclient-id = \"app\"\nclient-secret-file = \"/secret\"\n"
+            "[sso]\nissuer = \"{ENTRA}\"\nclient-id = \"app\"\nclient-secret-file = \"{SECRET}\"\n"
         );
         for rest in ["", "bogus = 1"] {
             assert_eq!(
@@ -4940,7 +4956,7 @@ palette:
                 "[sso]\n".to_owned(),
                 format!("[sso]\nissuer = \"{ENTRA}\"\n"),
                 complete.replace("client-id", "client-ident"),
-                complete.replace("/secret", "secret"),
+                complete.replace(SECRET, "secret"),
                 complete.replace("\"app\"", "\" \""),
             ] {
                 assert!(startup(bad.clone(), rest).await.is_err(), "{rest} {bad}");
@@ -4960,7 +4976,7 @@ palette:
         let parse = |issuer: &str, rest: &str| {
             toml::from_str::<FileConfig>(&format!(
                 "[sso]\nissuer = \"{issuer}\"\nclient-id = \"app\"\n\
-                 client-secret-file = \"/secret\"\n{rest}"
+                 client-secret-file = \"{SECRET}\"\n{rest}"
             ))
             .map(|file| file.sso.unwrap())
             .map_err(|e| e.to_string())
@@ -5024,7 +5040,7 @@ palette:
             assert_eq!(parsed.is_ok(), ok, "{hours}");
         }
         assert!(parse("http://localhost:9000", domain).is_ok());
-        let example = generate_config_toml();
+        let example = example_config();
         let table = example
             .lines()
             .skip_while(|line| *line != "# [sso]")
@@ -5065,14 +5081,16 @@ palette:
             toml::from_str::<FileConfig>(&format!("[team]\nhomes = \"{value}\"\n"))
                 .map(|file| file.team.homes)
         };
-        assert_eq!(
-            homes("/srv/members").unwrap().as_deref(),
-            Some("/srv/members")
-        );
+        let members = if cfg!(windows) {
+            "C:/members"
+        } else {
+            "/srv/members"
+        };
+        assert_eq!(homes(members).unwrap().as_deref(), Some(members));
         assert!(homes("~/members").is_ok());
         assert!(homes("members").is_err());
         assert!(toml::from_str::<FileConfig>("[team]\nskeleton = \"skel\"\n").is_err());
-        let example = generate_config_toml();
+        let example = example_config();
         let table = example
             .lines()
             .skip_while(|line| *line != "# [team]")

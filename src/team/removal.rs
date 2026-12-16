@@ -106,7 +106,6 @@ mod tests {
     use axum::http::StatusCode;
 
     struct Fixture {
-        dir: std::path::PathBuf,
         team: Arc<Team>,
         state: crate::AppState,
         ada: Uuid,
@@ -119,13 +118,14 @@ mod tests {
         standalone: crate::workspaces::WorkspaceId,
         promoted: crate::workspaces::WorkspaceId,
         unowned: Uuid,
+        /// Last, so the database in it closes first.
+        dir: crate::epics::Scratch,
     }
 
     /// Ada (admin) and Bob, who has a task, an epic, a standalone and a
     /// promoted workspace, two panes, and (on Unix) a home; saved to disk.
     async fn fixture() -> Fixture {
-        let dir = std::env::temp_dir().join(format!("oodi-removal-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::epics::Scratch::new();
         let saved = crate::saved_state::load(&dir);
         let team = Arc::new(
             Team::open(
@@ -283,7 +283,6 @@ mod tests {
                 "Bob's"
             );
         }
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -388,12 +387,12 @@ mod tests {
         assert_eq!(second.entries[0].actor, "pane");
         assert_eq!(second.next, None);
         assert!(page(Filter {
-            until: Some(runner.time),
+            // The earlier event's: they can fall in different seconds.
+            until: Some(second.entries[0].time),
             ..filter
         })
         .entries
         .is_empty());
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -419,7 +418,6 @@ mod tests {
         assert_eq!(count("sign_in.failed"), 10000);
         assert_eq!(count("sign_in"), 2);
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -461,7 +459,6 @@ mod tests {
         assert_eq!(page.entries.len(), 1);
         assert_eq!(page.entries[0].actor, "admin");
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -486,7 +483,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["task.canceled", "task.created"]
         );
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -521,7 +517,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["task.canceled", "task.started", "task.created"]
         );
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -560,7 +555,6 @@ mod tests {
         assert_eq!(merged[0].actor, "server");
         assert_eq!(merged[0].member, Some(f.bob));
         assert_eq!(page.entries[0].member, Some(f.ada));
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     #[tokio::test]
@@ -582,7 +576,6 @@ mod tests {
         }
         assert!(f.team.store().invites.is_empty());
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     /// A save that fails leaves everything as it was, on disk too.
@@ -621,7 +614,6 @@ mod tests {
             1
         );
         drop(db);
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     /// Two admins removing Bob at once: one does, to themselves.
@@ -641,7 +633,6 @@ mod tests {
         let to = won.to.map(|to| to.id);
         assert_eq!(f.owners().await[0][0], to);
         assert_eq!(f.owners().await[0][3], to);
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     /// A request dropped while it waits for the manager still removes them
@@ -666,7 +657,6 @@ mod tests {
             .expect("the removal stopped with its request");
         assert!(!f.is_member(f.bob));
         assert_eq!(f.owners().await[0][0], Some(f.ada));
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     /// An admin removing themselves, who owns every pane: the session that
@@ -702,7 +692,6 @@ mod tests {
             .collect();
         assert_eq!(owners, [Some(f.ada)]);
         drop(mgr);
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 
     /// Work published after the handover, for a member who's gone, is
@@ -716,6 +705,5 @@ mod tests {
         assert!(refused.contains("removed"), "{refused}");
         assert!(f.team.check_owner(Some(f.ada)).is_ok());
         assert!(f.team.check_owner(None).is_ok());
-        std::fs::remove_dir_all(&f.dir).unwrap();
     }
 }
