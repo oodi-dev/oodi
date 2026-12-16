@@ -3596,7 +3596,7 @@ mod tests {
         let resumed = state.read().await.chats.resume_now(pane, 4, now());
         assert!(resumed.unwrap().is_none());
         assert!(prompted().await);
-        std::fs::remove_dir_all(parent).unwrap();
+        let _ = std::fs::remove_dir_all(parent);
     }
 
     /// As its attention suggests, also if the repository never comes back.
@@ -3619,7 +3619,7 @@ mod tests {
         }
         // What may have held work stays.
         assert!(parent.join("worktree").is_dir());
-        std::fs::remove_dir_all(parent).unwrap();
+        let _ = std::fs::remove_dir_all(parent);
     }
 
     /// What held a task before a restore still does once its place is back.
@@ -3666,7 +3666,7 @@ mod tests {
         std::fs::rename(&away, &worktree).unwrap();
         check_places(&state).await;
         assert_eq!(get(&state, id).await.attention, None);
-        std::fs::remove_dir_all(parent).unwrap();
+        let _ = std::fs::remove_dir_all(parent);
     }
 
     #[cfg(unix)]
@@ -3991,7 +3991,7 @@ mod tests {
         .await;
         announce(&state, id, ready).await;
         assert_eq!(notifications(&mut events).len(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -4427,9 +4427,11 @@ mod tests {
         assert_eq!(owned.owner, Some(Owner::Task(id)));
         for (workspace, branch) in [(owned, "task-1"), (store.get(ws).unwrap(), "ws-a")] {
             assert_eq!(workspace.phase, WorkspacePhase::Active);
-            assert_eq!(workspace.repo_root.as_deref(), repo.to_str());
+            // As paths, since Git writes slashes on Windows.
+            let at = |path: &Option<String>| path.as_ref().map(PathBuf::from);
+            assert_eq!(at(&workspace.repo_root).as_ref(), Some(&repo));
             let path = parent.join(format!("proj-{branch}"));
-            assert_eq!(workspace.worktree.as_deref(), path.to_str());
+            assert_eq!(at(&workspace.worktree).as_ref(), Some(&path));
             assert_eq!(git::branch(&path).await.unwrap(), branch);
         }
         let _ = std::fs::remove_dir_all(parent);
@@ -4525,7 +4527,7 @@ mod tests {
                 .await
                 .unwrap();
             if missing {
-                std::fs::remove_dir_all(&worktree).unwrap();
+                let _ = std::fs::remove_dir_all(&worktree);
             }
             let task = get(&state, id).await;
             clean_up(&state, &task, false, true).await.unwrap();

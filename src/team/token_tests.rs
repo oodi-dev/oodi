@@ -96,7 +96,7 @@ impl Setup {
         let (exits, _) = tokio::sync::mpsc::unbounded_channel();
         let (meta, _) = tokio::sync::mpsc::unbounded_channel();
         let mut mgr = crate::session::manager::SessionManager::new(
-            "/bin/sh".into(),
+            if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
             crate::config::FileConfig::default(),
             exits,
             meta,
@@ -580,6 +580,8 @@ async fn a_revoked_files_socket_answers_nothing_more() {
         assert!(ran.unwrap().success());
     }
     let session = state.read().await.pane_infos()[0].session_id;
+    // As Git lists it.
+    let listed = crate::pane_git::real_path(&repo);
     let mut socket = connect(address, "/ws/files", &token).await;
     // It takes as long as the manager is busy.
     let busy = state.write().await;
@@ -589,7 +591,7 @@ async fn a_revoked_files_socket_answers_nothing_more() {
         "payload": {
             "root": repo,
             "session_id": session,
-            "op": { "kind": "open", "path": repo.canonicalize().unwrap() },
+            "op": { "kind": "open", "path": listed },
         },
     });
     let message = tokio_tungstenite::tungstenite::Message::text(open.to_string());
@@ -722,7 +724,8 @@ async fn a_revoked_backup_fails_and_leaves_no_file() {
             let mut files = std::fs::read_dir(&out).unwrap();
             files
                 .next()
-                .is_some_and(|f| f.unwrap().metadata().unwrap().len() == sent as u64)
+                // Not the entry's own, which Windows updates only on close.
+                .is_some_and(|f| f.unwrap().path().metadata().unwrap().len() == sent as u64)
         })
         .await;
         setup.team.revoke_token(setup.ada, id).unwrap();

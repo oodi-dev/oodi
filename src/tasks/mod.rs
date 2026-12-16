@@ -4179,7 +4179,7 @@ pub(crate) mod tests {
         let bare = dir.join("castle.git");
         std::fs::create_dir_all(&bare).unwrap();
         assert_eq!(repo_name(bare.to_str().unwrap()).as_deref(), Some("castle"));
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     pub(crate) fn manager() -> crate::session::manager::SessionManager {
@@ -4528,7 +4528,7 @@ pub(crate) mod tests {
         assert!(events.try_recv().unwrap().contains("\"tasks\""));
         mgr.tasks.flush();
         assert!(events.try_recv().is_err(), "only once");
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test(start_paused = true)]
@@ -4668,7 +4668,7 @@ pub(crate) mod tests {
         step.started_at = started;
         step.restart_from(Some(started - 50));
         assert_eq!(step.attempts[0].ended_at, started);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -5622,7 +5622,7 @@ esac
         other.tasks.load(path);
         assert_eq!(other.tasks.list().len(), 1);
         assert_eq!(create(&other, spec()).unwrap(), 2);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     pub(crate) fn loaded_from(dir: &std::path::Path) -> crate::session::manager::SessionManager {
@@ -5670,7 +5670,7 @@ esac
         assert_eq!(left, [Some(Owner::Task(kept))]);
         assert_eq!(create(&again, spec()).unwrap(), 3);
         assert_eq!(again.tasks.own_workspace(3), Ok(3));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -5689,7 +5689,7 @@ esac
         let second = create(&again, spec()).unwrap();
         assert_eq!(again.tasks.own_workspace(second), Ok(2));
         assert_eq!(again.tasks.placed(first).unwrap().workspace, None);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -5829,7 +5829,7 @@ esac
             assert!(act(&state, id, remove(1)).await.is_err());
         }
         assert_eq!(stages().await.len(), 2);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

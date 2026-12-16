@@ -328,7 +328,7 @@ mod tests {
         let again = loaded_from(&old.dir);
         assert_eq!(again.workspaces.list(), mgr.workspaces.list());
         assert_eq!(again.tasks.list(), mgr.tasks.list());
-        std::fs::remove_dir_all(old.dir).unwrap();
+        let _ = std::fs::remove_dir_all(old.dir);
     }
 
     #[test]
@@ -360,7 +360,7 @@ mod tests {
             );
         }
         assert_eq!(again.workspaces.list().len(), 4);
-        std::fs::remove_dir_all(old.dir).unwrap();
+        let _ = std::fs::remove_dir_all(old.dir);
     }
 
     #[test]
@@ -382,7 +382,7 @@ mod tests {
         let worktree = format!("/src/repo-task-{}", old.kept);
         assert_eq!(kept.worktree(), Some(worktree.as_str()));
         assert!(old.dir.join("tasks.json.imported").exists());
-        std::fs::remove_dir_all(old.dir).unwrap();
+        let _ = std::fs::remove_dir_all(old.dir);
     }
 
     #[test]
@@ -401,6 +401,6 @@ mod tests {
         assert!(!loaded.tasks.complete);
         assert_eq!(std::fs::read(&loaded.report.kept[0]).unwrap(), bytes);
         drop(loaded);
-        std::fs::remove_dir_all(old.dir).unwrap();
+        let _ = std::fs::remove_dir_all(old.dir);
     }
 }

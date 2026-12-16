@@ -1518,7 +1518,7 @@ mod middleware_tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Disabling a member closes their WebSockets, direct and relayed, and
@@ -1653,7 +1653,7 @@ mod middleware_tests {
         );
         assert!(closes(cy_direct).await, "Cy's other socket stayed open");
         let _ = cy;
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

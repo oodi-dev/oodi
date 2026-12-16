@@ -1305,7 +1305,7 @@ mod tests {
         team.create_invite(Role::Admin, None).unwrap();
         let reloaded = Team::new("http://localhost:5173", &dir.join("state.json"), "t").unwrap();
         assert_eq!(reloaded.invites()[0].role, Role::Admin);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -1341,7 +1341,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(team.members().len(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -1378,7 +1378,7 @@ mod tests {
             .await
             .unwrap();
         assert!(cy_tab.is_cut() && !asking.is_cut());
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// An admin who stops being one takes their pending invites along; the
@@ -1400,7 +1400,7 @@ mod tests {
         team.change_member(bob, &demote, None).unwrap();
         let left: Vec<_> = team.invites().into_iter().map(|i| i.id).collect();
         assert_eq!(left, [by_token.invite.id]);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A disable that starts after a request's sign-in check, but before
@@ -1448,7 +1448,7 @@ mod tests {
             connection.is_cut(),
             "the connection signed in meanwhile stayed open"
         );
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1530,7 +1530,7 @@ mod tests {
         team.sign_out_everywhere(ada, Some(&asking)).unwrap();
         assert!(laptop_tab.is_cut() && !asking.is_cut());
         assert_eq!(team.session(&laptop), None);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1568,6 +1568,6 @@ mod tests {
             StatusCode::FORBIDDEN
         );
         assert_eq!(member(Some(&Principal::Member(bob))).unwrap(), bob);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

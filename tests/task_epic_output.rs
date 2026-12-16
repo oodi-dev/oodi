@@ -22,6 +22,8 @@ async fn run(
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let output = Command::new(env!("CARGO_BIN_EXE_oodi"))
         .env_clear()
+        // Windows opens no sockets without it.
+        .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
         .env("OODI_API_URL", url)
         .env("OODI_AUTH_TOKEN", "test")
         .env("OODI_PANE_ID", uuid::Uuid::new_v4().to_string())

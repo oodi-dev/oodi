@@ -61,6 +61,14 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Windows
+
+Pull requests run Linux only. Test a branch on Windows and macOS with
+`gh workflow run ci.yml --ref BRANCH`. Helpers that only `#[cfg(unix)]` tests
+use need it too, or Clippy fails there. Windows can't delete or move a
+directory holding an open file, such as a live manager's `oodi.db`, so tests
+ignore errors removing their directory at the end.
+
 ## Balancing browser shards
 
 `--shard I/N` assigns the longest files first to the shard with the least

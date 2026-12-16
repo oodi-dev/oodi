@@ -212,10 +212,21 @@ fn only_old_copies_of_backups_are_abandoned() {
     std::fs::write(profile.join("state.json"), "[]").unwrap();
     let old = std::time::SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60);
     for path in [&left, &profile, &empty] {
-        std::fs::File::open(path)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        options.read(true);
+        // Windows opens directories only this way.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES,
+            };
+            options
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+        }
+        options.open(path).unwrap().set_modified(old).unwrap();
     }
     // Each removes what's abandoned: a server's start, and a backup.
     capture::remove_abandoned(dir.path());

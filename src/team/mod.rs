@@ -2061,7 +2061,7 @@ mod tests {
         assert!(team.work_home(Uuid::new_v4()).is_err());
         team.set_test_disabled(id, true);
         assert!(team.work_home(id).unwrap_err().contains("disabled"));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2108,7 +2108,7 @@ mod tests {
         assert!(other
             .open_for::<serde_json::Value>(Purpose::Bootstrap, &sealed)
             .is_none());
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A credential that parses; finishing refuses before checking it.
@@ -2183,7 +2183,7 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(checked.1, "The passkey wasn't accepted.");
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2222,7 +2222,7 @@ mod tests {
         assert_eq!(enrollment.setup.as_deref(), Some(code));
         assert!(team.setup_code(code, true));
         assert!(start("", Some(code), true).is_err(), "a spent code worked");
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Tabs get every member's name, again only when a name, email, or role
@@ -2275,7 +2275,7 @@ mod tests {
             assert!(!message.contains("role") && !message.contains("bob@"));
             assert!(rx.try_recv().is_err());
         }
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A socket's snapshot, read before a rename, doesn't make renaming
@@ -2310,7 +2310,7 @@ mod tests {
         assert_eq!(name(&rx.try_recv().unwrap()), "Robert");
         rename(&team, "Test");
         assert_eq!(name(&rx.try_recv().unwrap()), "Test");
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2332,7 +2332,7 @@ mod tests {
         );
         // Others still sign in.
         assert!(team.login_start(client(2)).is_ok());
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2392,7 +2392,7 @@ mod tests {
         drop(writer);
         team.sign_out(&headers, None).unwrap();
         assert_eq!(team.session(&headers), None);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2439,6 +2439,6 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(team.session(&connect), None);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

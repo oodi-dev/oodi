@@ -481,7 +481,7 @@ mod tests {
         let task = state.read().await.tasks.get(id).unwrap();
         assert_eq!(task.merge, MergeMode::Manual);
         assert_eq!(task.phase, super::super::Phase::Setup);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -574,7 +574,7 @@ mod tests {
         let other = manager();
         other.tasks.load(dir.join("tasks.json"));
         assert_eq!(other.tasks.profiles.list(), mgr.tasks.profiles.list());
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -610,6 +610,6 @@ mod tests {
         std::fs::remove_dir(&tmp).unwrap();
         profiles.save(&changed).unwrap();
         assert_eq!(profiles.list()[0].merge, MergeMode::Manual);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

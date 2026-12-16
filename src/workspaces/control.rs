@@ -1567,6 +1567,12 @@ mod tests {
             let ws = state.read().await.workspaces.get(ws.id).unwrap();
             ws.agent.unwrap().launched_at.is_some()
         };
+        // Windows can't move a directory in use, so there only its `.git` goes.
+        let repo = if cfg!(windows) {
+            repo.join(".git")
+        } else {
+            repo
+        };
         let away = repo.with_extension("away");
         std::fs::rename(&repo, &away).unwrap();
         assert!(Path::new(ws.worktree.as_ref().unwrap()).is_dir());
