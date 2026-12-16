@@ -142,6 +142,9 @@ oodi uninstall            # stop and remove the service
 The `--host`, `--port`, `--profile`, `--shell`, `--public-url`, and
 `--tailscale` flags, along with your shell's `PATH`, are captured when the
 service is installed. Run `oodi install` again after changing them.
+On macOS you can reinstall from an oodi pane. A separate launchd job
+restarts the service after the command exits, ending its shells. Check
+`~/Library/Logs/oodi-reload.log` for the result.
 
 The desktop app finds a running service and offers to connect to it.
 
@@ -407,6 +410,14 @@ before enabling the Home Manager service. When only the package changes,
 activation runs `oodi upgrade` to keep shells running. If the upgrade is
 refused, for example because Neovim has unsaved buffers, activation warns
 and you can run `oodi upgrade` later.
+
+On macOS you can switch from an oodi pane. Changes to Home Manager's
+launch wrapper or the default coreutils store path keep your shells running.
+Changing service arguments or environment variables, such as the port or
+`SHELL`, requires a restart. If a restart is needed, including after a failed
+upgrade, launchd waits for activation to finish and then replaces the service.
+This ends running shells. Check `~/Library/Logs/oodi-reload.log` if the
+server doesn't come back. If activation was interrupted, run the switch again.
 
 #### Unreleased versions
 

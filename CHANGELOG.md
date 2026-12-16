@@ -16,6 +16,13 @@ actions, saved state, and API types can change in any release.
   from 0.0.253 requires a server restart
   ([#487](https://github.com/oodi-dev/oodi/pull/487)).
 
+### Fixed
+
+- On macOS, switching Home Manager or running `oodi install` from a pane no
+  longer leaves oodi stopped. Changes to Home Manager's wrapper and the
+  default coreutils store path keep shells running
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A160-safe-launchd-switches)).
+
 ## [0.0.253] - 2026-12-16
 
 ### Added

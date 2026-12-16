@@ -38,6 +38,7 @@ let
 
   configuredShell = config.home.sessionVariables.SHELL or null;
 
+  coreutilsBin = "${config.home.homeDirectory}/.local/share/oodi/coreutils-bin";
   defaultEnvironment = {
     HOME = config.home.homeDirectory;
     # Panes inherit this PATH, so include the usual Nix profiles.
@@ -48,7 +49,7 @@ let
         "/etc/profiles/per-user/${config.home.username}/bin"
         "/run/current-system/sw/bin"
         "/nix/var/nix/profiles/default/bin"
-        (lib.makeBinPath [ pkgs.coreutils ])
+        (if isDarwin then coreutilsBin else lib.makeBinPath [ pkgs.coreutils ])
         "/usr/local/bin"
         "/opt/homebrew/bin"
         "/usr/bin"
@@ -71,21 +72,32 @@ let
 
   # Everything an in-place upgrade can't change, since it keeps the running
   # server's arguments and environment.
-  serviceDefinition = builtins.hashString "sha256" (
+  definitionJSON =
+    environment:
     builtins.toJSON {
       arguments = programArguments "oodi";
-      environment = serviceEnvironment;
+      inherit environment;
+    };
+  serviceDefinition = builtins.hashString "sha256" (definitionJSON serviceEnvironment);
+  upgradeCommand = lib.escapeShellArgs (
+    [ (lib.getExe cfg.package) ]
+    ++ lib.optionals (cfg.service.profile != null) [
+      "--profile"
+      cfg.service.profile
+    ]
+    ++ [ "upgrade" ]
+  );
+  restartService = ''run systemctl --user try-restart oodi.service || warnEcho "Failed to restart oodi"'';
+
+  label = "com.oodi-dev.server";
+  darwinService = cfg.service.enable && isDarwin;
+  # Recognize the previous module's definition on the first switch.
+  legacyDefinition = definitionJSON (
+    serviceEnvironment
+    // {
+      PATH = lib.replaceStrings [ coreutilsBin ] [ "@coreutils@" ] defaultEnvironment.PATH;
     }
   );
-
-  restartService =
-    if isDarwin then
-      ''run /bin/launchctl kickstart -k "gui/$UID/com.oodi-dev.server" || warnEcho "Failed to restart oodi"''
-    else
-      ''run systemctl --user try-restart oodi.service || warnEcho "Failed to restart oodi"'';
-
-  # Home Manager already reloads a changed launchd agent.
-  restartOnDefinitionChange = if isDarwin then ":" else restartService;
 
   completionPackage = pkgs.runCommand "oodi-shell-completions" { } ''
     mkdir -p "$out/share/bash-completion/completions" \
@@ -315,14 +327,16 @@ in
       Install.WantedBy = [ "default.target" ];
     };
 
-    launchd.agents.oodi = lib.mkIf (cfg.service.enable && isDarwin) {
+    home.file.".local/share/oodi/coreutils-bin" = lib.mkIf darwinService {
+      source = "${pkgs.coreutils}/bin";
+    };
+
+    launchd.agents.oodi = lib.mkIf darwinService {
       enable = true;
       config = {
         # Same label as `oodi install`, so `oodi restart` and `uninstall` work.
-        Label = "com.oodi-dev.server";
-        # The profile's oodi, so upgrades leave the plist unchanged: Home
-        # Manager would bootout the agent, and when run from an oodi pane the
-        # activation dies with it before bootstrapping the new one.
+        Label = label;
+        # A crash or kickstart uses the current profile's binary.
         ProgramArguments = programArguments "${config.home.profileDirectory}/bin/${
           cfg.package.meta.mainProgram or "oodi"
         }";
@@ -340,17 +354,37 @@ in
       };
     };
 
-    # A new package moves the running server in place with `oodi upgrade`,
-    # keeping its shells; a changed service definition restarts it. Either
-    # survives this activation running in an oodi pane.
+    home.activation.prepareOodi = lib.mkIf darwinService (
+      lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" "installPackages" ] ''
+        if [[ ! -v DRY_RUN ]]; then
+          source ${./launchd.sh}
+          oodiTarget="gui/$UID/${label}"
+          oodiPlist=${lib.escapeShellArg "${config.home.homeDirectory}/Library/LaunchAgents/${label}.plist"}
+          oodiSource="$newGenPath/LaunchAgents/${label}.plist"
+          oodiStateHome=${lib.escapeShellArg serviceEnvironment.XDG_STATE_HOME}
+          oodiDir="$oodiStateHome/oodi"
+          oodiState=${lib.escapeShellArg "${config.xdg.stateHome}/home-manager/oodi"}
+          oodiDefinition=${serviceDefinition}
+          oodiReceipt="$oodiDefinition ${cfg.package}"
+          oodiLegacy=${
+            lib.escapeShellArg (lib.optionalString (!(cfg.service.environment ? PATH)) legacyDefinition)
+          }
+          oodiPrepareAgent
+        fi
+      ''
+    );
+
     home.activation.upgradeOodi = lib.mkIf cfg.service.enable (
-      lib.hm.dag.entryAfter
-        [
-          "installPackages"
-          "linkGeneration"
-          (if isDarwin then "setupLaunchAgents" else "reloadSystemd")
-        ]
+      if isDarwin then
+        lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
+          if [[ ! -v DRY_RUN ]]; then
+            oodiLog=${lib.escapeShellArg "${config.home.homeDirectory}/Library/Logs/oodi-reload.log"}
+            oodiHelper=${lib.escapeShellArg (builtins.readFile ../src/reload-launchd.sh)}
+            oodiUpgradeAgent ${upgradeCommand}
+          fi
         ''
+      else
+        lib.hm.dag.entryAfter [ "installPackages" "linkGeneration" "reloadSystemd" ] ''
           oodiDir=${lib.escapeShellArg "${serviceEnvironment.XDG_STATE_HOME}/oodi"}
           oodiPrevPackage=$(cat "$oodiDir/service-package" 2>/dev/null || true)
           oodiPrevService=$(cat "$oodiDir/service-definition" 2>/dev/null || true)
@@ -360,21 +394,10 @@ in
             echo ${serviceDefinition} > "$oodiDir/service-definition"
           fi
           if [[ -n "$oodiPrevService" && "$oodiPrevService" != ${serviceDefinition} ]]; then
-            ${restartOnDefinitionChange}
-          elif [[ "$oodiPrevPackage" != ${cfg.package} ${
-            # Darwin's first activation (re)loaded the agent itself.
-            lib.optionalString isDarwin ''&& -n "$oodiPrevPackage"''
-          } ]]; then
+            ${restartService}
+          elif [[ "$oodiPrevPackage" != ${cfg.package} ]]; then
             oodiUpgrade=0
-            run env XDG_STATE_HOME=${lib.escapeShellArg serviceEnvironment.XDG_STATE_HOME} ${lib.getExe cfg.package} ${
-              lib.escapeShellArgs (
-                lib.optionals (cfg.service.profile != null) [
-                  "--profile"
-                  cfg.service.profile
-                ]
-                ++ [ "upgrade" ]
-              )
-            } || oodiUpgrade=$?
+            run env XDG_STATE_HOME=${lib.escapeShellArg serviceEnvironment.XDG_STATE_HOME} ${upgradeCommand} || oodiUpgrade=$?
             if [[ $oodiUpgrade == 3 ]]; then
               # Still running, shells intact (e.g. unsaved Neovim buffers).
               warnEcho "oodi keeps running the old version; run 'oodi upgrade' to retry"
