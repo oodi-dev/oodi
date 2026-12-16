@@ -395,6 +395,17 @@ async fn check(exe: &Path) -> Result<(&'static Context, String), Refusal> {
     .await
     .map_err(|_| incompatible(format!("{} did not respond", exe.display())))?
     .map_err(|e| incompatible(format!("cannot run {}: {e}", exe.display())))?;
+    // Never "restart it instead": that would hide the records too.
+    let older = |version: &str| {
+        let dir = context.state_file.as_deref().and_then(Path::parent);
+        if !dir.is_some_and(|dir| dir.join(crate::database::NAME).exists()) {
+            return Ok(());
+        }
+        Err(Refusal::Busy(format!(
+            "oodi {version}is older and can't read this server's oodi.db, so its tasks, epics, \
+             and members would be gone. See \"Going back\" under Installation in the docs"
+        )))
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().next().unwrap_or_default();
@@ -403,6 +414,10 @@ async fn check(exe: &Path) -> Result<(&'static Context, String), Refusal> {
             let reason = reason.trim();
             let reason = reason.strip_prefix(UNLOADED).unwrap_or(reason);
             return Err(Refusal::Busy(format!("{reason}; fix it first")));
+        }
+        // It predates `handoff-version`, and so the database.
+        if reason.contains("handoff-version") {
+            older("")?;
         }
         let reason = reason.trim().trim_start_matches("error: ");
         return Err(incompatible(format!(
@@ -413,23 +428,17 @@ async fn check(exe: &Path) -> Result<(&'static Context, String), Refusal> {
     // `<handoff version> <oodi version> <database schema>`
     let version = String::from_utf8_lossy(&output.stdout);
     let mut version = version.split_whitespace();
-    if version.next() != Some(&VERSION.to_string()) {
+    let handoff = version.next();
+    let target = version.next().unwrap_or("?").to_string();
+    // 0.0.252 and earlier print no schema.
+    let schema = version.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    if schema < crate::database::SCHEMA {
+        older(&format!("{target} "))?;
+    }
+    if handoff != Some(&VERSION.to_string()) {
         return Err(incompatible(format!(
             "{} cannot take over this server (handoff version {VERSION}); restart it instead",
             exe.display()
-        )));
-    }
-    let target = version.next().unwrap_or("?").to_string();
-    // 0.0.252 and earlier print no schema. They would start without any
-    // tasks, epics, and members.
-    let schema = version.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-    let database = context.state_file.as_deref().and_then(Path::parent);
-    if schema < crate::database::SCHEMA
-        && database.is_some_and(|dir| dir.join(crate::database::NAME).exists())
-    {
-        return Err(Refusal::Busy(format!(
-            "oodi {target} is older and can't read this server's oodi.db, so its tasks, epics, \
-             and members would be gone. See \"Going back\" under Installation in the docs"
         )));
     }
     crate::ws::nvim::check_saved()

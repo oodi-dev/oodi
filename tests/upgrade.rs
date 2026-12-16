@@ -196,6 +196,75 @@ async fn a_team_server_takes_over_the_state_of_0_0_252() {
     assert_eq!(json!([retired]), store["retired_handles"]);
 }
 
+/// "Going back" in the docs: its SQL writes what 0.0.252 reads, with nothing
+/// left to run by itself and no one let in who isn't now.
+#[tokio::test]
+async fn the_documented_way_back_holds_tasks_and_keeps_access_current() {
+    let mut fixture = old_state();
+    team(&fixture);
+    let state = fixture.state();
+    let old = read(&state.join("state.users"));
+    fixture.start().await;
+    fixture.stop();
+
+    let docs =
+        include_str!("../docs/src/content/docs/start/installation.mdx").replace("\r\n", "\n");
+    let scripts: Vec<&str> = docs
+        .split("<<'SQL'\n")
+        .skip(1)
+        .map(|rest| rest.split("\n   SQL\n").next().unwrap())
+        .collect();
+    let [records, members] = scripts[..] else {
+        panic!("{} scripts", scripts.len())
+    };
+    let db = rusqlite::Connection::open(state.join("oodi.db")).unwrap();
+    db.execute_batch(
+        "UPDATE counters SET next_id = 40;
+         UPDATE members SET record = json_set(record, '$.suspended', json('true'))
+         WHERE handle IN ('ada', 'bob');",
+    )
+    .unwrap();
+    for output in records.split(".output ").skip(1) {
+        let (name, sql) = output.split_once('\n').unwrap();
+        let before = read(&state.join(format!("{name}.imported")));
+        // `readfile` is the `sqlite3` command's.
+        let file = format!("readfile('{name}.imported')");
+        assert!(sql.contains(&file), "{sql}");
+        let now: String = db
+            .query_row(&sql.replace(&file, "?1"), [before.to_string()], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let mut now: Value = serde_json::from_str(&now).unwrap();
+        assert_eq!(now["next_id"], 40);
+        now["next_id"] = before["next_id"].clone();
+        if name == "tasks.json" {
+            for task in now["tasks"].as_array_mut().unwrap() {
+                let idle = ["draft", "done", "canceled"].contains(&task["phase"].as_str().unwrap());
+                assert_eq!(task["attention"]["reason"] == "error", !idle, "{task}");
+                task["attention"] = Value::Null;
+            }
+        }
+        assert_eq!(now, before);
+    }
+
+    let users: String = db.query_row(members, [], |r| r.get(0)).unwrap();
+    let users: Value = serde_json::from_str(&users).unwrap();
+    assert_eq!(users["rp_id"], old["rp_id"]);
+    assert_eq!(users["retired_handles"], old["retired_handles"]);
+    assert_eq!(users["invites"], json!([]));
+    let old = old["members"].as_array().unwrap();
+    assert_eq!(users["members"].as_array().unwrap().len(), old.len());
+    for (now, old) in users["members"].as_array().unwrap().iter().zip(old) {
+        for field in ["id", "handle", "role", "sign_in"] {
+            assert_eq!(now[field], old[field], "{field}");
+        }
+        // Suspended, or disabled before.
+        assert_eq!(now["disabled"], true, "{now}");
+        assert_eq!(now["sessions"], json!([]));
+    }
+}
+
 /// An in-place upgrade to a release that can't read `oodi.db` would show an
 /// empty server, so it's refused and the server goes on.
 #[tokio::test]
@@ -211,22 +280,54 @@ async fn an_upgrade_never_goes_back_to_json() {
     });
     let current = String::from_utf8(current.stdout).unwrap();
     let handoff = current.split_whitespace().next().unwrap();
-    let old = fixture.dir.join("oodi-0.0.252");
-    // Written by a child: see `agent_launch.rs`.
-    let script = format!("#!/bin/sh\necho '{handoff} 0.0.252'\n");
-    let written = std::process::Command::new("/bin/sh")
-        .args(["-c", "printf '%s' \"$2\" >\"$1\" && chmod 700 \"$1\"", "sh"])
-        .args([old.as_os_str(), script.as_ref()])
-        .status();
-    assert!(written.unwrap().success());
-    let body = json!({ "executable": old });
-    let refused = fixture
-        .send("POST", "/api/server/upgrade", Some(body))
-        .await
-        .unwrap();
-    // `oodi upgrade` exits with 3 for this status.
-    assert_eq!(refused.status(), 423);
-    let error = refused.text().await.unwrap();
-    assert!(error.contains("0.0.252 is older"), "{error}");
-    assert_eq!(instance().await, before);
+    let old = fixture.dir.join("oodi-old");
+    // 0.0.252, one with another handoff format too, and one from before
+    // `handoff-version`. A restart would hide the records just the same.
+    for (script, name) in [
+        (format!("echo '{handoff} 0.0.252'"), "oodi 0.0.252 is older"),
+        ("echo '28 0.0.249'".into(), "oodi 0.0.249 is older"),
+        (
+            "echo \"error: unrecognized subcommand 'handoff-version'\" >&2; exit 2".into(),
+            "oodi is older",
+        ),
+    ] {
+        // Written by a child: see `agent_launch.rs`.
+        let written = std::process::Command::new("/bin/sh")
+            .args(["-c", "printf '%s' \"$2\" >\"$1\" && chmod 700 \"$1\"", "sh"])
+            .args([old.as_os_str(), format!("#!/bin/sh\n{script}\n").as_ref()])
+            .status();
+        assert!(written.unwrap().success());
+        let body = json!({ "executable": old });
+        let refused = fixture
+            .send("POST", "/api/server/upgrade", Some(body))
+            .await
+            .unwrap();
+        // `oodi upgrade` exits with 3 for this status.
+        assert_eq!(refused.status(), 423, "{script}");
+        let error = refused.text().await.unwrap();
+        assert!(error.contains(name), "{error}");
+        assert!(!error.contains("restart"), "{error}");
+        assert_eq!(instance().await, before);
+    }
+}
+
+/// Servers up to 0.0.252 pass on only the first line, where `oodi upgrade`
+/// looks for the reason, so a log that doesn't open can't come before it.
+#[test]
+fn a_damaged_file_is_the_first_thing_an_upgrade_reports() {
+    let fixture = Fixture::new();
+    let state = fixture.state();
+    std::fs::write(state.join("log"), "not a directory").unwrap();
+    std::fs::write(state.join("tasks.json"), "{").unwrap();
+    let mut command = fixture.command();
+    command.arg("handoff-version");
+    let out = output(command);
+    assert_eq!(out.status.code(), Some(4), "{out:?}");
+    let error = String::from_utf8(out.stderr).unwrap();
+    let first = error.lines().next().unwrap();
+    assert!(
+        first.starts_with("its saved state doesn't load: "),
+        "{error}"
+    );
+    assert!(first.contains("tasks.json"), "{error}");
 }

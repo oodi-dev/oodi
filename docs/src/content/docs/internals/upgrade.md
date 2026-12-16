@@ -28,8 +28,9 @@ new binary inherits them. The handoff file carries the server's in-memory state.
    - The new binary also checks that it can load the saved tasks, workspaces,
      and epics. If it can't, the server refuses to upgrade until the file is
      fixed.
-   - It refuses a binary too old to read its `oodi.db`, which would show no
-     tasks, epics, or members
+   - It refuses a binary too old to read its `oodi.db`, whatever its handoff
+     format. Don't restart into that one: it would show no tasks, epics, or
+     members
      ([going back](../start/installation.mdx#going-back)).
    - It refuses to upgrade while the built-in Neovim has unsaved changes.
 

@@ -317,10 +317,13 @@ writer doesn't stop within 2 s, the upgrade fails before the exec; one that
 stops later restarts without its state. `handoff-version` prints
 the handoff version, the oodi version, and the database schema. The server
 refuses a binary whose schema is older than its own once there is an `oodi.db`
-(0.0.252 and earlier print none), as that would start without its records.
+(0.0.252 and earlier print none), as that would start without its records. It
+checks that before the handoff version, whose refusal suggests a restart.
 Servers up to 0.0.252 don't know exit status 4, and answer it with "restart it
 instead", so the reason starts with `saved_state::UNLOADED`, by which
-`oodi upgrade` tells it and exits with 3.
+`oodi upgrade` tells it and exits with 3. They pass on only the first line of
+stderr, so `handoff-version` runs before logging starts. The SQL under "Going
+back" in the installation docs is tested by `tests/upgrade.rs`.
 It exits with status 3 whenever the server keeps running unchanged, and checks
 the pid to tell an exec from a service manager's restart. Bump
 `handoff::VERSION` whenever the handoff file changes; `just protocol` then
