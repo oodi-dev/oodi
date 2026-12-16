@@ -1567,17 +1567,23 @@ mod tests {
             let ws = state.read().await.workspaces.get(ws.id).unwrap();
             ws.agent.unwrap().launched_at.is_some()
         };
-        // Windows can't move a directory in use, so there only its `.git` goes.
-        let repo = if cfg!(windows) {
-            repo.join(".git")
-        } else {
-            repo
-        };
+        // Windows can't move a repository in use, so the worktree names another.
+        let pointer = Path::new(ws.worktree.as_ref().unwrap()).join(".git");
+        let saved = std::fs::read(&pointer).unwrap();
         let away = repo.with_extension("away");
-        std::fs::rename(&repo, &away).unwrap();
-        assert!(Path::new(ws.worktree.as_ref().unwrap()).is_dir());
+        if cfg!(windows) {
+            let gone = format!("gitdir: {}\n", away.join(".git/worktrees/w").display());
+            std::fs::write(&pointer, gone).unwrap();
+        } else {
+            std::fs::rename(&repo, &away).unwrap();
+        }
+        assert!(pointer.is_file());
         assert!(!launched().await);
-        std::fs::rename(&away, &repo).unwrap();
+        if cfg!(windows) {
+            std::fs::write(&pointer, saved).unwrap();
+        } else {
+            std::fs::rename(&away, &repo).unwrap();
+        }
         assert!(launched().await);
     }
 
