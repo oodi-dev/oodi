@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { chromium, request } from 'playwright';
+import { probePort } from '../browser-stack-env';
+import { withReleaseStack } from '../release-stack';
+import { poll } from '../browser-test-utils';
+
+if (process.argv[2] === 'child') {
+  await withReleaseStack(async ({ dir, url, pid }) => {
+    const browser = await chromium.launch();
+    try {
+      await browser.newPage();
+      const disconnected = new Promise<void>((resolve) => browser.once('disconnected', () => resolve()));
+      console.log(JSON.stringify({ dir, port: Number(new URL(url).port), pid }));
+      await disconnected;
+    } finally {
+      await browser.close();
+    }
+  });
+  assert.fail('interrupted benchmark returned');
+}
+
+let directory = '';
+let port = 0;
+const failure = new Error('deliberate benchmark failure');
+await assert.rejects(
+  withReleaseStack(async ({ url, dir }) => {
+    directory = dir;
+    port = Number(new URL(url).port);
+    assert(existsSync(dir));
+    assert.equal(await probePort('127.0.0.1', port), null);
+    throw failure;
+  }),
+  (error) => error === failure,
+);
+assert(!existsSync(directory));
+assert.equal(await probePort('127.0.0.1', port), port);
+
+let credential = '';
+await assert.rejects(
+  withReleaseStack(async ({ url, token, pid }) => {
+    credential = token;
+    const api = await request.newContext({ baseURL: url });
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      assert((await api.get('/api/sessions', { headers })).ok());
+      process.kill(pid, 'SIGTERM');
+      await poll(() => probePort('127.0.0.1', Number(new URL(url).port)));
+      await api.get('/api/sessions', { headers });
+    } finally {
+      await api.dispose();
+    }
+  }),
+  (error: Error) => {
+    assert(!error.message.includes(credential), 'request error exposed the credential');
+    return error.message.includes('ECONNREFUSED');
+  },
+);
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  const child = Bun.spawn([process.execPath, import.meta.path, 'child'], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+    timeout: 20000,
+  });
+  const reader = child.stdout.getReader();
+  const { value } = await reader.read();
+  assert(value, 'child exited before opening Chromium');
+  const stack = JSON.parse(new TextDecoder().decode(value));
+  process.kill(stack.pid, 0);
+  child.kill(signal);
+  assert.equal(await child.exited, { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
+  await poll(
+    () => {
+      try {
+        process.kill(stack.pid, 0);
+        return false;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ESRCH';
+      }
+    },
+    { message: signal + ' left server running' },
+  );
+  assert(!existsSync(stack.dir));
+  assert.equal(await probePort('127.0.0.1', stack.port), stack.port);
+}
+
+const target = mkdtempSync(path.join(tmpdir(), 'oodi-stub-'));
+const original = process.env.CARGO_TARGET_DIR;
+const gitDir = process.env.GIT_DIR;
+try {
+  process.env.CARGO_TARGET_DIR = target;
+  process.env.GIT_DIR = path.join(target, 'caller.git');
+  const launch = () => withReleaseStack(async () => assert.fail('unexpected startup'));
+  await assert.rejects(launch(), /just build/);
+  mkdirSync(path.join(target, 'release'));
+  const stub = path.join(target, 'release', 'oodi');
+  writeFileSync(stub, '#!/bin/sh\n[ -z "$GIT_DIR" ] || exit 4\necho "stub failure $OODI_AUTH_TOKEN" >&2\nexit 3\n', {
+    mode: 0o700,
+  });
+  await assert.rejects(launch(), /code 3\)\nstub failure \[redacted\]$/);
+  writeFileSync(stub, '#!/bin/sh\necho "no listener"\nexec sleep 30\n');
+  await assert.rejects(launch(), /poll timed out .*release server readiness\nno listener$/);
+} finally {
+  if (gitDir === undefined) delete process.env.GIT_DIR;
+  else process.env.GIT_DIR = gitDir;
+  if (original === undefined) delete process.env.CARGO_TARGET_DIR;
+  else process.env.CARGO_TARGET_DIR = original;
+  rmSync(target, { recursive: true, force: true });
+}

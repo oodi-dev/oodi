@@ -60,7 +60,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
+import { baseEnv, claimed, claimPort, makeXdg, probePort } from './browser-stack-env';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { shardRuns, type Run } from './browser-test-shards';
@@ -147,51 +147,6 @@ function start(command: string, args: string[], options: { cwd: string; env: Nod
   });
   live.add(child);
   return child;
-}
-
-/** Ports handed to running stacks, so no two of their servers get one. */
-const claimed = new Set<number>();
-
-function probePort(host: string, port: number) {
-  return new Promise<number | null>((resolve, reject) => {
-    const server = createServer();
-    server.once('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE') resolve(null);
-      // IPv6 may be disabled.
-      else if (host === '::1' && (error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL')) resolve(port);
-      else reject(error);
-    });
-    server.listen(port, host, () => {
-      const address = server.address() as { port: number };
-      server.close(() => resolve(address.port));
-    });
-  });
-}
-
-// Browsers and Bun can prefer either loopback address for localhost.
-async function claimPort(ports: number[], preferred = 0) {
-  for (let candidate = preferred; ; candidate = 0) {
-    const port = await probePort('127.0.0.1', candidate);
-    if (!port || !(await probePort('::1', port))) continue;
-    // Another stack may have claimed the same port while we probed.
-    if (!claimed.has(port)) {
-      claimed.add(port);
-      ports.push(port);
-      return port;
-    }
-  }
-}
-
-/** The caller's environment without oodi pane variables or shell/editor config. */
-function baseEnv() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith('OODI_') && key !== 'OODI_TEST_BROWSER') delete env[key];
-  delete env.ENV;
-  delete env.BASH_ENV;
-  // `test-editor` (`test-bin`) is the server's `$EDITOR`.
-  delete env.VISUAL;
-  env.EDITOR = 'test-editor';
-  return env;
 }
 
 type Team = 'admin' | 'bootstrap' | 'sso' | 'sso bootstrap' | 'sso checks' | undefined;
@@ -366,13 +321,7 @@ async function withPorts(
   const scheme = tls ? 'https' : 'http';
   const url = `${scheme}://localhost:${vitePort}`;
   const viteUrl = `${scheme}://127.0.0.1:${vitePort}`;
-  const xdg = Object.fromEntries(
-    ['CONFIG', 'STATE', 'DATA', 'CACHE'].map((name) => {
-      const home = path.join(dir, name.toLowerCase());
-      mkdirSync(home, { recursive: true });
-      return [`XDG_${name}_HOME`, home];
-    }),
-  );
+  const xdg = makeXdg(dir);
   const testBin = path.join(frontend, 'test-bin');
   const backendEnv = baseEnv();
   let serverPath = `${testBin}${path.delimiter}${process.env.PATH}`;
