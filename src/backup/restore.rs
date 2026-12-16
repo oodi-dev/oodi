@@ -674,9 +674,19 @@ fn move_compactions(staged: &Path, dir: &Path, flush: Flush) -> Result<(), Strin
         if !plain(&back) {
             continue;
         }
+        // As Git writes them: on Windows, it misreads a worktree's path that
+        // ends in `\.git`.
+        let spelled = |path: &Path| {
+            let path = dir.join(path).display().to_string();
+            if cfg!(windows) {
+                path.replace('\\', "/")
+            } else {
+                path
+            }
+        };
         for (file, text) in [
-            (&link, format!("gitdir: {}\n", dir.join(&admin).display())),
-            (&back, format!("{}\n", dir.join(&link).display())),
+            (&link, format!("gitdir: {}\n", spelled(&admin))),
+            (&back, format!("{}\n", spelled(&link))),
         ] {
             let path = staged.join(file);
             std::fs::File::create(&path)
