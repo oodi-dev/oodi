@@ -105,6 +105,7 @@ try {
     const mark = `BENCH_${++serial}_`;
     // The shell expands both fields. Echoed input cannot contain the marker.
     const text = `${command}; printf 'BENCH_%s_%s\\n' ${serial} "$?"\r`;
+    const before = await metrics();
     const start = performance.now();
     await api(`/api/panes/${id}/input`, { text });
     const lines = await poll(
@@ -115,14 +116,22 @@ try {
       { interval: 20, timeout: 180_000, message: name ?? 'shell setup' },
     );
     const wallMs = performance.now() - start;
+    const taskMs = ((await metrics()).TaskDuration - before.TaskDuration) * 1000;
     const index = lines.findIndex((row) => row.startsWith(mark));
     const suffix = [...expected, mark + '0'];
     assert.deepEqual(lines.slice(index - expected.length, index + 1), suffix, name);
-    if (name) results.push({ name, bytes, ...round({ wallMs }) });
+    if (name) results.push({ name, bytes, ...round({ wallMs, taskMs }) });
     return suffix;
   }
 
-  async function replay(name: string, expected: string[]) {
+  const history = (p: Page): Promise<string[]> =>
+    p.evaluate(async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const t = useStore.getState().terminals.get(id);
+      return Array.from({ length: t.rowCount }, (_, y) => t.readRow(y).text);
+    }, pane);
+
+  async function replay(name: string, expected: string[], minRows?: number) {
     const p = await context.newPage();
     try {
       const start = performance.now();
@@ -132,7 +141,18 @@ try {
       const end = rows.indexOf(expected.at(-1)!);
       assert(end >= expected.length - 1);
       assert.deepEqual(rows.slice(end + 1 - expected.length, end + 1), expected);
-      results.push({ name, ...round({ wallMs: performance.now() - start }) });
+      const wallMs = performance.now() - start;
+      const live = await history(page);
+      const fresh = await history(p);
+      assert(
+        fresh.length >= (minRows ?? live.length) && fresh.length <= live.length,
+        `Unexpected replay length: ${fresh.length} fresh, ${live.length} live`,
+      );
+      const offset = live.length - fresh.length;
+      // Only eviction can truncate the oldest retained line.
+      for (let y = offset ? 1 : 0; y < fresh.length; y++)
+        assert.equal(fresh[y], live[offset + y], `Replay mismatch at row ${y}`);
+      results.push({ name, liveRows: live.length, freshRows: fresh.length, ...round({ wallMs }) });
     } finally {
       await p.close();
       await page.bringToFront();
@@ -235,9 +255,14 @@ try {
   const setup = (id: string) => workload(id, "PS1=; stty -echo && printf 'READY\\n'", ['READY']);
   const initial = await setup(pane);
   await replay('short-replay', initial);
-  await render([pane], 'idle');
-  await render([pane], 'color');
-  await render([pane], 'plain');
+  async function redraws(ids: string[]) {
+    await render(ids, 'idle');
+    for (let pair = 0; pair < 2; pair++) {
+      await render(ids, 'plain');
+      await render(ids, 'color');
+    }
+  }
+  await redraws([pane]);
 
   async function burst(name: string, data: string, expected: string[]) {
     const file = path.join(dir, name);
@@ -250,14 +275,34 @@ try {
     '\x1b[?25h\x1b[?1049l' +
     'TUI_END\n';
   await burst('tui-300-short', tuiData, ['TUI_END']);
-  await burst('seq-200k', Array.from({ length: 200000 }, (_, i) => `${i + 1}\n`).join(''), ['199999', '200000']);
+  const seq = Array.from({ length: 200000 }, (_, i) => `${i + 1}\n`).join('');
   const line = (i: number) => String(i).padStart(6, '0') + 'abcdefghijklmnopqrstuvwxyz'.repeat(4).slice(0, 94);
-  const scroll = await burst('scroll-80k', Array.from({ length: 80000 }, (_, i) => line(i) + '\n').join(''), [
-    line(79998),
-    line(79999),
-  ]);
-  const tui = await burst('tui-300-full', tuiData, ['TUI_END']);
-  await replay('full-replay', [...scroll, ...tui]);
+  const scroll = Array.from({ length: 80000 }, (_, i) => line(i) + '\n').join('');
+
+  // Refill beyond the 8 MiB journal cap before each arm so eviction sees
+  // the same stream. Bracket the browser-only clear with retained history.
+  for (const arm of ['full', 'cleared', 'refilled']) {
+    const suffix = arm === 'full' ? '' : '-' + arm;
+    await burst('seq-200k' + suffix, seq, ['199999', '200000']);
+    const expected = await burst('scroll-80k' + suffix, scroll, [line(79998), line(79999)]);
+    const browserRows = await page.evaluate(
+      async ({ pane, clear }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const t = useStore.getState().terminals.get(pane);
+        if (clear) t.write('\x1b[3J');
+        return t.rowCount - t.rows;
+      },
+      { pane, clear: arm === 'cleared' },
+    );
+    assert(arm === 'cleared' ? browserRows === 0 : browserRows >= 60000, `${arm}: ${browserRows} scrollback rows`);
+    await settled(page);
+    const tui = await burst('tui-300-' + arm, tuiData, ['TUI_END']);
+    if (arm === 'full') {
+      // About 3 MiB of numbered lines remain behind the 5 MiB burst.
+      await replay('full-replay', [...expected, ...tui], 25000);
+    }
+  }
+  await burst('tui-300-repeat', tuiData, ['TUI_END']);
   const split = async (id: string, direction: string): Promise<string> =>
     (await api(`/api/panes/${id}/split`, { direction, select: false })).pane_id;
   const right = await split(pane, 'right');
@@ -269,9 +314,7 @@ try {
     await setup(id);
     await workload(id, 'seq 1 20000', ['19999', '20000']);
   }
-  await render(ids, 'idle');
-  await render(ids, 'color');
-  await render(ids, 'plain');
+  await redraws(ids);
   await context.close();
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ chromium: browser.version(), gpu, size, results }));

@@ -76,17 +76,25 @@ idle median gap of 25 ms or more.
 
 - Direct redraws bypass the PTY and socket. After 16 warm-up frames, each
   animation callback writes a precomputed screen to every visible pane.
-  Compare plain text with the same glyphs colored in eight-cell runs.
+  Each layout alternates plain text and the same glyphs colored in
+  eight-cell runs twice. Compare adjacent pairs within the same stack.
   Gaps are in milliseconds between callbacks, including one callback after
   the last write. CDP main-thread times are per callback across all panes.
   Neither measure confirms GPU presentation.
 - PTY durations run from the input request through observing the expected
   emulator tail and successful shell status. Byte counts cover the ASCII
   input files before terminal line discipline. The same 300-screen burst
-  runs before and after filling the journal. Output can coalesce.
+  runs first with short history, then after each of three identical refills
+  beyond the journal cap. Only the middle refill clears browser scrollback
+  with CSI 3 J. The final burst repeats immediately without a refill.
+  Output can coalesce. CDP task time includes polling work. Subtracting it
+  from wall time cannot isolate server work or account for parallel work.
 - Replay starts at navigation in a new tab in the signed-in context and
-  ends after terminal reveal and verification of the expected rows.
-  It includes app load. Output polling waits 20 ms between probes and
+  ends after terminal reveal and verification of the expected tail.
+  It includes app load. Outside timing, compare all retained text rows
+  from the end, allowing eviction to cut the oldest row of a shorter
+  replay. Require at least 25,000 rows after the first full-history burst.
+  Output polling waits 20 ms between probes and
   replay readiness waits 50 ms. Probes add work and can run late under load.
 
 The benchmark uses the Vite store to read the emulator. Confirm findings
