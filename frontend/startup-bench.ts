@@ -9,7 +9,25 @@ async function visit(context: BrowserContext, url: string, pane: string) {
   const suffix = randomBytes(6).toString('hex');
   const marker = 'echo_' + suffix;
   const selector = `[data-pane-id="${pane}"]`;
-  await page.addInitScript(() => {
+  await page.addInitScript((pane) => {
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        performance.measure('longTask', { start: entry.startTime, duration: entry.duration });
+      }
+    });
+    observer.observe({ type: 'longtask' });
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        const path = new URL(this.url).pathname;
+        const name = path === '/ws/control' ? 'control' : path === '/ws/pane/' + pane ? 'pane' : null;
+        if (!name) return;
+        performance.mark(name + 'Start');
+        for (const event of ['open', 'message']) {
+          this.addEventListener(event, () => performance.mark(name + event), { once: true });
+        }
+      }
+    };
     performance.setResourceTimingBufferSize(2000);
     document.addEventListener('input', () => performance.mark('firstInput'), { capture: true, once: true });
     document.addEventListener(
@@ -19,7 +37,7 @@ async function visit(context: BrowserContext, url: string, pane: string) {
       },
       true,
     );
-  });
+  }, pane);
   await page.goto(url, { waitUntil: 'commit' });
   await page.waitForFunction((s) => document.querySelector(s), selector + ' textarea:focus');
   // Only the shell's output contains the contiguous marker.
@@ -52,12 +70,27 @@ async function visit(context: BrowserContext, url: string, pane: string) {
           };
         };
         const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+        const sessions = resources.find((r) => new URL(r.name).pathname === '/api/sessions')!;
+        const mark = (name: string) => performance.getEntriesByName(name)[0].startTime;
+        const socket = (name: string) => ({
+          start: mark(name + 'Start'),
+          open: mark(name + 'open'),
+          message: mark(name + 'message'),
+        });
         return {
-          inputMs: performance.getEntriesByName('firstInput')[0].startTime,
-          submitMs: performance.getEntriesByName('submit')[0].startTime,
+          longTasks: performance
+            .getEntriesByName('longTask')
+            .map((e) => ({ start: e.startTime, duration: e.duration })),
+          sessions: { start: sessions.startTime, end: sessions.responseEnd },
+          control: socket('control'),
+          pane: socket('pane'),
+          inputMs: mark('firstInput'),
+          submitMs: mark('submit'),
           echoMs,
           htmlMs: nav.responseEnd,
           domMs: nav.domContentLoadedEventEnd,
+          css: assets('.css'),
+          fonts: assets('.woff2'),
           js: assets('.js'),
           wasm: assets('.wasm'),
         };

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { baseEnv, claimed, claimPort, makeXdg } from './browser-stack-env';
@@ -9,16 +9,40 @@ export interface ReleaseStack {
   url: string;
   token: string;
   dir: string;
+  pid: number;
   readyMs: number;
 }
 
 /** Run against the embedded app built by just build. */
 export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<T>): Promise<T> {
   const binary = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'release', 'oodi');
+  if (!existsSync(binary)) throw new Error('Missing release binary. Run just build first.');
   const ports: number[] = [];
-  const dir = mkdtempSync(path.join(tmpdir(), 'oodi-release-'));
+  let dir: string | undefined;
+  let server: Bun.Subprocess | undefined;
+  // Playwright can call process.exit before async cleanup finishes.
+  const cleanup = () => {
+    if (server && server.exitCode === null && !server.signalCode) server.kill('SIGKILL');
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  };
+  // Let Playwright close Chromium, but bound the wait for a stuck callback.
+  let interrupted: number | undefined;
+  const stop = (code: number) => () => {
+    interrupted = code;
+    server?.kill();
+    setTimeout(() => process.exit(code), 5000).unref();
+  };
+  const interrupt = stop(130);
+  const terminate = stop(143);
+  const hangup = stop(129);
+  process.on('exit', cleanup);
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
+  process.on('SIGHUP', hangup);
   try {
     const port = await claimPort(ports);
+    if (interrupted) process.exit(interrupted);
+    dir = mkdtempSync(path.join(tmpdir(), 'oodi-release-'));
     const url = `http://127.0.0.1:${port}`;
     const token = randomBytes(18).toString('base64url');
     const env = {
@@ -30,23 +54,24 @@ export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<
       OODI_AUTH_TOKEN: token,
       OODI_NO_UPDATE_CHECK: '1',
     };
+    const log = path.join(dir, 'server.log');
+    const output = openSync(log, 'a');
     const start = performance.now();
-    const server = Bun.spawn(
-      [binary, '--no-browser', '--host', '127.0.0.1', '--port', String(port), '--shell', '/bin/sh'],
-      {
-        cwd: dir,
-        env,
-        stdout: 'ignore',
-        stderr: 'ignore',
-      },
-    );
-    const stop = () => server.kill();
-    process.on('SIGINT', stop);
-    process.on('SIGTERM', stop);
+    try {
+      server = Bun.spawn(
+        [binary, '--no-browser', '--host', '127.0.0.1', '--port', String(port), '--shell', '/bin/sh'],
+        { cwd: dir, env, stdout: output, stderr: output },
+      );
+    } finally {
+      closeSync(output);
+    }
+    const child = server;
     try {
       await poll(
         async () => {
-          if (server.exitCode !== null || server.signalCode) throw new Error('release server exited during startup');
+          if (child.exitCode !== null || child.signalCode) {
+            throw new Error(`release server exited during startup (${child.signalCode ?? 'code ' + child.exitCode})`);
+          }
           const response = await fetch(`${url}/api/sessions`, {
             headers: { Authorization: `Bearer ${token}` },
             redirect: 'error',
@@ -59,18 +84,25 @@ export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<
         },
         { interval: 2, message: 'release server readiness' },
       );
-      const readyMs = performance.now() - start;
-      return await run({ url, token, dir, readyMs });
-    } finally {
-      process.off('SIGINT', stop);
-      process.off('SIGTERM', stop);
-      stop();
-      const timer = setTimeout(() => server.kill('SIGKILL'), 5000);
+    } catch (error) {
+      const tail = readFileSync(log, 'utf8').trim().split('\n').slice(-12).join('\n');
+      throw new Error(`${error}\n${tail}`.replaceAll(token, '[redacted]'));
+    }
+    const readyMs = performance.now() - start;
+    return await run({ url, token, dir, pid: child.pid, readyMs });
+  } finally {
+    if (server) {
+      server.kill();
+      const timer = setTimeout(() => server?.kill('SIGKILL'), 5000);
       await server.exited;
       clearTimeout(timer);
     }
-  } finally {
     for (const port of ports) claimed.delete(port);
-    rmSync(dir, { recursive: true, force: true });
+    cleanup();
+    process.off('exit', cleanup);
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', terminate);
+    process.off('SIGHUP', hangup);
+    if (interrupted) process.exit(interrupted);
   }
 }

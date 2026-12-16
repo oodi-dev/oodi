@@ -73,11 +73,14 @@ bun frontend/scripts/check-release-stack.ts
 bun frontend/startup-bench.ts 5
 ```
 
-The check throws inside a benchmark and verifies that the launcher propagates
-the error, frees the port and removes the temporary directory. For another
-benchmark, import `withReleaseStack` from `frontend/release-stack.ts`. Its
-async callback receives `url`, `token`, `dir` and `readyMs`. Use the token only
-for authentication. Close your browser in a `finally` block. Each call starts
+The check exercises a thrown error, interrupts children with Chromium open
+(SIGINT, SIGTERM and SIGHUP), and verifies server, port and directory cleanup.
+It also checks diagnostics for a missing binary, early exit and readiness
+timeout. Startup errors include the server log tail with the token redacted.
+For another benchmark, import `withReleaseStack` from
+`frontend/release-stack.ts`. Its async callback receives `url`, `token`, `dir`,
+server `pid` and `readyMs`. Use the token only for authentication.
+Close your browser in a `finally` block. Each call starts
 the local release binary on IPv4 loopback with a temporary home, XDG and Git
 isolation, update checks disabled and `/bin/sh`. It serves embedded assets
 without Vite or test hooks.
@@ -94,10 +97,14 @@ Page times start at navigation. After terminal focus, Playwright inserts a
 command (`inputMs`) and presses Enter (`submitMs`). `echoMs` ends when a visible
 terminal row shows the unique shell result, sampled on animation frames.
 The script verifies the same result in that pane's server capture.
-`htmlMs` and `domMs` mark response end and DOMContentLoaded end. JS and WASM
-report completed resource counts, first start, last response end and summed
+`htmlMs` and `domMs` mark response end and DOMContentLoaded end. The script
+records long tasks, the page's sessions request and the start, open and
+first message of the control and target pane sockets. The socket probe
+records only times. JS, WASM, CSS and WOFF2 fonts report completed resource
+counts, first start, last response end and summed
 Resource Timing `transferSize` in bytes through echo. Chromium estimates
-header size. The benchmark expects both types to transfer on the first visit
+header size. These categories exclude HTML, API traffic and other assets.
+The benchmark expects JS and WASM to transfer on the first visit
 and come from cache on the second.
 
 ## Windows
