@@ -1752,6 +1752,9 @@ pub struct Tasks {
     /// change together.
     workspaces: Arc<Workspaces>,
     events: broadcast::Sender<String>,
+    /// Held from taking a snapshot until it's sent, so the newest is last.
+    /// Locked before `inner`.
+    sending: Mutex<()>,
     wake: Arc<Notify>,
     /// Sent on every change.
     changes: watch::Sender<()>,
@@ -1766,6 +1769,7 @@ impl Tasks {
             workspaces,
             profiles: profiles::Profiles::new(events.clone()),
             events,
+            sending: Mutex::default(),
             wake: Arc::default(),
             changes: watch::Sender::default(),
         }
@@ -2545,7 +2549,7 @@ impl Tasks {
         }
         drop(inner);
         // Not a change the runner or waiters need.
-        let _ = self.events.send(self.message());
+        self.send();
     }
 
     /// Saves, noting the time, as the server shuts down.
@@ -2596,6 +2600,11 @@ impl Tasks {
 
     fn publish(&self) {
         self.changes.send_replace(());
+        self.send();
+    }
+
+    fn send(&self) {
+        let _sending = self.sending.lock().unwrap();
         let _ = self.events.send(self.message());
     }
 
@@ -4492,6 +4501,40 @@ pub(crate) mod tests {
         mgr.tasks.record_usage(pane, &late);
         let task = mgr.tasks.get(id).unwrap();
         assert_eq!(task.steps[0].usage.as_ref().unwrap().requests, 3.0);
+    }
+
+    /// Tabs keep the last message they get.
+    #[test]
+    fn changes_at_once_are_sent_in_order() {
+        let (events, mut sent) = broadcast::channel(1024);
+        let tasks = Tasks::new(events.clone(), Arc::new(Workspaces::new(events)));
+        let mgr = manager();
+        let id = create(&mgr, spec()).unwrap();
+        tasks.inner.lock().unwrap().saved.tasks = mgr.tasks.list();
+        tasks.update(id, |t| t.merge_requested_at = Some(0));
+        std::thread::scope(|scope| {
+            for flushes in [false, false, false, true] {
+                let tasks = &tasks;
+                scope.spawn(move || {
+                    for _ in 0..100 {
+                        if flushes {
+                            tasks.inner.lock().unwrap().unsent = true;
+                            tasks.flush();
+                        } else {
+                            tasks.update(id, |t| *t.merge_requested_at.as_mut().unwrap() += 1);
+                        }
+                    }
+                });
+            }
+        });
+        let mut last = 0;
+        while let Ok(message) = sent.try_recv() {
+            let message: serde_json::Value = serde_json::from_str(&message).unwrap();
+            let count = message["tasks"][0]["merge_requested_at"].as_u64().unwrap();
+            assert!(count >= last, "{count} after {last}");
+            last = count;
+        }
+        assert_eq!(last, 300);
     }
 
     #[test]

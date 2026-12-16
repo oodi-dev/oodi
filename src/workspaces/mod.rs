@@ -349,6 +349,8 @@ impl Store for Inner {
 pub struct Workspaces {
     inner: Mutex<Inner>,
     events: broadcast::Sender<String>,
+    /// Held from taking a snapshot until it's sent, so the newest is last.
+    sending: Mutex<()>,
     /// Standalone workspaces being set up or cleaned up, so a second
     /// request waits its turn rather than racing it.
     busy: Mutex<std::collections::HashSet<WorkspaceId>>,
@@ -378,6 +380,7 @@ impl Workspaces {
         Self {
             inner: Mutex::default(),
             events,
+            sending: Mutex::default(),
             busy: Mutex::default(),
             setups: Mutex::default(),
             checks: Mutex::default(),
@@ -590,6 +593,7 @@ impl Workspaces {
     }
 
     fn publish(&self) {
+        let _sending = self.sending.lock().unwrap();
         let _ = self.events.send(self.message());
     }
 
@@ -631,6 +635,35 @@ mod tests {
         // No change, no message.
         workspaces.update(id, |w| w.branch = Some("task-4".into()));
         assert!(rx.try_recv().is_err());
+    }
+
+    /// Tabs keep the last message they get.
+    #[test]
+    fn changes_at_once_are_sent_in_order() {
+        let (events, mut sent) = broadcast::channel(1024);
+        let workspaces = Workspaces::new(events);
+        let id = workspaces
+            .transact(|saved| saved.insert(|id| Workspace::new(id, "0".into(), "/r".into(), None)));
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..100 {
+                        workspaces.update(id, |w| {
+                            w.title = (w.title.parse::<u32>().unwrap() + 1).to_string()
+                        });
+                    }
+                });
+            }
+        });
+        let mut last = 0;
+        while let Ok(message) = sent.try_recv() {
+            let message: serde_json::Value = serde_json::from_str(&message).unwrap();
+            let title = message["workspaces"][0]["title"].as_str().unwrap();
+            let count: u32 = title.parse().unwrap();
+            assert!(count >= last, "{count} after {last}");
+            last = count;
+        }
+        assert_eq!(last, 400);
     }
 
     #[test]
