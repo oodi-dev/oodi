@@ -1,9 +1,10 @@
 //! A real server with its own state and config, for tests of both.
 #![allow(dead_code)]
 
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -21,8 +22,36 @@ pub struct Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.stop();
+        PORTS.lock().unwrap().retain(|port| *port != self.port);
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// Ports of the fixtures running now.
+static PORTS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+
+/// A port no other fixture has, below those systems give out, which another
+/// program could get before the server has this one.
+fn reserve_port() -> u16 {
+    for _ in 0..100 {
+        let port = 20_000 + (uuid::Uuid::new_v4().as_u128() % 12_000) as u16;
+        let mut ports = PORTS.lock().unwrap();
+        if ports.contains(&port) {
+            continue;
+        }
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(_) => {
+                ports.push(port);
+                return port;
+            }
+            Err(error) if error.kind() == ErrorKind::AddrInUse => {}
+            Err(error) => {
+                drop(ports);
+                panic!("can't bind port {port}: {error}");
+            }
+        }
+    }
+    panic!("no free port in 100 tries");
 }
 
 impl Fixture {
@@ -30,15 +59,9 @@ impl Fixture {
         let dir = std::env::temp_dir().join(format!("oodi-real-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("state/oodi/chats")).unwrap();
         std::fs::create_dir_all(dir.join("config/oodi")).unwrap();
-        // Below the ports systems give out, which another program could get
-        // before the server has this one.
-        let port = std::iter::repeat_with(|| 20_000 + (uuid::Uuid::new_v4().as_u128() % 12_000))
-            .map(|port| port as u16)
-            .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
-            .unwrap();
         Self {
             dir,
-            port,
+            port: reserve_port(),
             env: Vec::new(),
             server: None,
         }
