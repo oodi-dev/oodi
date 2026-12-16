@@ -88,6 +88,19 @@ test('links accept angle brackets and quoted titles while enforcing HTTP(S)', ()
   expect(notificationParts('see[PR](https://a.b/c)')).toEqual([{ text: 'see' }, { text: 'PR', url }]);
 });
 
+test('formatting never changes a bare URL query or fragment', () => {
+  for (const url of [
+    'https://example.org/?q=_foo_&sort=desc',
+    'https://a.b/#_abc_',
+    'https://a.b/?q=[abc](url)',
+    'https://a.b/?q=[0]…',
+  ]) {
+    expect(notificationParts(url)).toEqual([{ text: url, url }]);
+    expect(plainNotification(url)).toBe(url);
+  }
+  expect(plainNotification('Keep *foo*.*')).toBe('Keep *foo*.*');
+});
+
 test('keeps code in link labels and ignores parentheses inside quoted titles', () => {
   expect(notificationParts('[`_foo_`](https://a.b "a ) b")')).toEqual([{ text: '_foo_', url: 'https://a.b' }]);
 });

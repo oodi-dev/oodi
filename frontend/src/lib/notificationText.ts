@@ -10,7 +10,7 @@ function prose(text: string) {
     text
       .replace(/^[ \t]*(?:#{1,6}|[-+*]|\d+[.)])[ \t]+/gm, '')
       // Keep glob stars next to path separators and file extensions.
-      .replace(/(?<![\w/\\*])(\*{1,3})(?![\s*./])([^*\n]+?)(?<![\s/])\1(?![\w/\\*]|\.\w)/g, '$2')
+      .replace(/(?<![\w/\\*])(\*{1,3})(?![\s*./])([^*\n]+?)(?<![\s/])\1(?![\w/\\*]|\.[\w*])/g, '$2')
       // Preserve dunder names and separate identifiers like "_private and other_".
       .replace(/(?<![\w/\\])(_{1,2})(?![\s_/])([^_\n]+?)(?<![\s/])\1(?![\w/\\]|\.\w)/g, (match, marker, inner) =>
         (marker === '__' ? /\s/.test(inner) : !/\s/.test(inner)) ? inner : match,
@@ -68,25 +68,34 @@ export function notificationParts(source: string, literal = false): Part[] {
   const marker = String.fromCodePoint(code);
   const held: Part[][] = [];
   let masked = '';
-  source = source.replace(/(?<![\w/\\])\[([^\[\]\n]*)\]?…$/, '$1…');
-  const inline = /`([^`\n]+)`|\[([^\[\]\n]+)\]\(/g;
+  // Mask bare URLs too. Emphasis inside a query or fragment changes where it points.
+  const urls = new Map(findUrls(source).map((match) => [match.start, match]));
+  const inline = /`([^`\n]+)`|\[([^\[\]\n]+)\]\(|\bhttps?:\/\//gi;
   let at = 0;
   for (let match; (match = inline.exec(source));) {
     if (match[1]) {
       held.push(bareLinks(match[1]));
-    } else {
+    } else if (match[2]) {
       const link = destination(source, inline.lastIndex);
       if (!link || (!link.url && /\w/.test(source[match.index - 1] ?? ''))) continue;
       const text = plainNotification(match[2]);
       held.push([link.url ? { text, url: link.url } : { text }]);
       inline.lastIndex = link.end;
+    } else {
+      const bare = urls.get(match.index);
+      if (!bare) continue;
+      held.push([{ text: bare.url, url: bare.url }]);
+      inline.lastIndex = bare.end;
     }
     masked += source.slice(at, match.index) + marker;
     at = inline.lastIndex;
   }
 
   const parts: Part[] = [];
-  const chunks = prose(masked + source.slice(at)).split(marker);
+  masked += source.slice(at);
+  // The cap can fall in the label, before a destination starts.
+  masked = masked.replace(/(?<![\w/\\])\[([^\[\]\n]*)\]?…$/, '$1…');
+  const chunks = prose(masked).split(marker);
   for (const [index, text] of chunks.entries()) {
     parts.push(...bareLinks(text));
     if (held[index]) parts.push(...held[index]);
