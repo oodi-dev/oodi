@@ -77,10 +77,11 @@ new binary inherits them. The handoff file carries the server's in-memory state.
 
 ## If something goes wrong
 
-- **Refused before anything stopped** (incompatible binary, unsaved Neovim
-  buffers, a damaged state file, a full disk, an older binary): the server keeps running unchanged, and `oodi upgrade` exits with
-  status 3. The Home Manager module uses that code to tell this case apart from
-  a real failure.
+- **Refused before anything stopped** (unsaved Neovim buffers, a damaged state
+  file, a full disk, a binary too old for `oodi.db`): the server keeps running
+  unchanged, and `oodi upgrade` exits with status 3. The Home Manager module uses
+  that code to tell this case apart from a real failure, such as a different
+  handoff format, after which it restarts the server.
 - **A pane doesn't stop within 2 seconds:** the upgrade fails before the exec,
   and every pane restarts. A pane that stops within 5 more seconds keeps its
   state; after that it restarts anyway, losing the colors the program set
