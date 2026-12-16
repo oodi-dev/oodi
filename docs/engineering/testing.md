@@ -61,6 +61,45 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Release browser benchmarks
+
+Run on a quiet Unix host from the repository root. Build again after changing
+the app. These commands are separate from the browser suite and CI.
+
+```sh
+just build
+(cd frontend && bunx playwright install chromium)
+bun frontend/scripts/check-release-stack.ts
+bun frontend/startup-bench.ts 5
+```
+
+The check throws inside a benchmark and verifies that the launcher propagates
+the error, frees the port and removes the temporary directory. For another
+benchmark, import `withReleaseStack` from `frontend/release-stack.ts`. Its
+async callback receives `url`, `token`, `dir` and `readyMs`. Use the token only
+for authentication. Close your browser in a `finally` block. Each call starts
+the local release binary on IPv4 loopback with a temporary home, XDG and Git
+isolation, update checks disabled and `/bin/sh`. It serves embedded assets
+without Vite or test hooks.
+
+The startup script emits one JSON line per pair (default five). Times are
+milliseconds. `readyMs` runs from spawn through the first successful authenticated
+sessions response, including polling at 2 ms intervals. Each pair gets a new
+server and headless Chromium. An API request sets the cookie and a fixture
+command starts the only pane's shell before navigation. The second visit opens
+a new page in the same context, so caches, connections and short pane history
+can carry over.
+
+Page times start at navigation. After terminal focus, Playwright inserts a
+command (`inputMs`) and presses Enter (`submitMs`). `echoMs` ends when a visible
+terminal row shows the unique shell result, sampled on animation frames.
+The script verifies the same result in that pane's server capture.
+`htmlMs` and `domMs` mark response end and DOMContentLoaded end. JS and WASM
+report completed resource counts, first start, last response end and summed
+Resource Timing `transferSize` in bytes through echo. Chromium estimates
+header size. The benchmark expects both types to transfer on the first visit
+and come from cache on the second.
+
 ## Windows
 
 Pull requests run Linux only. Test a branch on Windows and macOS with
