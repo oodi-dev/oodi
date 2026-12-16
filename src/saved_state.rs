@@ -368,7 +368,7 @@ pub(crate) fn unsaved(what: &str, error: &str) -> String {
 const RETRY_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Retries failed saves until they work.
-pub fn spawn(state: crate::AppState) {
+pub fn spawn(state: crate::AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(RETRY_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -381,7 +381,7 @@ pub fn spawn(state: crate::AppState) {
                     tokio::task::spawn_blocking(move || state.blocking_read().save_pending()).await;
             }
         }
-    });
+    })
 }
 
 /// A store's records as loaded.
@@ -1221,7 +1221,7 @@ mod tests {
     async fn failed_saves_are_retried_by_themselves() {
         let dir = saved();
         let state = shared(start(dir.path()).0);
-        spawn(state.clone());
+        let retries = spawn(state.clone());
         let lock = database::block(dir.path());
         state
             .read()
@@ -1234,6 +1234,8 @@ mod tests {
         tokio::time::sleep(RETRY_EVERY * 2).await;
         assert!(state.read().await.saving().failures.is_empty());
         assert_eq!(start(dir.path()).0.tasks.get(1).unwrap().title, "Pushed");
+        retries.abort();
+        let _ = retries.await;
     }
 
     #[test]

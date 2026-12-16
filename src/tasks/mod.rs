@@ -4586,9 +4586,11 @@ pub(crate) mod tests {
         let accepted = [sample("claude", 15_000, tokens(100.0, 10.0))];
         mgr.tasks.record_usage(pane, &accepted);
         let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        crate::saved_state::spawn(state.clone());
+        let retries = crate::saved_state::spawn(state.clone());
         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         assert!(disk() == before);
+        retries.abort();
+        let _ = retries.await;
         // Stopping or upgrading does.
         state.read().await.save_pending().unwrap();
         assert!(disk() != before);
