@@ -24,7 +24,12 @@ const MIGRATIONS: &[&str] = &[
     tasks::SCHEMA,
     members::SCHEMA,
     audit::SCHEMA,
+    // The JSON files imported, until they have their `.imported` names.
+    "CREATE TABLE imports (name TEXT PRIMARY KEY, hash TEXT NOT NULL) STRICT;",
 ];
+/// `handoff-version` prints it, so a server never execs an oodi that can't
+/// read its database.
+pub const SCHEMA: usize = MIGRATIONS.len();
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -178,9 +183,11 @@ fn migrate(
     } else if users.is_none() {
         return Ok(());
     }
-    apply(db, version, migrations, None, pair, users)
+    apply(db, version, migrations, None, pair, users, path.parent())
 }
 
+/// `legacy` is the directory with the JSON files that `initial` and `pair`
+/// come from.
 fn apply(
     db: &mut Connection,
     version: usize,
@@ -188,6 +195,7 @@ fn apply(
     initial: Option<&Saved>,
     pair: &Pair,
     users: Option<&Path>,
+    legacy: Option<&Path>,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for sql in &migrations[version..] {
@@ -203,10 +211,32 @@ fn apply(
     if let Some(path) = users {
         members::import(&tx, path)?;
     }
+    if let Some(dir) = legacy.filter(|_| migrations.len() == MIGRATIONS.len()) {
+        let mut names = Vec::new();
+        if initial.is_some() {
+            names.push(crate::epics::FILE_NAME);
+        }
+        if version < 2 {
+            names.extend([crate::tasks::FILE_NAME, crate::workspaces::FILE_NAME]);
+        }
+        for name in names {
+            if let Some(hash) = file_hash(&dir.join(name))? {
+                tx.execute("INSERT INTO imports VALUES (?1,?2)", [name, &hash])?;
+            }
+        }
+    }
     tx.pragma_update(None, "user_version", migrations.len() as i64)?;
     read(&tx)?;
     tx.commit()?;
     Ok(())
+}
+
+fn file_hash(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(crate::team::users::code_hash(&text))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn write(tx: &Transaction, before: &Saved, saved: &Saved) -> Result<()> {
@@ -310,7 +340,15 @@ fn build(
     with_sibling(path, publish, |temp| {
         let mut db = writable(temp)?;
         wal(&db)?;
-        apply(&mut db, 0, MIGRATIONS, Some(saved), pair, users)?;
+        apply(
+            &mut db,
+            0,
+            MIGRATIONS,
+            Some(saved),
+            pair,
+            users,
+            path.parent(),
+        )?;
         // Close alone can silently fail to checkpoint a full disk.
         let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
         if busy != 0 {
@@ -381,7 +419,15 @@ pub fn check_import(
     }
     let mut db = Connection::open_in_memory()?;
     settings(&db)?;
-    apply(&mut db, 0, MIGRATIONS, Some(saved), pair, users.as_deref())
+    apply(
+        &mut db,
+        0,
+        MIGRATIONS,
+        Some(saved),
+        pair,
+        users.as_deref(),
+        None,
+    )
 }
 
 pub fn inspect(dir: &Path) -> Result<Option<(Saved, Option<Pair>)>> {
@@ -457,7 +503,7 @@ fn preflight(
         return Err("database busy during migration check".into());
     }
     settings(&copy)?;
-    apply(&mut copy, version, migrations, None, pair, users)?;
+    apply(&mut copy, version, migrations, None, pair, users, None)?;
     read(&copy)
 }
 
@@ -503,6 +549,28 @@ impl Database {
         }
         store.retry_backups();
         Ok(store)
+    }
+
+    /// Whether the file `name` in `dir` is the one imported, left there when
+    /// oodi was stopped before it was renamed.
+    pub fn imported(&self, dir: &Path, name: &str) -> Result<bool> {
+        use rusqlite::OptionalExtension;
+        let hash: Option<String> = self
+            .connection
+            .as_ref()
+            .ok_or("database closed")?
+            .query_row("SELECT hash FROM imports WHERE name=?1", [name], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(hash.is_some() && hash == file_hash(&dir.join(name))?)
+    }
+
+    /// The file `name` was renamed: another one by that name isn't it.
+    pub fn renamed(&self, name: &str) -> Result<()> {
+        let db = self.connection.as_ref().ok_or("database closed")?;
+        db.execute("DELETE FROM imports WHERE name=?1", [name])?;
+        Ok(())
     }
 
     pub fn members(&self) -> Option<Store> {
@@ -784,6 +852,7 @@ pub fn legacy_schema(dir: &Path, saved: &Saved, version: usize) {
         Some(saved),
         &Pair::default(),
         None,
+        None,
     )
     .unwrap();
 }
@@ -898,6 +967,7 @@ mod tests {
             Some(&example()),
             &Pair::default(),
             None,
+            None,
         )
         .unwrap();
         // Spill uncommitted pages, then freeze the files as at a crash.
@@ -934,6 +1004,7 @@ mod tests {
             MIGRATIONS,
             Some(&example()),
             &Pair::default(),
+            None,
             None,
         )
         .unwrap();

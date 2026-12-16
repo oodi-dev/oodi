@@ -163,6 +163,77 @@ replace the binary, and start it again.
 For the desktop app, quit it, then run `brew upgrade --cask oodi`
 or the new installer.
 
+If `oodi upgrade` exits with status 3, the server goes on unchanged. Don't restart
+it: fix what the error names, such as a full disk, then run `oodi upgrade`
+again. From 0.0.252 or earlier, a tab may say "restart it instead" even then.
+
+### From 0.0.252 or earlier
+
+Later releases keep tasks, workspaces, epics, and team members in one database,
+`oodi.db`. The first start moves them there. Nothing changes for you, and shells,
+running tasks, and team members' sign-ins go on. First copy the
+[state directory](../configuration/profiles.md), in case you want to go back:
+
+```sh
+cp -Rp ~/.local/state/oodi ~/oodi-state-0.0.252
+```
+
+The copy holds access tokens, and in team mode everyone's sign-ins. Keep it
+private, and delete it once you don't need it.
+
+### Going back
+
+0.0.252 can't read `oodi.db`. Started on newer state, it shows no tasks,
+workspaces, epics, or team members, closes epics' own sessions, and in time
+deletes the chats of tasks it doesn't know. So `oodi upgrade` refuses to go
+back, and you swap the state directory yourself:
+
+1. Stop oodi (`oodi uninstall` if it's a service). Its shells end.
+2. Move the state directory away, and put the copy in its place:
+
+   ```sh
+   mv ~/.local/state/oodi ~/oodi-state-newer
+   cp -Rp ~/oodi-state-0.0.252 ~/.local/state/oodi
+   ```
+
+3. Install the binary from the
+   [0.0.252 release](https://github.com/oodi-dev/oodi/releases/tag/v0.0.252)
+   and start it (`oodi install` for the service).
+
+What you did since the copy isn't in 0.0.252: new tasks, epics, docs, chats, and
+members, and who was removed or signed out. Remove those members again. Tasks
+take up where they were in the copy, so cancel ones that were finished since. To return to
+the newer state, swap the directories again before you start the newer oodi.
+
+**Without a copy**, use what the first start left in the state directory. With
+oodi stopped, work in a copy of that directory:
+
+1. In team mode, write the members to `state.users`, which the first start
+   deleted, with the `sqlite3` command (3.38 or later). Members and their
+   passkeys are as they are now, and everyone signs in again. Single sign-on and
+   personal access tokens don't exist in 0.0.252.
+
+   ```sh
+   (umask 077; sqlite3 -readonly oodi.db > state.users <<'SQL'
+   SELECT json_object(
+     'rp_id', (SELECT rp_id FROM team),
+     'members', (SELECT json_group_array(json_set(record, '$.sessions', json('[]'), '$.sign_in',
+       (SELECT json_group_array(json(record)) FROM sign_in_methods
+        WHERE member = members.id AND record ->> '$.kind' = 'passkey')))
+       FROM members WHERE id IS NOT NULL),
+     'invites', (SELECT json_group_array(json(record)) FROM invites),
+     'retired_handles', (SELECT json_group_array(handle) FROM members WHERE id IS NULL));
+   SQL
+   )
+   ```
+
+2. Move `oodi.db`, `oodi.db-wal`, and `oodi.db-shm` out of the directory.
+3. Rename `tasks.json.imported`, `workspaces.json.imported`, and
+   `epics.json.imported` to their names without `.imported`. They are as they
+   were at the first start of the newer oodi.
+
+Then go on from step 2 above, with this directory as the copy.
+
 ## Other ways to install
 
 ### Nix

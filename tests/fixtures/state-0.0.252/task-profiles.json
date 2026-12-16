@@ -1,0 +1,22 @@
+{
+  "profiles": [
+    {
+      "name": "quick",
+      "repo": null,
+      "base": null,
+      "plan": null,
+      "implementer": {
+        "cli": "claude",
+        "model": null,
+        "effort": null
+      },
+      "stages": [],
+      "merge": "manual",
+      "planner_questions": "ask",
+      "implementer_questions": "ask",
+      "reviewer_questions": "decide",
+      "interface": null,
+      "permissions": null
+    }
+  ]
+}

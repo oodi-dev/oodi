@@ -53,6 +53,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Copy the state directory before you upgrade from 0.0.252 if you may want to go
+  back: 0.0.252 can't read `oodi.db`, and `oodi upgrade` refuses to return to it.
+  Installation in the docs has the steps
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A147-rehearse-upgrade)).
 - Team mode saves members in `oodi.db` and deletes `state.users` after verifying
   the import. Removing a member and transferring their tasks, epics, and
   workspaces now happen in one transaction
