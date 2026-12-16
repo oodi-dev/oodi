@@ -61,6 +61,37 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Terminal benchmark
+
+After `just setup`, run the opt-in benchmark alone on an idle host.
+
+```sh
+just test-browser-files --jobs 1 --repeat 3 terminal-bench.ts
+```
+
+Each stack prints one JSON result on success. Keep a headed browser
+(`BENCH_HEADED=1`) in front. Check the Chromium version, WebGL renderer,
+grid sizes and idle cadence before comparing runs. The harness rejects an
+idle median gap of 25 ms or more.
+
+- Direct redraws bypass the PTY and socket. After 16 warm-up frames, each
+  animation callback writes a precomputed screen to every visible pane.
+  Compare plain text with the same glyphs colored in eight-cell runs.
+  Gaps are in milliseconds between callbacks, including one callback after
+  the last write. CDP main-thread times are per callback across all panes.
+  Neither measure confirms GPU presentation.
+- PTY durations run from the input request through observing the expected
+  emulator tail and successful shell status. Byte counts cover the ASCII
+  input files before terminal line discipline. The same 300-screen burst
+  runs before and after filling the journal. Output can coalesce.
+- Replay starts at navigation in a new tab in the signed-in context and
+  ends after terminal reveal and verification of the expected rows.
+  It includes app load. Output polling waits 20 ms between probes and
+  replay readiness waits 50 ms. Probes add work and can run late under load.
+
+The benchmark uses the Vite store to read the emulator. Confirm findings
+separately with a release build before drawing production conclusions.
+
 ## Windows
 
 Pull requests run Linux only. Test a branch on Windows and macOS with
