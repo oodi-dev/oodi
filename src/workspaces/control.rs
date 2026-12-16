@@ -2072,6 +2072,7 @@ mod tests {
     }
 
     /// A server saving to a directory, with a repository.
+    #[cfg(unix)]
     async fn saving() -> (AppState, PathBuf, PathBuf) {
         let (_, repo) = repo().await;
         let dir = repo.with_file_name("state");
