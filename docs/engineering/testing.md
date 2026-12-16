@@ -107,6 +107,46 @@ header size. These categories exclude HTML, API traffic and other assets.
 The benchmark expects JS and WASM to transfer on the first visit
 and come from cache on the second.
 
+### Typing beside a busy pane
+
+```sh
+bun frontend/typing-bench.ts 4 300
+BENCH_CHROMIUM_ARGS=--disable-features=DeferRendererTasksAfterInput bun frontend/typing-bench.ts 4 300
+BENCH_FRAMES=0 bun frontend/typing-bench.ts 1 300
+```
+
+Arguments are independent stacks and measured keys per condition (defaults
+shown first). It needs `python3` for `typing-fixture.py`. Two panes sit side by
+side. Playwright types letters into an echo program in the left one every
+60–110 ms, jittered and without waiting for replies, after 20 warm-up keys.
+Reply n is `[n:key]` at a fixed position. The right pane's replay journal is
+full before every condition. Stacks rotate the order of:
+
+- `quiet`: no output.
+- `log`: 100 ten-line writes per second, scrolling.
+- `redraw`: 60 full-screen color redraws per second.
+- `hidden`: the same redraws in a session no tab shows, which leaves the
+  server and host work but removes the browser's.
+
+All page times use the tab's `performance.now()` clock, in milliseconds.
+`latencyMs` runs from the trusted `keydown` event's `timeStamp` to the mutation
+callback that finds the reply in the terminal's live rows. `frameMs` ends at the
+first task after that frame's style, layout and paint. Neither is display
+presentation: compositing, GPU work and scanout come later, and headless
+Chromium has no display. `toSendMs`, `roundTripMs` and `toDomMs` split the
+latency at the pane socket's send and its message handler. `roundTripMs`
+includes any wait for the main thread. Percentiles use nearest rank, and the
+`pooled` lines combine the samples of all stacks.
+
+A run fails unless the page and the program see every key in order, replies
+render in order and stay visible, output starts before typing and ends after it,
+and the neighbor's bytes reach the page with the right SHA-256. For `hidden`,
+the end marker must be in the pane's server capture.
+
+The second command turns off Chromium's deferral of tasks such as socket
+messages after input. The third leaves out the animation frame loop behind
+`frameGapMs`, to check that it doesn't change latency.
+
 ## Windows
 
 Pull requests run Linux only. Test a branch on Windows and macOS with
