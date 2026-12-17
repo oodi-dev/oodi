@@ -182,6 +182,46 @@ view at the bottom. If not, `viewMs` is null and `lastTokenInView` and
 `finalGapPx` tell where following stopped. Either failure makes the script
 exit 1.
 
+### Typing beside a busy pane
+
+```sh
+bun frontend/typing-bench.ts 4 300
+BENCH_CHROMIUM_ARGS=--disable-features=DeferRendererTasksAfterInput bun frontend/typing-bench.ts 4 300
+BENCH_FRAMES=0 bun frontend/typing-bench.ts 1 300
+```
+
+Arguments are independent stacks and measured keys per condition (defaults
+shown first). It needs `python3` for `typing-fixture.py`. Two panes sit side by
+side. Playwright types letters into an echo program in the left one every
+60–110 ms, jittered and without waiting for replies, after 20 warm-up keys.
+Reply n is `[n:key]` at a fixed position. The right pane's replay journal is
+full before every condition. Stacks rotate the order of:
+
+- `quiet`: no output.
+- `log`: 100 ten-line writes per second, scrolling.
+- `redraw`: 60 full-screen color redraws per second.
+- `hidden`: the same redraws in a session no tab shows, which leaves the
+  server and host work but removes the browser's.
+
+All page times use the tab's `performance.now()` clock, in milliseconds.
+`latencyMs` runs from the trusted `keydown` event's `timeStamp` to the mutation
+callback that finds the reply in the terminal's live rows. `frameMs` ends at the
+first task after that frame's style, layout and paint. Neither is display
+presentation: compositing, GPU work and scanout come later, and headless
+Chromium has no display. `toSendMs`, `roundTripMs` and `toDomMs` split the
+latency at the pane socket's send and its message handler. `roundTripMs`
+includes any wait for the main thread. Percentiles use nearest rank, and the
+`pooled` lines combine the samples of all stacks.
+
+A run fails unless the page and the program see every key in order, replies
+render in order and stay visible, output starts before typing and ends after it,
+and the neighbor's bytes reach the page with the right SHA-256. For `hidden`,
+the end marker must be in the pane's server capture.
+
+The second command turns off Chromium's deferral of tasks such as socket
+messages after input. The third leaves out the animation frame loop behind
+`frameGapMs`, to check that it doesn't change latency.
+
 ### Window switching
 
 `window-switch-bench.ts` clicks the status bar's window tabs in a session of six
@@ -254,6 +294,41 @@ changes, or the tab isn't in front showing only the first pane.
 
 `withReleaseStack` sets `OODI_NO_UPDATE_CHECK`. This benchmark unsets it, as
 checks are on by default, and points `HTTPS_PROXY` at a closed port.
+
+### File search and Git diff
+
+```sh
+bun frontend/files-bench.ts 5 1000,50000
+```
+
+The arguments are the number of runs and the unrelated file counts (defaults
+shown). Each run and size gets a new server, browser and Git repository in the
+stack's directory, made before timing starts. The order of the sizes alternates.
+Unrelated files share their content and sit 100 to a folder under ten root
+folders. Every size has the same 40 matching paths and one changed file with
+30 additions and 30 deletions in one hunk. The first output line records the
+file lister the server finds on `PATH`, the Git version and the bundled
+libgit2 crate version. Then comes a line per stack and a summary per size, which
+takes the median of a stack's repeats before the median and range across stacks.
+
+- `search.first` lists the files. Three `reused` searches use that list.
+  After a rename and a 6 s wait, `refreshed` gets results from the stale list
+  (`refreshing`) and then from a new one, told apart by the renamed path.
+  The stale rows may be replaced before a frame shows them.
+- `git.status` opens Git mode, and `git.diff` moves from the section header to
+  the changed file. Each is done four times, the first listed separately in the
+  summary. `other` summarizes requests made at the same time. Opening Git mode
+  loads the file tree first, which asks for the status of each root folder.
+- `control` sends requests from a page with the file browser closed, with and
+  without line counts, and runs the lister and `git` directly, process startup
+  included.
+
+Times start at the `input` or `keydown` event. `visible` ends on the first
+animation frame where the rows or the whole diff match exactly. Search includes
+the input's 300 ms debounce. `sentMs` is when the request left, `requestMs` runs
+from there until the page handles the reply, so a busy main thread adds to it,
+and `renderMs` from the reply to the visible result. Sizes are the bytes of the
+JSON messages. The script fails if a payload, path, diff row or total is wrong.
 
 ## Windows
 
