@@ -336,10 +336,13 @@ fn git_status_sync(root: &Path, include_diff_stats: bool) -> Result<GitStatusRes
         .map_err(|e| format!("Failed to get status: {}", e))?;
 
     let (staged_stats, unstaged_stats) = if include_diff_stats {
-        (
-            diff_line_stats(&repo, &prefix, true)?,
-            diff_line_stats(&repo, &prefix, false)?,
-        )
+        let mut opts = DiffOptions::new();
+        if !prefix.is_empty() {
+            opts.pathspec(&prefix);
+        }
+        let staged = diff_line_stats(staged_diff(&repo, &mut opts)?)?;
+        let unstaged = unstaged_line_stats(&repo, &statuses, opts)?;
+        (staged, unstaged)
     } else {
         (HashMap::new(), HashMap::new())
     };
@@ -715,23 +718,44 @@ fn patch_hunks(
     Ok((hunks, shortened))
 }
 
-fn diff_line_stats(
-    repo: &Repository,
-    prefix: &str,
-    staged: bool,
-) -> Result<HashMap<String, LineStats>, String> {
-    let mut diff_opts = DiffOptions::new();
-    if !prefix.is_empty() {
-        diff_opts.pathspec(prefix);
+// Keep the original diff for structural changes and bound the literal path list.
+fn modified_paths<'a>(statuses: &'a git2::Statuses<'_>) -> Option<Vec<&'a [u8]>> {
+    let mut paths = Vec::new();
+    for delta in statuses.iter().filter_map(|entry| entry.index_to_workdir()) {
+        match delta.status() {
+            git2::Delta::Untracked => continue,
+            git2::Delta::Modified if paths.len() < 128 => {
+                paths.push(delta.new_file().path_bytes()?)
+            }
+            _ => return None,
+        }
     }
+    Some(paths)
+}
 
-    let diff = if staged {
-        staged_diff(repo, &mut diff_opts)?
-    } else {
-        repo.diff_index_to_workdir(None, Some(&mut diff_opts))
-            .map_err(|e| format!("Failed to get diff stats: {}", e))?
-    };
+fn unstaged_line_stats(
+    repo: &Repository,
+    statuses: &git2::Statuses<'_>,
+    mut opts: DiffOptions,
+) -> Result<HashMap<String, LineStats>, String> {
+    if let Some(paths) = modified_paths(statuses) {
+        if paths.is_empty() {
+            return Ok(HashMap::new());
+        }
+        // Literal paths let libgit2 skip unrelated directories before stat.
+        opts = DiffOptions::new();
+        opts.disable_pathspec_match(true);
+        for path in paths {
+            opts.pathspec(path);
+        }
+    }
+    let diff = repo
+        .diff_index_to_workdir(None, Some(&mut opts))
+        .map_err(|e| format!("Failed to get diff stats: {}", e))?;
+    diff_line_stats(diff)
+}
 
+fn diff_line_stats(diff: git2::Diff<'_>) -> Result<HashMap<String, LineStats>, String> {
     let mut stats = HashMap::new();
     let mut file_cb = |_delta: DiffDelta<'_>, _progress: f32| true;
     let mut line_cb =
@@ -1257,6 +1281,67 @@ mod tests {
         assert_eq!(status.staged[0].additions, 2);
         assert_eq!(status.staged[0].deletions, 0);
 
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn status_counts_literal_paths_on_both_sides_of_the_index() {
+        let name = "dir/[a].txt";
+        let root = discard_repo(&[name, "dir/a.txt", "binary", "old"]);
+        fs::write(root.join(name), "one\nstaged\n").unwrap();
+        let repo = Repository::open(&root).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new(name)).unwrap();
+        fs::rename(root.join("old"), root.join("new")).unwrap();
+        index.remove_path(Path::new("old")).unwrap();
+        index.add_path(Path::new("new")).unwrap();
+        index.write().unwrap();
+
+        fs::write(root.join(name), "edited\n").unwrap();
+        fs::write(root.join("new"), "one\ntwo\nthree\n").unwrap();
+        fs::write(root.join("binary"), [0, 1, 2]).unwrap();
+        fs::write(root.join("dir/untracked"), "a\nb").unwrap();
+
+        let status = git_status_sync(&root, true).unwrap();
+        let counts = |entries: &[super::StatusEntry], path: &str| {
+            let entry = entries.iter().find(|entry| entry.path == path).unwrap();
+            (entry.additions, entry.deletions)
+        };
+        assert_eq!(status.staged.len(), 2);
+        assert_eq!(counts(&status.staged, name), (1, 0));
+        assert_eq!(counts(&status.staged, "new"), (0, 0));
+        assert_eq!(status.unstaged.len(), 3);
+        assert_eq!(counts(&status.unstaged, name), (1, 2));
+        assert_eq!(counts(&status.unstaged, "new"), (2, 0));
+        assert_eq!(counts(&status.unstaged, "binary"), (0, 0));
+        assert_eq!(status.untracked_stats["dir/untracked"].additions, 2);
+
+        let nested = git_status_sync(&root.join("dir"), true).unwrap();
+        assert_eq!(nested.unstaged.len(), 1);
+        assert_eq!(counts(&nested.unstaged, name), (1, 2));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn status_counts_unusual_paths_and_type_changes() {
+        let name = "!*?\\\n";
+        let root = discard_repo(&[name, "deleted", "link"]);
+        fs::write(root.join(name), "one\ntwo\n").unwrap();
+        let status = git_status_sync(&root, true).unwrap();
+        assert_eq!(status.unstaged[0].path, name);
+        assert_eq!(status.unstaged[0].additions, 1);
+
+        fs::remove_file(root.join("deleted")).unwrap();
+        fs::remove_file(root.join("link")).unwrap();
+        std::os::unix::fs::symlink("target", root.join("link")).unwrap();
+        let status = git_status_sync(&root, true).unwrap();
+        let counts: Vec<_> = status
+            .unstaged
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.additions, entry.deletions))
+            .collect();
+        assert_eq!(counts, [(name, 1, 0), ("deleted", 0, 1), ("link", 1, 1)]);
         fs::remove_dir_all(root).unwrap();
     }
 
