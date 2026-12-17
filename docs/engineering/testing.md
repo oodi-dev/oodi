@@ -113,6 +113,7 @@ just build
 (cd frontend && bunx playwright install chromium)
 bun frontend/scripts/check-release-stack.ts
 bun frontend/startup-bench.ts 5
+bun frontend/window-switch-bench.ts 5
 ```
 
 The check exercises a thrown error, interrupts children with Chromium open
@@ -180,6 +181,46 @@ an `error` if one is wrong. `followed` tells whether the latest message ended in
 view at the bottom. If not, `viewMs` is null and `lastTokenInView` and
 `finalGapPx` tell where following stopped. Either failure makes the script
 exit 1.
+
+### Window switching
+
+`window-switch-bench.ts` clicks the status bar's window tabs in a session of six
+quiet, identical windows, on a fresh stack per run (default five) and fixture.
+Fixtures add 1 × 1, 6 × 5, 24 × 5 or 6 × 20 unrelated sessions × windows, each
+with an idle shell. Each fixture runs with one viewing tab, with two on the same
+session, and with one at 760 px, where the sidebar is a closed drawer. The arms
+start from a new browser context and rotate in order between runs, as do the
+fixtures. The first five switches of an arm attach a new pane socket (`first`).
+The next 30 return to mounted panes (`revisit`).
+
+Stdout gets one JSON line per switch. Stderr ends with medians, p5, p95 and
+maxima. Times are milliseconds from the click event:
+
+- `send`: the page sends `switch_window`.
+- `state`: the page's main thread starts handling the state with the new
+  selection. In the clicked tab this includes waiting for earlier browser work,
+  so the other tab's value is the better bound on server and transport time.
+- `handled`: duration of that message's handlers, with the React render they
+  flush. `parse` is the time to parse the same JSON again after the switch.
+- `attach`: when the pane socket was constructed, opened, and got its first
+  message and `ready`.
+- `usable`: the first animation frame with the expected pane alone visible, a
+  nonempty terminal row, focus in its input, and the matching tab and URL.
+
+`cpu` holds Chromium's main-thread totals around each switch, including the
+click and probes. `ping` is a control round trip without state. `messages` lists
+each control message's direction, type and UTF-8 payload bytes, without framing.
+Contents never leave the page.
+
+A run fails on a missing or reverted selection, a third pane becoming visible,
+or a revisit that reconnects. After each switch it types a random token, checks
+that only the expected pane receives it and every tab shows it, then erases it.
+It also checks that a tab on another session keeps its URL and pane.
+Both pages count as focused and visible, unlike a background tab.
+
+Pass a directory as a second argument to also save a Chromium trace of 12 extra
+switches per fixture from the first run. Traces hold URLs and script names, so
+keep them local.
 
 ### Idle cost
 
