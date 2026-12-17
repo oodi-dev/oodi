@@ -67,16 +67,21 @@ async fn fetch_latest() -> Result<String, String> {
     Ok(release.tag_name)
 }
 
-/// The latest release tag, fetched unless one younger than `max_age` is
-/// cached, then broadcast to tabs when fetched.
-async fn latest(state: &AppState, max_age: Duration) -> Result<String, String> {
+/// None if checks were disabled while waiting for another fetch.
+async fn latest(
+    state: &AppState,
+    fetch: impl Future<Output = Result<String, String>>,
+) -> Result<Option<String>, String> {
     let _fetching = FETCHING.lock().await;
-    if let Some(tag) = cached(max_age) {
-        return Ok(tag);
+    if !state.read().await.check_for_updates() {
+        return Ok(None);
     }
-    let tag = fetch_latest().await?;
+    if let Some(tag) = cached(STATUS_MAX_AGE) {
+        return Ok(Some(tag));
+    }
+    let tag = fetch.await?;
     broadcast(&*state.read().await);
-    Ok(tag)
+    Ok(Some(tag))
 }
 
 fn status_of(tag: &str) -> UpdateStatus {
@@ -136,8 +141,9 @@ pub async fn api_status(State(state): State<AppState>) -> Json<UpdateStatus> {
     if !state.read().await.check_for_updates() {
         return Json(UpdateStatus::Disabled);
     }
-    Json(match latest(&state, STATUS_MAX_AGE).await {
-        Ok(tag) => status_of(&tag),
+    Json(match latest(&state, fetch_latest()).await {
+        Ok(Some(tag)) => status_of(&tag),
+        Ok(None) => UpdateStatus::Disabled,
         Err(message) => UpdateStatus::Error { message },
     })
 }
@@ -146,24 +152,25 @@ async fn tick<F: Future<Output = bool>>(
     next_fetch: Instant,
     reloaded: &Notify,
     enabled: impl Fn() -> F,
-    fetch: impl Future<Output = Result<String, String>>,
-) -> Instant {
+    fetch: impl Future<Output = Result<Option<String>, String>>,
+) -> Option<Instant> {
     tokio::time::sleep_until(next_fetch.min(Instant::now() + TICK)).await;
     // Keep the deadline while disabled. A reload can make it due immediately.
     while !enabled().await {
         reloaded.notified().await;
     }
     if Instant::now() < next_fetch {
-        return next_fetch;
+        return Some(next_fetch);
     }
     match fetch.await {
-        Ok(tag) => {
+        Ok(None) => None,
+        Ok(Some(tag)) => {
             tracing::debug!("latest release is {tag}");
-            Instant::now() + CHECK_INTERVAL
+            Some(Instant::now() + CHECK_INTERVAL)
         }
         Err(e) => {
             tracing::debug!("update check failed: {e}");
-            Instant::now() + RETRY_INTERVAL
+            Some(Instant::now() + RETRY_INTERVAL)
         }
     }
 }
@@ -173,13 +180,18 @@ pub fn spawn(state: AppState) {
         let mut next_fetch = Instant::now() + STARTUP_DELAY;
         let mut notified: Option<String> = None;
         loop {
-            next_fetch = tick(
+            let Some(next) = tick(
                 next_fetch,
                 &RELOADED,
                 || async { state.read().await.check_for_updates() },
-                latest(&state, STATUS_MAX_AGE),
+                latest(&state, fetch_latest()),
             )
-            .await;
+            .await
+            else {
+                // Disabled while queued. Keep the deadline and skip the toast.
+                continue;
+            };
+            next_fetch = next;
             // Also fetched when About opens.
             let Some(tag) = cached(Duration::MAX) else {
                 continue;
@@ -226,6 +238,33 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn disabling_while_queued_skips_the_fetch_and_keeps_the_deadline() {
+        let state = crate::tests::config_state();
+        let reloaded = Notify::new();
+        let busy = FETCHING.lock().await;
+        let deadline = Instant::now() + STARTUP_DELAY;
+        let mut check = std::pin::pin!(tick(
+            deadline,
+            &reloaded,
+            || async { true },
+            latest(&state, async { panic!("fetch while disabled") }),
+        ));
+        assert!(futures_util::poll!(&mut check).is_pending());
+        advance(STARTUP_DELAY).await;
+        assert!(futures_util::poll!(&mut check).is_pending());
+
+        state
+            .write()
+            .await
+            .set_file_config(crate::config::FileConfig {
+                check_for_updates: false,
+                ..Default::default()
+            });
+        drop(busy);
+        assert_eq!(check.await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn disabled_past_deadline_waits_for_enable() {
         let reloaded = Notify::new();
         let enabled = Cell::new(true);
@@ -241,7 +280,7 @@ mod tests {
             },
             async {
                 fetched.set(true);
-                Ok("v1".into())
+                Ok(Some("v1".into()))
             },
         ));
 
@@ -262,7 +301,7 @@ mod tests {
         reloaded.notify_one();
         assert_eq!(
             futures_util::poll!(&mut check),
-            Poll::Ready(Instant::now() + CHECK_INTERVAL)
+            Poll::Ready(Some(Instant::now() + CHECK_INTERVAL))
         );
         assert!(fetched.get());
     }
@@ -274,22 +313,25 @@ mod tests {
         let retry = tick(first, &reloaded, || async { true }, async {
             Err("offline".into())
         })
-        .await;
+        .await
+        .unwrap();
         assert_eq!(Instant::now(), first);
         assert_eq!(retry, first + RETRY_INTERVAL);
 
         let unchanged = tick(retry, &reloaded, || async { true }, async {
             panic!("early fetch")
         })
-        .await;
+        .await
+        .unwrap();
         assert_eq!(Instant::now(), first + TICK);
         assert_eq!(unchanged, retry);
 
         advance(RETRY_INTERVAL - TICK - STARTUP_DELAY).await;
         let next = tick(retry, &reloaded, || async { true }, async {
-            Ok("v1".into())
+            Ok(Some("v1".into()))
         })
-        .await;
+        .await
+        .unwrap();
         assert_eq!(Instant::now(), retry);
         assert_eq!(next, retry + CHECK_INTERVAL);
     }
