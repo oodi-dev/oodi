@@ -82,6 +82,9 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
         .evaluate((el) => [el.clientWidth, el.scrollWidth]);
       assert(space > 0 && space >= text, `${name} at ${width}px has ${space}px for ${text}px of text`);
     }
+    // A tooltip from the previous Shift+Tab pass can cover the resized header.
+    const tooltips = page.getByRole('tooltip').filter({ visible: true });
+    await until('header tooltips to close', async () => (await tooltips.count()) === 0);
     for (const name of [...menus, ...actions]) {
       const fits = await button(name).evaluate((el) => {
         const r = el.getBoundingClientRect();
@@ -763,6 +766,7 @@ try {
   // rather than run past the transcript's edge.
   const wideViewport = page.viewportSize()!;
   await page.setViewportSize({ width: 360, height: wideViewport.height });
+  await settled(page);
   const overflowing = () =>
     surface(page, claude).evaluate((root) => {
       const scroller = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
@@ -806,6 +810,7 @@ try {
   await waitState(page, claude, 'done');
   await fits('a finished question, tool rows, and markdown');
   await page.setViewportSize(wideViewport);
+  await settled(page);
 
   // Markdown renders without raw HTML or remote images; links open apart.
   await say(page, claude, 'markdown please');
