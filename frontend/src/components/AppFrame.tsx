@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { SideNav, SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
@@ -58,6 +58,48 @@ const PIN_HYSTERESIS = 24;
 let mruVersion = 0;
 for (const event of [SESSION_MRU_EVENT, WINDOW_MRU_EVENT]) window.addEventListener(event, () => mruVersion++);
 
+/** Closes what covers the panes; a closing recent windows view zooms into `windowId`, else the shown window. */
+const closeSurfaces = (windowId?: string) => {
+  const state = useStore.getState();
+  state.setOverlay(null);
+  state.setSettingsOpen(false);
+  state.setSwitcherOpen(false);
+  state.setRecentWindowsOpen(false, windowId);
+  state.setFileBrowserOpen(false);
+  state.setMobileNavOpen(false);
+};
+
+// State broadcasts replace every window object, including those in closed flyouts.
+const WindowNavItem = memo(function WindowNavItem({
+  sessionId,
+  windowId,
+  index,
+  label,
+  path,
+  isSelected,
+  send,
+}: {
+  sessionId: string;
+  windowId: string;
+  index: number;
+  label: string;
+  path: string;
+  isSelected: boolean;
+  send: (message: ClientMessage) => void;
+}) {
+  return (
+    <SideNavItem
+      label={label}
+      isSelected={isSelected}
+      onClick={() => {
+        closeSurfaces(windowId);
+        send({ type: 'switch_window', session_id: sessionId, index });
+        useStore.getState().navigateFn?.(path);
+      }}
+    />
+  );
+});
+
 export function AppFrame({ children, send }: { children: ReactNode; send: (message: ClientMessage) => void }) {
   const sessions = useStore((state) => state.allSessions);
   const config = useStore((state) => state.config);
@@ -94,16 +136,6 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   });
   const currentName = location.pathname.match(/^\/s\/([^/]+)/)?.[1];
   const active = sessions.find((session) => session.name === (currentName ? decodeURIComponent(currentName) : null));
-  /** Closes what covers the panes; a closing recent windows view zooms into `windowId`, else the shown window. */
-  const closeSurfaces = (windowId?: string) => {
-    const state = useStore.getState();
-    state.setOverlay(null);
-    state.setSettingsOpen(false);
-    state.setSwitcherOpen(false);
-    state.setRecentWindowsOpen(false, windowId);
-    state.setFileBrowserOpen(false);
-    state.setMobileNavOpen(false);
-  };
   const sorted = sortSessions(sessions, getSessionSort(config));
   const userSessions = sorted.filter((session) => !session.owner);
   const systemSessions = sorted.filter((session) => session.owner);
@@ -119,15 +151,15 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       }}
     >
       {sortWindows(session.windows, getWindowSort(config)).map(({ win, index }, displayIndex) => (
-        <SideNavItem
+        <WindowNavItem
           key={win.id}
+          windowId={win.id}
+          sessionId={session.id}
+          index={index}
           label={`${displayIndex} · ${win.name}`}
+          path={`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`}
           isSelected={session.id === active?.id && index === session.active_window}
-          onClick={() => {
-            closeSurfaces(win.id);
-            send({ type: 'switch_window', session_id: session.id, index });
-            navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(win.name)}`);
-          }}
+          send={send}
         />
       ))}
     </SessionNavItem>
