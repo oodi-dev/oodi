@@ -8,8 +8,16 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Git mode opens faster in large repositories with few changes
+  ([#497](https://github.com/oodi-dev/oodi/pull/497)).
+
 ### Fixed
 
+- Disabling update checks no longer causes hundreds of idle server wakeups
+  per second starting one minute after launch
+  ([#496](https://github.com/oodi-dev/oodi/pull/496)).
 - Replies appear faster and scroll more smoothly in long chats
   ([#498](https://github.com/oodi-dev/oodi/pull/498)).
 

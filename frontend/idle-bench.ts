@@ -347,8 +347,7 @@ async function measure(run: number, load: Load) {
       await api.dispose();
     }
   };
-  // The launcher turns update checks off, which is not the default and has its
-  // own cost. Leave them on, but unable to reach the network.
+  // Restore the default update setting and block external requests.
   await withReleaseStack(bench, { OODI_NO_UPDATE_CHECK: undefined, HTTPS_PROXY: 'http://127.0.0.1:9' });
 }
 
