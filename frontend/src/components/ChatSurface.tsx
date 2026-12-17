@@ -615,6 +615,14 @@ function Transcript({
     [connection],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const hidden = view?.hidden ?? 0;
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!hidden || !el) return;
+    // Eviction can clamp scrollTop. Let ChatLayout and ChatScrollButton see
+    // that bottom before streamed text grows and the queued scroll fires.
+    if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) el.dispatchEvent(new Event('scroll'));
+  }, [hidden]);
   const hasRequests = view && view.pending.length > 0;
   return (
     <ChatLayout
@@ -650,9 +658,9 @@ function Transcript({
           </Text>
         }
       >
-        {view && view.hidden > 0 && (
+        {hidden > 0 && (
           <ChatSystemMessage variant="divider">
-            {view.hidden} earlier {view.hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
+            {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
           </ChatSystemMessage>
         )}
         {grouped.map((block) =>

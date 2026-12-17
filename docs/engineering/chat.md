@@ -106,6 +106,17 @@ the host's agent is outside the pane's foreground group. The fake agents
 (`frontend/test-bin/lib/fake-chat.ts`, behind `claude`, `codex`, `agy`, `grok`, `opencode`, `copilot`) run
 `chat-browser-test.ts`.
 
+## Following live replies
+
+When the transcript drops old rows at the 400-row limit, the browser can
+clamp `scrollTop` to a smaller bottom. A line of text can appear before
+the queued scroll event runs. Both Astryx and `ChatScrollButton` would
+then interpret the lower position above the new bottom as a reader
+scrolling up. When the hidden count changes, `Transcript` dispatches a
+scroll event in a layout effect if the scroller is at the bottom. This
+updates both listeners before further growth without moving the viewport.
+Above the bottom, normal scrolling and the button still control follow.
+
 ## Permission alerts
 
 Codex runs its `PermissionRequest` hook before deciding, so the hook also

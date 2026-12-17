@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices, webkit, type Locator, type Page } from 'playwright';
+import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
+import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
 import { expectActionKeys, expectAgentsHints, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -235,6 +236,99 @@ async function checkRequestFits(chat: Locator) {
   );
   await toggle.click();
   await panel.getByRole('button', { name: 'Expand request' }).click();
+}
+
+// Give a second tab a full transcript without changing the host's history.
+async function checkChatEviction(source: Page, pane: string) {
+  const page = await source.context().newPage();
+  let socket: WebSocketRoute;
+  let seq = 0;
+  const message = (
+    text: string,
+    type: 'assistant_delta' | 'assistant_message' = 'assistant_message',
+    id = String(seq + 1),
+  ): SeqEvent => ({ type, seq: ++seq, at: Date.now(), id, text });
+  const send = (event: SeqEvent) => socket.send(JSON.stringify({ type: 'events', events: [event] }));
+  await page.routeWebSocket(`**/ws/chat/${pane}*`, (ws) => {
+    socket = ws;
+    ws.connectToServer().onMessage((data) => {
+      const reply: ChatServerMessage = JSON.parse(String(data));
+      if (reply.type === 'snapshot' && reply.chat) {
+        reply.chat.events = Array.from({ length: 400 }, (_, i) =>
+          message(`History ${i}` + (i < 10 ? '\n\nExtra paragraph.'.repeat(4) : '')),
+        );
+        reply.chat.last_seq = seq;
+      }
+      ws.send(JSON.stringify(reply));
+    });
+  });
+  await page.goto(source.url());
+  const chat = surface(page, pane);
+  const scroller = chat.locator('[data-chat-scroller]');
+  const rows = chat.locator('[data-chat-row]');
+  const button = chat.getByRole('button', { name: /^(Scroll to bottom|New messages)$/ });
+  const following = async () => {
+    await until('following after eviction', () =>
+      scroller.evaluate(
+        (el) => el.hasAttribute('data-astryx-scroll-anchoring') && el.scrollHeight - el.clientHeight - el.scrollTop < 1,
+      ),
+    );
+    await button.waitFor({ state: 'hidden' });
+  };
+  await shows(page, pane, 'History 399');
+  await following();
+  const append = async (type: 'assistant_delta' | 'assistant_message' = 'assistant_message') => {
+    const text = `Live ${seq + 1}`;
+    send(message(text, type));
+    await shows(page, pane, text);
+    assert.equal(await rows.count(), 400);
+  };
+  const evict = async (sameHeight = false) => {
+    // Force the browser to clamp, then grow the new row before the queued scroll event.
+    const before = await scroller.evaluate((el, sameHeight) => {
+      const top = el.scrollTop;
+      const list = el.querySelector('[data-chat-row]')!.parentElement!;
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        const row = list.lastElementChild as HTMLElement;
+        row.dataset.clamped = String(el.scrollTop);
+        row.style.paddingBottom = sameHeight ? `${top - el.scrollTop}px` : '20px';
+      });
+      observer.observe(list, { childList: true });
+      return top;
+    }, sameHeight);
+    await append();
+    const clamped = await rows.last().getAttribute('data-clamped');
+    assert(clamped && Number(clamped) < before, 'expected a smaller bottom');
+    if (sameHeight) {
+      // No net resize to start the spring until the next line.
+      await settled(page);
+      assert(await scroller.evaluate((el) => el.hasAttribute('data-astryx-scroll-anchoring')));
+      send(message(`Live ${seq}\n\nNext line`, 'assistant_message', String(seq)));
+      await shows(page, pane, 'Next line');
+    }
+    await following();
+  };
+  await evict();
+  await evict(true);
+  await scroller.evaluate((el) => (el.scrollTop -= 800));
+  await button.waitFor();
+  await append('assistant_delta');
+  await chat.getByRole('button', { name: 'New messages' }).waitFor();
+  send(message('Finished while away', 'assistant_message', String(seq)));
+  await shows(page, pane, 'Finished while away');
+  await append();
+  await settled(page);
+  assert(
+    await scroller.evaluate(
+      (el) =>
+        !el.hasAttribute('data-astryx-scroll-anchoring') && el.scrollHeight - el.clientHeight - el.scrollTop > 400,
+    ),
+  );
+  await button.click();
+  await following();
+  await evict();
+  await page.close();
 }
 
 async function checkRequestFocus(page: Page) {
@@ -1074,6 +1168,8 @@ try {
   await shows(page, claude, 'Line 59 of a long reply.');
   await until('at the end of the stream', atBottom);
   assert(!(await newMessages.isVisible()), 'New messages after following the stream');
+
+  await checkChatEviction(page, claude);
 
   // /compact and /clear divide the transcript; the rows above fade, as the agent no longer sees them.
   const slash = async (text: string) => {
