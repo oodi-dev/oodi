@@ -18,6 +18,8 @@ actions, saved state, and API types can change in any release.
 - Disabling update checks no longer causes hundreds of idle server wakeups
   per second starting one minute after launch
   ([#496](https://github.com/oodi-dev/oodi/pull/496)).
+- Replies appear faster and scroll more smoothly in long chats
+  ([#498](https://github.com/oodi-dev/oodi/pull/498)).
 
 ## [0.0.254] - 2026-12-16
 

@@ -151,6 +151,10 @@ within the space left by the composer and a strip of transcript. Long
 drafts scroll inside Message. Short panes put the send controls beside it.
 Below 144px of chat height the panel folds to one line unless a card
 has focus. It can still be expanded.
+While the panel is mounted, `Transcript` sets `data-chat-has-requests` on
+the scroller so the scroll button floats above the dock. Keep this tied to
+the panel's render condition. Testing for the panel with `:has()` on the
+dock made Chromium recalculate styles throughout long streams.
 `ChatScrollButton` follows dock growth at a settled bottom. When new
 messages or markers also move the bottom, ChatLayout's spring follows
 the changing target on its own.

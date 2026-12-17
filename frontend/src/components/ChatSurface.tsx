@@ -615,15 +615,17 @@ function Transcript({
     [connection],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const hasRequests = view && view.pending.length > 0;
   return (
     <ChatLayout
       ref={scrollRef}
       data-chat-scroller
+      data-chat-has-requests={hasRequests ? '' : undefined}
       density="compact"
       style={{ containerType: 'size' }}
       composer={
         <div className="min-w-0 w-full" data-chat-dock>
-          {view && view.pending.length > 0 && (
+          {hasRequests && (
             <RequestPanel
               ref={panel}
               pending={view.pending}

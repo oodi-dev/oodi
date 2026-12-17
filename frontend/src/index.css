@@ -68,10 +68,10 @@
 
 /* Keep the request header and a strip of transcript above the composer.
    Float the scroll button in that strip instead of reserving another row. */
-[data-chat-scroller] > :last-child:has([data-chat-requests]) {
+[data-chat-has-requests] > :last-child {
   background: var(--btm-chat-background);
 }
-[data-chat-scroller] > :last-child:has([data-chat-requests]) > :first-child {
+[data-chat-has-requests] > :last-child > :first-child {
   position: absolute;
   inset: auto 0 100%;
   pointer-events: none;
@@ -79,7 +79,7 @@
 [data-chat-scroller] .astryx-chat-layout-scroll-button:not([inert]) {
   pointer-events: auto;
 }
-[data-chat-dock]:has([data-chat-requests]) {
+[data-chat-has-requests] [data-chat-dock] {
   display: flex;
   flex-direction: column;
   max-height: calc(100cqh - 44px);
@@ -99,7 +99,7 @@
   overflow-x: auto;
 }
 @container (height < 210px) {
-  [data-chat-dock]:has([data-chat-requests]) {
+  [data-chat-has-requests] [data-chat-dock] {
     max-height: calc(100cqh - 30px);
   }
   /* Share a row with Send when the dock has room for only one line. */
