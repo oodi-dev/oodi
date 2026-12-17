@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Git mode opens faster in large repositories with few changes
+  ([#497](https://github.com/oodi-dev/oodi/pull/497)).
+
 ## [0.0.254] - 2026-12-16
 
 ### Changed

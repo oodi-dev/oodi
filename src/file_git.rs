@@ -718,13 +718,13 @@ fn patch_hunks(
     Ok((hunks, shortened))
 }
 
-// Keep the original diff for structural changes and bound the literal path list.
-fn modified_paths<'a>(statuses: &'a git2::Statuses<'_>) -> Option<Vec<&'a [u8]>> {
+// Limit literal filters to small sets of edits and deletions.
+fn unstaged_literal_paths<'a>(statuses: &'a git2::Statuses<'_>) -> Option<Vec<&'a [u8]>> {
     let mut paths = Vec::new();
     for delta in statuses.iter().filter_map(|entry| entry.index_to_workdir()) {
         match delta.status() {
             git2::Delta::Untracked => continue,
-            git2::Delta::Modified if paths.len() < 128 => {
+            git2::Delta::Modified | git2::Delta::Deleted if paths.len() < 128 => {
                 paths.push(delta.new_file().path_bytes()?)
             }
             _ => return None,
@@ -738,7 +738,7 @@ fn unstaged_line_stats(
     statuses: &git2::Statuses<'_>,
     mut opts: DiffOptions,
 ) -> Result<HashMap<String, LineStats>, String> {
-    if let Some(paths) = modified_paths(statuses) {
+    if let Some(paths) = unstaged_literal_paths(statuses) {
         if paths.is_empty() {
             return Ok(HashMap::new());
         }
@@ -1319,6 +1319,34 @@ mod tests {
         let nested = git_status_sync(&root.join("dir"), true).unwrap();
         assert_eq!(nested.unstaged.len(), 1);
         assert_eq!(counts(&nested.unstaged, name), (1, 2));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn status_counts_edits_and_deletions_with_literal_paths() {
+        let root = discard_repo(&["deleted", "edited"]);
+        fs::remove_file(root.join("deleted")).unwrap();
+        fs::write(root.join("edited"), "one\ntwo\n").unwrap();
+        let repo = Repository::open(&root).unwrap();
+        let statuses = repo.statuses(None).unwrap();
+        assert_eq!(
+            super::unstaged_literal_paths(&statuses).unwrap(),
+            [b"deleted".as_slice(), b"edited"]
+        );
+
+        let counts = || {
+            let status = git_status_sync(&root, true).unwrap();
+            status
+                .unstaged
+                .into_iter()
+                .map(|entry| (entry.path, entry.additions, entry.deletions))
+                .collect::<Vec<_>>()
+        };
+        let expected = [("deleted".to_owned(), 0, 1), ("edited".to_owned(), 1, 0)];
+        assert_eq!(counts(), expected);
+        fs::create_dir(root.join("deleted")).unwrap();
+        fs::write(root.join("deleted/new"), "unrelated\n").unwrap();
+        assert_eq!(counts(), expected);
         fs::remove_dir_all(root).unwrap();
     }
 
