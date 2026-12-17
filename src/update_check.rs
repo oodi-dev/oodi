@@ -109,9 +109,7 @@ fn broadcast(mgr: &SessionManager) {
 
 pub fn config_reloaded(mgr: &SessionManager) {
     broadcast(mgr);
-    if mgr.check_for_updates() {
-        RELOADED.notify_one();
-    }
+    RELOADED.notify_one();
 }
 
 /// For `/api/update`: how the running version compares to the latest release.
@@ -212,6 +210,20 @@ mod tests {
     use std::cell::Cell;
     use std::task::Poll;
     use tokio::time::advance;
+
+    #[tokio::test]
+    async fn installing_config_wakes_the_update_checker() {
+        use futures_util::FutureExt;
+
+        let state = crate::tests::config_state();
+        let _lock = crate::CONFIG_LOCK.lock().await;
+        // Discard any permit left by another config test.
+        let _ = RELOADED.notified().now_or_never();
+
+        crate::install_config(&state, Default::default(), None, "Config reloaded").await;
+
+        assert!(RELOADED.notified().now_or_never().is_some());
+    }
 
     #[tokio::test(start_paused = true)]
     async fn disabled_past_deadline_waits_for_enable() {

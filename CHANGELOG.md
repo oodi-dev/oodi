@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Disabling update checks no longer causes hundreds of idle server wakeups
   per second starting one minute after launch
-  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A170-disabled-update-wakeups)).
+  ([#496](https://github.com/oodi-dev/oodi/pull/496)).
 
 ## [0.0.254] - 2026-12-16
 
