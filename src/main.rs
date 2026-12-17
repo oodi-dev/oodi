@@ -1372,7 +1372,7 @@ async fn install_config(
     let mgr = state.read().await;
     let _ = mgr.events().send(json);
     let _ = mgr.events().send(toast_json);
-    update_check::broadcast(&mgr);
+    update_check::config_reloaded(&mgr);
     drop(mgr);
     browser::set_blocking(blocking.0, blocking.1).await;
 }
@@ -1531,7 +1531,7 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    fn config_state() -> super::AppState {
+    pub(super) fn config_state() -> super::AppState {
         use super::{config, Arc, RwLock, SessionManager};
         let (exit_tx, _) = tokio::sync::mpsc::unbounded_channel();
         let (meta_tx, _) = tokio::sync::mpsc::unbounded_channel();
