@@ -153,6 +153,11 @@ broadcasts a new `Config`. A parse error logs and **keeps the last good config**
 (the defaults at startup); `ClientConfig.config_error` carries the error: a banner
 above the panes until the file loads, with the message in a `config-error` overlay.
 
+The update checker waits for a config reload when checks are disabled. It
+keeps the original fetch deadline, so enabling checks after that deadline
+triggers an immediate check. The test environment variable
+`OODI_NO_UPDATE_CHECK` takes precedence over the file setting.
+
 **Session-only overrides:** the command-palette pickers and settings appearance
 overlay send `update_config` and don't touch config.toml. They can override
 the appearance, color schemes, fonts, animations, wallpapers, and shader/border settings.

@@ -1,10 +1,12 @@
 //! Opt-out reminder that a newer release exists. Never downloads or installs.
 
+use std::future::Future;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::config::VERSION;
@@ -22,6 +24,8 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const TICK: Duration = Duration::from_secs(5 * 60);
 /// How old a fetched release may be before it is fetched again.
 const STATUS_MAX_AGE: Duration = Duration::from_secs(10 * 60);
+
+static RELOADED: Notify = Notify::const_new();
 
 /// The last fetched release tag and when it was fetched.
 static LATEST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
@@ -96,11 +100,18 @@ pub fn status(mgr: &SessionManager) -> Option<UpdateStatus> {
 }
 
 /// Push the current status to every control socket (on fetch and config reload).
-pub fn broadcast(mgr: &SessionManager) {
+fn broadcast(mgr: &SessionManager) {
     let status = status(mgr);
     let _ = mgr
         .events()
         .send(serde_json::to_string(&ServerMessage::Update { status }).unwrap());
+}
+
+pub fn config_reloaded(mgr: &SessionManager) {
+    broadcast(mgr);
+    if mgr.check_for_updates() {
+        RELOADED.notify_one();
+    }
 }
 
 /// For `/api/update`: how the running version compares to the latest release.
@@ -133,29 +144,44 @@ pub async fn api_status(State(state): State<AppState>) -> Json<UpdateStatus> {
     })
 }
 
+async fn tick<F: Future<Output = bool>>(
+    next_fetch: Instant,
+    reloaded: &Notify,
+    enabled: impl Fn() -> F,
+    fetch: impl Future<Output = Result<String, String>>,
+) -> Instant {
+    tokio::time::sleep_until(next_fetch.min(Instant::now() + TICK)).await;
+    // Keep the deadline while disabled. A reload can make it due immediately.
+    while !enabled().await {
+        reloaded.notified().await;
+    }
+    if Instant::now() < next_fetch {
+        return next_fetch;
+    }
+    match fetch.await {
+        Ok(tag) => {
+            tracing::debug!("latest release is {tag}");
+            Instant::now() + CHECK_INTERVAL
+        }
+        Err(e) => {
+            tracing::debug!("update check failed: {e}");
+            Instant::now() + RETRY_INTERVAL
+        }
+    }
+}
+
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         let mut next_fetch = Instant::now() + STARTUP_DELAY;
         let mut notified: Option<String> = None;
         loop {
-            tokio::time::sleep(TICK.min(next_fetch.saturating_duration_since(Instant::now())))
-                .await;
-            // Re-read every tick so config reloads take effect without a restart.
-            if !state.read().await.check_for_updates() {
-                continue;
-            }
-            if Instant::now() >= next_fetch {
-                match latest(&state, STATUS_MAX_AGE).await {
-                    Ok(tag) => {
-                        tracing::debug!("latest release is {tag}");
-                        next_fetch = Instant::now() + CHECK_INTERVAL;
-                    }
-                    Err(e) => {
-                        tracing::debug!("update check failed: {e}");
-                        next_fetch = Instant::now() + RETRY_INTERVAL;
-                    }
-                }
-            }
+            next_fetch = tick(
+                next_fetch,
+                &RELOADED,
+                || async { state.read().await.check_for_updates() },
+                latest(&state, STATUS_MAX_AGE),
+            )
+            .await;
             // Also fetched when About opens.
             let Some(tag) = cached(Duration::MAX) else {
                 continue;
@@ -178,4 +204,81 @@ pub fn spawn(state: AppState) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::task::Poll;
+    use tokio::time::advance;
+
+    #[tokio::test(start_paused = true)]
+    async fn disabled_past_deadline_waits_for_enable() {
+        let reloaded = Notify::new();
+        let enabled = Cell::new(true);
+        let reads = Cell::new(0);
+        let fetched = Cell::new(false);
+        let deadline = Instant::now() + STARTUP_DELAY;
+        let mut check = std::pin::pin!(tick(
+            deadline,
+            &reloaded,
+            || async {
+                reads.set(reads.get() + 1);
+                enabled.get()
+            },
+            async {
+                fetched.set(true);
+                Ok("v1".into())
+            },
+        ));
+
+        assert!(futures_util::poll!(&mut check).is_pending());
+        enabled.set(false);
+        advance(STARTUP_DELAY).await;
+        assert!(futures_util::poll!(&mut check).is_pending());
+        assert_eq!(reads.get(), 1);
+        advance(CHECK_INTERVAL).await;
+        assert!(futures_util::poll!(&mut check).is_pending());
+        assert_eq!(reads.get(), 1);
+        assert!(!fetched.get());
+
+        reloaded.notify_one();
+        assert!(futures_util::poll!(&mut check).is_pending());
+        assert!(!fetched.get());
+        enabled.set(true);
+        reloaded.notify_one();
+        assert_eq!(
+            futures_util::poll!(&mut check),
+            Poll::Ready(Instant::now() + CHECK_INTERVAL)
+        );
+        assert!(fetched.get());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn startup_retry_and_success_keep_their_intervals() {
+        let reloaded = Notify::new();
+        let first = Instant::now() + STARTUP_DELAY;
+        let retry = tick(first, &reloaded, || async { true }, async {
+            Err("offline".into())
+        })
+        .await;
+        assert_eq!(Instant::now(), first);
+        assert_eq!(retry, first + RETRY_INTERVAL);
+
+        let unchanged = tick(retry, &reloaded, || async { true }, async {
+            panic!("early fetch")
+        })
+        .await;
+        assert_eq!(Instant::now(), first + TICK);
+        assert_eq!(unchanged, retry);
+
+        advance(RETRY_INTERVAL - TICK - STARTUP_DELAY).await;
+        let next = tick(retry, &reloaded, || async { true }, async {
+            Ok("v1".into())
+        })
+        .await;
+        assert_eq!(Instant::now(), retry);
+        assert_eq!(next, retry + CHECK_INTERVAL);
+    }
 }
