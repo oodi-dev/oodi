@@ -13,8 +13,11 @@ export interface ReleaseStack {
   readyMs: number;
 }
 
-/** Run against the embedded app built by just build. */
-export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<T>): Promise<T> {
+/** Run against the embedded app built by just build. `overrides` change the server's environment; undefined unsets. */
+export async function withReleaseStack<T>(
+  run: (stack: ReleaseStack) => Promise<T>,
+  overrides: Record<string, string | undefined> = {},
+): Promise<T> {
   const binary = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'release', 'oodi');
   if (!existsSync(binary)) throw new Error('Missing release binary. Run just build first.');
   const ports: number[] = [];
@@ -56,6 +59,7 @@ export async function withReleaseStack<T>(run: (stack: ReleaseStack) => Promise<
       GIT_CONFIG_NOSYSTEM: '1',
       OODI_AUTH_TOKEN: token,
       OODI_NO_UPDATE_CHECK: '1',
+      ...overrides,
     };
     const log = path.join(dir, 'server.log');
     const output = openSync(log, 'a');
