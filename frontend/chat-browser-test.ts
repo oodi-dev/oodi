@@ -131,6 +131,7 @@ async function checkComposerDock(input: Locator, forcedColors = false) {
     const dockStyle = container && getComputedStyle(container);
     return {
       hasComposer: container?.lastElementChild?.contains(el),
+      floating: container?.firstElementChild && getComputedStyle(container.firstElementChild).position === 'absolute',
       hasBlur: [blurStyle?.backdropFilter, blurStyle?.getPropertyValue('-webkit-backdrop-filter')].some((filter) =>
         filter?.includes('blur('),
       ),
@@ -142,6 +143,7 @@ async function checkComposerDock(input: Locator, forcedColors = false) {
   });
   const details = JSON.stringify(dock);
   assert(dock.hasComposer && dock.hasBlur && dock.blurDisplay === 'none', details);
+  assert.equal(dock.floating, false, details);
   assert(dock.chatBackground, details);
   if (forcedColors) {
     assert.equal(dock.dockBackground, dock.chatBackground, details);
@@ -354,6 +356,23 @@ async function checkRequestFocus(page: Page) {
   await clickInPlace(input);
   await input.fill('');
   await settled(page);
+  // The floating button must leave the transcript beside it clickable.
+  await scroller.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  const jump = chat.getByRole('button', { name: 'Scroll to bottom' });
+  await jump.waitFor();
+  const floating = await jump.evaluate((el) => {
+    const root = el.closest('[data-chat-scroller]')!;
+    const dock = root.lastElementChild!;
+    const box = el.getBoundingClientRect();
+    const beside = document.elementFromPoint(root.getBoundingClientRect().left + 10, box.y + box.height / 2);
+    return {
+      aboveDock: box.bottom <= dock.getBoundingClientRect().top,
+      overTranscript: root.firstElementChild!.contains(beside),
+    };
+  });
+  assert(floating.aboveDock && floating.overTranscript, JSON.stringify(floating));
+  await jump.click();
+  await bottom();
   await page.setViewportSize({ width: 360, height: 260 });
   await button('Expand request').click();
   await settled(page);
@@ -385,6 +404,7 @@ async function checkRequestFocus(page: Page) {
   assert.equal(await why.inputValue(), 'Because');
   await button('Skip').click();
   await panel.waitFor({ state: 'detached' });
+  await checkComposerDock(input);
   await waitState(page, pane, 'done');
   // Opening a panel and adding a marker share the same scroll animation.
   await page.setViewportSize({ width: 850, height: 620 });

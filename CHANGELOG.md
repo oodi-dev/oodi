@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Replies appear faster and scroll more smoothly in long chats
+  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A171-chat-request-layout)).
+
 ## [0.0.254] - 2026-12-16
 
 ### Changed
