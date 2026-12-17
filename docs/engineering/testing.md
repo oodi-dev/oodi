@@ -113,6 +113,7 @@ just build
 (cd frontend && bunx playwright install chromium)
 bun frontend/scripts/check-release-stack.ts
 bun frontend/startup-bench.ts 5
+bun frontend/window-switch-bench.ts 5
 ```
 
 The check exercises a thrown error, interrupts children with Chromium open
@@ -149,6 +150,79 @@ header size. These categories exclude HTML, API traffic and other assets.
 The benchmark expects JS and WASM to transfer on the first visit
 and come from cache on the second.
 
+### Window switching
+
+`window-switch-bench.ts` clicks the status bar's window tabs in a session of six
+quiet, identical windows, on a fresh stack per run (default five) and fixture.
+Fixtures add 1 × 1, 6 × 5, 24 × 5 or 6 × 20 unrelated sessions × windows, each
+with an idle shell. Each fixture runs with one viewing tab, with two on the same
+session, and with one at 760 px, where the sidebar is a closed drawer. The arms
+start from a new browser context and rotate in order between runs, as do the
+fixtures. The first five switches of an arm attach a new pane socket (`first`).
+The next 30 return to mounted panes (`revisit`).
+
+Stdout gets one JSON line per switch. Stderr ends with medians, p5, p95 and
+maxima. Times are milliseconds from the click event:
+
+- `send`: the page sends `switch_window`.
+- `state`: the page's main thread starts handling the state with the new
+  selection. In the clicked tab this includes waiting for earlier browser work,
+  so the other tab's value is the better bound on server and transport time.
+- `handled`: duration of that message's handlers, with the React render they
+  flush. `parse` is the time to parse the same JSON again after the switch.
+- `attach`: when the pane socket was constructed, opened, and got its first
+  message and `ready`.
+- `usable`: the first animation frame with the expected pane alone visible, a
+  nonempty terminal row, focus in its input, and the matching tab and URL.
+
+`cpu` holds Chromium's main-thread totals around each switch, including the
+click and probes. `ping` is a control round trip without state. `messages` lists
+each control message's direction, type and UTF-8 payload bytes, without framing.
+Contents never leave the page.
+
+A run fails on a missing or reverted selection, a third pane becoming visible,
+or a revisit that reconnects. After each switch it types a random token, checks
+that only the expected pane receives it and every tab shows it, then erases it.
+It also checks that a tab on another session keeps its URL and pane.
+Both pages count as focused and visible, unlike a background tab.
+
+Pass a directory as a second argument to also save a Chromium trace of 12 extra
+switches per fixture from the first run. Traces hold URLs and script names, so
+keep them local.
+
+### Idle cost
+
+After `just build`, measure what quiet shells cost (macOS only, as it reads
+`proc_pid_rusage`):
+
+```sh
+bun frontend/idle-bench.ts              # 1, then 20, then 1 pane
+bun frontend/idle-bench.ts processes    # 600 unrelated host processes
+bun frontend/idle-bench.ts animations   # cursor blink, then all CSS animations off
+bun frontend/idle-bench.ts updates      # check-for-updates on and off
+```
+
+Options are `--runs` (3), `--seconds` (60), `--settle` (15), `--panes` (20) and
+`--processes` (600). Keep 60 seconds for the pane comparison to include
+work that recurs each minute. It takes about an hour. Leave the host idle.
+
+Each server warms up for 75 seconds, past the one-time update check. The pane
+comparison samples without a browser, then with one focused tab that stays open
+while windows are added unselected and closed. A second server goes through the
+same samples without extra panes, to show drift, and the order alternates.
+
+Each sample prints one JSON line. For the server, its shells and each Chromium
+process type it gives CPU milliseconds and wakeups per second, CPU for each half
+of the sample, and resident memory and footprint at its end. Summed resident
+memory counts shared pages more than once. `reapedMs` is the CPU time of exited
+children, which shows short-lived subprocesses. Traffic counts WebSocket
+messages and HTTP requests over the whole sample, without protocol pings.
+The sample fails if panes, shells or browser processes change, a terminal's text
+changes, or the tab isn't in front showing only the first pane.
+
+`withReleaseStack` sets `OODI_NO_UPDATE_CHECK`. This benchmark unsets it, as
+checks are on by default, and points `HTTPS_PROXY` at a closed port.
+
 ### File search and Git diff
 
 ```sh
@@ -183,39 +257,6 @@ the input's 300 ms debounce. `sentMs` is when the request left, `requestMs` runs
 from there until the page handles the reply, so a busy main thread adds to it,
 and `renderMs` from the reply to the visible result. Sizes are the bytes of the
 JSON messages. The script fails if a payload, path, diff row or total is wrong.
-
-### Idle cost
-
-After `just build`, measure what quiet shells cost (macOS only, as it reads
-`proc_pid_rusage`):
-
-```sh
-bun frontend/idle-bench.ts              # 1, then 20, then 1 pane
-bun frontend/idle-bench.ts processes    # 600 unrelated host processes
-bun frontend/idle-bench.ts animations   # cursor blink, then all CSS animations off
-bun frontend/idle-bench.ts updates      # check-for-updates on and off
-```
-
-Options are `--runs` (3), `--seconds` (60), `--settle` (15), `--panes` (20) and
-`--processes` (600). Keep 60 seconds for the pane comparison to include
-work that recurs each minute. It takes about an hour. Leave the host idle.
-
-Each server warms up for 75 seconds, past the one-time update check. The pane
-comparison samples without a browser, then with one focused tab that stays open
-while windows are added unselected and closed. A second server goes through the
-same samples without extra panes, to show drift, and the order alternates.
-
-Each sample prints one JSON line. For the server, its shells and each Chromium
-process type it gives CPU milliseconds and wakeups per second, CPU for each half
-of the sample, and resident memory and footprint at its end. Summed resident
-memory counts shared pages more than once. `reapedMs` is the CPU time of exited
-children, which shows short-lived subprocesses. Traffic counts WebSocket
-messages and HTTP requests over the whole sample, without protocol pings.
-The sample fails if panes, shells or browser processes change, a terminal's text
-changes, or the tab isn't in front showing only the first pane.
-
-`withReleaseStack` sets `OODI_NO_UPDATE_CHECK`. This benchmark unsets it, as
-checks are on by default, and points `HTTPS_PROXY` at a closed port.
 
 ## Windows
 
