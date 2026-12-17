@@ -61,6 +61,48 @@ Use `waitForAsync` (`browser-test-utils.ts`) for async page predicates.
 `just test-browser-surface`, also on demand, covers the browser surface and needs Chrome or Chromium.
 `just test-frontend` runs the frontend unit tests (`bun test`, the LaTeX detector and theme mapping).
 
+## Terminal benchmark
+
+After `just setup`, run the opt-in benchmark alone on an idle host.
+
+```sh
+just test-browser-files --jobs 1 --repeat 3 terminal-bench.ts
+```
+
+Each stack prints one JSON result on success. Keep a headed browser
+(`BENCH_HEADED=1`) in front. Check the Chromium version, WebGL renderer,
+grid sizes and idle cadence before comparing runs. The harness rejects an
+idle median gap of 25 ms or more.
+
+- Direct redraws bypass the PTY and socket. After 16 warm-up frames, each
+  animation callback writes a precomputed screen to every visible pane.
+  Each layout alternates plain text and the same glyphs colored in
+  eight-cell runs twice. Compare adjacent pairs within the same stack.
+  Gaps are in milliseconds between callbacks, including one callback after
+  the last write. CDP main-thread times are per callback across all panes.
+  Neither measure confirms GPU presentation.
+- PTY durations run from the input request through observing the expected
+  emulator tail and successful shell status. Byte counts cover the ASCII
+  input files before terminal line discipline. The same 300-screen burst
+  runs first with short history, then after each of three identical refills
+  beyond the journal cap. Only the middle refill clears browser scrollback
+  with CSI 3 J. The final burst repeats immediately without a refill.
+  Output can coalesce. CDP task time includes polling work. Subtracting it
+  from wall time cannot isolate server work or account for parallel work.
+- Replay starts at navigation in a new tab in the signed-in context and
+  ends after terminal reveal and verification of the expected tail.
+  It includes app load. Outside timing, compare all retained text rows
+  from the end, allowing eviction to cut the oldest row of a shorter
+  replay. Also check numbered lines against the generated sequence so shared
+  errors in both tabs fail the run. The 25,000-row minimum assumes a
+  121×36 grid and a roughly 5 MiB burst. Larger grids can evict more
+  history. Check the grid before interpreting a short replay as data loss.
+  Output polling waits 20 ms between probes and
+  replay readiness waits 50 ms. Probes add work and can run late under load.
+
+The benchmark uses the Vite store to read the emulator. Confirm findings
+separately with a release build before drawing production conclusions.
+
 ## Release browser benchmarks
 
 Run on a quiet Unix host from the repository root. Build again after changing
@@ -146,6 +188,39 @@ the end marker must be in the pane's server capture.
 The second command turns off Chromium's deferral of tasks such as socket
 messages after input. The third leaves out the animation frame loop behind
 `frameGapMs`, to check that it doesn't change latency.
+
+### Idle cost
+
+After `just build`, measure what quiet shells cost (macOS only, as it reads
+`proc_pid_rusage`):
+
+```sh
+bun frontend/idle-bench.ts              # 1, then 20, then 1 pane
+bun frontend/idle-bench.ts processes    # 600 unrelated host processes
+bun frontend/idle-bench.ts animations   # cursor blink, then all CSS animations off
+bun frontend/idle-bench.ts updates      # check-for-updates on and off
+```
+
+Options are `--runs` (3), `--seconds` (60), `--settle` (15), `--panes` (20) and
+`--processes` (600). Keep 60 seconds for the pane comparison to include
+work that recurs each minute. It takes about an hour. Leave the host idle.
+
+Each server warms up for 75 seconds, past the one-time update check. The pane
+comparison samples without a browser, then with one focused tab that stays open
+while windows are added unselected and closed. A second server goes through the
+same samples without extra panes, to show drift, and the order alternates.
+
+Each sample prints one JSON line. For the server, its shells and each Chromium
+process type it gives CPU milliseconds and wakeups per second, CPU for each half
+of the sample, and resident memory and footprint at its end. Summed resident
+memory counts shared pages more than once. `reapedMs` is the CPU time of exited
+children, which shows short-lived subprocesses. Traffic counts WebSocket
+messages and HTTP requests over the whole sample, without protocol pings.
+The sample fails if panes, shells or browser processes change, a terminal's text
+changes, or the tab isn't in front showing only the first pane.
+
+`withReleaseStack` sets `OODI_NO_UPDATE_CHECK`. This benchmark unsets it, as
+checks are on by default, and points `HTTPS_PROXY` at a closed port.
 
 ## Windows
 
