@@ -150,6 +150,38 @@ header size. These categories exclude HTML, API traffic and other assets.
 The benchmark expects JS and WASM to transfer on the first visit
 and come from cache on the second.
 
+### Chat streams by history length
+
+```sh
+bun frontend/chat-bench.ts 5
+```
+
+The chat script measures one fixed stream after three histories, in rotated
+order, each with its own server and browser. `short` has 2 turns (12 rows),
+`long` 60 (360, which the stream brings to 390, under `MAX_ROWS`), and `capped`
+300 (1,800, of which the page keeps 400). `test-fixtures/chat-bench-agent.ts`
+plays Claude Code and holds the workload. It is the only agent CLI on the
+stack's `PATH`, and the script checks that the pane finds it before starting a
+chat. The stream writes 480 text deltas of about 13 characters, 40 ms apart,
+in 10 messages with a command and an edit between each two.
+
+`history` times start at navigation in a warm browser context. `renderMs` runs
+from the snapshot's arrival to the first frame with the last line in view at
+the bottom. `idle` covers 3 s before the stream. `load` gives Chromium's
+main-thread task, script, style and layout time, and the probe's own, in ms
+per second. Stream latencies start when the agent writes an event: `observerMs`
+ends at a WebSocket client outside the browser, `pageMs` at the page's socket
+handler, `domMs` in the first frame with the token, and `viewMs` in the first
+with its line above the composer. `backlog` counts tokens received but not
+shown at each frame. Frames are sampled after layout through a `ResizeObserver`,
+since reading geometry at other times forces style work and skews the result.
+
+Each run checks the events, rows, tool states and turn end in order, and prints
+an `error` if one is wrong. `followed` tells whether the latest message ended in
+view at the bottom. If not, `viewMs` is null and `lastTokenInView` and
+`finalGapPx` tell where following stopped. Either failure makes the script
+exit 1.
+
 ### Typing beside a busy pane
 
 ```sh
