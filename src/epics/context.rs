@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{docs, folder, Epic, EpicId};
 use crate::session::manager::SessionManager;
 use crate::tasks::{
-    AttentionReason, Phase, Placed, PrStatus, Readiness, Step, StepKind, Task, TaskId,
+    AttentionReason, Outcome, Phase, Placed, PrStatus, Readiness, Step, StepKind, Task, TaskId,
 };
 use crate::AppState;
 
@@ -237,7 +237,13 @@ fn standing(task: &Task) -> String {
         Phase::Draft => "draft",
         Phase::Blocked => "blocked",
         Phase::Setup => "setting up",
-        Phase::Running => task.steps.last().map_or("starting", |s| doing(s.kind)),
+        Phase::Running => task
+            .steps
+            .last()
+            .map_or("starting", |s| doing(s.kind, task.outcome)),
+        Phase::Ready if task.outcome == Outcome::Report && task.report_text().is_none() => {
+            "missing report"
+        }
         Phase::Ready => task.readiness().map_or("ready to merge", waiting_on),
     };
     // A merged task still needs the user if its cleanup failed.
@@ -252,7 +258,7 @@ fn standing(task: &Task) -> String {
     }
 }
 
-/// Where a ready task's pull request stands, after the Tasks page's status.
+/// What the task waits for after its steps finish.
 fn waiting_on(readiness: Readiness) -> &'static str {
     match readiness {
         Readiness::Report => "ready for acceptance",
@@ -272,8 +278,10 @@ fn waiting_on(readiness: Readiness) -> &'static str {
 }
 
 /// What a task is doing in a step of `kind`, after the Tasks page's labels.
-fn doing(kind: StepKind) -> &'static str {
+fn doing(kind: StepKind, outcome: Outcome) -> &'static str {
     match kind {
+        StepKind::Implement if outcome == Outcome::Report => "researching",
+        StepKind::Fix if outcome == Outcome::Report => "revising the report",
         StepKind::Plan => "planning",
         StepKind::PlanReview => "plan in review",
         StepKind::Revise => "revising the plan",
@@ -676,6 +684,17 @@ mod tests {
             let task = at(Phase::Running, &[StepKind::Implement, kind]);
             assert_eq!(standing(&task), words, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn report_tasks_name_the_research_and_revision_steps() {
+        let mut task = at(Phase::Running, &[StepKind::Implement]);
+        task.outcome = crate::tasks::Outcome::Report;
+        assert_eq!(standing(&task), "researching");
+        task.steps.push(Step::new(StepKind::Fix, Some(0), agent()));
+        assert_eq!(standing(&task), "revising the report");
+        task.phase = Phase::Ready;
+        assert_eq!(standing(&task), "missing report");
     }
 
     #[test]
