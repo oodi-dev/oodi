@@ -173,8 +173,9 @@ A report uses the same setup, optional planning and review stages.
 to the latest complete Markdown summary from either of these, a reviewer
 doing its own revisions, or a self-review. A reviewer passing on findings
 never supplies it. Marking a step done without text leaves the previous
-report in place. Reject oversized deliveries before recording the step
-so the same agent can retry. Other summaries still use `trimmed`.
+report in place. Preserve the Markdown verbatim, including indentation
+and line endings. Reject deliveries over 65,536 bytes before recording
+the step so the same agent can retry. Other summaries still use `trimmed`.
 
 `finish` goes straight to `advance_step` for research and reviews, skipping
 Git publication and forge operations. `Readiness::Report` waits for the

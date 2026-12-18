@@ -53,7 +53,7 @@ pub type TaskId = u64;
 /// Titles and bodies longer than this are refused.
 pub(crate) const MAX_TITLE: usize = 200;
 pub(crate) const MAX_BODY: usize = 64 * 1024;
-/// Report summaries and findings longer than this are cut.
+/// Reject larger deliverables. Shorten other summaries and findings.
 pub(crate) const MAX_REPORT: usize = 64 * 1024;
 const MAX_STAGES: usize = 8;
 /// Waits kept per step, and per task outside steps; past it, the two
@@ -1300,11 +1300,15 @@ impl Task {
             .map(|r| r.summary.as_str())
     }
 
-    fn check_report_size(&self, step: &Step, summary: &str) -> Result<(), String> {
-        if self.delivers_report(step) && summary.trim().len() > MAX_REPORT {
+    fn step_summary(&self, step: &Step, text: &str) -> Result<String, String> {
+        if !self.delivers_report(step) {
+            return Ok(trimmed(text, MAX_REPORT));
+        }
+        // Leading spaces can start a Markdown code block.
+        if text.len() > MAX_REPORT {
             return Err(format!("Report too long. Shorten the complete Markdown report to {MAX_REPORT} bytes or less and report again."));
         }
-        Ok(())
+        Ok(text.to_owned())
     }
 
     /// Review stages up to and including the last scheduled stage.
@@ -2827,15 +2831,14 @@ fn now_millis() -> u64 {
 }
 
 pub(crate) fn trimmed(text: &str, max: usize) -> String {
-    let text = text.trim();
+    excerpt(text.trim(), max)
+}
+
+fn excerpt(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}…", &text[..end])
+    format!("{}…", &text[..text.floor_char_boundary(max)])
 }
 
 impl AgentSpec {
@@ -3733,7 +3736,7 @@ async fn act_inner(
         }
         TaskAction::MarkDone { summary } => {
             let step = task.current_step().ok_or("No step is running")?;
-            task.check_report_size(step, summary.as_deref().unwrap_or_default())?;
+            let summary = task.step_summary(step, summary.as_deref().unwrap_or_default())?;
             let prompting = match step.pane_id {
                 Some(pane) => prompt_lock(state, pane).await,
                 None => None,
@@ -3751,10 +3754,11 @@ async fn act_inner(
                     }
                     step.report = Some(Report {
                         kind: ReportKind::Done,
-                        summary: summary
-                            .map(|s| trimmed(&s, MAX_REPORT))
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or_else(|| MARKED_DONE.into()),
+                        summary: if summary.trim().is_empty() {
+                            MARKED_DONE.into()
+                        } else {
+                            summary
+                        },
                         findings: None,
                         by_user: true,
                     });
@@ -4237,10 +4241,7 @@ your latest prompt asks, report with --step {current}"
     let findings = findings
         .map(|f| trimmed(f, MAX_REPORT))
         .filter(|f| !f.is_empty());
-    if kind == ReportKind::Done {
-        task.check_report_size(step, summary)?;
-    }
-    let summary = trimmed(summary, MAX_REPORT);
+    let summary = task.step_summary(step, summary)?;
     match kind {
         ReportKind::Findings => {
             if step.kind == StepKind::PlanReview && !task.reports_findings(step) {
@@ -4259,7 +4260,7 @@ your latest prompt asks, report with --step {current}"
                 return Err("Pass the findings, or report done if there are none".into());
             }
         }
-        ReportKind::Done if summary.is_empty() => return Err("Pass a summary".into()),
+        ReportKind::Done if summary.trim().is_empty() => return Err("Pass a summary".into()),
         ReportKind::Done => {}
     }
     let summary = if summary.is_empty() {
@@ -5728,6 +5729,51 @@ esac
         let mut bad = spec();
         bad.title = "  ".into();
         assert!(create(&mgr, bad).is_err());
+    }
+
+    #[tokio::test]
+    async fn report_deliveries_preserve_markdown_and_count_all_bytes() {
+        let mgr = manager();
+        let id = create(&mgr, spec()).unwrap();
+        let pane = Uuid::new_v4();
+        mgr.tasks.update(id, |task| {
+            task.outcome = Outcome::Report;
+            task.phase = Phase::Running;
+            let mut step = Step::new(StepKind::Implement, None, agent());
+            step.pane_id = Some(pane);
+            task.steps.push(step);
+        });
+        let markdown = format!("    {}\n", "x".repeat(MAX_REPORT - 5));
+        let oversized = format!("{markdown}\n");
+        let done = |text| report(&mgr, pane, ReportKind::Done, text, None, Some(1));
+        assert!(done(&oversized).unwrap_err().contains("Shorten"));
+        assert!(done("  \n").is_err());
+        assert_eq!(done(&markdown), Ok(id));
+        assert_eq!(
+            mgr.tasks.get(id).unwrap().report_text(),
+            Some(markdown.as_str())
+        );
+
+        mgr.tasks.update(id, |task| {
+            task.steps
+                .push(Step::new(StepKind::SelfReview, Some(0), agent()));
+        });
+        let state = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
+        let mark = |text| {
+            act(
+                &state,
+                id,
+                TaskAction::MarkDone {
+                    summary: Some(text),
+                },
+            )
+        };
+        assert!(mark(oversized).await.unwrap_err().contains("Shorten"));
+        mark("    example\n".into()).await.unwrap();
+        assert_eq!(
+            state.read().await.tasks.get(id).unwrap().report_text(),
+            Some("    example\n")
+        );
     }
 
     #[test]

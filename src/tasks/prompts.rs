@@ -137,9 +137,9 @@ const MAX_PLAN: usize = 32 * 1024;
 const MAX_PLAN_FINDINGS: usize = 16 * 1024;
 
 fn plan_report_block(task: &Placed, tag: &str, text: &str, max: usize) -> String {
-    let excerpt = trimmed(text, max);
+    let excerpt = super::excerpt(text, max);
     let mut block = format!("<{tag}>\n{excerpt}\n</{tag}>");
-    if text.trim().len() > max {
+    if text.len() > max {
         block.push_str(&format!(
             "\nRead the full {tag} with `oodi task show {}`.",
             task.id
@@ -896,14 +896,17 @@ mod tests {
         assert!(!text.contains("git branch -m"));
         research.report = Some(Report {
             kind: ReportKind::Done,
-            summary: "# Research".into(),
+            summary: "    example\n\n# Research".into(),
             findings: None,
             by_user: false,
         });
         task.task.steps = vec![research];
         let review = Step::new(StepKind::Review, Some(0), task.implementer.clone());
         let text = start(&task, &review);
-        assert!(text.contains("# Research") && text.contains("whole Markdown report"));
+        assert!(
+            text.contains("<report>\n    example\n\n# Research")
+                && text.contains("whole Markdown report")
+        );
         task.task.stages[0].fixer = Fixer::Implementer;
         let text = start(&task, &review);
         assert!(text.contains("task report findings") && !text.contains("whole Markdown report"));
