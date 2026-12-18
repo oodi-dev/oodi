@@ -68,7 +68,13 @@ pub enum TaskCommand {
         command: ProfileCommand,
     },
     /// Print a task as JSON, with its description, steps, and reports.
-    Show { id: TaskId },
+    Show {
+        id: TaskId,
+        /// Print only the latest complete Markdown report. Fails for a pull
+        /// request task or if no report has been submitted yet.
+        #[arg(long)]
+        report: bool,
+    },
     /// Wait until a task needs the user, is ready, or is finished (or a
     /// `--state`), then print it as JSON. Exits 2 on timeout. A draft returns
     /// at once, in state `draft`.
@@ -481,7 +487,22 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
             return print(profile, &path).await;
         }
         TaskCommand::Profile { command } => return profile_command(profile, command).await,
-        TaskCommand::Show { id } => return print(profile, &format!("/api/tasks/{id}")).await,
+        TaskCommand::Show { id, report } => {
+            if !report {
+                return print(profile, &format!("/api/tasks/{id}")).await;
+            }
+            let task = match get_task(profile, *id).await {
+                Ok(task) => task,
+                Err(error) => return fail(&error),
+            };
+            if task.outcome != Outcome::Report {
+                return fail(&format!("Task {id} isn't a report task"));
+            }
+            return match task.report_text() {
+                Some(text) => print_raw(&mut stdout().lock(), text),
+                None => fail(&format!("Task {id} has no report yet")),
+            };
+        }
         TaskCommand::Wait {
             id,
             states,
@@ -753,6 +774,18 @@ async fn create(profile: Option<&str>, args: &CreateArgs) -> i32 {
     }
 }
 
+async fn get_task(profile: Option<&str>, id: TaskId) -> Result<Task, String> {
+    let body = request(
+        profile,
+        Method::GET,
+        &format!("/api/tasks/{id}"),
+        None,
+        Duration::from_secs(10),
+    )
+    .await?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
 async fn edit(
     profile: Option<&str>,
     id: TaskId,
@@ -761,19 +794,8 @@ async fn edit(
 ) -> i32 {
     let timeout = Duration::from_secs(10);
     let kept = if args.repo.is_none() {
-        let draft = match request(
-            profile,
-            Method::GET,
-            &format!("/api/tasks/{id}"),
-            None,
-            timeout,
-        )
-        .await
-        {
-            Ok(body) => match serde_json::from_str::<Task>(&body) {
-                Ok(draft) => draft,
-                Err(error) => return fail(&error.to_string()),
-            },
+        let draft = match get_task(profile, id).await {
+            Ok(task) => task,
             Err(error) => return fail(&error),
         };
         let Some(request) = draft.request else {
