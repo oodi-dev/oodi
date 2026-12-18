@@ -151,6 +151,7 @@ export function NewDialog({ opened, onClose, request, onTaskCreated, onEpicCreat
                     onBusyChange={onBusy.task}
                     request={request}
                     epic={start.epic ?? null}
+                    fromReport={start.fromReport}
                     onDone={created.task}
                   />,
                 )}

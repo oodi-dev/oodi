@@ -441,12 +441,18 @@ test('reports keep the latest complete version through findings and skipped step
   t.steps.push({ ...step('self_review'), report: done('Final') });
   expect(reportText(t)).toBe('Final');
   const accepted = { ...t, phase: 'done' as const, accepted: true };
+  expect(taskAbilities(t, null, false).createFromReport).toBe(true);
+  expect(taskAbilities(accepted, null, true).createFromReport).toBe(true);
+  for (const phase of ['running', 'canceled', 'done'] as const) {
+    expect(taskAbilities({ ...t, phase }, null, false).createFromReport).toBe(false);
+  }
   expect(taskStatus(accepted)).toBe('Accepted');
   expect(needsYouCount([accepted])).toBe(0);
   t.steps = t.steps.slice(1, 3);
   expect(reportText(t)).toBeNull();
   expect(taskGroup(t)).toBe('attention');
   expect(taskAbilities(t, null, false).accept).toBe(false);
+  expect(taskAbilities(t, null, false).createFromReport).toBe(false);
   expect(taskDots([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
     .toBe('2 tasks: 1 awaiting acceptance, 1 missing a report');
   expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');

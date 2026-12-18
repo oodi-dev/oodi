@@ -607,6 +607,7 @@ On the selected task, as its state allows:
 | `c` | Cancel the task (asks first) |
 | `d` | Delete a draft or a finished task (asks first) |
 | `r` | Retry after an error or a closed pull request |
+| `N` | Create a task from a ready or accepted report |
 | `m` | Merge its pull request (asks first) or accept its report (asks before discarding work or stopping programs) |
 | `x` | Clean up its worktree (asks first) |
 | `z` | Dismiss a question or an agent's error until the agent works again |
@@ -723,6 +724,7 @@ Other actions:
 | Mark step done     | Ends the step without the agent's report                                  |
 | Restart step       | Closes the step's pane and starts a new agent for it; a fix, the implementer's own review, a plan revision, or the planner's implementation is sent to it again |
 | Retry              | Tries again after an error, or after you reopen a closed pull request or put back a missing repository or worktree |
+| Create task from report | Opens [New task](#report-tasks) with the report as a dependency |
 | Accept             | Delivers the report and cleans up the worktree. Asks before discarding work or stopping programs |
 | Merge              | Asks the forge to merge at the commit last checked                       |
 | Add review         | Adds a review stage after the others; see [Changing review stages](#changing-review-stages) |
@@ -784,6 +786,13 @@ to request another pass, or **Accept** (`m`) to finish and remove the
 worktree. If cleanup would discard work or stop programs, review the
 warning and choose **Back** to save your work or **Discard and accept**
 to proceed. The accepted report stays available until you delete the task.
+
+To act on the findings, choose **Create task from report** (`N`) on a
+ready or accepted report. The new task starts with **Pull request** as
+its outcome, the same repository and base branch, and the same epic if
+it's still open. Write a title and description. The report is already a
+dependency, so each agent gets the command to read it. If you start the
+task before accepting the report, it waits for acceptance.
 
 ```sh
 id=$(oodi task create 'Compare startup times' 'Measure cold and warm starts.' --report --review codex)

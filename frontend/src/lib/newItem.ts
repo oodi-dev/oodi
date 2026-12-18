@@ -13,6 +13,8 @@ export interface NewRequest {
   repo?: string;
   /** The epic a new task joins. */
   epic?: number | null;
+  /** A report to depend on, with the repository and branch it studied. */
+  fromReport?: { id: number; repo: string; base: string | null };
 }
 
 export const NEW_LABELS: Record<NewKind, string> = {

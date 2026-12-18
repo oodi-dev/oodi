@@ -25,6 +25,7 @@ export interface TaskAbilities {
   delete: boolean;
   retry: boolean;
   accept: boolean;
+  createFromReport: boolean;
   merge: boolean;
   cleanUp: boolean;
   dismiss: boolean;
@@ -45,6 +46,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
   const attention = task.attention;
   const current = currentStep(task);
   const open = prOpen(task);
+  const accept = task.phase === 'ready' && task.readiness === 'report' && !!reportText(task);
   return {
     start: draft,
     startBlocked: draft && epicClosed,
@@ -54,7 +56,8 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
     cancel: !draft && !finished,
     delete: draft || finished,
     retry: !draft && !!attention && ['error', 'pr_closed', 'missing'].includes(attention.reason),
-    accept: task.phase === 'ready' && task.readiness === 'report' && !!reportText(task),
+    accept,
+    createFromReport: accept || (task.accepted && !!reportText(task)),
     merge: task.phase === 'ready' && open && task.merge_requested_at == null,
     cleanUp:
       (finished || task.phase === 'ready' || task.phase === 'merged') &&
