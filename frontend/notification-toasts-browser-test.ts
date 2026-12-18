@@ -301,6 +301,16 @@ try {
     assert.equal(await dismissAll(page).textContent(), 'Dismiss all (6)');
     await alert('attention', 'Needs permission');
     assert.equal(await dismissAll(page).textContent(), 'Dismiss all (6)');
+    // The unread dot still records the more severe error, not the request.
+    const unread = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions[0].windows[0].panes[0].unread?.title;
+    });
+    assert.equal(unread, 'Pane failure');
+    await notifyAll(5, 'More', page);
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (11)');
+    await page.getByRole('button', { name: 'Dismiss notification' }).last().click();
+    await toasts(page).filter({ hasText: 'Needs permission' }).waitFor({ timeout: 5000 });
     await dismissAll(page).click();
     await toasts(page).first().waitFor({ state: 'detached' });
   });

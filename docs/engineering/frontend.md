@@ -87,8 +87,9 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 
 `ToastLayer` and `NotificationToasts` share the five-row limit. Astryx pauses
 timers on blur and starts a fresh timer when a queued row mounts. Dismiss
-overflow only when the control socket confirms an unread pane or a task in
-Needs you. A task ID alone can also point to a completed merge. Errors,
+overflow only when the unread alert matches the notification or the task is
+in Needs you. A pane can retain an earlier, more severe alert, and a task
+ID alone can also point to a completed merge. Errors,
 persistent toasts and actions always keep their place.
 
 ## Branch changes

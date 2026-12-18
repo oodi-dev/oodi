@@ -274,7 +274,10 @@ export function useControlSocket() {
                 neutral: msg.neutral,
                 body: msg.body ?? undefined,
                 literalBody: msg.literal_body,
-                hasOtherTrace: pane?.unread != null,
+                // A more severe unread alert can outlive this one.
+                hasOtherTrace:
+                  sameAlert(pane?.unread ?? null, msg) ||
+                  (taskId != null && state.tasks.some((task) => task.id === taskId && waitsOnUser(task))),
                 paneId: msg.pane_id,
                 taskId,
                 id: paneToastId(paneId),
