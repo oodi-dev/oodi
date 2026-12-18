@@ -241,6 +241,7 @@ async function checkRequestFits(chat: Locator) {
 // Give a second tab a full transcript without changing the host's history.
 async function checkChatEviction(source: Page, pane: string) {
   const page = await source.context().newPage();
+  await page.setViewportSize({ width: 1200, height: 800 });
   let socket: WebSocketRoute;
   let seq = 0;
   const message = (
@@ -255,7 +256,7 @@ async function checkChatEviction(source: Page, pane: string) {
       const reply: ChatServerMessage = JSON.parse(String(data));
       if (reply.type === 'snapshot' && reply.chat) {
         reply.chat.events = Array.from({ length: 400 }, (_, i) =>
-          message(`History ${i}` + (i < 10 ? '\n\nExtra paragraph.'.repeat(4) : '')),
+          message(`History ${i}` + (i < 5 ? '\n\nExtra paragraph.'.repeat(4) : '')),
         );
         reply.chat.last_seq = seq;
       }
@@ -328,6 +329,29 @@ async function checkChatEviction(source: Page, pane: string) {
   await button.click();
   await following();
   await evict();
+
+  // Whole messages can clamp WebKit between removal and insertion.
+  for (let i = 0; i < 3; i++) {
+    await append();
+    await settled(page);
+    await following();
+  }
+
+  // Inactive sessions stay mounted under display: none.
+  await scroller.evaluate((el) => (el.scrollTop -= 800));
+  await button.waitFor();
+  await chat.evaluate((el) => (el.style.display = 'none'));
+  await scroller.waitFor({ state: 'hidden' });
+  for (let i = 0; i < 5; i++) {
+    const text = `Background ${i}`;
+    send(message(text));
+    await rows.last().getByText(text).waitFor({ state: 'attached' });
+  }
+  await chat.evaluate((el) => (el.style.display = 'flex'));
+  await chat.getByRole('button', { name: 'New messages' }).waitFor();
+  assert(await scroller.evaluate((el) => !el.hasAttribute('data-astryx-scroll-anchoring')));
+  await button.click();
+  await following();
   await page.close();
 }
 
@@ -1812,6 +1836,7 @@ try {
   await page.keyboard.type('hi from a phone');
   await page.keyboard.press('Enter');
   await shows(page, pane_id, 'You said: hi from a phone');
+  await checkChatEviction(page, pane_id);
   const inputBox = await input.boundingBox();
   const dock = await page.locator('[data-phone-dock]').boundingBox();
   assert(inputBox && dock && inputBox.y + inputBox.height <= dock.y + 1, JSON.stringify({ inputBox, dock }));

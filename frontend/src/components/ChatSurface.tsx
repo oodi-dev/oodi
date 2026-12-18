@@ -1,5 +1,6 @@
 import {
   memo,
+  PureComponent,
   useImperativeHandle,
   type Ref,
   useCallback,
@@ -588,6 +589,56 @@ function blocks(rows: Row[]): Block[] {
   return out;
 }
 
+type EarlierEntriesProps = {
+  hidden: number;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+};
+
+type ScrollSnapshot = { top: number; atBottom: boolean };
+
+// Only eviction needs geometry on both sides of React's DOM mutations.
+class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollSnapshot | null> {
+  private followingScroller() {
+    const el = this.props.scrollRef.current;
+    return el?.clientHeight && el.hasAttribute('data-astryx-scroll-anchoring') ? el : null;
+  }
+
+  getSnapshotBeforeUpdate() {
+    const el = this.followingScroller();
+    if (!el) return null;
+    const top = el.scrollTop;
+    return { top, atBottom: el.scrollHeight - el.clientHeight - top < 1 };
+  }
+
+  componentDidUpdate(prev: EarlierEntriesProps, _state: unknown, before: ScrollSnapshot | null) {
+    if (!before || this.props.hidden <= prev.hidden) return;
+    const el = this.followingScroller();
+    if (!el) return;
+    const bottom = el.scrollHeight - el.clientHeight;
+    if (bottom - el.scrollTop >= 1) {
+      // WebKit can clamp between removing the old row and inserting the new one.
+      if (el.scrollTop >= before.top) return;
+      if (!before.atBottom) {
+        // Keep an in-flight spring or pending reader scroll at its previous position.
+        if (before.top < bottom) el.scrollTop = before.top;
+        return;
+      }
+      el.scrollTop = bottom;
+    }
+    // Both listeners need the clamped position before more streamed text arrives.
+    el.dispatchEvent(new Event('scroll'));
+  }
+
+  render() {
+    const { hidden } = this.props;
+    return hidden > 0 ? (
+      <ChatSystemMessage variant="divider">
+        {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
+      </ChatSystemMessage>
+    ) : null;
+  }
+}
+
 function Transcript({
   paneId,
   view,
@@ -615,14 +666,6 @@ function Transcript({
     [connection],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
-  const hidden = view?.hidden ?? 0;
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!hidden || !el) return;
-    // Eviction can clamp scrollTop. Let ChatLayout and ChatScrollButton see
-    // that bottom before streamed text grows and the queued scroll fires.
-    if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) el.dispatchEvent(new Event('scroll'));
-  }, [hidden]);
   const hasRequests = view && view.pending.length > 0;
   return (
     <ChatLayout
@@ -658,11 +701,7 @@ function Transcript({
           </Text>
         }
       >
-        {hidden > 0 && (
-          <ChatSystemMessage variant="divider">
-            {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
-          </ChatSystemMessage>
-        )}
+        <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} />
         {grouped.map((block) =>
           block.rows[0].kind === 'tool' ? (
             <ToolGroup key={block.key} rows={block.rows} openPath={openPath} />

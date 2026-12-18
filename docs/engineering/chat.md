@@ -112,10 +112,20 @@ When the transcript drops old rows at the 400-row limit, the browser can
 clamp `scrollTop` to a smaller bottom. A line of text can appear before
 the queued scroll event runs. Both Astryx and `ChatScrollButton` would
 then interpret the lower position above the new bottom as a reader
-scrolling up. When the hidden count changes, `Transcript` dispatches a
-scroll event in a layout effect if the scroller is at the bottom. This
-updates both listeners before further growth without moving the viewport.
-Above the bottom, normal scrolling and the button still control follow.
+scrolling up. WebKit can even clamp between removing the old row and
+inserting the new one, leaving a gap by the time React finishes.
+
+The earlier entries divider snapshots the position before React updates
+the DOM. Only reconcile a visible scroller that Astryx is following.
+Background sessions have zero height. Treating that as the bottom clears
+“New messages” for a reader in another session.
+
+If eviction moved the viewport up and left a gap, restore the bottom
+only if it was there before the commit. Otherwise preserve the previous
+position when it still fits. This lets the spring continue and respects
+a reader's move even before its scroll event arrives. At the bottom,
+dispatch a scroll event immediately so both listeners record the clamp
+before any further growth. Text deltas alone need no correction.
 
 ## Permission alerts
 
