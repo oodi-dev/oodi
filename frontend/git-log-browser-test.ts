@@ -455,6 +455,15 @@ try {
   await list.waitFor();
   await page.locator('[data-git-log-index="41"][aria-current="true"]').waitFor();
 
+  await clickListRow(page.locator('[data-git-log-index="40"]'), 'Commit history');
+  await page.keyboard.press('B');
+  await dialog.getByText(/No base branch/).waitFor();
+  await assertFocusKept();
+  await page.keyboard.press('o');
+  await list.waitFor();
+  await assertFocusKept();
+  console.log('PASS branch changes keeps keyboard focus from history');
+
   // File mode: the preview stays while the focus moves between files.
   await page.evaluate(
     async ({ pane, repo }) => {

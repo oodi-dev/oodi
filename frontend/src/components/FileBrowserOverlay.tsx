@@ -1025,6 +1025,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       if (isGitMode) {
         if (!isFilterActive && !isChord(e) && e.key === 'B' && gitStatus?.is_repo) {
           e.preventDefault();
+          // The focused list or commit preview is about to disappear.
+          rootRef.current?.focus({ preventScroll: true });
           store.getState().setGitView('branch');
           return;
         }
