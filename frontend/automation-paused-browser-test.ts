@@ -135,14 +135,19 @@ try {
     }, task);
     const detail = ada.locator(`[data-task-detail="${task}"]`);
     const retry = detail.getByRole('button', { name: 'Retry', exact: true });
+    const changes = detail.getByRole('button', { name: 'View changes', exact: true });
     await detail.getByText(/Its worktree .* is gone/).first().waitFor();
+    assert.equal(await changes.count(), 0);
     await retry.click();
     // Refused, as it's still gone.
     await ada.locator('.astryx-toast').getByText(/Its worktree .* is gone/).first().waitFor();
     assert.equal((await api<Task>(`tasks/${task}`)).attention?.reason, 'missing');
     renameSync(away, worktree);
+    // Keep Retry reachable beside the notification when scrolled to the agent.
+    await retry.evaluate((button) => button.scrollIntoView({ block: 'start' }));
     await retry.click();
     await retry.waitFor({ state: 'hidden' });
+    await changes.waitFor();
     rmSync(path.join(agents, 'hold-implementer'));
     await poll(async () => (await api<Task>(`tasks/${task}`)).phase === 'ready' || undefined, { timeout: 60_000 });
   });

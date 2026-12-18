@@ -95,6 +95,8 @@ interrupting other Git operations.
 The task detail's View changes action (`B`) uses the workspace worktree as
 the browser directory even if the shell changed directories. It selects the
 shell or another pane in that window through the usual Agents navigation.
+Hide the action while the repository or worktree is missing, even if the
+workspace still records a path.
 
 ## Chat headers
 

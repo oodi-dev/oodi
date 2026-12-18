@@ -192,7 +192,11 @@ export function stepAbilities(
     current,
     agentPane,
     changes:
-      task.outcome.type === 'pull_request' && workspace?.worktree && workspace.phase !== 'cleaned_up'
+      task.outcome.type === 'pull_request' &&
+      task.attention?.reason !== 'missing' &&
+      workspace?.worktree &&
+      !workspace.missing &&
+      workspace.phase !== 'cleaned_up'
         ? workspace
         : null,
     goToPane: !draft && !agentPane && paneExists(pane) ? pane : null,

@@ -301,7 +301,8 @@ like `GH_REPO` don't change which pull request a task acts on.
 Choose **View changes** or press `B` in a pull request task's details to
 open [Branch changes](../features/files-and-git.md#branch-changes) in Git mode.
 You can follow edits from the moment the worktree exists, even before the
-pull request opens. The action disappears after cleanup. Report tasks omit it.
+pull request opens. The action disappears after cleanup and while the
+repository or worktree is missing. Report tasks omit it.
 
 oodi takes you to the task's shell or another pane in the same window if
 the shell closed. If the whole window closed, oodi tells you why it can't
