@@ -39,9 +39,6 @@ pub type HandoffExport = (
 
 /// How long a held completion alert waits for its agent to show waiting.
 const HELD_ALERT_GRACE: Duration = Duration::from_secs(2);
-/// How long it stays held while the agent waits, as background work such as
-/// a dev server may never end.
-const HELD_ALERT_MAX: Duration = Duration::from_secs(10 * 60);
 
 /// A finished turn's alert, held while its agent may be waiting on
 /// background work that resumes it.
@@ -49,7 +46,6 @@ pub struct HeldAlert {
     pub event: String,
     pub alert: PaneAlert,
     held: Instant,
-    waited: bool,
 }
 
 /// How long after an upgrade a pane's next agent can take its handed-off age.
@@ -720,7 +716,6 @@ impl SessionManager {
             event,
             alert,
             held: now,
-            waited: false,
         };
         self.held_alerts.insert(pane_id, alert);
         None
@@ -731,38 +726,39 @@ impl SessionManager {
         self.held_alerts.remove(&pane_id);
     }
 
-    /// Held alerts to deliver now. One stays held while its agent waits (up
-    /// to `HELD_ALERT_MAX`) and through the turn that resumes it, whose start
-    /// drops it and whose Stop alerts instead; without a turn start, it goes
-    /// out once that turn ends. Agents that never wait get theirs after
-    /// `HELD_ALERT_GRACE`.
+    /// A turn-start hook cancels the hold. Working alone can still be
+    /// the previous turn, so keep its fallback until the grace expires.
     pub fn release_held_alerts(&mut self, now: Instant) -> Vec<(Uuid, HeldAlert)> {
+        self.collect_held_alerts(Some(now))
+    }
+
+    /// Upgrades deliver every pending alert before handing off unread marks.
+    pub fn take_held_alerts(&mut self) -> Vec<(Uuid, HeldAlert)> {
+        self.collect_held_alerts(None)
+    }
+
+    fn collect_held_alerts(&mut self, now: Option<Instant>) -> Vec<(Uuid, HeldAlert)> {
         let mut released = Vec::new();
         for (pane_id, mut held) in std::mem::take(&mut self.held_alerts) {
             if self.find_pane(pane_id).is_none() {
                 continue;
             }
-            let age = now.duration_since(held.held);
-            let release = match self.agent_status(pane_id).map(|status| status.state) {
-                Some(AgentState::Waiting) => {
-                    held.waited = true;
-                    age >= HELD_ALERT_MAX
-                }
-                Some(AgentState::Working | AgentState::Blocked) if held.waited => false,
-                _ => held.waited || age >= HELD_ALERT_GRACE,
-            };
-            if release {
-                released.push((pane_id, held));
-            } else {
+            if let Some(AgentStatus {
+                state: AgentState::Waiting,
+                agent,
+                background: Some(work),
+                ..
+            }) = self.agent_status(pane_id)
+            {
+                let name = super::agent::notification_name(agent.as_deref());
+                held.alert.title = Some(format!("{name} is waiting on {work}"));
+            } else if now.is_some_and(|now| now.duration_since(held.held) < HELD_ALERT_GRACE) {
                 self.held_alerts.insert(pane_id, held);
+                continue;
             }
+            released.push((pane_id, held));
         }
         released
-    }
-
-    /// Every held alert, for an upgrade, which doesn't hand them off.
-    pub fn take_held_alerts(&mut self) -> Vec<(Uuid, HeldAlert)> {
-        self.held_alerts.drain().collect()
     }
 
     pub fn alert_client(&self) -> Option<u32> {
@@ -1362,6 +1358,7 @@ impl SessionManager {
     /// lifecycle states remain untouched because focusing a pane does not mean
     /// that work has stopped or that a blocked prompt was answered.
     pub fn acknowledge_pane(&mut self, pane_id: Uuid) -> bool {
+        self.drop_held_alert(pane_id);
         let unread = self
             .find_pane_mut(pane_id)
             .and_then(|pane| pane.unread.take())
@@ -1371,7 +1368,6 @@ impl SessionManager {
         };
         if agent.status.state == AgentState::Done {
             agent.acknowledge();
-            self.held_alerts.remove(&pane_id);
             // Seen, so later records can't bring the result back.
             if let Some(pane) = self.find_pane(pane_id) {
                 pane.pty.forget_program_results();
@@ -3393,6 +3389,157 @@ mod agent_tests {
     }
 
     #[tokio::test]
+    async fn resumed_stops_notify_without_a_turn_start_hook() {
+        use crate::pty::program_status::{State, Summary};
+        use crate::pty::screen::ScreenSnapshot;
+        use axum::{body::Body, http::Request};
+        use serde_json::json;
+        use tower::ServiceExt;
+
+        for (osc, settle) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut mgr = crate::tasks::tests::manager();
+            let session = mgr.create_session(None).await;
+            let pane = mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+            mgr.agents.insert(
+                pane,
+                AgentLifecycle::detected(
+                    AgentProcess {
+                        pid: 10,
+                        start_time: 5,
+                    },
+                    "claude".into(),
+                    Instant::now(),
+                ),
+            );
+            if osc {
+                mgr.observe_program(
+                    pane,
+                    &Summary {
+                        state: State::Working,
+                        app: Some("claude".into()),
+                        kind: None,
+                        text: None,
+                    },
+                );
+            }
+            let mut events = mgr.events().subscribe();
+            let state = Arc::new(tokio::sync::RwLock::new(mgr));
+            let app = crate::server::create_app(state.clone());
+            let hook = async |event: &str, prompt: &str, message: &str| {
+                let body = json!({
+                    "hook_event_name": event, "session_id": "s", "agent": "claude",
+                    "prompt_id": prompt, "last_assistant_message": message,
+                });
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::post(format!("/api/panes/{pane}/notify"))
+                            .header("content-type", "application/json")
+                            .body(Body::from(body.to_string()))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), 204);
+            };
+            let detector = crate::session::detection::Detector::new(None);
+            let tick = async |revision, footer: &str, at| {
+                let mut mgr = state.write().await;
+                let screen = ScreenSnapshot {
+                    text: format!("──────────\n❯\n──────────\n  ⏵⏵ auto mode on{footer}"),
+                    revision,
+                    title_revision: revision,
+                    ..Default::default()
+                };
+                mgr.agents
+                    .get_mut(&pane)
+                    .unwrap()
+                    .scan_screen(&detector, &screen, at);
+                for (id, held) in mgr.release_held_alerts(at) {
+                    crate::server::deliver_pane_alert(&mut mgr, id, held.event, held.alert);
+                }
+            };
+
+            hook("UserPromptSubmit", "p1", "").await;
+            let busy = " · esc to interrupt · 1 shell";
+            tick(100, busy, Instant::now()).await;
+            hook("Stop", "p1", "Watching CI").await;
+            assert!(state.read().await.held_alerts.contains_key(&pane));
+            let now = Instant::now();
+            let ms = |n| now + Duration::from_millis(n);
+            tick(101, " · 1 shell", ms(100)).await;
+            tick(101, " · 1 shell", ms(400)).await;
+            if settle {
+                tick(101, " · 1 shell", ms(1000)).await;
+            }
+            let resume = if settle { 1200 } else { 600 };
+            tick(102, busy, ms(resume)).await;
+            if settle {
+                tick(102, busy, ms(3000)).await;
+            }
+            hook("Stop", "p2", "CI passed").await;
+            hook("Stop", "p1", "late").await;
+            hook("Stop", "p2", "repeat").await;
+            tick(103, "", ms(4000)).await;
+            tick(103, "", ms(5000)).await;
+            hook("Stop", "p2", "repeat after delivery").await;
+
+            let mut alerts = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+                if event["type"] == "pane_notification" {
+                    alerts.push(json!([event["title"], event["body"]]));
+                }
+            }
+            let mut expected = Vec::new();
+            if settle {
+                let title = if osc {
+                    "Claude is waiting on 1 shell"
+                } else {
+                    "Claude finished"
+                };
+                expected.push(json!([title, "Watching CI"]));
+            }
+            expected.push(json!(["Claude finished", "CI passed"]));
+            assert_eq!(alerts, expected, "osc={osc} settle={settle}");
+        }
+    }
+
+    #[tokio::test]
+    async fn upgrade_delivers_held_alerts_with_the_current_chat_status() {
+        let mut mgr = crate::tasks::tests::manager();
+        let session = mgr.create_session(None).await;
+        let pane = mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+        let status = |state| AgentStatus {
+            agent: Some("claude".into()),
+            state,
+            background: Some("1 shell".into()),
+            ..Default::default()
+        };
+        for (state, title) in [
+            (AgentState::Working, "Claude finished"),
+            (AgentState::Waiting, "Claude is waiting on 1 shell"),
+        ] {
+            mgr.set_host_status(pane, status(AgentState::Working), None);
+            let alert = PaneAlert {
+                neutral: true,
+                level: crate::ws::control::NotificationLevel::Attention,
+                title: Some("Claude finished".into()),
+                body: Some("Watching CI".into()),
+            };
+            assert!(mgr
+                .hold_alert(pane, "Stop".into(), alert, Instant::now())
+                .is_none());
+            mgr.set_host_status(pane, status(state), None);
+            let alerts = mgr.take_held_alerts();
+            assert_eq!(alerts.len(), 1);
+            assert_eq!(alerts[0].1.alert.title.as_deref(), Some(title));
+            assert_eq!(alerts[0].1.alert.body.as_deref(), Some("Watching CI"));
+            assert!(mgr.take_held_alerts().is_empty());
+        }
+    }
+
+    #[tokio::test]
     async fn finished_turn_alerts_wait_for_background_work() {
         use crate::pty::program_status::{State, Summary};
         use crate::pty::screen::ScreenSnapshot;
@@ -3433,10 +3580,10 @@ mod agent_tests {
             text: None,
         };
         let alert = || PaneAlert {
-            neutral: false,
+            neutral: true,
             level: crate::ws::control::NotificationLevel::Attention,
             title: Some("Done".into()),
-            body: None,
+            body: Some("Watching CI".into()),
         };
         let mut agent = AgentLifecycle::detected(
             AgentProcess {
@@ -3464,46 +3611,38 @@ mod agent_tests {
                 .is_none());
         };
 
-        // Held past the grace while waiting and through the turn that
-        // resumes it, then shown once that turn ends.
         scan(&mut mgr, &footer(" · esc to interrupt"), now);
         hold(&mut mgr, now);
         assert!(mgr.release_held_alerts(ms(100)).is_empty());
-        scan(&mut mgr, &footer(""), ms(1000));
+        scan(&mut mgr, &footer(""), ms(500));
+        let mut released = mgr.release_held_alerts(ms(1200));
+        assert_eq!(released.len(), 1);
+        let (_, held) = released.pop().unwrap();
+        assert_eq!(
+            held.alert.title.as_deref(),
+            Some("Claude is waiting on 1 shell")
+        );
+        assert_eq!(held.alert.body.as_deref(), Some("Watching CI"));
+        assert!(held.alert.neutral);
+        crate::server::deliver_pane_alert(&mut mgr, pane_id, held.event, held.alert);
+        assert!(mgr.find_pane(pane_id).unwrap().unread.is_some());
+        assert!(mgr.acknowledge_pane(pane_id));
+        assert!(mgr.find_pane(pane_id).unwrap().unread.is_none());
         assert_eq!(
             mgr.agent_status(pane_id).unwrap().state,
             AgentState::Waiting
         );
         assert!(mgr.release_held_alerts(ms(5000)).is_empty());
+
+        // Acknowledging before delivery also works over a working state.
+        hold(&mut mgr, ms(5000));
+        mgr.acknowledge_pane(pane_id);
+        assert!(mgr.release_held_alerts(ms(5100)).is_empty());
+
         scan(&mut mgr, &footer(" · esc to interrupt"), ms(6000));
-        assert_eq!(
-            mgr.agent_status(pane_id).unwrap().state,
-            AgentState::Working
-        );
-        assert!(mgr.release_held_alerts(ms(7000)).is_empty());
-        set(&mut mgr, State::Done, ms(7500));
-        assert_eq!(mgr.release_held_alerts(ms(7600)).len(), 1);
-
-        // A turn start drops it, as that turn's Stop alerts.
-        set(&mut mgr, State::Working, ms(8000));
-        hold(&mut mgr, ms(8000));
-        scan(&mut mgr, &footer(""), ms(8000));
-        assert!(mgr.release_held_alerts(ms(9000)).is_empty());
+        hold(&mut mgr, ms(6700));
         mgr.drop_held_alert(pane_id);
-        assert!(mgr.held_alerts.is_empty());
-
-        // Waiting on work that may never end holds it for a while only.
-        hold(&mut mgr, ms(9000));
-        assert!(mgr
-            .release_held_alerts(ms(9000) + HELD_ALERT_MAX / 2)
-            .is_empty());
-        assert_eq!(mgr.release_held_alerts(ms(9000) + HELD_ALERT_MAX).len(), 1);
-
-        // Seeing the result drops it.
-        hold(&mut mgr, ms(10000));
-        set(&mut mgr, State::Done, ms(10000));
-        assert!(mgr.acknowledge_pane(pane_id));
-        assert!(mgr.held_alerts.is_empty());
+        assert!(mgr.release_held_alerts(ms(8800)).is_empty());
 
         // A result shown without background work supersedes a held one.
         hold(&mut mgr, ms(10000));
@@ -3519,7 +3658,9 @@ mod agent_tests {
         set(&mut mgr, State::Done, ms(11000));
         hold(&mut mgr, ms(11000));
         assert!(mgr.release_held_alerts(ms(12000)).is_empty());
-        assert_eq!(mgr.release_held_alerts(ms(13000)).len(), 1);
+        let released = mgr.release_held_alerts(ms(13000));
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].1.alert.title.as_deref(), Some("Done"));
     }
 
     #[tokio::test]
