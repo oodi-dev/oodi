@@ -24,9 +24,20 @@ pub struct Context {
     pub changes: Option<String>,
 }
 
+/// A direct pull request dependency and the log its entry comes from.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct QuotedEntry {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub task: TaskId,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub epic: EpicId,
+    /// Absent for the task's own epic or an unavailable log.
+    pub commit: Option<String>,
+}
+
 /// What a prompt quoted from an epic: its docs at `commit`, those in
-/// `by_reference` by path and first line only, and, with `log.md` by
-/// reference, the log entries of `dependencies`. Saved with the step, so a
+/// `by_reference` by path and first line only, and the log entries of `dependencies`. Saved with the step, so a
 /// step resumed after a restart quotes the same, whatever changed since.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
@@ -36,11 +47,8 @@ pub struct Quoted {
     pub commit: String,
     #[serde(default)]
     pub by_reference: BTreeSet<String>,
-    /// The task's direct pull request dependencies in the epic, whose entries it
-    /// quotes while `log.md` is by reference.
     #[serde(default)]
-    #[cfg_attr(test, ts(type = "Array<number>"))]
-    pub dependencies: Vec<TaskId>,
+    pub dependencies: Vec<QuotedEntry>,
     /// Estimated tokens of the docs and log entries it quoted in full.
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number | null"))]
@@ -73,6 +81,7 @@ pub struct View {
     pub dir: PathBuf,
     pub quoted: Quoted,
     pub docs: BTreeMap<String, String>,
+    entries: String,
     /// What heads the list of tasks.
     pub tasks_heading: &'static str,
     /// What stands for an empty one.
@@ -91,60 +100,98 @@ enum Shown<'a> {
 fn included_tokens(
     docs: &BTreeMap<String, String>,
     by_reference: &BTreeSet<String>,
-    dependencies: &[TaskId],
+    entries: &str,
 ) -> u64 {
     let docs_tokens: u64 = docs
         .iter()
         .filter(|(path, _)| !by_reference.contains(*path))
         .map(|(_, text)| docs::tokens(text))
         .sum();
-    let entries = dependency_entries(docs, by_reference, dependencies)
-        .map_or(0, |section| docs::tokens(&section));
-    docs_tokens + entries
+    docs_tokens + docs::tokens(entries)
 }
 
-/// The section quoting the log entries of `dependencies` in `docs`' log,
-/// when it's listed by reference: included in full, it holds them
-/// already. Those without an entry, as a compaction summarized them, are
-/// named, for the agent to look them up in the log.
-fn dependency_entries(
-    docs: &BTreeMap<String, String>,
-    by_reference: &BTreeSet<String>,
-    dependencies: &[TaskId],
-) -> Option<String> {
-    let log = docs
-        .get(folder::LOG)
-        .filter(|_| by_reference.contains(folder::LOG))?;
-    if dependencies.is_empty() {
+/// Read each foreign log once, at the head for a new step or the recorded
+/// commit for a resumed one. Never substitute a newer log for a missing one.
+async fn foreign_log(
+    epics: &super::Epics,
+    id: EpicId,
+    commit: Option<&str>,
+    fresh: bool,
+) -> Option<(String, String)> {
+    epics.get(id)?;
+    let dir = epics.dir(id)?;
+    if !dir.join(".git").is_dir() {
         return None;
     }
-    let mut text = String::from("\nLog entries of the tasks this task depends on:\n");
-    let mut missing = Vec::new();
-    for &id in dependencies {
-        match super::log::entry_of(log, id) {
-            Some(entry) => text.push_str(&format!("\n{entry}\n")),
-            None => missing.push(format!("task {id}")),
+    let commit = if fresh {
+        folder::head(&dir).await?
+    } else {
+        commit?.to_owned()
+    };
+    let log = folder::text_at(&dir, &commit, folder::LOG).await?;
+    Some((commit, String::from_utf8(log).ok()?))
+}
+
+async fn dependency_entries(
+    epics: &super::Epics,
+    docs: &BTreeMap<String, String>,
+    quoted: &mut Quoted,
+    fresh: bool,
+) -> String {
+    let mut logs = BTreeMap::new();
+    let mut summarized = BTreeSet::new();
+    let mut text = String::new();
+    for dep in &mut quoted.dependencies {
+        let id = dep.task;
+        let epic = dep.epic;
+        let local = epic == quoted.epic;
+        if local && !quoted.by_reference.contains(folder::LOG) {
+            continue;
+        }
+        if text.is_empty() {
+            text.push_str("\nLog entries of the tasks this task depends on:\n");
+        }
+        let log = if local {
+            docs.get(folder::LOG)
+        } else {
+            let source = match logs.entry(epic) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert(foreign_log(epics, epic, dep.commit.as_deref(), fresh).await)
+                }
+            };
+            source.as_ref().map(|(commit, log)| {
+                dep.commit = Some(commit.clone());
+                log
+            })
+        };
+        if let Some(entry) = log.and_then(|log| super::log::entry_of(log, id)) {
+            if !local {
+                text.push_str(&format!("\nFrom epic E{epic}:\n"));
+            }
+            text.push_str(&format!("\n{entry}\n"));
+        } else if local {
+            text.push_str(&format!("\ntask {id} has no entry of its own in log.md, which may summarize it: read it there.\n"));
+        } else if let Some(summary) = log.and_then(|log| super::log::summary(log)) {
+            text.push_str(&format!(
+                "\nFor task {id}, see the summary of epic E{epic} in this prompt.\n"
+            ));
+            if summarized.insert(epic) {
+                text.push_str(&format!("\n{summary}\n"));
+            }
+        } else {
+            text.push_str(&format!(
+                "\nNo log entry available for task {id} in epic E{epic}.\n"
+            ));
         }
     }
-    if !missing.is_empty() {
-        text.push_str(&format!(
-            "\n{} {} no entry of its own in {}, which may summarize it: read it there.\n",
-            missing.join(", "),
-            if missing.len() == 1 { "has" } else { "have" },
-            folder::LOG
-        ));
-    }
-    Some(text)
+    text
 }
 
 impl View {
     /// Estimated tokens of the included docs and log entries.
     pub fn tokens(&self) -> u64 {
-        included_tokens(
-            &self.docs,
-            &self.quoted.by_reference,
-            &self.quoted.dependencies,
-        )
+        included_tokens(&self.docs, &self.quoted.by_reference, &self.entries)
     }
 
     fn shown(&self) -> BTreeMap<&str, Shown<'_>> {
@@ -193,13 +240,7 @@ not only in your report; oodi commits edits there by itself.\n\n",
                 text.push_str(&format!("- {path}: {line}\n"));
             }
         }
-        if let Some(section) = dependency_entries(
-            &self.docs,
-            &self.quoted.by_reference,
-            &self.quoted.dependencies,
-        ) {
-            text.push_str(&section);
-        }
+        text.push_str(&self.entries);
         if others.is_empty() {
             text.push_str(&format!("\n{}\n", self.no_tasks));
         } else {
@@ -340,7 +381,11 @@ pub async fn quote_now(state: &AppState, id: EpicId) -> Result<Quoted, String> {
 }
 
 /// `quote_now`, with the log entries of `dependencies`.
-async fn quote(state: &AppState, id: EpicId, dependencies: Vec<TaskId>) -> Result<Quoted, String> {
+async fn quote(
+    state: &AppState,
+    id: EpicId,
+    dependencies: Vec<QuotedEntry>,
+) -> Result<Quoted, String> {
     let (epic, dir) = {
         let mgr = state.read().await;
         let epic = mgr.epics.get(id).ok_or_else(|| format!("No epic E{id}"))?;
@@ -358,19 +403,21 @@ async fn quote(state: &AppState, id: EpicId, dependencies: Vec<TaskId>) -> Resul
     let docs = folder::docs_at(&dir, &commit)
         .await
         .map_err(|error| format!("Can't read E{id}'s docs: {error}"))?;
-    let tokens = included_tokens(&docs, &epic.by_reference, &dependencies);
-    Ok(Quoted {
+    let mut quoted = Quoted {
         epic: id,
         commit,
         by_reference: epic.by_reference,
         dependencies,
-        tokens: Some(tokens),
-    })
+        tokens: None,
+    };
+    let entries = dependency_entries(&epics, &docs, &mut quoted, true).await;
+    quoted.tokens = Some(included_tokens(&docs, &quoted.by_reference, &entries));
+    Ok(quoted)
 }
 
 /// What `step`'s prompt quotes: what it recorded, else, for a task in an
 /// epic, what its epic would have it quote now, with the log entries of
-/// the task's direct pull request dependencies in that epic.
+/// the task's direct pull request dependencies in any epic.
 pub async fn quote_for(
     state: &AppState,
     task: &Task,
@@ -382,12 +429,23 @@ pub async fn quote_for(
     let Some(id) = task.epic else {
         return Ok(None);
     };
-    let dependencies = state.read().await.tasks.with_tasks(|tasks| {
+    let mgr = state.read().await;
+    let dependencies = mgr.tasks.with_tasks(|tasks| {
         task.direct_dependencies(tasks)
-            .filter(|t| t.epic == Some(id) && t.outcome != Outcome::Report)
-            .map(|t| t.id)
+            .filter(|t| t.outcome != Outcome::Report)
+            .filter_map(|t| {
+                Some(QuotedEntry {
+                    task: t.id,
+                    // Deletion detaches tasks but leaves their log ID.
+                    epic: t
+                        .epic
+                        .or_else(|| t.epic_logged.filter(|&id| mgr.epics.get(id).is_none()))?,
+                    commit: None,
+                })
+            })
             .collect()
     });
+    drop(mgr);
     quote(state, id, dependencies).await.map(Some)
 }
 
@@ -409,10 +467,14 @@ pub async fn view(state: &AppState, quoted: &Quoted) -> Result<View, String> {
                 short(&quoted.commit)
             )
         })?;
+    let mut quoted = quoted.clone();
+    let epics = state.read().await.epics.clone();
+    let entries = dependency_entries(&epics, &docs, &mut quoted, false).await;
     Ok(View {
+        entries,
         epic,
         dir,
-        quoted: quoted.clone(),
+        quoted,
         docs,
         tasks_heading: "The epic's other tasks:",
         no_tasks: "The epic has no other tasks yet.",
@@ -506,7 +568,7 @@ pub async fn follow_up(
     let Some(seen) = seen.filter(|seen| seen.epic == now.epic) else {
         return full().await;
     };
-    if seen == now {
+    if seen.commit == now.commit && seen.by_reference == now.by_reference {
         return Ok(Context::default());
     }
     let now_view = view(state, now).await?;

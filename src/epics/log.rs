@@ -147,10 +147,18 @@ pub fn description(log: &str) -> String {
 /// Task `id`'s entry in `log`: its heading up to the next entry's or a
 /// summary's.
 pub fn entry_of(log: &str, id: u64) -> Option<String> {
+    section(log, Line::Entry(id))
+}
+
+pub fn summary(log: &str) -> Option<String> {
+    section(log, Line::Summary)
+}
+
+fn section(log: &str, heading: Line) -> Option<String> {
     let mut entry: Option<String> = None;
     for (line, kind) in scan(log) {
         match (&mut entry, kind) {
-            (None, Line::Entry(n)) if n == id => entry = Some(line.to_string()),
+            (None, kind) if kind == heading => entry = Some(line.to_string()),
             (None, _) => {}
             (Some(_), Line::Entry(_) | Line::Summary) => break,
             (Some(entry), Line::Text) => entry.push_str(line),

@@ -454,10 +454,10 @@ impl Runner {
         let tasks = state.read().await.tasks.list_placed();
         // From the list steps launch from: a task finished since the logging
         // above is unlogged here too.
-        let unlogged: HashSet<(TaskId, Option<crate::epics::EpicId>)> = tasks
+        let unlogged: HashSet<TaskId> = tasks
             .iter()
             .filter(|t| crate::epics::log::unlogged(t))
-            .map(|t| (t.id, t.epic))
+            .map(|t| t.id)
             .collect();
         self.watches.retain(|(id, index), _| {
             tasks
@@ -472,13 +472,8 @@ impl Runner {
             }
             // A merge the runner saw, before cleanup ends the task.
             announce(state, task.id, Announcing::Merged).await;
-            // Its epic's log lacks a dependency's entry, so it waits.
-            if task.epic.is_some()
-                && task
-                    .dependencies
-                    .iter()
-                    .any(|d| unlogged.contains(&(d.task, task.epic)))
-            {
+            // Wait for entries even when they come from another epic.
+            if task.epic.is_some() && task.dependencies.iter().any(|d| unlogged.contains(&d.task)) {
                 continue;
             }
             if task.phase.finished() || task.attention.as_ref().is_some_and(|a| a.reason.holds()) {
@@ -2803,22 +2798,26 @@ mod tests {
         let mgr = super::super::tests::manager();
         mgr.epics.set_dir(scratch.path().to_path_buf());
         let state: AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        let new = crate::epics::control::NewEpic {
-            title: "Ship it".into(),
-            body: String::new(),
-            ..Default::default()
+        let new = async || {
+            let spec = crate::epics::control::NewEpic {
+                title: "Ship it".into(),
+                body: String::new(),
+                ..Default::default()
+            };
+            crate::epics::control::create(&state, Default::default(), spec)
+                .await
+                .unwrap()
+                .epic
+                .epic
+                .id
         };
-        let epic = crate::epics::control::create(&state, Default::default(), new)
-            .await
-            .unwrap()
-            .epic
-            .epic
-            .id;
-        let (upstream, dependent, outside) = {
+        let epic = new().await;
+        let other = new().await;
+        let (upstream, dependent, cross, outside) = {
             let mgr = state.read().await;
             let spec = super::super::tests::spec;
             let new = || create(&mgr, spec()).unwrap();
-            (new(), new(), new())
+            (new(), new(), new(), new())
         };
         state.read().await.tasks.update(upstream, |t| {
             t.epic = Some(epic);
@@ -2843,7 +2842,7 @@ mod tests {
         {
             let mgr = state.read().await;
             mgr.tasks.update(dependent, |t| held(t, Some(epic)));
-            // Only a dependent in the same epic quotes its log.
+            mgr.tasks.update(cross, |t| held(t, Some(other)));
             mgr.tasks.update(outside, |t| held(t, None));
         }
         let poll = || Poll {
@@ -2861,11 +2860,13 @@ mod tests {
         std::fs::rename(dir.join(".git"), dir.join("git-away")).unwrap();
         let mut runner = Runner::default();
         runner.polled.insert(dependent, poll());
+        runner.polled.insert(cross, poll());
         runner.polled.insert(outside, poll());
         runner.pass(&state).await;
         assert_eq!(logged().await, None);
         assert_eq!(log(), "");
         assert!(!runner.polled[&dependent].held, "the dependent went on");
+        assert!(!runner.polled[&cross].held);
         assert!(runner.polled[&outside].held);
         // Once it is again, the entry is committed, and the dependent goes on.
         std::fs::rename(dir.join("git-away"), dir.join(".git")).unwrap();
@@ -2873,6 +2874,7 @@ mod tests {
         assert_eq!(logged().await, Some(epic));
         assert!(log().contains(&format!("#{upstream} ")), "{}", log());
         assert!(runner.polled[&dependent].held);
+        assert!(runner.polled[&cross].held);
     }
 
     #[cfg(unix)]

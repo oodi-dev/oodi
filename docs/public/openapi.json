@@ -15068,7 +15068,7 @@
       },
       "Quoted": {
         "type": "object",
-        "description": "What a prompt quoted from an epic: its docs at `commit`, those in\n`by_reference` by path and first line only, and, with `log.md` by\nreference, the log entries of `dependencies`. Saved with the step, so a\nstep resumed after a restart quotes the same, whatever changed since.",
+        "description": "What a prompt quoted from an epic: its docs at `commit`, those in\n`by_reference` by path and first line only, and the log entries of `dependencies`. Saved with the step, so a\nstep resumed after a restart quotes the same, whatever changed since.",
         "required": [
           "epic",
           "commit"
@@ -15090,9 +15090,8 @@
           "dependencies": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/u64"
-            },
-            "description": "The task's direct pull request dependencies in the epic, whose entries it\nquotes while `log.md` is by reference."
+              "$ref": "#/components/schemas/QuotedEntry"
+            }
           },
           "tokens": {
             "type": [
@@ -15102,6 +15101,29 @@
             "format": "int64",
             "description": "Estimated tokens of the docs and log entries it quoted in full.",
             "minimum": 0
+          }
+        }
+      },
+      "QuotedEntry": {
+        "type": "object",
+        "description": "A direct pull request dependency and the log its entry comes from.",
+        "required": [
+          "task",
+          "epic"
+        ],
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/u64"
+          },
+          "epic": {
+            "$ref": "#/components/schemas/u64"
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for the task's own epic or an unavailable log."
           }
         }
       },

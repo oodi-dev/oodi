@@ -1115,7 +1115,14 @@ async fn prompts_quote_the_log_entries_of_dependencies() {
 
     let (block, quoted) = new_agent_block(&state, task).await;
     // Only its dependencies in the epic, in their order.
-    assert_eq!(quoted.dependencies, [second, first]);
+    assert_eq!(
+        quoted
+            .dependencies
+            .iter()
+            .map(|d| d.task)
+            .collect::<Vec<_>>(),
+        [second, first]
+    );
     assert!(
         block.contains("- log.md: what finished tasks did and reported, 3 entries"),
         "{block}"
@@ -1194,13 +1201,90 @@ async fn prompts_quote_the_log_entries_of_dependencies() {
 }
 
 #[tokio::test]
+async fn dependencies_across_epics_keep_their_order_and_commits() {
+    let (_scratch, state) = app().await;
+    let own = epic(&state, "Goal.").await;
+    let other = epic(&state, "Private design.").await;
+    let local = task_in(&state, Some(own)).await;
+    let first = task_in(&state, Some(other)).await;
+    let last = task_in(&state, Some(other)).await;
+    let outside = task_in(&state, None).await;
+    let task = task_in(&state, Some(own)).await;
+    depend(&state, task, &[first, local, outside, last]).await;
+    log_entries(&state, own, &[local]).await;
+    log_entries(&state, other, &[last, first]).await;
+    let (block, quoted) = new_agent_block(&state, task).await;
+    let position = |id| block.find(&format!("Did {id}.")).unwrap();
+    assert!(position(first) < position(local) && position(local) < position(last));
+    assert_eq!(block.matches(&format!("From epic E{other}")).count(), 2);
+    assert!(!block.contains("Private design."));
+    assert!(!block.contains(&format!("task {outside}")));
+    reference(&state, own, folder::LOG, false).await;
+    let (full, now) = new_agent_block(&state, task).await;
+    for id in [first, local, last] {
+        assert_eq!(full.matches(&format!("Did {id}.")).count(), 1);
+    }
+    assert!(now.tokens.unwrap() > control::context(&state, own).await.unwrap().tokens);
+    assert_eq!(
+        super::context::view(&state, &now).await.unwrap().tokens(),
+        now.tokens.unwrap()
+    );
+
+    write(
+        &state,
+        other,
+        folder::LOG,
+        &format!("## Summary of #{first}, #{last}\n\nUse SQLite.\n"),
+    )
+    .await;
+    let (compact, _) = new_agent_block(&state, task).await;
+    for id in [first, last] {
+        assert!(compact.contains(&format!("task {id}, see the summary of epic E{other}")));
+    }
+    assert_eq!(compact.matches("Use SQLite.").count(), 1);
+
+    let mut step = Step::new(StepKind::Implement, None, crate::tasks::tests::agent());
+    step.quoted = Some(serde_json::from_str(&serde_json::to_string(&quoted).unwrap()).unwrap());
+    let resume = async || {
+        let placed = state.read().await.tasks.placed(task).unwrap();
+        super::context::start(&state, &placed, &step)
+            .await
+            .unwrap()
+            .block
+            .unwrap()
+    };
+    assert_eq!(resume().await, block);
+    let dir = state.read().await.epics.dir(other).unwrap();
+    std::fs::rename(dir.join(".git"), dir.join("away")).unwrap();
+    for text in [resume().await, new_agent_block(&state, task).await.0] {
+        assert!(text.contains(&format!(
+            "No log entry available for task {first} in epic E{other}"
+        )));
+    }
+    std::fs::rename(dir.join("away"), dir.join(".git")).unwrap();
+    let mgr = state.read().await;
+    mgr.tasks.update(first, |t| t.epic_logged = Some(other));
+    mgr.tasks.forget_epic(&mgr.epics, other);
+    drop(mgr);
+    for text in [resume().await, new_agent_block(&state, task).await.0] {
+        assert!(text.contains(&format!(
+            "No log entry available for task {first} in epic E{other}"
+        )));
+        assert!(!text.contains(&format!("Did {first}.")));
+    }
+}
+
+#[tokio::test]
 async fn follow_ups_list_a_longer_log_without_its_entries() {
     let (_scratch, state) = app().await;
     let id = epic(&state, "Goal.").await;
     let first = task_in(&state, Some(id)).await;
     let later = task_in(&state, Some(id)).await;
     let task = task_in(&state, Some(id)).await;
-    depend(&state, task, &[first]).await;
+    let other = epic(&state, "Other.").await;
+    let remote = task_in(&state, Some(other)).await;
+    depend(&state, task, &[first, remote]).await;
+    log_entries(&state, other, &[remote]).await;
     log_entries(&state, id, &[first]).await;
     let (_, seen) = new_agent_block(&state, task).await;
     let pane = Uuid::new_v4();
@@ -1220,6 +1304,15 @@ async fn follow_ups_list_a_longer_log_without_its_entries() {
         .await
         .unwrap();
     assert_eq!(now.as_ref(), Some(&seen));
+    let context = super::context::follow_up(&state, &placed, &fix, now.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(context, Default::default());
+    write(&state, other, folder::LOG, "Changed.").await;
+    let now = super::context::quote_for(&state, &placed, &fix)
+        .await
+        .unwrap();
+    assert_ne!(now.as_ref(), Some(&seen));
     let context = super::context::follow_up(&state, &placed, &fix, now.as_ref())
         .await
         .unwrap();
