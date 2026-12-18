@@ -200,11 +200,13 @@ own flag because a pane can retain an earlier, more severe alert.
 
 `SessionManager` holds a Stop with background work for up to 2 seconds.
 The reaper uses the shown status from the terminal or chat host to title
-it as soon as waiting is confirmed. Working alone can't distinguish a
-resumption from stale records. A turn start, permission request or
-acknowledgement drops the hold. A later Stop replaces it. After a completed
-turn, a Stop or permission request with a fresh turn ID can identify a
-resumption even without a start hook. Without an ID, the screen must have
+it as soon as waiting is confirmed. Upgrades use the same status to title
+pending alerts and deliver them before handoff, skipping the remaining grace.
+Working alone can't distinguish a resumption from stale records.
+A turn start, permission request or acknowledgement drops the hold.
+A later Stop replaces it. After a completed turn, a Stop or permission
+request with a fresh turn ID can identify a resumption even without a
+start hook. Without an ID, the screen must have
 settled from waiting back to working. Visible, attended chats acknowledge
 neutral unread alerts even after the agent resumes. The chat keeps keyboard
 focus and leaves permission requests marked.

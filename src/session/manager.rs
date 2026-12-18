@@ -729,6 +729,15 @@ impl SessionManager {
     /// A turn-start hook cancels the hold. Working alone can still be
     /// the previous turn, so keep its fallback until the grace expires.
     pub fn release_held_alerts(&mut self, now: Instant) -> Vec<(Uuid, HeldAlert)> {
+        self.collect_held_alerts(Some(now))
+    }
+
+    /// Upgrades deliver every pending alert before handing off unread marks.
+    pub fn take_held_alerts(&mut self) -> Vec<(Uuid, HeldAlert)> {
+        self.collect_held_alerts(None)
+    }
+
+    fn collect_held_alerts(&mut self, now: Option<Instant>) -> Vec<(Uuid, HeldAlert)> {
         let mut released = Vec::new();
         for (pane_id, mut held) in std::mem::take(&mut self.held_alerts) {
             if self.find_pane(pane_id).is_none() {
@@ -743,18 +752,13 @@ impl SessionManager {
             {
                 let name = super::agent::notification_name(agent.as_deref());
                 held.alert.title = Some(format!("{name} is waiting on {work}"));
-            } else if now.duration_since(held.held) < HELD_ALERT_GRACE {
+            } else if now.is_some_and(|now| now.duration_since(held.held) < HELD_ALERT_GRACE) {
                 self.held_alerts.insert(pane_id, held);
                 continue;
             }
             released.push((pane_id, held));
         }
         released
-    }
-
-    /// Every held alert, for an upgrade, which doesn't hand them off.
-    pub fn take_held_alerts(&mut self) -> Vec<(Uuid, HeldAlert)> {
-        self.held_alerts.drain().collect()
     }
 
     pub fn alert_client(&self) -> Option<u32> {
@@ -3498,6 +3502,40 @@ mod agent_tests {
             }
             expected.push(json!(["Claude finished", "CI passed"]));
             assert_eq!(alerts, expected, "osc={osc} settle={settle}");
+        }
+    }
+
+    #[tokio::test]
+    async fn upgrade_delivers_held_alerts_with_the_current_chat_status() {
+        let mut mgr = crate::tasks::tests::manager();
+        let session = mgr.create_session(None).await;
+        let pane = mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+        let status = |state| AgentStatus {
+            agent: Some("claude".into()),
+            state,
+            background: Some("1 shell".into()),
+            ..Default::default()
+        };
+        for (state, title) in [
+            (AgentState::Working, "Claude finished"),
+            (AgentState::Waiting, "Claude is waiting on 1 shell"),
+        ] {
+            mgr.set_host_status(pane, status(AgentState::Working), None);
+            let alert = PaneAlert {
+                neutral: true,
+                level: crate::ws::control::NotificationLevel::Attention,
+                title: Some("Claude finished".into()),
+                body: Some("Watching CI".into()),
+            };
+            assert!(mgr
+                .hold_alert(pane, "Stop".into(), alert, Instant::now())
+                .is_none());
+            mgr.set_host_status(pane, status(state), None);
+            let alerts = mgr.take_held_alerts();
+            assert_eq!(alerts.len(), 1);
+            assert_eq!(alerts[0].1.alert.title.as_deref(), Some(title));
+            assert_eq!(alerts[0].1.alert.body.as_deref(), Some("Watching CI"));
+            assert!(mgr.take_held_alerts().is_empty());
         }
     }
 
