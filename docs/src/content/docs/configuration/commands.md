@@ -809,10 +809,13 @@ Arguments:
 Print a task as JSON, with its description, steps, and reports
 
 ```text
-Usage: oodi task show <ID>
+Usage: oodi task show [OPTIONS] <ID>
 
 Arguments:
   <ID>
+
+Options:
+      --report  Print only the latest complete Markdown report. Fails for a pull request task or if no report has been submitted yet
 ```
 
 #### `oodi task wait`

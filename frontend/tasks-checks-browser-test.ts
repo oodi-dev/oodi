@@ -474,6 +474,37 @@ try {
   assert.equal(alreadyMerged.steps.length, 3);
   assert.equal(alreadyMerged.steps[2].launched, false);
 
+  // The dependent implementer reads the accepted Markdown from its own pane.
+  const cli = (...args: string[]) =>
+    execFileSync(path.join(import.meta.dir, '..', 'target', 'debug', 'oodi'), args, {
+      env: { ...process.env, OODI_API_URL: backend }, encoding: 'utf8',
+    }).trim();
+  writeFileSync(path.join(gh, 'pr', 'pass'), '');
+  for (const inEpic of [false, true]) {
+    const epic = inEpic ? cli('epic', 'create', 'Greetings', 'Say hello.', '--repo', repo) : '';
+    const options = ['--repo', repo, '--interface=tui', ...(epic ? ['--epic', epic] : [])];
+    const source = cli('task', 'create', 'Study greetings', 'Gather handoff evidence', '--report', ...options);
+    const next = cli('task', 'create', 'Greet', 'Use the handoff', '--after', source, ...options);
+    await waitForTask(Number(next), (task) => task.phase === 'blocked');
+    await waitForTask(Number(source), (task) => task.phase === 'ready');
+    cli('task', 'accept', source);
+    await waitForTask(Number(next), (task) => task.phase === 'ready');
+    assert(JSON.parse(cli('task', 'show', next)).pr);
+    const prompt = readFileSync(path.join(agents, `handoff-${next}`), 'utf8');
+    const command = `oodi task show ${source} --report`;
+    assert(prompt.includes(`Task ${source}, Study greetings`));
+    assert.equal(prompt.split(command).length, 2);
+    assert(!prompt.includes('Use a greeting.'));
+    assert.equal(readFileSync(path.join(agents, `report-${next}`), 'utf8'),
+      '# Evidence\r\n\r\nUse a greeting.\r\n\r\n    Hello, world!');
+    if (epic) {
+      const log = readFileSync(path.join(cli('epic', 'docs', epic), 'log.md'), 'utf8');
+      assert(log.includes('Study greetings: accepted') && log.includes('Use a greeting.'));
+      assert(log.includes(command) && !log.includes('Hello, world!'));
+    }
+    await action(Number(next), { type: 'cancel' });
+  }
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

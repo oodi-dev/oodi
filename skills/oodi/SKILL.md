@@ -248,7 +248,10 @@ It also works with `task edit` and `task profile save`. Leave off
 `--auto-merge`. The deliverable is Markdown in the step reports. Every
 revision must include the whole report (at most 65,536 bytes). Worktree
 changes are discarded. Don't commit, push or open a pull request for it.
-Read it with `oodi task show ID`. Only when the user asks, accept a ready
+Read the latest complete Markdown with `oodi task show ID --report`.
+Your first prompt lists accepted reports from direct dependencies. Use
+that command to read each one, even in an epic where the log gives only
+a preview. Only when the user asks, accept a ready
 report with `oodi task accept ID`. Ask before using `--force` to stop
 programs in the worktree and discard changes or commits. Task agents and
 epic planners can't accept reports.

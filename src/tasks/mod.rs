@@ -2834,7 +2834,7 @@ pub(crate) fn trimmed(text: &str, max: usize) -> String {
     excerpt(text.trim(), max)
 }
 
-fn excerpt(text: &str, max: usize) -> String {
+pub(crate) fn excerpt(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }

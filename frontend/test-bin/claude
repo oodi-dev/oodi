@@ -191,6 +191,9 @@ turn() {
     { cat "$dir/planner-news" 2>/dev/null || true; printf '%s\n' "$1"; } >"$dir/planner-news.tmp"
     mv "$dir/planner-news.tmp" "$dir/planner-news"
     ;;
+  *"Gather handoff evidence"*)
+    report done $'# Evidence\r\n\r\nUse a greeting.\r\n\r\n    Hello, world!'
+    ;;
   *"Investigate the task and write a self-contained Markdown report"*)
     report done "# Research"
     ;;
@@ -268,6 +271,11 @@ turn() {
     report done "Reviewed my own work."
     ;;
   *"You are the implementer"*)
+    if [[ "$1" == *"Use the handoff"* ]]; then
+      source_id=$(printf '%s\n' "$1" | sed -n 's/.*oodi task show \([0-9]*\) --report.*/\1/p')
+      printf '%s' "$1" >"$dir/handoff-$task"
+      "$OODI_BIN" task show "$source_id" --report >"$dir/report-$task"
+    fi
     # The CLI names its pane; a bare request is traced to it.
     "$OODI_BIN" task create Another -- more >"$dir/create-cli" 2>&1 || true
     curl -sS -H "Authorization: Bearer $OODI_AUTH_TOKEN" -H 'Content-Type: application/json' \

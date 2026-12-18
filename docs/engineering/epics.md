@@ -22,9 +22,8 @@ startup) and recounts. Prompts quote the epic after the task's body
 by path and first line (`log.md` by its entry count and any compaction
 summary, `docs::describe`, also the Epics page's `first_line`; `log::scan`
 finds entry headings as `entry` writes them, outside fenced code), the log
-entries of the task's direct
-dependencies in the epic while `log.md` is by reference, as new epics start
-it (`log::entry_of`, from the quoted commit), and the other tasks. A step
+entries of the task's direct pull request dependencies in the epic while
+`log.md` is by reference, as new epics start it (`log::entry_of`, from the quoted commit), and the other tasks. A step
 records what it quotes (`Step::quoted`: epic, commit, docs by reference, and
 dependencies, with the entries' tokens), kept across restarts
 and cleared by `restart-step`; a commit that can't be read is an error, never
@@ -43,8 +42,12 @@ runner pass first appends finished tasks to `log.md` (`log.rs`,
 `Task::epic_logged`, set only once the entry is committed; a folder that
 isn't a repository is a failure, retried each pass) and skips tasks whose
 dependencies in the same epic aren't logged, judged from the list steps
-launch from. Report tasks omit the step summaries from the log so a
-report and its earlier drafts stay with their task.
+launch from. Report tasks get a separate log entry. The heading says
+`accepted` or `canceled`, including cleanup without acceptance as cancellation.
+Only accepted entries quote the first Markdown paragraph (up to 320 bytes
+plus an ellipsis) and give the `oodi task show ID --report` command. The
+[task prompt](tasks.md#report-tasks) lists these reports separately, even
+after log compaction. Progress still counts tasks by phase.
 A resumed chat keeps its epic's folder (`agent_dirs`), and a
 quote commits edits the watcher hasn't yet (`commit_pending`).
 `control.rs` serves the control commands (`create_epic`, `epic_action`),

@@ -385,7 +385,11 @@ pub async fn quote_for(
         task.dependencies
             .iter()
             .map(|d| d.task)
-            .filter(|dep| mgr.tasks.get(*dep).is_some_and(|t| t.epic == Some(id)))
+            .filter(|dep| {
+                mgr.tasks
+                    .get(*dep)
+                    .is_some_and(|t| t.epic == Some(id) && t.outcome != Outcome::Report)
+            })
             .collect()
     };
     quote(state, id, dependencies).await.map(Some)

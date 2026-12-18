@@ -72,7 +72,7 @@ impl Progress {
         for task in tasks {
             let count = match (task.phase, super::log::outcome(task)) {
                 (_, Some("merged")) => &mut progress.merged,
-                (_, Some("done")) => &mut progress.done,
+                (Phase::Done, _) => &mut progress.done,
                 (_, Some(_)) => &mut progress.canceled,
                 (Phase::Draft, _) => &mut progress.draft,
                 (Phase::Blocked, _) => &mut progress.blocked,

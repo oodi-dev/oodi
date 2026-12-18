@@ -4,9 +4,9 @@
 use std::path::Path;
 
 use super::folder::{self, LOG};
-use crate::tasks::{Phase, Placed, PrStatus, ReportKind, Step, StepKind, Task};
+use crate::tasks::{Outcome, Phase, Placed, PrStatus, ReportKind, Step, StepKind, Task};
 
-/// How a task ended, once it has: merged, done, or canceled.
+/// How a task ended, once it has: merged, accepted, done, or canceled.
 pub fn outcome(task: &Task) -> Option<&'static str> {
     let merged = task
         .pr
@@ -14,6 +14,8 @@ pub fn outcome(task: &Task) -> Option<&'static str> {
         .is_some_and(|pr| pr.status == PrStatus::Merged);
     match task.phase {
         Phase::Merged => Some("merged"),
+        Phase::Done if task.accepted => Some("accepted"),
+        Phase::Done if task.outcome == Outcome::Report => Some("canceled"),
         Phase::Done if merged => Some("merged"),
         Phase::Done => Some("done"),
         Phase::Canceled => Some("canceled"),
@@ -68,7 +70,7 @@ fn entry_heading(line: &str) -> Option<u64> {
                     b.is_ascii_digit()
                 }
             }));
-    let outcome = matches!(outcome, "merged" | "done" | "canceled");
+    let outcome = matches!(outcome, "merged" | "accepted" | "done" | "canceled");
     (outcome && dated).then(|| id.parse().ok()).flatten()
 }
 
@@ -157,6 +159,19 @@ pub fn entry_of(log: &str, id: u64) -> Option<String> {
     entry.map(|entry| entry.trim_end().to_string())
 }
 
+/// Keep one paragraph on one quoted line so it cannot start another entry.
+fn opening(report: &str) -> Option<String> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    let (_, range) = Parser::new(report)
+        .into_offset_iter()
+        .find(|(event, _)| matches!(event, Event::Start(Tag::Paragraph)))?;
+    let paragraph = report[range]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(crate::tasks::excerpt(&paragraph, 320))
+}
+
 /// Task `task`'s entry, ending as `outcome` on `date` (YYYY-MM-DD): the
 /// repository and pull request, then the implementer's reports from the
 /// implementation on. Reviews are left out: their findings show in the
@@ -165,6 +180,22 @@ pub fn entry(task: &Placed, outcome: &str, date: &str) -> String {
     // One line, as a heading.
     let title = task.title.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut text = format!("{}{title}: {outcome} {date}\n\n", heading_prefix(task.id));
+    if task.outcome == Outcome::Report {
+        if let Some(report) = task.report_text().filter(|_| task.accepted) {
+            if let Some(preview) = opening(report) {
+                text.push_str(&format!("> {preview}\n\n"));
+            }
+            text.push_str(&format!(
+                "Read the report with `oodi task show {} --report`.\n",
+                task.id
+            ));
+        } else if let Some(reason) = &task.cancel_reason {
+            text.push_str(&format!("Canceled: {reason}\n"));
+        } else {
+            text.push_str("No report was accepted.\n");
+        }
+        return text;
+    }
     let repo = task
         .workspace
         .as_ref()
@@ -177,9 +208,6 @@ pub fn entry(task: &Placed, outcome: &str, date: &str) -> String {
     }
     if let Some(reason) = &task.cancel_reason {
         text.push_str(&format!("\nCanceled: {reason}\n"));
-    }
-    if task.outcome == crate::tasks::Outcome::Report {
-        return text;
     }
     let start = task
         .steps
@@ -380,14 +408,26 @@ Repository: {}, no pull request\n\n\
     }
 
     #[test]
-    fn entries_do_not_copy_report_text_into_epic_docs() {
+    fn report_previews_bound_long_paragraphs() {
+        let preview = opening(&"界".repeat(500)).unwrap();
+        assert!(preview.ends_with('…'));
+        assert!(preview.len() <= 323);
+        assert_eq!(opening("# Only a heading"), None);
+    }
+
+    #[test]
+    fn only_accepted_reports_have_a_preview_and_command() {
         let mgr = manager();
         let id = crate::tasks::create(&mgr, spec()).unwrap();
         mgr.tasks.update(id, |t| {
             t.outcome = crate::tasks::Outcome::Report;
             t.steps = vec![
                 report(StepKind::Implement, "Private draft", false),
-                report(StepKind::SelfReview, "Revised report", false),
+                report(
+                    StepKind::SelfReview,
+                    "# Findings\r\n\r\nFirst line\r\nsecond line.\r\n\r\nPrivate details",
+                    false,
+                ),
             ];
             t.phase = Phase::Done;
         });
@@ -396,7 +436,18 @@ Repository: {}, no pull request\n\n\
             task.accepted = accepted;
             let text = entry(&task, outcome(&task).unwrap(), "2026-12-12");
             assert!(has_entry(&text, id));
-            assert!(!text.contains("Private draft") && !text.contains("Revised report"));
+            assert!(!text.contains("Private draft") && !text.contains("Private details"));
+            assert!(!text.contains("pull request"));
+            assert_eq!(text.contains("> First line second line."), accepted);
+            assert_eq!(
+                text.contains(&format!("oodi task show {id} --report")),
+                accepted
+            );
+            assert!(text.contains(if accepted {
+                ": accepted "
+            } else {
+                ": canceled "
+            }));
         }
     }
 

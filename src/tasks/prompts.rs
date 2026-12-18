@@ -185,8 +185,42 @@ fn diff(task: &Placed) -> String {
     )
 }
 
+/// Add live report references only when launching a new agent.
+pub fn launch(tasks: &super::Tasks, task: &Placed, step: &Step, mut context: Context) -> String {
+    let mut reports = String::new();
+    for dependency in &task.dependencies {
+        let Some(source) = tasks.get(dependency.task) else {
+            continue;
+        };
+        if !source.accepted || source.phase != super::Phase::Done || source.report_text().is_none()
+        {
+            continue;
+        }
+        if reports.is_empty() {
+            reports.push_str("Accepted reports this task depends on:\n");
+        }
+        let title = source
+            .title
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        reports.push_str(&format!(
+            "- Task {0}, {title} — `oodi task show {0} --report`\n",
+            source.id
+        ));
+    }
+    if !reports.is_empty() {
+        if let Some(block) = context.block {
+            reports.push('\n');
+            reports.push_str(&block);
+        }
+        context.block = Some(reports);
+    }
+    start(task, step, &context)
+}
+
 /// The prompt that starts `step`'s agent, with `epic`'s block.
-pub fn start(task: &Placed, step: &Step, epic: &Context) -> String {
+fn start(task: &Placed, step: &Step, epic: &Context) -> String {
     if task.outcome == super::Outcome::Report && !step.kind.plans() {
         let role = if step.kind == StepKind::Review {
             "report reviewer"
@@ -910,6 +944,47 @@ mod tests {
         task.task.stages[0].fixer = Fixer::Implementer;
         let text = start(&task, &review);
         assert!(text.contains("task report findings") && !text.contains("whole Markdown report"));
+    }
+
+    #[test]
+    fn new_agents_only_get_live_accepted_report_references() {
+        let mgr = super::super::tests::manager();
+        let id = create(&mgr, super::super::tests::spec()).unwrap();
+        let mut task = task(Fixer::Implementer);
+        task.dependencies = [id, 999]
+            .map(|task| Dependency {
+                task,
+                on_cancel: OnCancel::Unblock,
+            })
+            .into();
+        mgr.tasks.update(id, |source| {
+            source.outcome = Outcome::Report;
+            source.phase = Phase::Canceled;
+            let mut step = Step::new(StepKind::Implement, None, source.implementer.clone());
+            step.report = Some(Report {
+                kind: ReportKind::Done,
+                summary: "Do not quote".into(),
+                findings: None,
+                by_user: false,
+            });
+            source.steps.push(step);
+        });
+        let step = Step::new(StepKind::Review, Some(0), task.implementer.clone());
+        let prompt = || launch(&mgr.tasks, &task, &step, Context::default());
+        assert!(!prompt().contains("--report"));
+        mgr.tasks.update(id, |source| source.phase = Phase::Done);
+        assert!(!prompt().contains("--report"));
+        mgr.tasks.update(id, |source| source.accepted = true);
+        let text = prompt();
+        assert!(text.contains(&format!(
+            "Task {id}, Fix it — `oodi task show {id} --report`"
+        )));
+        assert!(!text.contains("999") && !text.contains("Do not quote"));
+        assert!(!follow_up(
+            &task,
+            &Step::new(StepKind::SelfReview, Some(0), task.implementer.clone())
+        )
+        .contains("--report"));
     }
 
     #[test]
