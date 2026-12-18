@@ -575,6 +575,19 @@ fn same_poll(live: &Task, seen: &Task) -> bool {
             == seen.steps.last().and_then(|s| s.head.as_ref())
 }
 
+impl Poll {
+    /// A stale response leaves the poll due on the next pass.
+    async fn current(&mut self, state: &AppState, seen: &Task) -> bool {
+        self.held = !state
+            .read()
+            .await
+            .tasks
+            .get(seen.id)
+            .is_some_and(|live| same_poll(&live, seen));
+        !self.held
+    }
+}
+
 fn watching(task: &Task) -> bool {
     task.current_step()
         .is_some_and(|step| step.launched && step.report.is_none())
@@ -1072,14 +1085,7 @@ its input with Ctrl+U in the pane, or submit it."
         let dir = task.dir()?;
         // By URL, which names its repository.
         let result = git::pr_view(&shell, &dir, pr.forge, &pr.url).await;
-        if !state
-            .read()
-            .await
-            .tasks
-            .get(task.id)
-            .is_some_and(|live| same_poll(&live, task))
-        {
-            poll.held = true;
+        if !poll.current(state, task).await {
             return Ok(());
         }
         if !matches!(result, Ok(Some(_))) {
@@ -1159,18 +1165,16 @@ forge CLI's login can't see it. oodi keeps checking.",
             },
             workspace: task.workspace.clone(),
         };
-        // Before checks, which may not run on a pull request that conflicts.
-        if open && current.conflicts {
+        if open && (current.conflicts || matches!(judged, Checks::Fix | Checks::Failed(_))) {
             if let Err(error) = disarm(state, &seen).await {
-                unreachable(state, task, error).await;
+                if poll.current(state, &seen).await {
+                    unreachable(state, &seen, error).await;
+                }
                 return Ok(());
             }
-            conflicted(state, &seen).await;
-            return Ok(());
-        }
-        if open && matches!(judged, Checks::Fix | Checks::Failed(_)) {
-            if let Err(error) = disarm(state, &seen).await {
-                unreachable(state, task, error).await;
+            // Checks may not run on a pull request that conflicts.
+            if current.conflicts {
+                conflicted(state, &seen).await;
                 return Ok(());
             }
         }
@@ -1407,13 +1411,20 @@ pub async fn disarm(state: &AppState, task: &Placed) -> Result<(), String> {
         return Ok(());
     };
     disable_auto(state, task, pr).await?;
-    state.read().await.tasks.update(task.id, |task| {
-        task.merge_armed = false;
-        task.merge_requested_at = None;
-        if let Some(pr) = task.pr.as_mut() {
+    let applied = state.read().await.tasks.update(task.id, |live| {
+        if !same_poll(live, task) {
+            return false;
+        }
+        live.merge_armed = false;
+        live.merge_requested_at = None;
+        if let Some(pr) = live.pr.as_mut() {
             pr.auto_merge = false;
         }
+        true
     });
+    if applied != Some(true) {
+        return Err("The task changed while turning off auto-merge".into());
+    }
     Ok(())
 }
 
@@ -5127,6 +5138,33 @@ mod tests {
             task,
             workspace: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_handoff_during_disarm_does_not_launch_a_conflict_step() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("automerge");
+        gh.touch("conflict");
+        gh.touch("hold-disable");
+        let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+        let task = get(&state, id).await;
+        let poll = tokio::spawn({
+            let state = state.clone();
+            async move { Runner::default().ready(&state, &task).await }
+        });
+        gh.held("disable").await;
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |t| t.owner = Some(Uuid::new_v4()));
+        let before = get(&state, id).await;
+        gh.remove("hold-disable");
+        poll.await.unwrap().unwrap();
+        let live = get(&state, id).await;
+        assert_eq!(live.phase, Phase::Ready);
+        assert_eq!(live.task, before.task);
     }
 
     #[cfg(unix)]
