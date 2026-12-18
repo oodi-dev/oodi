@@ -176,7 +176,11 @@ pub enum CleanupReason {
         count: u32,
         /// `None` for a detached checkout, whose commits no branch keeps.
         branch: Option<String>,
+        /// Sample commit IDs and subjects when accepting a report.
+        examples: Vec<String>,
     },
+    /// Git requires force to remove the worktree, for example with submodules.
+    Removal { error: String },
     /// Programs running in the workspace's panes; idle agents don't count.
     Programs { programs: Vec<RunningProgram> },
     /// Git couldn't tell what cleaning up would lose.
@@ -196,6 +200,46 @@ pub struct RunningProgram {
 pub struct WorkspaceError {
     pub error: String,
     pub reasons: Vec<CleanupReason>,
+}
+
+impl WorkspaceError {
+    /// Include samples for clients that only receive text.
+    pub(crate) fn into_message(self) -> String {
+        let mut message = self.error;
+        for reason in self.reasons {
+            let (label, count, items) = match reason {
+                CleanupReason::Changes { count, files } => ("Files", count, files),
+                CleanupReason::Commits {
+                    count, examples, ..
+                } => ("Commits", count, examples),
+                _ => continue,
+            };
+            if items.is_empty() {
+                continue;
+            }
+            message.push_str(&format!("\n{label}: {}", items.join(", ")));
+            let more = (count as usize).saturating_sub(items.len());
+            if more > 0 {
+                message.push_str(&format!(", and {more} more"));
+            }
+        }
+        message
+    }
+}
+
+impl From<String> for WorkspaceError {
+    fn from(error: String) -> Self {
+        Self {
+            error,
+            reasons: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for WorkspaceError {
+    fn from(error: &str) -> Self {
+        error.to_owned().into()
+    }
 }
 
 pub enum ActError {
@@ -947,13 +991,13 @@ pub async fn holds(
 /// What removing the worktree and deleting the branch cleanup deletes
 /// would lose: changes, that branch's commits, and a detached HEAD's.
 async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
-    git_holds_with_examples(ws, keep_branch, None).await
+    git_holds_with_examples(ws, keep_branch, false).await
 }
 
 pub(crate) async fn git_holds_with_examples(
     ws: &Workspace,
     keep_branch: bool,
-    mut examples: Option<&mut Vec<String>>,
+    include_examples: bool,
 ) -> Vec<CleanupReason> {
     let mut reasons = Vec::new();
     let unverified = |error: String| {
@@ -1002,6 +1046,7 @@ pub(crate) async fn git_holds_with_examples(
             out.lines()
                 .find_map(|l| l.strip_prefix(&format!("{full} ")).map(str::to_owned))
         });
+        let mut examples = Vec::new();
         match tip {
             // Gone already: nothing to delete.
             Ok(None) => {}
@@ -1010,7 +1055,7 @@ pub(crate) async fn git_holds_with_examples(
                 &tip,
                 Some(target),
                 base_commit,
-                examples.as_deref_mut(),
+                include_examples.then_some(&mut examples),
             )
             .await
             {
@@ -1018,6 +1063,7 @@ pub(crate) async fn git_holds_with_examples(
                 Ok(count) => reasons.push(CleanupReason::Commits {
                     count,
                     branch: Some(target.clone()),
+                    examples,
                 }),
                 Err(error) => reasons.push(unverified(error)),
             },
@@ -1026,9 +1072,17 @@ pub(crate) async fn git_holds_with_examples(
     }
     // Removing the worktree drops a detached HEAD, kept branch or not.
     if let (Some(worktree), true) = (worktree, detached) {
+        let mut examples = Vec::new();
         let lost = match git::git(worktree, &["rev-parse", "HEAD"]).await {
             Ok(head) => {
-                git::lost_commits(root, &head, target.as_deref(), base_commit, examples).await
+                git::lost_commits(
+                    root,
+                    &head,
+                    target.as_deref(),
+                    base_commit,
+                    include_examples.then_some(&mut examples),
+                )
+                .await
             }
             Err(error) => Err(error),
         };
@@ -1037,6 +1091,7 @@ pub(crate) async fn git_holds_with_examples(
             Ok(count) => reasons.push(CleanupReason::Commits {
                 count,
                 branch: None,
+                examples,
             }),
             Err(error) => reasons.push(unverified(error)),
         }
@@ -1069,7 +1124,8 @@ pub(crate) fn describe_reasons(reasons: &[CleanupReason]) -> String {
             CleanupReason::Changes { count, .. } => {
                 format!("{count} files have uncommitted changes")
             }
-            CleanupReason::Commits { count, branch } => {
+            CleanupReason::Removal { error } => error.clone(),
+            CleanupReason::Commits { count, branch, .. } => {
                 let commits = match count {
                     1 => "1 commit".to_string(),
                     count => format!("{count} commits"),
@@ -1336,6 +1392,7 @@ mod tests {
             [CleanupReason::Commits {
                 count: 1,
                 branch: Some("ws-1".into()),
+                examples: vec![],
             }]
         );
 
@@ -1527,6 +1584,7 @@ mod tests {
             [CleanupReason::Commits {
                 count: 1,
                 branch: None,
+                examples: vec![],
             }]
         );
         clean(&state, ws.id, true, true).await.ok().unwrap();
@@ -1662,6 +1720,7 @@ mod tests {
             [CleanupReason::Commits {
                 count: 1,
                 branch: Some("ws-1".into()),
+                examples: vec![],
             }]
         );
         // A commit on the detached HEAD is lost even with the branch kept.
@@ -1671,6 +1730,7 @@ mod tests {
             [CleanupReason::Commits {
                 count: 1,
                 branch: None,
+                examples: vec![],
             }]
         );
         // A tag keeps it.
@@ -2409,6 +2469,7 @@ mod tests {
         let commits = CleanupReason::Commits {
             count: 2,
             branch: Some("ws-1".into()),
+            examples: vec![],
         };
         assert!(describe(1, &[changes, commits]).contains("keep the branch"));
     }

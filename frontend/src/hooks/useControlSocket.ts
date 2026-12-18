@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
 import { taskPath } from '../lib/views';
-import { acceptanceLoss, taskGroup } from '../lib/tasks';
+import { taskGroup } from '../lib/tasks';
 import { ClientMessage, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
 import { windowAttended } from '../lib/windowAttention';
@@ -17,7 +17,7 @@ import { outageLost, type ControlOutage } from '../lib/connectionState';
 
 let nextRequestId = 0;
 // Callers awaiting a command's result, by request id.
-const pendingRequests = new Map<string, { resolve: (error: string | null) => void; accept?: number }>();
+const pendingRequests = new Map<string, (error: string | null) => void>();
 // Worded like the connection dialog, which a resume's quick reconnect doesn't show.
 const notSent = () => {
   const outage = useStore.getState().controlOutage;
@@ -229,12 +229,11 @@ export function useControlSocket() {
         } else if (msg.type === 'agent_telemetry') {
           useStore.getState().updateAgentTelemetry(msg.panes, msg.replace, msg.removed_panes);
         } else if (msg.type === 'command_result') {
-          const pending = msg.request_id ? pendingRequests.get(msg.request_id) : undefined;
-          // A cleanup refusal opens its own confirmation in TasksView.
-          if (msg.error && !(pending?.accept && acceptanceLoss(pending.accept, msg.error)))
-            showToast(msg.error, 'error');
-          pending?.resolve(msg.error);
-          if (msg.request_id) pendingRequests.delete(msg.request_id);
+          if (msg.error) showToast(msg.error, 'error');
+          if (msg.request_id) {
+            pendingRequests.get(msg.request_id)?.(msg.error);
+            pendingRequests.delete(msg.request_id);
+          }
         } else if (msg.type === 'config') {
           const previous = useStore.getState().config?.version;
           setConfig(msg.config);
@@ -377,7 +376,7 @@ export function useControlSocket() {
         // A socket the suspension closed (iOS closes them while the page is
         // hidden) reconnects at once; its `close` can come after the wake.
         const resumed = established && resuming();
-        for (const { resolve } of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
+        for (const resolve of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
         pendingRequests.clear();
         if (!disposed) {
           if (established) {
@@ -442,9 +441,7 @@ export function useControlSocket() {
           return resolve(message);
         }
         const id = String(++nextRequestId);
-        const accept =
-          msg.type === 'task_action' && msg.action.type === 'accept' && !msg.action.force ? msg.id : undefined;
-        pendingRequests.set(id, { resolve, accept });
+        pendingRequests.set(id, resolve);
         wsRef.current.send(JSON.stringify({ ...msg, request_id: id }));
       }),
     [],

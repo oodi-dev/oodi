@@ -32,6 +32,9 @@ try {
   const form = page.getByRole('dialog', { name: 'New task' });
   const outcome = form.getByRole('combobox', { name: 'Outcome' });
   await outcome.getByText('Pull request').waitFor();
+  const merging = form.getByRole('combobox', { name: 'Merging' });
+  await merging.click();
+  await page.getByRole('option', { name: 'Merge once checks pass' }).click();
   await outcome.click();
   await page.getByRole('option', { name: 'Report', exact: true }).click();
   await form.getByRole('combobox', { name: 'Researcher agent' }).waitFor();
@@ -53,6 +56,7 @@ try {
   await profile.waitFor({ state: 'hidden' });
   await outcome.click();
   await page.getByRole('option', { name: 'Pull request', exact: true }).click();
+  await merging.getByText('Merge once checks pass').waitFor();
   await form.getByRole('combobox', { name: 'Profile' }).click();
   await page.getByRole('option', { name: /^Investigate/ }).click();
   await outcome.getByText('Report').waitFor();
@@ -79,6 +83,43 @@ try {
   await report.getByRole('heading', { name: 'Final report' }).waitFor({ timeout: 60_000 });
   await accept.waitFor();
   await detail.locator('[data-task-step="fix"]').getByText('# With evidence').waitFor();
+  await page.getByRole('button', { name: 'New task' }).first().click();
+  await outcome.getByText('Pull request').waitFor();
+  await merging.getByText('Merge once checks pass').waitFor();
+  await page.keyboard.press('Escape');
+  await form.waitFor({ state: 'hidden' });
+
+  const dialog = page.getByRole('alertdialog');
+  await detail.getByRole('button', { name: 'Clean up' }).click();
+  await dialog.getByText(/cannot accept it later/).waitFor();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  const tree = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().workspaces[0].worktree as string;
+  });
+  for (let i = 0; i < 8; i++) git(tree, 'commit', '--allow-empty', '-qm', 'Experimental result ' + i);
+  for (let i = 0; i < 30; i++) writeFileSync(path.join(tree, 'file-' + i + '.txt'), 'work');
+
+  // Hold the response until the user has navigated away.
+  const actionUrl = '**/api/tasks/1/action';
+  const received = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  await page.route(actionUrl, async route => {
+    const response = await route.fetch();
+    received.resolve();
+    await resume.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await accept.click();
+  await received.promise;
+  await page.locator('a[data-agents-page="epics"]').click();
+  await page.waitForURL(/\/agents\/epics$/);
+  await settled(page);
+  resume.resolve();
+  await page.getByText(/Cannot accept the report because/).first().waitFor();
+  assert.equal(await dialog.count(), 0);
+  await page.goto(`${OODI_TEST_URL}/agents/tasks/1`);
+  await accept.waitFor();
   await page.setViewportSize({ width: 375, height: 720 });
   await settled(page);
   await report.locator('table').waitFor();
@@ -89,16 +130,21 @@ try {
   await report.getByRole('button', { name: 'Copy Markdown' }).click();
   await settled(page);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), source);
-  const tree = await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().workspaces[0].worktree as string;
-  });
-  git(tree, 'commit', '--allow-empty', '-qm', 'Experimental result');
-  writeFileSync(path.join(tree, 'notes.txt'), 'work');
   await accept.click();
-  const dialog = page.getByRole('alertdialog');
-  await dialog.getByText(/notes\.txt/).waitFor();
-  assert.match(await dialog.innerText(), /Experimental result/);
+  const files = dialog.locator('[data-report-loss="changes"]');
+  const commits = dialog.locator('[data-report-loss="commits"]');
+  await files.getByText(/file-0\.txt/).waitFor();
+  assert.match(await files.innerText(), /30 uncommitted changes[\s\S]*and 10 more/);
+  assert.match(await commits.innerText(), /8 commits[\s\S]*Experimental result 7[\s\S]*and 3 more/);
+  for (const label of ['Back', 'Discard and accept']) {
+    const button = dialog.getByRole('button', { name: label, exact: true });
+    assert(await button.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
+        ![el, ...el.querySelectorAll('*')].some(part => part.scrollWidth > part.clientWidth &&
+          getComputedStyle(part).textOverflow === 'ellipsis');
+    }), label + ' must fit');
+  }
   await dialog.getByRole('button', { name: 'Back' }).click();
   await settled(page);
   assert(existsSync(tree));

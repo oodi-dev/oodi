@@ -160,7 +160,7 @@ export function EpicPage({
           label="Start all"
           size="sm"
           variant="primary"
-          tooltip="Starts every draft. Tasks waiting for others stay blocked until those merge."
+          tooltip="Starts every draft. Tasks waiting for others stay blocked until their pull requests merge or their reports are accepted."
           isDisabled={!epicActions.canStartAll}
           data-agent-action="epic-start-all"
           onClick={() => run('epic-start-all')}

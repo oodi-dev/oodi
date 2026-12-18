@@ -130,21 +130,6 @@ export function reportText(task: Task): string | null {
   return step?.report?.summary ?? null;
 }
 
-// A lock, missing report or other hard failure must never offer force.
-export function acceptanceLoss(id: number, error: string | null): string | null {
-  const prefix = 'Cannot accept the report because ';
-  if (!error?.startsWith(prefix)) return null;
-  const command = '`oodi task accept ' + id + ' --force`';
-  const suffixes = [
-    '. Save the work and stop any programs first, or run ' +
-      command +
-      ' to discard the work and stop programs in the worktree.',
-    '. To discard the worktree and its contents, run ' + command,
-  ];
-  const suffix = suffixes.find((s) => error.endsWith(s));
-  return suffix ? error.slice(prefix.length, -suffix.length) : null;
-}
-
 export function taskGroup(task: Task): TaskGroup {
   if (task.attention && task.phase !== 'done' && task.phase !== 'canceled') return 'attention';
   switch (task.phase) {

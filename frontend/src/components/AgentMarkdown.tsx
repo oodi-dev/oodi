@@ -4,6 +4,10 @@ import { Link } from '@astryxdesign/core/Link';
 import { Markdown, type MarkdownComponents } from '@astryxdesign/core/Markdown';
 import { ImageIcon } from 'lucide-react';
 
+/**
+ * Every link opens in a new tab without access to oodi, whatever its form
+ * (Astryx does so only for lowercase `http(s)://`); images aren't loaded.
+ */
 export const MARKDOWN_COMPONENTS: MarkdownComponents = {
   link: ({ href, children }) => (
     <Link href={href} target="_blank" rel="noopener noreferrer">

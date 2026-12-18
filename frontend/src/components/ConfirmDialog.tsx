@@ -16,9 +16,11 @@ import type { ConfirmSpec } from '../lib/agentKeys';
  */
 export function ConfirmDialog({
   spec,
+  children,
   onConfirm,
   onClose,
 }: {
+  children?: React.ReactNode;
   /** Open while set. */
   spec: Omit<ConfirmSpec, 'subject'> | null;
   onConfirm: (option: boolean) => void;
@@ -68,6 +70,7 @@ export function ConfirmDialog({
               <Text id={descriptionId} className="[overflow-wrap:anywhere]">
                 {spec?.description}
               </Text>
+              {children}
               {spec?.option && (
                 <Switch
                   label={spec.option.label}
@@ -82,8 +85,8 @@ export function ConfirmDialog({
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2} hAlign="end" vAlign="center">
-              <HStack gap={3} vAlign="center" className="mr-auto">
+            <HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">
+              <HStack gap={3} vAlign="center" className="mr-auto max-sm:hidden">
                 <KeyHint keys={['y']} label="confirm" />
                 <KeyHint keys={['n']} label="back" />
               </HStack>

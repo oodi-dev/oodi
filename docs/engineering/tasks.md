@@ -194,9 +194,10 @@ together and records `task.accepted` in team mode. Plain cleanup leaves
 The text stays in the step history until deletion. In the Agents view,
 `reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
 The detail renders it through the same `AgentMarkdown` component as chat.
-Accept (`m`) requests safe cleanup first. Only a refusal offering the force
-command can open the discard confirmation. The warning includes file names
-and sample commit IDs and subjects.
+Accept (`m`) requests safe cleanup first. The task action endpoint returns
+HTTP 409 with `WorkspaceError` for forceable refusals when the client requests
+JSON. The browser lists each reason with its own samples and omitted count.
+If the user left the task before the response, a toast explains the refusal.
 
 ## Pull request tasks
 

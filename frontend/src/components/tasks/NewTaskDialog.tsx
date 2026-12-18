@@ -144,10 +144,9 @@ function loadDefaults(): TaskSpec {
   return spec;
 }
 
-function saveDefaults(spec: TaskSpec) {
+function saveDefaults(spec: TaskSpec, merge: MergeMode) {
   try {
-    const { repo, plan, implementer, stages, outcome, planner_questions, implementer_questions, reviewer_questions } =
-      spec;
+    const { repo, plan, implementer, stages, planner_questions, implementer_questions, reviewer_questions } = spec;
     localStorage.setItem(
       DEFAULTS_KEY,
       JSON.stringify({
@@ -155,7 +154,7 @@ function saveDefaults(spec: TaskSpec) {
         plan,
         implementer,
         stages,
-        outcome,
+        outcome: { type: 'pull_request', merge },
         planner_questions,
         implementer_questions,
         reviewer_questions,
@@ -706,10 +705,16 @@ export function NewTaskForm({
   ];
   const models = useAgentModels(isOpen && isActive, agents);
 
+  const lastMerge = useRef<MergeMode>('manual');
+  useLayoutEffect(() => {
+    if (spec.outcome.type === 'pull_request') lastMerge.current = spec.outcome.merge;
+  }, [spec.outcome]);
   const wasOpen = useRef(false);
   // Before paint, so the dialog never shows the last form's values.
   useLayoutEffect(() => {
     if (isOpen && !wasOpen.current) {
+      const defaults = loadDefaults();
+      lastMerge.current = defaults.outcome.type === 'pull_request' ? defaults.outcome.merge : 'manual';
       setError(null);
       setEpic(draft ? draft.epic : promote ? null : presetEpic);
       if (draft) {
@@ -732,7 +737,6 @@ export function NewTaskForm({
         );
       } else if (promote) {
         // Its agent, if it has one, so the first step can go to it.
-        const defaults = loadDefaults();
         const agent: AgentSpec | null = promote.agent
           ? { cli: promote.agent.cli, model: promote.agent.model, effort: promote.agent.effort }
           : null;
@@ -750,7 +754,7 @@ export function NewTaskForm({
         setLink(null);
       } else {
         // Each new task starts from the defaults.
-        setSpec({ ...loadDefaults(), title: '', body: '' });
+        setSpec({ ...defaults, title: '', body: '' });
         setDependencies([]);
         setProfileName('');
         setLink(null);
@@ -849,7 +853,7 @@ export function NewTaskForm({
       setError({ title, description: failure });
       return;
     }
-    if (!draft) saveDefaults(task);
+    if (!draft) saveDefaults(task, lastMerge.current);
     const title = task.title.trim();
     useStore.getState().showToast(mode === 'draft' ? `Draft saved: ${title}` : `Task queued: ${title}`, 'success');
     onDone();
@@ -982,7 +986,8 @@ export function NewTaskForm({
                   value={spec.outcome.type}
                   onChange={(type) =>
                     update({
-                      outcome: type === 'report' ? { type: 'report' } : { type: 'pull_request', merge: 'manual' },
+                      outcome:
+                        type === 'report' ? { type: 'report' } : { type: 'pull_request', merge: lastMerge.current },
                     })
                   }
                 />

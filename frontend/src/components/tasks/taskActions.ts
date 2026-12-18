@@ -140,6 +140,9 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
     title: 'Remove the worktree?',
     description:
       `Removes ${workspace?.worktree ?? 'the worktree'}, its window, and uncommitted changes in it. The branch ${workspace?.branch ?? ''} stays.` +
+      (task.phase === 'ready' && task.outcome.type === 'report'
+        ? ' This ends the task without accepting the report. You cannot accept it later. Choose Accept instead to deliver the report.'
+        : '') +
       // Unmerged, the task ends as if canceled.
       (task.phase === 'ready' && task.pr?.status !== 'merged' ? dependentsNote(task, tasks) : ''),
     actionLabel: 'Remove worktree',
@@ -204,15 +207,17 @@ const FOLLOW_UPS: Partial<Record<Step['kind'], [string, string]>> = {
 };
 
 export function confirmRestart(task: Task, step: Step): ConfirmSpec {
+  const report = task.outcome.type === 'report';
   const followUp = followsUp(task, step.kind) && FOLLOW_UPS[step.kind];
+  let description = 'Closes the step’s pane, stopping its agent, and starts a new agent for the step.';
+  if (followUp) {
+    const request = report && step.kind === 'implement' ? 'request to research according to the plan' : followUp[0];
+    const agent = report && followUp[1] === 'implementer' ? 'researcher' : followUp[1];
+    description = `Sends the ${request} to the ${agent} again, or starts a new ${agent} if it stopped or its pane was closed.`;
+  } else if (!report) description += ' Changes it committed stay.';
   return {
-    title: `Restart ${stepLabel(step, task.outcome.type === 'report')}?`,
-    description:
-      task.outcome.type === 'report' && !['plan', 'plan_review', 'revise'].includes(step.kind)
-        ? 'Asks the agent to repeat this step, starting a new agent if needed.'
-        : followUp
-          ? `Sends the ${followUp[0]} to the ${followUp[1]} again, or starts a new ${followUp[1]} if it stopped or its pane was closed.`
-          : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.',
+    title: `Restart ${stepLabel(step, report)}?`,
+    description,
     actionLabel: 'Restart step',
     subject: `${subject(task)}-step-${task.steps.indexOf(step)}`,
   };

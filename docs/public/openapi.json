@@ -3813,11 +3813,16 @@
             }
           },
           "409": {
-            "description": "The task's state doesn't allow it now, it couldn't be saved, or Git or the forge failed",
+            "description": "The task's state doesn't allow the action, it couldn't be saved, or Git or the forge failed. For report acceptance requiring confirmation, request application/json to receive the cleanup reasons.",
             "content": {
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceError"
                 }
               }
             }
@@ -9914,6 +9919,7 @@
             "description": "Commits no other branch, tag, or remote branch has, which deleting\nthe branch, or removing a detached checkout, loses.",
             "required": [
               "count",
+              "examples",
               "kind"
             ],
             "properties": {
@@ -9929,10 +9935,36 @@
                 ],
                 "description": "`None` for a detached checkout, whose commits no branch keeps."
               },
+              "examples": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Sample commit IDs and subjects when accepting a report."
+              },
               "kind": {
                 "type": "string",
                 "enum": [
                   "commits"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Git requires force to remove the worktree, for example with submodules.",
+            "required": [
+              "error",
+              "kind"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "removal"
                 ]
               }
             }

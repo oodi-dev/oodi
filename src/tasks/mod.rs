@@ -36,6 +36,7 @@ use uuid::Uuid;
 use crate::epics::EpicId;
 use crate::saved_state::{unsaved, Saver, Saving, Stored};
 use crate::telemetry::{Accepted, AgentUsage};
+use crate::workspaces::control::WorkspaceError;
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase, Workspaces};
 use crate::AppState;
 use control::CreateError;
@@ -3424,6 +3425,17 @@ pub async fn act_within(
     action: TaskAction,
     within: Option<Within>,
 ) -> Result<Option<TaskId>, String> {
+    act_detailed(state, id, action, within)
+        .await
+        .map_err(|e| e.into_message())
+}
+
+async fn act_detailed(
+    state: &AppState,
+    id: TaskId,
+    action: TaskAction,
+    within: Option<Within>,
+) -> Result<Option<TaskId>, WorkspaceError> {
     let planner_work = within.is_some() && action.planner_work();
     if within.is_some()
         && !planner_work
@@ -3461,7 +3473,7 @@ pub async fn act_within(
         }
         let available = match crate::team::RunAs::member(owner).await {
             Ok(_) => true,
-            Err(error) if planner_work || switch => return Err(error),
+            Err(error) if planner_work || switch => return Err(error.into()),
             Err(_) => false,
         };
         let acts_as = acts_as(&action, owner, available, actor);
@@ -3504,7 +3516,7 @@ async fn act_inner(
     action: TaskAction,
     within: Option<Within>,
     actor: Option<Uuid>,
-) -> Result<Option<TaskId>, String> {
+) -> Result<Option<TaskId>, WorkspaceError> {
     let allows = |epics: &crate::epics::Epics, task: &Task, starts: bool| {
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
@@ -3862,7 +3874,7 @@ async fn act_inner(
                 return Err("No review stages given".into());
             }
             if stages.len() > MAX_STAGES {
-                return Err(format!("At most {MAX_STAGES} review stages"));
+                return Err(format!("At most {MAX_STAGES} review stages").into());
             }
             let stages = stages
                 .iter()
@@ -3914,7 +3926,9 @@ async fn act_inner(
             mgr.tasks.wake();
             Ok(())
         }
-        TaskAction::Accept { force } => runner::accept(state, &task, force).await,
+        TaskAction::Accept { force } => {
+            return runner::accept(state, &task, force).await.map(|()| None)
+        }
         TaskAction::Merge => match runner::merge(state, id, false).await? {
             true => Ok(()),
             false => Err("The task isn't ready to merge".into()),
@@ -3984,7 +3998,8 @@ async fn act_inner(
             if let Some(ws) = task.released_workspace {
                 return Err(format!(
                     "The task handed its workspace back as W{ws}; clean that up instead"
-                ));
+                )
+                .into());
             }
             if !matches!(
                 task.phase,
@@ -4129,14 +4144,14 @@ async fn act_inner(
         }
         TaskAction::Duplicate => {
             let mgr = state.read().await;
-            return duplicate(&mgr, id, actor).map(Some);
+            return duplicate(&mgr, id, actor).map(Some).map_err(Into::into);
         }
         TaskAction::SetEpic { epic } => {
             let mgr = state.read().await;
             mgr.tasks.set_epic(id, epic, &mgr.epics)
         }
     };
-    done.map(|()| None)
+    done.map(|()| None).map_err(Into::into)
 }
 
 /// Saves a draft like finished task `id`, as it ran, depending on what it

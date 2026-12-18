@@ -832,10 +832,6 @@ const RowView = memo(function RowView({
 });
 
 /**
- * Every link opens in a new tab without access to oodi, whatever its form
- * (Astryx does so only for lowercase `http(s)://`); images aren't loaded.
- */
-/**
  * Loads KaTeX while the pane's math is on. A failed load turns it off, so the
  * toggle shows the source it leaves; turning it on again retries.
  */

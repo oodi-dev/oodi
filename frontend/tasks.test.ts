@@ -1,9 +1,9 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
+import { confirmRestart } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type Readiness, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
-  acceptanceLoss,
   agentLabel,
   applyProfile,
   cancelEffects,
@@ -406,13 +406,20 @@ function round(after: number, state: Task['check_rounds'][number]['state'], chan
   };
 }
 
-test('only an explicit discard option for the same report offers force', () => {
-  const refusal = 'Cannot accept the report because locked';
-  const offered = 'Cannot accept the report because changes. To discard the worktree and its contents, run `oodi task accept 12 --force`';
-  expect(acceptanceLoss(12, null)).toBeNull();
-  expect(acceptanceLoss(12, refusal)).toBeNull();
-  expect(acceptanceLoss(1, offered)).toBeNull();
-  expect(acceptanceLoss(12, offered)).toBe('changes');
+test('report restarts distinguish new agents from follow-ups', () => {
+  const report = task(1, { outcome: { type: 'report' } });
+  for (const kind of ['implement', 'review'] as const) {
+    const prompt = confirmRestart(report, step(kind));
+    expect(prompt.description).toContain('stopping its agent');
+    expect(prompt.description).not.toContain('committed');
+  }
+  for (const kind of ['self_review', 'fix'] as const) {
+    const prompt = confirmRestart(report, step(kind));
+    expect(prompt.description).toContain('to the researcher again');
+  }
+  report.planner_implements = true;
+  expect(confirmRestart(report, step('implement')).description).toContain('request to research');
+  expect(confirmRestart(task(2), step('implement')).description).toContain('Changes it committed stay.');
 });
 
 test('reports keep the latest complete version through findings and skipped steps', () => {

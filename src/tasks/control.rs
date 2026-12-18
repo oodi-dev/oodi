@@ -437,6 +437,31 @@ pub async fn act(
     id: TaskId,
     action: TaskAction,
 ) -> Result<Option<TaskSummary>, String> {
+    act_detailed(state, caller, id, action)
+        .await
+        .map_err(|e| e.into_message())
+}
+
+pub(super) async fn act_detailed(
+    state: &AppState,
+    caller: TaskCaller,
+    id: TaskId,
+    action: TaskAction,
+) -> Result<Option<TaskSummary>, super::WorkspaceError> {
+    let within = action_scope(state, caller, id, &action).await?;
+    let Some(created) = super::act_detailed(state, id, action, within).await? else {
+        return Ok(None);
+    };
+    let task = state.read().await.tasks.placed(created);
+    Ok(task.map(|task| (&task).into()))
+}
+
+async fn action_scope(
+    state: &AppState,
+    caller: TaskCaller,
+    id: TaskId,
+    action: &TaskAction,
+) -> Result<Option<super::Within>, String> {
     let (blocked, epic) = {
         let mgr = state.read().await;
         let task = mgr.tasks.get(id);
@@ -445,7 +470,7 @@ pub async fn act(
             task.and_then(|t| t.epic),
         )
     };
-    let starts = match &action {
+    let starts = match action {
         TaskAction::Start { .. } => true,
         TaskAction::SetDependencies { .. } => blocked,
         _ => false,
@@ -454,7 +479,7 @@ pub async fn act(
     match role_and_pane(state, caller).await {
         Some((Role::Task(task), _)) if starts => return Err(task_refusal(task)),
         Some((Role::Task(task), _)) => {
-            if let Some(what) = changes_tasks(&action) {
+            if let Some(what) = changes_tasks(action) {
                 return Err(format!(
                     "This pane belongs to task {task}, and a task's agents can't {what}. Suggest \
 it to the user, or in your report, instead."
@@ -462,7 +487,7 @@ it to the user, or in your report, instead."
             }
         }
         Some((Role::Planner(own), pane)) => {
-            let allowed = match &action {
+            let allowed = match action {
                 TaskAction::UpdateDraft { epic: moved, .. }
                 | TaskAction::Start { epic: moved, .. } => {
                     moved.is_none_or(|moved| moved == Some(own))
@@ -473,7 +498,7 @@ it to the user, or in your report, instead."
             if !allowed {
                 return Err(format!(
                     "This pane is epic E{own}'s planner's, which can't {}. Ask the user to.",
-                    action_name(&action)
+                    action_name(action)
                 ));
             }
             let epic = epic.ok_or_else(|| {
@@ -491,11 +516,7 @@ in an epic."
         }
         _ => {}
     }
-    let Some(created) = super::act_within(state, id, action, within).await? else {
-        return Ok(None);
-    };
-    let task = state.read().await.tasks.placed(created);
-    Ok(task.map(|task| (&task).into()))
+    Ok(within)
 }
 
 /// What `action` does, if it edits, reorders, cancels, deletes, copies, or

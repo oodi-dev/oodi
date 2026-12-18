@@ -34,6 +34,7 @@ import { NARROW_QUERY } from '../../lib/touch';
 import { getAnimations } from '../../state/configDefaults';
 import type {
   ChecksRound,
+  CleanupReason,
   FailedCheck,
   MergeMode,
   Report,
@@ -67,7 +68,6 @@ import {
   paneRole,
   permissionsLabel,
   rowStage,
-  acceptanceLoss,
   reportText,
   rowTiming,
   stepAgent,
@@ -92,6 +92,8 @@ import {
 } from '../../lib/tasks';
 import { NewTaskDialog } from './NewTaskDialog';
 import type { NewRequest } from '../../lib/newItem';
+import { acceptReport, describeReason } from '../../lib/workspaces';
+
 import { AgentMarkdown } from '../AgentMarkdown';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { AddReviewDialog } from './AddReviewDialog';
@@ -661,15 +663,12 @@ export function TasksView({
     });
   };
 
-  const [loss, setLoss] = useState<{ id: number; message: string; steps: number; source: string | null } | null>(null);
-  const confirmLoss =
-    loss &&
-    selected?.id === loss.id &&
-    selected.phase === 'ready' &&
-    selected.steps.length === loss.steps &&
-    reportText(selected) === loss.source
-      ? loss
-      : null;
+  const currentSelection = useRef(current);
+  useLayoutEffect(() => {
+    currentSelection.current = current;
+  }, [current]);
+  const [loss, setLoss] = useState<ReportLoss | null>(null);
+  const confirmLoss = loss && stillReady(current, loss) ? loss : null;
   useEffect(() => {
     if (loss && !confirmLoss) setLoss(null);
   }, [loss, confirmLoss]);
@@ -682,16 +681,20 @@ export function TasksView({
     sent.current.add(key);
     setBusy(new Set(sent.current));
     try {
-      const error = await request({ type: 'task_action', id, action });
-      const message = action.type === 'accept' && !action.force ? acceptanceLoss(id, error) : null;
-      if (message && selected?.id === id) {
-        setLoss({
-          id,
-          message,
-          steps: selected.steps.length,
-          source: reportText(selected),
-        });
+      if (action.type !== 'accept') {
+        await request({ type: 'task_action', id, action });
+        return;
       }
+      const result = await acceptReport(id, action.force);
+      if (result.ok) return;
+      if (!action.force && result.reasons.length && current?.id === id) {
+        const refusal = { id, reasons: result.reasons, steps: current.steps.length, source: reportText(current) };
+        if (rootRef.current?.checkVisibility() && stillReady(currentSelection.current, refusal)) {
+          setLoss(refusal);
+          return;
+        }
+      }
+      useStore.getState().showToast(`Task #${id}: ${result.error}`, 'error');
     } finally {
       sent.current.delete(key);
       setBusy(new Set(sent.current));
@@ -1407,7 +1410,8 @@ export function TasksView({
           confirmLoss
             ? {
                 title: `Accept report #${confirmLoss.id} and discard work?`,
-                description: `In this worktree, ${confirmLoss.message}. Accepting removes the worktree and branch, discards this work and stops running programs.`,
+                description:
+                  'Accepting removes the worktree and branch, discards this work and stops programs running there.',
                 actionLabel: 'Discard and accept',
               }
             : null
@@ -1417,7 +1421,11 @@ export function TasksView({
           if (confirmLoss) void act(confirmLoss.id, { type: 'accept', force: true });
           setLoss(null);
         }}
-      />
+      >
+        {confirmLoss?.reasons.map((reason, index) => (
+          <LossReason key={index} reason={reason} />
+        ))}
+      </ConfirmDialog>
       <AddReviewDialog
         task={tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null}
         onClose={() => setAddingTo(null)}
@@ -1998,6 +2006,42 @@ function TaskDetail({
         />
       </div>
     </AgentSplit>
+  );
+}
+
+interface ReportLoss {
+  id: number;
+  steps: number;
+  source: string | null;
+  reasons: CleanupReason[];
+}
+
+function stillReady(task: Task | undefined, loss: ReportLoss) {
+  return (
+    task?.id === loss.id &&
+    task.phase === 'ready' &&
+    task.steps.length === loss.steps &&
+    reportText(task) === loss.source
+  );
+}
+
+function LossReason({ reason }: { reason: CleanupReason }) {
+  const items = reason.kind === 'changes' ? reason.files : reason.kind === 'commits' ? reason.examples : [];
+  const more = 'count' in reason ? reason.count - items.length : 0;
+  return (
+    <div className="[overflow-wrap:anywhere]" data-report-loss={reason.kind}>
+      <Text type="label">{describeReason(reason)}</Text>
+      {items.length > 0 && (
+        <ul className="list-disc pl-5">
+          {items.map((item, i) => (
+            <li className="btm-mono" key={i}>
+              {item}
+            </li>
+          ))}
+          {more > 0 && <li>and {more} more</li>}
+        </ul>
+      )}
+    </div>
   );
 }
 

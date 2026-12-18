@@ -195,7 +195,7 @@ pub(crate) async fn wait_for_task(
         (status = 200, description = "The draft `duplicate` created", body = TaskSummary),
         (status = 204, description = "Done; a merge may only be queued"),
         (status = 404, description = "No such task", body = String, content_type = "text/plain"),
-        (status = 409, description = "The task's state doesn't allow it now, it couldn't be saved, or Git or the forge failed", body = String, content_type = "text/plain"),
+        (status = 409, description = "The task's state doesn't allow the action, it couldn't be saved, or Git or the forge failed. For report acceptance requiring confirmation, request application/json to receive the cleanup reasons.", content((String = "text/plain"), (crate::workspaces::control::WorkspaceError = "application/json"))),
     ),
 ))]
 pub(crate) async fn task_action(
@@ -212,10 +212,18 @@ pub(crate) async fn task_action(
         &headers,
         peer.map(|axum::Extension(ConnectInfo(addr))| addr),
     );
-    match control::act(&state, caller, id, action).await {
+    match control::act_detailed(&state, caller, id, action).await {
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Ok(Some(created)) => Json(created).into_response(),
-        Err(error) => (StatusCode::CONFLICT, error).into_response(),
+        Err(error)
+            if !error.reasons.is_empty()
+                && headers
+                    .get(axum::http::header::ACCEPT)
+                    .is_some_and(|value| value == "application/json") =>
+        {
+            (StatusCode::CONFLICT, Json(error)).into_response()
+        }
+        Err(error) => (StatusCode::CONFLICT, error.into_message()).into_response(),
     }
 }
 

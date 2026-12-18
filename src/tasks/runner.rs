@@ -18,7 +18,11 @@ use super::{
 use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
 use crate::session::{AgentState, NotificationLevel, PaneAlert};
-use crate::workspaces::{self, Cleanup};
+use crate::workspaces::{
+    self,
+    control::{CleanupReason, WorkspaceError},
+    Cleanup,
+};
 use crate::ws::control::{broadcast_state, ServerMessage};
 use crate::AppState;
 
@@ -1469,22 +1473,7 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
                     pane_id,
                     since: now(),
                 });
-                let title = match task.steps.last() {
-                    Some(step)
-                        if task.outcome == Outcome::Report && task.phase == Phase::Running =>
-                    {
-                        let label = match step.kind {
-                            StepKind::Implement => "Research".into(),
-                            StepKind::Fix => format!("Revise {}", step.stage.unwrap_or(0) + 1),
-                            StepKind::Review | StepKind::SelfReview => {
-                                format!("Review {}", step.stage.unwrap_or(0) + 1)
-                            }
-                            _ => step_label(step),
-                        };
-                        format!("{} · {label}", task.title)
-                    }
-                    _ => task.title.clone(),
-                };
+                let title = attention_title(task);
                 return Some(Some((title, reason, message, pane_id)));
             }
         }
@@ -1883,6 +1872,27 @@ async fn mark_launched(
     marked == Some(true)
 }
 
+fn attention_title(task: &Task) -> String {
+    let Some(step) = task
+        .steps
+        .last()
+        .filter(|_| task.outcome == Outcome::Report && task.phase == Phase::Running)
+    else {
+        return task.title.clone();
+    };
+    let stage = step.stage.unwrap_or(0) + 1;
+    let label = match step.kind {
+        StepKind::Plan => "Plan".into(),
+        StepKind::PlanReview => "Review plan".into(),
+        StepKind::Revise => "Revise plan".into(),
+        StepKind::Implement => "Research".into(),
+        StepKind::Review | StepKind::SelfReview => format!("Review {stage}"),
+        StepKind::Fix => format!("Revise {stage}"),
+        StepKind::FixChecks | StepKind::ResolveConflicts => return task.title.clone(),
+    };
+    format!("{} · {label}", task.title)
+}
+
 fn step_label(step: &Step) -> String {
     let stage = step.stage.map(|s| s + 1).unwrap_or(1);
     match step.kind {
@@ -2277,15 +2287,21 @@ pub async fn clean_up(
     keep_branch: bool,
     force: bool,
 ) -> Result<(), String> {
-    cleanup(state, task, keep_branch, force, false).await
+    cleanup(state, task, keep_branch, force, false)
+        .await
+        .map_err(|e| e.error)
 }
 
-pub(super) async fn accept(state: &AppState, task: &Placed, force: bool) -> Result<(), String> {
+pub(super) async fn accept(
+    state: &AppState,
+    task: &Placed,
+    force: bool,
+) -> Result<(), WorkspaceError> {
     if task.readiness() != Some(Readiness::Report) || task.workspace.is_none() {
         return Err("Only a ready report task can be accepted".into());
     }
     if task.report_text().is_none() {
-        return Err(format!("No report was submitted. Add a review stage with `oodi task add-review {} self` to write one, or cancel the task.", task.id));
+        return Err(format!("No report was submitted. Add a review stage with `oodi task add-review {} self` to write one, or cancel the task.", task.id).into());
     }
     cleanup(state, task, false, force, true).await
 }
@@ -2296,7 +2312,7 @@ async fn cleanup(
     keep_branch: bool,
     force: bool,
     accept_report: bool,
-) -> Result<(), String> {
+) -> Result<(), WorkspaceError> {
     // As release and promotion take it. Then still the task's: a release
     // may have come first.
     let workspaces = state.read().await.workspaces.clone();
@@ -2307,7 +2323,7 @@ async fn cleanup(
                 .ok_or_else(|| format!("W{} is busy", ws.id))?;
             let owner = workspaces.get(ws.id).and_then(|w| w.owner);
             if owner != Some(workspaces::Owner::Task(task.id)) {
-                return Err(format!("W{} no longer belongs to the task", ws.id));
+                return Err(format!("W{} no longer belongs to the task", ws.id).into());
             }
             Some(claim)
         }
@@ -2322,19 +2338,25 @@ async fn cleanup(
         }
     }
     if accept_report {
-        if !force {
-            check_report_cleanup(state, task).await?;
-        }
         // A lock blocks even forced removal. Check before closing agents.
         if let Some(dir) = task.worktree().map(Path::new).filter(|dir| dir.exists()) {
             if let Err(error) = crate::worktree::check_removable(dir, force).await {
-                let hint = if !force && crate::worktree::check_removable(dir, true).await.is_ok() {
-                    format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task.id)
-                } else {
-                    String::new()
-                };
-                return Err(format!("Cannot accept the report because {error}{hint}"));
+                let forceable = !force && crate::worktree::check_removable(dir, true).await.is_ok();
+                let mut refusal =
+                    WorkspaceError::from(format!("Cannot accept the report because {error}"));
+                if forceable {
+                    // Prefer the specific losses to Git's general refusal.
+                    check_report_cleanup(state, task).await?;
+                    refusal.error.push_str(&format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task.id));
+                    refusal.reasons.push(CleanupReason::Removal {
+                        error: error.to_string(),
+                    });
+                }
+                return Err(refusal);
             }
+        }
+        if !force {
+            check_report_cleanup(state, task).await?;
         }
     }
     let stopping = {
@@ -2356,7 +2378,12 @@ async fn cleanup(
         broadcast_state(&mgr);
     }
     let Some(workspace) = &task.workspace else {
-        return state.read().await.tasks.cleaned_up_unplaced(task.id);
+        return state
+            .read()
+            .await
+            .tasks
+            .cleaned_up_unplaced(task.id)
+            .map_err(Into::into);
     };
     let merged = task
         .pr
@@ -2373,22 +2400,16 @@ async fn cleanup(
         renamable: task.pr.is_none(),
         delete_remote: merged,
     };
-    workspaces::clean_up(state, workspace.id, how).await
+    workspaces::clean_up(state, workspace.id, how)
+        .await
+        .map_err(Into::into)
 }
 
-async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), String> {
-    use workspaces::control::{
-        describe_reasons, git_holds_with_examples, CleanupReason, RunningProgram,
-    };
+async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), WorkspaceError> {
+    use workspaces::control::{describe_reasons, git_holds_with_examples, RunningProgram};
 
     let ws = task.workspace.as_ref().ok_or("Missing report workspace")?;
-    let mut examples = Vec::new();
-    let mut reasons = git_holds_with_examples(ws, false, Some(&mut examples)).await;
-    for reason in &reasons {
-        if let CleanupReason::Changes { files, .. } = reason {
-            examples.extend(files.iter().cloned());
-        }
-    }
+    let mut reasons = git_holds_with_examples(ws, false, true).await;
     if let Some(dir) = task.worktree().map(Path::new).filter(|dir| dir.exists()) {
         // Match remove_at, excluding the agents acceptance will stop.
         let agents = task.agent_panes();
@@ -2409,15 +2430,11 @@ async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), Str
         }
     }
     if !reasons.is_empty() {
-        let details = if examples.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", examples.join(", "))
-        };
-        return Err(format!(
-            "Cannot accept the report because {}{details}. Save the work and stop any programs first, or run `oodi task accept {} --force` to discard the work and stop programs in the worktree.",
+        let error = format!(
+            "Cannot accept the report because {}. Save the work and stop any programs first, or run `oodi task accept {} --force` to discard the work and stop programs in the worktree.",
             describe_reasons(&reasons), task.id
-        ));
+        );
+        return Err(WorkspaceError { error, reasons });
     }
     Ok(())
 }
@@ -2432,6 +2449,26 @@ mod tests {
             cli,
             model: None,
             effort: None,
+        }
+    }
+
+    #[test]
+    fn attention_names_only_report_steps() {
+        let mut task = task_of(&[]);
+        task.phase = Phase::Running;
+        for (kind, label) in [
+            (StepKind::PlanReview, "Review plan"),
+            (StepKind::Implement, "Research"),
+            (StepKind::Review, "Review 2"),
+            (StepKind::SelfReview, "Review 2"),
+            (StepKind::Fix, "Revise 2"),
+        ] {
+            task.steps
+                .push(Step::new(kind, Some(1), task.implementer.clone()));
+            task.outcome = Outcome::Report;
+            assert_eq!(attention_title(&task), format!("t · {label}"));
+            task.outcome = Outcome::default();
+            assert_eq!(attention_title(&task), "t");
         }
     }
 
@@ -4667,11 +4704,14 @@ mod tests {
         )
         .await
         .unwrap();
+        std::fs::write(dir.join("dirty"), "experiment").unwrap();
         for force in [false, true] {
-            let error = act(&state, id, TaskAction::Accept { force })
-                .await
-                .unwrap_err();
-            assert!(error.contains("locked"), "{error}");
+            let refusal =
+                crate::tasks::act_detailed(&state, id, TaskAction::Accept { force }, None)
+                    .await
+                    .unwrap_err();
+            assert!(refusal.error.contains("locked"), "{refusal:?}");
+            assert!(refusal.reasons.is_empty());
             assert!(state.read().await.find_pane(pane).is_some());
             assert!(!get(&state, id).await.accepted);
         }
@@ -4842,6 +4882,10 @@ mod tests {
         let error = act(&state, id, accept).await.unwrap_err();
         assert!(
             error.contains("1 commit") && error.contains("accept 1 --force"),
+            "{error}"
+        );
+        assert!(
+            error.contains("Commits: ") && error.contains("experiment"),
             "{error}"
         );
         assert!(!error.contains("keep the branch") && !error.contains("Clean it up"));
