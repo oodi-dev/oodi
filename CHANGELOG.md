@@ -12,6 +12,9 @@ actions, saved state, and API types can change in any release.
 
 - Create, review, copy and accept Markdown reports in the Agents view
   ([#503](https://github.com/oodi-dev/oodi/pull/503)).
+- Read a report task's Markdown with `oodi task show ID --report`. Dependent agents
+  get the command, and epic logs preview accepted reports
+  ([#502](https://github.com/oodi-dev/oodi/pull/502)).
 - Tasks can deliver a reviewed Markdown report. Use `oodi task create --report`
   and `oodi task accept` to release dependent tasks. Existing tasks and profiles
   reset to manual merging

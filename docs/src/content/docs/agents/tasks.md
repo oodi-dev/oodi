@@ -776,10 +776,13 @@ to proceed. The accepted report stays available until you delete the task.
 ```sh
 id=$(oodi task create 'Compare startup times' 'Measure cold and warm starts.' --report --review codex)
 oodi task wait "$id" --timeout 3600
-oodi task show "$id"
+oodi task show "$id" --report
 ```
 
-The report is the latest complete text in the step summaries. A review
+The command prints only the latest complete Markdown. It fails if the
+task has no report yet or delivers a pull request. Each new agent of a
+dependent task gets the command and title for each accepted report it
+directly depends on, whether or not the tasks belong to an epic. A review
 that passes findings back to the researcher leaves the previous text in
 place. Each revision includes the whole report, up to 65,536 bytes.
 Use `oodi task add-review "$id" self` to send a ready report back for

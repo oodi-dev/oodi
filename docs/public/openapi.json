@@ -15089,7 +15089,7 @@
             "items": {
               "$ref": "#/components/schemas/u64"
             },
-            "description": "The task's direct dependencies in the epic, whose log entries it\nquotes while `log.md` is by reference."
+            "description": "The task's direct pull request dependencies in the epic, whose entries it\nquotes while `log.md` is by reference."
           },
           "tokens": {
             "type": [

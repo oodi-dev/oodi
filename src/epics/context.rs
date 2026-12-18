@@ -36,7 +36,7 @@ pub struct Quoted {
     pub commit: String,
     #[serde(default)]
     pub by_reference: BTreeSet<String>,
-    /// The task's direct dependencies in the epic, whose log entries it
+    /// The task's direct pull request dependencies in the epic, whose entries it
     /// quotes while `log.md` is by reference.
     #[serde(default)]
     #[cfg_attr(test, ts(type = "Array<number>"))]
@@ -232,6 +232,7 @@ fn standing(task: &Task) -> String {
         Phase::Merged | Phase::Done if merged => "merged",
         Phase::Merged => "merged",
         Phase::Done if task.accepted => "accepted",
+        Phase::Done if task.outcome == Outcome::Report => "canceled",
         Phase::Done => "done",
         Phase::Canceled => "canceled",
         Phase::Draft => "draft",
@@ -322,13 +323,14 @@ fn other_line(task: &Task) -> String {
 
 /// Epic `id`'s tasks but `except`, as they stand now.
 pub(crate) async fn others(state: &AppState, id: EpicId, except: Option<u64>) -> Vec<String> {
-    let mut tasks = state.read().await.tasks.list();
-    tasks.sort_by_key(|t| t.id);
-    tasks
-        .iter()
-        .filter(|t| t.epic == Some(id) && Some(t.id) != except)
-        .map(other_line)
-        .collect()
+    state.read().await.tasks.with_tasks(|tasks| {
+        let mut others: Vec<_> = tasks
+            .iter()
+            .filter(|t| t.epic == Some(id) && Some(t.id) != except)
+            .collect();
+        others.sort_unstable_by_key(|t| t.id);
+        others.into_iter().map(other_line).collect()
+    })
 }
 
 /// What epic `id` would have a prompt quote now: its folder's head, with
@@ -368,7 +370,7 @@ async fn quote(state: &AppState, id: EpicId, dependencies: Vec<TaskId>) -> Resul
 
 /// What `step`'s prompt quotes: what it recorded, else, for a task in an
 /// epic, what its epic would have it quote now, with the log entries of
-/// the task's direct dependencies in that epic.
+/// the task's direct pull request dependencies in that epic.
 pub async fn quote_for(
     state: &AppState,
     task: &Task,
@@ -380,14 +382,12 @@ pub async fn quote_for(
     let Some(id) = task.epic else {
         return Ok(None);
     };
-    let dependencies = {
-        let mgr = state.read().await;
-        task.dependencies
-            .iter()
-            .map(|d| d.task)
-            .filter(|dep| mgr.tasks.get(*dep).is_some_and(|t| t.epic == Some(id)))
+    let dependencies = state.read().await.tasks.with_tasks(|tasks| {
+        task.direct_dependencies(tasks)
+            .filter(|t| t.epic == Some(id) && t.outcome != Outcome::Report)
+            .map(|t| t.id)
             .collect()
-    };
+    });
     quote(state, id, dependencies).await.map(Some)
 }
 
@@ -695,6 +695,10 @@ mod tests {
         assert_eq!(standing(&task), "revising the report");
         task.phase = Phase::Ready;
         assert_eq!(standing(&task), "missing report");
+        task.phase = Phase::Done;
+        assert_eq!(standing(&task), "canceled");
+        task.accepted = true;
+        assert_eq!(standing(&task), "accepted");
     }
 
     #[test]

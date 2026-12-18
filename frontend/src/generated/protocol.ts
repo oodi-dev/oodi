@@ -2420,7 +2420,7 @@ owner: string | null, };
 // prettier-ignore
 export type Quoted = { epic: number, commit: string, by_reference: Array<string>,
 /**
- * The task's direct dependencies in the epic, whose log entries it
+ * The task's direct pull request dependencies in the epic, whose entries it
  * quotes while `log.md` is by reference.
  */
 dependencies: Array<number>,

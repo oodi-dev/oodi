@@ -225,10 +225,11 @@ changes, and when a step starts, as `oodi`, so each step's agent sees a
 fixed version and its history shows who changed what. The epic's page shows
 that history, or run `git log` in the folder.
 
-When a task finishes (merged, done, or canceled), oodi appends an entry to
-`log.md`: the task, its outcome, its pull request, and its implementer's
-reports. That happens before any task in the epic that depends on it
-starts its next step, so a dependent's prompt can quote it.
+When a task finishes, oodi adds its title and outcome to `log.md`.
+For a pull request, the entry includes the link and the implementer's
+reports. For an accepted report, it gives a short preview and the command
+`oodi task show ID --report` to read the full Markdown. oodi writes the entry
+before a dependent task in the epic starts its next step.
 
 ## What agents get
 
@@ -241,8 +242,10 @@ Each agent's first prompt quotes the epic after the task's description:
   read when it needs them (`log.md` by its number of entries, and whether
   it holds a compaction's summary, as its first line is just the oldest
   entry's heading);
-- while `log.md` is listed by reference, the log entries of the tasks this
-  task directly depends on in the epic, in full;
+- while `log.md` is listed by reference, the full log entries of direct
+  pull request dependencies in the epic;
+- commands to read accepted reports from direct dependencies, even
+  those outside the epic;
 - the epic's other tasks, with their state and pull request. A task in
   progress names its current step ("implementing", "fixing failed
   checks"), a task whose pull request is out names what it waits on

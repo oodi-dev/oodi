@@ -2245,6 +2245,14 @@ try {
   const profile = cli(['profile', 'save', 'Research', '--repo', repo, '--interface=tui', '--report',
     '--review=codex,fixer=implementer', '--review=codex', '--review=self']);
   assert.equal(profile.status, 0, profile.stderr);
+  for (const [flags, reason] of [[[], 'report task'], [['--report'], 'no report yet']] as const) {
+    const draft = cli(['create', 'Draft', 'Investigate.', '--repo', repo, '--draft', ...flags]);
+    assert.equal(draft.status, 0, draft.stderr);
+    const missing = cli(['show', draft.stdout.trim(), '--report']);
+    assert.equal(missing.status, 1);
+    assert.equal(missing.stdout, '');
+    assert(missing.stderr.includes(reason), missing.stderr);
+  }
   const research = cli(['create', 'Investigate', 'Check the evidence.', '--profile', 'Research']);
   assert.equal(research.status, 0, research.stderr);
   const reportId = research.stdout.trim();
@@ -2257,6 +2265,7 @@ try {
   assert.equal(ready.pr, null);
   assert.deepEqual(ready.steps.map((s: { kind: string }) => s.kind), ['implement', 'review', 'fix', 'review', 'self_review']);
   assert.equal(ready.steps.at(-1).report.summary, '# Final');
+  assert.equal(cli(['show', reportId, '--report']).stdout, '# Final');
   const accepted = cli(['accept', reportId]);
   assert.equal(accepted.status, 0, accepted.stderr);
   assert.equal(reportTask().accepted, true);

@@ -78,7 +78,7 @@ impl Progress {
                     &mut progress.canceled
                 }
                 (_, Some("merged")) => &mut progress.merged,
-                (_, Some("done")) => &mut progress.done,
+                (Phase::Done, _) => &mut progress.done,
                 (_, Some(_)) => &mut progress.canceled,
                 (Phase::Draft, _) => &mut progress.draft,
                 (Phase::Blocked, _) => &mut progress.blocked,

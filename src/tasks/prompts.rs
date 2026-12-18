@@ -140,8 +140,9 @@ fn plan_report_block(task: &Placed, tag: &str, text: &str, max: usize) -> String
     let excerpt = super::excerpt(text, max);
     let mut block = format!("<{tag}>\n{excerpt}\n</{tag}>");
     if text.len() > max {
+        let flag = if tag == "report" { " --report" } else { "" };
         block.push_str(&format!(
-            "\nRead the full {tag} with `oodi task show {}`.",
+            "\nRead the full {tag} with `oodi task show {}{flag}`.",
             task.id
         ));
     }
@@ -185,8 +186,44 @@ fn diff(task: &Placed) -> String {
     )
 }
 
+/// Read only the titles of delivered reports while the task store is locked.
+pub fn report_references(task: &super::Task, tasks: &[super::Task]) -> String {
+    let mut reports = String::new();
+    for source in task.direct_dependencies(tasks) {
+        if !source.accepted || source.phase != super::Phase::Done || source.report_text().is_none()
+        {
+            continue;
+        }
+        if reports.is_empty() {
+            reports.push_str("Accepted reports this task depends on:\n");
+        }
+        let title = source
+            .title
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        reports.push_str(&format!(
+            "- Task {0}, {title} — `oodi task show {0} --report`\n",
+            source.id
+        ));
+    }
+    reports
+}
+
+/// Add live report references only when launching a new agent.
+pub fn launch(task: &Placed, step: &Step, mut context: Context, mut reports: String) -> String {
+    if !reports.is_empty() {
+        if let Some(block) = context.block {
+            reports.push('\n');
+            reports.push_str(&block);
+        }
+        context.block = Some(reports);
+    }
+    start(task, step, &context)
+}
+
 /// The prompt that starts `step`'s agent, with `epic`'s block.
-pub fn start(task: &Placed, step: &Step, epic: &Context) -> String {
+fn start(task: &Placed, step: &Step, epic: &Context) -> String {
     if task.outcome == super::Outcome::Report && !step.kind.plans() {
         let role = if step.kind == StepKind::Review {
             "report reviewer"
@@ -913,6 +950,51 @@ mod tests {
     }
 
     #[test]
+    fn new_agents_only_get_live_accepted_report_references() {
+        let mut task = task(Fixer::Implementer);
+        task.dependencies = [2, 999, 1]
+            .map(|task| Dependency {
+                task,
+                on_cancel: OnCancel::Unblock,
+            })
+            .into();
+        let mut source = super::super::tests::task(1, Phase::Canceled);
+        source.outcome = Outcome::Report;
+        let mut research = Step::new(StepKind::Implement, None, source.implementer.clone());
+        research.report = Some(Report {
+            kind: ReportKind::Done,
+            summary: "Do not quote".into(),
+            findings: None,
+            by_user: false,
+        });
+        source.steps.push(research);
+        let step = Step::new(StepKind::Review, Some(0), task.implementer.clone());
+        let prompt = |tasks: &[Task]| {
+            launch(
+                &task,
+                &step,
+                Context::default(),
+                report_references(&task, tasks),
+            )
+        };
+        assert!(!prompt(std::slice::from_ref(&source)).contains("--report"));
+        source.phase = Phase::Done;
+        assert!(!prompt(std::slice::from_ref(&source)).contains("--report"));
+        source.accepted = true;
+        let mut other = source.clone();
+        other.id = 2;
+        other.title = "Other\nreport".into();
+        let text = prompt(&[source, other]);
+        assert!(text.contains("- Task 2, Other report — `oodi task show 2 --report`\n- Task 1, Fix it — `oodi task show 1 --report`"));
+        assert!(!text.contains("999") && !text.contains("Do not quote"));
+        assert!(!follow_up(
+            &task,
+            &Step::new(StepKind::SelfReview, Some(0), task.implementer.clone())
+        )
+        .contains("--report"));
+    }
+
+    #[test]
     fn implementer_learns_the_task_number_and_how_to_report() {
         let task = task(Fixer::Reviewer);
         let step = Step::new(StepKind::Implement, None, task.implementer.clone());
@@ -1269,7 +1351,18 @@ mod tests {
         *findings = "é".repeat(crate::pty::MAX_INPUT / 2);
         let text = follow_up(&task, &step);
         assert!(text.len() + "\x1b[200~\x1b[201~".len() <= crate::pty::MAX_INPUT);
-        assert!(text.contains("oodi task show 12"));
+        assert!(text.contains("Read the full findings with `oodi task show 12`"));
+    }
+
+    #[test]
+    fn truncated_reports_point_to_verbatim_markdown() {
+        let task = task(Fixer::Reviewer);
+        let long = "a".repeat(MAX_PLAN + 1);
+        let block = |tag| plan_report_block(&task, tag, &long, MAX_PLAN);
+        assert!(
+            block("report").ends_with("Read the full report with `oodi task show 12 --report`.")
+        );
+        assert!(block("plan").ends_with("Read the full plan with `oodi task show 12`."));
     }
 
     #[test]
