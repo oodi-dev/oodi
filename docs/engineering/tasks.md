@@ -220,6 +220,22 @@ leaves the title and body blank.
 
 ## Pull request tasks
 
+Before taking the state lock, `advance_step` compares the new head with the
+last earlier step head, falling back to the workspace's saved base commit.
+Planning steps without heads are skipped. Save `Step::changes_from` with
+`Step::head` when the trees differ. Keep unreadable ranges so the comparison
+can explain the error. Task broadcasts only read these fields.
+
+`git_compare` with `step: true` takes both commit IDs. It shares
+`file_git::step_trees` with the completion check. Walk first parents back
+to the start, reporting missing commits or rewritten history. For a single
+two-parent merge whose second parent belongs to the recorded base, merge
+that parent into the start with libgit2. Compare the resulting tree with the
+end to exclude upstream changes while keeping edits before and after the
+merge. This writes Git objects without changing refs, the worktree or its
+index. For conflicts, complex merges or an unverifiable base, compare the
+original endpoints and set `includes_base` so the preview warns the user.
+
 Prompts for steps that edit code ask agents to batch fixes and run the
 project's local checks and relevant browser tests before reporting.
 After each step oodi

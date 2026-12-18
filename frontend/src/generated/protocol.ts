@@ -1765,6 +1765,10 @@ started_at: number, ended_at: number | null, report: Report | null, reported_at:
  */
 head: string | null,
 /**
+ * Start of the step diff, absent for steps with no changes.
+ */
+changes_from: string | null,
+/**
  * An earlier agent started the step and was stopped.
  */
 restarted: boolean,

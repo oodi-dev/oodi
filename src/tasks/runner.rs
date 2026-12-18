@@ -2120,6 +2120,25 @@ async fn advance_step(
     head: Option<String>,
 ) -> Result<(), String> {
     let step = &task.steps[index];
+    let previous = task.steps[..index]
+        .iter()
+        .rev()
+        .find_map(|step| step.head.as_deref())
+        .or_else(|| task.base_commit());
+    let changes_from = match (previous, &head, task.worktree()) {
+        (Some(from), Some(to), Some(dir))
+            if crate::file_git::step_changed(
+                dir.into(),
+                from.into(),
+                to.clone(),
+                task.base().map(str::to_owned),
+            )
+            .await =>
+        {
+            Some(from.to_owned())
+        }
+        _ => None,
+    };
     // The lock keeps a cancel or restart from coming between.
     let mut mgr = state.write().await;
     let moved_on = mgr.tasks.update(task.id, |t| {
@@ -2135,6 +2154,7 @@ async fn advance_step(
         let step = &mut t.steps[index];
         step.ended_at = Some(now());
         step.head = head;
+        step.changes_from = changes_from;
         match next {
             Some(next) => t.steps.push(next),
             None => t.phase = Phase::Ready,

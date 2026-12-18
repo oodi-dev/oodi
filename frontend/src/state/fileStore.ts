@@ -4,6 +4,7 @@ import type {
   FileContent,
   FileSearchResult,
   SearchResult,
+  StepRange,
   GitStatusResult,
   GitLogResult,
   GitCommitDiffResult,
@@ -12,7 +13,7 @@ import type {
 } from '../protocol/file-messages';
 
 export type SearchMode = 'off' | 'files' | 'content';
-export type GitView = 'status' | 'log' | 'branch';
+export type GitView = 'status' | 'log' | 'branch' | StepRange;
 
 export interface YankRegister {
   paths: string[];

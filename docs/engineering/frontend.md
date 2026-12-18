@@ -98,6 +98,11 @@ shell or another pane in that window through the usual Agents navigation.
 Hide the action while the repository or worktree is missing, even if the
 workspace still records a path.
 
+Step buttons share the branch action's workspace checks and pane selection.
+`S` opens the focused View changes button or the latest changed step.
+A `StepRange` in the Git view selects a fixed comparison. Remount the
+preview on `B` so the branch starts polling without the step's fingerprint.
+
 ## Chat headers
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave

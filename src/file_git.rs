@@ -541,6 +541,8 @@ fn display_ref_name(name: &str) -> Option<(&'static str, String)> {
 pub struct Comparison {
     from: String,
     to: String,
+    #[serde(default)]
+    step: bool,
     fingerprint: Option<String>,
 }
 
@@ -548,6 +550,7 @@ pub struct Comparison {
 struct ComparisonResult {
     #[serde(flatten)]
     diff: GitCommitDiff,
+    includes_base: bool,
     base: String,
     from: String,
 }
@@ -574,7 +577,7 @@ pub async fn git_compare(
     .map_err(|e| e.to_string())?
 }
 
-fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
+fn branch_tip(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
     // A clone can name its only remote with --origin.
     let remotes = repo.remotes().map_err(|e| e.to_string())?;
     let remote = if remotes.len() == 1 {
@@ -620,6 +623,11 @@ fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid
             Some((name.to_owned(), commit.id()))
         })
         .ok_or_else(|| format!("Base {branch} was not found."))?;
+    Ok((name, tip))
+}
+
+fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
+    let (name, tip) = branch_tip(repo, recorded)?;
     let head = repo
         .head()
         .and_then(|head| head.peel_to_commit())
@@ -670,6 +678,74 @@ fn worktree_diff<'repo>(
     Ok(diff)
 }
 
+// Replay a single base merge onto the step's start, excluding the step's own commits.
+fn step_trees<'a>(
+    repo: &'a Repository,
+    from: Oid,
+    to: Oid,
+    base: Option<&str>,
+) -> Result<(git2::Tree<'a>, git2::Tree<'a>, bool), String> {
+    let commit = |id| {
+        repo.find_commit(id)
+            .map_err(|_| format!("Step commit {id} is missing. History may have been rewritten."))
+    };
+    let start = commit(from)?;
+    let end = commit(to)?;
+    let original = start.tree().map_err(|e| e.to_string())?;
+    let result = end.tree().map_err(|e| e.to_string())?;
+    let mut current = end;
+    let mut side = None;
+    let mut complex = false;
+    while current.id() != from {
+        if current.parent_count() == 0 {
+            return Err("Cannot compare this step because its history was rewritten.".into());
+        }
+        if current.parent_count() > 1 {
+            complex |= side.is_some() || current.parent_count() != 2;
+            side = Some(current.parent_id(1).map_err(|e| e.to_string())?);
+        }
+        current = current
+            .parent(0)
+            .map_err(|_| "A commit in this step's history is missing.")?;
+    }
+    let Some(side) = side else {
+        return Ok((original, result, false));
+    };
+    let baseline = || {
+        let (_, tip) = branch_tip(repo, base).ok()?;
+        if complex || (side != tip && !repo.graph_descendant_of(tip, side).ok()?) {
+            return None;
+        }
+        let other = repo.find_commit(side).ok()?;
+        let mut merged = repo.merge_commits(&start, &other, None).ok()?;
+        if merged.has_conflicts() {
+            return None;
+        }
+        repo.find_tree(merged.write_tree_to(repo).ok()?).ok()
+    };
+    Ok(match baseline() {
+        Some(tree) => (tree, result, false),
+        None => (original, result, true),
+    })
+}
+
+pub async fn step_changed(root: PathBuf, from: String, to: String, base: Option<String>) -> bool {
+    if from == to {
+        return false;
+    }
+    // Keep unavailable ranges actionable so opening them can explain the error.
+    tokio::task::spawn_blocking(move || {
+        let repo = open_repo(&root).ok()?;
+        let (start, end, _) =
+            step_trees(&repo, from.parse().ok()?, to.parse().ok()?, base.as_deref()).ok()?;
+        Some(start.id() != end.id())
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(true)
+}
+
 fn compare_sync(
     root: &Path,
     endpoints: &Comparison,
@@ -683,16 +759,20 @@ fn compare_sync(
         }
         Oid::from_str(id).map_err(|e| e.to_string())
     };
-    let (base, from) = if endpoints.from == "branch_base" {
-        let recorded = repo.workdir().and_then(|dir| {
-            let root = crate::pane_git::real_path(dir);
-            bases.get(&root).or_else(|| {
-                bases.iter().find_map(|(path, base)| {
-                    (crate::pane_git::real_path(path) == root).then_some(base)
+    let recorded = || {
+        repo.workdir()
+            .and_then(|dir| {
+                let root = crate::pane_git::real_path(dir);
+                bases.get(&root).or_else(|| {
+                    bases.iter().find_map(|(path, base)| {
+                        (crate::pane_git::real_path(path) == root).then_some(base)
+                    })
                 })
             })
-        });
-        branch_base(&repo, recorded.map(String::as_str))?
+            .map(String::as_str)
+    };
+    let (base, from) = if endpoints.from == "branch_base" {
+        branch_base(&repo, recorded())?
     } else {
         (endpoints.from.clone(), parse(&endpoints.from)?)
     };
@@ -701,7 +781,17 @@ fn compare_sync(
             .and_then(|commit| commit.tree())
             .map_err(|e| e.to_string())
     };
-    let start = tree(from)?;
+    let (start, end, includes_base) = if endpoints.step {
+        let (start, end, warning) = step_trees(&repo, from, parse(&endpoints.to)?, recorded())?;
+        (start, Some(end), warning)
+    } else {
+        let end = if endpoints.to == "worktree" {
+            None
+        } else {
+            Some(tree(parse(&endpoints.to)?)?)
+        };
+        (tree(from)?, end, false)
+    };
     let mut opts = DiffOptions::new();
     opts.context_lines(context);
     let worktree = endpoints.to == "worktree";
@@ -720,11 +810,7 @@ fn compare_sync(
     let mut diff = if let Some(statuses) = &statuses {
         worktree_diff(&repo, &start, statuses, &mut opts)
     } else {
-        repo.diff_tree_to_tree(
-            Some(&start),
-            Some(&tree(parse(&endpoints.to)?)?),
-            Some(&mut opts),
-        )
+        repo.diff_tree_to_tree(Some(&start), end.as_ref(), Some(&mut opts))
     }
     .map_err(|e| e.to_string())?;
     diff.find_similar(Some(
@@ -748,6 +834,7 @@ fn compare_sync(
     }
     Ok(ComparisonResult {
         diff,
+        includes_base,
         base,
         from: from.to_string(),
     })
@@ -1857,6 +1944,80 @@ mod tests {
             .to_string()
     }
 
+    #[tokio::test]
+    async fn step_ranges_exclude_clean_base_merges_and_flag_conflicts() {
+        let root = std::env::temp_dir().join(format!("oodi-steps-{}", uuid::Uuid::new_v4()));
+        let repo = Repository::init(&root).unwrap();
+        let sig = Signature::now("oodi", "oodi@example.invalid").unwrap();
+        let commit = |parents: &[&git2::Commit], files: &[(&str, &str)]| {
+            let mut builder = repo.treebuilder(None).unwrap();
+            for (path, text) in files {
+                builder
+                    .insert(*path, repo.blob(text.as_bytes()).unwrap(), 0o100644)
+                    .unwrap();
+            }
+            let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+            let id = repo
+                .commit(None, &sig, &sig, "step", &tree, parents)
+                .unwrap();
+            repo.find_commit(id).unwrap()
+        };
+        let base = commit(&[], &[]);
+        let start = commit(&[&base], &[("ours", "implementation")]);
+        let empty = commit(&[&start], &[("ours", "implementation")]);
+        let upstream = commit(&[&base], &[("theirs", "base")]);
+        repo.branch("main", &upstream, false).unwrap();
+        repo.set_head_detached(start.id()).unwrap();
+        let merged = commit(
+            &[&start, &upstream],
+            &[("ours", "implementation"), ("theirs", "base")],
+        );
+        let fix = commit(&[&merged], &[("ours", "fix"), ("theirs", "base")]);
+        for end in [&empty, &merged, &fix] {
+            assert_eq!(
+                super::step_changed(
+                    root.clone(),
+                    start.id().to_string(),
+                    end.id().to_string(),
+                    Some("main".into())
+                )
+                .await,
+                end.id() == fix.id()
+            );
+        }
+        let compare = |to: git2::Oid| {
+            super::compare_sync(
+                &root,
+                &super::Comparison {
+                    from: start.id().to_string(),
+                    to: to.to_string(),
+                    step: true,
+                    fingerprint: None,
+                },
+                &[(root.clone(), "main".into())].into_iter().collect(),
+                3,
+            )
+        };
+        let result = compare(fix.id()).unwrap();
+        assert!(!result.includes_base);
+        assert_eq!(result.diff.total_files, 1);
+        assert_eq!(result.diff.files[0].diff.path, "ours");
+        let conflict = commit(&[&upstream], &[("ours", "upstream"), ("theirs", "base")]);
+        repo.branch("main", &conflict, true).unwrap();
+        let resolved = commit(
+            &[&start, &conflict],
+            &[("ours", "resolved"), ("theirs", "base")],
+        );
+        let result = compare(resolved.id()).unwrap();
+        assert!(result.includes_base);
+        assert_eq!(result.diff.total_files, 2);
+        assert!(compare(upstream.id()).unwrap_err().contains("rewritten"));
+        assert!(compare(git2::Oid::ZERO_SHA1)
+            .unwrap_err()
+            .contains("missing"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn compare_branch_after_merging_its_remote_base() {
         let root = std::env::temp_dir().join(format!("oodi-compare-{}", uuid::Uuid::new_v4()));
@@ -1915,6 +2076,7 @@ mod tests {
                 &super::Comparison {
                     from: from.into(),
                     to: to.into(),
+                    step: false,
                     fingerprint: None,
                 },
                 &bases,
@@ -1959,6 +2121,7 @@ mod tests {
             let endpoints = super::Comparison {
                 from: "branch_base".into(),
                 to: "worktree".into(),
+                step: false,
                 fingerprint: None,
             };
             let bases = [(alias, "v1".into())].into_iter().collect();
@@ -2031,6 +2194,7 @@ mod tests {
         let endpoints = super::Comparison {
             from,
             to: "worktree".into(),
+            step: false,
             fingerprint: None,
         };
         let result = super::compare_sync(&root, &endpoints, &Default::default(), 3)

@@ -51,6 +51,8 @@ type Task = {
   /** Its workspace's. */
   worktree: string | null;
   steps: {
+    changes_from: string | null;
+    head: string | null;
     reminded: boolean;
     usage: { requests: number; tool_calls: number } | null;
     waits: { reason: string; until: number | null }[];
@@ -946,7 +948,7 @@ try {
       '--',
     ]);
 
-  await detail.getByRole('button', { name: 'View changes' }).click();
+  await detail.getByRole('button', { name: 'View changes', exact: true }).click();
   await page.waitForURL(/\/s\//);
   const changes = page.getByRole('dialog', { name: 'Git', exact: true });
   await changes.getByText('Branch changes', { exact: true }).first().waitFor();
@@ -974,6 +976,29 @@ try {
     await settled(page);
   };
   await backToTask();
+  const [implementationStep, firstReviewStep, fix] = task.steps;
+  assert.equal(implementationStep.changes_from, git('rev-parse', 'main'));
+  assert.equal(firstReviewStep.changes_from, null);
+  assert.equal(fix.changes_from, implementationStep.head);
+  assert.equal(await detail.locator('[data-step-changes]').count(), 4);
+  await detail.getByRole('button', { name: 'View changes for step 3, Fix review 1' }).click();
+  await changes.getByText('Step 3 · Fix review 1').waitFor();
+  await changes.getByText(`${implementationStep.head!.slice(0, 7)} → ${fix.head!.slice(0, 7)}`).waitFor();
+  await changes.getByText('Hello, world.', { exact: true }).waitFor();
+  assert.equal(await changes.getByText('Reviewed.', { exact: true }).count(), 0);
+  await page.keyboard.press('B');
+  await changes.getByText('Reviewed.', { exact: true }).waitFor();
+  await backToTask();
+  await page.keyboard.press('S');
+  await changes.getByText(/^Step 5 ·/).waitFor();
+  await changes.getByRole('button', { name: 'Branch changes', exact: true }).click();
+  await changes.getByText(/Since the merge base/).waitFor();
+  await backToTask();
+  await detail.getByRole('button', { name: 'View changes for step 1, Implement' }).focus();
+  await page.keyboard.press('S');
+  await changes.getByText('Step 1 · Implement').waitFor();
+  await backToTask();
+  console.log('PASS review a single step and switch to branch changes');
   if (shell.count === 1) {
     await command(page, { type: 'split', session_id: shell.session, pane_id: shell.shell, direction: 'v' });
   }
@@ -1166,6 +1191,7 @@ try {
     plannedTask.steps.map((step) => step.kind),
     ['plan', 'plan_review', 'revise', 'implement'],
   );
+  assert.equal(plannedTask.steps[3].changes_from, git('rev-parse', 'main'));
   // Steps are grouped by stage, with the revised plan; the timeline's legend names roles too.
   for (const text of ['Planning', 'Implementation', 'Review plan', 'Revise plan']) {
     await planned.locator('[data-task-stage]').getByText(text, { exact: true }).waitFor();

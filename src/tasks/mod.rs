@@ -535,6 +535,9 @@ pub struct Step {
     pub reported_at: Option<u64>,
     /// The commit the step ended on.
     pub head: Option<String>,
+    /// Start of the step diff, absent for steps with no changes.
+    #[serde(default)]
+    pub changes_from: Option<String>,
     /// An earlier agent started the step and was stopped.
     #[serde(default)]
     pub restarted: bool,
@@ -604,6 +607,7 @@ impl Step {
             report: None,
             reported_at: None,
             head: None,
+            changes_from: None,
             restarted: false,
             reminded: false,
             dismissed: false,

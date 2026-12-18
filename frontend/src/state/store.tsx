@@ -1,3 +1,4 @@
+import type { StepRange } from '../protocol/file-messages';
 import { create } from 'zustand';
 import { type Notification, showNotification } from '../lib/notifications';
 import type { PaneTerminal as Terminal } from '../lib/paneTerminal';
@@ -29,7 +30,7 @@ import type { NewRequest } from '../lib/newItem';
 
 export const forgeKey = (repoId: string, branch: string) => `${repoId}\n${branch}`;
 
-export type FileBrowserMode = 'files' | 'git' | 'branch' | 'process';
+export type FileBrowserMode = 'files' | 'git' | 'branch' | 'process' | StepRange;
 
 interface AppStore {
   // All sessions from server (broadcast to all tabs)
