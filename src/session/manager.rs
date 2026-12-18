@@ -3385,6 +3385,123 @@ mod agent_tests {
     }
 
     #[tokio::test]
+    async fn resumed_stops_notify_without_a_turn_start_hook() {
+        use crate::pty::program_status::{State, Summary};
+        use crate::pty::screen::ScreenSnapshot;
+        use axum::{body::Body, http::Request};
+        use serde_json::json;
+        use tower::ServiceExt;
+
+        for (osc, settle) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut mgr = crate::tasks::tests::manager();
+            let session = mgr.create_session(None).await;
+            let pane = mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+            mgr.agents.insert(
+                pane,
+                AgentLifecycle::detected(
+                    AgentProcess {
+                        pid: 10,
+                        start_time: 5,
+                    },
+                    "claude".into(),
+                    Instant::now(),
+                ),
+            );
+            if osc {
+                mgr.observe_program(
+                    pane,
+                    &Summary {
+                        state: State::Working,
+                        app: Some("claude".into()),
+                        kind: None,
+                        text: None,
+                    },
+                );
+            }
+            let mut events = mgr.events().subscribe();
+            let state = Arc::new(tokio::sync::RwLock::new(mgr));
+            let app = crate::server::create_app(state.clone());
+            let hook = async |event: &str, prompt: &str, message: &str| {
+                let body = json!({
+                    "hook_event_name": event, "session_id": "s", "agent": "claude",
+                    "prompt_id": prompt, "last_assistant_message": message,
+                });
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::post(format!("/api/panes/{pane}/notify"))
+                            .header("content-type", "application/json")
+                            .body(Body::from(body.to_string()))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), 204);
+            };
+            let detector = crate::session::detection::Detector::new(None);
+            let tick = async |revision, footer: &str, at| {
+                let mut mgr = state.write().await;
+                let screen = ScreenSnapshot {
+                    text: format!("──────────\n❯\n──────────\n  ⏵⏵ auto mode on{footer}"),
+                    revision,
+                    title_revision: revision,
+                    ..Default::default()
+                };
+                mgr.agents
+                    .get_mut(&pane)
+                    .unwrap()
+                    .scan_screen(&detector, &screen, at);
+                for (id, held) in mgr.release_held_alerts(at) {
+                    crate::server::deliver_pane_alert(&mut mgr, id, held.event, held.alert);
+                }
+            };
+
+            hook("UserPromptSubmit", "p1", "").await;
+            let busy = " · esc to interrupt · 1 shell";
+            tick(100, busy, Instant::now()).await;
+            hook("Stop", "p1", "Watching CI").await;
+            assert!(state.read().await.held_alerts.contains_key(&pane));
+            let now = Instant::now();
+            let ms = |n| now + Duration::from_millis(n);
+            tick(101, " · 1 shell", ms(100)).await;
+            tick(101, " · 1 shell", ms(400)).await;
+            if settle {
+                tick(101, " · 1 shell", ms(1000)).await;
+            }
+            let resume = if settle { 1200 } else { 600 };
+            tick(102, busy, ms(resume)).await;
+            if settle {
+                tick(102, busy, ms(3000)).await;
+            }
+            hook("Stop", "p2", "CI passed").await;
+            hook("Stop", "p1", "late").await;
+            hook("Stop", "p2", "repeat").await;
+            tick(103, "", ms(4000)).await;
+            tick(103, "", ms(5000)).await;
+            hook("Stop", "p2", "repeat after delivery").await;
+
+            let mut alerts = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+                if event["type"] == "pane_notification" {
+                    alerts.push(json!([event["title"], event["body"]]));
+                }
+            }
+            let mut expected = Vec::new();
+            if settle {
+                let title = if osc {
+                    "Claude is waiting on 1 shell"
+                } else {
+                    "Claude finished"
+                };
+                expected.push(json!([title, "Watching CI"]));
+            }
+            expected.push(json!(["Claude finished", "CI passed"]));
+            assert_eq!(alerts, expected, "osc={osc} settle={settle}");
+        }
+    }
+
+    #[tokio::test]
     async fn finished_turn_alerts_wait_for_background_work() {
         use crate::pty::program_status::{State, Summary};
         use crate::pty::screen::ScreenSnapshot;
@@ -3488,18 +3605,6 @@ mod agent_tests {
         hold(&mut mgr, ms(6700));
         mgr.drop_held_alert(pane_id);
         assert!(mgr.release_held_alerts(ms(8800)).is_empty());
-
-        // Without a start hook, the resumed turn's Stop replaces the first.
-        hold(&mut mgr, ms(8800));
-        let mut next = alert();
-        next.body = Some("CI passed".into());
-        assert!(mgr
-            .hold_alert(pane_id, "Stop".into(), next, ms(9000))
-            .is_none());
-        scan(&mut mgr, &footer(""), ms(9000));
-        let released = mgr.release_held_alerts(ms(9700));
-        assert_eq!(released.len(), 1);
-        assert_eq!(released[0].1.alert.body.as_deref(), Some("CI passed"));
 
         // A result shown without background work supersedes a held one.
         hold(&mut mgr, ms(10000));

@@ -201,9 +201,13 @@ own flag because a pane can retain an earlier, more severe alert.
 `SessionManager` holds a Stop with background work for up to 2 seconds.
 The reaper uses the shown status from the terminal or chat host to title
 it as soon as waiting is confirmed. Working alone can't distinguish a
-resumption from stale records. A turn-start hook or acknowledgement drops
-the hold, and a later Stop replaces it. A visible, attended waiting chat
-acknowledges the unread mark without focusing the terminal.
+resumption from stale records. A turn start, permission request or
+acknowledgement drops the hold. A later Stop replaces it. After a completed
+turn, a Stop or permission request with a fresh turn ID can identify a
+resumption even without a start hook. Without an ID, the screen must have
+settled from waiting back to working. Visible, attended chats acknowledge
+neutral unread alerts even after the agent resumes. The chat keeps keyboard
+focus and leaves permission requests marked.
 
 `frontend/src/lib/notificationText.ts` converts Markdown to plain text for
 toasts and OS notifications. Toasts also use the HTTP(S) destinations.

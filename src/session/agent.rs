@@ -1289,16 +1289,6 @@ impl AgentLifecycle {
                 .is_some_and(|(current, incoming)| incoming.start_time > current.start_time);
 
         let same_session = !different_session;
-        let turn_sensitive = matches!(
-            report.event,
-            AgentEvent::PermissionRequest
-                | AgentEvent::ToolFinished
-                | AgentEvent::TurnFinished
-                | AgentEvent::Interrupt
-        );
-        if turn_sensitive && self.turn_id.is_some() && self.turn_id != report.turn_id {
-            return None;
-        }
         // Late or repeated reports of a turn that already ended.
         if same_session
             && report
@@ -1308,17 +1298,27 @@ impl AgentLifecycle {
         {
             return None;
         }
-        if same_session
-            && self.turn_complete
-            && matches!(
+        if matches!(
+            report.event,
+            AgentEvent::PermissionRequest
+                | AgentEvent::ToolFinished
+                | AgentEvent::TurnFinished
+                | AgentEvent::Interrupt
+        ) {
+            // Background work can resume before waiting settles, with no
+            // start hook. Only a fresh ID can supersede a completed turn.
+            let identifies_turn = matches!(
                 report.event,
-                AgentEvent::PermissionRequest
-                    | AgentEvent::ToolFinished
-                    | AgentEvent::TurnFinished
-                    | AgentEvent::Interrupt
-            )
-        {
-            return None;
+                AgentEvent::PermissionRequest | AgentEvent::TurnFinished
+            ) && report.turn_id.is_some();
+            if identifies_turn && (self.turn_complete || self.turn_id.is_none()) {
+                self.turn_id.clone_from(&report.turn_id);
+                self.turn_complete = false;
+            } else if self.turn_complete
+                || (self.turn_id.is_some() && self.turn_id != report.turn_id)
+            {
+                return None;
+            }
         }
 
         let previous = self.shown();
@@ -2951,6 +2951,19 @@ mod tests {
             assert_eq!(apply(&mut agent, event, "b"), None, "{event:?}");
         }
         assert_eq!(agent.status.state, AgentState::Working);
+    }
+
+    #[test]
+    fn a_permission_request_can_identify_a_resumed_turn() {
+        let now = Instant::now();
+        let mut agent = claude(now);
+        let mut apply = |event, turn| agent.apply(report(event, "s", Some(turn)), 0, now);
+        assert!(apply(AgentEvent::TurnFinished, "first").is_some());
+        assert!(apply(AgentEvent::PermissionRequest, "first").is_none());
+        assert!(apply(AgentEvent::PermissionRequest, "next").is_some());
+        assert!(apply(AgentEvent::TurnFinished, "other").is_none());
+        assert!(apply(AgentEvent::TurnFinished, "next").is_some());
+        assert!(apply(AgentEvent::TurnFinished, "next").is_none());
     }
 
     #[test]

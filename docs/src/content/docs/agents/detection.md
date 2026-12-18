@@ -59,9 +59,11 @@ oodi uses these rules to resolve conflicting reports.
 - When a terminal or chat reports background work at `Stop`, oodi waits up
   to 2 seconds for `waiting`. As soon as it appears, a neutral notification
   names the work and includes the turn's message. Otherwise the usual
-  finished notification goes out. A turn-start hook, a newer `Stop`, or
-  acknowledging the pane cancels the pending notification. An upgrade
-  delivers it. An `idle_prompt` while waiting stays silent.
+  finished notification goes out. A turn-start hook, a permission request,
+  a newer `Stop`, or acknowledging the pane cancels the pending notification.
+  A new prompt ID can identify a resumed turn without a start hook.
+  Upgrades deliver pending notifications. An `idle_prompt` while waiting
+  stays silent.
 - Antigravity CLI reports one `Stop` per turn, with a reason: a canceled turn
   is interrupted, and an error or a step, invocation, or token limit fails.
   One sent while background tasks still run (`fullyIdle: false`) doesn't end

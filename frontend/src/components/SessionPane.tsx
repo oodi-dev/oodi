@@ -98,7 +98,10 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const popupOpen = shownPopup !== undefined;
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
-  const focusedUnread = focusedPane?.unread != null;
+  // Chats keep permission requests marked. A turn alert can outlive its waiting state.
+  const acknowledge = chatOverFocused
+    ? focusedPane?.unread?.neutral
+    : focusedPane?.unread != null || focusedAgentState === 'done';
   const attended = useWindowAttended();
 
   // Lazy-but-sticky pool membership. We don't mount *every* window's panes the
@@ -169,12 +172,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     ) {
       return;
     }
-    // A visible chat can acknowledge waiting without giving focus to the terminal.
-    if (chatOverFocused && focusedAgentState !== 'waiting') return;
     // A hidden or unfocused tab must not mark the pane as seen.
-    if (attended && (focusedUnread || focusedAgentState === 'done')) {
+    if (attended && acknowledge) {
       send({ type: 'acknowledge_pane', pane_id: focusId });
     }
+    // A visible chat acknowledges the pane but keeps keyboard focus.
     if (chatOverFocused) return;
     registryRef.current.get(focusId)?.focus();
     if (dialogClosed) {
@@ -198,7 +200,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     settingsOpen,
     previewConfig,
     focusedAgentState,
-    focusedUnread,
+    acknowledge,
     attended,
     send,
     config,
