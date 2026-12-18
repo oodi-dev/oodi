@@ -5,6 +5,7 @@ import {
   cancelEffects,
   focusPane,
   followsUp,
+  reportText,
   stagesStarted,
   stepLabel,
   taskRefs,
@@ -23,6 +24,7 @@ export interface TaskAbilities {
   cancel: boolean;
   delete: boolean;
   retry: boolean;
+  accept: boolean;
   merge: boolean;
   cleanUp: boolean;
   dismiss: boolean;
@@ -52,6 +54,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
     cancel: !draft && !finished,
     delete: draft || finished,
     retry: !draft && !!attention && ['error', 'pr_closed', 'missing'].includes(attention.reason),
+    accept: task.phase === 'ready' && task.readiness === 'report' && !!reportText(task),
     merge: task.phase === 'ready' && open && task.merge_requested_at == null,
     cleanUp:
       (finished || task.phase === 'ready' || task.phase === 'merged') &&
@@ -81,7 +84,10 @@ export function confirmDelete(task: Task, tasks: Task[]): ConfirmSpec {
   if (task.phase !== 'draft')
     return {
       title: `Delete task #${task.id}?`,
-      description: 'Removes it from the list. Its branch and pull request are not touched.',
+      description:
+        task.outcome.type === 'report'
+          ? 'Deletes the task and its report, including earlier versions.'
+          : 'Removes it from the list. Its branch and pull request are not touched.',
       actionLabel: 'Delete',
       subject: subject(task),
     };
@@ -103,7 +109,9 @@ export function confirmCancel(task: Task, tasks: Task[], workspace: Workspace | 
     description:
       (task.phase === 'blocked'
         ? 'It never started, so there is nothing to clean up.'
-        : 'Stops its agents. The worktree, branch, and any pull request stay until you clean up.') +
+        : task.outcome.type === 'report'
+          ? 'Stops its agents. The worktree and branch stay until you clean up.'
+          : 'Stops its agents. The worktree, branch, and any pull request stay until you clean up.') +
       dependentsNote(task, tasks),
     actionLabel: 'Cancel task',
     option:
@@ -198,10 +206,13 @@ const FOLLOW_UPS: Partial<Record<Step['kind'], [string, string]>> = {
 export function confirmRestart(task: Task, step: Step): ConfirmSpec {
   const followUp = followsUp(task, step.kind) && FOLLOW_UPS[step.kind];
   return {
-    title: `Restart ${stepLabel(step)}?`,
-    description: followUp
-      ? `Sends the ${followUp[0]} to the ${followUp[1]} again, or starts a new ${followUp[1]} if it stopped or its pane was closed.`
-      : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.',
+    title: `Restart ${stepLabel(step, task.outcome.type === 'report')}?`,
+    description:
+      task.outcome.type === 'report' && !['plan', 'plan_review', 'revise'].includes(step.kind)
+        ? 'Asks the agent to repeat this step, starting a new agent if needed.'
+        : followUp
+          ? `Sends the ${followUp[0]} to the ${followUp[1]} again, or starts a new ${followUp[1]} if it stopped or its pane was closed.`
+          : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.',
     actionLabel: 'Restart step',
     subject: `${subject(task)}-step-${task.steps.indexOf(step)}`,
   };

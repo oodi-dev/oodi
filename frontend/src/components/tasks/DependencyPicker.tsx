@@ -23,7 +23,7 @@ const ON_CANCEL: { value: OnCancel; label: string }[] = [
 ];
 
 const WAIT_TIP =
-  'Starting this task leaves it blocked until each task here is merged. If one is canceled, ends without a merge, or is deleted, this task is canceled too, or starts anyway, as its row says.';
+  'Starting this task leaves it blocked until each pull request is merged or report accepted. If a task ends without delivery or is deleted before delivery, this task is canceled too, or starts anyway, as its row says.';
 
 /** Rows stop growing here, so their controls stay near the title in a wide column. */
 const ROWS_MAX_WIDTH = '40rem';

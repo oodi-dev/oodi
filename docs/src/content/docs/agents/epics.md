@@ -40,8 +40,9 @@ epics, one row each: where it stands, its tasks counted by phase ("2
 merged, 1 running, 1 draft"), its planner, and the estimated tokens of its
 included docs. A task with a pull request counts as ready only once it can
 be merged (checks passed, no conflicts, not a draft) or is merging; until
-then it counts as running. A task done without a pull request counts as
-ready. The list has two sections, **Open** and **Closed**; click
+then it counts as running. A report counts as ready until you accept it.
+Progress lists accepted reports separately from merged pull requests.
+Cleaning up a report without accepting it counts as cancellation. The list has two sections, **Open** and **Closed**; click
 **Closed** to collapse it, which the browser tab remembers. The filter
 matches titles and numbers (`E3`), and shows matching closed epics even
 when collapsed, as does a closed epic you open from a link. Up and Down (or `j` and `k`) move through the shown

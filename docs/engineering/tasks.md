@@ -191,7 +191,12 @@ permits discarding changes and commits and stopping those programs.
 The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
 together and records `task.accepted` in team mode. Plain cleanup leaves
 `accepted` false.
-The text stays in the step history until deletion.
+The text stays in the step history until deletion. In the Agents view,
+`reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
+The detail renders it through the same `AgentMarkdown` component as chat.
+Accept (`m`) requests safe cleanup first. Only a refusal offering the force
+command can open the discard confirmation. The warning includes file names
+and sample commit IDs and subjects.
 
 ## Pull request tasks
 

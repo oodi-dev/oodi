@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type Readiness, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
+  acceptanceLoss,
   agentLabel,
   applyProfile,
   cancelEffects,
@@ -24,6 +25,7 @@ import {
   paneRole,
   plannedSteps,
   profileOf,
+  reportText,
   rowTiming,
   stepAgent,
   stepRows,
@@ -403,6 +405,41 @@ function round(after: number, state: Task['check_rounds'][number]['state'], chan
     ...change,
   };
 }
+
+test('only an explicit discard option for the same report offers force', () => {
+  const refusal = 'Cannot accept the report because locked';
+  const offered = 'Cannot accept the report because changes. To discard the worktree and its contents, run `oodi task accept 12 --force`';
+  expect(acceptanceLoss(12, null)).toBeNull();
+  expect(acceptanceLoss(12, refusal)).toBeNull();
+  expect(acceptanceLoss(1, offered)).toBeNull();
+  expect(acceptanceLoss(12, offered)).toBe('changes');
+});
+
+test('reports keep the latest complete version through findings and skipped steps', () => {
+  const draft = '    code\r\n';
+  const done = (summary: string, by_user = false) => ({ kind: 'done' as const, summary, by_user, findings: null });
+  const t = task(1, {
+    outcome: { type: 'report' }, phase: 'ready', readiness: 'report',
+    stages: [{ reviewer: codex, fixer: 'implementer' }, { reviewer: codex, fixer: 'reviewer' }],
+    steps: [{ ...step('implement'), report: done(draft) },
+      { ...step('review'), stage: 0, report: done('Looks good') },
+      { ...step('fix'), report: done('Marked done by the user.', true) }],
+  });
+  expect(reportText(t)).toBe(draft);
+  expect(taskGroup(t)).toBe('accept');
+  expect(needsYouCount([t])).toBe(1);
+  expect(taskStage(t)).toBe('report');
+  t.steps.push({ ...step('review'), stage: 1, report: done('Revised') });
+  expect(reportText(t)).toBe('Revised');
+  t.steps.push({ ...step('self_review'), report: done('Final') });
+  expect(reportText(t)).toBe('Final');
+  const accepted = { ...t, phase: 'done' as const, accepted: true };
+  expect(taskStatus(accepted)).toBe('Accepted');
+  expect(needsYouCount([accepted])).toBe(0);
+  t.steps = t.steps.slice(1, 3);
+  expect(reportText(t)).toBeNull();
+  expect(taskGroup(t)).toBe('attention');
+});
 
 // The server judges readiness (`Task::readiness`); its tests cover the rules.
 test('ready tasks group and read as the server judges them', () => {

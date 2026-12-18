@@ -946,7 +946,15 @@ pub async fn holds(
 
 /// What removing the worktree and deleting the branch cleanup deletes
 /// would lose: changes, that branch's commits, and a detached HEAD's.
-pub(crate) async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
+async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
+    git_holds_with_examples(ws, keep_branch, None).await
+}
+
+pub(crate) async fn git_holds_with_examples(
+    ws: &Workspace,
+    keep_branch: bool,
+    mut examples: Option<&mut Vec<String>>,
+) -> Vec<CleanupReason> {
     let mut reasons = Vec::new();
     let unverified = |error: String| {
         tracing::warn!("workspace W{}: {error}", ws.id);
@@ -997,7 +1005,15 @@ pub(crate) async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupR
         match tip {
             // Gone already: nothing to delete.
             Ok(None) => {}
-            Ok(Some(tip)) => match git::lost_commits(root, &tip, Some(target), base_commit).await {
+            Ok(Some(tip)) => match git::lost_commits(
+                root,
+                &tip,
+                Some(target),
+                base_commit,
+                examples.as_deref_mut(),
+            )
+            .await
+            {
                 Ok(0) => {}
                 Ok(count) => reasons.push(CleanupReason::Commits {
                     count,
@@ -1011,7 +1027,9 @@ pub(crate) async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupR
     // Removing the worktree drops a detached HEAD, kept branch or not.
     if let (Some(worktree), true) = (worktree, detached) {
         let lost = match git::git(worktree, &["rev-parse", "HEAD"]).await {
-            Ok(head) => git::lost_commits(root, &head, target.as_deref(), base_commit).await,
+            Ok(head) => {
+                git::lost_commits(root, &head, target.as_deref(), base_commit, examples).await
+            }
             Err(error) => Err(error),
         };
         match lost {

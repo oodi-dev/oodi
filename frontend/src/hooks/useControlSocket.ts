@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
 import { taskPath } from '../lib/views';
-import { taskGroup } from '../lib/tasks';
+import { acceptanceLoss, taskGroup } from '../lib/tasks';
 import { ClientMessage, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
 import { windowAttended } from '../lib/windowAttention';
@@ -17,7 +17,7 @@ import { outageLost, type ControlOutage } from '../lib/connectionState';
 
 let nextRequestId = 0;
 // Callers awaiting a command's result, by request id.
-const pendingRequests = new Map<string, (error: string | null) => void>();
+const pendingRequests = new Map<string, { resolve: (error: string | null) => void; accept?: number }>();
 // Worded like the connection dialog, which a resume's quick reconnect doesn't show.
 const notSent = () => {
   const outage = useStore.getState().controlOutage;
@@ -73,7 +73,7 @@ function clearPaneToasts(sessions: SessionSnapshot[], resync: boolean) {
 /** Dismisses task toasts once the task no longer needs the user. */
 function clearTaskToasts(tasks: Task[]) {
   const attention = new Set(tasks.filter((task) => task.attention != null).map((task) => task.id));
-  const ready = new Set(tasks.filter((task) => taskGroup(task) === 'ready').map((task) => task.id));
+  const ready = new Set(tasks.filter((task) => ['ready', 'accept'].includes(taskGroup(task))).map((task) => task.id));
   for (const [taskId, kind] of taskToasts)
     if (!(kind === 'ready' ? ready : attention).has(taskId)) {
       taskToasts.delete(taskId);
@@ -229,11 +229,12 @@ export function useControlSocket() {
         } else if (msg.type === 'agent_telemetry') {
           useStore.getState().updateAgentTelemetry(msg.panes, msg.replace, msg.removed_panes);
         } else if (msg.type === 'command_result') {
-          if (msg.error) showToast(msg.error, 'error');
-          if (msg.request_id) {
-            pendingRequests.get(msg.request_id)?.(msg.error);
-            pendingRequests.delete(msg.request_id);
-          }
+          const pending = msg.request_id ? pendingRequests.get(msg.request_id) : undefined;
+          // A cleanup refusal opens its own confirmation in TasksView.
+          if (msg.error && !(pending?.accept && acceptanceLoss(pending.accept, msg.error)))
+            showToast(msg.error, 'error');
+          pending?.resolve(msg.error);
+          if (msg.request_id) pendingRequests.delete(msg.request_id);
         } else if (msg.type === 'config') {
           const previous = useStore.getState().config?.version;
           setConfig(msg.config);
@@ -302,7 +303,7 @@ export function useControlSocket() {
             // The task's state came first. Others, like a merge, just expire.
             const task = useStore.getState().tasks.find((t) => t.id === taskId);
             if (task?.attention) taskToasts.set(task.id, 'attention');
-            else if (task && taskGroup(task) === 'ready') taskToasts.set(task.id, 'ready');
+            else if (task && ['ready', 'accept'].includes(taskGroup(task))) taskToasts.set(task.id, 'ready');
             else if (taskId != null) taskToasts.delete(taskId);
           }
         } else if (msg.type === 'focus_pane') {
@@ -376,7 +377,7 @@ export function useControlSocket() {
         // A socket the suspension closed (iOS closes them while the page is
         // hidden) reconnects at once; its `close` can come after the wake.
         const resumed = established && resuming();
-        for (const resolve of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
+        for (const { resolve } of pendingRequests.values()) resolve(resumed ? 'Reconnecting…' : 'Connection lost');
         pendingRequests.clear();
         if (!disposed) {
           if (established) {
@@ -441,7 +442,9 @@ export function useControlSocket() {
           return resolve(message);
         }
         const id = String(++nextRequestId);
-        pendingRequests.set(id, resolve);
+        const accept =
+          msg.type === 'task_action' && msg.action.type === 'accept' && !msg.action.force ? msg.id : undefined;
+        pendingRequests.set(id, { resolve, accept });
         wsRef.current.send(JSON.stringify({ ...msg, request_id: id }));
       }),
     [],

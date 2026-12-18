@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Create, review, copy and accept Markdown reports in the Agents view
+  ([task 185](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A185-report-task-ui)).
 - Tasks can deliver a reviewed Markdown report. Use `oodi task create --report`
   and `oodi task accept` to release dependent tasks. Existing tasks and profiles
   reset to manual merging

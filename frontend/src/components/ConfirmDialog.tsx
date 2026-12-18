@@ -65,7 +65,9 @@ export function ConfirmDialog({
         content={
           <LayoutContent padding={4}>
             <VStack gap={3} data-epic-confirm>
-              <Text id={descriptionId}>{spec?.description}</Text>
+              <Text id={descriptionId} className="[overflow-wrap:anywhere]">
+                {spec?.description}
+              </Text>
               {spec?.option && (
                 <Switch
                   label={spec.option.label}

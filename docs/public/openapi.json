@@ -14871,6 +14871,7 @@
           "running",
           "ready",
           "merged",
+          "accepted",
           "done",
           "canceled"
         ],
@@ -14900,6 +14901,12 @@
           "merged": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "accepted": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Accepted reports.",
             "minimum": 0
           },
           "done": {

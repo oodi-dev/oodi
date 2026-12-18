@@ -201,7 +201,11 @@ turn() {
     report done "# With evidence"
     ;;
   *"Revise the report yourself"*"With evidence"*)
-    report done "# Revised"
+    if [[ -f "$dir/report.md" ]]; then
+      report done "$(cat "$dir/report.md")"
+    else
+      report done "# Revised"
+    fi
     ;;
   *"Review your own report"*"Revised"*)
     report done "# Final"

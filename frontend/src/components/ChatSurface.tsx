@@ -42,7 +42,8 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { Link } from '@astryxdesign/core/Link';
-import { Markdown, type MarkdownComponents } from '@astryxdesign/core/Markdown';
+import { AgentMarkdown, MARKDOWN_COMPONENTS } from './AgentMarkdown';
+import type { MarkdownComponents } from '@astryxdesign/core/Markdown';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
@@ -60,7 +61,6 @@ import {
   Circle,
   CircleDot,
   Ellipsis,
-  ImageIcon,
   Sigma,
   SquareTerminal,
 } from 'lucide-react';
@@ -748,7 +748,11 @@ const RowView = memo(function RowView({
       return (
         <ChatMessage sender="assistant" data-chat-row="assistant">
           <ChatMessageBubble variant="ghost">
-            <ChatMarkdown text={row.text} streaming={row.streaming} math={math} />
+            <AgentMarkdown
+              text={row.text}
+              streaming={row.streaming}
+              components={math ? MATH_COMPONENTS : MARKDOWN_COMPONENTS}
+            />
           </ChatMessageBubble>
         </ChatMessage>
       );
@@ -831,22 +835,6 @@ const RowView = memo(function RowView({
  * Every link opens in a new tab without access to oodi, whatever its form
  * (Astryx does so only for lowercase `http(s)://`); images aren't loaded.
  */
-const MARKDOWN_COMPONENTS: MarkdownComponents = {
-  link: ({ href, children }) => (
-    <Link href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </Link>
-  ),
-  image: ({ src, alt }) => (
-    <Link href={src} target="_blank" rel="noopener noreferrer">
-      <HStack gap={0.5} vAlign="center" className="inline-flex">
-        <Icon icon={ImageIcon} size="xsm" />
-        {alt || 'Image'}
-      </HStack>
-    </Link>
-  ),
-};
-
 /**
  * Loads KaTeX while the pane's math is on. A failed load turns it off, so the
  * toggle shows the source it leaves; turning it on again retries.
@@ -911,21 +899,6 @@ function ChatMath({ value, display }: { value: string; display: 'inline' | 'bloc
 }
 
 const MATH_COMPONENTS: MarkdownComponents = { ...MARKDOWN_COMPONENTS, math: ChatMath };
-
-/** Markdown without raw HTML or remote images; links open in a new tab. */
-function ChatMarkdown({ text, streaming, math }: { text: string; streaming: boolean; math: boolean }) {
-  return (
-    <Markdown
-      density="compact"
-      contentWidth="100%"
-      isStreaming={streaming}
-      autolink="gfm"
-      components={math ? MATH_COMPONENTS : MARKDOWN_COMPONENTS}
-    >
-      {text}
-    </Markdown>
-  );
-}
 
 function ToolGroup({ rows, openPath }: { rows: Row[]; openPath: (path: string, line: number | null) => void }) {
   const calls: ChatToolCallItem[] = rows.flatMap((row) => {

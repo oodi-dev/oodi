@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -66,6 +67,8 @@ import {
   paneRole,
   permissionsLabel,
   rowStage,
+  acceptanceLoss,
+  reportText,
   rowTiming,
   stepAgent,
   stepLabel,
@@ -89,6 +92,8 @@ import {
 } from '../../lib/tasks';
 import { NewTaskDialog } from './NewTaskDialog';
 import type { NewRequest } from '../../lib/newItem';
+import { AgentMarkdown } from '../AgentMarkdown';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { AddReviewDialog } from './AddReviewDialog';
 import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
@@ -656,6 +661,18 @@ export function TasksView({
     });
   };
 
+  const [loss, setLoss] = useState<{ id: number; message: string; steps: number; source: string | null } | null>(null);
+  const confirmLoss =
+    loss &&
+    selected?.id === loss.id &&
+    selected.phase === 'ready' &&
+    selected.steps.length === loss.steps &&
+    reportText(selected) === loss.source
+      ? loss
+      : null;
+  useEffect(() => {
+    if (loss && !confirmLoss) setLoss(null);
+  }, [loss, confirmLoss]);
   // Actions awaiting their result, so a second click doesn't send another.
   const sent = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(sent.current);
@@ -665,7 +682,16 @@ export function TasksView({
     sent.current.add(key);
     setBusy(new Set(sent.current));
     try {
-      await request({ type: 'task_action', id, action });
+      const error = await request({ type: 'task_action', id, action });
+      const message = action.type === 'accept' && !action.force ? acceptanceLoss(id, error) : null;
+      if (message && selected?.id === id) {
+        setLoss({
+          id,
+          message,
+          steps: selected.steps.length,
+          source: reportText(selected),
+        });
+      }
     } finally {
       sent.current.delete(key);
       setBusy(new Set(sent.current));
@@ -1054,6 +1080,13 @@ export function TasksView({
     },
     { action: 'task-retry', keys: ['r'], label: 'retry', when: can('retry', 'retry'), run: actOn({ type: 'retry' }) },
     {
+      action: 'task-accept',
+      keys: ['m'],
+      label: 'accept',
+      when: can('accept', 'accept'),
+      run: actOn({ type: 'accept', force: false }),
+    },
+    {
       action: 'task-merge',
       keys: ['m'],
       label: 'merge',
@@ -1304,13 +1337,13 @@ export function TasksView({
         <EmptyState
           icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
           title="Nothing needs you"
-          description="Tasks that wait on you, such as a question from an agent or a pull request ready to merge, show here."
+          description="Tasks that wait on you, such as a question from an agent or a report ready to accept, show here."
         />
       ) : (
         <EmptyState
           icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
           title="No tasks yet"
-          description="A task is carried out by an implementer agent in its own worktree, checked by review stages, and ends in a pull request."
+          description="Agents work in a dedicated worktree and deliver a pull request or a Markdown report."
           actions={
             <Button
               label="New task"
@@ -1368,6 +1401,22 @@ export function TasksView({
           if (editing) keys.run('task-delete', { selected: editing });
         }}
         request={request}
+      />
+      <ConfirmDialog
+        spec={
+          confirmLoss
+            ? {
+                title: `Accept report #${confirmLoss.id} and discard work?`,
+                description: `In this worktree, ${confirmLoss.message}. Accepting removes the worktree and branch, discards this work and stops running programs.`,
+                actionLabel: 'Discard and accept',
+              }
+            : null
+        }
+        onClose={() => setLoss(null)}
+        onConfirm={() => {
+          if (confirmLoss) void act(confirmLoss.id, { type: 'accept', force: true });
+          setLoss(null);
+        }}
       />
       <AddReviewDialog
         task={tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null}
@@ -1513,8 +1562,9 @@ function ShowMoreFinished({ hidden, onShow, onClick }: { hidden: number; onShow:
 function currentStage(task: Task): TaskStage | null {
   if (task.phase === 'running') {
     const step = task.steps[task.steps.length - 1];
-    return step ? stepStage(step.kind) : null;
+    return step ? stepStage(step.kind, task.outcome.type === 'report') : null;
   }
+  if (task.phase === 'ready' && task.outcome.type === 'report') return 'report';
   return task.phase === 'ready' || task.phase === 'merged' ? 'merge' : null;
 }
 
@@ -1558,6 +1608,7 @@ export function TaskListRow({
       description={
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center">
+            {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
             {task.phase === 'draft' && <Badge label="Draft" variant="purple" />}
             {task.phase === 'blocked' && <Badge label="Blocked" variant="neutral" />}
             {stage && !task.attention && (
@@ -1768,6 +1819,16 @@ function TaskDetail({
           onClick={() => run('task-resolve-conflicts')}
         />
       )}
+      {can.accept && (
+        <Button
+          label="Accept"
+          size="sm"
+          variant="primary"
+          isDisabled={isBusy('accept')}
+          data-agent-action="task-accept"
+          onClick={() => run('task-accept')}
+        />
+      )}
       {can.merge && (
         <Button
           label="Merge"
@@ -1873,6 +1934,7 @@ function TaskDetail({
           <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
             #{task.id} {task.title}
           </Text>
+          {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
           {isDraft && <Badge label="Draft" variant="purple" />}
           {task.phase === 'blocked' && <Badge label="Blocked" variant="neutral" />}
         </HStack>
@@ -1904,6 +1966,7 @@ function TaskDetail({
         />
       )}
       {actions}
+      <TaskReport source={reportText(task)} />
       {/* After the agent while stacked. */}
       <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <TaskFacts task={task} now={now} act={act} isBusy={isBusy} />
@@ -1937,6 +2000,29 @@ function TaskDetail({
     </AgentSplit>
   );
 }
+
+const TaskReport = memo(function TaskReport({ source }: { source: string | null }) {
+  if (!source) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(source);
+      useStore.getState().showToast('Report copied', 'success');
+    } catch {
+      useStore.getState().showToast('Could not copy the report', 'error');
+    }
+  };
+  return (
+    <section data-task-markdown className="min-w-0 [overflow-wrap:anywhere]">
+      <HStack vAlign="center" gap={2} wrap="wrap">
+        <Text type="label">Report</Text>
+        <Button label="Copy Markdown" size="sm" variant="secondary" onClick={copy} />
+      </HStack>
+      <div className="mt-2 min-w-0 overflow-x-auto">
+        <AgentMarkdown text={source} />
+      </div>
+    </section>
+  );
+});
 
 /** Scrolls the Steps row a timeline segment stands for into view: its step, round of checks, or the merge. */
 function revealRow(task: Task, segment: Segment, animations: boolean) {
@@ -2010,7 +2096,7 @@ function TaskDependencies({
 
 function attentionTitle(task: Task): string {
   const step = task.phase === 'running' ? task.steps[task.steps.length - 1] : undefined;
-  const where = step ? ` (${stepLabel(step)})` : '';
+  const where = step ? ` (${stepLabel(step, task.outcome.type === 'report')})` : '';
   switch (task.attention?.reason) {
     case 'question':
       return `The agent may be asking you something${where}`;
@@ -2226,7 +2312,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
       if (!real) state = 'planned';
       else if (task.phase === 'canceled' && real.ended_at === null) state = 'canceled';
       else if (!real.launched) state = real.ended_at == null ? 'starting' : 'not started';
-      const label = stepLabel(step);
+      const label = stepLabel(step, task.outcome.type === 'report');
       return {
         label,
         description: [agent && agentLabel(agent, real?.models, real?.launched), state].filter(Boolean).join(' · '),
@@ -2440,7 +2526,7 @@ function TaskSteps({
       : null;
   const groups: { stage: TaskStage; rows: typeof rows }[] = [];
   for (const entry of rows) {
-    const stage = rowStage(entry.row);
+    const stage = rowStage(entry.row, task.outcome.type === 'report');
     const last = groups[groups.length - 1];
     if (last?.stage === stage) last.rows.push(entry);
     else groups.push({ stage, rows: [entry] });
@@ -2451,7 +2537,11 @@ function TaskSteps({
         <Text type="label">Steps</Text>
         <InfoTip
           label="About steps"
-          content="Steps are grouped by stage, each in its color, and those still to come are dimmed. A fix runs only when its review finds something for the implementer, and a plan revision only when the plan review finds something for the planner. Once the steps are done, the pull request's checks run, then it is merged. When checks fail, the implementer fixes them, up to [tasks] fix-checks times, and they run again. When the pull request conflicts with its base, the implementer merges the base in."
+          content={
+            task.outcome.type === 'report'
+              ? 'Research produces a Markdown report. Reviewers can revise it or send findings back to the researcher. Expand a step to read its version.'
+              : "Steps are grouped by stage, each in its color, and those still to come are dimmed. A fix runs only when its review finds something for the implementer, and a plan revision only when the plan review finds something for the planner. Once the steps are done, the pull request's checks run, then it is merged. When checks fail, the implementer fixes them, up to [tasks] fix-checks times, and they run again. When the pull request conflicts with its base, the implementer merges the base in."
+          }
         />
       </HStack>
       <VStack gap={2}>

@@ -172,7 +172,7 @@ function describeProfile(profile: TaskProfile): string {
   const implementer = profile.implementer ? cliLabel(profile.implementer.cli) : 'the planner';
   const parts = [
     ...(profile.plan ? [`${cliLabel(profile.plan.planner.cli)} plans`] : []),
-    `${implementer} implements`,
+    profile.outcome.type === 'report' ? `${implementer} researches a report` : `${implementer} implements`,
     profile.stages.length === 1 ? '1 review' : `${profile.stages.length} reviews`,
     ...(profile.outcome.type === 'pull_request' && profile.outcome.merge === 'auto' ? ['merges itself'] : []),
   ];
@@ -386,6 +386,7 @@ export function AgentFields({
 export function StageFields({
   index,
   stage,
+  report,
   implementer,
   models,
   onChange,
@@ -394,6 +395,7 @@ export function StageFields({
   /** From 0. */
   index: number;
   stage: ReviewStage;
+  report: boolean;
   /** Shown when the implementer reviews. */
   implementer: AgentSpec;
   models: Partial<Record<AgentCli, AgentModels>>;
@@ -410,8 +412,8 @@ export function StageFields({
         agent={stage.reviewer ?? implementer}
         same={{
           value: 'implementer',
-          label: 'Implementer',
-          message: "The implementer's",
+          label: report ? 'Researcher' : 'Implementer',
+          message: report ? "The researcher's" : "The implementer's",
           isSelected: !stage.reviewer,
           onSelect: () => onChange({ reviewer: null }),
         }}
@@ -420,14 +422,21 @@ export function StageFields({
       />
       <HStack gap={2} vAlign="end">
         <Selector
-          label="Fixes"
+          label={report ? 'Revisions' : 'Fixes'}
+          labelTooltip={
+            report
+              ? 'The reviewer can revise the report directly or send findings to the researcher for revision.'
+              : undefined
+          }
           width={190}
           options={[
-            { value: 'reviewer', label: 'Reviewer fixes' },
-            { value: 'implementer', label: 'Implementer fixes' },
+            { value: 'reviewer', label: report ? 'Reviewer revises' : 'Reviewer fixes' },
+            { value: 'implementer', label: report ? 'Researcher revises' : 'Implementer fixes' },
           ]}
           isDisabled={!stage.reviewer}
-          disabledMessage="The implementer fixes what it finds in its own work"
+          disabledMessage={
+            report ? 'The researcher revises its own report' : 'The implementer fixes what it finds in its own work'
+          }
           // The stage's own choice comes back with another reviewer.
           value={stage.reviewer ? stage.fixer : 'implementer'}
           onChange={(fixer) => onChange({ fixer: fixer as Fixer })}
@@ -544,6 +553,8 @@ export function useAgentModels(isOpen: boolean, clis: AgentCli[]) {
 // Literal class names, for Tailwind to find.
 const STAGE_RAILS: Record<TaskStage, string> = {
   plan: 'border-purple-ring',
+  research: 'border-blue-ring',
+  report: 'border-teal-ring',
   implement: 'border-blue-ring',
   review: 'border-orange-ring',
   merge: 'border-teal-ring',
@@ -660,7 +671,12 @@ export function NewTaskForm({
   const [spec, setSpec] = useState<TaskSpec>(loadDefaults);
   // The profile last applied or saved.
   const [profileName, setProfileName] = useState('');
-  const profiles = useStore((s) => s.taskProfiles);
+  const report = spec.outcome.type === 'report';
+  const savedProfiles = useStore((s) => s.taskProfiles);
+  const profiles = useMemo(
+    () => (promote ? savedProfiles.filter((p) => p.outcome.type === 'pull_request') : savedProfiles),
+    [promote, savedProfiles],
+  );
   const [link, setLink] = useState<ProfileLink | null>(null);
   // The tasks it waits for.
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
@@ -906,8 +922,8 @@ export function NewTaskForm({
                     label="Profile"
                     labelTooltip={
                       linked
-                        ? 'Fills in the saved agents, review stages, questions, and merging. While you leave them as they are, a draft takes them from the profile when it starts, so changes to the profile meanwhile apply; once you change them, the draft keeps yours.'
-                        : "Fills in the saved agents, review stages, questions, and merging. A saved repository uses its saved base branch or the remote's default. You can edit the form after applying a profile."
+                        ? 'Fills in the saved agents, review stages, questions, and outcome. While you leave them as they are, a draft takes them from the profile when it starts, so changes to the profile meanwhile apply; once you change them, the draft keeps yours.'
+                        : "Fills in the saved agents, review stages, questions, and outcome. A saved repository uses its saved base branch or the remote's default. You can edit the form after applying a profile."
                     }
                     width="min(360px, 100%)"
                     placeholder="Pick a saved profile"
@@ -945,7 +961,7 @@ export function NewTaskForm({
                   isRequired
                   value={spec.title}
                   onChange={(title) => update({ title })}
-                  placeholder="Fix the login timeout"
+                  placeholder={report ? 'Investigate the login timeout' : 'Fix the login timeout'}
                 />
               </VStack>
               <TextArea
@@ -955,6 +971,22 @@ export function NewTaskForm({
                 onChange={(body) => update({ body })}
                 rows={8}
               />
+              {!promote && (
+                <Selector
+                  label="Outcome"
+                  labelTooltip="A pull request delivers code changes. A report delivers Markdown for you to read and accept. Agents can experiment in the worktree without publishing changes."
+                  options={[
+                    { value: 'pull_request', label: 'Pull request' },
+                    { value: 'report', label: 'Report' },
+                  ]}
+                  value={spec.outcome.type}
+                  onChange={(type) =>
+                    update({
+                      outcome: type === 'report' ? { type: 'report' } : { type: 'pull_request', merge: 'manual' },
+                    })
+                  }
+                />
+              )}
               {promote ? (
                 <VStack gap={1} data-promote-place>
                   <Text type="supporting" color="secondary">
@@ -983,7 +1015,9 @@ export function NewTaskForm({
                     labelTooltip={
                       promote
                         ? "Where its pull request goes. Reviews cover what was done since the ref the workspace was checked out from. Empty: the remote's default branch."
-                        : "Where the work starts and its pull request goes. Empty: the remote's default branch."
+                        : report
+                          ? "Where the research starts. Empty uses the remote's default branch."
+                          : "Where the work starts and its pull request goes. Empty: the remote's default branch."
                     }
                     value={spec.base ?? ''}
                     onChange={(base) => update({ base })}
@@ -1047,7 +1081,11 @@ export function NewTaskForm({
               <StageSection
                 stage="plan"
                 title="Plan"
-                tip="Optional. A planner works out how to carry out the task, without changing files, and reports its plan, which the implementer follows. A plan reviewer can check it first: it revises the plan itself, or reports findings for the planner to revise it."
+                tip={
+                  report
+                    ? 'A planner can outline the investigation for the researcher. A plan reviewer can revise the plan or send findings to the planner.'
+                    : 'Optional. A planner works out how to carry out the task, without changing files, and reports its plan, which the implementer follows. A plan reviewer can check it first: it revises the plan itself, or reports findings for the planner to revise it.'
+                }
                 end={<Switch label="Plan first" size="sm" value={!!spec.plan} onChange={togglePlan} />}
               >
                 {spec.plan && (
@@ -1098,13 +1136,17 @@ export function NewTaskForm({
                 )}
               </StageSection>
               <StageSection
-                stage="implement"
-                title="Implement"
-                tip="The implementer writes and commits the change in the task's worktree and names its branch. Its summary becomes the pull request's description. With a plan, it follows the plan; choose Planner to have the planner implement it in its own session."
+                stage={report ? 'research' : 'implement'}
+                title={report ? 'Research' : 'Implement'}
+                tip={
+                  report
+                    ? 'The researcher investigates in the worktree and writes the complete Markdown report. Choose Planner to continue in the same session.'
+                    : "The implementer writes and commits the change in the task's worktree and names its branch. Its summary becomes the pull request's description. With a plan, it follows the plan; choose Planner to have the planner implement it in its own session."
+                }
               >
                 <HStack gap={2} vAlign="end" wrap="wrap">
                   <AgentFields
-                    label="Implementer"
+                    label={report ? 'Researcher' : 'Implementer'}
                     agent={implementer}
                     same={
                       spec.plan
@@ -1121,8 +1163,12 @@ export function NewTaskForm({
                     onChange={(agent) => update({ implementer: agent })}
                   />
                   <Selector
-                    label="Implementer's questions"
-                    labelTooltip="Decide itself: it settles what's unclear, lists its decisions in each step's summary (the implementation's becomes the pull request's description), and asks only when it can't go on without you. Permission prompts still come to you."
+                    label={report ? "Researcher's questions" : "Implementer's questions"}
+                    labelTooltip={
+                      report
+                        ? 'The researcher can decide open questions and explain its decisions in the report. Permission prompts still come to you.'
+                        : "Decide itself: it settles what's unclear, lists its decisions in each step's summary (the implementation's becomes the pull request's description), and asks only when it can't go on without you. Permission prompts still come to you."
+                    }
                     width={190}
                     options={QUESTION_OPTIONS}
                     value={spec.implementer_questions}
@@ -1133,7 +1179,11 @@ export function NewTaskForm({
               <StageSection
                 stage="review"
                 title="Review stages"
-                tip="Stages run one at a time, each reviewing everything since the base branch. Reviewer fixes: it fixes what it finds. Implementer fixes: it reports findings, and the implementer fixes them. With the implementer as reviewer, its session is asked to review its own work and fix what it finds."
+                tip={
+                  report
+                    ? 'Each reviewer reads the latest report and revises it or sends findings to the researcher. Without reviews the report goes straight to you for acceptance.'
+                    : 'Without reviews the implementation goes straight to a pull request. Stages run one at a time, each reviewing everything since the base branch. Reviewer fixes: it fixes what it finds. Implementer fixes: it reports findings, and the implementer fixes them. With the implementer as reviewer, its session is asked to review its own work and fix what it finds.'
+                }
                 end={
                   <Button
                     ref={addStageRef}
@@ -1155,7 +1205,7 @@ export function NewTaskForm({
               >
                 {spec.stages.length === 0 && (
                   <Text type="supporting" color="secondary">
-                    No reviews: the implementation goes straight to a pull request.
+                    No review stages
                   </Text>
                 )}
                 {spec.stages.map((stage, index) => (
@@ -1163,6 +1213,7 @@ export function NewTaskForm({
                     key={index}
                     index={index}
                     stage={stage}
+                    report={report}
                     implementer={implementer}
                     models={models}
                     onChange={(change) => setStage(index, change)}
@@ -1176,7 +1227,11 @@ export function NewTaskForm({
                 {hasReviewers && (
                   <Selector
                     label="Reviewers' questions"
-                    labelTooltip="For the plan reviewer and every review stage. Don't ask me: reviewers whose findings another agent fixes put questions in their findings, for it to settle; the others decide themselves. The implementer reviewing its own work follows its own setting."
+                    labelTooltip={
+                      report
+                        ? 'Reviewers can decide questions or include them in findings. A researcher reviewing its own report follows its own setting.'
+                        : "For the plan reviewer and every review stage. Don't ask me: reviewers whose findings another agent fixes put questions in their findings, for it to settle; the others decide themselves. The implementer reviewing its own work follows its own setting."
+                    }
                     width="min(320px, 100%)"
                     options={[
                       { value: 'ask', label: 'Ask me' },

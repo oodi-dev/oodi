@@ -1469,7 +1469,23 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
                     pane_id,
                     since: now(),
                 });
-                return Some(Some((task.title.clone(), reason, message, pane_id)));
+                let title = match task.steps.last() {
+                    Some(step)
+                        if task.outcome == Outcome::Report && task.phase == Phase::Running =>
+                    {
+                        let label = match step.kind {
+                            StepKind::Implement => "Research".into(),
+                            StepKind::Fix => format!("Revise {}", step.stage.unwrap_or(0) + 1),
+                            StepKind::Review | StepKind::SelfReview => {
+                                format!("Review {}", step.stage.unwrap_or(0) + 1)
+                            }
+                            _ => step_label(step),
+                        };
+                        format!("{} · {label}", task.title)
+                    }
+                    _ => task.title.clone(),
+                };
+                return Some(Some((title, reason, message, pane_id)));
             }
         }
         Some(None)
@@ -1653,6 +1669,8 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
             let alive = alive && !replaced;
             let role = if step.kind.by_planner() {
                 "planner"
+            } else if task.outcome == Outcome::Report {
+                "researcher"
             } else {
                 "implementer"
             };
@@ -2359,10 +2377,18 @@ async fn cleanup(
 }
 
 async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), String> {
-    use workspaces::control::{describe_reasons, git_holds, CleanupReason, RunningProgram};
+    use workspaces::control::{
+        describe_reasons, git_holds_with_examples, CleanupReason, RunningProgram,
+    };
 
     let ws = task.workspace.as_ref().ok_or("Missing report workspace")?;
-    let mut reasons = git_holds(ws, false).await;
+    let mut examples = Vec::new();
+    let mut reasons = git_holds_with_examples(ws, false, Some(&mut examples)).await;
+    for reason in &reasons {
+        if let CleanupReason::Changes { files, .. } = reason {
+            examples.extend(files.iter().cloned());
+        }
+    }
     if let Some(dir) = task.worktree().map(Path::new).filter(|dir| dir.exists()) {
         // Match remove_at, excluding the agents acceptance will stop.
         let agents = task.agent_panes();
@@ -2383,8 +2409,13 @@ async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), Str
         }
     }
     if !reasons.is_empty() {
+        let details = if examples.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", examples.join(", "))
+        };
         return Err(format!(
-            "Cannot accept the report because {}. Save the work and stop any programs first, or run `oodi task accept {} --force` to discard the work and stop programs in the worktree.",
+            "Cannot accept the report because {}{details}. Save the work and stop any programs first, or run `oodi task accept {} --force` to discard the work and stop programs in the worktree.",
             describe_reasons(&reasons), task.id
         ));
     }

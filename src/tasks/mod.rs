@@ -4266,6 +4266,7 @@ your latest prompt asks, report with --step {current}"
     let summary = if summary.is_empty() {
         match step.kind {
             StepKind::PlanReview => "Findings for the planner.".into(),
+            _ if task.outcome == Outcome::Report => "Findings for the researcher.".into(),
             _ => "Findings for the implementer.".into(),
         }
     } else {

@@ -64,6 +64,8 @@ any warning on stderr only after stdout flushes successfully.
 In the Agents view, the Tasks page folds each epic's tasks under one row and
 `/agents/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
 progress and status are derived in `lib/epics.ts` as `Progress::of` does.
+Accepted reports have their own success count. Report tasks cleaned up
+without acceptance count as canceled.
 Docs open on the page in the native editor of the epic's docs pane
 (`open_doc`, which takes a listed path as it is, unlike `new_doc`, and
 `docs_pane`): a pane in a `docs` window of its system session, in its

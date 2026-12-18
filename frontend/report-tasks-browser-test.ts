@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { launchBrowser, settled, waitForAsync, writeConfig } from './browser-test-utils';
+
+const { OODI_AUTH_TOKEN, OODI_TEST_URL, OODI_TEST_AGENTS } = process.env;
+assert(OODI_AUTH_TOKEN && OODI_TEST_URL && OODI_TEST_AGENTS);
+writeConfig('[tasks]\ninterface = "tui"\n');
+const repo = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-report-')));
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd });
+git(repo, 'init', '-q', '-b', 'main');
+git(repo, 'commit', '--allow-empty', '-qm', 'Initial');
+const source = [
+  '# Final report', '', '| Metric | Value |', '| --- | --- |', '| Speed | ' + 'wide'.repeat(100) + ' |',
+  '', '```js', 'const result = "' + 'code'.repeat(200) + '";', '```', '',
+  '<script>alert(1)</script>', '', '![tracker](https://example.invalid/image)', '',
+  '[unsafe](javascript:alert)', '', 'Evidence. '.repeat(4000), '', '**Conclusion**',
+].join('\n');
+mkdirSync(OODI_TEST_AGENTS, { recursive: true });
+writeFileSync(path.join(OODI_TEST_AGENTS, 'report.md'), source);
+
+const browser = await launchBrowser();
+try {
+  const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] });
+  await page.goto(`${OODI_TEST_URL}/agents/tasks`);
+  await page.getByLabel('Access token').fill(OODI_AUTH_TOKEN);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).first().click();
+  const form = page.getByRole('dialog', { name: 'New task' });
+  const outcome = form.getByRole('combobox', { name: 'Outcome' });
+  await outcome.getByText('Pull request').waitFor();
+  await outcome.click();
+  await page.getByRole('option', { name: 'Report', exact: true }).click();
+  await form.getByRole('combobox', { name: 'Researcher agent' }).waitFor();
+  await page.setViewportSize({ width: 375, height: 720 });
+  await settled(page);
+  assert(await outcome.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await settled(page);
+  assert.equal(await form.getByRole('combobox', { name: 'Merging' }).count(), 0);
+  await form.getByRole('textbox', { name: 'Title' }).fill('Compare measurements');
+  await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
+  await form.getByRole('combobox', { name: 'Revisions' }).click();
+  await page.getByRole('option', { name: 'Researcher revises' }).click();
+  await form.getByRole('button', { name: 'Save as profile' }).click();
+  const profile = page.getByRole('dialog', { name: 'Save as profile' });
+  const name = profile.getByRole('textbox', { name: 'Profile name' });
+  await name.fill('Investigate');
+  await name.press('Control+Enter');
+  await profile.waitFor({ state: 'hidden' });
+  await outcome.click();
+  await page.getByRole('option', { name: 'Pull request', exact: true }).click();
+  await form.getByRole('combobox', { name: 'Profile' }).click();
+  await page.getByRole('option', { name: /^Investigate/ }).click();
+  await outcome.getByText('Report').waitFor();
+  await form.getByRole('button', { name: 'Create task' }).click();
+  await form.waitFor({ state: 'hidden' });
+  await page.goto(`${OODI_TEST_URL}/agents/tasks/1`);
+  const detail = page.locator('[data-task-detail="1"]');
+  const report = detail.locator('[data-task-markdown]');
+  const accept = detail.getByRole('button', { name: 'Accept', exact: true });
+  await accept.waitFor({ timeout: 60_000 });
+  await report.getByRole('heading', { name: 'With evidence' }).waitFor();
+  await page.locator('[data-task-group="accept"] [data-task-row="1"]').waitFor();
+  await detail.getByText('Findings for the researcher.').waitFor();
+  await detail.locator('[data-task-step="implement"]').getByText('Research', { exact: true }).waitFor();
+  await detail.locator('[data-task-step="fix"]').getByText('Revise 1', { exact: true }).waitFor();
+  await detail.locator('[data-timeline-segment="research"]').first().waitFor();
+  await detail.locator('[data-timeline-segment="revise"]').first().waitFor();
+  assert.doesNotMatch(await detail.innerText(), /pull request|merge|checks|implementer/i);
+  await detail.getByRole('button', { name: 'Add review' }).click();
+  const review = page.getByRole('dialog', { name: /Add a review stage/ });
+  await review.getByRole('combobox', { name: 'Revisions' }).click();
+  await page.getByRole('option', { name: 'Reviewer revises' }).click();
+  await review.getByRole('button', { name: 'Add stage' }).click();
+  await report.getByRole('heading', { name: 'Final report' }).waitFor({ timeout: 60_000 });
+  await accept.waitFor();
+  await detail.locator('[data-task-step="fix"]').getByText('# With evidence').waitFor();
+  await page.setViewportSize({ width: 375, height: 720 });
+  await settled(page);
+  await report.locator('table').waitFor();
+  await report.locator('pre').first().waitFor();
+  await report.getByText('Conclusion', { exact: true }).scrollIntoViewIfNeeded();
+  assert.equal(await report.locator('img, script, a[href^="javascript:"]').count(), 0);
+  assert(await report.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));
+  await report.getByRole('button', { name: 'Copy Markdown' }).click();
+  await settled(page);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), source);
+  const tree = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().workspaces[0].worktree as string;
+  });
+  git(tree, 'commit', '--allow-empty', '-qm', 'Experimental result');
+  writeFileSync(path.join(tree, 'notes.txt'), 'work');
+  await accept.click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByText(/notes\.txt/).waitFor();
+  assert.match(await dialog.innerText(), /Experimental result/);
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await settled(page);
+  assert(existsSync(tree));
+  await page.locator('[data-agent-section="detail"]').focus();
+  await page.keyboard.press('m');
+  await dialog.getByRole('button', { name: 'Discard and accept' }).click();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().tasks[0]?.accepted;
+  });
+  assert(!existsSync(tree));
+  await report.getByRole('heading', { name: 'Final report' }).waitFor();
+  await detail.getByRole('button', { name: 'Delete', exact: true }).click();
+  await dialog.getByText(/deletes the task and its report/i).waitFor();
+} finally {
+  await browser.close();
+  rmSync(repo, { recursive: true, force: true });
+}

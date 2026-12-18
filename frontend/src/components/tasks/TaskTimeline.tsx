@@ -106,7 +106,7 @@ function useLiveNow(live: boolean, now: number) {
 }
 
 const TIMELINE_TIP =
-  'Each bar is a step’s agent at work, colored by its role; a faded bar is an attempt stopped by restarting the step. Hatched spans are time spent waiting on you, outlined ones the pull request’s checks, muted ones the merge queue, and dashed ones waiting for the tasks it runs after. Active time collapses the longest idle spans into break marks, as many as the width has room for; wall clock shows real time, with day boundaries.';
+  'Each bar is a step’s agent at work, colored by its role; a faded bar is an attempt stopped by restarting the step. Hatched spans are time spent waiting on you, and dashed ones waiting for the tasks it runs after. Active time collapses the longest idle spans into break marks, as many as the width has room for; wall clock shows real time, with day boundaries.';
 
 /** `action` is the `data-agent-action` of the page key that switches it. */
 export function ModeSwitch({
@@ -162,7 +162,13 @@ export function TimelineLegend({ roles, restarted }: { roles: Set<SegmentRole>; 
           </Text>
         </HStack>
       )}
-      <InfoTip label="About the timeline" content={TIMELINE_TIP} />
+      <InfoTip
+        label="About the timeline"
+        content={
+          TIMELINE_TIP +
+          (roles.has('ci') || roles.has('merge') ? ' Outlined spans show checks, muted ones the merge queue.' : '')
+        }
+      />
     </HStack>
   );
 }
@@ -215,7 +221,7 @@ function segmentLabel(segment: Segment): string {
   if (segment.wait) return `${segmentName(segment)}, ${waitReason(segment.wait)}${continues}`;
   // Not just "Fix checks", the name of the action that starts that step.
   if (segment.step)
-    return `${stepLabel(segment.step)} step${segment.attempt ? `, restarted attempt ${segment.attempt}` : ''}${continues}`;
+    return `${stepLabel(segment.step, segment.role === 'research' || segment.role === 'revise')} step${segment.attempt ? `, restarted attempt ${segment.attempt}` : ''}${continues}`;
   return segmentName(segment) + continues;
 }
 
