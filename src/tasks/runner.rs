@@ -102,8 +102,10 @@ pub fn spawn(state: AppState) {
         }
         resume_interrupted(&state).await;
         let mut runner = Runner::default();
+        let mut observer = Runner::default();
+        let agents = std::sync::Mutex::new(Agents::default());
         loop {
-            let ticked = tokio::select! {
+            let mut ticked = tokio::select! {
                 _ = tick.tick() => true,
                 _ = wake.notified() => false,
                 event = statuses.recv() => {
@@ -124,7 +126,35 @@ pub fn spawn(state: AppState) {
                     false
                 }
             };
-            runner.pass(&state).await;
+            let mut pending = false;
+            // Both futures can queue for the manager lock. Keep polling
+            // both and let an in-progress observation finish its reminder.
+            let done = tokio::sync::Notify::new();
+            let advance = async {
+                runner.serial_pass(&state, &agents).await;
+                done.notify_one();
+            };
+            let observe = async {
+                loop {
+                    observer.check_agents(&state, &agents).await;
+                    tokio::select! {
+                        biased;
+                        () = done.notified() => break,
+                        _ = tick.tick() => ticked = true,
+                        _ = wake.notified() => {},
+                        event = statuses.recv() => {
+                            if matches!(event, Err(broadcast::error::RecvError::Closed)) {
+                                break;
+                            }
+                        }
+                    }
+                    pending = true;
+                }
+            };
+            tokio::join!(observe, advance);
+            if pending {
+                wake.notify_one();
+            }
             // Usage arrives with every export, so it goes out on the tick.
             if ticked {
                 flush(&state).await;
@@ -525,8 +555,87 @@ fn waits_for_log(
     })
 }
 
+/// The serial pass and observer may each be advancing one task.
+#[derive(Default)]
+struct Agents {
+    launched: HashMap<(TaskId, usize), Watch>,
+    busy: HashSet<TaskId>,
+}
+
+fn same_poll(live: &Task, seen: &Task) -> bool {
+    live.phase == Phase::Ready
+        && live.owner == seen.owner
+        && live.pr == seen.pr
+        && live.merge_requested_at == seen.merge_requested_at
+        && live.merge_in_flight == seen.merge_in_flight
+        && live.merge_armed == seen.merge_armed
+        && live.outcome == seen.outcome
+        && live.steps.len() == seen.steps.len()
+        && live.steps.last().and_then(|s| s.head.as_ref())
+            == seen.steps.last().and_then(|s| s.head.as_ref())
+}
+
+impl Poll {
+    /// A stale response leaves the poll due on the next pass.
+    async fn current(&mut self, state: &AppState, seen: &Task) -> bool {
+        self.held = !state
+            .read()
+            .await
+            .tasks
+            .get(seen.id)
+            .is_some_and(|live| same_poll(&live, seen));
+        !self.held
+    }
+}
+
+fn watching(task: &Task) -> bool {
+    task.current_step()
+        .is_some_and(|step| step.launched && step.report.is_none())
+        && !task.attention.as_ref().is_some_and(|a| a.reason.holds())
+}
+
 impl Runner {
+    fn take_launches(&mut self, agents: &std::sync::Mutex<Agents>) {
+        self.watches.extend(agents.lock().unwrap().launched.drain());
+    }
+
+    async fn check_agents(&mut self, state: &AppState, agents: &std::sync::Mutex<Agents>) {
+        self.take_launches(agents);
+        let tasks = state.read().await.tasks.list_placed();
+        self.watches.retain(|(id, index), _| {
+            tasks
+                .iter()
+                .any(|t| t.id == *id && t.phase == Phase::Running && t.steps.len() == index + 1)
+        });
+        for task in tasks {
+            if !watching(&task) {
+                continue;
+            }
+            {
+                let mut agents = agents.lock().unwrap();
+                // A launch since the snapshot may have replaced this attempt.
+                if agents
+                    .launched
+                    .contains_key(&(task.id, task.steps.len() - 1))
+                    || !agents.busy.insert(task.id)
+                {
+                    continue;
+                }
+            }
+            self.run_task(state, &task).await;
+            agents.lock().unwrap().busy.remove(&task.id);
+        }
+    }
+
+    #[cfg(test)]
     async fn pass(&mut self, state: &AppState) {
+        let agents = Default::default();
+        self.check_agents(state, &agents).await;
+        self.serial_pass(state, &agents).await;
+        self.take_launches(&agents);
+    }
+
+    async fn serial_pass(&mut self, state: &AppState, agents: &std::sync::Mutex<Agents>) {
         state.read().await.tasks.settle_dependencies();
         // Before any step launches, so a dependent's prompt has the entry.
         let failed = crate::epics::log::log_finished(state).await;
@@ -542,11 +651,6 @@ impl Runner {
             .filter(|t| crate::epics::log::unlogged(t))
             .filter_map(|t| Some((t.id, t.epic?)))
             .collect();
-        self.watches.retain(|(id, index), _| {
-            tasks
-                .iter()
-                .any(|t| t.id == *id && t.phase == Phase::Running && t.steps.len() == index + 1)
-        });
         self.polled
             .retain(|id, _| tasks.iter().any(|t| t.id == *id && t.phase == Phase::Ready));
         for task in tasks {
@@ -564,48 +668,62 @@ impl Runner {
                 }
                 continue;
             }
-            // As its owner: its panes, commits, and pull requests are theirs.
-            // An owner who is gone, disabled, or suspended stops it: nothing runs for
-            // them as the server.
-            // A removal may have handed it over since the list was taken:
-            // then it runs next pass, as its new owner.
-            if !owned_by(state, task.id, task.owner).await {
+            if watching(&task) {
                 continue;
             }
-            // A running agent has its place, or will say so.
-            let alive = match task.current_step().and_then(|step| step.pane_id) {
-                Some(pane) => agent_alive(&*state.read().await, &task, pane),
-                None => false,
-            };
-            if !alive {
-                if let Some(missing) = missing_place(&task, false) {
-                    attend(state, &task, Some(missing)).await;
-                    continue;
-                }
-            }
-            let advanced = match crate::team::RunAs::member(task.owner).await {
-                Ok(_) => {
-                    let loaded = state.read().await.tasks.check_workspace(&task);
-                    match loaded {
-                        Ok(()) => crate::team::acting(task.owner, self.advance(state, &task)).await,
-                        Err(error) => Err(error),
-                    }
-                }
-                Err(error) => Err(format!("Its owner can't run it: {error}")),
-            };
-            // Nor is an old owner's failure the new one's.
-            if advanced.is_err() && !owned_by(state, task.id, task.owner).await {
+            if !agents.lock().unwrap().busy.insert(task.id) {
+                state.read().await.tasks.wake();
                 continue;
             }
-            if let Err(error) = advanced {
-                tracing::warn!("task #{}: {error}", task.id);
-                attend(
-                    state,
-                    &task,
-                    Some((AttentionReason::Error, Some(error), None)),
-                )
-                .await;
+            self.run_task(state, &task).await;
+            let mut agents = agents.lock().unwrap();
+            agents.busy.remove(&task.id);
+            agents.launched.extend(self.watches.drain());
+        }
+    }
+
+    async fn run_task(&mut self, state: &AppState, task: &Placed) {
+        // As its owner: its panes, commits, and pull requests are theirs.
+        // An owner who is gone, disabled, or suspended stops it: nothing runs for
+        // them as the server.
+        // A removal may have handed it over since the list was taken:
+        // then it runs next pass, as its new owner.
+        if !owned_by(state, task.id, task.owner).await {
+            return;
+        }
+        // A running agent has its place, or will say so.
+        let alive = match task.current_step().and_then(|step| step.pane_id) {
+            Some(pane) => agent_alive(&*state.read().await, task, pane),
+            None => false,
+        };
+        if !alive {
+            if let Some(missing) = missing_place(task, false) {
+                attend(state, task, Some(missing)).await;
+                return;
             }
+        }
+        let advanced = match crate::team::RunAs::member(task.owner).await {
+            Ok(_) => {
+                let loaded = state.read().await.tasks.check_workspace(task);
+                match loaded {
+                    Ok(()) => crate::team::acting(task.owner, self.advance(state, task)).await,
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) => Err(format!("Its owner can't run it: {error}")),
+        };
+        // Nor is an old owner's failure the new one's.
+        if advanced.is_err() && !owned_by(state, task.id, task.owner).await {
+            return;
+        }
+        if let Err(error) = advanced {
+            tracing::warn!("task #{}: {error}", task.id);
+            attend(
+                state,
+                task,
+                Some((AttentionReason::Error, Some(error), None)),
+            )
+            .await;
         }
     }
 
@@ -952,30 +1070,33 @@ its input with Ctrl+U in the pane, or submit it."
         }) {
             return Ok(());
         }
-        let (head, head_since, failures) = match last {
-            Some(last) => (last.head.clone(), last.head_since, last.failures),
-            None => (None, now(), 0),
-        };
-        self.polled.insert(
-            task.id,
-            Poll {
-                at: Instant::now(),
-                merge_requested_at: requested,
-                head: head.clone(),
-                head_since,
-                failures: failures + 1,
-                held: false,
-            },
-        );
+        let poll = self.polled.entry(task.id).or_insert_with(|| Poll {
+            at: Instant::now(),
+            merge_requested_at: None,
+            head: None,
+            head_since: now(),
+            failures: 0,
+            held: false,
+        });
+        poll.at = Instant::now();
+        poll.merge_requested_at = requested;
+        poll.held = false;
         let shell = state.read().await.shell().to_owned();
         let dir = task.dir()?;
         // By URL, which names its repository.
-        let current = match git::pr_view(&shell, &dir, pr.forge, &pr.url).await {
+        let result = git::pr_view(&shell, &dir, pr.forge, &pr.url).await;
+        if !poll.current(state, task).await {
+            return Ok(());
+        }
+        if !matches!(result, Ok(Some(_))) {
+            poll.failures += 1;
+        }
+        let current = match result {
             Ok(current) => current,
             Err(error) => {
                 // Such as waking without a network: polled again, and cleared then.
                 tracing::warn!("task #{}: {error}", task.id);
-                if failures + 1 >= POLL_FAILURES {
+                if poll.failures >= POLL_FAILURES {
                     unreachable(state, task, error).await;
                 }
                 return Ok(());
@@ -985,7 +1106,7 @@ its input with Ctrl+U in the pane, or submit it."
             // Deleted, moved, or hidden from the CLI's login; or a hiccup,
             // so counted as a failed poll.
             tracing::warn!("task #{}: no pull request at {}", task.id, pr.url);
-            if failures + 1 >= POLL_FAILURES {
+            if poll.failures >= POLL_FAILURES {
                 let error = format!(
                     "{} has no pull request at {}: it may have been deleted or moved, or the \
 forge CLI's login can't see it. oodi keeps checking.",
@@ -996,40 +1117,46 @@ forge CLI's login can't see it. oodi keeps checking.",
             }
             return Ok(());
         };
-        let mut seen_since = head_since;
-        if let Some(poll) = self.polled.get_mut(&task.id) {
-            poll.failures = 0;
-            if current.head != head {
-                seen_since = now();
-                poll.head = current.head.clone();
-                poll.head_since = seen_since;
-            }
-        }
+        let seen_since = if current.head == poll.head {
+            poll.head_since
+        } else {
+            now()
+        };
         let fix_limit = state.read().await.tasks_config().fix_checks;
         let judged = judge_checks(task, &current, seen_since, fix_limit, now());
-        if judged == Checks::Stale && matches!(current.status, PrStatus::Draft | PrStatus::Open) {
-            state.read().await.tasks.update(task.id, |task| {
-                record_checks(task, &current, &judged, now());
-            });
+        let stale =
+            judged == Checks::Stale && matches!(current.status, PrStatus::Draft | PrStatus::Open);
+        let applied = state.read().await.tasks.update(task.id, |live| {
+            if !same_poll(live, task) {
+                return false;
+            }
+            let at = now();
+            record_checks(live, &current, &judged, at);
+            if !stale {
+                live.pr = Some(current.clone());
+            }
+            if current.status == PrStatus::Merged {
+                live.end_checks();
+                live.phase = Phase::Merged;
+                // Keep the request for the merge queue timeline.
+                live.merge_duration = live
+                    .merge_requested_at
+                    .map(|start| at.saturating_sub(start));
+                live.attention = None;
+            }
+            true
+        });
+        if applied != Some(true) {
+            poll.held = true;
+            return Ok(());
+        }
+        poll.failures = 0;
+        poll.head = current.head.clone();
+        poll.head_since = seen_since;
+        if stale {
             attend(state, task, None).await;
             return Ok(());
         }
-        state.read().await.tasks.update(task.id, |task| {
-            if task.phase == Phase::Ready {
-                let at = now();
-                task.pr = Some(current.clone());
-                record_checks(task, &current, &judged, at);
-                if current.status == PrStatus::Merged {
-                    task.end_checks();
-                    task.phase = Phase::Merged;
-                    // The request stays, so the timeline can place the merge queue.
-                    task.merge_duration = task
-                        .merge_requested_at
-                        .map(|start| at.saturating_sub(start));
-                    task.attention = None;
-                }
-            }
-        });
         let open = matches!(current.status, PrStatus::Draft | PrStatus::Open);
         let seen = Placed {
             task: Task {
@@ -1038,34 +1165,37 @@ forge CLI's login can't see it. oodi keeps checking.",
             },
             workspace: task.workspace.clone(),
         };
-        // Before checks, which may not run on a pull request that conflicts.
-        if open && current.conflicts {
+        if open && (current.conflicts || matches!(judged, Checks::Fix | Checks::Failed(_))) {
             if let Err(error) = disarm(state, &seen).await {
-                unreachable(state, task, error).await;
+                if poll.current(state, &seen).await {
+                    unreachable(state, &seen, error).await;
+                }
                 return Ok(());
             }
-            conflicted(state, &seen).await;
-            return Ok(());
-        }
-        if open && matches!(judged, Checks::Fix | Checks::Failed(_)) {
-            if let Err(error) = disarm(state, &seen).await {
-                unreachable(state, task, error).await;
+            // Checks may not run on a pull request that conflicts.
+            if current.conflicts {
+                conflicted(state, &seen).await;
                 return Ok(());
             }
         }
         let waited = requested.is_some_and(|at| now() >= at + scaled_secs(QUEUE_GRACE));
-        if open
+        let dropped = if open
             && waited
             && !current.auto_merge
             && matches!(judged, Checks::Pending | Checks::Passed)
-            && matches!(
-                git::pr_queued(&shell, &dir, pr.forge, &pr.url).await,
-                Ok(Some(false))
-            )
         {
+            let queued = git::pr_queued(&shell, &dir, pr.forge, &pr.url).await;
+            if !poll.current(state, &seen).await {
+                return Ok(());
+            }
+            matches!(queued, Ok(Some(false)))
+        } else {
+            false
+        };
+        if dropped {
             // Not one oodi took back meanwhile, or is taking back.
             let owned = state.read().await.tasks.update(task.id, |task| {
-                let owned = task.merge_requested_at == requested && !task.merge_in_flight;
+                let owned = same_poll(task, &seen) && !task.merge_in_flight;
                 if owned {
                     // Neither queued nor set to merge automatically.
                     task.merge_requested_at = None;
@@ -1286,13 +1416,20 @@ pub async fn disarm(state: &AppState, task: &Placed) -> Result<(), String> {
         return Ok(());
     };
     disable_auto(state, task, pr).await?;
-    state.read().await.tasks.update(task.id, |task| {
-        task.merge_armed = false;
-        task.merge_requested_at = None;
-        if let Some(pr) = task.pr.as_mut() {
+    let applied = state.read().await.tasks.update(task.id, |live| {
+        if !same_poll(live, task) {
+            return false;
+        }
+        live.merge_armed = false;
+        live.merge_requested_at = None;
+        if let Some(pr) = live.pr.as_mut() {
             pr.auto_merge = false;
         }
+        true
     });
+    if applied != Some(true) {
+        return Err("The task changed while turning off auto-merge".into());
+    }
     Ok(())
 }
 
@@ -1528,6 +1665,10 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
         if task.phase != seen.phase
             || task.steps.len() != seen.steps.len()
             || task.owner != seen.owner
+            || (watching(seen)
+                && (!watching(task)
+                    || task.current_step()?.pane_id != seen.current_step()?.pane_id
+                    || task.current_step()?.attempts.len() != seen.current_step()?.attempts.len()))
         {
             return Some(None);
         }
@@ -4811,6 +4952,22 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn a_relaunched_step_ignores_the_previous_agents_attention() {
+        let (_, state, task, pane) = stalled().await;
+        let mgr = state.read().await;
+        let need = Some((AttentionReason::Blocked, None, Some(pane)));
+        let mut notifying = std::pin::pin!(attend(&state, &task, need));
+        assert!(futures_util::poll!(&mut notifying).is_pending());
+        mgr.tasks
+            .update(task.id, |t| t.steps[0].pane_id = Some(Uuid::new_v4()));
+        drop(mgr);
+        notifying.await;
+        assert!(get(&state, task.id).await.attention.is_none());
+        assert!(state.read().await.find_pane(pane).unwrap().unread.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn follow_ups_wait_for_drafts() {
         let (mut runner, state, task, pane) = stalled().await;
         state
@@ -4986,6 +5143,230 @@ mod tests {
             task,
             workspace: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_handoff_during_disarm_does_not_launch_a_conflict_step() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("automerge");
+        gh.touch("conflict");
+        gh.touch("hold-disable");
+        let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+        let task = get(&state, id).await;
+        let poll = tokio::spawn({
+            let state = state.clone();
+            async move { Runner::default().ready(&state, &task).await }
+        });
+        gh.held("disable").await;
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |t| t.owner = Some(Uuid::new_v4()));
+        let before = get(&state, id).await;
+        gh.remove("hold-disable");
+        poll.await.unwrap().unwrap();
+        let live = get(&state, id).await;
+        assert_eq!(live.phase, Phase::Ready);
+        assert_eq!(live.task, before.task);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stale_queue_lookup_cannot_clear_new_attention() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("queued");
+        gh.touch("hold-queue");
+        let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+        let task = get(&state, id).await;
+        let poll = tokio::spawn({
+            let state = state.clone();
+            async move { Runner::default().ready(&state, &task).await }
+        });
+        gh.held("queue").await;
+        state.read().await.tasks.update(id, |t| {
+            t.pr.as_mut().unwrap().head = Some("new".into());
+            t.attention = Some(Attention {
+                reason: AttentionReason::Error,
+                message: None,
+                pane_id: None,
+                since: now(),
+            });
+        });
+        gh.remove("hold-queue");
+        poll.await.unwrap().unwrap();
+        assert!(get(&state, id).await.attention.is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn observer_does_not_strand_a_queued_writer() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("hold-view");
+        std::fs::write(gh.dir.join("state"), "CLOSED\n").unwrap();
+        std::fs::create_dir(gh.dir.join(".git")).unwrap();
+        let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+        spawn(state.clone());
+        gh.held("view").await;
+        let reader = state.read().await;
+        gh.remove("hold-view");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while state.try_read().is_ok() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the pass never queued for the write lock");
+        reader.tasks.wake();
+        // Let the observer queue behind the writer.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(reader);
+        let task = tokio::time::timeout(Duration::from_secs(2), get(&state, id))
+            .await
+            .expect("runner stranded the manager lock");
+        assert_eq!(
+            task.attention.as_ref().unwrap().reason,
+            AttentionReason::PrClosed
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn observer_inherits_the_launch_watch() {
+        let (_, state, task, pane) = stalled().await;
+        let mgr = state.read().await;
+        mgr.tasks
+            .set_workspace(task.id, |w| w.worktree = Some("/".into()));
+        mgr.tasks.update(task.id, |task| {
+            task.implementer_pane = Some(pane);
+            let step = &mut task.steps[0];
+            step.kind = StepKind::SelfReview;
+            step.pane_id = None;
+            step.launched = false;
+        });
+        drop(mgr);
+        let mut runner = Runner::default();
+        runner.pass(&state).await;
+        assert!(get(&state, task.id).await.steps[0].launched);
+        let before = typed(&*state.read().await, pane, Interface::Tui).unwrap();
+        assert_eq!(runner.watches[&(task.id, 0)].typed, Some(before));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn changed_tasks_discard_in_flight_polls() {
+        for change in 0..4 {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.touch("hold-view");
+            let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+            state.read().await.tasks.update(id, |task| {
+                task.merge_requested_at = None;
+                task.merge_armed = false;
+                task.outcome = Outcome::default();
+            });
+            let task = get(&state, id).await;
+            let poll = tokio::spawn({
+                let state = state.clone();
+                async move {
+                    let mut runner = Runner::default();
+                    let since = now() - 1000;
+                    runner.polled.insert(
+                        id,
+                        Poll {
+                            at: Instant::now(),
+                            merge_requested_at: None,
+                            head: Some("a".into()),
+                            head_since: since,
+                            failures: 2,
+                            held: true,
+                        },
+                    );
+                    runner.ready(&state, &task).await.unwrap();
+                    let poll = &runner.polled[&id];
+                    assert!(poll.held);
+                    assert_eq!((poll.head_since, poll.failures), (since, 2));
+                    runner
+                }
+            });
+            gh.held("view").await;
+            state.read().await.tasks.update(id, |task| match change {
+                0 => task.phase = Phase::Canceled,
+                1 => task.pr.as_mut().unwrap().head = Some("new".into()),
+                2 => task.merge_requested_at = Some(now()),
+                _ => task.owner = Some(Uuid::new_v4()),
+            });
+            let before = get(&state, id).await;
+            gh.remove("hold-view");
+            let mut runner = poll.await.unwrap();
+            assert_eq!(get(&state, id).await.task, before.task);
+            if change == 2 {
+                runner.ready(&state, &before).await.unwrap();
+                let live = get(&state, id).await;
+                assert_eq!(live.current_round().unwrap().state, ChecksState::Passed);
+                assert_eq!(runner.polled[&id].failures, 0);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stalled_forge_does_not_delay_agent_alerts() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("hold-view");
+        gh.touch("queued");
+        let (state, ready) = crate::tasks::tests::asked_to_merge(&gh);
+        {
+            let mgr = state.read().await;
+            mgr.tasks.set_workspace(ready, |w| {
+                std::fs::create_dir(Path::new(w.repo_root.as_ref().unwrap()).join(".git")).unwrap();
+            });
+        }
+        spawn(state.clone());
+        gh.held("view").await;
+        let (id, pane, mut events, wake) = {
+            let mut mgr = state.write().await;
+            let session = mgr.create_session(None).await;
+            let pane = mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+            let id = crate::tasks::create(&mgr, crate::tasks::tests::spec()).unwrap();
+            mgr.tasks.update(id, |task| {
+                task.phase = Phase::Running;
+                task.interface = Interface::Tui;
+                let mut step = Step::new(StepKind::Implement, None, agent(AgentCli::Claude));
+                step.pane_id = Some(pane);
+                step.launched = true;
+                task.steps.push(step);
+            });
+            (id, pane, mgr.events().subscribe(), mgr.tasks.waker())
+        };
+        set_state(&state, pane, AgentState::Working).await;
+        for (status, reason) in [
+            (AgentState::Blocked, AttentionReason::Blocked),
+            // Exiting is noticed immediately only if the Watch survived.
+            (AgentState::Unknown, AttentionReason::AgentExited),
+        ] {
+            set_state(&state, pane, status).await;
+            wake.notify_one();
+            let event = tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let event: serde_json::Value =
+                        serde_json::from_str(&events.recv().await.unwrap()).unwrap();
+                    if event["type"] == "pane_notification" {
+                        break event;
+                    }
+                }
+            })
+            .await
+            .expect("agent still unnoticed while gh pr view stalled");
+            assert_eq!(event["task_id"], id);
+            assert_eq!(event["event"], "TaskAttention");
+            assert_eq!(
+                get(&state, id).await.attention.as_ref().unwrap().reason,
+                reason
+            );
+        }
+        gh.remove("hold-view");
+        assert_eq!(gh.log().matches("pr view").count(), 1);
     }
 
     #[cfg(unix)]

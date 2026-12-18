@@ -94,9 +94,23 @@ its request for `BackToDraft`; `settle` unblocks or cancels blocked tasks
 run on every task change and each pass, and cycle checks share that lock.
 A merge or an accepted report satisfies a dependency. Cleanup without
 delivery counts as cancellation. Before deletion, `forget` drops satisfied
-links so they stay met. `runner.rs` is one loop (a 5 s tick, woken
-by agent status broadcasts and changes) that reconciles each task from its
-saved state, so restarts and upgrades need no handoff: setup (clone,
+links so they stay met.
+
+In `runner.rs`, each pass runs alongside an observer for launched steps
+without reports. The observer checks agents at the start and on the 5 s
+tick, status broadcasts and explicit wakeups. Both futures keep running
+because either may be queued for the manager lock. The observer finishes
+any reminder in progress before the next pass. Wakeups during a pass
+schedule one follow-up pass.
+
+Only the serial pass logs epic entries, launches and finishes steps, and
+polls pull requests. Both paths claim a task before advancing it. A launch
+hands its `Watch` to the observer so typing and idle detection carry over.
+An obsolete poll is due again immediately and leaves the head's first
+observation time and consecutive failure count unchanged.
+
+The runner reconciles each task from saved state, so restarts and upgrades
+need no handoff: setup (clone,
 `worktree::create_for_workspace`, branch `task-N`), then steps (an optional `Plan`, its
 `PlanReview`, and a `Revise` pasted to the planner when the plan reviewer's
 findings go to it; plan steps commit nothing, and the plan is the summary

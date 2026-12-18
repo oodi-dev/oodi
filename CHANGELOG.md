@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Tasks alert you when an agent needs help even while another task waits
+  for Git or the forge ([#511](https://github.com/oodi-dev/oodi/pull/511)).
+
 ## [0.0.256] - 2026-12-18
 
 ### Added
