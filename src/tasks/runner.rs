@@ -1179,15 +1179,20 @@ forge CLI's login can't see it. oodi keeps checking.",
             }
         }
         let waited = requested.is_some_and(|at| now() >= at + scaled_secs(QUEUE_GRACE));
-        if open
+        let dropped = if open
             && waited
             && !current.auto_merge
             && matches!(judged, Checks::Pending | Checks::Passed)
-            && matches!(
-                git::pr_queued(&shell, &dir, pr.forge, &pr.url).await,
-                Ok(Some(false))
-            )
         {
+            let queued = git::pr_queued(&shell, &dir, pr.forge, &pr.url).await;
+            if !poll.current(state, &seen).await {
+                return Ok(());
+            }
+            matches!(queued, Ok(Some(false)))
+        } else {
+            false
+        };
+        if dropped {
             // Not one oodi took back meanwhile, or is taking back.
             let owned = state.read().await.tasks.update(task.id, |task| {
                 let owned = same_poll(task, &seen) && !task.merge_in_flight;
@@ -5165,6 +5170,33 @@ mod tests {
         let live = get(&state, id).await;
         assert_eq!(live.phase, Phase::Ready);
         assert_eq!(live.task, before.task);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stale_queue_lookup_cannot_clear_new_attention() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("queued");
+        gh.touch("hold-queue");
+        let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+        let task = get(&state, id).await;
+        let poll = tokio::spawn({
+            let state = state.clone();
+            async move { Runner::default().ready(&state, &task).await }
+        });
+        gh.held("queue").await;
+        state.read().await.tasks.update(id, |t| {
+            t.pr.as_mut().unwrap().head = Some("new".into());
+            t.attention = Some(Attention {
+                reason: AttentionReason::Error,
+                message: None,
+                pane_id: None,
+                since: now(),
+            });
+        });
+        gh.remove("hold-queue");
+        poll.await.unwrap().unwrap();
+        assert!(get(&state, id).await.attention.is_some());
     }
 
     #[cfg(unix)]
