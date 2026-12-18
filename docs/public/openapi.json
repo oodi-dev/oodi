@@ -13744,7 +13744,8 @@
                   "pull_request"
                 ]
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -13758,7 +13759,8 @@
                   "report"
                 ]
               }
-            }
+            },
+            "additionalProperties": false
           }
         ],
         "description": "What the task delivers."

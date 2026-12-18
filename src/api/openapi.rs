@@ -33,7 +33,7 @@ use crate::{
     ),
     servers((url = "http://127.0.0.1:8004", description = "Default local server")),
     security(("token" = [])),
-    modifiers(&Errors),
+    modifiers(&Errors, &StrictOutcome),
     tags(
         (name = "Sessions"),
         (name = "Windows"),
@@ -176,6 +176,26 @@ impl utoipa::PartialSchema for Binary {
 }
 
 impl utoipa::ToSchema for Binary {}
+
+/// utoipa leaves tagged variants open, but the server rejects extra
+/// fields such as a merge mode on a report.
+struct StrictOutcome;
+
+impl Modify for StrictOutcome {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::schema::{AdditionalProperties, Schema};
+        let schemas = &mut openapi.components.as_mut().unwrap().schemas;
+        let Some(RefOr::T(Schema::OneOf(outcome))) = schemas.get_mut("Outcome") else {
+            panic!("Expected tagged task outcomes");
+        };
+        for variant in &mut outcome.items {
+            let RefOr::T(Schema::Object(object)) = variant else {
+                panic!("Expected an object for each task outcome");
+            };
+            object.additional_properties = Some(Box::new(AdditionalProperties::FreeForm(false)));
+        }
+    }
+}
 
 /// Bearer authentication, and the errors every handler shares: `auth.rs`'s
 /// 401 and 403, and axum's rejections of malformed IDs, query parameters,
@@ -1162,6 +1182,9 @@ mod tests {
         let mut report = task.clone();
         report["outcome"] = json!({"type":"report"});
         assert!(check.accepts(&M::POST, tasks, &report));
+        let mut invalid = report.clone();
+        invalid["outcome"]["merge"] = json!("auto");
+        assert!(!check.accepts(&M::POST, tasks, &invalid));
         assert!(check.accepts(&M::POST, action, &json!({"type":"accept"})));
         let created = check
             .expect(S::OK, M::POST, tasks, tasks, Some(report))
