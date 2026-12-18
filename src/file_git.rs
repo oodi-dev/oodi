@@ -702,7 +702,7 @@ fn step_trees<'a>(
         return Err("Cannot compare this step because its history was rewritten.".into());
     }
     let Some(base) = base else {
-        return Ok((original, result, false));
+        return Ok((original, result, true));
     };
     let other = commit(base)?;
     if base == from
@@ -749,7 +749,11 @@ pub async fn step_changes(
         let to = to.parse().ok()?;
         let shared = branch_tip(&repo, base.as_deref())
             .ok()
-            .and_then(|(_, tip)| repo.merge_base(tip, to).ok());
+            .and_then(|(_, tip)| repo.merge_bases(tip, to).ok())
+            .and_then(|bases| match &*bases {
+                [only] => Some(*only),
+                _ => None,
+            });
         let unchanged =
             step_trees(&repo, from, to, shared).is_ok_and(|(start, end, _)| start.id() == end.id());
         Some((!unchanged, shared.map(|id| id.to_string())))
@@ -2058,6 +2062,16 @@ mod tests {
         let side = commit(&[&start], &[("ours", "side")]);
         let own_merge = commit(&[&start, &side], &[("ours", "side")]);
         only_ours(&start, &own_merge, range(&start, &own_merge).await.1);
+
+        // Concurrent merges of the same two branches have two best common ancestors.
+        let crossed = commit(
+            &[&pr, &upstream],
+            &[("theirs", "base"), ("pr", "pr"), ("ours", "mine")],
+        );
+        let shared = range(&base, &crossed).await.1;
+        let uncertain = compare(base.id(), crossed.id(), shared).unwrap();
+        assert!(uncertain.includes_base);
+        assert_eq!(uncertain.diff.total_files, 3);
 
         let conflict = commit(&[&upstream], &[("ours", "upstream"), ("theirs", "base")]);
         repo.branch("main", &conflict, true).unwrap();

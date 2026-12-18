@@ -329,9 +329,12 @@ already merged. Start at the last earlier step head, skipping planning steps
 without one, or the workspace's saved base commit. Before taking the state
 lock, `file_git::step_changes` finds the merge base of the step head and
 the current pull request target, falling back to the workspace base when
-the forge has no target name. Save that commit as `Step::changes_base` along with
-`Step::changes_from` for ranges with changes. Keep unreadable ranges so the
-preview can explain the error. Broadcasts only read these fields.
+the forge has no target name. Save the unique merge base as
+`Step::changes_base` along with `Step::changes_from` for ranges with changes.
+If the target is unavailable or there are multiple best common ancestors,
+leave `changes_base` empty and warn that the full diff may include upstream
+changes. Keep unreadable ranges so the preview can explain the error.
+Broadcasts only read these fields.
 
 `git_compare` with `step: true` takes both endpoints and the saved
 `step_base`. Using the saved commit keeps the comparison stable when the

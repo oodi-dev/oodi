@@ -294,7 +294,9 @@ export function GitCommitDiffPreview({ branch, step }: { branch?: GitComparison;
                 )}
                 {branch.includes_base && (
                   <Text role="status" size="sm">
-                    This diff includes changes from the merged base.
+                    {step?.base
+                      ? 'This diff includes changes from the merged base.'
+                      : 'Git could not identify a single merge base. This diff may include upstream changes.'}
                   </Text>
                 )}
               </>
