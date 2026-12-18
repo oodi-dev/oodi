@@ -179,12 +179,17 @@ so the same agent can retry. Other summaries still use `trimmed`.
 `finish` goes straight to `advance_step` for research and reviews, skipping
 Git publication and forge operations. `Readiness::Report` waits for the
 user. The notification key includes the step count so a restart stays
-quiet and an added review can notify again. Only the user can accept a
-ready report. The workspace claim excludes cancellation and new reviews
-while acceptance rechecks the task and checks for changes and unique
-commits before and after stopping agents. Only explicit force skips those
-Git checks. The cleanup transaction saves `accepted`, `Done` and the
-cleaned workspace together. Plain cleanup leaves `accepted` false.
+quiet and an added review can notify again. A task whose steps yielded no
+report stays ready for another review. It cannot be accepted and sends no
+ready notification. Only the user can accept a ready report.
+
+The workspace claim excludes cancellation and new reviews while acceptance
+checks for changes, unique commits and programs in other worktree panes
+before stopping agents. It checks again after stopping them. Explicit force
+permits discarding changes and commits and stopping those programs.
+The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
+together and records `task.accepted` in team mode. Plain cleanup leaves
+`accepted` false.
 The text stays in the step history until deletion.
 
 ## Pull request tasks

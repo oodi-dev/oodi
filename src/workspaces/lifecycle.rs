@@ -486,10 +486,15 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
     if let (Some(worktree), Some(root)) = (worktree, root) {
         // Only the repository's: setup reserves the path before adding it.
         if worktree.exists() && git::is_worktree(root, worktree).await {
-            checked_out = crate::worktree::remove_at(state, worktree, how.force)
-                .await
-                .map_err(|e| e.to_string())?
-                .branch;
+            checked_out = crate::worktree::remove_at(
+                state,
+                worktree,
+                how.force,
+                how.accept_report && how.force,
+            )
+            .await
+            .map_err(|e| e.to_string())?
+            .branch;
         } else if !worktree.exists() {
             checked_out = git::forget_worktree(root, worktree).await;
         }

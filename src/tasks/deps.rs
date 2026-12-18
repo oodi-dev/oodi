@@ -1,6 +1,6 @@
-//! Dependencies between tasks: a task waits, `Blocked`, until the tasks it
-//! depends on are merged, and each link says what a cancellation upstream
-//! does. Everything here is derived from the saved tasks, so restarts and
+//! A task stays blocked until upstream pull requests are merged or reports
+//! accepted. Each link says what happens if the upstream task is canceled.
+//! Everything here is derived from the saved tasks, so restarts and
 //! upgrades need no handoff.
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub enum OnCancel {
     Cancel,
 }
 
-/// A task this one starts after, once its pull request is merged.
+/// A task this one starts after, once its pull request is merged or its report accepted.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -41,8 +41,7 @@ pub struct Dependency {
     /// The task's number.
     #[cfg_attr(test, ts(type = "number"))]
     pub task: TaskId,
-    /// Cancel (default) or unblock this task if that one is canceled, ends
-    /// without a merge, or is deleted.
+    /// Cancel (default) or unblock this task if that one ends without delivery.
     #[serde(default)]
     pub on_cancel: OnCancel,
 }
@@ -51,7 +50,7 @@ pub struct Dependency {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Blocked {
-    /// The tasks it waited for: unmerged when it started, or added while
+    /// The tasks it waited for: unmet when it started, or added while
     /// blocked. Kept when links change or their tasks are deleted.
     #[cfg_attr(test, ts(type = "number[]"))]
     pub after: Vec<TaskId>,
@@ -87,7 +86,7 @@ pub enum Upstream {
     Pending,
     /// Its pull request merged or its report was accepted.
     Delivered,
-    /// It ended without a merge.
+    /// It ended without delivery.
     Canceled,
     Deleted,
 }

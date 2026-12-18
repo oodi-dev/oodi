@@ -520,6 +520,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audit_records_report_acceptance_once_by_the_requesting_member() {
+        use crate::{
+            audit::{request, Filter},
+            auth::Principal,
+            tasks::{Outcome, Phase},
+        };
+        let f = fixture().await;
+        let mgr = f.state.read().await;
+        mgr.tasks.update(f.his, |task| {
+            task.phase = Phase::Ready;
+            task.outcome = Outcome::Report;
+        });
+        request(Some(Principal::Member(f.ada)), async {
+            mgr.tasks
+                .workspace_transition(f.his, f.promoted, true, |ws| {
+                    ws.phase = crate::workspaces::WorkspacePhase::CleanedUp;
+                })
+                .unwrap();
+        })
+        .await;
+        mgr.tasks.update(f.his, |t| t.title = "Later edit".into());
+        let page = f
+            .team
+            .database()
+            .lock()
+            .unwrap()
+            .audit_page(&Filter {
+                subject: Some(format!("task:{}", f.his)),
+                ..Default::default()
+            })
+            .unwrap();
+        let accepted: Vec<_> = page
+            .entries
+            .iter()
+            .filter(|e| e.action == "task.accepted")
+            .collect();
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].member, Some(f.ada));
+        assert_eq!(accepted[0].actor, "member");
+    }
+
+    #[tokio::test]
     async fn audit_keeps_the_runner_on_retry_by_another_member() {
         use crate::{
             audit::{request, Filter},

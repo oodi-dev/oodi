@@ -832,7 +832,7 @@ Options:
 
           Possible values:
           - draft:     A draft: nothing runs until someone starts it
-          - blocked:   Started, waiting for the tasks it depends on to be merged
+          - blocked:   Started, waiting for pull requests to be merged or reports accepted
           - running:   Setting up, working, or merging; nothing to do but wait
           - attention: Waiting for the user; its `attention` says why
           - ready:     Every step is done; waiting for someone to accept, merge or clean up
@@ -973,7 +973,7 @@ Arguments:
   <ID>
 
 Options:
-      --force  Discard uncommitted changes and commits unique to the workspace
+      --force  Stop programs in the worktree and discard changes and unique commits
 ```
 
 #### `oodi task merge`
@@ -1741,9 +1741,6 @@ Usage: fzf [options]
     --info=STYLE             Finder info style
                              [default|right|hidden|inline[-right][:PREFIX]]
     --info-command=COMMAND   Command to generate info line
-    --spinner=CHARS          Spinner animation frames, one character per frame
-                             (empty string to hide the spinner)
-    --no-spinner             Hide spinner (same as --spinner='')
     --separator=STR          Draw horizontal separator on info line using the string
                              (default: '─' or '-')
     --no-separator           Hide info line separator

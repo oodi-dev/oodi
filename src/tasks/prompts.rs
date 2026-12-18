@@ -7,8 +7,21 @@ use crate::forge::Forge;
 
 /// The current step's number, so a late report can't end a later one.
 fn report_done(task: &Placed) -> String {
+    done_command(task, "<summary>")
+}
+
+fn done_command(task: &Placed, placeholder: &str) -> String {
     let step = task.steps.len();
-    format!("oodi task report done --step {step} <<'EOF'\n<summary>\nEOF")
+    format!("oodi task report done --step {step} <<'EOF'\n{placeholder}\nEOF")
+}
+
+fn submit_report(task: &Placed) -> String {
+    let done = done_command(task, "<whole Markdown report>");
+    format!(
+        "Submit the whole Markdown report (at most {} bytes). Every revision must include \
+the complete text, even if unchanged.\n\n{done}",
+        super::MAX_REPORT
+    )
 }
 
 fn report_findings(task: &Placed) -> String {
@@ -89,6 +102,10 @@ const DECIDE: &str = "Don't ask the user questions: where something is unclear, 
 yourself, carry on, and list those decisions in your summary. Stop to ask only if you can't go \
 on without the user, such as for missing access.";
 
+const DECIDE_REPORT: &str =
+    "Resolve uncertainties yourself and explain your decisions in the report. \
+Ask the user only if you can't continue without their help, such as for missing access.";
+
 const PASS_ON: &str = "Don't ask the user questions: put them in your findings, for the \
 implementer to settle. Stop to ask only if you can't go on without the user, such as for \
 missing access.";
@@ -105,6 +122,7 @@ fn questions(task: &Placed, step: &Step) -> &'static str {
             PASS_ON_PLAN
         }
         Questions::Decide if reports_findings(task, step) => PASS_ON,
+        Questions::Decide if task.delivers_report(step) => DECIDE_REPORT,
         Questions::Decide => DECIDE,
     }
 }
@@ -408,15 +426,15 @@ fn research(task: &Placed, step: &Step) -> String {
         }
     }
     text.push_str(questions(task, step));
-    let done = report_done(task);
+    text.push_str("\n\n");
     if task.reports_findings(step) {
         text.push_str(&format!(
-            "\n\nReport findings with:\n\n{}\n\nIf there are none, say what you checked:\n\n{done}",
-            report_findings(task)
+            "Report findings with:\n\n{}\n\nIf there are none, say what you checked:\n\n{}",
+            report_findings(task),
+            report_done(task)
         ));
     } else {
-        let done = done.replace("<summary>", "<whole Markdown report>");
-        text.push_str(&format!("\n\nSubmit the whole Markdown report (at most {} bytes). Every revision must include the complete text, even if unchanged.\n\n{done}", super::MAX_REPORT));
+        text.push_str(&submit_report(task));
     }
     format!("{text}\n\n{TAIL}\n")
 }
@@ -492,6 +510,9 @@ request description:\n\n{done}\n\n{TAIL}{next}\n"
 const PLAN_CRITERIA: &str = "the approach and where the changes go, in what order, how it \
 will be tested, and what could go wrong";
 
+const RESEARCH_CRITERIA: &str = "which questions to answer, what evidence to gather, \
+how to verify it, and what could limit the conclusions";
+
 fn plan(task: &Placed, step: &Step, epic: &Context) -> String {
     let done = report_done(task);
     let ask = questions(task, step);
@@ -503,20 +524,23 @@ fn plan(task: &Placed, step: &Step, epic: &Context) -> String {
         }
         None => String::new(),
     };
-    next.push_str(if task.outcome == super::Outcome::Report {
-        "The research step follows your plan."
-    } else if task.planner_implements {
-        "Then you implement it yourself."
+    let research = task.outcome == super::Outcome::Report;
+    let scope = if research {
+        format!("Plan the investigation. Work out {RESEARCH_CRITERIA}.")
     } else {
-        "Then an implementer follows it, knowing only the task and the plan, so make it \
-complete and self-contained."
+        format!("Plan the task before it's implemented. Explore the code it touches, then work out {PLAN_CRITERIA}.")
+    };
+    next.push_str(match (research, task.planner_implements) {
+        (true, true) => "Then you carry out the research yourself.",
+        (true, false) => "Then a researcher follows it, knowing only the task and the plan, so make it complete and self-contained.",
+        (false, true) => "Then you implement it yourself.",
+        (false, false) => "Then an implementer follows it, knowing only the task and the plan, so make it complete and self-contained.",
     });
     let mut text = header(task, "planner", epic);
     text.push('\n');
     text.push_str(&place(task, step));
     text.push_str(&format!(
-        "\n\nPlan the task before it's implemented. Explore the code it touches, then work out \
-{PLAN_CRITERIA}. Don't change any files, commit, or rename the branch: this step only \
+        "\n\n{scope} Don't change any files, commit, or rename the branch: this step only \
 plans.\n\n{ask}\n\n\
 When you're finished, report the plan as your summary:\n\n{done}\n\n{next} {TAIL}\n"
     ));
@@ -529,11 +553,15 @@ fn plan_review(task: &Placed, step: &Step, epic: &Context) -> String {
     let mut text = header(task, "plan reviewer", epic);
     text.push('\n');
     text.push_str(&place(task, step));
-    text.push_str(&format!(
-        " A planner planned the task; nothing is implemented yet. Review its plan carefully and \
+    let scope = if task.outcome == super::Outcome::Report {
+        format!("Review the research plan independently against the task. Check that it explains {RESEARCH_CRITERIA}.")
+    } else {
+        format!("A planner planned the task; nothing is implemented yet. Review its plan carefully and \
 independently against the task and the code: whether it does what the task asks, whether it \
-fits how the code works, and {PLAN_CRITERIA}. Verify your findings rather than guessing. \
-Don't change any files.\n\n"
+fits how the code works, and {PLAN_CRITERIA}.")
+    };
+    text.push_str(&format!(
+        " {scope} Verify your findings rather than guessing. Don't change any files.\n\n"
     ));
     match plan_block(task) {
         Some(plan) => text.push_str(&format!("The plan:\n\n{plan}\n\n")),
@@ -550,7 +578,7 @@ If the plan needs no changes, report done instead, saying what you checked:\n\n\
     } else {
         text.push_str(&format!(
             "Then revise the plan where it needs it. {ask}\n\n\
-When you're finished, report the whole plan, revised, as your summary. The implementer gets \
+When you're finished, report the whole plan, revised, as your summary. The next agent gets \
 only that, so make it complete and self-contained, and list what you changed at its \
 end:\n\n{done}\n\n{TAIL}\n"
         ));
@@ -681,6 +709,14 @@ When you're finished, report what you fixed and what you declined:\n\n{done}\n\n
 
 /// Reminds an agent that stopped without reporting.
 pub fn nudge(task: &Placed, step: &Step) -> String {
+    if task.delivers_report(step) {
+        return format!(
+            "oodi is waiting for you to finish this step of task {}. {}\n\n{}",
+            task.id,
+            questions(task, step),
+            submit_report(task)
+        );
+    }
     let (done, findings) = (report_done(task), report_findings(task));
     let report = if reports_findings(task, step) {
         format!("`{findings}` with your findings, or `{done}` if there are none")
@@ -816,6 +852,38 @@ mod tests {
             task,
             workspace: Some(workspace),
         }
+    }
+
+    #[test]
+    fn report_reminders_request_the_complete_text_only_for_deliveries() {
+        let mut task = task(Fixer::Reviewer);
+        task.outcome = Outcome::Report;
+        task.reviewer_questions = Questions::Decide;
+        task.implementer_questions = Questions::Decide;
+        for kind in [
+            StepKind::Implement,
+            StepKind::Review,
+            StepKind::Fix,
+            StepKind::SelfReview,
+        ] {
+            let step = Step::new(kind, Some(0), task.implementer.clone());
+            for text in [start(&task, &step), nudge(&task, &step)] {
+                assert!(
+                    text.contains("<whole Markdown report>") && text.contains("even if unchanged"),
+                    "{text}"
+                );
+                assert!(
+                    text.contains("decisions in the report") && !text.contains("<summary>"),
+                    "{text}"
+                );
+            }
+        }
+        task.stages[0].fixer = Fixer::Implementer;
+        let step = Step::new(StepKind::Review, Some(0), task.implementer.clone());
+        let reminder = nudge(&task, &step);
+        assert!(
+            reminder.contains("report findings") && !reminder.contains("whole Markdown report")
+        );
     }
 
     #[test]
@@ -1120,6 +1188,24 @@ mod tests {
         });
         task.steps.push(plan);
         task
+    }
+
+    #[test]
+    fn research_plans_cover_evidence_and_handoff() {
+        let mut task = planned(Some(Reviser::Planner), false);
+        task.outcome = Outcome::Report;
+        let plan = &task.steps[0];
+        let text = start(&task, plan);
+        assert!(text.contains("researcher") && text.contains("complete and self-contained"));
+        let review = Step::new(StepKind::PlanReview, None, task.implementer.clone());
+        for text in [text, start(&task, &review)] {
+            assert!(
+                text.contains(RESEARCH_CRITERIA) && !text.contains(PLAN_CRITERIA),
+                "{text}"
+            );
+        }
+        task.planner_implements = true;
+        assert!(start(&task, &task.steps[0]).contains("research yourself"));
     }
 
     #[test]

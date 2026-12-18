@@ -1661,7 +1661,7 @@ pub enum TaskAction {
     /// Ask the implementer to resolve conflicts with the base once.
     /// Epic planners need start permission and conflict attention in their own open epic.
     ResolveConflicts,
-    /// Accept a ready report and clean up. Force confirms loss of changes or commits.
+    /// Accept a ready report and clean up. Force confirms stopping programs and losing changes or commits.
     Accept {
         #[serde(default)]
         force: bool,

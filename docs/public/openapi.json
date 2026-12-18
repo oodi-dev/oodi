@@ -3740,7 +3740,7 @@
           "Tasks"
         ],
         "summary": "Act on a task",
-        "description": "Accepts a ready report and cleans up its workspace (force confirms discarding changes or unique commits, unavailable to task agents and epic planners), cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
+        "description": "Accepts a ready report and cleans up its workspace (force confirms stopping programs in the worktree and discarding changes or unique commits, unavailable to task agents and epic planners), cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
         "operationId": "act-on-a-task",
         "parameters": [
           {
@@ -9122,7 +9122,7 @@
             "items": {
               "$ref": "#/components/schemas/u64"
             },
-            "description": "The tasks it waited for: unmerged when it started, or added while\nblocked. Kept when links change or their tasks are deleted."
+            "description": "The tasks it waited for: unmet when it started, or added while\nblocked. Kept when links change or their tasks are deleted."
           },
           "until": {
             "type": [
@@ -10540,7 +10540,7 @@
       },
       "Dependency": {
         "type": "object",
-        "description": "A task this one starts after, once its pull request is merged.",
+        "description": "A task this one starts after, once its pull request is merged or its report accepted.",
         "required": [
           "task"
         ],
@@ -10551,7 +10551,7 @@
           },
           "on_cancel": {
             "$ref": "#/components/schemas/OnCancel",
-            "description": "Cancel (default) or unblock this task if that one is canceled, ends\nwithout a merge, or is deleted."
+            "description": "Cancel (default) or unblock this task if that one ends without delivery."
           }
         },
         "additionalProperties": false
@@ -13338,7 +13338,7 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "description": "A task this one starts after, once its pull request is merged.",
+                  "description": "A task this one starts after, once its pull request is merged or its report accepted.",
                   "required": [
                     "task"
                   ],
@@ -13349,7 +13349,7 @@
                     },
                     "on_cancel": {
                       "$ref": "#/components/schemas/OnCancel",
-                      "description": "Cancel (default) or unblock this task if that one is canceled, ends\nwithout a merge, or is deleted."
+                      "description": "Cancel (default) or unblock this task if that one ends without delivery."
                     }
                   },
                   "additionalProperties": false
@@ -13463,7 +13463,7 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "description": "A task this one starts after, once its pull request is merged.",
+                  "description": "A task this one starts after, once its pull request is merged or its report accepted.",
                   "required": [
                     "task"
                   ],
@@ -13474,7 +13474,7 @@
                     },
                     "on_cancel": {
                       "$ref": "#/components/schemas/OnCancel",
-                      "description": "Cancel (default) or unblock this task if that one is canceled, ends\nwithout a merge, or is deleted."
+                      "description": "Cancel (default) or unblock this task if that one ends without delivery."
                     }
                   },
                   "additionalProperties": false
@@ -16598,7 +16598,7 @@
           },
           {
             "type": "object",
-            "description": "Accept a ready report and clean up. Force confirms loss of changes or commits.",
+            "description": "Accept a ready report and clean up. Force confirms stopping programs and losing changes or commits.",
             "required": [
               "type"
             ],
@@ -17364,7 +17364,7 @@
             "items": {
               "$ref": "#/components/schemas/Dependency"
             },
-            "description": "Tasks it starts after, once they are merged."
+            "description": "Tasks it starts after, once their pull requests are merged or reports accepted."
           },
           "cancel_reason": {
             "type": [

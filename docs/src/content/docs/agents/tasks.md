@@ -768,12 +768,14 @@ The report is the latest complete text in the step summaries. A review
 that passes findings back to the researcher leaves the previous text in
 place. Each revision includes the whole report, up to 65,536 bytes.
 Use `oodi task add-review "$id" self` to send a ready report back for
-another review.
+another review. If you marked research done without a report, add a
+review to write one or cancel the task. Acceptance requires report text.
 
 When you're satisfied, run `oodi task accept "$id"`. This ends the task,
-unblocks dependents and removes the workspace. If cleanup would discard
-changes or unique commits, save them elsewhere first or explicitly discard
-them with `oodi task accept "$id" --force`. Cleaning up without accepting
+unblocks dependents and removes the workspace. Save changes and unique
+commits elsewhere and stop other programs in the worktree first.
+`oodi task accept "$id" --force` discards that work and stops those programs.
+Cleaning up without accepting
 counts as cancellation for dependencies. Deleting the task deletes its report.
 
 `--report` also works with `task edit` and `task profile save`. It conflicts

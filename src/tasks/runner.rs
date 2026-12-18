@@ -1535,7 +1535,7 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
 /// request head) or that its pull request merged.
 async fn announce(state: &AppState, id: TaskId, what: Announcing) {
     let due = |task: &Task| match (what, task.phase) {
-        (Announcing::Report, Phase::Ready) if task.outcome == Outcome::Report => {
+        (Announcing::Report, Phase::Ready) if task.report_text().is_some() => {
             let key = format!("report-{}", task.steps.len());
             (!task.ready_notified.contains(&key)).then_some(Some(key))
         }
@@ -2266,6 +2266,9 @@ pub(super) async fn accept(state: &AppState, task: &Placed, force: bool) -> Resu
     if task.readiness() != Some(Readiness::Report) || task.workspace.is_none() {
         return Err("Only a ready report task can be accepted".into());
     }
+    if task.report_text().is_none() {
+        return Err(format!("No report was submitted. Add a review stage with `oodi task add-review {} self` to write one, or cancel the task.", task.id));
+    }
     cleanup(state, task, false, force, true).await
 }
 
@@ -2301,7 +2304,7 @@ async fn cleanup(
         }
     }
     if accept_report && !force {
-        check_report_cleanup(task).await?;
+        check_report_cleanup(state, task).await?;
     }
     let stopping = {
         let mgr = state.read().await;
@@ -2330,7 +2333,7 @@ async fn cleanup(
         .is_some_and(|pr| pr.status == PrStatus::Merged)
         || task.phase == Phase::Merged;
     if accept_report && !force {
-        check_report_cleanup(task).await?;
+        check_report_cleanup(state, task).await?;
     }
     let how = Cleanup {
         accept_report,
@@ -2342,14 +2345,34 @@ async fn cleanup(
     workspaces::clean_up(state, workspace.id, how).await
 }
 
-async fn check_report_cleanup(task: &Placed) -> Result<(), String> {
+async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), String> {
+    use workspaces::control::{describe_reasons, git_holds, CleanupReason, RunningProgram};
+
     let ws = task.workspace.as_ref().ok_or("Missing report workspace")?;
-    let reasons = workspaces::control::git_holds(ws, false).await;
+    let mut reasons = git_holds(ws, false).await;
+    if let Some(dir) = task.worktree().map(Path::new).filter(|dir| dir.exists()) {
+        // Match remove_at, excluding the agents acceptance will stop.
+        let agents = task.agent_panes();
+        let mgr = state.read().await;
+        let programs: Vec<_> = mgr
+            .panes_under(&[dir])
+            .into_iter()
+            .filter(|id| !agents.contains(id))
+            .filter_map(|pane_id| {
+                Some(RunningProgram {
+                    pane_id,
+                    program: crate::worktree::blocking_program(&mgr, pane_id)?,
+                })
+            })
+            .collect();
+        if !programs.is_empty() {
+            reasons.push(CleanupReason::Programs { programs });
+        }
+    }
     if !reasons.is_empty() {
         return Err(format!(
-            "{} To discard this work, run `oodi task accept {} --force`.",
-            workspaces::control::describe(ws.id, &reasons),
-            task.id
+            "Cannot accept the report because {}. Save the work and stop any programs first, or run `oodi task accept {} --force` to discard the work and stop programs in the worktree.",
+            describe_reasons(&reasons), task.id
         ));
     }
     Ok(())
@@ -4556,6 +4579,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_skipped_report_is_neither_announced_nor_accepted() {
+        let (_parent, state, id) = repository().await;
+        state.read().await.tasks.update(id, |t| {
+            t.outcome = Outcome::Report;
+            t.stages.clear();
+            t.steps[0].report = None;
+        });
+        act(&state, id, TaskAction::MarkDone { summary: None })
+            .await
+            .unwrap();
+        finish(&state, &get(&state, id).await, 0).await.unwrap();
+        Runner::default().pass(&state).await;
+        let ready = get(&state, id).await;
+        assert_eq!(ready.phase, Phase::Ready);
+        assert!(ready.report_text().is_none() && ready.ready_notified.is_empty());
+        for force in [false, true] {
+            let error = act(&state, id, TaskAction::Accept { force })
+                .await
+                .unwrap_err();
+            assert!(
+                error.contains("add-review") && error.contains("cancel"),
+                "{error}"
+            );
+        }
+        let task = get(&state, id).await;
+        assert!(!task.accepted && !task.cleaned_up());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn acceptance_checks_other_programs_before_stopping_agents() {
+        let (parent, state, id) = repository().await;
+        let dir = parent.join("worktree");
+        let (agent, benchmark) = {
+            let mut mgr = state.write().await;
+            let shell = get_sync(&mgr, id).shell_pane().unwrap();
+            let mut launch = async || {
+                let pane = mgr
+                    .split_pane_with(shell, "right", Some(dir.clone()), false, Default::default())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let pty = &mut mgr.find_pane_mut(pane).unwrap().pty;
+                pty.ensure_spawned(80, 24).unwrap();
+                pty.input_tx.send(b"exec sleep 30\n".to_vec()).unwrap();
+                pane
+            };
+            (launch().await, launch().await)
+        };
+        state.read().await.tasks.update(id, |t| {
+            t.outcome = Outcome::Report;
+            t.phase = Phase::Ready;
+            t.implementer_pane = Some(agent);
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let mgr = state.read().await;
+                if [agent, benchmark]
+                    .into_iter()
+                    .all(|id| crate::worktree::blocking_program(&mgr, id).is_some())
+                {
+                    break;
+                }
+                drop(mgr);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let error = act(&state, id, TaskAction::Accept { force: false })
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("panes run") && error.contains("accept 1 --force"),
+            "{error}"
+        );
+        assert!(crate::worktree::blocking_program(&*state.read().await, agent).is_some());
+        assert!(dir.exists());
+        act(&state, id, TaskAction::Accept { force: true })
+            .await
+            .unwrap();
+        assert!(get(&state, id).await.accepted);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
     async fn reports_survive_restart_and_accept_only_after_safe_cleanup() {
         let dir = crate::epics::Scratch::new();
         let repo = dir.join("repo");
@@ -4660,10 +4769,12 @@ mod tests {
         git::git(&worktree, &["commit", "-qm", "experiment"])
             .await
             .unwrap();
-        assert!(act(&state, id, accept)
-            .await
-            .unwrap_err()
-            .contains("1 commit"));
+        let error = act(&state, id, accept).await.unwrap_err();
+        assert!(
+            error.contains("1 commit") && error.contains("accept 1 --force"),
+            "{error}"
+        );
+        assert!(!error.contains("keep the branch") && !error.contains("Clean it up"));
         assert_eq!(get(&state, id).await.phase, Phase::Ready);
         act(&state, id, TaskAction::Accept { force: true })
             .await

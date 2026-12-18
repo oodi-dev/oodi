@@ -25,7 +25,7 @@ use crate::AppState;
 pub enum TaskState {
     /// A draft: nothing runs until someone starts it.
     Draft,
-    /// Started, waiting for the tasks it depends on to be merged.
+    /// Started, waiting for pull requests to be merged or reports accepted.
     Blocked,
     /// Setting up, working, or merging; nothing to do but wait.
     Running,
@@ -160,7 +160,7 @@ pub struct TaskSummary {
     pub pr: Option<TaskPr>,
     /// Why it waits for the user.
     pub attention: Option<Attention>,
-    /// Tasks it starts after, once they are merged.
+    /// Tasks it starts after, once their pull requests are merged or reports accepted.
     pub dependencies: Vec<Dependency>,
     /// Why oodi canceled it, as when a task it depends on was.
     pub cancel_reason: Option<String>,

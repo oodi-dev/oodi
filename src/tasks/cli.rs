@@ -129,7 +129,7 @@ pub enum TaskCommand {
     /// Accept a ready report and clean up its workspace.
     Accept {
         id: TaskId,
-        /// Discard uncommitted changes and commits unique to the workspace.
+        /// Stop programs in the worktree and discard changes and unique commits.
         #[arg(long)]
         force: bool,
     },

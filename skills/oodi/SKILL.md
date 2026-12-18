@@ -249,8 +249,9 @@ It also works with `task edit` and `task profile save`. Leave off
 revision must include the whole report (at most 65,536 bytes). Worktree
 changes are discarded. Don't commit, push or open a pull request for it.
 Read it with `oodi task show ID`. Only when the user asks, accept a ready
-report with `oodi task accept ID`. Ask before using `--force` to discard
-changes or commits. Task agents and epic planners can't accept reports.
+report with `oodi task accept ID`. Ask before using `--force` to stop
+programs in the worktree and discard changes or commits. Task agents and
+epic planners can't accept reports.
 Deleting the task deletes its report.
 
 A task can wait for others: `create --after 3` starts it only once task 3's

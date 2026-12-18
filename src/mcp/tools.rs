@@ -243,7 +243,7 @@ struct TaskActionParams {
     expected_stages: Option<Vec<tasks::ReviewStage>>,
     /// For update_draft or start: the draft's new request, as in create_task without `draft` and `dependencies`.
     request: Option<tasks::TaskRequest>,
-    /// For accept only. Confirm discarding changes and unique commits.
+    /// For accept only. Confirm stopping programs in the worktree and discarding changes and unique commits.
     force: Option<bool>,
     /// For set_merge: auto or manual.
     merge: Option<tasks::MergeMode>,
@@ -873,7 +873,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "List tasks, without descriptions and step reports. state is draft (saved, not started), blocked (started, waiting for its dependencies to be merged), running, attention (waiting for the user; attention says why), ready (waiting for acceptance, merge or cleanup), or finished (done or canceled)."
+        description = "List tasks, without descriptions and step reports. state is draft (saved, not started), blocked (started, waiting for pull requests to be merged or reports accepted), running, attention (waiting for the user; attention says why), ready (waiting for acceptance, merge or cleanup), or finished (done or canceled)."
     )]
     async fn list_tasks(&self) -> Result<CallToolResult, ErrorData> {
         let tasks = self.state.read().await.tasks.list_placed();

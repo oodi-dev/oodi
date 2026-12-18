@@ -1043,7 +1043,7 @@ fn describe_owner(owner: Option<Owner>) -> String {
     owner.map_or_else(|| "no one".into(), Owner::describe)
 }
 
-pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
+pub(crate) fn describe_reasons(reasons: &[CleanupReason]) -> String {
     let lines: Vec<String> = reasons
         .iter()
         .map(|reason| match reason {
@@ -1072,6 +1072,10 @@ pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
             }
         })
         .collect();
+    lines.join("; ")
+}
+
+pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
     let branch = reasons.iter().any(|r| {
         matches!(
             r,
@@ -1083,7 +1087,7 @@ pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
     });
     format!(
         "W{id} wasn't cleaned up: {}. Clean it up anyway with force{}.",
-        lines.join("; "),
+        describe_reasons(reasons),
         if branch { ", or keep the branch" } else { "" }
     )
 }

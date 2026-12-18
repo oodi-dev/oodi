@@ -1962,15 +1962,14 @@ export type Dependency = {
  */
 task: number,
 /**
- * Cancel (default) or unblock this task if that one is canceled, ends
- * without a merge, or is deleted.
+ * Cancel (default) or unblock this task if that one ends without delivery.
  */
 on_cancel: OnCancel, };
 
 // prettier-ignore
 export type Blocked = {
 /**
- * The tasks it waited for: unmerged when it started, or added while
+ * The tasks it waited for: unmet when it started, or added while
  * blocked. Kept when links change or their tasks are deleted.
  */
 after: number[],

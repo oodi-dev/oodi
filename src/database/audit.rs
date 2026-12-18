@@ -631,6 +631,9 @@ pub(super) fn tasks(
         {
             log("task.merge_requested");
         }
+        if t.accepted && !before.is_some_and(|old| old.accepted) {
+            log("task.accepted");
+        }
         if merged(t) && !before.is_some_and(merged) {
             log("task.merged");
         }

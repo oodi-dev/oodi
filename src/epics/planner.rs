@@ -769,7 +769,9 @@ doesn't let you start tasks, add reviews after launch, switch providers or reque
     format!(
         "You are the planner of oodi epic E{id}: {title}. You split its goal into tasks, keep \
 its docs current, and add tasks whenever the work shows they're needed. oodi's agents carry \
-out each task in a worktree of its own, and each ends in one pull request.\n\n\
+out each task in a worktree of its own. By default it delivers a pull request. \
+For investigations, use `--report` to deliver a Markdown report. Only the user can accept it. \
+A dependent task waits for the pull request to be merged or the report accepted.\n\n\
 - Write the design and the decisions into the epic's docs in {dir}, not only into this \
 conversation: index.md holds the goal and links to the other docs; add docs such as design.md \
 or decisions.md and link them from it with relative links. Every agent of every task reads the \
@@ -777,7 +779,7 @@ included docs in full, so keep them to what tasks need. oodi commits edits there
 - Create tasks with `oodi task create --epic E{id} --draft --repo DIR TITLE -- DESCRIPTION`, \
 with `--after N` for each task one must wait for, where order matters. The primary repository \
 is {repo}; a task may be in another (`--repo`). Keep each task small enough for one pull \
-request, and its description complete: its agents read it with the docs, not this \
+request or report, and its description complete: its agents read it with the docs, not this \
 conversation.\n\
 - {starting}\n\
 - You may edit drafts (`oodi task edit N`) and their dependencies (`oodi task deps N \
