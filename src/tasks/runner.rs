@@ -2121,7 +2121,10 @@ async fn advance_step(
                 dir.into(),
                 from.into(),
                 to.clone(),
-                task.base().map(str::to_owned),
+                pr.as_ref()
+                    .and_then(|current| current.base.as_deref())
+                    .or_else(|| super::prompts::pr_base(task))
+                    .map(str::to_owned),
             )
             .await
         }
@@ -2653,6 +2656,35 @@ mod tests {
         assert!(task.check_rounds[0].ended_at.is_some());
         let step = task.current_step().unwrap();
         assert_eq!((step.kind, step.stage), (StepKind::Review, Some(0)));
+    }
+
+    #[tokio::test]
+    async fn step_changes_follow_a_retargeted_pull_request() {
+        let (parent, state, id) = repository().await;
+        let root = parent.join("worktree");
+        let base = git::head(&root).await.unwrap();
+        state
+            .read()
+            .await
+            .tasks
+            .set_workspace(id, |ws| ws.base_commit = Some(base.clone()));
+        std::fs::write(root.join("upstream"), "release").unwrap();
+        git::commit_leftovers(&root, "release").await.unwrap();
+        git::git(&root, &["branch", "release"]).await.unwrap();
+        let head = git::head(&root).await.unwrap();
+        let mut seen = pr(&head, None);
+        seen.base = Some("release".into());
+        advance_step(
+            &state,
+            &get(&state, id).await,
+            0,
+            None,
+            Some(seen),
+            Some(head),
+        )
+        .await
+        .unwrap();
+        assert_eq!(get(&state, id).await.steps[0].changes_from, None);
     }
 
     #[tokio::test]
