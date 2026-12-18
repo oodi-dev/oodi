@@ -191,7 +191,10 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
         setError('');
       } catch (e) {
         retry = !step || e instanceof FileConnectionError;
-        if (!stopped && !retry) setDiff(undefined);
+        if (!stopped && !retry) {
+          fingerprint.current = undefined;
+          setDiff(undefined);
+        }
         if (!stopped) setError(e instanceof Error ? e.message : String(e));
       } finally {
         pending = false;

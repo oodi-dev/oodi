@@ -986,6 +986,23 @@ try {
   await changes.getByText(`${implementationStep.head!.slice(0, 7)} → ${fix.head!.slice(0, 7)}`).waitFor();
   await changes.getByText('Hello, world.', { exact: true }).waitFor();
   assert.equal(await changes.getByText('Reviewed.', { exact: true }).count(), 0);
+  // Fail one context change, then request the previously displayed diff again.
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"git_compare"')) {
+        WebSocket.prototype.send = send;
+        const request = JSON.parse(data);
+        request.payload.from = '0'.repeat(40);
+        return send.call(this, JSON.stringify(request));
+      }
+      return send.call(this, data);
+    };
+  });
+  await page.keyboard.press('+');
+  await changes.getByText(/Step commit 0+ is missing/).waitFor();
+  await page.keyboard.press('0');
+  await changes.getByText('Hello, world.', { exact: true }).waitFor({ timeout: 5000 });
   await page.keyboard.press('B');
   await changes.getByText('Reviewed.', { exact: true }).waitFor();
   await backToTask();
