@@ -134,7 +134,9 @@ For a confirmed `Waiting` with background text, `Runner::observe` keeps
 attention and reminders off. `notify_waiting` sends one neutral `TaskWaiting`
 pane alert per turn, with the task ID for navigation. It checks the live
 step for a report, dismissal or limit hold. The toast follows the pane's
-unread state even on task updates.
+unread state even on task updates. A Stop on an already waiting pane
+wakes the runner directly. Chat broadcasts the end of a turn that
+started and ended in one batch even if the same background work remains.
 
 `Step::notified_turn` survives runner passes and upgrades. Follow-ups
 capture the old turn before queueing their prompt. Question and error

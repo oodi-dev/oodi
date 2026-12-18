@@ -1021,6 +1021,10 @@ pub(crate) async fn api_pane_notify(
     // Not held either, so it can't go out once the step has moved on.
     if agent_alert && mgr.tasks.handles_agent_alerts(pane_id) {
         mgr.drop_held_alert(pane_id);
+        // A fresh Stop can leave the visible status unchanged.
+        if waiting && agent_event == Some(AgentEvent::TurnFinished) {
+            mgr.tasks.wake();
+        }
         tracing::info!(pane_id = %pane_id, event = %event, title = %title_log, "hook notification left to the task runner");
         return StatusCode::NO_CONTENT.into_response();
     }

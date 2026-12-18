@@ -3376,7 +3376,8 @@ mod tests {
     #[tokio::test]
     async fn waiting_terminal_notifies_once_per_stop_despite_redraws() {
         use crate::pty::program_status::{State, Summary};
-        use crate::session::agent::{AgentEvent, AgentProcess, AgentReport};
+        use crate::session::agent::AgentProcess;
+        use futures_util::FutureExt;
         let (mut runner, state, task, pane) = stalled().await;
         let detect = |mgr: &mut SessionManager| {
             mgr.reset_agent(pane);
@@ -3412,27 +3413,29 @@ mod tests {
             (2, "Keep it running?"),
             (3, "Ready to deploy?"),
         ] {
-            let mut mgr = state.write().await;
             let at = now + Duration::from_secs(10 * turn);
-            mgr.apply_agent_report(
-                pane,
-                AgentReport {
-                    event: AgentEvent::TurnFinished,
-                    session_id: Some("s".into()),
-                    turn_id: Some(turn.to_string()),
-                    tool: None,
-                    process: None,
-                    ancestors: vec![],
-                    agent: Some("claude".into()),
-                    source: Some("hook".into()),
-                    stop_message: None,
-                    message: Some(reply.into()),
-                    failure: None,
-                },
-                at,
-            )
+            let wake = state.read().await.tasks.waker();
+            let _ = wake.notified().now_or_never();
+            let mut statuses = state.read().await.statuses().subscribe();
+            let hook = serde_json::from_value(serde_json::json!({
+                "hook_event_name": "Stop", "session_id": "s", "prompt_id": turn.to_string(),
+                "agent": "claude", "last_assistant_message": reply
+            }))
             .unwrap();
-            drop(mgr);
+            let response = crate::server::api_pane_notify(
+                axum::extract::State(state.clone()),
+                axum::extract::Path(pane),
+                Default::default(),
+                axum::Json(hook),
+            )
+            .await;
+            assert_eq!(response.status(), 204);
+            if turn > 1 {
+                assert!(
+                    statuses.try_recv().is_ok() || wake.notified().now_or_never().is_some(),
+                    "the waiting Stop didn't wake the runner"
+                );
+            }
             for offset in 0..7 {
                 let mut mgr = state.write().await;
                 mgr.scan_test_screen(
