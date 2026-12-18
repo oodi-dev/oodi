@@ -575,18 +575,25 @@ pub async fn git_compare(
 }
 
 fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
+    // A clone can name its only remote with --origin.
+    let remotes = repo.remotes().map_err(|e| e.to_string())?;
+    let remote = if remotes.len() == 1 {
+        remotes.get(0).ok().flatten().unwrap_or("origin")
+    } else {
+        "origin"
+    };
     let default;
     let branch = match recorded {
         Some(name) => name,
         None => {
             default = repo
-                .find_reference("refs/remotes/origin/HEAD")
+                .find_reference(&format!("refs/remotes/{remote}/HEAD"))
                 .map_err(|_| "No base branch. The remote default branch is unknown.".to_string())?;
             default
                 .symbolic_target()
                 .ok()
                 .flatten()
-                .and_then(|name| name.strip_prefix("refs/remotes/origin/"))
+                .and_then(|name| name.strip_prefix(&format!("refs/remotes/{remote}/")))
                 .ok_or("No base branch. The remote default branch is unknown.")?
         }
     };
@@ -594,7 +601,7 @@ fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid
         .into_iter()
         .find_map(|kind| {
             let name = if kind == BranchType::Remote {
-                format!("origin/{branch}")
+                format!("{remote}/{branch}")
             } else {
                 branch.to_owned()
             };
@@ -1974,6 +1981,31 @@ mod tests {
         assert!(branch(Some("other"))
             .unwrap_err()
             .contains("No common history"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn branch_base_uses_the_only_remote_even_when_renamed() {
+        let root = std::env::temp_dir().join(format!("oodi-remote-{}", uuid::Uuid::new_v4()));
+        let repo = Repository::init(&root).unwrap();
+        fs::write(root.join("file"), "base\n").unwrap();
+        let tip = git2::Oid::from_str(&commit_all(&root)).unwrap();
+        repo.remote("upstream", ".").unwrap();
+        repo.reference("refs/remotes/upstream/main", tip, false, "test")
+            .unwrap();
+        repo.reference_symbolic(
+            "refs/remotes/upstream/HEAD",
+            "refs/remotes/upstream/main",
+            false,
+            "test",
+        )
+        .unwrap();
+        for recorded in [None, Some("main")] {
+            assert_eq!(
+                super::branch_base(&repo, recorded).unwrap(),
+                ("upstream/main".into(), tip)
+            );
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

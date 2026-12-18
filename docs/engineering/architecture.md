@@ -26,8 +26,9 @@ derived from each browser tab's URL, so session navigation is per-tab.
    `git_compare` takes `cwd`, `from`, `to`, and `context_lines`. Use full commit
    IDs, or `branch_base` for the start and `worktree` for the end. The start
    resolves to the merge base of HEAD and the worktree's recorded workspace
-   base (otherwise origin's symbolic HEAD), preferring origin's tracking ref
-   without fetching. Match worktrees by real path in the blocking worker.
+   base (otherwise the remote's symbolic HEAD), preferring the remote-tracking
+   ref without fetching. Use the sole remote or `origin` when there are several.
+   Match worktrees by real path in the blocking worker.
    A recorded base can also be a tag, commit or remote ref. The result names
    the base and resolved start and includes a fingerprint of the full result.
    Send it back as `fingerprint` to receive only `{ "unchanged": true }` when

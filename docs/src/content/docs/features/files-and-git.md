@@ -81,11 +81,13 @@ The comparison starts at the last common commit of HEAD and the base.
 When you merge the base into your branch, changes you pulled in from the
 base drop out of the diff.
 Tasks and workspaces use their recorded base, including a tag or commit
-chosen with `--ref`. Elsewhere, oodi uses the default
-branch recorded at `origin/HEAD`. It prefers the remote-tracking branch
-(such as `origin/main`) over a local copy and never fetches to open the view.
+chosen with `--ref`. Elsewhere, oodi uses the default branch recorded by
+the remote, such as `origin/HEAD`. With multiple remotes, oodi uses `origin`.
+It prefers the remote-tracking branch (such as `origin/main`) over a local
+copy and never fetches to open the view.
 If the default is unknown, run `git remote set-head origin --auto` after
-fetching. Unrelated histories have no common commit to compare from.
+fetching, replacing `origin` with your remote's name if needed.
+Unrelated histories have no common commit to compare from.
 
 ### Branches, remotes, stashes
 
