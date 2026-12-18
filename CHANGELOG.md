@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.256] - 2026-12-18
+
 ### Added
 
 - Agents in an epic get log entries from direct pull request dependencies
