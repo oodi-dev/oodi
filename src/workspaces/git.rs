@@ -349,6 +349,7 @@ pub async fn lost_commits(
     tip: &str,
     deleted: Option<&str>,
     base_commit: Option<&str>,
+    examples: Option<&mut Vec<String>>,
 ) -> Result<u32, String> {
     let mut args = vec![
         "rev-list".to_string(),
@@ -361,7 +362,17 @@ pub async fn lost_commits(
     args.extend(deleted.map(|b| format!("--exclude={b}")));
     args.extend(["--branches".into(), "--tags".into(), "--remotes".into()]);
     let count = git(repo, &args).await?;
-    count.parse().map_err(|_| format!("git rev-list: {count}"))
+    let count = count
+        .parse()
+        .map_err(|_| format!("git rev-list: {count}"))?;
+    if let Some(examples) = examples.filter(|_| count > 0) {
+        args[0] = "log".into();
+        args.splice(1..2, ["-5".into(), "--format=%h %s".into()]);
+        if let Ok(log) = git(repo, &args).await {
+            examples.extend(log.lines().map(|line| line.chars().take(120).collect()));
+        }
+    }
+    Ok(count)
 }
 
 /// Commits from `tip` in neither `base_commit`, the base (local or

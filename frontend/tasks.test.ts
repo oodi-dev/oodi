@@ -1,5 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
+import { confirmCleanUp, confirmRestart, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type Readiness, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
@@ -24,6 +25,7 @@ import {
   paneRole,
   plannedSteps,
   profileOf,
+  reportText,
   rowTiming,
   stepAgent,
   stepRows,
@@ -403,6 +405,55 @@ function round(after: number, state: Task['check_rounds'][number]['state'], chan
     ...change,
   };
 }
+
+test('report restarts distinguish new agents from follow-ups', () => {
+  const report = task(1, { outcome: { type: 'report' } });
+  for (const kind of ['implement', 'review'] as const) {
+    const prompt = confirmRestart(report, step(kind));
+    expect(prompt.description).toContain('stopping its agent');
+    expect(prompt.description).not.toContain('committed');
+  }
+  for (const kind of ['self_review', 'fix'] as const) {
+    const prompt = confirmRestart(report, step(kind));
+    expect(prompt.description).toContain('to the researcher again');
+  }
+  report.planner_implements = true;
+  expect(confirmRestart(report, step('implement')).description).toContain('request to research');
+  expect(confirmRestart(task(2), step('implement')).description).toContain('Changes it committed stay.');
+});
+
+test('reports keep the latest complete version through findings and skipped steps', () => {
+  const draft = '    code\r\n';
+  const done = (summary: string, by_user = false) => ({ kind: 'done' as const, summary, by_user, findings: null });
+  const t = task(1, {
+    outcome: { type: 'report' }, phase: 'ready', readiness: 'report',
+    stages: [{ reviewer: codex, fixer: 'implementer' }, { reviewer: codex, fixer: 'reviewer' }],
+    steps: [{ ...step('implement'), report: done(draft) },
+      { ...step('review'), stage: 0, report: done('Looks good') },
+      { ...step('fix'), report: done('Marked done by the user.', true) }],
+  });
+  expect(reportText(t)).toBe(draft);
+  expect(taskGroup(t)).toBe('accept');
+  expect(needsYouCount([t])).toBe(1);
+  expect(taskStage(t)).toBe('report');
+  t.steps.push({ ...step('review'), stage: 1, report: done('Revised') });
+  expect(reportText(t)).toBe('Revised');
+  t.steps.push({ ...step('self_review'), report: done('Final') });
+  expect(reportText(t)).toBe('Final');
+  const accepted = { ...t, phase: 'done' as const, accepted: true };
+  expect(taskStatus(accepted)).toBe('Accepted');
+  expect(needsYouCount([accepted])).toBe(0);
+  t.steps = t.steps.slice(1, 3);
+  expect(reportText(t)).toBeNull();
+  expect(taskGroup(t)).toBe('attention');
+  expect(taskAbilities(t, null, false).accept).toBe(false);
+  expect(taskDots([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
+    .toBe('2 tasks: 1 awaiting acceptance, 1 missing a report');
+  expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');
+  expect(taskStatus(t)).toContain('add a review');
+  t.stages = Array(8).fill(t.stages[0]);
+  expect(taskStatus(t)).not.toContain('add a review');
+});
 
 // The server judges readiness (`Task::readiness`); its tests cover the rules.
 test('ready tasks group and read as the server judges them', () => {

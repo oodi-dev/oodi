@@ -7,7 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { ReviewStage, TaskView as Task } from '../../generated/protocol';
 import { layerTakesEscape } from '../../lib/layerEscape';
-import { defaultAgent } from '../../lib/tasks';
+import { defaultAgent, reportText } from '../../lib/tasks';
 import { StageFields, useAgentModels } from './NewTaskDialog';
 import { SubmitHint, submitKey } from './newForm';
 
@@ -21,6 +21,8 @@ interface Props {
 
 /** Like the task's last stage, else a reviewer of another agent. */
 function defaultStage(task: Task | null): ReviewStage {
+  // A findings-only reviewer may finish without supplying the missing report.
+  if (task?.readiness === 'report' && !reportText(task)) return { reviewer: null, fixer: 'reviewer' };
   return (
     task?.stages[task.stages.length - 1] ?? {
       reviewer: defaultAgent(task?.implementer.cli === 'codex' ? 'claude' : 'codex'),
@@ -88,13 +90,16 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
         content={
           <LayoutContent padding={4}>
             <VStack gap={4} ref={fieldsRef}>
-              <Text type="supporting" color="secondary">
-                {ready
-                  ? 'The task goes back to review. If oodi marked its pull request ready, it becomes a draft again until the review is done.'
-                  : 'It runs after the task’s other review stages.'}
-              </Text>
+              {task?.outcome.type !== 'report' && (
+                <Text type="supporting" color="secondary">
+                  {ready
+                    ? 'The task goes back to review. If oodi marked its pull request ready, it becomes a draft again until the review is done.'
+                    : 'It runs after the task’s other review stages.'}
+                </Text>
+              )}
               {task && (
                 <StageFields
+                  report={task.outcome.type === 'report'}
                   index={task.stages.length}
                   stage={stage}
                   implementer={implementer}

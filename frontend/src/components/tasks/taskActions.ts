@@ -1,16 +1,17 @@
 import type { Step, TaskView as Task, Workspace } from '../../generated/protocol';
 import type { ConfirmSpec } from '../../lib/agentKeys';
 import {
+  MAX_STAGES,
   canChangeStages,
   cancelEffects,
   focusPane,
   followsUp,
+  reportText,
   stagesStarted,
   stepLabel,
   taskRefs,
 } from '../../lib/tasks';
 import { FORGES, changeRef } from '../ForgeBadge';
-import { MAX_STAGES } from './NewTaskDialog';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
 export interface TaskAbilities {
@@ -23,6 +24,7 @@ export interface TaskAbilities {
   cancel: boolean;
   delete: boolean;
   retry: boolean;
+  accept: boolean;
   merge: boolean;
   cleanUp: boolean;
   dismiss: boolean;
@@ -52,6 +54,7 @@ export function taskAbilities(task: Task, workspace: Workspace | null | undefine
     cancel: !draft && !finished,
     delete: draft || finished,
     retry: !draft && !!attention && ['error', 'pr_closed', 'missing'].includes(attention.reason),
+    accept: task.phase === 'ready' && task.readiness === 'report' && !!reportText(task),
     merge: task.phase === 'ready' && open && task.merge_requested_at == null,
     cleanUp:
       (finished || task.phase === 'ready' || task.phase === 'merged') &&
@@ -81,7 +84,10 @@ export function confirmDelete(task: Task, tasks: Task[]): ConfirmSpec {
   if (task.phase !== 'draft')
     return {
       title: `Delete task #${task.id}?`,
-      description: 'Removes it from the list. Its branch and pull request are not touched.',
+      description:
+        task.outcome.type === 'report'
+          ? 'Deletes the task and its report, including earlier versions.'
+          : 'Removes it from the list. Its branch and pull request are not touched.',
       actionLabel: 'Delete',
       subject: subject(task),
     };
@@ -103,7 +109,9 @@ export function confirmCancel(task: Task, tasks: Task[], workspace: Workspace | 
     description:
       (task.phase === 'blocked'
         ? 'It never started, so there is nothing to clean up.'
-        : 'Stops its agents. The worktree, branch, and any pull request stay until you clean up.') +
+        : task.outcome.type === 'report'
+          ? 'Stops its agents. The worktree and branch stay until you clean up.'
+          : 'Stops its agents. The worktree, branch, and any pull request stay until you clean up.') +
       dependentsNote(task, tasks),
     actionLabel: 'Cancel task',
     option:
@@ -132,6 +140,11 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
     title: 'Remove the worktree?',
     description:
       `Removes ${workspace?.worktree ?? 'the worktree'}, its window, and uncommitted changes in it. The branch ${workspace?.branch ?? ''} stays.` +
+      (task.phase === 'ready' && task.outcome.type === 'report'
+        ? reportText(task)
+          ? ' This ends the task without accepting the report. You cannot accept it later. Choose Accept instead to deliver the report.'
+          : ' This ends the task without a report.'
+        : '') +
       // Unmerged, the task ends as if canceled.
       (task.phase === 'ready' && task.pr?.status !== 'merged' ? dependentsNote(task, tasks) : ''),
     actionLabel: 'Remove worktree',
@@ -196,12 +209,17 @@ const FOLLOW_UPS: Partial<Record<Step['kind'], [string, string]>> = {
 };
 
 export function confirmRestart(task: Task, step: Step): ConfirmSpec {
+  const report = task.outcome.type === 'report';
   const followUp = followsUp(task, step.kind) && FOLLOW_UPS[step.kind];
+  let description = 'Closes the step’s pane, stopping its agent, and starts a new agent for the step.';
+  if (followUp) {
+    const request = report && step.kind === 'implement' ? 'request to research according to the plan' : followUp[0];
+    const agent = report && followUp[1] === 'implementer' ? 'researcher' : followUp[1];
+    description = `Sends the ${request} to the ${agent} again, or starts a new ${agent} if it stopped or its pane was closed.`;
+  } else if (!report) description += ' Changes it committed stay.';
   return {
-    title: `Restart ${stepLabel(step)}?`,
-    description: followUp
-      ? `Sends the ${followUp[0]} to the ${followUp[1]} again, or starts a new ${followUp[1]} if it stopped or its pane was closed.`
-      : 'Closes the step’s pane, stopping its agent, and starts a new agent for the step. Changes it committed stay.',
+    title: `Restart ${stepLabel(step, report)}?`,
+    description,
     actionLabel: 'Restart step',
     subject: `${subject(task)}-step-${task.steps.indexOf(step)}`,
   };

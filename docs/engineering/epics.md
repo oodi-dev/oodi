@@ -23,7 +23,8 @@ by path and first line (`log.md` by its entry count and any compaction
 summary, `docs::describe`, also the Epics page's `first_line`; `log::scan`
 finds entry headings as `entry` writes them, outside fenced code), the log
 entries of the task's direct pull request dependencies in the epic while
-`log.md` is by reference, as new epics start it (`log::entry_of`, from the quoted commit), and the other tasks. A step
+`log.md` is by reference, as new epics start it (`log::entry_of`, from the
+quoted commit), and the other tasks. A step
 records what it quotes (`Step::quoted`: epic, commit, docs by reference, and
 dependencies, with the entries' tokens), kept across restarts
 and cleared by `restart-step`; a commit that can't be read is an error, never
@@ -49,7 +50,7 @@ up to 320 bytes plus an ellipsis when the opening block is a paragraph.
 Skip introductory headings, rules and HTML comments. If another block
 comes first, omit the preview to avoid quoting a later section. The
 [task prompt](tasks.md#report-tasks) lists these reports separately, even
-after log compaction. Progress still counts tasks by phase.
+after log compaction.
 A resumed chat keeps its epic's folder (`agent_dirs`), and a
 quote commits edits the watcher hasn't yet (`commit_pending`).
 `control.rs` serves the control commands (`create_epic`, `epic_action`),
@@ -69,6 +70,8 @@ any warning on stderr only after stdout flushes successfully.
 In the Agents view, the Tasks page folds each epic's tasks under one row and
 `/agents/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
 progress and status are derived in `lib/epics.ts` as `Progress::of` does.
+Accepted reports have their own success count. Report tasks cleaned up
+without acceptance count as canceled.
 Docs open on the page in the native editor of the epic's docs pane
 (`open_doc`, which takes a listed path as it is, unlike `new_doc`, and
 `docs_pane`): a pane in a `docs` window of its system session, in its

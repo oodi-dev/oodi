@@ -428,12 +428,14 @@
 .btm-task-dot[data-task-stage='plan'] {
   --btm-task: var(--color-icon-purple);
 }
+.btm-task-dot[data-task-stage='research'],
 .btm-task-dot[data-task-stage='implement'] {
   --btm-task: var(--color-icon-blue);
 }
 .btm-task-dot[data-task-stage='review'] {
   --btm-task: var(--color-icon-orange);
 }
+.btm-task-dot[data-task-stage='report'],
 .btm-task-dot[data-task-stage='merge'] {
   --btm-task: var(--color-icon-teal);
 }
@@ -503,12 +505,14 @@
 .btm-task-stage[data-task-stage='plan'] {
   --btm-stage: var(--color-text-purple);
 }
+.btm-task-stage[data-task-stage='research'],
 .btm-task-stage[data-task-stage='implement'] {
   --btm-stage: var(--color-text-blue);
 }
 .btm-task-stage[data-task-stage='review'] {
   --btm-stage: var(--color-text-orange);
 }
+.btm-task-stage[data-task-stage='report'],
 .btm-task-stage[data-task-stage='merge'] {
   --btm-stage: var(--color-text-teal);
 }
@@ -556,12 +560,14 @@
 .btm-timeline-seg[data-timeline-segment='plan'] {
   --btm-seg: var(--color-data-categorical-purple);
 }
+.btm-timeline-seg[data-timeline-segment='research'],
 .btm-timeline-seg[data-timeline-segment='implement'] {
   --btm-seg: var(--color-data-categorical-blue);
 }
 .btm-timeline-seg[data-timeline-segment='review'] {
   --btm-seg: var(--color-data-categorical-orange);
 }
+.btm-timeline-seg[data-timeline-segment='revise'],
 .btm-timeline-seg[data-timeline-segment='fix'] {
   --btm-seg: var(--color-data-categorical-green);
 }

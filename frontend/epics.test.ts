@@ -29,6 +29,11 @@ describe('epics', () => {
     expect(compactionTotals([])).toEqual({ before: 0, after: 0 });
   });
 
+  test('only acceptance delivers a finished report', () => {
+    const report = { ...task('done'), outcome: { type: 'report' as const } };
+    expect(progressText(epicProgress([report, { ...report, accepted: true }]))).toBe('1 accepted, 1 canceled');
+  });
+
   test('progress counts tasks by phase, merged apart from done', () => {
     const tasks = [
       task('merged'),

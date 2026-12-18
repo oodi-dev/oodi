@@ -73,7 +73,7 @@ function clearPaneToasts(sessions: SessionSnapshot[], resync: boolean) {
 /** Dismisses task toasts once the task no longer needs the user. */
 function clearTaskToasts(tasks: Task[]) {
   const attention = new Set(tasks.filter((task) => task.attention != null).map((task) => task.id));
-  const ready = new Set(tasks.filter((task) => taskGroup(task) === 'ready').map((task) => task.id));
+  const ready = new Set(tasks.filter((task) => ['ready', 'accept'].includes(taskGroup(task))).map((task) => task.id));
   for (const [taskId, kind] of taskToasts)
     if (!(kind === 'ready' ? ready : attention).has(taskId)) {
       taskToasts.delete(taskId);
@@ -302,7 +302,7 @@ export function useControlSocket() {
             // The task's state came first. Others, like a merge, just expire.
             const task = useStore.getState().tasks.find((t) => t.id === taskId);
             if (task?.attention) taskToasts.set(task.id, 'attention');
-            else if (task && taskGroup(task) === 'ready') taskToasts.set(task.id, 'ready');
+            else if (task && ['ready', 'accept'].includes(taskGroup(task))) taskToasts.set(task.id, 'ready');
             else if (taskId != null) taskToasts.delete(taskId);
           }
         } else if (msg.type === 'focus_pane') {

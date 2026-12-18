@@ -2,12 +2,15 @@ import type { AgentUsage, ChecksRound, Step, TaskView as Task, Wait } from '../g
 import { ATTENTION_LABELS, stepLabel } from './tasks';
 
 /** What a timeline segment shows, colored by role rather than stage. */
-export type SegmentRole = 'blocked' | 'setup' | 'plan' | 'implement' | 'review' | 'fix' | 'ci' | 'waiting' | 'merge';
+export type SegmentRole =
+  'blocked' | 'setup' | 'plan' | 'implement' | 'research' | 'review' | 'fix' | 'revise' | 'ci' | 'waiting' | 'merge';
 
 export const ROLE_LABELS: Record<SegmentRole, string> = {
   blocked: 'Waiting on tasks',
   setup: 'Setup',
   plan: 'Planning',
+  research: 'Research',
+  revise: 'Revise',
   implement: 'Implementing',
   review: 'Reviewing',
   fix: 'Fixing',
@@ -22,25 +25,28 @@ export const ROLES: SegmentRole[] = [
   'setup',
   'plan',
   'implement',
+  'research',
   'review',
   'fix',
+  'revise',
   'ci',
   'waiting',
   'merge',
 ];
 
-export function stepRole(kind: Step['kind']): SegmentRole {
+export function stepRole(kind: Step['kind'], report = false): SegmentRole {
   switch (kind) {
     case 'plan':
     case 'plan_review':
     case 'revise':
       return 'plan';
     case 'implement':
-      return 'implement';
+      return report ? 'research' : 'implement';
     case 'review':
     case 'self_review':
       return 'review';
     case 'fix':
+      return report ? 'revise' : 'fix';
     case 'fix_checks':
     case 'resolve_conflicts':
       return 'fix';
@@ -153,7 +159,7 @@ export function taskSegments(task: Task, now: number): Segment[] {
   if (firstStart != null) segments.push(segment('setup', setupFrom, firstStart, now));
   else if (setUp && (task.phase === 'setup' || fin != null)) segments.push(segment('setup', setupFrom, fin, now));
   task.steps.forEach((step, stepIndex) => {
-    const role = stepRole(step.kind);
+    const role = stepRole(step.kind, task.outcome?.type === 'report');
     step.attempts.forEach((attempt, index) => {
       segments.push(
         segment(role, attempt.started_at, attempt.ended_at, now, {
@@ -212,7 +218,11 @@ export function taskSegments(task: Task, now: number): Segment[] {
 /** A short name for the segment: "Review 1", "Review 1 · attempt 1", "CI", "Waiting on you". */
 export function segmentName(segment: Segment): string {
   if (segment.wait) return segment.wait.reason === 'usage_limit' ? 'Waiting on a usage limit' : ROLE_LABELS.waiting;
-  if (segment.step) return stepLabel(segment.step) + (segment.attempt ? ` · restarted attempt ${segment.attempt}` : '');
+  if (segment.step)
+    return (
+      stepLabel(segment.step, segment.role === 'research' || segment.role === 'revise') +
+      (segment.attempt ? ` · restarted attempt ${segment.attempt}` : '')
+    );
   return ROLE_LABELS[segment.role];
 }
 

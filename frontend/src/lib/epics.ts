@@ -13,7 +13,16 @@ import { mergeable, needsYouCount } from './tasks';
 export type EpicStatus = 'open' | 'idle' | 'closed';
 
 /** Tasks counted by phase, in the order progress names them. */
-export const PROGRESS_KINDS = ['merged', 'done', 'ready', 'running', 'blocked', 'draft', 'canceled'] as const;
+export const PROGRESS_KINDS = [
+  'merged',
+  'accepted',
+  'done',
+  'ready',
+  'running',
+  'blocked',
+  'draft',
+  'canceled',
+] as const;
 export type ProgressKind = (typeof PROGRESS_KINDS)[number];
 export type EpicProgress = Record<ProgressKind, number>;
 
@@ -21,6 +30,8 @@ const merged = (task: Task) => task.phase === 'merged' || (task.phase === 'done'
 
 /** A task's place in its epic's progress, as `Progress::of` counts it. */
 export function progressKind(task: Task): ProgressKind {
+  if (task.accepted) return 'accepted';
+  if (task.phase === 'done' && task.outcome?.type === 'report') return 'canceled';
   if (merged(task)) return 'merged';
   switch (task.phase) {
     case 'done':

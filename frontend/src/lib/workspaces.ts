@@ -122,6 +122,8 @@ export function describeReason(reason: CleanupReason): string {
     }
     case 'programs':
       return `${reason.programs.map((p) => p.program).join(', ')} still running`;
+    case 'removal':
+      return reason.error;
     case 'unverified':
       return `Git couldn't check what it would lose: ${reason.error}`;
   }
@@ -134,11 +136,22 @@ export type ActResult =
  * Sends an action through REST, which, unlike the control socket, returns a
  * refused cleanup's reasons.
  */
-export async function workspaceAction(id: number, action: WorkspaceAction): Promise<ActResult> {
+export function workspaceAction(id: number, action: WorkspaceAction): Promise<ActResult> {
+  return sendAction(`/api/workspaces/${id}/action`, action);
+}
+
+export function acceptReport(id: number, force: boolean): Promise<ActResult> {
+  return sendAction(`/api/tasks/${id}/action`, { type: 'accept', force });
+}
+
+async function sendAction(
+  url: string,
+  action: WorkspaceAction | { type: 'accept'; force: boolean },
+): Promise<ActResult> {
   try {
-    const response = await fetch(`/api/workspaces/${id}/action`, {
+    const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(action),
     });
     if (response.status === 204) return { ok: true, workspace: null };
@@ -146,7 +159,10 @@ export async function workspaceAction(id: number, action: WorkspaceAction): Prom
     const text = await response.text();
     try {
       const refusal = JSON.parse(text) as WorkspaceError;
-      return { ok: false, error: refusal.error, reasons: refusal.reasons, status: response.status };
+      const conflict =
+        response.status === 409 && response.headers.get('Content-Type')?.split(';')[0] === 'application/json';
+      const reasons = conflict && Array.isArray(refusal.reasons) ? refusal.reasons : [];
+      return { ok: false, error: refusal.error ?? text, reasons, status: response.status };
     } catch {
       return { ok: false, error: text || response.statusText, reasons: [], status: response.status };
     }

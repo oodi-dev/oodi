@@ -25,7 +25,7 @@ import { formatCost, formatTokens } from './agentUsage';
 const FORGE_NAMES: Record<Forge, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
 
 export type TaskGroup =
-  'attention' | 'draft' | 'blocked' | 'running' | 'checks' | 'merging' | 'ready' | 'cleanup' | 'finished';
+  'attention' | 'draft' | 'blocked' | 'running' | 'checks' | 'merging' | 'ready' | 'accept' | 'cleanup' | 'finished';
 
 export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   attention: 'Needs you',
@@ -35,6 +35,7 @@ export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   checks: 'Running checks',
   merging: 'Merging',
   ready: 'Ready to merge',
+  accept: 'Ready to accept',
   cleanup: 'Ready to clean up',
   finished: 'Finished',
 };
@@ -48,6 +49,7 @@ export const GROUP_DOT: Record<TaskGroup, 'warning' | 'accent' | 'success' | 'ne
   checks: 'accent',
   merging: 'accent',
   ready: 'success',
+  accept: 'success',
   cleanup: 'neutral',
   finished: 'neutral',
 };
@@ -60,6 +62,7 @@ const GROUP_ORDER: TaskGroup[] = [
   'checks',
   'merging',
   'ready',
+  'accept',
   'cleanup',
   'finished',
 ];
@@ -83,7 +86,7 @@ function mergeRequested(task: Task): boolean {
 /** Ready tasks' groups by the server's judgment. */
 const READINESS_GROUPS: Record<Readiness, TaskGroup> = {
   // Without a pull request, the branch waits for the user.
-  report: 'ready',
+  report: 'accept',
   no_pr: 'cleanup',
   merged: 'merging',
   closed: 'attention',
@@ -110,6 +113,23 @@ export const mergeable = (readiness: Readiness | null) =>
   readiness === 'merging' ||
   readiness === 'mergeable';
 
+// Mirror Task::report_text. Findings and skipped steps leave the last version intact.
+export function reportText(task: Task): string | null {
+  if (task.outcome?.type !== 'report') return null;
+  const step = [...task.steps]
+    .reverse()
+    .find(
+      ({ kind, stage, report }) =>
+        report?.kind === 'done' &&
+        !(report.by_user && report.summary === 'Marked done by the user.') &&
+        (kind === 'implement' ||
+          kind === 'fix' ||
+          kind === 'self_review' ||
+          (kind === 'review' && task.stages[stage ?? 0]?.fixer === 'reviewer')),
+    );
+  return step?.report?.summary ?? null;
+}
+
 export function taskGroup(task: Task): TaskGroup {
   if (task.attention && task.phase !== 'done' && task.phase !== 'canceled') return 'attention';
   switch (task.phase) {
@@ -123,6 +143,7 @@ export function taskGroup(task: Task): TaskGroup {
     case 'merged':
       return 'merging';
     case 'ready':
+      if (task.readiness === 'report' && !reportText(task)) return 'attention';
       return task.readiness ? READINESS_GROUPS[task.readiness] : 'checks';
     case 'done':
     case 'canceled':
@@ -175,7 +196,7 @@ export function capFinished(
 /** Whether the task waits on the user, as Needs you lists it: it needs them, or it's ready for them to merge. */
 export function waitsOnUser(task: Task): boolean {
   const group = taskGroup(task);
-  return group === 'attention' || group === 'ready';
+  return group === 'attention' || group === 'ready' || group === 'accept';
 }
 
 export const needsYouCount = (tasks: Task[]) => tasks.filter(waitsOnUser).length;
@@ -222,10 +243,12 @@ export function agentLabel(agent: AgentSpec, used: string[] = [], launched = fal
 }
 
 /** The parts of a task, each with its own color. */
-export type TaskStage = 'plan' | 'implement' | 'review' | 'merge';
+export type TaskStage = 'plan' | 'implement' | 'research' | 'review' | 'merge' | 'report';
 
 export const STAGE_LABELS: Record<TaskStage, string> = {
   plan: 'Planning',
+  research: 'Research',
+  report: 'Report',
   implement: 'Implementation',
   review: 'Reviews',
   merge: 'Pull request',
@@ -233,19 +256,21 @@ export const STAGE_LABELS: Record<TaskStage, string> = {
 
 export const STAGE_COLORS: Record<TaskStage, 'purple' | 'blue' | 'orange' | 'teal'> = {
   plan: 'purple',
+  research: 'blue',
+  report: 'teal',
   implement: 'blue',
   review: 'orange',
   merge: 'teal',
 };
 
-export function stepStage(kind: StepKind): TaskStage {
+export function stepStage(kind: StepKind, report = false): TaskStage {
   switch (kind) {
     case 'plan':
     case 'plan_review':
     case 'revise':
       return 'plan';
     case 'implement':
-      return 'implement';
+      return report ? 'research' : 'implement';
     case 'review':
     case 'self_review':
     case 'fix':
@@ -256,7 +281,7 @@ export function stepStage(kind: StepKind): TaskStage {
   }
 }
 
-export function stepLabel(step: Pick<Step, 'kind' | 'stage'>): string {
+export function stepLabel(step: Pick<Step, 'kind' | 'stage'>, report = false): string {
   const stage = (step.stage ?? 0) + 1;
   switch (step.kind) {
     case 'plan':
@@ -266,12 +291,12 @@ export function stepLabel(step: Pick<Step, 'kind' | 'stage'>): string {
     case 'revise':
       return 'Revise plan';
     case 'implement':
-      return 'Implement';
+      return report ? 'Research' : 'Implement';
     case 'review':
     case 'self_review':
       return `Review ${stage}`;
     case 'fix':
-      return `Fix review ${stage}`;
+      return report ? `Revise ${stage}` : `Fix review ${stage}`;
     case 'fix_checks':
       return 'Fix checks';
     case 'resolve_conflicts':
@@ -328,6 +353,8 @@ export function stepAgent(task: Task, step: Step | Pick<Step, 'kind' | 'stage'>)
   }
 }
 
+export const MAX_STAGES = 8;
+
 /** How many review stages have started, as the server counts them: the rest may be removed. */
 export const stagesStarted = (task: Pick<Task, 'steps'>) =>
   Math.max(0, ...task.steps.map((s) => (s.stage == null ? 0 : s.stage + 1)));
@@ -366,7 +393,7 @@ export function taskIsActive(task: Task): boolean {
 }
 
 /** Stages in pipeline order. */
-export const STAGES: TaskStage[] = ['plan', 'implement', 'review', 'merge'];
+export const STAGES: TaskStage[] = ['plan', 'implement', 'research', 'review', 'merge', 'report'];
 
 /**
  * The stage a started, unfinished task is in: its current step's, else (setup,
@@ -381,9 +408,13 @@ export function taskStage(task: Task): TaskStage | null {
     case 'canceled':
       return null;
     case 'ready':
+      if (task.outcome?.type === 'report') return 'report';
       return task.pr?.status === 'merged' ? null : 'merge';
     default:
-      return stepStage((task.steps[task.steps.length - 1] ?? plannedSteps(task)[0]).kind);
+      return stepStage(
+        (task.steps[task.steps.length - 1] ?? plannedSteps(task)[0]).kind,
+        task.outcome?.type === 'report',
+      );
   }
 }
 
@@ -395,6 +426,8 @@ export function taskMoving(task: Task): boolean {
 
 const STAGE_PHRASES: Record<TaskStage, string> = {
   plan: 'planning',
+  research: 'researching',
+  report: 'awaiting acceptance',
   implement: 'implementing',
   review: 'in review',
   merge: 'at the pull request',
@@ -415,17 +448,21 @@ export interface TaskDot {
  */
 export function taskDots(tasks: Task[]): { dots: TaskDot[]; summary: string } {
   const dots: TaskDot[] = [];
+  let missingReports = 0;
   for (const task of tasks) {
     const stage = taskStage(task);
+    if (stage === 'report' && !reportText(task)) missingReports++;
     if (stage) dots.push({ id: task.id, stage, moving: taskMoving(task), blocked: task.phase === 'blocked' });
   }
   dots.sort(
     (a, b) => Number(a.blocked) - Number(b.blocked) || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.id - b.id,
   );
   const counts = STAGES.flatMap((stage) => {
-    const count = dots.filter((dot) => !dot.blocked && dot.stage === stage).length;
+    const count =
+      dots.filter((dot) => !dot.blocked && dot.stage === stage).length - (stage === 'report' ? missingReports : 0);
     return count ? [`${count} ${STAGE_PHRASES[stage]}`] : [];
   });
+  if (missingReports) counts.push(`${missingReports} missing a report`);
   const blocked = dots.filter((dot) => dot.blocked).length;
   if (blocked) counts.push(`${blocked} blocked`);
   const summary = dots.length ? `${dots.length} task${dots.length === 1 ? '' : 's'}: ${counts.join(', ')}` : '';
@@ -473,7 +510,8 @@ export type TaskRow =
 
 export type RowProgress = 'done' | 'active' | 'planned';
 
-export const rowStage = (row: TaskRow): TaskStage => (row.type === 'step' ? stepStage(row.step.kind) : 'merge');
+export const rowStage = (row: TaskRow, report = false): TaskStage =>
+  row.type === 'step' ? stepStage(row.step.kind, report) : 'merge';
 
 /**
  * Steps taken, each followed by the checks on what it pushed, then those
@@ -653,13 +691,18 @@ export function taskStatus(task: Task): string {
     case 'running': {
       const step = task.steps[task.steps.length - 1];
       if (!step) return 'Starting';
-      return step.report ? `${stepLabel(step)}: wrapping up` : `${stepLabel(step)}: working`;
+      return step.report
+        ? `${stepLabel(step, task.outcome?.type === 'report')}: wrapping up`
+        : `${stepLabel(step, task.outcome?.type === 'report')}: working`;
     }
     case 'ready': {
       const round = currentRound(task);
       switch (task.readiness) {
         case 'report':
-          return 'Ready for acceptance';
+          if (reportText(task)) return 'Ready to accept';
+          return task.stages.length < MAX_STAGES
+            ? 'No report yet · add a review or cancel'
+            : 'No report · review limit reached · cancel the task';
         case 'no_pr':
           return 'Done; no pull request';
         case 'merged':
@@ -691,6 +734,7 @@ export function taskStatus(task: Task): string {
     case 'merged':
       return 'Merged · cleaning up';
     case 'done':
+      if (task.outcome?.type === 'report') return task.accepted ? 'Accepted' : 'Ended without acceptance';
       return task.pr?.status === 'merged' ? 'Merged' : 'Done';
     case 'canceled':
       return task.cancel_reason ?? 'Canceled';
@@ -782,7 +826,11 @@ export function dependencyStatus({ task, state }: DependencyLink): {
   if (task.accepted) return { label: 'Accepted', dot: 'success' };
   if (delivered(task)) return { label: 'Merged', dot: 'success' };
   if (task.phase === 'canceled') return { label: 'Canceled', dot: ended };
-  if (task.phase === 'done') return { label: 'Ended without a merge', dot: ended };
+  if (task.phase === 'done')
+    return {
+      label: task.outcome?.type === 'report' ? 'Ended without acceptance' : 'Ended without a merge',
+      dot: ended,
+    };
   const group = taskGroup(task);
   return { label: group === 'draft' ? 'Draft' : TASK_GROUP_LABELS[group], dot: GROUP_DOT[group] };
 }
@@ -848,11 +896,18 @@ export function paneRole(
 ): { role: string; agent: string | null } {
   if (paneId === workspace?.shell_pane) return { role: 'Shell', agent: null };
   const step = [...task.steps].reverse().find((s) => s.pane_id === paneId);
-  if (step) return { role: STEP_ROLES[step.kind], agent: agentLabel(step.agent, step.models, step.launched) };
+  if (step)
+    return {
+      role:
+        task.outcome?.type === 'report' && STEP_ROLES[step.kind] === 'Implementer'
+          ? 'Researcher'
+          : STEP_ROLES[step.kind],
+      agent: agentLabel(step.agent, step.models, step.launched),
+    };
   // The planner's pane is the implementer's too when the planner implements.
   if (paneId === task.implementer_pane) {
     const agent = task.planner_implements && task.plan ? task.plan.planner : task.implementer;
-    return { role: 'Implementer', agent: agentLabel(agent) };
+    return { role: task.outcome?.type === 'report' ? 'Researcher' : 'Implementer', agent: agentLabel(agent) };
   }
   if (paneId === task.planner_pane) return { role: 'Planner', agent: task.plan ? agentLabel(task.plan.planner) : null };
   return { role: 'Agent', agent: null };

@@ -203,7 +203,13 @@ permits discarding changes and commits and stopping those programs.
 The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
 together and records `task.accepted` in team mode. Plain cleanup leaves
 `accepted` false.
-The text stays in the step history until deletion.
+The text stays in the step history until deletion. In the Agents view,
+`reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
+The detail renders it through the same `AgentMarkdown` component as chat.
+Accept (`m`) requests safe cleanup first. The task action endpoint returns
+HTTP 409 with `WorkspaceError` for forceable refusals when the client requests
+JSON. The browser lists each reason with its own samples and omitted count.
+If the user left the task before the response, a toast explains the refusal.
 
 ## Pull request tasks
 

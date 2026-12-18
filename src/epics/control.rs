@@ -61,6 +61,8 @@ pub struct Progress {
     /// pull request.
     pub ready: u32,
     pub merged: u32,
+    /// Accepted reports.
+    pub accepted: u32,
     /// Done without a merged pull request.
     pub done: u32,
     pub canceled: u32,
@@ -71,6 +73,10 @@ impl Progress {
         let mut progress = Self::default();
         for task in tasks {
             let count = match (task.phase, super::log::outcome(task)) {
+                (Phase::Done, _) if task.accepted => &mut progress.accepted,
+                (Phase::Done, _) if task.outcome == crate::tasks::Outcome::Report => {
+                    &mut progress.canceled
+                }
                 (_, Some("merged")) => &mut progress.merged,
                 (Phase::Done, _) => &mut progress.done,
                 (_, Some(_)) => &mut progress.canceled,
@@ -1132,6 +1138,15 @@ mod tests {
     use super::Progress;
     use crate::tasks::tests::{ready, task};
     use crate::tasks::{Attention, AttentionReason, ChecksState as C, Phase, PrStatus};
+
+    #[test]
+    fn only_accepted_reports_count_as_delivered() {
+        let mut report = task(1, Phase::Done);
+        report.outcome = crate::tasks::Outcome::Report;
+        assert_eq!(Progress::of(&[&report]).canceled, 1);
+        report.accepted = true;
+        assert_eq!(Progress::of(&[&report]).accepted, 1);
+    }
 
     #[test]
     fn progress_counts_only_mergeable_tasks_as_ready() {

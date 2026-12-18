@@ -20,13 +20,14 @@ The list groups tasks by what they wait for:
 | ----------------- | -------------------------------------------------------------------------------- |
 | Needs you         | Waiting for [your answer or decision](#when-a-task-needs-you)                    |
 | Drafts            | [Saved, not started](#drafts)                                                    |
-| Blocked           | Started, waiting for [tasks they depend on](#dependencies) to be merged          |
+| Blocked           | Started, waiting for [tasks they depend on](#dependencies) to deliver            |
 | Running           | Setting up or working on a step                                                  |
 | Running checks    | Waiting for the pull request's checks                                            |
 | Merging           | Ready to merge automatically, awaiting the forge, or cleaning up after the merge |
-| Ready to merge    | Checks passed or none ran, and the pull request waits for you to merge it         |
-| Ready to clean up | Done without a pull request and waiting for you to clean up                       |
-| Finished          | Merged and cleaned up, or canceled                                               |
+| Ready to merge    | Checks passed or none ran, and the pull request waits for you to merge it        |
+| Ready to accept   | A [report](#report-tasks) is ready for you to accept                             |
+| Ready to clean up | Done without a pull request and waiting for you to clean up                      |
+| Finished          | Accepted, merged, cleaned up, or canceled                                        |
 
 A task in an [epic](epics.md) shows a badge with the epic's number, such as
 `E3`, which opens the epic on the Epics page. The filter in the page's
@@ -52,19 +53,20 @@ form, and fill in what to do, then the agents for each stage.
 The form shows the stages in order, each in its own color, which the task's
 steps use too:
 
-| Field         | What it is                                                                                    |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| Title         | A short name, used in notifications                                                           |
-| Description   | Optional. What should be accomplished; agents read it as written, or else only the title      |
-| Repository    | A directory in a Git repository, or a URL to clone; the menu lists repositories open in panes |
-| Base branch   | Where the work starts and the pull request goes; by default the remote's default branch       |
-| Agents run as | [Chats](#agents-as-chats), or terminals; by default `interface`                               |
-| Approval mode | When every agent of the task asks before acting; by default `permissions`. See [Approval mode](#approval-mode) |
-| Plan          | Optional. A planner, and optionally a plan reviewer and who revises the plan                  |
+| Field         | What it is                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outcome       | Pull request (default) or [Report](#report-tasks)                                                                                            |
+| Title         | A short name, used in notifications                                                                                                          |
+| Description   | Optional. What should be accomplished; agents read it as written, or else only the title                                                     |
+| Repository    | A directory in a Git repository, or a URL to clone; the menu lists repositories open in panes                                                |
+| Base branch   | Where the work starts and the pull request goes; by default the remote's default branch                                                      |
+| Agents run as | [Chats](#agents-as-chats), or terminals; by default `interface`                                                                              |
+| Approval mode | When every agent of the task asks before acting; by default `permissions`. See [Approval mode](#approval-mode)                               |
+| Plan          | Optional. A planner, and optionally a plan reviewer and who revises the plan                                                                 |
 | Implementer   | Claude Code, Codex, Antigravity CLI, Grok Build, OpenCode, or GitHub Copilot CLI, with a model and effort, or their defaults; or the planner |
-| Review stages | Up to 8 reviews, each by an agent or the implementer itself, and who fixes what it finds      |
-| Questions     | Whether the planner, the implementer, and the reviewers ask you or decide themselves          |
-| Merging       | By you, or automatically once checks pass                                                     |
+| Review stages | Up to 8 reviews, each by an agent or the implementer itself, and who fixes what it finds                                                     |
+| Questions     | Whether the planner, the implementer, and the reviewers ask you or decide themselves                                                         |
+| Merging       | Pull requests only. By you, or automatically once checks pass                                                                                |
 
 The model menu lists the models the agent's CLI offers, and the effort menu
 the efforts the chosen model takes. A repository given as a URL is cloned
@@ -150,9 +152,9 @@ cancel it.
 
 ## Profiles
 
-A profile saves a task's settings under a name, so new tasks can start from
-them: the plan, implementer, review stages, questions, and merging, and
-optionally the repository and base branch. In the new task form, pick one
+A profile saves the outcome, plan, agents, reviews, and question settings
+for new tasks. It also saves the merge mode for pull requests. You can
+include the repository and base branch. In the new task form, pick one
 under **Profile** to fill in its settings, then change anything you like. A
 saved repository uses the saved base branch or the remote's default.
 **Save as profile** saves the form's settings, and
@@ -594,7 +596,7 @@ On the selected task, as its state allows:
 | `c` | Cancel the task (asks first) |
 | `d` | Delete a draft or a finished task (asks first) |
 | `r` | Retry after an error or a closed pull request |
-| `m` | Merge its pull request (asks first) |
+| `m` | Merge its pull request (asks first) or accept its report (asks before discarding work or stopping programs) |
 | `x` | Clean up its worktree (asks first) |
 | `z` | Dismiss a question or an agent's error until the agent works again |
 
@@ -709,6 +711,7 @@ Other actions:
 | Mark step done     | Ends the step without the agent's report                                  |
 | Restart step       | Closes the step's pane and starts a new agent for it; a fix, the implementer's own review, a plan revision, or the planner's implementation is sent to it again |
 | Retry              | Tries again after an error, or after you reopen a closed pull request or put back a missing repository or worktree |
+| Accept             | Delivers the report and cleans up the worktree. Asks before discarding work or stopping programs |
 | Merge              | Asks the forge to merge at the commit last checked                       |
 | Add review         | Adds a review stage after the others; see [Changing review stages](#changing-review-stages) |
 | Fix checks         | Has the implementer fix the failed checks once more, or before the rest end |
@@ -717,7 +720,7 @@ Other actions:
 | Back to draft      | Makes a blocked task a draft again                                        |
 | Clean up           | Removes the worktree, discarding changes in it, and its window            |
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
-| Delete             | Removes a finished task from the list                                     |
+| Delete             | Deletes a finished task and its report, including earlier versions         |
 
 ### Resolve conflicts
 
@@ -757,6 +760,18 @@ account trusts.
 Use a report for an investigation, audit or comparison. Agents can run
 experiments in a worktree. oodi keeps the Markdown report with the task
 and skips commits, pushes, pull requests and checks.
+
+In **New task**, choose **Report** under **Outcome**. Choose a researcher
+and any reviews. With **Reviewer revises**, the reviewer updates the full
+report. With **Researcher revises**, findings go back to the researcher
+for a **Revise** step.
+
+Open the task to read the latest version. **Copy Markdown** copies its
+source. Expand earlier steps to compare versions. Choose **Add review**
+to request another pass, or **Accept** (`m`) to finish and remove the
+worktree. If cleanup would discard work or stop programs, review the
+warning and choose **Back** to save your work or **Discard and accept**
+to proceed. The accepted report stays available until you delete the task.
 
 ```sh
 id=$(oodi task create 'Compare startup times' 'Measure cold and warm starts.' --report --review codex)
