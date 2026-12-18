@@ -2057,6 +2057,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
   const current = running ? task.steps[task.steps.length - 1] : [...task.steps].reverse().find((step) => step.launched);
   const quoted = current?.launched ? current.quoted : undefined;
   const cleanedUp = workspace?.phase === 'cleaned_up';
+  const mergeMode = task.outcome.type === 'pull_request' ? task.outcome.merge : null;
   const switchable = !['draft', 'blocked', 'merged', 'done', 'canceled'].includes(task.phase) && !cleanedUp;
   const profile = task.request && 'profile' in task.request ? task.request.profile.trim() : null;
   const branch = workspace?.branch;
@@ -2145,7 +2146,7 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
     ],
     [
       'Merging',
-      switchable ? (
+      !mergeMode ? null : switchable ? (
         <Selector
           key="merge"
           label="Merging"
@@ -2153,14 +2154,14 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
           size="sm"
           variant="ghost"
           options={(['auto', 'manual'] as const).map((value) => ({ value, label: MERGE_LABELS[value] }))}
-          value={task.merge}
+          value={mergeMode}
           isDisabled={isBusy('set_merge')}
           onChange={(merge) => {
-            if (merge && merge !== task.merge) void act({ type: 'set_merge', merge: merge as MergeMode });
+            if (merge && merge !== mergeMode) void act({ type: 'set_merge', merge: merge as MergeMode });
           }}
         />
       ) : (
-        <Text key="merge">{MERGE_LABELS[task.merge]}</Text>
+        <Text key="merge">{MERGE_LABELS[mergeMode]}</Text>
       ),
     ],
     [

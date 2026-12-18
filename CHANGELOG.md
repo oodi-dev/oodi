@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Tasks can deliver a reviewed Markdown report. Use `oodi task create --report`
+  and `oodi task accept` to release dependent tasks. Existing tasks and profiles
+  reset to manual merging
+  ([#501](https://github.com/oodi-dev/oodi/pull/501)).
+
 ## [0.0.255] - 2026-12-18
 
 ### Changed

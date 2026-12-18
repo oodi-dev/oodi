@@ -74,7 +74,7 @@ pub(super) fn ownership(saved: &mut super::Saved, places: &mut Saved, complete: 
                 w.owner = None;
             } else {
                 t.workspace.get_or_insert(w.id);
-                // Old servers wrote the cleaned workspace before finishing the task.
+                // A cleaned workspace ends a task but never implies report acceptance.
                 if w.cleaned_up() && matches!(t.phase, super::Phase::Ready | super::Phase::Merged) {
                     super::Tasks::finish_cleanup(t, w.cleaned_up_at);
                 }

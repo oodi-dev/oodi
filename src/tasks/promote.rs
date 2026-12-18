@@ -220,6 +220,9 @@ pub async fn promote(
         let mgr = state.read().await;
         request.resolve(&mgr.tasks.profiles)?
     };
+    if spec.outcome == super::Outcome::Report {
+        return Err("A workspace can only be promoted to a pull request task".into());
+    }
     let requested = super::check_base(spec.base.as_deref())?;
     let start = start(&ws, requested.as_deref()).await?;
     spec.repo = ws

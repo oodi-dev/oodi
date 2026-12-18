@@ -458,7 +458,7 @@ try {
       interface: 'tui',
       implementer: { cli: 'claude' },
       stages: [],
-      merge: 'manual',
+      outcome: { type: 'pull_request', merge: 'manual' },
     });
     assert.equal(made.status, 200, JSON.stringify(made.body));
     const { id } = made.body as TaskView;
@@ -515,7 +515,7 @@ try {
       assert.equal(step.kind, 'resolve_conflicts');
       assert.equal(step.pane_id, task.implementer_pane);
       assert.equal(git('show', `${step.head}:base.txt`), `Base ${round}`);
-      assert.equal(task.merge, 'manual');
+      assert.equal(task.outcome.merge, 'manual');
       assert.equal(task.merge_requested_at, null);
     }
     assert.doesNotMatch(readFileSync(path.join(gh, 'log'), 'utf8'), /^pr merge |dequeuePullRequest/m);

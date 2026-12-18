@@ -282,6 +282,7 @@ async fn only_start_enabled_planners_can_append_reviews_in_their_epic() {
             expected_stages: None,
         },
         TaskAction::Merge,
+        TaskAction::Accept { force: true },
         TaskAction::SetMerge {
             merge: crate::tasks::MergeMode::Auto,
         },
@@ -1446,9 +1447,7 @@ async fn planners_compact_their_docs_but_leave_accepting_to_the_user() {
 mod conflicts {
     use super::*;
     use crate::tasks::tests::{asked_to_merge, FakeGh};
-    use crate::tasks::{
-        Attention, AttentionReason, MergeMode, PrStatus, Step, StepKind, Task, Within,
-    };
+    use crate::tasks::{Attention, AttentionReason, PrStatus, Step, StepKind, Task, Within};
 
     async fn waiting(gh: &FakeGh) -> (AppState, TaskId, Uuid, EpicId, WorkspaceId) {
         gh.touch("conflict");
@@ -1462,7 +1461,7 @@ mod conflicts {
         mgr.epics.update(epic, |e| e.planner_starts = true);
         mgr.tasks.update(id, |t| {
             t.epic = Some(epic);
-            t.merge = MergeMode::Manual;
+            t.outcome = crate::tasks::Outcome::default();
             t.merge_armed = false;
             t.merge_requested_at = None;
             t.pr.as_mut().unwrap().conflicts = true;
@@ -1513,7 +1512,7 @@ mod conflicts {
         assert_eq!(step.agent, task.implementer);
         assert!(task.attention.is_none());
         assert!(task.waits.last().unwrap().until.is_some());
-        assert_eq!(task.merge, MergeMode::Manual);
+        assert_eq!(task.outcome, crate::tasks::Outcome::default());
         assert!(!task.merge_asked() && !task.merge_in_flight);
         assert!(!gh.log().contains("pr merge"));
         assert!(resolve(&state, pane, id).await.is_err());

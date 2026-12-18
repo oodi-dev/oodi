@@ -946,7 +946,7 @@ pub async fn holds(
 
 /// What removing the worktree and deleting the branch cleanup deletes
 /// would lose: changes, that branch's commits, and a detached HEAD's.
-async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
+pub(crate) async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
     let mut reasons = Vec::new();
     let unverified = |error: String| {
         tracing::warn!("workspace W{}: {error}", ws.id);
@@ -1043,7 +1043,7 @@ fn describe_owner(owner: Option<Owner>) -> String {
     owner.map_or_else(|| "no one".into(), Owner::describe)
 }
 
-pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
+pub(crate) fn describe_reasons(reasons: &[CleanupReason]) -> String {
     let lines: Vec<String> = reasons
         .iter()
         .map(|reason| match reason {
@@ -1072,6 +1072,10 @@ pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
             }
         })
         .collect();
+    lines.join("; ")
+}
+
+pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
     let branch = reasons.iter().any(|r| {
         matches!(
             r,
@@ -1083,7 +1087,7 @@ pub(crate) fn describe(id: WorkspaceId, reasons: &[CleanupReason]) -> String {
     });
     format!(
         "W{id} wasn't cleaned up: {}. Clean it up anyway with force{}.",
-        lines.join("; "),
+        describe_reasons(reasons),
         if branch { ", or keep the branch" } else { "" }
     )
 }
@@ -1207,6 +1211,7 @@ pub(crate) async fn clean_up_owned_then(
         force,
         renamable: true,
         delete_remote: false,
+        accept_report: false,
     };
     lifecycle::clean_up(state, id, how)
         .await

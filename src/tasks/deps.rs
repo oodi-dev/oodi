@@ -1,6 +1,6 @@
-//! Dependencies between tasks: a task waits, `Blocked`, until the tasks it
-//! depends on are merged, and each link says what a cancellation upstream
-//! does. Everything here is derived from the saved tasks, so restarts and
+//! A task stays blocked until upstream pull requests are merged or reports
+//! accepted. Each link says what happens if the upstream task is canceled.
+//! Everything here is derived from the saved tasks, so restarts and
 //! upgrades need no handoff.
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub enum OnCancel {
     Cancel,
 }
 
-/// A task this one starts after, once its pull request is merged.
+/// A task this one starts after, once its pull request is merged or its report accepted.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -41,8 +41,7 @@ pub struct Dependency {
     /// The task's number.
     #[cfg_attr(test, ts(type = "number"))]
     pub task: TaskId,
-    /// Cancel (default) or unblock this task if that one is canceled, ends
-    /// without a merge, or is deleted.
+    /// Cancel (default) or unblock this task if that one ends without delivery.
     #[serde(default)]
     pub on_cancel: OnCancel,
 }
@@ -51,7 +50,7 @@ pub struct Dependency {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Blocked {
-    /// The tasks it waited for: unmerged when it started, or added while
+    /// The tasks it waited for: unmet when it started, or added while
     /// blocked. Kept when links change or their tasks are deleted.
     #[cfg_attr(test, ts(type = "number[]"))]
     pub after: Vec<TaskId>,
@@ -85,9 +84,9 @@ pub fn note_waiting(task: &mut Task, tasks: &[Task]) {
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub enum Upstream {
     Pending,
-    /// Its change landed.
-    Merged,
-    /// It ended without a merge.
+    /// Its pull request merged or its report was accepted.
+    Delivered,
+    /// It ended without delivery.
     Canceled,
     Deleted,
 }
@@ -101,9 +100,10 @@ pub fn upstream(task: Option<&Task>) -> Upstream {
         .as_ref()
         .is_some_and(|pr| pr.status == PrStatus::Merged);
     match task.phase {
-        Phase::Merged => Upstream::Merged,
-        Phase::Done | Phase::Canceled if merged => Upstream::Merged,
-        // Cleaned up without a merge: its change never landed.
+        Phase::Done if task.accepted => Upstream::Delivered,
+        Phase::Merged => Upstream::Delivered,
+        Phase::Done | Phase::Canceled if merged => Upstream::Delivered,
+        // Cleaned up without delivery.
         Phase::Done | Phase::Canceled => Upstream::Canceled,
         _ => Upstream::Pending,
     }
@@ -120,7 +120,7 @@ pub enum Link {
 
 pub fn link(dependency: &Dependency, tasks: &[Task]) -> Link {
     match upstream(tasks.iter().find(|t| t.id == dependency.task)) {
-        Upstream::Merged => Link::Met,
+        Upstream::Delivered => Link::Met,
         Upstream::Pending => Link::Waiting,
         ended => match dependency.on_cancel {
             OnCancel::Unblock => Link::Met,
@@ -273,10 +273,10 @@ pub fn settle(tasks: &mut [Task]) -> bool {
 /// Before task `id` is deleted: links that would count as met drop, while
 /// `cancel` links to a task that never landed stay, dead.
 pub fn forget(id: TaskId, tasks: &mut [Task]) {
-    let merged = upstream(tasks.iter().find(|t| t.id == id)) == Upstream::Merged;
+    let delivered = upstream(tasks.iter().find(|t| t.id == id)) == Upstream::Delivered;
     for task in tasks.iter_mut() {
         task.dependencies
-            .retain(|d| d.task != id || (!merged && d.on_cancel == OnCancel::Cancel));
+            .retain(|d| d.task != id || (!delivered && d.on_cancel == OnCancel::Cancel));
     }
 }
 
@@ -405,6 +405,19 @@ mod tests {
                 Link::Dead(Upstream::Deleted),
             ]
         );
+    }
+
+    #[test]
+    fn accepted_reports_stay_met_after_deletion() {
+        let mut report = task(1, Phase::Done, &[]);
+        report.outcome = super::super::Outcome::Report;
+        assert_eq!(upstream(Some(&report)), Upstream::Canceled);
+        report.accepted = true;
+        let mut tasks = vec![report, task(2, Phase::Blocked, &[(1, OnCancel::Cancel)])];
+        assert!(settle(&mut tasks));
+        assert_eq!(tasks[1].phase, Phase::Setup);
+        forget(1, &mut tasks);
+        assert!(tasks[1].dependencies.is_empty());
     }
 
     #[test]

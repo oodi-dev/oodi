@@ -72,7 +72,7 @@ pub(super) async fn request(
         if task.steps.len() != seen.steps.len()
             || task.attention != seen.attention
             || task.workspace != seen.task.workspace
-            || task.merge != seen.merge
+            || task.outcome != seen.outcome
             || task.merge_armed != seen.merge_armed
         {
             return Err(CHANGED.into());

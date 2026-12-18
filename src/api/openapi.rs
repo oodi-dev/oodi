@@ -33,7 +33,7 @@ use crate::{
     ),
     servers((url = "http://127.0.0.1:8004", description = "Default local server")),
     security(("token" = [])),
-    modifiers(&Errors),
+    modifiers(&Errors, &StrictOutcome),
     tags(
         (name = "Sessions"),
         (name = "Windows"),
@@ -41,7 +41,7 @@ use crate::{
         (name = "Session panes", description = "Panes in a session's active window."),
         (name = "Pane I/O", description = "Type into panes and read their screens."),
         (name = "Agents", description = "Coding agents running in panes."),
-        (name = "Tasks", description = "Changes agents carry out from a description to a pull request."),
+        (name = "Tasks", description = "Tasks that deliver a pull request or a Markdown report."),
         (name = "Workspaces", description = "Isolated worktrees with a window and usually an agent, that oodi tracks and cleans up."),
         (name = "Epics", description = "Groups of tasks toward one outcome, sharing a folder of context docs their agents' prompts quote."),
         (name = "Worktrees", description = "Git worktrees, each with its own window."),
@@ -176,6 +176,26 @@ impl utoipa::PartialSchema for Binary {
 }
 
 impl utoipa::ToSchema for Binary {}
+
+/// utoipa leaves tagged variants open, but the server rejects extra
+/// fields such as a merge mode on a report.
+struct StrictOutcome;
+
+impl Modify for StrictOutcome {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::schema::{AdditionalProperties, Schema};
+        let schemas = &mut openapi.components.as_mut().unwrap().schemas;
+        let Some(RefOr::T(Schema::OneOf(outcome))) = schemas.get_mut("Outcome") else {
+            panic!("Expected tagged task outcomes");
+        };
+        for variant in &mut outcome.items {
+            let RefOr::T(Schema::Object(object)) = variant else {
+                panic!("Expected an object for each task outcome");
+            };
+            object.additional_properties = Some(Box::new(AdditionalProperties::FreeForm(false)));
+        }
+    }
+}
 
 /// Bearer authentication, and the errors every handler shares: `auth.rs`'s
 /// 401 and 403, and axum's rejections of malformed IDs, query parameters,
@@ -1159,8 +1179,15 @@ mod tests {
         let (tasks, one) = ("/api/tasks", "/api/tasks/{task_id}");
         let (wait, action) = ("/api/tasks/{task_id}/wait", "/api/tasks/{task_id}/action");
         assert!(check.accepts(&M::POST, tasks, &task));
+        let mut report = task.clone();
+        report["outcome"] = json!({"type":"report"});
+        assert!(check.accepts(&M::POST, tasks, &report));
+        let mut invalid = report.clone();
+        invalid["outcome"]["merge"] = json!("auto");
+        assert!(!check.accepts(&M::POST, tasks, &invalid));
+        assert!(check.accepts(&M::POST, action, &json!({"type":"accept"})));
         let created = check
-            .expect(S::OK, M::POST, tasks, tasks, Some(task.clone()))
+            .expect(S::OK, M::POST, tasks, tasks, Some(report))
             .await;
         assert_eq!(created["state"], "running");
         let mut untitled = task;
@@ -1448,7 +1475,7 @@ mod tests {
         let profile = json!({
             "name": "Review / café",
             "implementer": {"cli": "claude"},
-            "merge": "auto",
+            "outcome": {"type":"pull_request","merge":"auto"},
         });
         assert!(check.accepts(&M::POST, profiles, &profile));
         check
@@ -1469,8 +1496,8 @@ mod tests {
         let created = check
             .expect(S::OK, M::POST, tasks, tasks, Some(task.clone()))
             .await;
-        assert_eq!(created["merge"], "auto");
-        task["merge"] = json!("manual");
+        assert_eq!(created["outcome"]["merge"], "auto");
+        task["outcome"] = json!({"type":"report"});
         assert!(!check.accepts(&M::POST, tasks, &task));
         check
             .expect(S::UNPROCESSABLE_ENTITY, M::POST, tasks, tasks, Some(task))

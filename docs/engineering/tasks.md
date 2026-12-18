@@ -1,8 +1,8 @@
 # Tasks
 
 `src/tasks/` runs the Agents view's Tasks page: a task (`TaskSpec`: title, body,
-repo path or clone URL, optional plan stage, implementer, review stages, merge
-mode) is carried out by agents in panes of a worktree window, in a session
+repo path or clone URL, optional plan stage, implementer, review stages,
+outcome) is carried out by agents in panes of a worktree window, in a session
 named after the repo. That place is the task's workspace (`src/workspaces/`,
 `Task::workspace`, `Workspace::owner`): its repository root and name, base and
 base commit, branch, worktree, session, window, and shell pane, in a
@@ -92,8 +92,9 @@ each with `OnCancel`): a started task with unmerged ones is `Blocked`, keeping
 its request for `BackToDraft`; `settle` unblocks or cancels blocked tasks
 (transitively, never drafts) under one lock over all tasks (`update_all`),
 run on every task change and each pass, and cycle checks share that lock.
-A merged dependency is satisfied; one done without a merge, or deleted
-(`forget`), counts as canceled. `runner.rs` is one loop (a 5 s tick, woken
+A merge or an accepted report satisfies a dependency. Cleanup without
+delivery counts as cancellation. Before deletion, `forget` drops satisfied
+links so they stay met. `runner.rs` is one loop (a 5 s tick, woken
 by agent status broadcasts and changes) that reconciles each task from its
 saved state, so restarts and upgrades need no handoff: setup (clone,
 `worktree::create_for_workspace`, branch `task-N`), then steps (an optional `Plan`, its
@@ -159,6 +160,40 @@ before chat startup if the pane snapshot predates the task write.
 The takeover prompt applies only while the step's latest attempt is the
 retired one (`Step::switched`). Later restarts get the ordinary wording.
 `epic-planner-browser-test.ts` runs all three interfaces from a planner.
+
+## Report tasks
+
+`Outcome` defaults to `pull_request` with manual merging. A report has no
+merge setting. Old tasks and profiles ignore the old top-level merge mode.
+`saved_request` also drops it from stored explicit draft and blocked
+requests, while new requests still reject unknown fields.
+
+A report uses the same setup, optional planning and review stages.
+`Implement` researches, `Fix` revises. `Task::report_text` walks backwards
+to the latest complete Markdown summary from either of these, a reviewer
+doing its own revisions, or a self-review. A reviewer passing on findings
+never supplies it. Marking a step done without text leaves the previous
+report in place. Preserve the Markdown verbatim, including indentation
+and line endings. Reject deliveries over 65,536 bytes before recording
+the step so the same agent can retry. Other summaries still use `trimmed`.
+
+`finish` goes straight to `advance_step` for research and reviews, skipping
+Git publication and forge operations. `Readiness::Report` waits for the
+user. The notification key includes the step count so a restart stays
+quiet and an added review can notify again. A task whose steps yielded no
+report stays ready for another review. It cannot be accepted and sends no
+ready notification. Only the user can accept a ready report.
+
+The workspace claim excludes cancellation and new reviews while acceptance
+checks for changes, unique commits and programs in other worktree panes
+before stopping agents. It checks again after stopping them. Explicit force
+permits discarding changes and commits and stopping those programs.
+The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
+together and records `task.accepted` in team mode. Plain cleanup leaves
+`accepted` false.
+The text stays in the step history until deletion.
+
+## Pull request tasks
 
 Prompts for steps that edit code ask agents to batch fixes and run the
 project's local checks and relevant browser tests before reporting.

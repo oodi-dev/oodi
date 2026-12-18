@@ -189,6 +189,8 @@ enum TaskActionName {
     FixChecks,
     /// Request one implementer step to resolve conflicts with the base. Epic planners need planner_starts and attention.reason conflicts in their own open epic. This does not request a merge.
     ResolveConflicts,
+    /// Accept a ready report and clean up its workspace. Unavailable to task agents and epic planners.
+    Accept,
     /// Ask GitHub to merge the pull request.
     Merge,
     /// Set `merge`: auto merges once checks pass; manual leaves it to the user, taking back a merge oodi asked for.
@@ -203,7 +205,7 @@ enum TaskActionName {
     Delete,
     /// Replace a draft's request with `request`, which takes create_task's fields.
     UpdateDraft,
-    /// Start a draft. Start one only when the user asked for it. Refused while its epic is closed. With dependencies not yet merged, it waits, blocked.
+    /// Start a draft. Start one only when the user asked for it. Refused while its epic is closed. It stays blocked until its dependencies are met.
     Start,
     /// Replace a draft's or blocked task's dependencies with `dependencies`.
     SetDependencies,
@@ -241,6 +243,8 @@ struct TaskActionParams {
     expected_stages: Option<Vec<tasks::ReviewStage>>,
     /// For update_draft or start: the draft's new request, as in create_task without `draft` and `dependencies`.
     request: Option<tasks::TaskRequest>,
+    /// For accept only. Confirm stopping programs in the worktree and discarding changes and unique commits.
+    force: Option<bool>,
     /// For set_merge: auto or manual.
     merge: Option<tasks::MergeMode>,
     /// For set_dependencies: every task to wait for, as in create_task; empty for none.
@@ -810,7 +814,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Queue a task for agents to carry out: an optional planner plans it, an implementer agent works on it in a new worktree and window, review stages check it in order, and it ends in a pull request. With `profile`, the task takes a saved profile's settings (see list_task_profiles). You can supply repo and base to override the profile, or fallback_repo for profiles without a repository. With `draft: true`, it's saved without starting, for the user to review, amend, and start (task_action update_draft and start); prefer a draft unless the user clearly asked for the task to start. With `dependencies`, a started task stays blocked until those tasks are merged; each link's on_cancel says whether a cancellation of that task cancels this one too (cancel, default) or lets it start anyway (unblock). Returns the task, whose id the other task tools take. Follow a started task with wait_for_task. Refused from the panes of an unfinished task, except for drafts: a task's agents can't start tasks."
+        description = "Queue a task for agents to carry out: an optional planner plans it, an implementer agent works on it in a new worktree and window, review stages check it in order, and it delivers a pull request (default, manual merge) or a Markdown report (outcome type report). With `profile`, the task takes a saved profile's settings (see list_task_profiles). You can supply repo and base to override the profile, or fallback_repo for profiles without a repository. With `draft: true`, it's saved without starting, for the user to review, amend, and start (task_action update_draft and start); prefer a draft unless the user clearly asked for the task to start. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted; each link's on_cancel says whether a cancellation of that task cancels this one too (cancel, default) or lets it start anyway (unblock). Returns the task, whose id the other task tools take. Follow a started task with wait_for_task. Refused from the panes of an unfinished task, except for drafts: a task's agents can't start tasks."
     )]
     async fn create_task(
         &self,
@@ -838,7 +842,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "List task profiles: saved task settings (repository, base branch, planner, implementer, review stages, questions, merging) that create_task's `profile` takes by name."
+        description = "List task profiles: saved task settings (repository, base branch, planner, implementer, review stages, questions, outcome) that create_task's `profile` takes by name."
     )]
     async fn list_task_profiles(&self) -> Result<CallToolResult, ErrorData> {
         ok_json(self.state.read().await.tasks.profiles.list())
@@ -869,7 +873,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "List tasks, without descriptions and step reports. state is draft (saved, not started), blocked (started, waiting for its dependencies to be merged), running, attention (waiting for the user; attention says why), ready (waiting for a merge or cleanup), or finished (done or canceled)."
+        description = "List tasks, without descriptions and step reports. state is draft (saved, not started), blocked (started, waiting for pull requests to be merged or reports accepted), running, attention (waiting for the user; attention says why), ready (waiting for acceptance, merge or cleanup), or finished (done or canceled)."
     )]
     async fn list_tasks(&self) -> Result<CallToolResult, ErrorData> {
         let tasks = self.state.read().await.tasks.list_placed();
@@ -918,7 +922,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Merge, set_merge to auto, clean up, delete, or start only when the user asked for it."
+        description = "Accept a ready report and clean up its workspace, cancel, retry, merge, or clean up a task, switch it between automatic and manual merging, add or remove review stages, act on its current step, amend or start a draft, change the tasks a draft or blocked task waits for, move a blocked task back to a draft, or duplicate a finished task as a new draft. With planner_starts, an epic planner can use resolve_conflicts once per request for a task waiting on conflicts in its own open epic. merge only asks the forge, which may queue it; wait_for_task tells when the task is finished. Accept, force, merge, set_merge to auto, clean up, delete, or start only when the user asked for it."
     )]
     async fn task_action(
         &self,
@@ -936,6 +940,7 @@ impl OodiMcpServer {
             stage_index,
             expected_stages,
             request: draft,
+            force,
             merge,
             dependencies,
             epic_id,
@@ -960,6 +965,9 @@ impl OodiMcpServer {
             TaskActionName::Dismiss => TaskAction::Dismiss,
             TaskActionName::FixChecks => TaskAction::FixChecks,
             TaskActionName::ResolveConflicts => TaskAction::ResolveConflicts,
+            TaskActionName::Accept => TaskAction::Accept {
+                force: force.unwrap_or(false),
+            },
             TaskActionName::Merge => TaskAction::Merge,
             TaskActionName::SetMerge => TaskAction::SetMerge {
                 merge: merge

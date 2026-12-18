@@ -244,7 +244,7 @@ async fn set_up(
     };
     let mgr = state.read().await;
     if let Some(task) = ws.owner.and_then(super::Owner::task) {
-        mgr.tasks.workspace_transition(task, ws.id, record)?;
+        mgr.tasks.workspace_transition(task, ws.id, false, record)?;
     } else {
         mgr.workspaces.update(ws.id, record);
     }
@@ -443,6 +443,7 @@ pub struct Cleanup {
     pub renamable: bool,
     /// Delete the branch on `origin` too, as after a merge.
     pub delete_remote: bool,
+    pub accept_report: bool,
 }
 
 /// Removes the workspace's worktree and window (with its changes only if
@@ -462,7 +463,7 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
                 .read()
                 .await
                 .tasks
-                .workspace_transition(task, id, |_| {})?;
+                .workspace_transition(task, id, how.accept_report, |_| {})?;
         }
         return Ok(());
     }
@@ -485,10 +486,15 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
     if let (Some(worktree), Some(root)) = (worktree, root) {
         // Only the repository's: setup reserves the path before adding it.
         if worktree.exists() && git::is_worktree(root, worktree).await {
-            checked_out = crate::worktree::remove_at(state, worktree, how.force)
-                .await
-                .map_err(|e| e.to_string())?
-                .branch;
+            checked_out = crate::worktree::remove_at(
+                state,
+                worktree,
+                how.force,
+                how.accept_report && how.force,
+            )
+            .await
+            .map_err(|e| e.to_string())?
+            .branch;
         } else if !worktree.exists() {
             checked_out = git::forget_worktree(root, worktree).await;
         }
@@ -550,7 +556,8 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
         ws.cleaned_up_at = Some(crate::tasks::now());
     };
     if let Some(task) = ws.owner.and_then(super::Owner::task) {
-        mgr.tasks.workspace_transition(task, id, record)?;
+        mgr.tasks
+            .workspace_transition(task, id, how.accept_report, record)?;
     } else {
         mgr.workspaces.update(id, record);
     }

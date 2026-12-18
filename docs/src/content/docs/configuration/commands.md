@@ -380,7 +380,7 @@ Usage: oodi task <COMMAND>
 Commands:
   create             Create a task and print its number. Refused in the panes of an unfinished task, except with `--draft`
   edit               Replace a draft's title, description, and settings with these, as `create` takes them. Without `--repo`, the draft keeps its repository
-  start              Start a draft. Refused in the panes of an unfinished task, and while its epic is closed. With dependencies not yet merged, it waits, blocked, until they are
+  start              Start a draft. Refused in the panes of an unfinished task, and while its epic is closed. It stays blocked until its dependencies are met
   deps               Replace the tasks a draft or blocked task waits for; none clears them. Refused for a blocked task in the panes of an unfinished task
   back-to-draft      Turn a blocked task back into a draft
   duplicate          Save a new draft with a finished task's title, description, and settings as it ran, and print its number
@@ -398,9 +398,10 @@ Commands:
   dismiss            Dismiss the notice that the agent stopped without reporting or on an error, until it works again
   fix-checks         Have the implementer fix the pull request's failed checks
   resolve-conflicts  Ask the implementer to resolve conflicts with the base once
+  accept             Accept a ready report and clean up its workspace
   merge              Ask the forge to merge the pull request
   set-merge          Switch between merging once checks pass (auto) and by you (manual). Manual takes back a merge oodi asked for
-  add-review         Add review stages after the others. A task ready to merge goes back to review
+  add-review         Add review stages after the others. A ready task goes back to review
   remove-review      Remove a review stage that hasn't started
   clean-up           Remove the worktree, discarding changes in it, and its window
   delete             Remove a finished task or a draft from the list
@@ -430,7 +431,10 @@ Options:
           The branch to start from and merge into; by default the profile's, else the remote's default branch
 
       --profile <PROFILE>
-          Take the agents, stages, questions, and merging from a saved task profile (see `oodi task profile`)
+          Take the agents, stages, questions, and outcome from a saved task profile (see `oodi task profile`)
+
+      --report
+          Deliver a Markdown report instead of a pull request
 
       --plan <AGENT>
           Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
@@ -496,7 +500,7 @@ Options:
           Save it without starting it, for the user to review and start (`oodi task start`) or amend (`oodi task edit`). A draft with `--profile` takes the profile's settings when it starts
 
       --after <TASK>
-          TASK[:unblock]: start only once that task is merged. If it's canceled instead, this one is canceled too, or with `:unblock` starts anyway. Repeatable
+          TASK[:unblock]: start only once that task is merged or its report accepted. If it's canceled instead, this one is canceled too, or with `:unblock` starts anyway. Repeatable
 
       --epic <EPIC>
           Join this epic (E3 or 3), whose docs its agents' prompts quote. A draft created in a task's pane joins that task's epic by default
@@ -530,7 +534,10 @@ Options:
           The branch to start from and merge into; by default the profile's, else the remote's default branch
 
       --profile <PROFILE>
-          Take the agents, stages, questions, and merging from a saved task profile (see `oodi task profile`)
+          Take the agents, stages, questions, and outcome from a saved task profile (see `oodi task profile`)
+
+      --report
+          Deliver a Markdown report instead of a pull request
 
       --plan <AGENT>
           Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
@@ -601,7 +608,7 @@ Options:
 
 #### `oodi task start`
 
-Start a draft. Refused in the panes of an unfinished task, and while its epic is closed. With dependencies not yet merged, it waits, blocked, until they are
+Start a draft. Refused in the panes of an unfinished task, and while its epic is closed. It stays blocked until its dependencies are met
 
 ```text
 Usage: oodi task start <ID>
@@ -619,7 +626,7 @@ Usage: oodi task deps <ID> [TASK]...
 
 Arguments:
   <ID>
-  [TASK]...  TASK[:unblock]: a task to wait for until it's merged. If it's canceled instead, this one is canceled too, or with `:unblock` starts anyway
+  [TASK]...  TASK[:unblock]: a task to wait for until it's merged or its report accepted. If it's canceled instead, this one is canceled too, or with `:unblock` starts anyway
 ```
 
 #### `oodi task back-to-draft`
@@ -718,6 +725,9 @@ Options:
 
       --base <BASE>
           The branch its tasks start from and merge into
+
+      --report
+          Deliver a Markdown report instead of a pull request
 
       --plan <AGENT>
           Plan first: AGENT[,model=MODEL][,effort=EFFORT], where AGENT is claude, codex, agy, grok, opencode, or copilot
@@ -822,10 +832,10 @@ Options:
 
           Possible values:
           - draft:     A draft: nothing runs until someone starts it
-          - blocked:   Started, waiting for the tasks it depends on to be merged
+          - blocked:   Started, waiting for pull requests to be merged or reports accepted
           - running:   Setting up, working, or merging; nothing to do but wait
           - attention: Waiting for the user; its `attention` says why
-          - ready:     Every step is done; waiting for someone to merge it or clean it up
+          - ready:     Every step is done; waiting for someone to accept, merge or clean up
           - finished:  Done or canceled
 
       --timeout <TIMEOUT>
@@ -952,6 +962,20 @@ Options:
           Print help (see a summary with '-h')
 ```
 
+#### `oodi task accept`
+
+Accept a ready report and clean up its workspace
+
+```text
+Usage: oodi task accept [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+
+Options:
+      --force  Stop programs in the worktree and discard changes and unique commits
+```
+
 #### `oodi task merge`
 
 Ask the forge to merge the pull request
@@ -986,7 +1010,7 @@ Options:
 
 #### `oodi task add-review`
 
-Add review stages after the others. A task ready to merge goes back to review
+Add review stages after the others. A ready task goes back to review
 
 ```text
 Usage: oodi task add-review <ID> <AGENT>...
@@ -1041,14 +1065,14 @@ End this pane's task step: `done` with a summary, or (for a reviewer whose findi
 Usage: oodi task report <COMMAND>
 
 Commands:
-  done      The step is done. SUMMARY says what was done and why; after the implementation, it becomes the pull request's description
+  done      The step is done. SUMMARY says what was done and why; after the implementation, it becomes the pull request's description. For research and revisions, pass the entire Markdown report
   findings  The review found problems for the implementer to fix
   help      Print this message or the help of the given subcommand(s)
 ```
 
 ##### `oodi task report done`
 
-The step is done. SUMMARY says what was done and why; after the implementation, it becomes the pull request's description
+The step is done. SUMMARY says what was done and why; after the implementation, it becomes the pull request's description. For research and revisions, pass the entire Markdown report
 
 ```text
 Usage: oodi task report done [OPTIONS] [SUMMARY]

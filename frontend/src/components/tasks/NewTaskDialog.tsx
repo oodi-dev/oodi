@@ -131,7 +131,7 @@ function loadDefaults(): TaskSpec {
         // Only a planner implements without an agent of its own.
         implementer: isAgent(saved.implementer) ? saved.implementer : plan ? null : spec.implementer,
         stages: Array.isArray(saved.stages) ? saved.stages : spec.stages,
-        merge: saved.merge === 'auto' ? 'auto' : 'manual',
+        outcome: { type: 'pull_request', merge: saved.outcome?.merge === 'auto' ? 'auto' : 'manual' },
         planner_questions: saved.planner_questions === 'decide' ? 'decide' : 'ask',
         implementer_questions: saved.implementer_questions === 'decide' ? 'decide' : 'ask',
         reviewer_questions: saved.reviewer_questions === 'ask' ? 'ask' : 'decide',
@@ -146,7 +146,7 @@ function loadDefaults(): TaskSpec {
 
 function saveDefaults(spec: TaskSpec) {
   try {
-    const { repo, plan, implementer, stages, merge, planner_questions, implementer_questions, reviewer_questions } =
+    const { repo, plan, implementer, stages, outcome, planner_questions, implementer_questions, reviewer_questions } =
       spec;
     localStorage.setItem(
       DEFAULTS_KEY,
@@ -155,7 +155,7 @@ function saveDefaults(spec: TaskSpec) {
         plan,
         implementer,
         stages,
-        merge,
+        outcome,
         planner_questions,
         implementer_questions,
         reviewer_questions,
@@ -174,7 +174,7 @@ function describeProfile(profile: TaskProfile): string {
     ...(profile.plan ? [`${cliLabel(profile.plan.planner.cli)} plans`] : []),
     `${implementer} implements`,
     profile.stages.length === 1 ? '1 review' : `${profile.stages.length} reviews`,
-    ...(profile.merge === 'auto' ? ['merges itself'] : []),
+    ...(profile.outcome.type === 'pull_request' && profile.outcome.merge === 'auto' ? ['merges itself'] : []),
   ];
   const repo = profile.repo?.split(/[\\/]/).filter(Boolean).pop();
   return [...(repo ? [repo] : []), parts.join(', ')].join(' · ');
@@ -1187,22 +1187,24 @@ export function NewTaskForm({
                   />
                 )}
               </StageSection>
-              <StageSection
-                stage="merge"
-                title="Merge"
-                tip="oodi opens a draft pull request after the implementation and marks it ready after the last review. Merging uses [tasks] merge-method, squash by default. Afterward oodi removes the worktree, its window, and the branch."
-              >
-                <Selector
-                  label="Merging"
-                  width="min(320px, 100%)"
-                  options={[
-                    { value: 'manual', label: 'I merge the pull request' },
-                    { value: 'auto', label: 'Merge once checks pass' },
-                  ]}
-                  value={spec.merge}
-                  onChange={(merge) => update({ merge: merge as MergeMode })}
-                />
-              </StageSection>
+              {spec.outcome.type === 'pull_request' && (
+                <StageSection
+                  stage="merge"
+                  title="Merge"
+                  tip="oodi opens a draft pull request after the implementation and marks it ready after the last review. Merging uses [tasks] merge-method, squash by default. Afterward oodi removes the worktree, its window, and the branch."
+                >
+                  <Selector
+                    label="Merging"
+                    width="min(320px, 100%)"
+                    options={[
+                      { value: 'manual', label: 'I merge the pull request' },
+                      { value: 'auto', label: 'Merge once checks pass' },
+                    ]}
+                    value={spec.outcome.merge}
+                    onChange={(merge) => update({ outcome: { type: 'pull_request', merge: merge as MergeMode } })}
+                  />
+                </StageSection>
+              )}
               {error && <Banner status="error" {...error} />}
             </VStack>
           </LayoutContent>

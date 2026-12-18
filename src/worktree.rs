@@ -121,7 +121,7 @@ pub async fn run(
         }
         Op::Remove { path, force } => {
             let path = listed(dir, path).await?;
-            let removed = remove_at(state, &path, force).await?;
+            let removed = remove_at(state, &path, force, false).await?;
             let panes = removed.closed_panes.len();
             Ok(match panes {
                 0 => format!("Removed {}", removed.path),
@@ -508,7 +508,7 @@ pub async fn remove(state: &AppState, pane_id: Uuid) -> Result<Removed, Error> {
         pane.pty.local_cwd()
     };
     let cwd = cwd.ok_or_else(|| Error::Conflict("The pane has no local directory".into()))?;
-    remove_at(state, Path::new(&cwd), false).await
+    remove_at(state, Path::new(&cwd), false, false).await
 }
 
 /// What [`remove_at`] would refuse (the main worktree, a locked one, and
@@ -518,9 +518,25 @@ pub async fn check_removable(dir: &Path, force: bool) -> Result<(), Error> {
     as_actor(move || removable(&dir, force)).await?.map(drop)
 }
 
-/// [`remove`] for the worktree containing `dir`. `force` also removes one
-/// with uncommitted changes or submodules.
-pub async fn remove_at(state: &AppState, dir: &Path, force: bool) -> Result<Removed, Error> {
+/// A running program other than the oodi CLI requesting removal.
+pub(crate) fn blocking_program(
+    mgr: &crate::session::manager::SessionManager,
+    id: Uuid,
+) -> Option<String> {
+    mgr.find_pane(id)?
+        .pty
+        .foreground_program()
+        .filter(|program| program != "oodi")
+}
+
+/// [`remove`] for the worktree containing `dir`. Force permits changes and
+/// submodules. Only a confirmed report acceptance also stops programs.
+pub async fn remove_at(
+    state: &AppState,
+    dir: &Path,
+    force: bool,
+    stop_programs: bool,
+) -> Result<Removed, Error> {
     let dir = dir.to_path_buf();
     let target = as_actor(move || removable(&dir, force)).await??;
 
@@ -528,16 +544,12 @@ pub async fn remove_at(state: &AppState, dir: &Path, force: bool) -> Result<Remo
     let closed_panes = {
         let mut mgr = state.write().await;
         let panes = mgr.panes_under(&[&target.root]);
-        for &id in &panes {
-            let pane = mgr.find_pane(id).unwrap();
-            if let Some(program) = pane.pty.foreground_program() {
-                // The `oodi remove-worktree` asking for this.
-                if program != "oodi" {
-                    return Err(Error::Conflict(format!(
-                        "A pane in {} is running {program}",
-                        target.root.display()
-                    )));
-                }
+        if !stop_programs {
+            if let Some(program) = panes.iter().find_map(|&id| blocking_program(&mgr, id)) {
+                return Err(Error::Conflict(format!(
+                    "A pane in {} is running {program}",
+                    target.root.display()
+                )));
             }
         }
         for &id in &panes {

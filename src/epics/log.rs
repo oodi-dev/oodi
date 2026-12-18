@@ -160,7 +160,7 @@ pub fn entry_of(log: &str, id: u64) -> Option<String> {
 /// Task `task`'s entry, ending as `outcome` on `date` (YYYY-MM-DD): the
 /// repository and pull request, then the implementer's reports from the
 /// implementation on. Reviews are left out: their findings show in the
-/// fixes.
+/// fixes. Report tasks keep their Markdown in the task.
 pub fn entry(task: &Placed, outcome: &str, date: &str) -> String {
     // One line, as a heading.
     let title = task.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -177,6 +177,9 @@ pub fn entry(task: &Placed, outcome: &str, date: &str) -> String {
     }
     if let Some(reason) = &task.cancel_reason {
         text.push_str(&format!("\nCanceled: {reason}\n"));
+    }
+    if task.outcome == crate::tasks::Outcome::Report {
+        return text;
     }
     let start = task
         .steps
@@ -374,6 +377,27 @@ Repository: {}, no pull request\n\n\
             )
         );
         assert_eq!(date(0), "1970-01-01");
+    }
+
+    #[test]
+    fn entries_do_not_copy_report_text_into_epic_docs() {
+        let mgr = manager();
+        let id = crate::tasks::create(&mgr, spec()).unwrap();
+        mgr.tasks.update(id, |t| {
+            t.outcome = crate::tasks::Outcome::Report;
+            t.steps = vec![
+                report(StepKind::Implement, "Private draft", false),
+                report(StepKind::SelfReview, "Revised report", false),
+            ];
+            t.phase = Phase::Done;
+        });
+        let mut task = mgr.tasks.placed(id).unwrap();
+        for accepted in [false, true] {
+            task.accepted = accepted;
+            let text = entry(&task, outcome(&task).unwrap(), "2026-12-12");
+            assert!(has_entry(&text, id));
+            assert!(!text.contains("Private draft") && !text.contains("Revised report"));
+        }
     }
 
     #[test]

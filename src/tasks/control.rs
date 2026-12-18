@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    Attention, Dependency, MergeMode, Phase, Placed, StepKind, Task, TaskAction, TaskId, TaskPr,
+    Attention, Dependency, Outcome, Phase, Placed, StepKind, Task, TaskAction, TaskId, TaskPr,
     TaskRequest, Tasks,
 };
 use crate::session::manager::SessionManager;
@@ -25,13 +25,13 @@ use crate::AppState;
 pub enum TaskState {
     /// A draft: nothing runs until someone starts it.
     Draft,
-    /// Started, waiting for the tasks it depends on to be merged.
+    /// Started, waiting for pull requests to be merged or reports accepted.
     Blocked,
     /// Setting up, working, or merging; nothing to do but wait.
     Running,
     /// Waiting for the user; its `attention` says why.
     Attention,
-    /// Every step is done; waiting for someone to merge it or clean it up.
+    /// Every step is done; waiting for someone to accept, merge or clean up.
     Ready,
     /// Done or canceled.
     Finished,
@@ -43,7 +43,7 @@ pub const SETTLED: [TaskState; 3] = [TaskState::Attention, TaskState::Ready, Tas
 impl TaskState {
     pub fn of(task: &Task) -> Self {
         let merging = task.pr.is_some()
-            && (task.merge == MergeMode::Auto || task.merge_requested_at.is_some());
+            && (task.outcome == Outcome::AUTO || task.merge_requested_at.is_some());
         match task.phase {
             Phase::Draft => Self::Draft,
             Phase::Blocked => Self::Blocked,
@@ -106,7 +106,7 @@ pub struct TaskDetail {
     pub shell_pane: Option<Uuid>,
     /// The worktree and window were removed.
     pub cleaned_up: bool,
-    /// Where it stands while ready: mergeable, merging, or what it waits on.
+    /// What the task waits for after its steps finish.
     pub readiness: Option<super::Readiness>,
 }
 
@@ -155,11 +155,12 @@ pub struct TaskSummary {
     pub step: Option<CurrentStep>,
     /// A usage hold on that step or its launch.
     pub limit_wait: Option<super::LimitWait>,
-    pub merge: MergeMode,
+    pub outcome: Outcome,
+    pub accepted: bool,
     pub pr: Option<TaskPr>,
     /// Why it waits for the user.
     pub attention: Option<Attention>,
-    /// Tasks it starts after, once they are merged.
+    /// Tasks it starts after, once their pull requests are merged or reports accepted.
     pub dependencies: Vec<Dependency>,
     /// Why oodi canceled it, as when a task it depends on was.
     pub cancel_reason: Option<String>,
@@ -193,7 +194,8 @@ impl From<&Placed> for TaskSummary {
                 pane_id: step.pane_id,
             }),
             limit_wait: task.limit_wait.clone(),
-            merge: task.merge,
+            outcome: task.outcome,
+            accepted: task.accepted,
             pr: task.pr.clone(),
             attention: task.attention.clone(),
             dependencies: task.dependencies.clone(),
@@ -231,7 +233,7 @@ the tasks it waits for.";
 const DRAFT: &str = "Save it without starting it, to amend and start later. Allowed from tasks' \
 panes, as a draft runs nothing.";
 const DEPENDENCIES: &str = "Tasks to wait for: once started, it stays blocked until each is \
-merged. `on_cancel` says what a cancellation of one does: `cancel` (default) cancels this task \
+merged or its report accepted. `on_cancel` says what a cancellation of one does: `cancel` (default) cancels this task \
 too, `unblock` counts the dependency as met.";
 const EPIC: &str = "The epic it joins, which must be open; its agents' prompts quote the epic's \
 docs. A draft created by a task's agent joins that task's epic by default.";
@@ -505,6 +507,7 @@ fn changes_tasks(action: &TaskAction) -> Option<&'static str> {
         TaskAction::BackToDraft => "turn tasks back into drafts",
         TaskAction::SwitchProvider { .. } => "switch providers",
         TaskAction::ResolveConflicts => "request conflict resolution",
+        TaskAction::Accept { .. } => "accept reports",
         TaskAction::Cancel { .. } => "cancel tasks",
         TaskAction::Delete => "delete tasks",
         TaskAction::Duplicate => "duplicate tasks",
@@ -718,7 +721,7 @@ mod tests {
         let mut task = mgr.tasks.get(id).unwrap();
         assert_eq!(TaskState::of(&task), TaskState::Running);
         task.phase = Phase::Ready;
-        task.merge = MergeMode::Auto;
+        task.outcome = Outcome::AUTO;
         assert_eq!(TaskState::of(&task), TaskState::Ready, "no pull request");
         task.pr = Some(TaskPr {
             forge: crate::forge::Forge::Github,
@@ -735,7 +738,7 @@ mod tests {
             checks_total: 0,
         });
         assert_eq!(TaskState::of(&task), TaskState::Running, "merges itself");
-        task.merge = MergeMode::Manual;
+        task.outcome = Outcome::default();
         assert_eq!(TaskState::of(&task), TaskState::Ready);
         task.merge_requested_at = Some(1);
         assert_eq!(TaskState::of(&task), TaskState::Running, "merging");
@@ -1070,6 +1073,10 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.contains("can't delete tasks"), "{error}");
+        let error = act(&state, caller, draft.id, TaskAction::Accept { force: true })
+            .await
+            .unwrap_err();
+        assert!(error.contains("can't accept reports"), "{error}");
         let error = act(
             &state,
             caller,

@@ -70,7 +70,8 @@ function task(id: number, change: Partial<Task> = {}): Task {
     implementer: spec.implementer!,
     planner_implements: false,
     stages: spec.stages,
-    merge: 'manual',
+    accepted: false,
+    outcome: { type: 'pull_request', merge: 'manual' },
     planner_questions: spec.planner_questions,
     implementer_questions: spec.implementer_questions,
     reviewer_questions: spec.reviewer_questions,
@@ -560,15 +561,15 @@ test('profiles keep settings, and a repository only when asked', () => {
     body: 'B',
     repo: ' /r ',
     base: 'dev',
-    merge: 'auto' as const,
+    outcome: { type: 'pull_request', merge: 'auto' } as const,
     stages: [],
   };
-  expect(profileOf(' P ', spec, false)).toMatchObject({ name: 'P', repo: null, base: null, merge: 'auto', stages: [] });
+  expect(profileOf(' P ', spec, false)).toMatchObject({ name: 'P', repo: null, base: null, outcome: { type: 'pull_request', merge: 'auto' }, stages: [] });
   expect(profileOf('P', spec, true)).toMatchObject({ repo: '/r', base: 'dev' });
 
   const other = { ...emptySpec(), title: 'Mine', repo: '/mine', base: 'release' };
   const withoutRepo = applyProfile(other, profileOf('P', spec, false));
-  expect(withoutRepo).toMatchObject({ title: 'Mine', repo: '/mine', base: 'release', merge: 'auto', stages: [] });
+  expect(withoutRepo).toMatchObject({ title: 'Mine', repo: '/mine', base: 'release', outcome: { type: 'pull_request', merge: 'auto' }, stages: [] });
   expect(applyProfile(other, profileOf('P', spec, true))).toMatchObject({ repo: '/r', base: 'dev' });
   expect(applyProfile(other, profileOf('P', { ...spec, base: null }, true))).toMatchObject({
     repo: '/r',

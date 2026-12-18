@@ -83,6 +83,7 @@ function mergeRequested(task: Task): boolean {
 /** Ready tasks' groups by the server's judgment. */
 const READINESS_GROUPS: Record<Readiness, TaskGroup> = {
   // Without a pull request, the branch waits for the user.
+  report: 'ready',
   no_pr: 'cleanup',
   merged: 'merging',
   closed: 'attention',
@@ -103,7 +104,11 @@ const READINESS_GROUPS: Record<Readiness, TaskGroup> = {
 
 /** Whether a ready task is ready to merge or merging, as `Readiness::ready` judges it; else oodi still works on it. */
 export const mergeable = (readiness: Readiness | null) =>
-  readiness === 'no_pr' || readiness === 'merged' || readiness === 'merging' || readiness === 'mergeable';
+  readiness === 'report' ||
+  readiness === 'no_pr' ||
+  readiness === 'merged' ||
+  readiness === 'merging' ||
+  readiness === 'mergeable';
 
 export function taskGroup(task: Task): TaskGroup {
   if (task.attention && task.phase !== 'done' && task.phase !== 'canceled') return 'attention';
@@ -624,9 +629,13 @@ export function mergeSummary(task: Task): string {
   if (mergeRequested(task)) return `Requested · ${FORGE_NAMES[task.pr?.forge ?? 'github']} merges it once it can`;
   if (task.phase === 'ready' && checksPassed(task)) {
     if (task.pr?.status === 'draft') return 'Waiting for you to mark the pull request ready';
-    return task.merge === 'auto' ? 'Merging' : 'Waiting for you to merge';
+    return task.outcome.type === 'pull_request' && task.outcome.merge === 'auto'
+      ? 'Merging'
+      : 'Waiting for you to merge';
   }
-  return task.merge === 'auto' ? 'Automatic, once checks pass' : 'By you, once checks pass';
+  return task.outcome.type === 'pull_request' && task.outcome.merge === 'auto'
+    ? 'Automatic, once checks pass'
+    : 'By you, once checks pass';
 }
 
 /** What the task is doing, in a few words. */
@@ -649,6 +658,8 @@ export function taskStatus(task: Task): string {
     case 'ready': {
       const round = currentRound(task);
       switch (task.readiness) {
+        case 'report':
+          return 'Ready for acceptance';
         case 'no_pr':
           return 'Done; no pull request';
         case 'merged':
@@ -697,14 +708,16 @@ export interface DependencyLink {
 }
 
 /** Whether the task's change landed. */
-const merged = (task: Task) =>
-  task.phase === 'merged' || ((task.phase === 'done' || task.phase === 'canceled') && task.pr?.status === 'merged');
+const delivered = (task: Task) =>
+  task.accepted ||
+  task.phase === 'merged' ||
+  ((task.phase === 'done' || task.phase === 'canceled') && task.pr?.status === 'merged');
 
 /** Whether the task ended without its change landing: canceled, or done without a merge. */
-export const endedUnmerged = (task: Task) => (task.phase === 'done' || task.phase === 'canceled') && !merged(task);
+export const endedUnmerged = (task: Task) => (task.phase === 'done' || task.phase === 'canceled') && !delivered(task);
 
 export function linkState(dependency: Dependency, upstream: Task | null): LinkState {
-  if (upstream && merged(upstream)) return 'met';
+  if (upstream && delivered(upstream)) return 'met';
   if (upstream && !endedUnmerged(upstream)) return 'waiting';
   return dependency.on_cancel === 'unblock' ? 'met' : 'dead';
 }
@@ -718,7 +731,7 @@ export function dependencyLinks(task: Pick<Task, 'dependencies'>, tasks: Task[])
 }
 
 /** Neither merged nor ended without a merge, so tasks depending on it still wait. */
-export const pending = (task: Task) => !merged(task) && !endedUnmerged(task);
+export const pending = (task: Task) => !delivered(task) && !endedUnmerged(task);
 
 /** Drafts and blocked tasks waiting for this one, while it is pending. */
 export const dependents = (task: Task, tasks: Task[]) =>
@@ -766,7 +779,8 @@ export function dependencyStatus({ task, state }: DependencyLink): {
   if (!task) return { label: 'Deleted', dot: 'error' };
   // Ended: green once it no longer holds the dependent back, red when it cancels it.
   const ended = state === 'dead' ? 'error' : 'success';
-  if (merged(task)) return { label: 'Merged', dot: 'success' };
+  if (task.accepted) return { label: 'Accepted', dot: 'success' };
+  if (delivered(task)) return { label: 'Merged', dot: 'success' };
   if (task.phase === 'canceled') return { label: 'Canceled', dot: ended };
   if (task.phase === 'done') return { label: 'Ended without a merge', dot: ended };
   const group = taskGroup(task);
@@ -874,7 +888,7 @@ export function emptySpec(): TaskSpec {
     plan: null,
     implementer: defaultAgent(),
     stages: [{ reviewer: defaultAgent('codex'), fixer: 'reviewer' }],
-    merge: 'manual',
+    outcome: { type: 'pull_request', merge: 'manual' },
     planner_questions: 'ask',
     implementer_questions: 'ask',
     reviewer_questions: 'decide',
@@ -892,7 +906,7 @@ export function applyProfile(spec: TaskSpec, profile: TaskProfile): TaskSpec {
     plan: profile.plan,
     implementer: profile.implementer,
     stages: profile.stages,
-    merge: profile.merge,
+    outcome: profile.outcome,
     planner_questions: profile.planner_questions,
     implementer_questions: profile.implementer_questions,
     reviewer_questions: profile.reviewer_questions,
@@ -910,7 +924,7 @@ export function profileOf(name: string, spec: TaskSpec, withRepo: boolean): Task
     plan: spec.plan,
     implementer: spec.implementer,
     stages: spec.stages,
-    merge: spec.merge,
+    outcome: spec.outcome,
     planner_questions: spec.planner_questions,
     implementer_questions: spec.implementer_questions,
     reviewer_questions: spec.reviewer_questions,
@@ -924,12 +938,12 @@ export function profileOf(name: string, spec: TaskSpec, withRepo: boolean): Task
  * Not the approval mode, which a profile's task may override.
  */
 export function settingsKey(spec: TaskSpec): string {
-  const { plan, implementer, stages, merge, planner_questions, implementer_questions, reviewer_questions } = spec;
+  const { plan, implementer, stages, outcome, planner_questions, implementer_questions, reviewer_questions } = spec;
   return JSON.stringify([
     plan,
     implementer,
     stages,
-    merge,
+    outcome,
     planner_questions,
     implementer_questions,
     reviewer_questions,
@@ -952,7 +966,7 @@ export function draftSpec(task: Task, profiles: TaskProfile[]): TaskSpec {
     plan: task.plan,
     implementer: task.planner_implements ? null : task.implementer,
     stages: task.stages,
-    merge: task.merge,
+    outcome: task.outcome,
     planner_questions: task.planner_questions,
     implementer_questions: task.implementer_questions,
     reviewer_questions: task.reviewer_questions,
@@ -990,7 +1004,7 @@ export function draftView(task: Task, profiles: TaskProfile[], defaultPermission
     implementer,
     planner_implements: spec.implementer === null,
     stages: spec.stages,
-    merge: spec.merge,
+    outcome: spec.outcome,
     planner_questions: spec.planner_questions,
     implementer_questions: spec.implementer_questions,
     reviewer_questions: spec.reviewer_questions,

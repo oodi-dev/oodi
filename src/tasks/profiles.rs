@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use super::{
-    check_agents, check_base, check_repo, AgentSpec, MergeMode, PlanStage, ProfileTaskSpec,
+    check_agents, check_base, check_repo, AgentSpec, Outcome, PlanStage, ProfileTaskSpec,
     Questions, ReviewStage, TaskSpec,
 };
 
@@ -53,7 +53,7 @@ pub struct TaskProfile {
     #[serde(default)]
     pub stages: Vec<ReviewStage>,
     #[serde(default)]
-    pub merge: MergeMode,
+    pub outcome: Outcome,
     #[serde(default)]
     pub planner_questions: Questions,
     #[serde(default)]
@@ -109,7 +109,7 @@ impl TaskProfile {
             plan: self.plan,
             implementer: self.implementer,
             stages: self.stages,
-            merge: self.merge,
+            outcome: self.outcome,
             planner_questions: self.planner_questions,
             implementer_questions: self.implementer_questions,
             reviewer_questions: self.reviewer_questions,
@@ -297,7 +297,7 @@ mod tests {
                 }),
                 fixer: Fixer::Implementer,
             }],
-            merge: MergeMode::Auto,
+            outcome: Outcome::AUTO,
             planner_questions: Questions::Decide,
             implementer_questions: Questions::Decide,
             reviewer_questions: Questions::Ask,
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(message["profiles"][0]["name"], "Thorough");
 
         let changed = TaskProfile {
-            merge: MergeMode::Manual,
+            outcome: Outcome::default(),
             ..profile()
         };
         profiles.save(&changed).unwrap();
@@ -355,7 +355,10 @@ mod tests {
         let list = profiles.list();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].name, "alpha", "sorted by name");
-        assert_eq!(profiles.get("Thorough").unwrap().merge, MergeMode::Manual);
+        assert_eq!(
+            profiles.get("Thorough").unwrap().outcome,
+            Outcome::default()
+        );
 
         for bad in [
             TaskProfile {
@@ -407,7 +410,7 @@ mod tests {
         assert_eq!(task.requested_base.as_deref(), Some("main"));
         assert!(task.planner_implements);
         assert_eq!(task.stages, profile().stages);
-        assert_eq!(task.merge, MergeMode::Auto);
+        assert_eq!(task.outcome, Outcome::AUTO);
         assert_eq!(task.reviewer_questions, Questions::Ask);
 
         // The task's own repository and base win.
@@ -443,7 +446,7 @@ mod tests {
         .unwrap();
         assert_eq!(task.repo, "~/fallback");
         mgr.tasks.profiles.delete("nowhere").unwrap();
-        assert_eq!(mgr.tasks.get(task.id).unwrap().merge, MergeMode::Auto);
+        assert_eq!(mgr.tasks.get(task.id).unwrap().outcome, Outcome::AUTO);
     }
 
     #[tokio::test]
@@ -458,7 +461,7 @@ mod tests {
         let id = super::super::create_draft(&mgr, request.clone()).unwrap();
         let draft = mgr.tasks.get(id).unwrap();
         assert_eq!(draft.request, Some(request));
-        assert_eq!(draft.merge, MergeMode::Auto);
+        assert_eq!(draft.outcome, Outcome::AUTO);
         drop(mgr);
 
         let mgr = manager();
@@ -467,7 +470,7 @@ mod tests {
 
         // Changed meanwhile.
         let manual = TaskProfile {
-            merge: MergeMode::Manual,
+            outcome: Outcome::default(),
             ..profile()
         };
         mgr.tasks.profiles.save(&manual).unwrap();
@@ -478,7 +481,7 @@ mod tests {
         };
         super::super::act(&state, id, start).await.unwrap();
         let task = state.read().await.tasks.get(id).unwrap();
-        assert_eq!(task.merge, MergeMode::Manual);
+        assert_eq!(task.outcome, Outcome::default());
         assert_eq!(task.phase, super::super::Phase::Setup);
     }
 
@@ -513,11 +516,14 @@ mod tests {
         let validator =
             jsonschema::validator_for(&serde_json::Value::Object((*schema).clone())).unwrap();
         assert!(validator.is_valid(&profiled));
+        assert!(validator.is_valid(&json!({"title": "Audit","outcome":{"type":"report"}})));
+        assert!(!validator
+            .is_valid(&json!({"title":"Audit","outcome":{"type":"report","merge":"auto"}})));
         for (field, value) in [
             ("plan", json!(null)),
             ("implementer", json!(null)),
             ("stages", json!([])),
-            ("merge", json!("manual")),
+            ("outcome", json!({"type":"report"})),
             ("planner_questions", json!("ask")),
             ("implementer_questions", json!("ask")),
             ("reviewer_questions", json!("decide")),
@@ -562,6 +568,29 @@ mod tests {
     }
 
     #[test]
+    fn legacy_profiles_and_drafts_default_to_manual() {
+        use serde_json::json;
+        let legacy = |mut value: serde_json::Value| {
+            value.as_object_mut().unwrap().remove("outcome");
+            value["merge"] = json!("auto");
+            value
+        };
+        let saved: TaskProfile = serde_json::from_value(legacy(json!(profile()))).unwrap();
+        assert_eq!(saved.outcome, Outcome::default());
+        let mut draft = legacy(json!(super::super::tests::task(
+            1,
+            super::super::Phase::Draft
+        )));
+        draft["request"] = legacy(json!(spec()));
+        let saved: super::super::Task = serde_json::from_value(draft).unwrap();
+        assert_eq!(saved.outcome, Outcome::default());
+        let Some(TaskRequest::Explicit(request)) = saved.request else {
+            panic!()
+        };
+        assert_eq!(request.outcome, Outcome::default());
+    }
+
+    #[test]
     fn saves_and_loads_profiles() {
         let dir = crate::epics::Scratch::new();
         let mgr = manager();
@@ -585,7 +614,7 @@ mod tests {
         std::fs::create_dir(&tmp).unwrap();
 
         let changed = TaskProfile {
-            merge: MergeMode::Manual,
+            outcome: Outcome::default(),
             ..profile()
         };
         assert!(matches!(
@@ -604,6 +633,6 @@ mod tests {
 
         std::fs::remove_dir(&tmp).unwrap();
         profiles.save(&changed).unwrap();
-        assert_eq!(profiles.list()[0].merge, MergeMode::Manual);
+        assert_eq!(profiles.list()[0].outcome, Outcome::default());
     }
 }
