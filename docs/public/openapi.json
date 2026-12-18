@@ -16498,7 +16498,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/u64",
-                "description": "The epic whose log has its entry, once it finished in one."
+                "description": "The epic that logged this task or was deleted while it belonged to it."
               },
               {
                 "type": "null"

@@ -2619,7 +2619,7 @@ promoted: boolean,
  */
 epic: number | null,
 /**
- * The epic whose log has its entry, once it finished in one.
+ * The epic that logged this task or was deleted while it belonged to it.
  */
 epic_logged: number | null,
 /**
@@ -2753,7 +2753,7 @@ promoted: boolean,
  */
 epic: number | null,
 /**
- * The epic whose log has its entry, once it finished in one.
+ * The epic that logged this task or was deleted while it belonged to it.
  */
 epic_logged: number | null,
 /**

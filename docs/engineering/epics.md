@@ -15,7 +15,9 @@ by `refresh`, never saved. Take locks in order, tasks, epics,
 workspaces, then the shared database. Planner setup and adoption commit
 the epic and its workspace together. After trashing an epic's folder,
 `Tasks::forget_epic` detaches its tasks, removes cleaned planner workspaces
-and deletes the epic in one transaction. Git runs off every lock, serialized
+and deletes the epic in one transaction. It keeps the deleted epic's ID in
+`epic_logged` for tasks detached by deletion, even if logging hadn't run,
+so dependents can name the source. Git runs off every lock, serialized
 by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
 startup) and recounts. Prompts quote the epic after the task's body
 (`context.rs`): included docs in full, in link order from `index.md`, others
@@ -44,9 +46,8 @@ pane unless the agent was borrowed (`replace_unrooted`). A
 terminal prompt too long for one argument (`fits_argument`, smaller on
 Windows) goes through a file in `.prompts/`. Each
 runner pass first appends finished tasks to `log.md` (`log.rs`,
-`Task::epic_logged`, set only once the entry is committed; a folder that
-isn't a repository is a failure, retried each pass). Before launching
-steps, the runner checks the latest task list for unlogged direct
+`Task::epic_logged`, set on commit). The runner retries failed writes each
+pass. Before launching steps, it checks the latest task list for unlogged direct
 dependencies, including those that finished after logging ran.
 `waits_for_log` holds dependents in any epic until the entry is committed.
 If a write failed this pass, only dependents in the same epic wait for it.

@@ -1125,7 +1125,7 @@ pub struct Task {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number | null"))]
     pub epic: Option<EpicId>,
-    /// The epic whose log has its entry, once it finished in one.
+    /// The epic that logged this task or was deleted while it belonged to it.
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number | null"))]
     pub epic_logged: Option<EpicId>,
@@ -2232,7 +2232,12 @@ impl Tasks {
         let mut places = self.workspaces.stage();
         for task in &mut inner.saved.tasks {
             if task.epic == Some(id) {
+                // Keep the source even if deletion beat the logging pass.
+                task.epic_logged = Some(id);
                 task.epic = None;
+            } else if task.epic_logged == Some(id) {
+                // A task that left earlier isn't a dependency from this epic.
+                task.epic_logged = None;
             }
         }
         docs.records().epics.retain(|e| e.id != id);

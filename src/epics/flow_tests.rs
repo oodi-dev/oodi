@@ -1388,3 +1388,32 @@ async fn follow_up_recovers_missing_history_without_resending_entries() {
     assert!(block.contains("Current goal."));
     assert!(!block.contains("Log entries of the tasks"), "{block}");
 }
+
+#[tokio::test]
+async fn deletion_before_logging_still_names_the_dependency() {
+    let (_scratch, state) = app().await;
+    let own = epic(&state, "Goal.").await;
+    let other = epic(&state, "Other.").await;
+    let remote = task_in(&state, Some(other)).await;
+    let task = task_in(&state, Some(own)).await;
+    let detached = task_in(&state, Some(other)).await;
+    depend(&state, task, &[remote, detached]).await;
+    let mgr = state.read().await;
+    mgr.tasks.update(detached, |t| {
+        t.phase = Phase::Merged;
+        t.epic_logged = Some(other);
+    });
+    mgr.tasks.set_epic(detached, None, &mgr.epics).unwrap();
+    mgr.tasks.update(remote, |t| t.phase = Phase::Merged);
+    assert!(super::log::unlogged(&mgr.tasks.get(remote).unwrap()));
+    mgr.tasks.forget_epic(&mgr.epics, other);
+    drop(mgr);
+    let (block, _) = new_agent_block(&state, task).await;
+    assert!(!block.contains(&format!("task {detached} in epic E{other}")));
+    assert!(
+        block.contains(&format!(
+            "No log entry available for task {remote} in epic E{other}"
+        )),
+        "{block}"
+    );
+}
