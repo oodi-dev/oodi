@@ -484,7 +484,28 @@ try {
     const epic = inEpic ? cli('epic', 'create', 'Greetings', 'Say hello.', '--repo', repo) : '';
     const options = ['--repo', repo, '--interface=tui', ...(epic ? ['--epic', epic] : [])];
     const source = cli('task', 'create', 'Study greetings', 'Gather handoff evidence', '--report', ...options);
-    const next = cli('task', 'create', 'Greet', 'Use the handoff', '--after', source, ...options);
+    const form = page.getByRole('dialog', { name: 'New task' });
+    const followUp = page.locator(`[data-task-detail="${source}"]`).getByRole('button', { name: 'Create task from report' });
+    let next: string;
+    if (epic) {
+      await page.goto(`${url}/agents/tasks/${source}`);
+      await followUp.click({ timeout: 30_000 });
+      await form.getByRole('combobox', { name: 'Outcome' }).getByText('Pull request').waitFor();
+      await form.getByRole('combobox', { name: 'Epic' }).getByText(/Greetings/).waitFor();
+      await form.locator(`[data-task-dependency="${source}"]`).waitFor();
+      const field = (name: string) => form.getByRole('textbox', { name });
+      assert.equal(await field('Repository').inputValue(), repo);
+      assert.equal(await field('Base branch').inputValue(), 'main');
+      assert.equal(await field('Title').inputValue(), '');
+      assert.equal(await field('Description').inputValue(), '');
+      await field('Title').fill('Greet');
+      await field('Description').fill('Use the handoff');
+      await form.getByRole('button', { name: 'Create task' }).click();
+      await form.waitFor({ state: 'hidden' });
+      next = String(Number(source) + 1);
+    } else {
+      next = cli('task', 'create', 'Greet', 'Use the handoff', '--after', source, ...options);
+    }
     await waitForTask(Number(next), (task) => task.phase === 'blocked');
     await waitForTask(Number(source), (task) => task.phase === 'ready');
     cli('task', 'accept', source);
@@ -503,6 +524,15 @@ try {
       assert(log.includes(command) && !log.includes('Hello, world!'));
     }
     await action(Number(next), { type: 'cancel' });
+    if (epic) {
+      cli('epic', 'close', epic);
+      await page.goto(`${url}/agents/tasks/${source}`);
+      await followUp.waitFor();
+      await press('N');
+      await form.locator(`[data-task-dependency="${source}"]`).waitFor();
+      assert.equal(await form.getByRole('combobox', { name: 'Epic' }).count(), 0);
+      await press('Escape');
+    }
   }
 
   assert.deepEqual(errors, []);

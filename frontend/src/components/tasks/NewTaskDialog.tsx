@@ -1,3 +1,4 @@
+import type { NewRequest } from '../../lib/newItem';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize } from '../../lib/dialogSize';
@@ -74,6 +75,7 @@ interface Props {
   onPromoted?: (task: number) => void;
   /** The epic a new task joins unless changed, such as the epic page's. */
   epic?: number | null;
+  fromReport?: NewRequest['fromReport'];
 }
 
 /** A profile the form took its settings from, which the request names while they're unchanged. */
@@ -661,6 +663,7 @@ export function NewTaskForm({
   promote,
   onPromoted,
   epic: presetEpic = null,
+  fromReport,
   onDone,
 }: Props &
   NewFormProps & {
@@ -753,16 +756,21 @@ export function NewTaskForm({
         setProfileName('');
         setLink(null);
       } else {
-        // Each new task starts from the defaults.
-        setSpec({ ...defaults, title: '', body: '' });
-        setDependencies([]);
+        setSpec({
+          ...defaults,
+          title: '',
+          body: '',
+          repo: fromReport?.repo ?? defaults.repo,
+          base: fromReport ? fromReport.base : defaults.base,
+        });
+        setDependencies(fromReport ? [{ task: fromReport.id, on_cancel: 'cancel' }] : []);
         setProfileName('');
         setLink(null);
       }
       if (isActive) requestAnimationFrame(() => titleRef.current?.querySelector('input')?.focus());
     }
     wasOpen.current = isOpen;
-  }, [isOpen, isActive, draft, profiles, promote, presetEpic]);
+  }, [isOpen, isActive, draft, profiles, promote, presetEpic, fromReport]);
   useEffect(() => onBusyChange?.(!!submitting), [submitting, onBusyChange]);
 
   const update = (change: Partial<TaskSpec>) => setSpec((prev) => ({ ...prev, ...change }));

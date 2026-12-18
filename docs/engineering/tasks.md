@@ -211,6 +211,12 @@ HTTP 409 with `WorkspaceError` for forceable refusals when the client requests
 JSON. The browser lists each reason with its own samples and omitted count.
 If the user left the task before the response, a toast explains the refusal.
 
+**Create task from report** (`N`) opens the shared New dialog for a ready
+or accepted report with text. `NewRequest.fromReport` carries the task ID,
+repository and resolved workspace base (falling back to the requested base).
+Only an open epic carries over. The form adds a normal dependency and
+keeps the new task's pull request defaults and blank title and body.
+
 ## Pull request tasks
 
 Prompts for steps that edit code ask agents to batch fixes and run the

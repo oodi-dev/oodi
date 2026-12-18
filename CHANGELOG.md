@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Create a pull request task from a ready or accepted report with the report
+  as a dependency ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A186-report-follow-up)).
 - Create, review, copy and accept Markdown reports in the Agents view
   ([#503](https://github.com/oodi-dev/oodi/pull/503)).
 - Read a report task's Markdown with `oodi task show ID --report`. Dependent agents
