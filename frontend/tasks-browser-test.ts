@@ -998,6 +998,24 @@ try {
   await page.keyboard.press('S');
   await changes.getByText('Step 1 · Implement').waitFor();
   await backToTask();
+  // Simulate a saved range whose start has since been pruned.
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const tasks = useStore.getState().tasks as Task[];
+    useStore.setState({
+      tasks: tasks.map((t) => t.id === 1 ? {
+        ...t, steps: t.steps.map((s, i) => i === 2 ? { ...s, changes_from: '0'.repeat(40) } : s),
+      } : t),
+    });
+  });
+  await settled(page);
+  await detail.getByRole('button', { name: 'View changes for step 3, Fix review 1' }).click();
+  await changes.getByText(/Step commit 0+ is missing/).waitFor();
+  await changes.getByText('Step 3 · Fix review 1').waitFor();
+  await changes.getByText(`0000000 → ${fix.head!.slice(0, 7)}`).waitFor();
+  await page.keyboard.press('B');
+  await changes.getByText('Reviewed.', { exact: true }).waitFor();
+  await backToTask();
   console.log('PASS review a single step and switch to branch changes');
   if (shell.count === 1) {
     await command(page, { type: 'split', session_id: shell.session, pane_id: shell.shell, direction: 'v' });

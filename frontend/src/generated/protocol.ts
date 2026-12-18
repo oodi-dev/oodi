@@ -1769,6 +1769,10 @@ head: string | null,
  */
 changes_from: string | null,
 /**
+ * Base commit brought into the step, resolved at completion.
+ */
+changes_base: string | null,
+/**
  * An earlier agent started the step and was stopped.
  */
 restarted: boolean,

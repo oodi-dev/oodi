@@ -136,6 +136,7 @@ export interface GitCommitDiffResult {
 }
 
 export interface StepRange {
+  base: string | null;
   label: string;
   from: string;
   to: string;

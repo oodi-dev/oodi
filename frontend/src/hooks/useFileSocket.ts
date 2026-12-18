@@ -3,6 +3,8 @@ import type { ServerFileMessage } from '../protocol/file-messages';
 import { nextId } from '../protocol/file-messages';
 import type { ConnectionState } from '../lib/connectionState';
 
+export class FileConnectionError extends Error {}
+
 type PendingRequest = {
   resolve: (msg: ServerFileMessage) => void;
   reject: (err: Error) => void;
@@ -64,7 +66,7 @@ export function useFileSocket({ stallMs }: { stallMs?: number } = {}) {
     const onDown = () => {
       socketRef.current = null;
       for (const [, pending] of pendingRef.current) {
-        pending.reject(new Error('WebSocket closed'));
+        pending.reject(new FileConnectionError('WebSocket closed'));
       }
       pendingRef.current.clear();
       // Callers saw these fail, so they must not run after a reconnect.

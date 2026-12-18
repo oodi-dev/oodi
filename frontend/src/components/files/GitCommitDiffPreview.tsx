@@ -6,7 +6,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { filterGitLog } from '@/lib/gitGraph';
-import { useFileSocket } from '@/hooks/useFileSocket';
+import { FileConnectionError, useFileSocket } from '@/hooks/useFileSocket';
 import type { CommitFileDiff, GitComparison, StepRange } from '@/protocol/file-messages';
 import { chunkDiffs, DiffRows } from './DiffRows';
 import { Placeholder } from './Placeholder';
@@ -144,6 +144,19 @@ const FilePatches = memo(function FilePatches({
   );
 });
 
+function StepHeading({ step }: { step: StepRange }) {
+  return (
+    <>
+      <Text type="large" weight="medium">
+        {step.label}
+      </Text>
+      <Text size="sm" color="secondary">
+        {step.from.slice(0, 7)} → {step.to.slice(0, 7)}
+      </Text>
+    </>
+  );
+}
+
 export function BranchChanges({ cwd, context, step }: { cwd: string; context: number; step?: StepRange }) {
   // Time out stalled comparisons independently of longer Git operations.
   const { send } = useFileSocket({ stallMs: 60_000 });
@@ -165,6 +178,7 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
           from: step?.from ?? 'branch_base',
           to: step?.to ?? 'worktree',
           step: !!step,
+          step_base: step?.base,
           context_lines: context,
           fingerprint: fingerprint.current,
         });
@@ -176,10 +190,12 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
         }
         setError('');
       } catch (e) {
-        retry = true;
+        retry = !step || e instanceof FileConnectionError;
+        if (!stopped && !retry) setDiff(undefined);
         if (!stopped) setError(e instanceof Error ? e.message : String(e));
       } finally {
         pending = false;
+        if (!retry) document.removeEventListener('visibilitychange', refresh);
         if (!stopped && retry) timer = window.setTimeout(refresh, 5000);
       }
     };
@@ -192,7 +208,13 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
     };
   }, [cwd, context, send, step]);
 
-  if (!diff && error) return <Placeholder isError>{error}</Placeholder>;
+  if (!diff && error)
+    return (
+      <VStack className="min-h-0 flex-1" padding={3}>
+        {step && <StepHeading step={step} />}
+        <Placeholder isError>{error}</Placeholder>
+      </VStack>
+    );
   if (!diff) return <Placeholder isLoading>{step ? 'Loading step changes…' : 'Loading branch changes…'}</Placeholder>;
   return (
     <VStack className="min-h-0 flex-1">
@@ -258,14 +280,18 @@ export function GitCommitDiffPreview({ branch, step }: { branch?: GitComparison;
           <VStack gap={1} className="border-b border-border pb-3">
             {branch ? (
               <>
-                <Text type="large" weight="medium">
-                  {step?.label ?? 'Branch changes'}
-                </Text>
-                <Text size="sm" color="secondary" className="[overflow-wrap:anywhere]">
-                  {step
-                    ? `${step.from.slice(0, 7)} → ${step.to.slice(0, 7)}`
-                    : `Since the merge base with ${branch.base} (${branch.from.slice(0, 7)})`}
-                </Text>
+                {step ? (
+                  <StepHeading step={step} />
+                ) : (
+                  <>
+                    <Text type="large" weight="medium">
+                      Branch changes
+                    </Text>
+                    <Text size="sm" color="secondary" className="[overflow-wrap:anywhere]">
+                      Since the merge base with {branch.base} ({branch.from.slice(0, 7)})
+                    </Text>
+                  </>
+                )}
                 {branch.includes_base && (
                   <Text role="status" size="sm">
                     This diff includes changes from the merged base.

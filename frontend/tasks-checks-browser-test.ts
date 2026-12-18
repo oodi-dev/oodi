@@ -356,6 +356,14 @@ try {
     'checks',
     'merge',
   ]);
+  await third.getByRole('button', { name: 'View changes for step 2, Resolve conflicts' }).click();
+  const conflictDiff = page.getByRole('dialog', { name: 'Git', exact: true });
+  await conflictDiff.getByText('This diff includes changes from the merged base.').waitFor();
+  await page.keyboard.press('Escape');
+  await conflictDiff.waitFor({ state: 'hidden' });
+  await page.goBack();
+  await third.waitFor();
+  await settled(page);
   await merge();
   const merged = await waitForTask(3, (task) => task.phase === 'done' || !!task.attention);
   assert.equal(merged.attention, null, JSON.stringify(merged.attention));

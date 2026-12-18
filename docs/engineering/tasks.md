@@ -220,22 +220,6 @@ leaves the title and body blank.
 
 ## Pull request tasks
 
-Before taking the state lock, `advance_step` compares the new head with the
-last earlier step head, falling back to the workspace's saved base commit.
-Planning steps without heads are skipped. Save `Step::changes_from` with
-`Step::head` when the trees differ. Keep unreadable ranges so the comparison
-can explain the error. Task broadcasts only read these fields.
-
-`git_compare` with `step: true` takes both commit IDs. It shares
-`file_git::step_trees` with the completion check. Walk first parents back
-to the start, reporting missing commits or rewritten history. For a single
-two-parent merge whose second parent belongs to the recorded base, merge
-that parent into the start with libgit2. Compare the resulting tree with the
-end to exclude upstream changes while keeping edits before and after the
-merge. This writes Git objects without changing refs, the worktree or its
-index. For conflicts, complex merges or an unverifiable base, compare the
-original endpoints and set `includes_base` so the preview warns the user.
-
 Prompts for steps that edit code ask agents to batch fixes and run the
 project's local checks and relevant browser tests before reporting.
 After each step oodi
@@ -337,3 +321,24 @@ clear `COPILOT_ALLOW_ALL` outside Bypass. Keep specific tool and URL rules.
 The form offers only efforts listed by the chosen model. Copilot forwards
 unsupported effort values to the provider, even with the default model.
 See [agent integrations](agents.md) for model and quota probes.
+
+### Step changes
+
+`advance_step` records a finished step's head even when its pull request
+already merged. Start at the last earlier step head, skipping planning steps
+without one, or the workspace's saved base commit. Before taking the state
+lock, `file_git::step_changes` finds the merge base of the base tip and
+the step head. Save that commit as `Step::changes_base` along with
+`Step::changes_from` for ranges with changes. Keep unreadable ranges so the
+preview can explain the error. Broadcasts only read these fields.
+
+`git_compare` with `step: true` takes both endpoints and the saved
+`step_base`. Using the saved commit keeps the comparison stable when the
+task lands upstream. Both completion and preview use `step_trees`. Check
+ancestry across all parents and report missing commits separately from
+rewritten history. If the start contains the shared base, compare the
+endpoints directly. If the base contains the start, compare from that base
+to exclude upstream commits after a fast-forward or rebase. Otherwise merge
+the shared base into the start with libgit2. This writes Git objects without
+changing refs, the worktree or its index. If the merge fails or conflicts,
+compare the original endpoints and set `includes_base` for the warning.

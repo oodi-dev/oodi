@@ -804,6 +804,7 @@ export function TasksView({
         ? {
             label: `Step ${index + 1} · ${stepLabel(step)}`,
             from: step.changes_from,
+            base: step.changes_base,
             to: step.head,
           }
         : 'branch',

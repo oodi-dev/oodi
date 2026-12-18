@@ -102,6 +102,8 @@ Step buttons share the branch action's workspace checks and pane selection.
 `S` opens the focused View changes button or the latest changed step.
 A `StepRange` in the Git view selects a fixed comparison. Remount the
 preview on `B` so the branch starts polling without the step's fingerprint.
+Keep the step heading on errors. Retry fixed comparisons only on a lost
+connection or timeout (`FileConnectionError`).
 
 ## Chat headers
 
