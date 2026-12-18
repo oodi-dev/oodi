@@ -127,29 +127,31 @@ pub fn spawn(state: AppState) {
                 }
             };
             let mut pending = false;
-            let pass = runner.serial_pass(&state, &agents);
-            tokio::pin!(pass);
-            loop {
-                // Only the serial pass launches or finishes steps.
-                let busy = {
-                    let mut agents = agents.lock().unwrap();
-                    observer.watches.extend(agents.launched.drain());
-                    agents.busy
-                };
-                observer.check_agents(&state, busy).await;
-                tokio::select! {
-                    biased;
-                    () = &mut pass => break,
-                    _ = tick.tick() => ticked = true,
-                    _ = wake.notified() => {},
-                    event = statuses.recv() => {
-                        if matches!(event, Err(broadcast::error::RecvError::Closed)) {
-                            return;
+            // Both futures can queue for the manager lock. Keep polling
+            // both and let an in-progress observation finish its reminder.
+            let done = tokio::sync::Notify::new();
+            let advance = async {
+                runner.serial_pass(&state, &agents).await;
+                done.notify_one();
+            };
+            let observe = async {
+                loop {
+                    observer.check_agents(&state, &agents).await;
+                    tokio::select! {
+                        biased;
+                        () = done.notified() => break,
+                        _ = tick.tick() => ticked = true,
+                        _ = wake.notified() => {},
+                        event = statuses.recv() => {
+                            if matches!(event, Err(broadcast::error::RecvError::Closed)) {
+                                break;
+                            }
                         }
                     }
+                    pending = true;
                 }
-                pending = true;
-            }
+            };
+            tokio::join!(observe, advance);
             if pending {
                 wake.notify_one();
             }
@@ -553,11 +555,11 @@ fn waits_for_log(
     })
 }
 
-/// Launch state handed to the observer between polls of the serial pass.
+/// The serial pass and observer may each be advancing one task.
 #[derive(Default)]
 struct Agents {
     launched: HashMap<(TaskId, usize), Watch>,
-    busy: Option<TaskId>,
+    busy: HashSet<TaskId>,
 }
 
 fn same_poll(live: &Task, seen: &Task) -> bool {
@@ -580,7 +582,12 @@ fn watching(task: &Task) -> bool {
 }
 
 impl Runner {
-    async fn check_agents(&mut self, state: &AppState, busy: Option<TaskId>) {
+    fn take_launches(&mut self, agents: &std::sync::Mutex<Agents>) {
+        self.watches.extend(agents.lock().unwrap().launched.drain());
+    }
+
+    async fn check_agents(&mut self, state: &AppState, agents: &std::sync::Mutex<Agents>) {
+        self.take_launches(agents);
         let tasks = state.read().await.tasks.list_placed();
         self.watches.retain(|(id, index), _| {
             tasks
@@ -588,16 +595,31 @@ impl Runner {
                 .any(|t| t.id == *id && t.phase == Phase::Running && t.steps.len() == index + 1)
         });
         for task in tasks {
-            if busy != Some(task.id) && watching(&task) {
-                self.run_task(state, &task).await;
+            if !watching(&task) {
+                continue;
             }
+            {
+                let mut agents = agents.lock().unwrap();
+                // A launch since the snapshot may have replaced this attempt.
+                if agents
+                    .launched
+                    .contains_key(&(task.id, task.steps.len() - 1))
+                    || !agents.busy.insert(task.id)
+                {
+                    continue;
+                }
+            }
+            self.run_task(state, &task).await;
+            agents.lock().unwrap().busy.remove(&task.id);
         }
     }
 
     #[cfg(test)]
     async fn pass(&mut self, state: &AppState) {
-        self.check_agents(state, None).await;
-        self.serial_pass(state, &Default::default()).await;
+        let agents = Default::default();
+        self.check_agents(state, &agents).await;
+        self.serial_pass(state, &agents).await;
+        self.take_launches(&agents);
     }
 
     async fn serial_pass(&mut self, state: &AppState, agents: &std::sync::Mutex<Agents>) {
@@ -636,10 +658,13 @@ impl Runner {
             if watching(&task) {
                 continue;
             }
-            agents.lock().unwrap().busy = Some(task.id);
+            if !agents.lock().unwrap().busy.insert(task.id) {
+                state.read().await.tasks.wake();
+                continue;
+            }
             self.run_task(state, &task).await;
             let mut agents = agents.lock().unwrap();
-            agents.busy = None;
+            agents.busy.remove(&task.id);
             agents.launched.extend(self.watches.drain());
         }
     }
@@ -1032,21 +1057,17 @@ its input with Ctrl+U in the pane, or submit it."
         }) {
             return Ok(());
         }
-        let (head, head_since, failures) = match last {
-            Some(last) => (last.head.clone(), last.head_since, last.failures),
-            None => (None, now(), 0),
-        };
-        self.polled.insert(
-            task.id,
-            Poll {
-                at: Instant::now(),
-                merge_requested_at: requested,
-                head: head.clone(),
-                head_since,
-                failures: failures + 1,
-                held: false,
-            },
-        );
+        let poll = self.polled.entry(task.id).or_insert_with(|| Poll {
+            at: Instant::now(),
+            merge_requested_at: None,
+            head: None,
+            head_since: now(),
+            failures: 0,
+            held: false,
+        });
+        poll.at = Instant::now();
+        poll.merge_requested_at = requested;
+        poll.held = false;
         let shell = state.read().await.shell().to_owned();
         let dir = task.dir()?;
         // By URL, which names its repository.
@@ -1058,15 +1079,18 @@ its input with Ctrl+U in the pane, or submit it."
             .get(task.id)
             .is_some_and(|live| same_poll(&live, task))
         {
-            self.polled.remove(&task.id);
+            poll.held = true;
             return Ok(());
+        }
+        if !matches!(result, Ok(Some(_))) {
+            poll.failures += 1;
         }
         let current = match result {
             Ok(current) => current,
             Err(error) => {
                 // Such as waking without a network: polled again, and cleared then.
                 tracing::warn!("task #{}: {error}", task.id);
-                if failures + 1 >= POLL_FAILURES {
+                if poll.failures >= POLL_FAILURES {
                     unreachable(state, task, error).await;
                 }
                 return Ok(());
@@ -1076,7 +1100,7 @@ its input with Ctrl+U in the pane, or submit it."
             // Deleted, moved, or hidden from the CLI's login; or a hiccup,
             // so counted as a failed poll.
             tracing::warn!("task #{}: no pull request at {}", task.id, pr.url);
-            if failures + 1 >= POLL_FAILURES {
+            if poll.failures >= POLL_FAILURES {
                 let error = format!(
                     "{} has no pull request at {}: it may have been deleted or moved, or the \
 forge CLI's login can't see it. oodi keeps checking.",
@@ -1087,15 +1111,11 @@ forge CLI's login can't see it. oodi keeps checking.",
             }
             return Ok(());
         };
-        let mut seen_since = head_since;
-        if let Some(poll) = self.polled.get_mut(&task.id) {
-            poll.failures = 0;
-            if current.head != head {
-                seen_since = now();
-                poll.head = current.head.clone();
-                poll.head_since = seen_since;
-            }
-        }
+        let seen_since = if current.head == poll.head {
+            poll.head_since
+        } else {
+            now()
+        };
         let fix_limit = state.read().await.tasks_config().fix_checks;
         let judged = judge_checks(task, &current, seen_since, fix_limit, now());
         let stale =
@@ -1121,9 +1141,12 @@ forge CLI's login can't see it. oodi keeps checking.",
             true
         });
         if applied != Some(true) {
-            self.polled.remove(&task.id);
+            poll.held = true;
             return Ok(());
         }
+        poll.failures = 0;
+        poll.head = current.head.clone();
+        poll.head_since = seen_since;
         if stale {
             attend(state, task, None).await;
             return Ok(());
@@ -1626,6 +1649,10 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
         if task.phase != seen.phase
             || task.steps.len() != seen.steps.len()
             || task.owner != seen.owner
+            || (watching(seen)
+                && (!watching(task)
+                    || task.current_step()?.pane_id != seen.current_step()?.pane_id
+                    || task.current_step()?.attempts.len() != seen.current_step()?.attempts.len()))
         {
             return Some(None);
         }
@@ -4909,6 +4936,22 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn a_relaunched_step_ignores_the_previous_agents_attention() {
+        let (_, state, task, pane) = stalled().await;
+        let mgr = state.read().await;
+        let need = Some((AttentionReason::Blocked, None, Some(pane)));
+        let mut notifying = std::pin::pin!(attend(&state, &task, need));
+        assert!(futures_util::poll!(&mut notifying).is_pending());
+        mgr.tasks
+            .update(task.id, |t| t.steps[0].pane_id = Some(Uuid::new_v4()));
+        drop(mgr);
+        notifying.await;
+        assert!(get(&state, task.id).await.attention.is_none());
+        assert!(state.read().await.find_pane(pane).unwrap().unread.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn follow_ups_wait_for_drafts() {
         let (mut runner, state, task, pane) = stalled().await;
         state
@@ -5088,6 +5131,60 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn observer_does_not_strand_a_queued_writer() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("hold-view");
+        std::fs::write(gh.dir.join("state"), "CLOSED\n").unwrap();
+        std::fs::create_dir(gh.dir.join(".git")).unwrap();
+        let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+        spawn(state.clone());
+        gh.held("view").await;
+        let reader = state.read().await;
+        gh.remove("hold-view");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while state.try_read().is_ok() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the pass never queued for the write lock");
+        reader.tasks.wake();
+        // Let the observer queue behind the writer.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(reader);
+        let task = tokio::time::timeout(Duration::from_secs(2), get(&state, id))
+            .await
+            .expect("runner stranded the manager lock");
+        assert_eq!(
+            task.attention.as_ref().unwrap().reason,
+            AttentionReason::PrClosed
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn observer_inherits_the_launch_watch() {
+        let (_, state, task, pane) = stalled().await;
+        let mgr = state.read().await;
+        mgr.tasks
+            .set_workspace(task.id, |w| w.worktree = Some("/".into()));
+        mgr.tasks.update(task.id, |task| {
+            task.implementer_pane = Some(pane);
+            let step = &mut task.steps[0];
+            step.kind = StepKind::SelfReview;
+            step.pane_id = None;
+            step.launched = false;
+        });
+        drop(mgr);
+        let mut runner = Runner::default();
+        runner.pass(&state).await;
+        assert!(get(&state, task.id).await.steps[0].launched);
+        let before = typed(&*state.read().await, pane, Interface::Tui).unwrap();
+        assert_eq!(runner.watches[&(task.id, 0)].typed, Some(before));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn changed_tasks_discard_in_flight_polls() {
         for change in 0..4 {
             let gh = crate::tasks::tests::FakeGh::new();
@@ -5103,8 +5200,23 @@ mod tests {
                 let state = state.clone();
                 async move {
                     let mut runner = Runner::default();
+                    let since = now() - 1000;
+                    runner.polled.insert(
+                        id,
+                        Poll {
+                            at: Instant::now(),
+                            merge_requested_at: None,
+                            head: Some("a".into()),
+                            head_since: since,
+                            failures: 2,
+                            held: true,
+                        },
+                    );
                     runner.ready(&state, &task).await.unwrap();
-                    assert!(!runner.polled.contains_key(&id));
+                    let poll = &runner.polled[&id];
+                    assert!(poll.held);
+                    assert_eq!((poll.head_since, poll.failures), (since, 2));
+                    runner
                 }
             });
             gh.held("view").await;
@@ -5116,8 +5228,14 @@ mod tests {
             });
             let before = get(&state, id).await;
             gh.remove("hold-view");
-            poll.await.unwrap();
+            let mut runner = poll.await.unwrap();
             assert_eq!(get(&state, id).await.task, before.task);
+            if change == 2 {
+                runner.ready(&state, &before).await.unwrap();
+                let live = get(&state, id).await;
+                assert_eq!(live.current_round().unwrap().state, ChecksState::Passed);
+                assert_eq!(runner.polled[&id].failures, 0);
+            }
         }
     }
 
