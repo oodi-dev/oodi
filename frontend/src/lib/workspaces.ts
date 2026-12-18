@@ -159,7 +159,10 @@ async function sendAction(
     const text = await response.text();
     try {
       const refusal = JSON.parse(text) as WorkspaceError;
-      return { ok: false, error: refusal.error ?? text, reasons: refusal.reasons ?? [], status: response.status };
+      const conflict =
+        response.status === 409 && response.headers.get('Content-Type')?.split(';')[0] === 'application/json';
+      const reasons = conflict && Array.isArray(refusal.reasons) ? refusal.reasons : [];
+      return { ok: false, error: refusal.error ?? text, reasons, status: response.status };
     } catch {
       return { ok: false, error: text || response.statusText, reasons: [], status: response.status };
     }

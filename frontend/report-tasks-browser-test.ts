@@ -100,8 +100,17 @@ try {
   for (let i = 0; i < 8; i++) git(tree, 'commit', '--allow-empty', '-qm', 'Experimental result ' + i);
   for (let i = 0; i < 30; i++) writeFileSync(path.join(tree, 'file-' + i + '.txt'), 'work');
 
-  // Hold the response until the user has navigated away.
   const actionUrl = '**/api/tasks/1/action';
+  // Only a structured cleanup conflict can offer to discard work.
+  await page.route(actionUrl, route => route.fulfill({
+    status: 503,
+    json: { error: 'Service unavailable', reasons: [{ kind: 'changes', count: 1, files: ['file'] }] },
+  }), { times: 1 });
+  await accept.click();
+  await page.getByText(/Service unavailable/).first().waitFor();
+  assert.equal(await dialog.count(), 0);
+
+  // Hold the response until the user has navigated away.
   const received = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   await page.route(actionUrl, async route => {
