@@ -36,7 +36,7 @@ pub struct Quoted {
     pub commit: String,
     #[serde(default)]
     pub by_reference: BTreeSet<String>,
-    /// The task's direct dependencies in the epic, whose log entries it
+    /// The task's direct pull request dependencies in the epic, whose entries it
     /// quotes while `log.md` is by reference.
     #[serde(default)]
     #[cfg_attr(test, ts(type = "Array<number>"))]
@@ -369,7 +369,7 @@ async fn quote(state: &AppState, id: EpicId, dependencies: Vec<TaskId>) -> Resul
 
 /// What `step`'s prompt quotes: what it recorded, else, for a task in an
 /// epic, what its epic would have it quote now, with the log entries of
-/// the task's direct dependencies in that epic.
+/// the task's direct pull request dependencies in that epic.
 pub async fn quote_for(
     state: &AppState,
     task: &Task,
