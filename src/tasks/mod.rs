@@ -514,17 +514,13 @@ pub struct Report {
     pub by_user: bool,
 }
 
-/// Chat sequences survive upgrades. A restored terminal continues its turn
-/// (serial zero) until there's evidence of another.
+/// The turn already announced or inherited from a previous step.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 enum NotifiedTurn {
     Chat(u64),
-    Terminal {
-        #[serde(skip)]
-        serial: u64,
-    },
+    Terminal(crate::session::agent::TerminalTurn),
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]

@@ -5,7 +5,9 @@ use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use super::{
-    agent::{AgentEvent, AgentLifecycle, AgentProcess, AgentReport, Authority, ToolCall},
+    agent::{
+        AgentEvent, AgentLifecycle, AgentProcess, AgentReport, Authority, TerminalTurn, ToolCall,
+    },
     layout::{Layout, LayoutPreset},
     AgentPane, AgentState, AgentStatus, Pane, PaneAlert, PaneInfo, PaneSnapshot, Runtime, Session,
     SessionOwner, SessionSummary, SystemTag, Window,
@@ -298,9 +300,9 @@ impl SessionManager {
     }
 
     /// OSC records can own the state even when only the Stop hook has the reply.
-    pub fn terminal_turn(&self, pane: Uuid) -> Option<(u64, Option<String>)> {
+    pub fn terminal_turn(&self, pane: Uuid) -> Option<(TerminalTurn, Option<String>)> {
         let agent = self.agents.get(&pane)?;
-        Some((agent.turn_serial, agent.stop_message.clone()))
+        Some((agent.terminal_turn(), agent.stop_message.clone()))
     }
 
     /// Identifies the pane's active agent instance, including explicitly reported ones.

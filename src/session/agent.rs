@@ -495,6 +495,26 @@ const SCREEN_SETTLE: Duration = Duration::from_millis(700);
 /// How long positive screen evidence must contradict a hook before winning.
 const HOOK_OVERRIDE_SETTLE: Duration = Duration::from_millis(1500);
 
+/// The prompt hash distinguishes quick turns across an upgrade without
+/// publishing the hook's ID. Serials restart at zero with the lifecycle.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+pub struct TerminalTurn {
+    #[serde(skip)]
+    serial: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_hash: Option<u64>,
+}
+
+impl TerminalTurn {
+    pub fn matches(self, other: Self) -> bool {
+        match (self.prompt_hash, other.prompt_hash) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.serial == other.serial,
+        }
+    }
+}
+
 pub struct AgentLifecycle {
     pub status: AgentStatus,
     authority: Authority,
@@ -502,7 +522,7 @@ pub struct AgentLifecycle {
     turn_id: Option<String>,
     turn_complete: bool,
     // A short turn can start and stop between task runner passes.
-    pub(super) turn_serial: u64,
+    turn_serial: u64,
     awaiting_resume: bool,
     pub(super) stop_message: Option<String>,
     /// OpenCode can show multiple pending prompts in one pane.
@@ -1481,6 +1501,17 @@ impl AgentLifecycle {
         // A replacement is news even in the same state: it starts a new age.
         self.settle_waiting(now);
         Some(self.shown() != previous || self.incarnation != incarnation)
+    }
+
+    pub(super) fn terminal_turn(&self) -> TerminalTurn {
+        use aws_lc_rs::digest::{digest, SHA256};
+        TerminalTurn {
+            serial: self.turn_serial,
+            prompt_hash: self.turn_id.as_ref().map(|id| {
+                let hash = digest(&SHA256, id.as_bytes());
+                u64::from_be_bytes(hash.as_ref()[..8].try_into().unwrap())
+            }),
+        }
     }
 
     fn new_turn(&mut self) {

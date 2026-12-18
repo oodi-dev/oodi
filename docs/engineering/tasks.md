@@ -139,10 +139,13 @@ unread state even on task updates.
 `Step::notified_turn` survives runner passes and upgrades. Follow-ups
 capture the old turn before queueing their prompt. Question and error
 alerts count too, so acknowledging a completed turn can't announce it
-again as waiting. A restored terminal and its saved marker both start at
-serial zero. A turn start, fresh turn ID or confirmed working screen
-identifies a new turn. A menu hiding the prompt while OSC still says
-working preserves the serial and the Stop message.
+again as waiting. Terminal turns compare hashes of hook prompt IDs when
+both are known. This distinguishes a quick new Stop after an upgrade
+even without a start hook. Otherwise the runner compares process-local
+serials. A restored terminal and its saved marker start at zero. A turn
+start, fresh turn ID or confirmed working screen identifies a new turn.
+A menu hiding the prompt while OSC still says working preserves the
+serial and the Stop message.
 
 Chat uses the ended turn's sequence and its last assistant reply.
 Errors and turn limits lead with the failure. Interrupted, superseded

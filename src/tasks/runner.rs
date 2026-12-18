@@ -422,9 +422,7 @@ impl Watch {
 fn current_turn(mgr: &SessionManager, interface: Interface, pane: Uuid) -> Option<NotifiedTurn> {
     match interface {
         Interface::Chat => Some(NotifiedTurn::Chat(mgr.chats.state(pane)?.last_turn?.seq)),
-        Interface::Tui => Some(NotifiedTurn::Terminal {
-            serial: mgr.terminal_turn(pane)?.0,
-        }),
+        Interface::Tui => Some(NotifiedTurn::Terminal(mgr.terminal_turn(pane)?.0)),
     }
 }
 
@@ -464,13 +462,13 @@ async fn notify_waiting(state: &AppState, id: TaskId, index: usize, pane: Uuid) 
             }
             Interface::Chat => return None,
             Interface::Tui => {
-                let (serial, body) = mgr.terminal_turn(pane)?;
-                (NotifiedTurn::Terminal { serial }, body)
+                let (turn, body) = mgr.terminal_turn(pane)?;
+                if matches!(step.notified_turn, Some(NotifiedTurn::Terminal(seen)) if seen.matches(turn)) {
+                    return None;
+                }
+                (NotifiedTurn::Terminal(turn), body)
             }
         };
-        if step.notified_turn == Some(turn) {
-            return None;
-        }
         step.notified_turn = Some(turn);
         Some((task.title.clone(), reply))
     });
@@ -3408,7 +3406,12 @@ mod tests {
         let mut events = mgr.events().subscribe();
         drop(mgr);
         let now = Instant::now();
-        for (turn, reply) in [(1, "Which port?"), (2, "Keep it running?")] {
+        // The first fresh Stop after an upgrade can also lack a start hook.
+        for (turn, reply) in [
+            (1, "Which port?"),
+            (2, "Keep it running?"),
+            (3, "Ready to deploy?"),
+        ] {
             let mut mgr = state.write().await;
             let at = now + Duration::from_secs(10 * turn);
             mgr.apply_agent_report(
