@@ -33,7 +33,10 @@ derived from each browser tab's URL, so session navigation is per-tab.
    Send it back as `fingerprint` to receive only `{ "unchanged": true }` when
    it matches. The server still computes the diff on every request. Worktree
    diffs include untracked content and mark dirty paths on either side of a
-   rename. Both comparisons share `commit_diff_from`'s limits and totals.
+   rename. When an untracked file replaces a deleted base file, restore its
+   base entry in memory for the comparison so the deletion doesn't hide the
+   replacement. Skip edits that cancel out once the patch resolves both
+   blob IDs. Both comparisons share `commit_diff_from`'s limits and totals.
 
 4. **`/ws/sysstat`** (`src/ws/sysstat.rs`) — emits one JSON frame per second with per-core CPU, memory, the home volume's space (from one shared blocking sampler, `statvfs`/`GetDiskFreeSpaceExW` on the home path, every 5 s; `null` when unknown or over 15 s old), and aggregate network rates for the side nav (`SysStatBar`). The frontend reconnects this auxiliary socket independently.
 

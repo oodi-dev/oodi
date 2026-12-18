@@ -623,6 +623,46 @@ fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid
     Ok((name, from))
 }
 
+// A staged deletion wins over an untracked replacement in libgit2's diff
+// merge. Restore those base entries only in memory to compare the new files.
+fn worktree_diff<'repo>(
+    repo: &'repo Repository,
+    start: &git2::Tree<'_>,
+    statuses: &git2::Statuses<'_>,
+    opts: &mut DiffOptions,
+) -> Result<git2::Diff<'repo>, git2::Error> {
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true);
+    let mut index = repo.index()?;
+    let mut diff = repo.diff_tree_to_index(Some(start), Some(&index), Some(opts))?;
+    let deleted: HashSet<_> = diff
+        .deltas()
+        .filter(|delta| delta.status() == git2::Delta::Deleted)
+        .filter_map(|delta| delta.old_file().path_bytes())
+        .collect();
+    let mut replacements = statuses
+        .iter()
+        .filter(|entry| {
+            entry.status().contains(Status::WT_NEW) && deleted.contains(entry.path_bytes())
+        })
+        .peekable();
+    if replacements.peek().is_some() {
+        let mut base = git2::Index::new()?;
+        base.read_tree(start)?;
+        for entry in replacements {
+            if let Some(path) = entry.index_to_workdir().and_then(|d| d.new_file().path()) {
+                if let Some(file) = base.get_path(path, 0) {
+                    index.add(&file)?;
+                }
+            }
+        }
+        diff = repo.diff_tree_to_index(Some(start), Some(&index), Some(opts))?;
+    }
+    diff.merge(&repo.diff_index_to_workdir(Some(&index), Some(opts))?)?;
+    Ok(diff)
+}
+
 fn compare_sync(
     root: &Path,
     endpoints: &Comparison,
@@ -658,11 +698,20 @@ fn compare_sync(
     let mut opts = DiffOptions::new();
     opts.context_lines(context);
     let worktree = endpoints.to == "worktree";
-    let mut diff = if worktree {
-        opts.include_untracked(true)
-            .recurse_untracked_dirs(true)
-            .show_untracked_content(true);
-        repo.diff_tree_to_workdir_with_index(Some(&start), Some(&mut opts))
+    let statuses = if worktree {
+        let mut status_opts = StatusOptions::new();
+        status_opts
+            .include_untracked(true)
+            .recurse_untracked_dirs(true);
+        Some(
+            repo.statuses(Some(&mut status_opts))
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+    let mut diff = if let Some(statuses) = &statuses {
+        worktree_diff(&repo, &start, statuses, &mut opts)
     } else {
         repo.diff_tree_to_tree(
             Some(&start),
@@ -676,10 +725,7 @@ fn compare_sync(
     ))
     .map_err(|e| e.to_string())?;
     let mut diff = commit_diff_from(endpoints.to.clone(), &diff)?;
-    if worktree {
-        let mut opts = StatusOptions::new();
-        opts.include_untracked(true).recurse_untracked_dirs(true);
-        let statuses = repo.statuses(Some(&mut opts)).map_err(|e| e.to_string())?;
+    if let Some(statuses) = statuses {
         let dirty: HashSet<_> = statuses
             .iter()
             .map(|entry| String::from_utf8_lossy(entry.path_bytes()).into_owned())
@@ -732,7 +778,7 @@ fn git_commit_diff_sync(
 fn commit_diff_from(commit_id: String, diff: &git2::Diff<'_>) -> Result<GitCommitDiff, String> {
     let mut result = GitCommitDiff {
         commit_id,
-        total_files: diff.deltas().len(),
+        total_files: 0,
         additions: 0,
         deletions: 0,
         files: Vec::new(),
@@ -742,6 +788,18 @@ fn commit_diff_from(commit_id: String, diff: &git2::Diff<'_>) -> Result<GitCommi
     for delta_idx in 0..diff.deltas().len() {
         let delta = diff.get_delta(delta_idx).unwrap();
         let patch = git2::Patch::from_diff(diff, delta_idx).ok().flatten();
+        // Building the patch resolves worktree IDs. Unstaged edits can
+        // exactly undo changes between the base and the index.
+        let old = delta.old_file();
+        let new = delta.new_file();
+        if delta.status() == git2::Delta::Modified
+            && old.mode() != git2::FileMode::Commit
+            && old.mode() == new.mode()
+            && old.id() == new.id()
+        {
+            continue;
+        }
+        result.total_files += 1;
         let (_, additions, deletions) = patch
             .as_ref()
             .and_then(|patch| patch.line_stats().ok())
@@ -1916,6 +1974,42 @@ mod tests {
         assert!(branch(Some("other"))
             .unwrap_err()
             .contains("No common history"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn compare_counts_only_net_worktree_changes() {
+        let root = std::env::temp_dir().join(format!("oodi-net-{}", uuid::Uuid::new_v4()));
+        let repo = Repository::init(&root).unwrap();
+        for path in ["edited", "recreated", "removed", "gone"] {
+            fs::write(root.join(path), "base\n").unwrap();
+        }
+        let from = commit_all(&root);
+        let mut index = repo.index().unwrap();
+        fs::write(root.join("edited"), "staged\n").unwrap();
+        index.add_path(Path::new("edited")).unwrap();
+        for path in ["recreated", "removed", "gone"] {
+            index.remove_path(Path::new(path)).unwrap();
+        }
+        index.write().unwrap();
+        fs::write(root.join("edited"), "base\n").unwrap();
+        fs::write(root.join("recreated"), "replacement\n").unwrap();
+        fs::remove_file(root.join("gone")).unwrap();
+        let before = fs::read(root.join(".git/index")).unwrap();
+        let endpoints = super::Comparison {
+            from,
+            to: "worktree".into(),
+            fingerprint: None,
+        };
+        let result = super::compare_sync(&root, &endpoints, &Default::default(), 3)
+            .unwrap()
+            .diff;
+        assert_eq!(fs::read(root.join(".git/index")).unwrap(), before);
+        assert_eq!(result.total_files, 2);
+        assert_eq!((result.additions, result.deletions), (1, 2));
+        assert_eq!(result.files[0].diff.path, "gone");
+        assert_eq!(result.files[1].diff.path, "recreated");
+        assert!(result.files.iter().all(|file| file.uncommitted));
         fs::remove_dir_all(root).unwrap();
     }
 
