@@ -44,8 +44,10 @@ isn't a repository is a failure, retried each pass) and skips tasks whose
 dependencies in the same epic aren't logged, judged from the list steps
 launch from. Report tasks get a separate log entry. The heading says
 `accepted` or `canceled`, including cleanup without acceptance as cancellation.
-Only accepted entries quote the first Markdown paragraph (up to 320 bytes
-plus an ellipsis) and give the `oodi task show ID --report` command. The
+Accepted entries give the `oodi task show ID --report` command. They quote
+up to 320 bytes plus an ellipsis when the opening block is a paragraph.
+Skip introductory headings, rules and HTML comments. If another block
+comes first, omit the preview to avoid quoting a later section. The
 [task prompt](tasks.md#report-tasks) lists these reports separately, even
 after log compaction. Progress still counts tasks by phase.
 A resumed chat keeps its epic's folder (`agent_dirs`), and a

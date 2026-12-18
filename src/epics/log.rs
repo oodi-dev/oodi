@@ -161,10 +161,23 @@ pub fn entry_of(log: &str, id: u64) -> Option<String> {
 
 /// Keep one paragraph on one quoted line so it cannot start another entry.
 fn opening(report: &str) -> Option<String> {
-    use pulldown_cmark::{Event, Parser, Tag};
-    let (_, range) = Parser::new(report)
-        .into_offset_iter()
-        .find(|(event, _)| matches!(event, Event::Start(Tag::Paragraph)))?;
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let mut events = Parser::new_ext(report, Options::ENABLE_TABLES).into_offset_iter();
+    let range = loop {
+        let (event, range) = events.next()?;
+        let end = match event {
+            Event::Start(Tag::Paragraph) => break range,
+            Event::Rule => continue,
+            Event::Start(tag @ Tag::Heading { .. }) => tag.to_end(),
+            Event::Start(Tag::HtmlBlock) if report[range].trim_start().starts_with("<!--") => {
+                Tag::HtmlBlock.to_end()
+            }
+            _ => return None,
+        };
+        events
+            .by_ref()
+            .find(|(event, _)| *event == Event::End(end))?;
+    };
     let paragraph = report[range]
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -405,6 +418,21 @@ Repository: {}, no pull request\n\n\
             )
         );
         assert_eq!(date(0), "1970-01-01");
+    }
+
+    #[test]
+    fn previews_stop_at_the_first_content_block() {
+        let intro = "# Title\n\n<!-- note -->\n\n---\n\n## Summary\n\nCold start is slow.";
+        assert_eq!(opening(intro).as_deref(), Some("Cold start is slow."));
+        for block in [
+            "| Case | ms |\n| --- | --- |\n| cold | 12 |",
+            "- Cold\n- Warm",
+            "> Summary line\n> continues here",
+            "```\nhyperfine\n```",
+        ] {
+            let report = format!("# Title\n\n{block}\n\n## Method\n\nWe ran hyperfine.");
+            assert_eq!(opening(&report), None, "{block}");
+        }
     }
 
     #[test]

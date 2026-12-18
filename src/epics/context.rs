@@ -232,6 +232,7 @@ fn standing(task: &Task) -> String {
         Phase::Merged | Phase::Done if merged => "merged",
         Phase::Merged => "merged",
         Phase::Done if task.accepted => "accepted",
+        Phase::Done if task.outcome == Outcome::Report => "canceled",
         Phase::Done => "done",
         Phase::Canceled => "canceled",
         Phase::Draft => "draft",
@@ -699,6 +700,10 @@ mod tests {
         assert_eq!(standing(&task), "revising the report");
         task.phase = Phase::Ready;
         assert_eq!(standing(&task), "missing report");
+        task.phase = Phase::Done;
+        assert_eq!(standing(&task), "canceled");
+        task.accepted = true;
+        assert_eq!(standing(&task), "accepted");
     }
 
     #[test]

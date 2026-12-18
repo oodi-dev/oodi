@@ -140,8 +140,9 @@ fn plan_report_block(task: &Placed, tag: &str, text: &str, max: usize) -> String
     let excerpt = super::excerpt(text, max);
     let mut block = format!("<{tag}>\n{excerpt}\n</{tag}>");
     if text.len() > max {
+        let flag = if tag == "report" { " --report" } else { "" };
         block.push_str(&format!(
-            "\nRead the full {tag} with `oodi task show {}`.",
+            "\nRead the full {tag} with `oodi task show {}{flag}`.",
             task.id
         ));
     }
@@ -1344,7 +1345,18 @@ mod tests {
         *findings = "é".repeat(crate::pty::MAX_INPUT / 2);
         let text = follow_up(&task, &step);
         assert!(text.len() + "\x1b[200~\x1b[201~".len() <= crate::pty::MAX_INPUT);
-        assert!(text.contains("oodi task show 12"));
+        assert!(text.contains("Read the full findings with `oodi task show 12`"));
+    }
+
+    #[test]
+    fn truncated_reports_point_to_verbatim_markdown() {
+        let task = task(Fixer::Reviewer);
+        let long = "a".repeat(MAX_PLAN + 1);
+        let block = |tag| plan_report_block(&task, tag, &long, MAX_PLAN);
+        assert!(
+            block("report").ends_with("Read the full report with `oodi task show 12 --report`.")
+        );
+        assert!(block("plan").ends_with("Read the full plan with `oodi task show 12`."));
     }
 
     #[test]
