@@ -1,4 +1,3 @@
-import type { NewRequest } from '../../lib/newItem';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize } from '../../lib/dialogSize';
@@ -42,6 +41,7 @@ import type {
   Workspace,
 } from '../../generated/protocol';
 import { cliLabel, TASK_AGENTS } from '../../lib/agents';
+import type { NewRequest } from '../../lib/newItem';
 import { ownerTask, workspaceAction } from '../../lib/workspaces';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -75,6 +75,7 @@ interface Props {
   onPromoted?: (task: number) => void;
   /** The epic a new task joins unless changed, such as the epic page's. */
   epic?: number | null;
+  /** The report the new task depends on. */
   fromReport?: NewRequest['fromReport'];
 }
 

@@ -1089,13 +1089,14 @@ export function TasksView({
       when: (ctx) => !!canOf(ctx)?.createFromReport,
       run: (ctx) => {
         const task = ctx.selected!;
+        const workspace = taskWorkspace(task, ctx.workspaces);
         onNew({
           kind: 'task',
           epic: epics.find((epic) => epic.id === task.epic && epic.state === 'open')?.id ?? null,
           fromReport: {
             id: task.id,
-            repo: task.repo,
-            base: taskWorkspace(task, ctx.workspaces)?.base ?? task.requested_base,
+            repo: workspace?.repo_root ?? task.repo,
+            base: workspace?.base ?? task.requested_base,
           },
         });
       },

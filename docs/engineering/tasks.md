@@ -212,10 +212,11 @@ JSON. The browser lists each reason with its own samples and omitted count.
 If the user left the task before the response, a toast explains the refusal.
 
 **Create task from report** (`N`) opens the shared New dialog for a ready
-or accepted report with text. `NewRequest.fromReport` carries the task ID,
-repository and resolved workspace base (falling back to the requested base).
-Only an open epic carries over. The form adds a normal dependency and
-keeps the new task's pull request defaults and blank title and body.
+or accepted report with text. `NewRequest.fromReport` carries the task ID
+and the workspace's resolved repository root and base branch. Each falls
+back to the submitted value if unavailable. Only an open epic carries over.
+The form adds a normal dependency, keeps the pull request defaults and
+leaves the title and body blank.
 
 ## Pull request tasks
 

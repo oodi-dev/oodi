@@ -482,10 +482,17 @@ try {
   writeFileSync(path.join(gh, 'pr', 'pass'), '');
   for (const inEpic of [false, true]) {
     const epic = inEpic ? cli('epic', 'create', 'Greetings', 'Say hello.', '--repo', repo) : '';
-    const options = ['--repo', repo, '--interface=tui', ...(epic ? ['--epic', epic] : [])];
+    const linked = path.join(parent, 'linked');
+    if (epic) git(repo, 'worktree', 'add', '-q', '--detach', linked, 'main');
+    const options = ['--repo', epic ? linked : repo, '--interface=tui', ...(epic ? ['--epic', epic] : [])];
     const source = cli('task', 'create', 'Study greetings', 'Gather handoff evidence', '--report', ...options);
     const form = page.getByRole('dialog', { name: 'New task' });
     const followUp = page.locator(`[data-task-detail="${source}"]`).getByRole('button', { name: 'Create task from report' });
+    const field = (name: string) => form.getByRole('textbox', { name });
+    const checkRepository = async () => {
+      assert.equal(realpathSync(await field('Repository').inputValue()), repo);
+      assert.equal(await field('Base branch').inputValue(), 'main');
+    };
     let next: string;
     if (epic) {
       await page.goto(`${url}/agents/tasks/${source}`);
@@ -493,9 +500,8 @@ try {
       await form.getByRole('combobox', { name: 'Outcome' }).getByText('Pull request').waitFor();
       await form.getByRole('combobox', { name: 'Epic' }).getByText(/Greetings/).waitFor();
       await form.locator(`[data-task-dependency="${source}"]`).waitFor();
-      const field = (name: string) => form.getByRole('textbox', { name });
-      assert.equal(await field('Repository').inputValue(), repo);
-      assert.equal(await field('Base branch').inputValue(), 'main');
+      await checkRepository();
+      git(repo, 'worktree', 'remove', linked);
       assert.equal(await field('Title').inputValue(), '');
       assert.equal(await field('Description').inputValue(), '');
       await field('Title').fill('Greet');
@@ -530,6 +536,7 @@ try {
       await followUp.waitFor();
       await press('N');
       await form.locator(`[data-task-dependency="${source}"]`).waitFor();
+      await checkRepository();
       assert.equal(await form.getByRole('combobox', { name: 'Epic' }).count(), 0);
       await press('Escape');
     }
