@@ -1807,7 +1807,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             </HStack>
           )}
           {branchChanges ? (
-            <BranchChanges key={currentPath} cwd={currentPath} context={diffContext} send={fileSend} />
+            <BranchChanges key={currentPath} cwd={currentPath} context={diffContext} />
           ) : isGitMode && gitView === 'log' ? (
             <GitCommitDiffPreview />
           ) : (

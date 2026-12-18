@@ -340,10 +340,10 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
             )
             .await
             {
-                Ok(result) => ServerMessage {
+                Ok(payload) => ServerMessage {
                     id,
                     msg_type: "git_compare_result".to_string(),
-                    payload: serde_json::to_value(result).unwrap(),
+                    payload,
                 },
                 Err(e) => error_response(id, &e),
             }

@@ -136,6 +136,7 @@ export interface GitCommitDiffResult {
 }
 
 export interface GitComparison extends GitCommitDiffResult {
+  fingerprint: string;
   base: string;
   from: string;
 }

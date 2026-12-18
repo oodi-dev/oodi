@@ -87,8 +87,11 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 
 `B` in Git status or history opens a full-width `GitCommitDiffPreview` even on
 phones. `BranchChanges` requests `git_compare` every five seconds while visible,
-after the previous request finishes. Keep the viewport and keyed file sections
-mounted across refreshes so scrolling and file jumps survive edits.
+after the previous request finishes. It sends the displayed fingerprint and
+keeps the viewport mounted across edits and failed refreshes. An error after
+the first result warns that the diff may be stale. Its dedicated file socket
+abandons a stalled request after 60 seconds so polling can reconnect without
+interrupting other Git operations.
 The task detail's View changes action (`B`) uses the workspace worktree as
 the browser directory even if the shell changed directories. It selects the
 shell or another pane in that window through the usual Agents navigation.

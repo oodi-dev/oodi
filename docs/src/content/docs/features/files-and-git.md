@@ -73,13 +73,15 @@ uppercase letter.
 
 Press `B` or choose **Branch changes** to review the whole branch. Select a
 file to jump to its patch. **Uncommitted** marks files with staged, unstaged
-or untracked changes. The view refreshes as you work. Press `s` for status
-or `o` for the log.
+or untracked changes. The view refreshes as you work. If a refresh fails,
+the last diff stays visible with a warning while oodi retries. Press `s` for
+status or `o` for the log.
 
 The comparison starts at the last common commit of HEAD and the base.
 When you merge the base into your branch, changes you pulled in from the
 base drop out of the diff.
-Tasks and workspaces use their recorded base. Elsewhere, oodi uses the default
+Tasks and workspaces use their recorded base, including a tag or commit
+chosen with `--ref`. Elsewhere, oodi uses the default
 branch recorded at `origin/HEAD`. It prefers the remote-tracking branch
 (such as `origin/main`) over a local copy and never fetches to open the view.
 If the default is unknown, run `git remote set-head origin --auto` after

@@ -69,12 +69,16 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   const sentFrames: string[] = [];
   const filesReplies = new Set<string>();
+  let unchanged = false;
   page.on('websocket', (socket) => {
     socket.on('framesent', ({ payload }) => {
       if (typeof payload === 'string') sentFrames.push(payload);
     });
     if (socket.url().includes('/ws/files')) {
       socket.on('framereceived', ({ payload }) => {
+        if (typeof payload === 'string' && payload.includes('"git_compare_result"') && payload.length < 200) {
+          unchanged = JSON.parse(payload).payload.unchanged === true;
+        }
         if (typeof payload === 'string') filesReplies.add(/^\{"id":"([^"]*)"/.exec(payload)?.[1] ?? '');
       });
     }
@@ -538,6 +542,25 @@ try {
   await liveRow.getByText(/Uncommitted/).waitFor();
   assert(await branch.evaluate((el) => el.scrollWidth <= el.clientWidth), 'branch diff fits a narrow screen');
   await branch.evaluate((el) => { el.scrollTop = 300; });
+  // Drop a refresh before it reaches the server.
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"git_compare"')) {
+        WebSocket.prototype.send = send;
+        this.close();
+        return;
+      }
+      return send.call(this, data);
+    };
+  });
+  const stale = dialog.getByText(/Changes may be out of date/);
+  await stale.waitFor({ timeout: 15000 });
+  assert.equal(await branch.evaluate((el) => el.scrollTop), 300);
+  unchanged = false;
+  await poll(() => unchanged, { timeout: 15000, message: 'expected a short unchanged reply on reconnect' });
+  await stale.waitFor({ state: 'hidden' });
+  assert.equal(await branch.evaluate((el) => el.scrollTop), 300);
   writeFileSync(live, 'working\n'.repeat(150) + 'done\n');
   await liveRow.getByText('+151', { exact: true }).waitFor({ timeout: 15000 });
   assert.equal(await branch.evaluate((el) => el.scrollTop), 300);

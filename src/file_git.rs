@@ -4,6 +4,7 @@ use git2::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -93,7 +94,7 @@ pub struct GitLogResult {
     pub truncated: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct GitCommitDiff {
     pub commit_id: String,
@@ -106,7 +107,7 @@ pub struct GitCommitDiff {
     pub files: Vec<CommitFileDiff>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct CommitFileDiff {
     #[serde(flatten)]
@@ -117,7 +118,7 @@ pub struct CommitFileDiff {
     pub deletions: usize,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Hash, Serialize, Deserialize, Clone)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct DiffLine {
     /// `+`, `-`, or a space for context.
@@ -126,7 +127,7 @@ pub struct DiffLine {
     pub content: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Hash, Serialize, Deserialize, Clone)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct DiffHunk {
     pub header: String,
@@ -135,7 +136,7 @@ pub struct DiffHunk {
     pub lines: Vec<DiffLine>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub struct FileDiff {
     pub path: String,
@@ -540,10 +541,11 @@ fn display_ref_name(name: &str) -> Option<(&'static str, String)> {
 pub struct Comparison {
     from: String,
     to: String,
+    fingerprint: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct ComparisonResult {
+#[derive(Debug, Hash, Serialize)]
+struct ComparisonResult {
     #[serde(flatten)]
     diff: GitCommitDiff,
     base: String,
@@ -555,10 +557,21 @@ pub async fn git_compare(
     endpoints: Comparison,
     bases: HashMap<PathBuf, String>,
     context_lines: u32,
-) -> Result<ComparisonResult, String> {
-    tokio::task::spawn_blocking(move || compare_sync(&root, &endpoints, &bases, context_lines))
-        .await
-        .map_err(|e| e.to_string())?
+) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let result = compare_sync(&root, &endpoints, &bases, context_lines)?;
+        let mut hash = DefaultHasher::new();
+        result.hash(&mut hash);
+        let fingerprint = format!("{:016x}", hash.finish());
+        if endpoints.fingerprint.as_ref() == Some(&fingerprint) {
+            return Ok(serde_json::json!({ "unchanged": true }));
+        }
+        let mut payload = serde_json::to_value(result).map_err(|e| e.to_string())?;
+        payload["fingerprint"] = fingerprint.into();
+        Ok(payload)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
@@ -594,7 +607,12 @@ fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid
                 .id();
             Some((name, tip))
         })
-        .ok_or_else(|| format!("Base branch {branch} was not found."))?;
+        .or_else(|| {
+            let name = recorded?;
+            let commit = repo.revparse_single(name).ok()?.peel_to_commit().ok()?;
+            Some((name.to_owned(), commit.id()))
+        })
+        .ok_or_else(|| format!("Base {branch} was not found."))?;
     let head = repo
         .head()
         .and_then(|head| head.peel_to_commit())
@@ -619,7 +637,14 @@ fn compare_sync(
         Oid::from_str(id).map_err(|e| e.to_string())
     };
     let (base, from) = if endpoints.from == "branch_base" {
-        let recorded = repo.workdir().and_then(|dir| bases.get(dir));
+        let recorded = repo.workdir().and_then(|dir| {
+            let root = crate::pane_git::real_path(dir);
+            bases.get(&root).or_else(|| {
+                bases.iter().find_map(|(path, base)| {
+                    (crate::pane_git::real_path(path) == root).then_some(base)
+                })
+            })
+        });
         branch_base(&repo, recorded.map(String::as_str))?
     } else {
         (endpoints.from.clone(), parse(&endpoints.from)?)
@@ -1825,6 +1850,7 @@ mod tests {
                 &super::Comparison {
                     from: from.into(),
                     to: to.into(),
+                    fingerprint: None,
                 },
                 &bases,
                 3,
@@ -1851,6 +1877,30 @@ mod tests {
             "refs/remotes/origin/main",
         ]);
         assert_eq!(branch(None).unwrap().from, remote);
+        git(&["tag", "-a", "v1", "-m", "release", &initial]);
+        for (name, expected) in [
+            ("v1", &initial),
+            (initial.as_str(), &initial),
+            ("origin/main", &remote),
+        ] {
+            let result = branch(Some(name)).unwrap();
+            assert_eq!(result.base, name);
+            assert_eq!(&result.from, expected);
+        }
+        #[cfg(unix)]
+        {
+            let alias = root.join(".git/alias");
+            std::os::unix::fs::symlink(&root, &alias).unwrap();
+            let endpoints = super::Comparison {
+                from: "branch_base".into(),
+                to: "worktree".into(),
+                fingerprint: None,
+            };
+            let bases = [(alias, "v1".into())].into_iter().collect();
+            let result = super::compare_sync(&root, &endpoints, &bases, 3).unwrap();
+            assert_eq!(result.from, initial);
+            assert_eq!(result.base, "v1");
+        }
         assert_eq!(compare(&remote, &head, None).unwrap().diff.total_files, 1);
         assert_eq!(
             compare(&initial, "worktree", None)

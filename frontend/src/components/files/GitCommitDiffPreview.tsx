@@ -6,7 +6,8 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { filterGitLog } from '@/lib/gitGraph';
-import type { CommitFileDiff, GitComparison, ServerFileMessage } from '@/protocol/file-messages';
+import { useFileSocket } from '@/hooks/useFileSocket';
+import type { CommitFileDiff, GitComparison } from '@/protocol/file-messages';
 import { chunkDiffs, DiffRows } from './DiffRows';
 import { Placeholder } from './Placeholder';
 
@@ -143,15 +144,10 @@ const FilePatches = memo(function FilePatches({
   );
 });
 
-export function BranchChanges({
-  cwd,
-  context,
-  send,
-}: {
-  cwd: string;
-  context: number;
-  send: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
-}) {
+export function BranchChanges({ cwd, context }: { cwd: string; context: number }) {
+  // Time out stalled comparisons independently of longer Git operations.
+  const { send } = useFileSocket({ stallMs: 60_000 });
+  const fingerprint = useRef<string | undefined>(undefined);
   const [diff, setDiff] = useState<GitComparison>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -168,10 +164,14 @@ export function BranchChanges({
           from: 'branch_base',
           to: 'worktree',
           context_lines: context,
+          fingerprint: fingerprint.current,
         });
         if (stopped) return;
-        const next = response.payload as unknown as GitComparison;
-        setDiff((shown) => (JSON.stringify(shown) === JSON.stringify(next) ? shown : next));
+        if (!response.payload.unchanged) {
+          const next = response.payload as unknown as GitComparison;
+          fingerprint.current = next.fingerprint;
+          setDiff(next);
+        }
         setError('');
       } catch (e) {
         if (!stopped) setError(e instanceof Error ? e.message : String(e));
@@ -189,9 +189,18 @@ export function BranchChanges({
     };
   }, [cwd, context, send]);
 
-  if (error) return <Placeholder isError>{error}</Placeholder>;
+  if (!diff && error) return <Placeholder isError>{error}</Placeholder>;
   if (!diff) return <Placeholder isLoading>Loading branch changes…</Placeholder>;
-  return <GitCommitDiffPreview branch={diff} />;
+  return (
+    <VStack className="min-h-0 flex-1">
+      <GitCommitDiffPreview branch={diff} />
+      {error && (
+        <Text role="status" size="sm" className="flex-none border-t border-border px-3 py-1 [overflow-wrap:anywhere]">
+          Changes may be out of date. Retrying… {error}
+        </Text>
+      )}
+    </VStack>
+  );
 }
 
 export function GitCommitDiffPreview({ branch }: { branch?: GitComparison }) {
