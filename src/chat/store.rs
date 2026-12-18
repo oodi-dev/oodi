@@ -1285,18 +1285,31 @@ impl Chats {
             .context_change(pane)
     }
 
-    pub fn waiting_turn(&self, pane: Uuid) -> Option<(u64, Option<String>)> {
+    pub fn waiting_turn(&self, pane: Uuid, seen: Option<u64>) -> Option<(u64, Option<String>)> {
         let chats = self.chats.lock().unwrap();
         let transcript = &chats.get(&pane)?.transcript;
         let state = transcript.state();
         let turn = state.last_turn.as_ref()?;
-        if state.running || turn.reason == TurnEnd::UsageLimit {
+        if state.running || Some(turn.seq) == seen {
             return None;
         }
-        let body = transcript
-            .last_reply()
-            .map(|text| text.chars().take(2000).collect());
-        Some((turn.seq, body.or_else(|| turn.message.clone())))
+        let reply = transcript.last_reply();
+        let body = match turn.reason {
+            TurnEnd::UsageLimit | TurnEnd::Interrupted | TurnEnd::Superseded => return None,
+            TurnEnd::Error | TurnEnd::Limit => {
+                let failure = turn
+                    .message
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("The turn failed");
+                Some(match reply {
+                    Some(text) if text != failure => format!("{failure}\n\n{text}"),
+                    _ => failure.to_owned(),
+                })
+            }
+            TurnEnd::Done => reply.map(str::to_owned).or_else(|| turn.message.clone()),
+        };
+        Some((turn.seq, crate::server::waiting_message(body)))
     }
 
     /// The state of the pane's chat, if loaded.

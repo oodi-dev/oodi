@@ -697,6 +697,10 @@ while a dev server runs. The task stays out of **Needs you** and oodi
 doesn't remind the agent. It may resume on its own. If it stays idle
 after the work ends, the usual rules for questions apply.
 
+If a chat turn fails while background work runs, the notification shows
+the failure first. You won't get a waiting notification for a chat turn
+you interrupted or replaced with a new prompt.
+
 Agents kept for later steps stay quiet while the task runs. Shells and
 agents you start yourself in the task's window notify as usual. So do
 the task's agents once it's ready to merge or paused until you retry.

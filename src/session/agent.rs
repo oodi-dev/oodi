@@ -464,6 +464,8 @@ pub struct AgentReport {
     pub agent: Option<String>,
     pub source: Option<String>,
     pub message: Option<String>,
+    /// The longer reply for a waiting task.
+    pub stop_message: Option<String>,
     /// What a turn that ended on an error failed with.
     pub failure: Option<String>,
 }
@@ -501,6 +503,7 @@ pub struct AgentLifecycle {
     turn_complete: bool,
     // A short turn can start and stop between task runner passes.
     pub(super) turn_serial: u64,
+    awaiting_resume: bool,
     pub(super) stop_message: Option<String>,
     /// OpenCode can show multiple pending prompts in one pane.
     blocked_tools: Vec<(ToolCall, Option<String>)>,
@@ -594,7 +597,8 @@ impl AgentLifecycle {
             lifecycle.screen_floor = previous.screen_floor;
             lifecycle.waiting_from = previous.waiting_from;
             lifecycle.waiting_since = previous.waiting_since;
-            if previous.waiting_since.is_some() {
+            if previous.waiting_since.is_some() || previous.awaiting_resume {
+                lifecycle.awaiting_resume = previous.awaiting_resume;
                 lifecycle.turn_serial = previous.turn_serial;
                 lifecycle.stop_message.clone_from(&previous.stop_message);
             }
@@ -667,7 +671,8 @@ impl AgentLifecycle {
             session_id: None,
             turn_id: None,
             turn_complete: false,
-            turn_serial: next_serial(),
+            turn_serial: 0,
+            awaiting_resume: false,
             stop_message: None,
             blocked_tools: Vec::new(),
             hook_state: None,
@@ -799,6 +804,7 @@ impl AgentLifecycle {
 
     /// Takes the age an upgrade handed off for the pane, if its state matches.
     pub fn hand_off(&mut self, state: AgentState, since: u64) {
+        self.awaiting_resume = state == AgentState::Waiting;
         self.handed = Some((state, since));
         self.settle_handed();
     }
@@ -880,14 +886,20 @@ impl AgentLifecycle {
             self.waiting_gone = None;
             if self.waiting_since.take().is_some() {
                 self.since = unix_now();
-                // Background work can resume without a turn-start hook.
-                // The completed turn's ID remains retired.
-                if self.status.state == AgentState::Working {
-                    self.new_turn();
-                    if self.turn_complete {
-                        self.turn_complete = false;
-                        self.turn_id = None;
-                    }
+                self.awaiting_resume = self.screen_floor.is_none();
+            }
+            // A menu hides the prompt while OSC still says working.
+            if self.awaiting_resume
+                && self.screen_floor.is_none()
+                && self
+                    .detection
+                    .as_ref()
+                    .is_some_and(|d| d.state == AgentState::Working)
+            {
+                self.new_turn();
+                if self.turn_complete {
+                    self.turn_complete = false;
+                    self.turn_id = None;
                 }
             }
             if matches!(self.handed, Some((AgentState::Waiting, _)))
@@ -1439,7 +1451,7 @@ impl AgentLifecycle {
                 self.turn_complete = true;
                 self.blocked_tools.clear();
                 // Kept even where the program's records own the state.
-                self.stop_message.clone_from(&report.message);
+                self.stop_message = report.stop_message.or_else(|| report.message.clone());
                 self.hook_failure = report.failure;
                 Some((AgentState::Done, report.message))
             }
@@ -1472,6 +1484,7 @@ impl AgentLifecycle {
     }
 
     fn new_turn(&mut self) {
+        self.awaiting_resume = false;
         self.turn_serial = next_serial();
         self.stop_message = None;
     }
@@ -2886,6 +2899,7 @@ mod tests {
             ancestors: Vec::new(),
             agent: None,
             source: Some("hook".to_string()),
+            stop_message: None,
             message: None,
             failure: None,
         }

@@ -13646,6 +13646,35 @@
           "error"
         ]
       },
+      "NotifiedTurn": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "chat"
+            ],
+            "properties": {
+              "chat": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "terminal"
+            ],
+            "properties": {
+              "terminal": {
+                "type": "object"
+              }
+            }
+          }
+        ],
+        "description": "Chat sequences survive upgrades. A restored terminal continues its turn\n(serial zero) until there's evidence of another."
+      },
       "NotifyRequest": {
         "type": "object",
         "required": [
@@ -15905,6 +15934,16 @@
           "reminded": {
             "type": "boolean",
             "description": "oodi reminded the agent to decide and report."
+          },
+          "notified_turn": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotifiedTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "dismissed": {
             "type": "boolean",

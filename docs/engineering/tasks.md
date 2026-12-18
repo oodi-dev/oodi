@@ -131,13 +131,23 @@ from ending a later step in the same pane. Questions, blocked agents and exits
 without a report raise attention and notify.
 
 For a confirmed `Waiting` with background text, `Runner::observe` keeps
-attention and reminders off. The step's `Watch` sends one neutral
-`TaskWaiting` pane alert per turn, with the task ID for navigation. It
-checks the live current step for a report, dismissal or limit hold first.
-Terminal agents retain the Stop message even when OSC owns the state.
-Chat uses the last ended turn's sequence and the assistant reply from
-that turn. A redraw or a change in background counts doesn't start a
-turn. The toast follows the pane's unread state even on task updates.
+attention and reminders off. `notify_waiting` sends one neutral `TaskWaiting`
+pane alert per turn, with the task ID for navigation. It checks the live
+step for a report, dismissal or limit hold. The toast follows the pane's
+unread state even on task updates.
+
+`Step::notified_turn` survives runner passes and upgrades. Follow-ups
+capture the old turn before queueing their prompt. Question and error
+alerts count too, so acknowledging a completed turn can't announce it
+again as waiting. A restored terminal and its saved marker both start at
+serial zero. A turn start, fresh turn ID or confirmed working screen
+identifies a new turn. A menu hiding the prompt while OSC still says
+working preserves the serial and the Stop message.
+
+Chat uses the ended turn's sequence and its last assistant reply.
+Errors and turn limits lead with the failure. Interrupted, superseded
+and usage-limit turns stay quiet. Both interfaces keep line breaks and
+cap the waiting message at 2,000 characters with an ellipsis.
 Once idle, normal question handling applies.
 
 A step whose chat is paused on a usage limit gets `Task::limit_wait` and a `UsageLimit`

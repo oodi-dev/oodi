@@ -3226,6 +3226,7 @@ mod agent_tests {
             ancestors: Vec::new(),
             agent: Some("codex".to_string()),
             source: Some("hook".to_string()),
+            stop_message: None,
             message: None,
             failure: None,
         }

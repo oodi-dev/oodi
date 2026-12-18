@@ -820,6 +820,15 @@ impl PaneNotifyRequest {
                 64,
             ),
             message: body.and_then(|value| clean_status_field(Some(value.to_string()), 200)),
+            stop_message: if event == "Stop" {
+                waiting_message(
+                    self.body
+                        .clone()
+                        .or_else(|| self.last_assistant_message.clone()),
+                )
+            } else {
+                None
+            },
             failure: (event == "StopFailure").then(|| truncate_msg(&self.failure(), 200)),
         })
     }
@@ -876,6 +885,10 @@ impl PaneNotifyRequest {
             _ => false,
         }
     }
+}
+
+pub(crate) fn waiting_message(value: Option<String>) -> Option<String> {
+    cap_text(value, 2000)
 }
 
 /// Trims and caps caller text at `max` characters, keeping line breaks.
@@ -3216,6 +3229,25 @@ mod pane_notification_tests {
         assert_eq!(body.chars().count(), 1001);
         assert_eq!(cap_text(Some("  ".into()), 10), None);
         assert_eq!(cap_text(Some("🙂🙂🙂".into()), 2), Some("🙂🙂…".into()));
+    }
+
+    #[test]
+    fn waiting_tasks_keep_multiline_stop_questions() {
+        let reply = format!("{}\nWhich port?", "a".repeat(250));
+        let request: PaneNotifyRequest = serde_json::from_value(serde_json::json!({
+            "hook_event_name": "Stop",
+            "last_assistant_message": reply,
+        }))
+        .unwrap();
+        let (_, body) = request.resolve_title_body("Stop", None);
+        let report = request
+            .agent_report("Stop", body.as_deref(), vec![])
+            .unwrap();
+        assert_eq!(report.stop_message, Some(reply));
+        assert_eq!(
+            waiting_message(Some("🙂".repeat(2001))),
+            Some(format!("{}…", "🙂".repeat(2000)))
+        );
     }
 
     #[test]
