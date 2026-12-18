@@ -86,6 +86,7 @@ try {
     for (const page of [active, idle]) {
       await toasts(page).filter({ hasText: 'Second alert' }).waitFor({ timeout: 5000 });
       await settled(page);
+      await toasts(page).filter({ hasText: 'First alert' }).waitFor({ state: 'detached' });
       // A newer toast of the same pane replaces the older one.
       assert.equal(await toasts(page).count(), 1, 'toasts of one pane stack');
     }
@@ -280,6 +281,30 @@ try {
     assert.equal(await toasts(phone).count(), 0, 'queued toasts surfaced');
   });
 
+  await step('a focused repeat of a queued pane error appears immediately', async () => {
+    const page = await open();
+    const { sessionId, paneId } = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const session = useStore.getState().allSessions[0];
+      return { sessionId: session.id, paneId: session.windows[0].panes[0].id };
+    });
+    await command(page, { type: 'create_window', session_id: sessionId });
+    await setFocused(page, true);
+    const alert = async (level: string, title: string) => {
+      const res = await page.request.post(`${url}/api/panes/${paneId}/notify`, { headers, data: { level, title } });
+      assert(res.ok());
+      await toasts(page).filter({ hasText: title }).waitFor({ timeout: 5000 });
+    };
+    await alert('error', 'Pane failure');
+    await notifyAll(5, 'Cover', page);
+    assert.equal(await toasts(page).filter({ hasText: 'Pane failure' }).count(), 0);
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (6)');
+    await alert('attention', 'Needs permission');
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (6)');
+    await dismissAll(page).click();
+    await toasts(page).first().waitFor({ state: 'detached' });
+  });
+
   await step('returning after a burst shows only the newest five unread panes once', async () => {
     const page = await open();
     const sessionId = await page.evaluate(async () => {
@@ -305,6 +330,23 @@ try {
       data: { level: 'info', title: 'One-off' },
     });
     assert(notice.ok());
+    await toasts(page).filter({ hasText: 'One-off' }).waitFor();
+    await page.evaluate(() => {
+      const socket: WebSocket = (window as any).controlSocket;
+      const receive = (message: object) =>
+        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }));
+      receive({
+        type: 'tasks',
+        tasks: [
+          { id: 1, phase: 'ready', readiness: 'mergeable', steps: [] },
+          { id: 2, phase: 'done', steps: [] },
+        ],
+      });
+      receive({ type: 'notification', level: 'info', task_id: 1, title: 'Task 1 ready' });
+      receive({ type: 'notification', level: 'info', task_id: 2, title: 'Task 2 merged' });
+    });
+    await toasts(page).filter({ hasText: 'Task 1 ready' }).waitFor();
+    await toasts(page).filter({ hasText: 'Task 2 merged' }).waitFor();
     // Refresh the oldest visible alert before the final two arrive.
     panes.splice(5, 0, panes[0]);
     for (const [i, pane] of panes.entries()) {
@@ -317,12 +359,12 @@ try {
     await settled(page);
     const newest = toasts(page).filter({ hasText: /Burst [3-7]/ });
     assert.equal(await newest.count(), 5);
-    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (8)');
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (9)');
     await setFocused(page, true);
     await newest.first().waitFor({ state: 'detached', timeout: 10000 });
     await settled(page);
-    assert.deepEqual(await toasts(page).allTextContents(), ['Failure', 'Keep', 'One-off']);
-    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (3)');
+    assert.deepEqual(await toasts(page).allTextContents(), ['Failure', 'Keep', 'One-off', 'Task 2 merged']);
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (4)');
     await dismissAll(page).click();
     await toasts(page).first().waitFor({ state: 'detached' });
   });

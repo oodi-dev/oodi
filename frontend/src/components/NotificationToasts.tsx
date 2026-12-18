@@ -89,10 +89,14 @@ export function NotificationToasts() {
       show: ({ message, level, neutral, body, literalBody, paneId, taskId, persistent, id, action, hasOtherTrace }) => {
         const key = String(++toastKeys);
         const slot = id || toastKeys;
-        // While away, a repeat belongs at the newest end of the stack.
-        // While focused, update in place to preserve focus on the row.
+        // A repeat must surface even if its previous row is queued.
+        // Preserve focus on visible rows and avoid moving the newest row.
         const previous = shown.get(slot);
-        if (previous && !windowAttended()) previous.dismiss();
+        if (previous) {
+          const visible = [...shown.values()].slice(-MAX_VISIBLE_TOASTS);
+          if (!visible.includes(previous) || (!windowAttended() && previous !== visible[visible.length - 1]))
+            previous.dismiss();
+        }
         const uniqueID = shown.get(slot)?.uniqueID ?? `oodi-${key}`;
         const dismiss: () => void = toast({
           type: level === 'error' ? 'error' : 'info',
