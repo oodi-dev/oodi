@@ -2039,17 +2039,7 @@ async fn finish(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
         }
         match pr.as_ref().map(|pr| pr.status) {
             Some(PrStatus::Merged) => {
-                let mgr = state.read().await;
-                mgr.tasks.update(task.id, |t| {
-                    if finishing(t, index) {
-                        t.pr = pr;
-                        t.phase = Phase::Merged;
-                        t.attention = None;
-                        t.steps[index].ended_at = Some(now());
-                    }
-                });
-                mgr.tasks.wake();
-                return Ok(());
+                return advance_step(state, task, index, None, pr, Some(head)).await;
             }
             Some(PrStatus::Closed) => {
                 let message = "The pull request was closed without being merged. Reopen it and \
@@ -2120,6 +2110,27 @@ async fn advance_step(
     head: Option<String>,
 ) -> Result<(), String> {
     let step = &task.steps[index];
+    let previous = task.steps[..index]
+        .iter()
+        .rev()
+        .find_map(|step| step.head.as_deref())
+        .or_else(|| task.base_commit());
+    let (changes_from, changes_base) = match (previous, &head, task.worktree()) {
+        (Some(from), Some(to), Some(dir)) => {
+            crate::file_git::step_changes(
+                dir.into(),
+                from.into(),
+                to.clone(),
+                pr.as_ref()
+                    .and_then(|current| current.base.as_deref())
+                    .or_else(|| super::prompts::pr_base(task))
+                    .map(str::to_owned),
+            )
+            .await
+        }
+        _ => (None, None),
+    };
+    let merged = pr.as_ref().is_some_and(|pr| pr.status == PrStatus::Merged);
     // The lock keeps a cancel or restart from coming between.
     let mut mgr = state.write().await;
     let moved_on = mgr.tasks.update(task.id, |t| {
@@ -2127,7 +2138,7 @@ async fn advance_step(
             return false;
         }
         // Stages changed meanwhile: the next pass finishes with them.
-        if t.stages != task.stages {
+        if !merged && t.stages != task.stages {
             return false;
         }
         t.pr = pr;
@@ -2135,8 +2146,11 @@ async fn advance_step(
         let step = &mut t.steps[index];
         step.ended_at = Some(now());
         step.head = head;
+        step.changes_from = changes_from;
+        step.changes_base = changes_base;
         match next {
             Some(next) => t.steps.push(next),
+            None if merged => t.phase = Phase::Merged,
             None => t.phase = Phase::Ready,
         }
         true
@@ -2642,6 +2656,66 @@ mod tests {
         assert!(task.check_rounds[0].ended_at.is_some());
         let step = task.current_step().unwrap();
         assert_eq!((step.kind, step.stage), (StepKind::Review, Some(0)));
+    }
+
+    #[tokio::test]
+    async fn step_changes_follow_a_retargeted_pull_request() {
+        let (parent, state, id) = repository().await;
+        let root = parent.join("worktree");
+        let base = git::head(&root).await.unwrap();
+        state
+            .read()
+            .await
+            .tasks
+            .set_workspace(id, |ws| ws.base_commit = Some(base.clone()));
+        std::fs::write(root.join("upstream"), "release").unwrap();
+        git::commit_leftovers(&root, "release").await.unwrap();
+        git::git(&root, &["branch", "release"]).await.unwrap();
+        let head = git::head(&root).await.unwrap();
+        let mut seen = pr(&head, None);
+        seen.base = Some("release".into());
+        advance_step(
+            &state,
+            &get(&state, id).await,
+            0,
+            None,
+            Some(seen),
+            Some(head),
+        )
+        .await
+        .unwrap();
+        assert_eq!(get(&state, id).await.steps[0].changes_from, None);
+    }
+
+    #[tokio::test]
+    async fn merged_while_finishing_keeps_the_step_range() {
+        let (parent, state, id) = repository().await;
+        let root = parent.join("worktree");
+        let base = git::head(&root).await.unwrap();
+        state
+            .read()
+            .await
+            .tasks
+            .set_workspace(id, |ws| ws.base_commit = Some(base.clone()));
+        std::fs::write(root.join("fix"), "late fix").unwrap();
+        git::commit_leftovers(&root, "fix").await.unwrap();
+        let head = git::head(&root).await.unwrap();
+        let mut merged = pr(&base, None);
+        merged.status = PrStatus::Merged;
+        advance_step(
+            &state,
+            &get(&state, id).await,
+            0,
+            None,
+            Some(merged),
+            Some(head.clone()),
+        )
+        .await
+        .unwrap();
+        let task = get(&state, id).await;
+        assert_eq!(task.phase, Phase::Merged);
+        assert_eq!(task.steps[0].head, Some(head));
+        assert_eq!(task.steps[0].changes_from, Some(base));
     }
 
     #[tokio::test]

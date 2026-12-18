@@ -160,8 +160,10 @@ different keys. Key help (`<prefix> + ?`) lists them under **No prefix**.
 | Where | Key | Action |
 | --- | --- | --- |
 | [Git status or log](../features/files-and-git.md#branch-changes) | `B` | Review the whole branch |
+| Step changes | `B` | Switch to Branch changes |
 | Branch changes | `s` / `o` | Return to status or open the log |
 | [Pull request task details](../agents/tasks.md#review-branch-changes) | `B` | Open Branch changes in the task's window |
+| [Pull request task details](../agents/tasks.md#review-branch-changes) | `S` | Show changes for the focused step button or the latest step with changes |
 
 ## VS Code keys
 

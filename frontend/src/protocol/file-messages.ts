@@ -135,7 +135,15 @@ export interface GitCommitDiffResult {
   files: CommitFileDiff[];
 }
 
+export interface StepRange {
+  base: string | null;
+  label: string;
+  from: string;
+  to: string;
+}
+
 export interface GitComparison extends GitCommitDiffResult {
+  includes_base: boolean;
   fingerprint: string;
   base: string;
   from: string;

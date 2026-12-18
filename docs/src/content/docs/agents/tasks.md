@@ -308,6 +308,21 @@ oodi takes you to the task's shell or another pane in the same window if
 the shell closed. If the whole window closed, oodi tells you why it can't
 open the view.
 
+To check a fix after a review, choose **View changes** on the fix step.
+The heading shows the step and its start and end commits. The first step
+with a commit starts at the workspace's original base. Later steps start
+where the previous step with a commit ended. Steps with no changes have
+no button.
+
+Press `S` to see the latest step with changes, or Tab to a step's **View
+changes** button and press `S` to see that step. Choose **Branch changes**
+or press `B` in the diff to see the whole branch.
+
+If the step merged the base, oodi excludes upstream changes when Git can
+reconstruct the merge cleanly. Otherwise a warning tells you the diff
+includes the merged base. If a commit disappeared or the history was
+rewritten, you can still switch to **Branch changes**.
+
 ## Questions
 
 Three settings say what agents do when something is unclear:
@@ -640,6 +655,7 @@ allows:
 | `a` | Add a review stage |
 | `D` | Remove the last review stage that hasn't started |
 | `g` | Go to the step's pane, when the details don't show its agent |
+| `S` | [View changes for a step](#review-branch-changes) |
 | `B` | [View changes](#review-branch-changes) in Git mode |
 | `o` | Open the agent's pane in the Panes view |
 | `h` | Show the chat, or the terminal instead |

@@ -322,6 +322,7 @@ interface TasksCtx {
   stageTo?: number;
   /** Set by a step report's Show more button: the step's index. */
   reportTo?: number;
+  changesTo?: number;
 }
 
 /** What the task detail's own keys act on. */
@@ -784,6 +785,31 @@ export function TasksView({
     headerAt,
     detail,
   };
+  const viewChanges = (detail: DetailKeys, index = -1) => {
+    const workspace = detail.step.changes!;
+    const step = detail.task.steps[index];
+    const paneId = paneExists(workspace.shell_pane)
+      ? workspace.shell_pane
+      : allSessions.flatMap((s) => s.windows).find((w) => w.id === workspace.window_id)?.panes[0]?.id;
+    if (!paneId) {
+      useStore.getState().showToast('Cannot show changes because the task window is closed.', 'error');
+      return;
+    }
+    onGoToPane(paneId);
+    useStore.getState().setFileBrowserOpen(
+      true,
+      workspace.worktree,
+      paneId,
+      step?.changes_from && step.head
+        ? {
+            label: `Step ${index + 1} · ${stepLabel(step)}`,
+            from: step.changes_from,
+            base: step.changes_base,
+            to: step.head,
+          }
+        : 'branch',
+    );
+  };
   const entries: PageKeyTable<TasksCtx> = [
     {
       action: 'next-section',
@@ -1204,16 +1230,22 @@ export function TasksView({
       label: 'view changes',
       when: inDetail((detail) => !!detail.step.changes),
       run: (ctx) => {
-        const workspace = ctx.detail!.step.changes!;
-        const paneId = paneExists(workspace.shell_pane)
-          ? workspace.shell_pane
-          : allSessions.flatMap((s) => s.windows).find((w) => w.id === workspace.window_id)?.panes[0]?.id;
-        if (!paneId) {
-          useStore.getState().showToast('Cannot show changes because the task window is closed.', 'error');
-          return;
-        }
-        onGoToPane(paneId);
-        useStore.getState().setFileBrowserOpen(true, workspace.worktree, paneId, 'branch');
+        viewChanges(ctx.detail!);
+      },
+    },
+    {
+      action: 'task-step-changes',
+      keys: ['S'],
+      label: 'view step changes',
+      when: inDetail((detail) => !!detail.step.changes && detail.task.steps.some((step) => !!step.changes_from)),
+      run: (ctx) => {
+        const detail = ctx.detail!;
+        const focused = document.activeElement?.closest<HTMLElement>('[data-step-changes]')?.dataset.stepChanges;
+        viewChanges(
+          detail,
+          ctx.changesTo ??
+            (focused ? Number(focused) : detail.task.steps.map((step) => !!step.changes_from).lastIndexOf(true)),
+        );
       },
     },
     {
@@ -1705,7 +1737,7 @@ interface DetailProps {
   act: (action: TaskAction) => Promise<void>;
   isBusy: (type: TaskAction['type']) => boolean;
   /** Runs a page key's action (`TasksView`'s table), confirming as its key does. */
-  run: (action: string, overrides?: { stageTo?: number; reportTo?: number }) => void;
+  run: (action: string, overrides?: { stageTo?: number; reportTo?: number; changesTo?: number }) => void;
   /** Its step actions, as the task's state allows. */
   step: StepAbilities;
   /** Tells the page whether its agent offers Fit to this screen. */
@@ -2046,6 +2078,7 @@ function TaskDetail({
           task={task}
           animate={animate}
           reports={{
+            changes: step.changes ? (index) => run('task-step-changes', { changesTo: index }) : undefined,
             open: reportsOpen,
             toggle: (step) => run('task-reports', { reportTo: step }),
             onToggleShown: (step, shown) => {
@@ -2406,6 +2439,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
     case 'step': {
       const { step } = row;
       const real = 'agent' in step ? step : undefined;
+      const index = real ? task.steps.indexOf(real) : -1;
       const agent = stepAgent(task, step);
       let state: string | null = null;
       if (!real) state = 'planned';
@@ -2416,13 +2450,26 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
         label,
         description: [agent && agentLabel(agent, real?.models, real?.launched), state].filter(Boolean).join(' · '),
         status: attention ?? (progress === 'done' ? ('success' as const) : undefined),
-        details: real && (real.launched || real.attempts.length > 0 || real.report) && (
+        details: real && (real.launched || real.attempts.length > 0 || real.report || real.changes_from) && (
           <VStack gap={0.5}>
             <StepStats task={task} step={real} />
+            {real.changes_from && real.head && reports?.changes && (
+              <div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="View changes"
+                  aria-label={`View changes for step ${index + 1}, ${label}`}
+                  data-agent-action="task-step-changes"
+                  data-step-changes={index}
+                  onClick={() => reports.changes?.(index)}
+                />
+              </div>
+            )}
             {real.report && (
               // Keyed by its id, so a new report reports its Show more again.
-              <div data-task-report key={reportIds(task)[task.steps.indexOf(real)]}>
-                <StepReport report={real.report} step={label} index={task.steps.indexOf(real)} reports={reports} />
+              <div data-task-report key={reportIds(task)[index]}>
+                <StepReport report={real.report} step={label} index={index} reports={reports} />
               </div>
             )}
           </VStack>
@@ -2466,6 +2513,7 @@ function StepStats({ task, step }: { task: Task; step: Step }) {
 
 /** The detail's step reports: which show all, and the page keys' handlers. */
 interface StepReports {
+  changes?: (index: number) => void;
   open: number[];
   toggle: (step: number) => void;
   onToggleShown: (step: number, shown: boolean) => void;

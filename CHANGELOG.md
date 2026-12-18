@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Review the changes from a single task step and switch to the whole branch
+  ([#506](https://github.com/oodi-dev/oodi/pull/506)).
 - Review Branch changes in Git mode or open them from a pull request task
   ([#505](https://github.com/oodi-dev/oodi/pull/505)).
 - Create a pull request task from a ready or accepted report with the report

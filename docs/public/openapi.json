@@ -15861,6 +15861,20 @@
             ],
             "description": "The commit the step ended on."
           },
+          "changes_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Start of the step diff, absent for steps with no changes."
+          },
+          "changes_base": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Base commit brought into the step, resolved at completion."
+          },
           "restarted": {
             "type": "boolean",
             "description": "An earlier agent started the step and was stopped."
