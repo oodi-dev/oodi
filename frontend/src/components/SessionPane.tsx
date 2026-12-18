@@ -98,7 +98,10 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const popupOpen = shownPopup !== undefined;
   const chatOverFocused = !!focusedPane?.chat && !chatHidden.has(focusedPane.id);
   const focusedAgentState = focusedPane?.agent_status.state ?? null;
-  const focusedUnread = focusedPane?.unread != null;
+  // Chats keep permission requests marked. A turn alert can outlive its waiting state.
+  const acknowledge = chatOverFocused
+    ? focusedPane?.unread?.neutral
+    : focusedPane?.unread != null || focusedAgentState === 'done';
   const attended = useWindowAttended();
 
   // Lazy-but-sticky pool membership. We don't mount *every* window's panes the
@@ -153,13 +156,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     const focusId = zoomedPaneId ?? activePaneId;
     // Don't steal focus into the terminal while the file browser occupies that pane.
     const browserOwnsActivePane = fileBrowserOpen && fileBrowserPaneId === focusId;
-    // Surfaces over the active pane (Neovim, editors, a chat) take focus themselves.
+    // Editors and browsers cover the pane.
     const nvimOwnsActivePane =
-      nvimPaneId === focusId ||
-      vscodePaneId === focusId ||
-      browserPaneId === focusId ||
-      !!focusedPane?.editor.shown ||
-      chatOverFocused;
+      nvimPaneId === focusId || vscodePaneId === focusId || browserPaneId === focusId || !!focusedPane?.editor.shown;
     if (
       settingsOpen ||
       overlay ||
@@ -174,9 +173,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       return;
     }
     // A hidden or unfocused tab must not mark the pane as seen.
-    if (attended && (focusedUnread || focusedAgentState === 'done')) {
+    if (attended && acknowledge) {
       send({ type: 'acknowledge_pane', pane_id: focusId });
     }
+    // A visible chat acknowledges the pane but keeps keyboard focus.
+    if (chatOverFocused) return;
     registryRef.current.get(focusId)?.focus();
     if (dialogClosed) {
       const id = window.setTimeout(() => registryRef.current.get(focusId)?.focus(), 0);
@@ -199,7 +200,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     settingsOpen,
     previewConfig,
     focusedAgentState,
-    focusedUnread,
+    acknowledge,
     attended,
     send,
     config,

@@ -229,7 +229,9 @@ When a task finishes, oodi adds its title and outcome to `log.md`.
 For a pull request, the entry includes the link and the implementer's
 reports. For an accepted report, it gives a short preview and the command
 `oodi task show ID --report` to read the full Markdown. oodi writes the entry
-before a dependent task in the epic starts its next step.
+before a dependent task in this or another epic starts its next step.
+If writing fails, oodi retries. Tasks in the same epic wait for the entry.
+Tasks in other epics can start without it.
 
 ## What agents get
 
@@ -242,8 +244,9 @@ Each agent's first prompt quotes the epic after the task's description:
   read when it needs them (`log.md` by its number of entries, and whether
   it holds a compaction's summary, as its first line is just the oldest
   entry's heading);
-- while `log.md` is listed by reference, the full log entries of direct
-  pull request dependencies in the epic;
+- log entries for direct pull request dependencies in any epic, in the
+  order you listed them. Entries from other epics name the source epic.
+  Including this epic's `log.md` in full skips only entries already in it;
 - commands to read accepted reports from direct dependencies, even
   those outside the epic;
 - the epic's other tasks, with their state and pull request. A task in
@@ -253,12 +256,16 @@ Each agent's first prompt quotes the epic after the task's description:
   one that needs you says why ("implementing, needs you: waiting for an
   answer").
 
-A step quotes the docs as committed when it launched, also after oodi
-restarts, so a step resumed later reads what it started with. A follow-up to
-an agent (a fix, a review's findings) carries only what changed in the docs
-since that agent's last prompt, as a diff, or the changed files' names when
-the diff is long. A `log.md` listed by reference that grew is listed again
-with its new count, without its new entries.
+If another epic compacted its log, the prompt includes its summary for
+tasks that lost their individual entries. If the epic was deleted or its
+log is unreadable, the prompt names the task without quoting its entry.
+
+After a restart, a step quotes the same commits of the docs and log
+entries it started with. A follow-up to an agent (a fix, a review's
+findings) carries only what changed in the docs since that agent's last
+prompt, as a diff, or the changed files' names when the diff is long.
+If a `log.md` listed by reference grew, the follow-up gives its new count
+without its new entries. Follow-ups skip other epics' logs.
 
 Docs are included in full by default. New epics list `log.md` by reference,
 though: it only grows, what merged is in the code, and decisions belong in

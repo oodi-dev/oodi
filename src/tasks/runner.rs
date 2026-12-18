@@ -442,11 +442,28 @@ struct Poll {
 
 type Need = Option<(AttentionReason, Option<String>, Option<Uuid>)>;
 
+/// A failed write blocks only tasks sharing that log. A dependency that
+/// finished after logging ran still needs a chance to write its entry.
+fn waits_for_log(
+    task: &Task,
+    unlogged: &HashMap<TaskId, crate::epics::EpicId>,
+    failed: &HashSet<TaskId>,
+) -> bool {
+    let Some(epic) = task.epic else {
+        return false;
+    };
+    task.dependencies.iter().any(|d| {
+        unlogged
+            .get(&d.task)
+            .is_some_and(|&source| source == epic || !failed.contains(&d.task))
+    })
+}
+
 impl Runner {
     async fn pass(&mut self, state: &AppState) {
         state.read().await.tasks.settle_dependencies();
         // Before any step launches, so a dependent's prompt has the entry.
-        crate::epics::log::log_finished(state).await;
+        let failed = crate::epics::log::log_finished(state).await;
         // Planners hear of finished tasks once their entries are logged.
         crate::epics::planner::tend(state, &mut self.planners).await;
         // A planner's launch grace ends, or its program exits, without a broadcast.
@@ -454,10 +471,10 @@ impl Runner {
         let tasks = state.read().await.tasks.list_placed();
         // From the list steps launch from: a task finished since the logging
         // above is unlogged here too.
-        let unlogged: HashSet<(TaskId, Option<crate::epics::EpicId>)> = tasks
+        let unlogged = tasks
             .iter()
             .filter(|t| crate::epics::log::unlogged(t))
-            .map(|t| (t.id, t.epic))
+            .filter_map(|t| Some((t.id, t.epic?)))
             .collect();
         self.watches.retain(|(id, index), _| {
             tasks
@@ -472,13 +489,7 @@ impl Runner {
             }
             // A merge the runner saw, before cleanup ends the task.
             announce(state, task.id, Announcing::Merged).await;
-            // Its epic's log lacks a dependency's entry, so it waits.
-            if task.epic.is_some()
-                && task
-                    .dependencies
-                    .iter()
-                    .any(|d| unlogged.contains(&(d.task, task.epic)))
-            {
+            if waits_for_log(&task, &unlogged, &failed) {
                 continue;
             }
             if task.phase.finished() || task.attention.as_ref().is_some_and(|a| a.reason.holds()) {
@@ -2797,28 +2808,45 @@ mod tests {
         assert_eq!(implement.kind, StepKind::Implement);
     }
 
+    #[test]
+    fn another_epics_dependency_finished_after_logging_waits_one_pass() {
+        let mut task = task_of(&[]);
+        task.epic = Some(1);
+        task.dependencies.push(Dependency {
+            task: 42,
+            on_cancel: OnCancel::Unblock,
+        });
+        let unlogged = HashMap::from([(42, 2)]);
+        assert!(waits_for_log(&task, &unlogged, &HashSet::new()));
+        assert!(!waits_for_log(&task, &HashMap::new(), &HashSet::new()));
+    }
+
     #[tokio::test]
     async fn dependents_wait_until_the_log_entry_is_committed() {
         let scratch = crate::epics::Scratch::new();
         let mgr = super::super::tests::manager();
         mgr.epics.set_dir(scratch.path().to_path_buf());
         let state: AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        let new = crate::epics::control::NewEpic {
-            title: "Ship it".into(),
-            body: String::new(),
-            ..Default::default()
+        let new = async || {
+            let spec = crate::epics::control::NewEpic {
+                title: "Ship it".into(),
+                body: String::new(),
+                ..Default::default()
+            };
+            crate::epics::control::create(&state, Default::default(), spec)
+                .await
+                .unwrap()
+                .epic
+                .epic
+                .id
         };
-        let epic = crate::epics::control::create(&state, Default::default(), new)
-            .await
-            .unwrap()
-            .epic
-            .epic
-            .id;
-        let (upstream, dependent, outside) = {
+        let epic = new().await;
+        let other = new().await;
+        let (upstream, dependent, cross, outside) = {
             let mgr = state.read().await;
             let spec = super::super::tests::spec;
             let new = || create(&mgr, spec()).unwrap();
-            (new(), new(), new())
+            (new(), new(), new(), new())
         };
         state.read().await.tasks.update(upstream, |t| {
             t.epic = Some(epic);
@@ -2843,7 +2871,7 @@ mod tests {
         {
             let mgr = state.read().await;
             mgr.tasks.update(dependent, |t| held(t, Some(epic)));
-            // Only a dependent in the same epic quotes its log.
+            mgr.tasks.update(cross, |t| held(t, Some(other)));
             mgr.tasks.update(outside, |t| held(t, None));
         }
         let poll = || Poll {
@@ -2861,11 +2889,13 @@ mod tests {
         std::fs::rename(dir.join(".git"), dir.join("git-away")).unwrap();
         let mut runner = Runner::default();
         runner.polled.insert(dependent, poll());
+        runner.polled.insert(cross, poll());
         runner.polled.insert(outside, poll());
         runner.pass(&state).await;
         assert_eq!(logged().await, None);
         assert_eq!(log(), "");
         assert!(!runner.polled[&dependent].held, "the dependent went on");
+        assert!(runner.polled[&cross].held);
         assert!(runner.polled[&outside].held);
         // Once it is again, the entry is committed, and the dependent goes on.
         std::fs::rename(dir.join("git-away"), dir.join(".git")).unwrap();
@@ -2873,6 +2903,7 @@ mod tests {
         assert_eq!(logged().await, Some(epic));
         assert!(log().contains(&format!("#{upstream} ")), "{}", log());
         assert!(runner.polled[&dependent].held);
+        assert!(runner.polled[&cross].held);
     }
 
     #[cfg(unix)]

@@ -15068,7 +15068,7 @@
       },
       "Quoted": {
         "type": "object",
-        "description": "What a prompt quoted from an epic: its docs at `commit`, those in\n`by_reference` by path and first line only, and, with `log.md` by\nreference, the log entries of `dependencies`. Saved with the step, so a\nstep resumed after a restart quotes the same, whatever changed since.",
+        "description": "The epic docs and log entries a prompt quoted. Docs in `by_reference`\nare listed by path and first line. The step keeps this record so a\nrestart can reproduce the prompt from the same commits.",
         "required": [
           "epic",
           "commit"
@@ -15087,12 +15087,12 @@
             },
             "uniqueItems": true
           },
-          "dependencies": {
+          "entries": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/u64"
+              "$ref": "#/components/schemas/QuotedEntry"
             },
-            "description": "The task's direct pull request dependencies in the epic, whose entries it\nquotes while `log.md` is by reference."
+            "description": "Direct dependencies in user order. Skip separate entries from\nthis epic when its `log.md` is included in full."
           },
           "tokens": {
             "type": [
@@ -15102,6 +15102,29 @@
             "format": "int64",
             "description": "Estimated tokens of the docs and log entries it quoted in full.",
             "minimum": 0
+          }
+        }
+      },
+      "QuotedEntry": {
+        "type": "object",
+        "description": "A direct pull request dependency and the log its entry comes from.",
+        "required": [
+          "task",
+          "epic"
+        ],
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/u64"
+          },
+          "epic": {
+            "$ref": "#/components/schemas/u64"
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for the task's own epic or an unavailable log."
           }
         }
       },
@@ -16475,7 +16498,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/u64",
-                "description": "The epic whose log has its entry, once it finished in one."
+                "description": "The epic that logged this task or was deleted while it belonged to it."
               },
               {
                 "type": "null"

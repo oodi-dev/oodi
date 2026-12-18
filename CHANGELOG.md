@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Agents in an epic get log entries from direct pull request dependencies
+  in other epics ([#507](https://github.com/oodi-dev/oodi/pull/507)).
 - Review the changes from a single task step and switch to the whole branch
   ([#506](https://github.com/oodi-dev/oodi/pull/506)).
 - Review Branch changes in Git mode or open them from a pull request task
@@ -25,6 +27,12 @@ actions, saved state, and API types can change in any release.
   and `oodi task accept` to release dependent tasks. Existing tasks and profiles
   reset to manual merging
   ([#501](https://github.com/oodi-dev/oodi/pull/501)).
+
+### Changed
+
+- Agents notify you as soon as they are waiting on background work and
+  name what is still running
+  ([#508](https://github.com/oodi-dev/oodi/pull/508)).
 
 ### Fixed
 

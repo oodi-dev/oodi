@@ -2426,12 +2426,19 @@ compactions: number,
 owner: string | null, };
 
 // prettier-ignore
+export type QuotedEntry = { task: number, epic: number,
+/**
+ * Absent for the task's own epic or an unavailable log.
+ */
+commit: string | null, };
+
+// prettier-ignore
 export type Quoted = { epic: number, commit: string, by_reference: Array<string>,
 /**
- * The task's direct pull request dependencies in the epic, whose entries it
- * quotes while `log.md` is by reference.
+ * Direct dependencies in user order. Skip separate entries from
+ * this epic when its `log.md` is included in full.
  */
-dependencies: Array<number>,
+entries: Array<QuotedEntry>,
 /**
  * Estimated tokens of the docs and log entries it quoted in full.
  */
@@ -2612,7 +2619,7 @@ promoted: boolean,
  */
 epic: number | null,
 /**
- * The epic whose log has its entry, once it finished in one.
+ * The epic that logged this task or was deleted while it belonged to it.
  */
 epic_logged: number | null,
 /**
@@ -2746,7 +2753,7 @@ promoted: boolean,
  */
 epic: number | null,
 /**
- * The epic whose log has its entry, once it finished in one.
+ * The epic that logged this task or was deleted while it belonged to it.
  */
 epic_logged: number | null,
 /**

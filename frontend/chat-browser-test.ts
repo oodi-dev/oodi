@@ -1111,25 +1111,66 @@ try {
   assert.equal(outcome.screen, 'You said: from automation');
 
   // Background work outlives its turn: the agent waits, then resumes by itself.
-  await say(page, claude, 'start background work');
-  const waiting = surface(page, claude).locator('[data-chat-waiting]');
-  await waiting.waitFor();
-  assert.equal(await waiting.innerText(), 'Waiting on 1 shell');
-  await waitState(page, claude, 'waiting');
-  const listed = (await (await page.request.get(`${url}/api/agents`)).json()) as {
-    pane_id: string;
-    status: { background: string | null };
-  }[];
-  assert.equal(listed.find((a) => a.pane_id === claude)?.status.background, '1 shell');
-  // Its own resumption would look like a waited-for prompt's turn.
-  const busy = await page.request.post(`${url}/api/panes/${claude}/prompt`, {
-    data: { prompt: 'hi', timeout_ms: 1_000 },
-  });
-  assert.equal(busy.status(), 409, await busy.text());
-  writeFileSync(join(agents, 'background-done'), '');
-  await shows(page, claude, 'The background job finished.');
-  await waitState(page, claude, 'done');
-  await waiting.waitFor({ state: 'detached' });
+  for (const resumeWhileAway of [false, true]) {
+    await say(page, claude, 'start background work');
+    const waiting = surface(page, claude).locator('[data-chat-waiting]');
+    await waiting.waitFor();
+    assert.equal(await waiting.innerText(), 'Waiting on 1 shell');
+    await waitState(page, claude, 'waiting');
+    const listed = (await (await page.request.get(`${url}/api/agents`)).json()) as {
+      pane_id: string;
+      status: { background: string | null };
+    }[];
+    assert.equal(listed.find((a) => a.pane_id === claude)?.status.background, '1 shell');
+    // Look away while the Stop hook arrives, then read the waiting chat.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      window.dispatchEvent(new Event('blur'));
+    });
+    await settled(page);
+    const stop = await page.request.post(`${url}/api/panes/${claude}/notify`, {
+      data: { agent: 'claude', hook_event_name: 'Stop', last_assistant_message: 'Watching CI' },
+    });
+    assert.equal(stop.status(), 204);
+    const toast = page.locator('[data-btm-toast]').filter({ hasText: 'Claude is waiting on 1 shell' });
+    await toast.waitFor({ timeout: 5000 });
+    assert.match(await toast.innerText(), /Watching CI/);
+    const unread = () =>
+      page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const session = useStore.getState().allSessions[0];
+        const win = session.windows[session.active_window];
+        return win.panes[win.active_pane].unread != null;
+      });
+    assert(await unread());
+    const returnToChat = async () => {
+      await page.evaluate(() => {
+        delete (document as { hasFocus?: unknown }).hasFocus;
+        window.dispatchEvent(new Event('focus'));
+      });
+      await until('waiting chat acknowledged', async () => !(await unread()));
+      await toast.waitFor({ state: 'detached', timeout: 5000 });
+    };
+    if (!resumeWhileAway) {
+      await returnToChat();
+      assert.equal(await agentState(page, claude), 'waiting');
+    }
+
+    // Its own resumption would look like a waited-for prompt's turn.
+    const busy = await page.request.post(`${url}/api/panes/${claude}/prompt`, {
+      data: { prompt: 'hi', timeout_ms: 1_000 },
+    });
+    assert.equal(busy.status(), 409, await busy.text());
+    writeFileSync(join(agents, 'background-done'), '');
+    await shows(page, claude, 'The background job finished.');
+    await waitState(page, claude, 'done');
+    await waiting.waitFor({ state: 'detached' });
+
+    if (resumeWhileAway) {
+      assert(await unread());
+      await returnToChat();
+    }
+  }
 
   // The terminal under the chat shows the transcript too.
   await surface(page, claude).getByRole('button', { name: 'Show the terminal', exact: true }).click();
