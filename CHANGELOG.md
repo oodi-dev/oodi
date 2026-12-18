@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.255] - 2026-12-18
+
 ### Changed
 
 - Git mode opens faster in large repositories with few changes
