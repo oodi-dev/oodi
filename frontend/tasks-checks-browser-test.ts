@@ -489,14 +489,23 @@ try {
     const form = page.getByRole('dialog', { name: 'New task' });
     const followUp = page.locator(`[data-task-detail="${source}"]`).getByRole('button', { name: 'Create task from report' });
     const field = (name: string) => form.getByRole('textbox', { name });
+    const visitReport = async () => {
+      // A saved repository matching the report would mask a missing prefill.
+      await page.evaluate((other) => {
+        const defaults = JSON.parse(localStorage.getItem('oodi-task-defaults') ?? '{}');
+        localStorage.setItem('oodi-task-defaults', JSON.stringify({ ...defaults, repo: other }));
+      }, path.join(parent, 'other'));
+      await page.goto(`${url}/agents/tasks/${source}`);
+      await followUp.waitFor({ timeout: 30_000 });
+    };
     const checkRepository = async () => {
       assert.equal(realpathSync(await field('Repository').inputValue()), repo);
       assert.equal(await field('Base branch').inputValue(), 'main');
     };
     let next: string;
     if (epic) {
-      await page.goto(`${url}/agents/tasks/${source}`);
-      await followUp.click({ timeout: 30_000 });
+      await visitReport();
+      await followUp.click();
       await form.getByRole('combobox', { name: 'Outcome' }).getByText('Pull request').waitFor();
       await form.getByRole('combobox', { name: 'Epic' }).getByText(/Greetings/).waitFor();
       await form.locator(`[data-task-dependency="${source}"]`).waitFor();
@@ -532,8 +541,7 @@ try {
     await action(Number(next), { type: 'cancel' });
     if (epic) {
       cli('epic', 'close', epic);
-      await page.goto(`${url}/agents/tasks/${source}`);
-      await followUp.waitFor();
+      await visitReport();
       await press('N');
       await form.locator(`[data-task-dependency="${source}"]`).waitFor();
       await checkRepository();
