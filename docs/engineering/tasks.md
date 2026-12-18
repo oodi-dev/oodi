@@ -182,7 +182,8 @@ the step so the same agent can retry. Other summaries still use `trimmed`.
 Task agents run in local panes, including team members' panes, so they
 use the same GET as `task show`. Guest tokens cannot read arbitrary tasks.
 
-`prompts::launch` looks up direct dependencies when each new agent starts,
+`prompts::report_references` reads direct dependencies under one task lock
+without copying their histories. It runs when each new agent starts,
 including replacement agents and tasks outside epics. It lists only accepted
 reports still available, with their task numbers, titles and read commands.
 Follow-ups skip the list. Deleting a task removes its report even if its

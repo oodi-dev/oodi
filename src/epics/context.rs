@@ -323,13 +323,14 @@ fn other_line(task: &Task) -> String {
 
 /// Epic `id`'s tasks but `except`, as they stand now.
 pub(crate) async fn others(state: &AppState, id: EpicId, except: Option<u64>) -> Vec<String> {
-    let mut tasks = state.read().await.tasks.list();
-    tasks.sort_by_key(|t| t.id);
-    tasks
-        .iter()
-        .filter(|t| t.epic == Some(id) && Some(t.id) != except)
-        .map(other_line)
-        .collect()
+    state.read().await.tasks.with_tasks(|tasks| {
+        let mut others: Vec<_> = tasks
+            .iter()
+            .filter(|t| t.epic == Some(id) && Some(t.id) != except)
+            .collect();
+        others.sort_unstable_by_key(|t| t.id);
+        others.into_iter().map(other_line).collect()
+    })
 }
 
 /// What epic `id` would have a prompt quote now: its folder's head, with
@@ -381,18 +382,12 @@ pub async fn quote_for(
     let Some(id) = task.epic else {
         return Ok(None);
     };
-    let dependencies = {
-        let mgr = state.read().await;
-        task.dependencies
-            .iter()
-            .map(|d| d.task)
-            .filter(|dep| {
-                mgr.tasks
-                    .get(*dep)
-                    .is_some_and(|t| t.epic == Some(id) && t.outcome != Outcome::Report)
-            })
+    let dependencies = state.read().await.tasks.with_tasks(|tasks| {
+        task.direct_dependencies(tasks)
+            .filter(|t| t.epic == Some(id) && t.outcome != Outcome::Report)
+            .map(|t| t.id)
             .collect()
-    };
+    });
     quote(state, id, dependencies).await.map(Some)
 }
 

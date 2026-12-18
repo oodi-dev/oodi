@@ -670,7 +670,12 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         Ok(epic) => epic,
         Err(error) => return (StatusCode::CONFLICT, error).into_response(),
     };
-    let mut prompt = prompts::launch(&state.read().await.tasks, &task, step, epic);
+    let reports = state
+        .read()
+        .await
+        .tasks
+        .with_tasks(|tasks| prompts::report_references(&task, tasks));
+    let mut prompt = prompts::launch(&task, step, epic, reports);
     // The folder of the epic it quotes, which follow-ups check it has.
     let epic_dir = {
         let mgr = state.read().await;

@@ -186,13 +186,10 @@ fn diff(task: &Placed) -> String {
     )
 }
 
-/// Add live report references only when launching a new agent.
-pub fn launch(tasks: &super::Tasks, task: &Placed, step: &Step, mut context: Context) -> String {
+/// Read only the titles of delivered reports while the task store is locked.
+pub fn report_references(task: &super::Task, tasks: &[super::Task]) -> String {
     let mut reports = String::new();
-    for dependency in &task.dependencies {
-        let Some(source) = tasks.get(dependency.task) else {
-            continue;
-        };
+    for source in task.direct_dependencies(tasks) {
         if !source.accepted || source.phase != super::Phase::Done || source.report_text().is_none()
         {
             continue;
@@ -210,6 +207,11 @@ pub fn launch(tasks: &super::Tasks, task: &Placed, step: &Step, mut context: Con
             source.id
         ));
     }
+    reports
+}
+
+/// Add live report references only when launching a new agent.
+pub fn launch(task: &Placed, step: &Step, mut context: Context, mut reports: String) -> String {
     if !reports.is_empty() {
         if let Some(block) = context.block {
             reports.push('\n');
@@ -949,37 +951,41 @@ mod tests {
 
     #[test]
     fn new_agents_only_get_live_accepted_report_references() {
-        let mgr = super::super::tests::manager();
-        let id = create(&mgr, super::super::tests::spec()).unwrap();
         let mut task = task(Fixer::Implementer);
-        task.dependencies = [id, 999]
+        task.dependencies = [2, 999, 1]
             .map(|task| Dependency {
                 task,
                 on_cancel: OnCancel::Unblock,
             })
             .into();
-        mgr.tasks.update(id, |source| {
-            source.outcome = Outcome::Report;
-            source.phase = Phase::Canceled;
-            let mut step = Step::new(StepKind::Implement, None, source.implementer.clone());
-            step.report = Some(Report {
-                kind: ReportKind::Done,
-                summary: "Do not quote".into(),
-                findings: None,
-                by_user: false,
-            });
-            source.steps.push(step);
+        let mut source = super::super::tests::task(1, Phase::Canceled);
+        source.outcome = Outcome::Report;
+        let mut research = Step::new(StepKind::Implement, None, source.implementer.clone());
+        research.report = Some(Report {
+            kind: ReportKind::Done,
+            summary: "Do not quote".into(),
+            findings: None,
+            by_user: false,
         });
+        source.steps.push(research);
         let step = Step::new(StepKind::Review, Some(0), task.implementer.clone());
-        let prompt = || launch(&mgr.tasks, &task, &step, Context::default());
-        assert!(!prompt().contains("--report"));
-        mgr.tasks.update(id, |source| source.phase = Phase::Done);
-        assert!(!prompt().contains("--report"));
-        mgr.tasks.update(id, |source| source.accepted = true);
-        let text = prompt();
-        assert!(text.contains(&format!(
-            "Task {id}, Fix it — `oodi task show {id} --report`"
-        )));
+        let prompt = |tasks: &[Task]| {
+            launch(
+                &task,
+                &step,
+                Context::default(),
+                report_references(&task, tasks),
+            )
+        };
+        assert!(!prompt(std::slice::from_ref(&source)).contains("--report"));
+        source.phase = Phase::Done;
+        assert!(!prompt(std::slice::from_ref(&source)).contains("--report"));
+        source.accepted = true;
+        let mut other = source.clone();
+        other.id = 2;
+        other.title = "Other\nreport".into();
+        let text = prompt(&[source, other]);
+        assert!(text.contains("- Task 2, Other report — `oodi task show 2 --report`\n- Task 1, Fix it — `oodi task show 1 --report`"));
         assert!(!text.contains("999") && !text.contains("Do not quote"));
         assert!(!follow_up(
             &task,

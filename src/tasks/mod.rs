@@ -1289,6 +1289,16 @@ impl Task {
             }
     }
 
+    /// Existing direct dependencies in the order the user specified.
+    pub(crate) fn direct_dependencies<'a>(
+        &'a self,
+        tasks: &'a [Task],
+    ) -> impl Iterator<Item = &'a Task> {
+        self.dependencies
+            .iter()
+            .filter_map(|d| tasks.iter().find(|t| t.id == d.task))
+    }
+
     /// Latest complete report, excluding findings and skipped steps.
     pub fn report_text(&self) -> Option<&str> {
         self.steps
