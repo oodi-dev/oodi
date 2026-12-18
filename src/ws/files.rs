@@ -310,6 +310,44 @@ async fn dispatch(request: &ClientMessage, state: &FilesState) -> ServerMessage 
                 Err(e) => error_response(id, &e),
             }
         }
+        "git_compare" => {
+            let Some(cwd) = request.payload["cwd"].as_str() else {
+                return error_response(id, "Expected a working directory");
+            };
+            let root = match fs_ops::validate_path(&root, cwd) {
+                Ok(root) => root,
+                Err(e) => return error_response(id, &e),
+            };
+            let endpoints = match serde_json::from_value(request.payload.clone()) {
+                Ok(value) => value,
+                Err(e) => return error_response(id, &e.to_string()),
+            };
+            let bases = state
+                .app
+                .read()
+                .await
+                .workspaces
+                .list()
+                .into_iter()
+                .filter(|ws| ws.phase != crate::workspaces::WorkspacePhase::CleanedUp)
+                .filter_map(|ws| Some((ws.worktree?.into(), ws.base?)))
+                .collect();
+            match file_git::git_compare(
+                root,
+                endpoints,
+                bases,
+                diff_context_lines(&request.payload),
+            )
+            .await
+            {
+                Ok(payload) => ServerMessage {
+                    id,
+                    msg_type: "git_compare_result".to_string(),
+                    payload,
+                },
+                Err(e) => error_response(id, &e),
+            }
+        }
         "git_commit_diff" => {
             let commit_id = request
                 .payload

@@ -74,7 +74,7 @@ try {
   await detail.locator('[data-task-step="fix"]').getByText('Revise 1', { exact: true }).waitFor();
   await detail.locator('[data-timeline-segment="research"]').first().waitFor();
   await detail.locator('[data-timeline-segment="revise"]').first().waitFor();
-  assert.doesNotMatch(await detail.innerText(), /pull request|merge|checks|implementer/i);
+  assert.doesNotMatch(await detail.innerText(), /pull request|merge|checks|implementer|view changes/i);
   await detail.getByRole('button', { name: 'Add review' }).click();
   const review = page.getByRole('dialog', { name: /Add a review stage/ });
   await review.getByRole('combobox', { name: 'Revisions' }).click();

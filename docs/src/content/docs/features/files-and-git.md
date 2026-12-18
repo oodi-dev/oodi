@@ -61,12 +61,33 @@ uppercase letter.
 | `d` / `D`           | Discard the file's changes / all unstaged changes (asks first) |
 | `c`                 | Commit: subject and body, `Ctrl+Enter` to confirm   |
 | `Enter`             | Open the file in the editor, at the first change    |
+| `B`                 | Branch changes from status or the log               |
 | `o`                 | Log: the latest 200 commits with their diffs; `s` returns |
 | `w`                 | Ignore whitespace in diffs                          |
 | `+` / `-` / `0`     | More / fewer / default context lines                |
 | `/`                 | Filter files, or commits in the log                 |
 | `Tab`, `h` / `l`    | Fold and unfold sections                            |
 | `q`, `Esc`          | Close                                               |
+
+### Branch changes
+
+Press `B` or choose **Branch changes** to review the whole branch. Select a
+file to jump to its patch. **Uncommitted** marks files with staged, unstaged
+or untracked changes. The view refreshes as you work. If a refresh fails,
+the last diff stays visible with a warning while oodi retries. Press `s` for
+status or `o` for the log.
+
+The comparison starts at the last common commit of HEAD and the base.
+When you merge the base into your branch, changes you pulled in from the
+base drop out of the diff.
+Tasks and workspaces use their recorded base, including a tag or commit
+chosen with `--ref`. Elsewhere, oodi uses the default branch recorded by
+the remote, such as `origin/HEAD`. With multiple remotes, oodi uses `origin`.
+It prefers the remote-tracking branch (such as `origin/main`) over a local
+copy and never fetches to open the view.
+If the default is unknown, run `git remote set-head origin --auto` after
+fetching, replacing `origin` with your remote's name if needed.
+Unrelated histories have no common commit to compare from.
 
 ### Branches, remotes, stashes
 

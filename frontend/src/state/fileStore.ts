@@ -12,7 +12,7 @@ import type {
 } from '../protocol/file-messages';
 
 export type SearchMode = 'off' | 'files' | 'content';
-export type GitView = 'status' | 'log';
+export type GitView = 'status' | 'log' | 'branch';
 
 export interface YankRegister {
   paths: string[];

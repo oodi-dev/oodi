@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
@@ -7,7 +8,7 @@ import { Token } from '@astryxdesign/core/Token';
 import { ChevronLeft, X } from 'lucide-react';
 import { useFileSocket } from '@/hooks/useFileSocket';
 import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize';
-import { useFileStore } from '@/state/fileStore';
+import { useFileStore, type GitView } from '@/state/fileStore';
 import { useStore } from '@/state/store';
 import { FileTree } from './files/FileTree';
 import { FilePreview, renderedKind } from './files/FilePreview';
@@ -15,7 +16,7 @@ import { Breadcrumb } from './files/Breadcrumb';
 import { GitModeHeader } from './files/GitModeHeader';
 import { filterGitLog } from '@/lib/gitGraph';
 import { GitHistory } from './files/GitHistory';
-import { GitCommitDiffPreview } from './files/GitCommitDiffPreview';
+import { BranchChanges, GitCommitDiffPreview } from './files/GitCommitDiffPreview';
 import { GitCommitModal } from './files/GitCommitModal';
 import { GitPopup, type GitPopupKind } from './files/GitPopup';
 import { CreateEntryModal } from './files/CreateEntryModal';
@@ -132,6 +133,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const fileContent = useFileStore((s) => s.fileContent);
   const isGitMode = useFileStore((s) => s.isGitMode);
   const gitView = useFileStore((s) => s.gitView);
+  const branchChanges = isGitMode && gitView === 'branch';
   const treeDepth = useFileStore((s) => s.treeDepth);
   const gitStatus = useFileStore((s) => s.gitStatus);
   const gitLog = useFileStore((s) => s.gitLog);
@@ -363,16 +365,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   }, [store]);
 
   const enterGitMode = useCallback(
-    async (path: string) => {
+    async (path: string, view: GitView = 'status') => {
+      // Reloading removes the focused Status button until the repository is known.
+      if (store.getState().gitView === 'branch') rootRef.current?.focus({ preventScroll: true });
       const gen = ++gitGenRef.current;
       store.getState().setIsGitMode(true);
-      store.getState().setGitView('status');
+      store.getState().setGitView(view);
       store.getState().setGitFocusedIndex(0);
       store.getState().setGitLogFocusedIndex(0);
       store.getState().setGitStatus(null);
       store.getState().setGitLog(null);
       store.getState().setGitDiff(null);
       store.getState().setGitCommitDiff(null);
+      if (view === 'branch') return;
       try {
         const resp = await fileSend('git_status', { path, include_diff_stats: true });
         if (gen !== gitGenRef.current) return;
@@ -752,6 +757,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (initialized.current) return;
     initialized.current = true;
     const startPath = cwd || '/';
+    if (fileBrowserInitialMode === 'branch') {
+      store.getState().setCurrentPath(startPath);
+      store.getState().setIsFilterActive(false);
+      store.getState().setSearchMode('off');
+      setBrowserReady(true);
+      return;
+    }
     const focusFile = fileBrowserInitialMode === 'files' ? (fileBrowserFocusFile ?? undefined) : undefined;
     if (focusFile) {
       store.getState().setIsFilterActive(false);
@@ -762,8 +774,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
   useEffect(() => {
     if (!browserReady) return;
-    if (fileBrowserInitialMode === 'git') {
-      void enterGitMode(currentPath);
+    if (fileBrowserInitialMode === 'git' || fileBrowserInitialMode === 'branch') {
+      void enterGitMode(currentPath, fileBrowserInitialMode === 'branch' ? 'branch' : 'status');
     } else {
       store.getState().setIsGitMode(false);
       store.getState().setGitDiff(null);
@@ -997,6 +1009,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       if (
         e.key === 'm' &&
         !narrow &&
+        !branchChanges &&
         !isFilterActive &&
         searchMode === 'off' &&
         !e.ctrlKey &&
@@ -1010,6 +1023,26 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
       // Git mode keybindings
       if (isGitMode) {
+        if (!isFilterActive && !isChord(e) && e.key === 'B' && gitStatus?.is_repo) {
+          e.preventDefault();
+          // The focused list or commit preview is about to disappear.
+          rootRef.current?.focus({ preventScroll: true });
+          store.getState().setGitView('branch');
+          return;
+        }
+        if (gitView === 'branch') {
+          if (e.ctrlKey && (e.key === 'd' || e.key === 'u')) {
+            e.preventDefault();
+            scrollFilePreview(e.key === 'd' ? 1 : -1);
+          } else if (!isChord(e) && ['s', 'o', '+', '-', '0', 'q'].includes(e.key)) {
+            e.preventDefault();
+            if (e.key === 's') void enterGitMode(currentPath);
+            if (e.key === 'o') void enterGitMode(currentPath, 'log');
+            if (['+', '-', '0'].includes(e.key)) setDiffContext((lines) => nextDiffContext(e.key, lines));
+            if (e.key === 'q') exitGitMode();
+          }
+          return;
+        }
         if (gitView === 'log') {
           const visibleCommits = filterGitLog(gitLog?.commits ?? [], isFilterActive ? filterQuery : '');
           const lastIndex = Math.max(visibleCommits.length - 1, 0);
@@ -1518,6 +1551,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     showIgnored,
     isGitMode,
     gitView,
+    branchChanges,
     gitStatus,
     gitLog,
     gitDiff,
@@ -1531,6 +1565,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     insertPath,
     openPath,
     onClose,
+    enterGitMode,
     exitGitMode,
     closeLogFilter,
     applyFilterQuery,
@@ -1610,27 +1645,35 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       ? GIT_EXIT_HINTS
       : isFilterActive
         ? GIT_FILTER_HINTS
-        : gitView === 'log'
-          ? [...GIT_LOG_HINTS, diffContextHint, ...GIT_LOG_TAIL_HINTS]
-          : [
-              ...GIT_STATUS_HINTS,
-              {
-                keys: ['w'],
-                label: (
-                  <Text
-                    type="code"
-                    size="sm"
-                    color={ignoreAllSpace ? 'inherit' : 'disabled'}
-                    className={clsx(ignoreAllSpace && 'text-cyan-vivid')}
-                    style={{ fontVariantLigatures: 'none' }}
-                  >
-                    -w/--ignore-all-space
-                  </Text>
-                ),
-              },
+        : branchChanges
+          ? [
+              { keys: ['s'], label: 'status' },
+              { keys: ['o'], label: 'log' },
+              { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' },
               diffContextHint,
-              ...GIT_STATUS_TAIL_HINTS,
+              ...GIT_EXIT_HINTS,
             ]
+          : gitView === 'log'
+            ? [...GIT_LOG_HINTS, diffContextHint, ...GIT_LOG_TAIL_HINTS]
+            : [
+                ...GIT_STATUS_HINTS,
+                {
+                  keys: ['w'],
+                  label: (
+                    <Text
+                      type="code"
+                      size="sm"
+                      color={ignoreAllSpace ? 'inherit' : 'disabled'}
+                      className={clsx(ignoreAllSpace && 'text-cyan-vivid')}
+                      style={{ fontVariantLigatures: 'none' }}
+                    >
+                      -w/--ignore-all-space
+                    </Text>
+                  ),
+                },
+                diffContextHint,
+                ...GIT_STATUS_TAIL_HINTS,
+              ]
     : searchMode !== 'off' || isFilterActive
       ? queryHints()
       : [
@@ -1690,6 +1733,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             label={`${yankRegister.paths.length} ${yankRegister.mode === 'cut' ? 'to move' : 'to copy'}`}
           />
         )}
+        {isGitMode && (branchChanges || gitStatus?.is_repo) && !isFilterActive && (
+          <Button
+            size="sm"
+            variant="secondary"
+            label={branchChanges ? 'Status' : 'Branch changes'}
+            onClick={() => (branchChanges ? void enterGitMode(currentPath) : store.getState().setGitView('branch'))}
+          />
+        )}
         <IconButton label="Close file browser" icon={<X />} variant="ghost" size="sm" onClick={onClose} />
       </HStack>
 
@@ -1699,7 +1750,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             'min-h-0 min-w-0 overflow-hidden',
             narrow ? 'flex-1' : 'flex-none',
             narrow && previewShown && 'hidden',
-            previewFullscreen && 'hidden',
+            (previewFullscreen || branchChanges) && 'hidden',
           )}
           style={narrow ? undefined : { width: `${sidebarRatio * 100}%` }}
         >
@@ -1728,7 +1779,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             </>
           )}
         </VStack>
-        {!narrow && !previewFullscreen && (
+        {!narrow && !previewFullscreen && !branchChanges && (
           <div
             role="separator"
             aria-orientation="vertical"
@@ -1743,10 +1794,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         <VStack
           className={clsx(
             'file-preview-scroll file-preview-content min-h-0 min-w-0 flex-1',
-            narrow && !previewShown && 'hidden',
+            narrow && !previewShown && !branchChanges && 'hidden',
           )}
         >
-          {narrow && (
+          {narrow && !branchChanges && (
             <HStack vAlign="center" className="flex-none border-b border-border px-1">
               <IconButton
                 label="Back to list"
@@ -1757,7 +1808,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               />
             </HStack>
           )}
-          {isGitMode && gitView === 'log' ? <GitCommitDiffPreview /> : <FilePreview fileSend={fileSend} />}
+          {branchChanges ? (
+            <BranchChanges key={currentPath} cwd={currentPath} context={diffContext} />
+          ) : isGitMode && gitView === 'log' ? (
+            <GitCommitDiffPreview />
+          ) : (
+            <FilePreview fileSend={fileSend} />
+          )}
         </VStack>
       </HStack>
 
@@ -1900,6 +1957,7 @@ const GIT_FILTER_HINTS: Hint[] = [
 ];
 
 const GIT_LOG_HINTS: Hint[] = [
+  { keys: ['B'], label: 'Branch changes' },
   { keys: ['j', 'k'], label: 'navigate commits' },
   { keys: ['g', 'G'], label: 'top/bottom' },
   { keys: ['ctrl+d', 'ctrl+u'], label: 'scroll diff' },
@@ -1911,6 +1969,7 @@ const GIT_LOG_HINTS: Hint[] = [
 const GIT_LOG_TAIL_HINTS: Hint[] = [...GIT_POPUP_HINTS, { keys: ['esc', 'q'], label: 'exit git' }];
 
 const GIT_STATUS_HINTS: Hint[] = [
+  { keys: ['B'], label: 'Branch changes' },
   { keys: ['j', 'k'], label: 'navigate' },
   { keys: ['g', 'G'], label: 'top/bottom' },
   { keys: ['tab'], label: 'toggle section' },

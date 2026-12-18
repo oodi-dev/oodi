@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { agentsHints, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { agentsHints, command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -946,11 +946,61 @@ try {
       '--',
     ]);
 
+  await detail.getByRole('button', { name: 'View changes' }).click();
+  await page.waitForURL(/\/s\//);
+  const changes = page.getByRole('dialog', { name: 'Git', exact: true });
+  await changes.getByText('Branch changes', { exact: true }).first().waitFor();
+  await changes.getByText(/Since the merge base with (origin\/)?main/).waitFor();
+  await changes.getByText('Reviewed.', { exact: true }).waitFor();
+  await settled(page);
+  const taskWindow = () => page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const state = useStore.getState();
+    const workspace = state.workspaces.find((w: any) => w.id === state.tasks.find((t: any) => t.id === 1).workspace);
+    const win = state.allSessions.flatMap((s: any) => s.windows).find((w: any) => w.id === workspace.window_id);
+    return {
+      session: workspace.session_id, window: workspace.window_id, shell: workspace.shell_pane,
+      browser: state.fileBrowserPaneId, active: win.panes[win.active_pane].id, count: win.panes.length,
+    };
+  });
+  const shell = await taskWindow();
+  assert(shell.shell && shell.browser === shell.shell && shell.active === shell.shell, 'changes open over the task shell');
+  const backToTask = async () => {
+    await page.keyboard.press('Escape');
+    await changes.waitFor({ state: 'hidden' });
+    await page.goBack();
+    await detail.waitFor();
+    await page.locator('[data-agents-view] [data-agent-section="detail"]').focus();
+    await settled(page);
+  };
+  await backToTask();
+  if (shell.count === 1) {
+    await command(page, { type: 'split', session_id: shell.session, pane_id: shell.shell, direction: 'v' });
+  }
+  await command(page, { type: 'kill_pane', session_id: shell.session, pane_id: shell.shell });
+  await settled(page);
+  await page.keyboard.press('B');
+  await changes.getByText('Reviewed.', { exact: true }).waitFor();
+  await settled(page);
+  const fallback = await taskWindow();
+  assert(fallback.active !== shell.shell && fallback.browser === fallback.active, 'B uses another pane in the task window');
+  await backToTask();
+  await command(page, { type: 'kill_window', window_id: shell.window });
+  await settled(page);
+  await page.keyboard.press('B');
+  await page
+    .getByRole('region', { name: 'Notifications' })
+    .getByText('Cannot show changes because the task window is closed.')
+    .waitFor();
+  assert.equal(await changes.count(), 0);
+  console.log('PASS branch changes from a task');
+
   // Cleaning up removes the worktree and its window, keeping the branch.
   await detail.getByRole('button', { name: 'Clean up' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove worktree' }).click();
   await page.locator('[data-task-group="finished"] [data-task-row="1"]').waitFor();
   assert.equal(await detail.locator('[data-task-agent]').count(), 0, 'a finished task shows no terminal');
+  await detail.getByRole('button', { name: 'View changes' }).waitFor({ state: 'detached' });
   assert(!existsSync(task.worktree), 'the worktree is gone');
   assert.equal(git('branch', '--list', '1-hello'), '1-hello');
   const windows = await page.evaluate(async () => {
@@ -1843,6 +1893,7 @@ try {
       'task-duplicate',
       'task-open',
       'task-time-scale',
+      'task-view-changes',
       'tasks-fold',
     ]);
     const before = (await tasks(page)).length;
@@ -2140,7 +2191,7 @@ try {
     assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
     await expectSectionRing(page, 'detail');
     await expectHints(
-      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'o: open in Panes', 'c: cancel'],
+      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open in Panes', 'c: cancel'],
       ['g:', 'C:', 'M:', 'p:'],
     );
     assert.deepEqual((await expectActionKeys(page)).sort(), [
@@ -2151,6 +2202,7 @@ try {
       'task-open-pane',
       'task-restart-step',
       'task-time-scale',
+      'task-view-changes',
       'tasks-fold',
     ]);
     // i: typing reaches the agent, which reads it, and the hints hide without resizing the terminal.

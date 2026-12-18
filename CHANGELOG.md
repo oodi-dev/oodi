@@ -10,6 +10,8 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
+- Review Branch changes in Git mode or open them from a pull request task
+  ([#505](https://github.com/oodi-dev/oodi/pull/505)).
 - Create a pull request task from a ready or accepted report with the report
   as a dependency ([#504](https://github.com/oodi-dev/oodi/pull/504)).
 - Create, review, copy and accept Markdown reports in the Agents view

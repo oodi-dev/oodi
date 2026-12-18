@@ -155,6 +155,14 @@ view. After the prefix, the next key
 is always the prefix's, as in tmux. Shift counts: `C-g` and `C-G` are
 different keys. Key help (`<prefix> + ?`) lists them under **No prefix**.
 
+## Branch changes
+
+| Where | Key | Action |
+| --- | --- | --- |
+| [Git status or log](../features/files-and-git.md#branch-changes) | `B` | Review the whole branch |
+| Branch changes | `s` / `o` | Return to status or open the log |
+| [Pull request task details](../agents/tasks.md#review-branch-changes) | `B` | Open Branch changes in the task's window |
+
 ## VS Code keys
 
 These work without the prefix, as in VS Code, in the pane or popup that has

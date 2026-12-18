@@ -10025,6 +10025,9 @@
               "deletions"
             ],
             "properties": {
+              "uncommitted": {
+                "type": "boolean"
+              },
               "additions": {
                 "type": "integer",
                 "minimum": 0

@@ -135,7 +135,14 @@ export interface GitCommitDiffResult {
   files: CommitFileDiff[];
 }
 
+export interface GitComparison extends GitCommitDiffResult {
+  fingerprint: string;
+  base: string;
+  from: string;
+}
+
 export interface CommitFileDiff extends FileDiff {
+  uncommitted?: boolean;
   additions: number;
   deletions: number;
 }
