@@ -191,6 +191,21 @@ turn() {
     { cat "$dir/planner-news" 2>/dev/null || true; printf '%s\n' "$1"; } >"$dir/planner-news.tmp"
     mv "$dir/planner-news.tmp" "$dir/planner-news"
     ;;
+  *"Investigate the task and write a self-contained Markdown report"*)
+    report done "# Research"
+    ;;
+  *"Pass problems and suggested changes to the researcher"*)
+    report findings "Cite evidence."
+    ;;
+  *"Check the reviewer's findings"*"Cite evidence."*)
+    report done "# With evidence"
+    ;;
+  *"Revise the report yourself"*"With evidence"*)
+    report done "# Revised"
+    ;;
+  *"Review your own report"*"Revised"*)
+    report done "# Final"
+    ;;
   *"is waiting for you to finish this step"*)
     report done "Decided and noted it."
     ;;

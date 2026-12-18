@@ -10,7 +10,7 @@ use reqwest::Method;
 use super::api::AgentLaunch;
 use super::control::TaskState;
 use super::{
-    AgentCli, AgentSpec, Dependency, Fixer, MergeMode, OnCancel, PlanReview, PlanStage, Questions,
+    AgentCli, AgentSpec, Dependency, Fixer, OnCancel, Outcome, PlanReview, PlanStage, Questions,
     ReviewStage, Reviser, Task, TaskAction, TaskId, TaskRequest,
 };
 use crate::api_client::request;
@@ -31,14 +31,13 @@ pub enum TaskCommand {
         epic: Option<EpicChoice>,
     },
     /// Start a draft. Refused in the panes of an unfinished task, and while
-    /// its epic is closed. With dependencies not yet merged, it waits,
-    /// blocked, until they are.
+    /// its epic is closed. It stays blocked until its dependencies are met.
     Start { id: TaskId },
     /// Replace the tasks a draft or blocked task waits for; none clears
     /// them. Refused for a blocked task in the panes of an unfinished task.
     Deps {
         id: TaskId,
-        /// TASK[:unblock]: a task to wait for until it's merged. If it's
+        /// TASK[:unblock]: a task to wait for until it's merged or its report accepted. If it's
         /// canceled instead, this one is canceled too, or with `:unblock`
         /// starts anyway.
         #[arg(value_name = "TASK", value_parser = parse_dependency)]
@@ -127,6 +126,13 @@ pub enum TaskCommand {
     /// An epic planner needs --planner-starts and a task waiting for help
     /// with conflicts in its own open epic. This does not request a merge.
     ResolveConflicts { id: TaskId },
+    /// Accept a ready report and clean up its workspace.
+    Accept {
+        id: TaskId,
+        /// Discard uncommitted changes and commits unique to the workspace.
+        #[arg(long)]
+        force: bool,
+    },
     /// Ask the forge to merge the pull request.
     Merge { id: TaskId },
     /// Switch between merging once checks pass (auto) and by you (manual).
@@ -136,7 +142,7 @@ pub enum TaskCommand {
         #[arg(value_enum)]
         merge: super::MergeMode,
     },
-    /// Add review stages after the others. A task ready to merge goes back to review.
+    /// Add review stages after the others. A ready task goes back to review.
     AddReview {
         id: TaskId,
         /// AGENT[,model=MODEL][,effort=EFFORT][,fixer=FIXER], where FIXER is
@@ -182,7 +188,7 @@ pub struct CreateArgs {
     /// takes the profile's settings when it starts.
     #[arg(long)]
     draft: bool,
-    /// TASK[:unblock]: start only once that task is merged. If it's canceled
+    /// TASK[:unblock]: start only once that task is merged or its report accepted. If it's canceled
     /// instead, this one is canceled too, or with `:unblock` starts anyway.
     /// Repeatable.
     #[arg(long = "after", value_name = "TASK", value_parser = parse_dependency)]
@@ -220,10 +226,13 @@ pub struct RequestArgs {
     /// else the remote's default branch.
     #[arg(long)]
     base: Option<String>,
-    /// Take the agents, stages, questions, and merging from a saved task
+    /// Take the agents, stages, questions, and outcome from a saved task
     /// profile (see `oodi task profile`).
-    #[arg(long, conflicts_with_all = SETTINGS)]
+    #[arg(long, conflicts_with_all = SETTINGS, conflicts_with = "report")]
     profile: Option<String>,
+    /// Deliver a Markdown report instead of a pull request.
+    #[arg(long, conflicts_with = "auto_merge")]
+    report: bool,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -290,7 +299,7 @@ impl SettingsArgs {
         self.permissions
     }
 
-    pub(crate) fn json(&self) -> serde_json::Map<String, serde_json::Value> {
+    pub(crate) fn json(&self, report: bool) -> serde_json::Map<String, serde_json::Value> {
         let value = serde_json::json!({
             "plan": self.plan.clone().map(|planner| PlanStage {
                 planner,
@@ -298,7 +307,7 @@ impl SettingsArgs {
             }),
             "implementer": self.implementer.0,
             "stages": self.stages,
-            "merge": if self.auto_merge { MergeMode::Auto } else { MergeMode::Manual },
+            "outcome": if report { Outcome::Report } else if self.auto_merge { Outcome::AUTO } else { Outcome::default() },
             "planner_questions": self.planner_questions,
             "implementer_questions": self.implementer_questions,
             "reviewer_questions": self.reviewer_questions,
@@ -333,6 +342,9 @@ pub struct SaveProfileArgs {
     /// The branch its tasks start from and merge into.
     #[arg(long)]
     base: Option<String>,
+    /// Deliver a Markdown report instead of a pull request.
+    #[arg(long, conflicts_with = "auto_merge")]
+    report: bool,
     #[command(flatten)]
     settings: SettingsArgs,
 }
@@ -419,7 +431,8 @@ fn parse_stage(spec: &str) -> Result<ReviewStage, String> {
 #[derive(clap::Subcommand, Clone)]
 pub enum ReportCommand {
     /// The step is done. SUMMARY says what was done and why; after the
-    /// implementation, it becomes the pull request's description.
+    /// implementation, it becomes the pull request's description. For
+    /// research and revisions, pass the entire Markdown report.
     Done {
         /// Read from stdin if omitted or `-`.
         summary: Option<String>,
@@ -505,6 +518,7 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
         TaskCommand::Dismiss { id } => (id, TaskAction::Dismiss),
         TaskCommand::FixChecks { id } => (id, TaskAction::FixChecks),
         TaskCommand::ResolveConflicts { id } => (id, TaskAction::ResolveConflicts),
+        TaskCommand::Accept { id, force } => (id, TaskAction::Accept { force: *force }),
         TaskCommand::Merge { id } => (id, TaskAction::Merge),
         TaskCommand::SetMerge { id, merge } => (id, TaskAction::SetMerge { merge: *merge }),
         TaskCommand::AddReview { id, stages } => {
@@ -637,7 +651,7 @@ async fn profile_command(profile: Option<&str>, command: &ProfileCommand) -> i32
                 Ok(repo) => repo,
                 Err(error) => return fail(&error),
             };
-            let mut body = args.settings.json();
+            let mut body = args.settings.json(args.report);
             body.insert("name".into(), args.name.clone().into());
             body.insert("repo".into(), repo.into());
             body.insert("base".into(), args.base.clone().into());
@@ -695,7 +709,7 @@ fn request_json(
             Some(repo) => repo,
             None => absolute_repo(profile, ".")?,
         };
-        let mut spec = args.settings.json();
+        let mut spec = args.settings.json(args.report);
         spec.insert("repo".into(), repo.into());
         spec
     };
@@ -1067,8 +1081,8 @@ mod tests {
         else {
             panic!("no save");
         };
-        let settings = args.settings.json();
-        assert_eq!(settings["merge"], "auto");
+        let settings = args.settings.json(args.report);
+        assert_eq!(settings["outcome"]["merge"], "auto");
         assert_eq!(settings["stages"][0]["reviewer"], serde_json::Value::Null);
         assert_eq!(settings["implementer"]["cli"], "claude");
         let Ok(TaskCommand::SetMerge { id: 3, merge }) = parse(&["set-merge", "3", "auto"]) else {
@@ -1076,6 +1090,9 @@ mod tests {
         };
         assert_eq!(merge, super::super::MergeMode::Auto);
         assert!(parse(&["set-merge", "3", "later"]).is_err());
+        assert!(parse(&["create", "test", "--report", "--auto-merge"]).is_err());
+        assert!(parse(&["profile", "save", "test", "--report", "--auto-merge"]).is_err());
+        assert!(parse(&["create", "test", "--report", "--profile", "p"]).is_err());
     }
 
     #[test]

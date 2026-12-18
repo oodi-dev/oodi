@@ -400,6 +400,10 @@ impl Workspaces {
         lock
     }
 
+    pub(crate) fn busy(&self, id: WorkspaceId) -> bool {
+        self.busy.lock().unwrap().contains(&id)
+    }
+
     /// Marks workspace `id` busy, unless it already is.
     pub fn claim(self: &std::sync::Arc<Self>, id: WorkspaceId) -> Option<Busy> {
         self.busy.lock().unwrap().insert(id).then(|| Busy {

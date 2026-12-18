@@ -1043,7 +1043,7 @@ try {
       tasks.push({
         id: i + 1, title: `A task with a title too long for a phone ${i + 1}`, body: '', repo: '/r', repo_name: 'r',
         requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
-        merge: 'manual', planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
+        outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
         interface: 'tui', permissions: 'auto', created_at: end - 3600, finished_at: end, phase: 'done',
         steps: [step('implement', end - 3500, end - 1800), step('review', end - 1800, end - 60)],
         workspace: null, planner_pane: null, implementer_pane: null, pr: null, merge_requested_at: null,
@@ -1199,7 +1199,7 @@ try {
         const task = {
           id, title: `An agent on a phone ${id}`, body: 'Its description.', repo: '/r', repo_name: 'r',
           requested_base: 'main', plan: null, implementer: agent, planner_implements: false, stages: [],
-          merge: 'manual', planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
+          outcome: { type: 'pull_request', merge: 'manual' }, planner_questions: 'ask', implementer_questions: 'ask', reviewer_questions: 'decide',
           interface: 'tui', permissions: 'auto', created_at: now - 120, finished_at: null, phase: 'running',
           steps: [step], workspace: null, planner_pane: null, implementer_pane: pane, pr: null,
           merge_requested_at: null, merge_duration: null, merge_armed: false, marked_ready: null, attention: null,

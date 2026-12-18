@@ -64,7 +64,7 @@ try {
       repo,
       implementer: { cli: 'claude' },
       stages: [],
-      merge: 'manual',
+      outcome: { type: 'pull_request', merge: 'manual' },
       interface: 'tui',
     });
     await poll(async () => (await api<Task>(`tasks/${id}`)).phase === 'running' || undefined, { timeout: 30_000 });

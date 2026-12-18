@@ -147,7 +147,7 @@ async fn refused(fixture: &Fixture, args: &[&str]) -> String {
 
 fn task(title: &str, body: &str, repo: &Path) -> Value {
     json!({
-        "title": title, "body": body, "repo": repo, "merge": "auto", "stages": [],
+        "title": title, "body": body, "repo": repo, "outcome": {"type":"pull_request","merge":"auto"}, "stages": [],
         "implementer": { "cli": "claude", "model": null, "effort": null },
     })
 }

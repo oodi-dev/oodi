@@ -3479,7 +3479,7 @@
           "Tasks"
         ],
         "summary": "Create a task",
-        "description": "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until those tasks are merged. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
+        "description": "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
         "operationId": "create-a-task",
         "requestBody": {
           "content": {
@@ -3740,7 +3740,7 @@
           "Tasks"
         ],
         "summary": "Act on a task",
-        "description": "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
+        "description": "Accepts a ready report and cleans up its workspace (force confirms discarding changes or unique commits, unavailable to task agents and epic planners), cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
         "operationId": "act-on-a-task",
         "parameters": [
           {
@@ -13354,7 +13354,7 @@
                   },
                   "additionalProperties": false
                 },
-                "description": "Tasks to wait for: once started, it stays blocked until each is merged. `on_cancel` says what a cancellation of one does: `cancel` (default) cancels this task too, `unblock` counts the dependency as met.",
+                "description": "Tasks to wait for: once started, it stays blocked until each is merged or its report accepted. `on_cancel` says what a cancellation of one does: `cancel` (default) cancels this task too, `unblock` counts the dependency as met.",
                 "default": []
               },
               "epic": {
@@ -13419,8 +13419,8 @@
                   "$ref": "#/components/schemas/ReviewStage"
                 }
               },
-              "merge": {
-                "$ref": "#/components/schemas/MergeMode"
+              "outcome": {
+                "$ref": "#/components/schemas/Outcome"
               },
               "planner_questions": {
                 "$ref": "#/components/schemas/Questions"
@@ -13479,7 +13479,7 @@
                   },
                   "additionalProperties": false
                 },
-                "description": "Tasks to wait for: once started, it stays blocked until each is merged. `on_cancel` says what a cancellation of one does: `cancel` (default) cancels this task too, `unblock` counts the dependency as met.",
+                "description": "Tasks to wait for: once started, it stays blocked until each is merged or its report accepted. `on_cancel` says what a cancellation of one does: `cancel` (default) cancels this task too, `unblock` counts the dependency as met.",
                 "default": []
               },
               "epic": {
@@ -13726,6 +13726,42 @@
           "reject_once",
           "reject_always"
         ]
+      },
+      "Outcome": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "merge": {
+                "$ref": "#/components/schemas/MergeMode"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pull_request"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "report"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What the task delivers."
       },
       "Owner": {
         "oneOf": [
@@ -15029,6 +15065,7 @@
         "type": "string",
         "description": "Where a ready task's pull request stands: whether it's really ready to\nmerge, or what it waits on. One judgment for the Tasks page, epic\nprogress, and epic prompts.",
         "enum": [
+          "report",
           "no_pr",
           "merged",
           "closed",
@@ -16097,7 +16134,6 @@
           "repo",
           "implementer",
           "stages",
-          "merge",
           "created_at",
           "phase",
           "steps"
@@ -16147,8 +16183,12 @@
               "$ref": "#/components/schemas/ReviewStage"
             }
           },
-          "merge": {
-            "$ref": "#/components/schemas/MergeMode"
+          "accepted": {
+            "type": "boolean",
+            "description": "Set only when the user accepts a ready report."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
           },
           "planner_questions": {
             "$ref": "#/components/schemas/Questions"
@@ -16270,7 +16310,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The pull request heads oodi told the user were ready to merge."
+            "description": "Pull request heads or report step counts already announced."
           },
           "merged_notified": {
             "type": "boolean",
@@ -16338,7 +16378,7 @@
             "items": {
               "$ref": "#/components/schemas/Dependency"
             },
-            "description": "Tasks to wait for: it starts once they are merged."
+            "description": "Tasks to wait for until merged or accepted."
           },
           "cancel_reason": {
             "type": [
@@ -16552,6 +16592,24 @@
                 "type": "string",
                 "enum": [
                   "resolve_conflicts"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Accept a ready report and clean up. Force confirms loss of changes or commits.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "force": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "accept"
                 ]
               }
             }
@@ -17041,8 +17099,8 @@
               "$ref": "#/components/schemas/ReviewStage"
             }
           },
-          "merge": {
-            "$ref": "#/components/schemas/MergeMode"
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
           },
           "planner_questions": {
             "$ref": "#/components/schemas/Questions"
@@ -17139,8 +17197,8 @@
               "$ref": "#/components/schemas/ReviewStage"
             }
           },
-          "merge": {
-            "$ref": "#/components/schemas/MergeMode"
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
           },
           "planner_questions": {
             "$ref": "#/components/schemas/Questions"
@@ -17198,7 +17256,8 @@
           "state",
           "phase",
           "repo",
-          "merge",
+          "outcome",
+          "accepted",
           "dependencies",
           "created_at"
         ],
@@ -17273,8 +17332,11 @@
               }
             ]
           },
-          "merge": {
-            "$ref": "#/components/schemas/MergeMode"
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "accepted": {
+            "type": "boolean"
           },
           "pr": {
             "oneOf": [
@@ -18126,7 +18188,7 @@
     },
     {
       "name": "Tasks",
-      "description": "Changes agents carry out from a description to a pull request."
+      "description": "Tasks that deliver a pull request or a Markdown report."
     },
     {
       "name": "Workspaces",

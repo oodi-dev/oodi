@@ -7,7 +7,7 @@ sidebar:
 A task hands a change to agents from start to finish. A planner can plan it
 first, an implementer agent writes it in a worktree of its own, review stages
 check it one after another, and it ends in a pull request that oodi merges,
-or you do. The **Tasks** page
+or you do. For an investigation, agents can deliver a [Markdown report](#report-tasks) instead. The **Tasks** page
 in the [Agents view](index.md#agents-view) (`<prefix> + a`) shows where each task stands,
 and puts the ones waiting for you at the top. **Needs you**, above it in the
 side nav, lists only those, and the ones ready for you to merge.
@@ -116,12 +116,12 @@ with it. In the new task form, or a draft's, pick tasks under **Wait for**.
 A task can wait for drafts and for tasks in other repositories: a
 dependency only orders tasks.
 
-Started, a task with dependencies that aren't merged yet goes to
-**Blocked** rather than setting up. Its worktree and branch are made when it
+A task with unmet dependencies starts in
+**Blocked**. Its worktree and branch are made when it
 unblocks, from the base branch as it is then, so they include the merged
-work. A dependency counts once its pull request is merged; a task that ends
-without a merge (canceled, or cleaned up before merging) counts as
-canceled. Each row in **Wait for** says what that does:
+work. A dependency counts once its pull request is merged or its report
+is accepted. Canceling a task or cleaning it up before delivery counts as
+cancellation. Each row in **Wait for** says what that does:
 
 | If canceled     | Then this task                                                             |
 | --------------- | -------------------------------------------------------------------------- |
@@ -752,6 +752,38 @@ clone, still asks once. In [team mode](../configuration/access.md#tasks-and-epic
 a member's task agents also trust a worktree whose repository the server's
 account trusts.
 
+## Report tasks
+
+Use a report for an investigation, audit or comparison. Agents can run
+experiments in a worktree. oodi keeps the Markdown report with the task
+and skips commits, pushes, pull requests and checks.
+
+```sh
+id=$(oodi task create 'Compare startup times' 'Measure cold and warm starts.' --report --review codex)
+oodi task wait "$id" --timeout 3600
+oodi task show "$id"
+```
+
+The report is the latest complete text in the step summaries. A review
+that passes findings back to the researcher leaves the previous text in
+place. Each revision includes the whole report, up to 65,536 bytes.
+Use `oodi task add-review "$id" self` to send a ready report back for
+another review.
+
+When you're satisfied, run `oodi task accept "$id"`. This ends the task,
+unblocks dependents and removes the workspace. If cleanup would discard
+changes or unique commits, save them elsewhere first or explicitly discard
+them with `oodi task accept "$id" --force`. Cleaning up without accepting
+counts as cancellation for dependencies. Deleting the task deletes its report.
+
+`--report` also works with `task edit` and `task profile save`. It conflicts
+with `--auto-merge`. REST and MCP take `"outcome": {"type":"report"}` or
+`"outcome": {"type":"pull_request","merge":"manual"}` (the default).
+For automatic merging use `"merge":"auto"` inside the pull request outcome.
+Accept with `{"type":"accept"}` on the task action endpoint or
+`{"action":"accept","task_id":12}` on the `task_action` tool. Both take
+an optional `force` boolean. Task agents and epic planners cannot accept reports.
+
 ## Automation
 
 Scripts and agents can create tasks and follow them:
@@ -795,7 +827,7 @@ oodi task start "$id"
 the same arguments `create` takes; without `--repo`, the draft keeps its
 repository.
 
-`--after TASK` makes a task wait for another until it is merged, and is
+`--after TASK` makes a task wait for another until it is merged or its report accepted, and is
 repeatable; `--after TASK:unblock` lets it start anyway if that task is
 canceled. `oodi task deps ID TASK…` replaces a draft's or blocked task's
 [dependencies](#dependencies) (none clears them), `oodi task back-to-draft`
@@ -846,11 +878,11 @@ A listed task has a `state`:
 | State       | The task                                                                          |
 | ----------- | --------------------------------------------------------------------------------- |
 | `draft`     | Is a draft, waiting for someone to start it                                       |
-| `blocked`   | Is started and waits for its dependencies to be merged                            |
+| `blocked`   | Is started and waits for its dependencies to be met                            |
 | `running`   | Is setting up, being worked on, or merging                                        |
 | `attention` | Waits for you. Its `attention` says [why](#when-a-task-needs-you) and names the pane |
-| `ready`     | Agent steps are done and the task waits for a manual merge or cleanup             |
-| `finished`  | Is merged and cleaned up, or canceled                                             |
+| `ready`     | Agent steps are done and the task waits for acceptance, manual merge or cleanup             |
+| `finished`  | Has been cleaned up or canceled                                             |
 
 Waiting ends on `attention`, `ready`, or `finished` unless you name others
 (`--state`, `states`), and after 10 minutes by default, an hour at most. The
@@ -860,7 +892,7 @@ Waiting on a draft returns at once, in state
 agent works again.
 
 Actions are `cancel`, `retry`, `restart-step`, `mark-done`, `nudge` (remind to
-report), `dismiss` (a wait for an answer or an agent error), `fix-checks`, `resolve-conflicts`, `merge`, `set-merge`, `clean-up`,
+report), `dismiss` (a wait for an answer or an agent error), `fix-checks`, `resolve-conflicts`, `accept`, `merge`, `set-merge`, `clean-up`,
 `delete` (of a finished task or a draft), `duplicate` (of a finished task),
 `back_to_draft` (of a blocked task), `set_dependencies` (of a draft or
 blocked task), and, for drafts, `start` and `update_draft`. Over REST the body is `{"type": "cancel"}`, with underscores

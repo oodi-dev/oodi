@@ -93,7 +93,7 @@ try {
         repo,
         implementer: { cli: 'claude' },
         stages: [],
-        merge: 'manual',
+        outcome: { type: 'pull_request', merge: 'manual' },
         interface: 'tui',
         draft: true,
       },

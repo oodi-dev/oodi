@@ -28,6 +28,9 @@ fn header(task: &Placed, role: &str, epic: &Context) -> String {
         text.push_str(&task.body);
         text.push('\n');
     }
+    if task.outcome == super::Outcome::Report && matches!(role, "planner" | "plan reviewer") {
+        text.push_str("\nThe deliverable is a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n");
+    }
     if let Some(block) = &epic.block {
         text.push('\n');
         text.push_str(block);
@@ -166,6 +169,19 @@ fn diff(task: &Placed) -> String {
 
 /// The prompt that starts `step`'s agent, with `epic`'s block.
 pub fn start(task: &Placed, step: &Step, epic: &Context) -> String {
+    if task.outcome == super::Outcome::Report && !step.kind.plans() {
+        let role = if step.kind == StepKind::Review {
+            "report reviewer"
+        } else {
+            "researcher"
+        };
+        return format!(
+            "{}\n{}\n\n{}",
+            header(task, role, epic),
+            place(task, step),
+            research(task, step)
+        );
+    }
     let none = &Context::default();
     match step.kind {
         StepKind::Plan => plan(task, step, epic),
@@ -200,6 +216,9 @@ pub fn start(task: &Placed, step: &Step, epic: &Context) -> String {
 /// What a follow-up step sends the implementer (or planner), with the
 /// epic's context or its changes.
 pub fn follow_up(task: &Placed, step: &Step, epic: &Context) -> String {
+    if task.outcome == super::Outcome::Report && !step.kind.plans() {
+        return with_epic(epic, research(task, step));
+    }
     if step.adopted {
         return adopt(task, step, epic);
     }
@@ -351,6 +370,57 @@ When you're finished, report how you resolved the conflicts:\n\n{done}\n\n{TAIL}
     )
 }
 
+fn research(task: &Placed, step: &Step) -> String {
+    let instruction = match step.kind {
+        StepKind::Implement => "Investigate the task and write a self-contained Markdown report. Support conclusions with evidence and explain uncertainties.",
+        StepKind::Review if task.reports_findings(step) => "Check the report against the task and verify its claims independently. Pass problems and suggested changes to the researcher.",
+        StepKind::Review => "Independently check the report against the task and its evidence. Revise the report yourself.",
+        StepKind::SelfReview => "Review your own report for gaps and errors. Verify the evidence and revise the report yourself.",
+        StepKind::Fix => "Check the reviewer's findings, resolve questions, and revise the report where warranted.",
+        _ => unreachable!("report task step"),
+    };
+    let mut text = format!("Task {} delivers a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n\n{instruction}\n\n", task.id);
+    if step.kind == StepKind::Implement {
+        if let Some(plan) = plan_block(task) {
+            text.push_str(&format!("Follow this plan:\n{plan}\n\n"));
+        }
+    } else if let Some(report) = task.report_text() {
+        text.push_str(&plan_report_block(task, "report", report, MAX_PLAN));
+        text.push_str("\n\n");
+    } else {
+        text.push_str("No report was recorded. Use the original task as your starting point.\n\n");
+    }
+    if step.kind == StepKind::Fix {
+        if let Some(findings) = task
+            .steps
+            .iter()
+            .rev()
+            .find(|s| s.kind == StepKind::Review && s.stage == step.stage)
+            .and_then(|s| s.report.as_ref()?.findings.as_deref())
+        {
+            text.push_str(&plan_report_block(
+                task,
+                "findings",
+                findings,
+                MAX_PLAN_FINDINGS,
+            ));
+            text.push_str("\n\n");
+        }
+    }
+    text.push_str(questions(task, step));
+    let done = report_done(task);
+    if task.reports_findings(step) {
+        text.push_str(&format!(
+            "\n\nReport findings with:\n\n{}\n\nIf there are none, say what you checked:\n\n{done}",
+            report_findings(task)
+        ));
+    } else {
+        let done = done.replace("<summary>", "<whole Markdown report>");
+        text.push_str(&format!("\n\nSubmit the whole Markdown report (at most {} bytes). Every revision must include the complete text, even if unchanged.\n\n{done}", super::MAX_REPORT));
+    }
+    format!("{text}\n\n{TAIL}\n")
+}
+
 fn implement(task: &Placed, step: &Step, epic: &Context) -> String {
     let mut text = header(task, "implementer", epic);
     text.push('\n');
@@ -433,7 +503,9 @@ fn plan(task: &Placed, step: &Step, epic: &Context) -> String {
         }
         None => String::new(),
     };
-    next.push_str(if task.planner_implements {
+    next.push_str(if task.outcome == super::Outcome::Report {
+        "The research step follows your plan."
+    } else if task.planner_implements {
         "Then you implement it yourself."
     } else {
         "Then an implementer follows it, knowing only the task and the plan, so make it \
@@ -689,7 +761,8 @@ mod tests {
                 reviewer: Some(agent.clone()),
                 fixer,
             }],
-            merge: MergeMode::Manual,
+            accepted: false,
+            outcome: Outcome::default(),
             planner_questions: Questions::Ask,
             implementer_questions: Questions::Ask,
             reviewer_questions: Questions::Ask,
@@ -743,6 +816,29 @@ mod tests {
             task,
             workspace: Some(workspace),
         }
+    }
+
+    #[test]
+    fn report_reviewers_revise_or_pass_on_findings() {
+        let mut task = task(Fixer::Reviewer);
+        task.task.outcome = Outcome::Report;
+        let mut research = Step::new(StepKind::Implement, None, task.implementer.clone());
+        let text = start(&task, &research);
+        assert!(text.contains("whole Markdown report") && text.contains("changes are discarded"));
+        assert!(!text.contains("git branch -m"));
+        research.report = Some(Report {
+            kind: ReportKind::Done,
+            summary: "# Research".into(),
+            findings: None,
+            by_user: false,
+        });
+        task.task.steps = vec![research];
+        let review = Step::new(StepKind::Review, Some(0), task.implementer.clone());
+        let text = start(&task, &review);
+        assert!(text.contains("# Research") && text.contains("whole Markdown report"));
+        task.task.stages[0].fixer = Fixer::Implementer;
+        let text = start(&task, &review);
+        assert!(text.contains("task report findings") && !text.contains("whole Markdown report"));
     }
 
     #[test]

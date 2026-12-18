@@ -177,7 +177,7 @@ fn kill_between_statements() {
             }
             "start" => mgr
                 .tasks
-                .workspace_transition(1, 1, |w| w.phase = WorkspacePhase::Active)
+                .workspace_transition(1, 1, false, |w| w.phase = WorkspacePhase::Active)
                 .unwrap(),
             "promote" => {
                 mgr.tasks
@@ -194,7 +194,7 @@ fn kill_between_statements() {
             }
             "cleanup" => mgr
                 .tasks
-                .workspace_transition(1, 1, |w| w.phase = WorkspacePhase::CleanedUp)
+                .workspace_transition(1, 1, false, |w| w.phase = WorkspacePhase::CleanedUp)
                 .unwrap(),
             "release" => mgr
                 .tasks
@@ -306,7 +306,7 @@ fn a_workspace_save_retries_the_whole_cleanup() {
     mgr.tasks.update(id, |t| t.phase = Phase::Merged);
     let writer = database::block(dir.path());
     mgr.tasks
-        .workspace_transition(id, ws, |w| w.phase = WorkspacePhase::CleanedUp)
+        .workspace_transition(id, ws, false, |w| w.phase = WorkspacePhase::CleanedUp)
         .unwrap();
     drop(writer);
     let disk = || database::inspect(dir.path()).unwrap().unwrap().1.unwrap();
@@ -380,8 +380,9 @@ async fn a_failed_schema_one_import_keeps_both_files_authoritative() {
 #[test]
 fn import_finishes_interrupted_cleanup() {
     let dir = Scratch::new();
-    let mut saved = history(2);
+    let mut saved = history(3);
     saved.tasks[1].phase = Phase::Merged;
+    saved.tasks[2].outcome = Outcome::Report;
     let mut places = crate::workspaces::Saved::default();
     for task in &mut saved.tasks {
         task.waits.push(Wait {
@@ -420,6 +421,7 @@ fn import_finishes_interrupted_cleanup() {
     for task in mgr.tasks.list() {
         assert_eq!(task.phase, Phase::Done);
         assert_eq!(task.finished_at, Some(1234));
+        assert!(!task.accepted);
         assert_eq!(task.waits[0].until, task.finished_at);
         assert_eq!(task.check_rounds[0].ended_at, task.finished_at);
         assert_eq!(task.steps, saved.tasks[0].steps);

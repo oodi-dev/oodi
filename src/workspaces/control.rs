@@ -946,7 +946,7 @@ pub async fn holds(
 
 /// What removing the worktree and deleting the branch cleanup deletes
 /// would lose: changes, that branch's commits, and a detached HEAD's.
-async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
+pub(crate) async fn git_holds(ws: &Workspace, keep_branch: bool) -> Vec<CleanupReason> {
     let mut reasons = Vec::new();
     let unverified = |error: String| {
         tracing::warn!("workspace W{}: {error}", ws.id);
@@ -1207,6 +1207,7 @@ pub(crate) async fn clean_up_owned_then(
         force,
         renamable: true,
         delete_remote: false,
+        accept_report: false,
     };
     lifecycle::clean_up(state, id, how)
         .await

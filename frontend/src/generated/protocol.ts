@@ -1621,6 +1621,9 @@ export type PlanStage = { planner: AgentSpec, review: PlanReview | null, };
 export type MergeMode = "manual" | "auto";
 
 // prettier-ignore
+export type Outcome = { "type": "pull_request", merge: MergeMode, } | { "type": "report" };
+
+// prettier-ignore
 export type Questions = "ask" | "decide";
 
 // prettier-ignore
@@ -1652,7 +1655,7 @@ plan: PlanStage | null,
 /**
  * `None` has the planner implement its plan, in its session.
  */
-implementer: AgentSpec | null, stages: Array<ReviewStage>, merge: MergeMode, planner_questions: Questions, implementer_questions: Questions,
+implementer: AgentSpec | null, stages: Array<ReviewStage>, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions,
 /**
  * Unlike the planner and implementer, reviewers decide unless told to ask.
  */
@@ -1717,7 +1720,7 @@ base: string | null, plan: PlanStage | null,
 /**
  * `None` has the planner implement its plan, in its session.
  */
-implementer: AgentSpec | null, stages: Array<ReviewStage>, merge: MergeMode, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions,
+implementer: AgentSpec | null, stages: Array<ReviewStage>, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions,
 /**
  * Terminals or chats; `[tasks] interface` when absent.
  */
@@ -1947,7 +1950,7 @@ head: string | null, started_at: number, ended_at: number | null, state: ChecksS
 done: number, total: number, failed: Array<FailedCheck>, };
 
 // prettier-ignore
-export type Readiness = "no_pr" | "merged" | "closed" | "conflicts" | "checks_failed" | "checks_stopped" | "checks_running" | "checks_waiting" | "draft" | "merging" | "merge_failed" | "mergeable" | "unreachable";
+export type Readiness = "report" | "no_pr" | "merged" | "closed" | "conflicts" | "checks_failed" | "checks_stopped" | "checks_running" | "checks_waiting" | "draft" | "merging" | "merge_failed" | "mergeable" | "unreachable";
 
 // prettier-ignore
 export type OnCancel = "unblock" | "cancel";
@@ -2500,7 +2503,11 @@ implementer: AgentSpec,
 /**
  * The planner implements its plan, in its session.
  */
-planner_implements: boolean, stages: Array<ReviewStage>, merge: MergeMode, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
+planner_implements: boolean, stages: Array<ReviewStage>,
+/**
+ * Set only when the user accepts a ready report.
+ */
+accepted: boolean, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
 /**
  * When its agents ask before acting.
  */
@@ -2541,7 +2548,7 @@ merge_armed: boolean,
  */
 marked_ready: boolean | null,
 /**
- * The pull request heads oodi told the user were ready to merge.
+ * Pull request heads or report step counts already announced.
  */
 ready_notified: Array<string>,
 /**
@@ -2573,7 +2580,7 @@ check_rounds: Array<ChecksRound>,
  */
 request: TaskRequest | null,
 /**
- * Tasks to wait for: it starts once they are merged.
+ * Tasks to wait for until merged or accepted.
  */
 dependencies: Array<Dependency>,
 /**
@@ -2630,7 +2637,11 @@ implementer: AgentSpec,
 /**
  * The planner implements its plan, in its session.
  */
-planner_implements: boolean, stages: Array<ReviewStage>, merge: MergeMode, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
+planner_implements: boolean, stages: Array<ReviewStage>,
+/**
+ * Set only when the user accepts a ready report.
+ */
+accepted: boolean, outcome: Outcome, planner_questions: Questions, implementer_questions: Questions, reviewer_questions: Questions, interface: Interface,
 /**
  * When its agents ask before acting.
  */
@@ -2671,7 +2682,7 @@ merge_armed: boolean,
  */
 marked_ready: boolean | null,
 /**
- * The pull request heads oodi told the user were ready to merge.
+ * Pull request heads or report step counts already announced.
  */
 ready_notified: Array<string>,
 /**
@@ -2703,7 +2714,7 @@ check_rounds: Array<ChecksRound>,
  */
 request: TaskRequest | null,
 /**
- * Tasks to wait for: it starts once they are merged.
+ * Tasks to wait for until merged or accepted.
  */
 dependencies: Array<Dependency>,
 /**
@@ -2742,7 +2753,7 @@ step: number,
 /**
  * The current limit_wait.id.
  */
-hold: string, agent: AgentSpec, } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
+hold: string, agent: AgentSpec, } | { "type": "mark_done", summary: string | null, } | { "type": "nudge" } | { "type": "dismiss" } | { "type": "fix_checks" } | { "type": "resolve_conflicts" } | { "type": "accept", force: boolean, } | { "type": "merge" } | { "type": "set_merge", merge: MergeMode, } | { "type": "add_stages", stages: Array<ReviewStage>, } | { "type": "remove_stage", index: number,
 /**
  * The stage list the caller selected from, if it has one.
  */

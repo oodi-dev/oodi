@@ -199,7 +199,7 @@ choose `claude`, `codex`, `agy`, `grok`, `opencode`, or `copilot`.
 
 A task hands a whole change to other agents. oodi runs it: an implementer
 works in a new worktree and window, review stages check it one at a time, and
-it ends in a pull request. Create one when the user asks for a task, or wants
+it delivers a pull request by default. Create one when the user asks for a task, or wants
 work done on its own while you do something else; otherwise do the work
 yourself. Unless the user clearly asked for the task to start, create a draft
 (`--draft`): it's saved and listed but runs nothing until the user reviews and
@@ -243,8 +243,18 @@ them as for `create`; without `--repo` it keeps the draft's repository. A draft
 with `--profile` takes the profile's settings when it starts. `wait` on a draft
 returns at once with state `draft`.
 
+For an investigation, use `oodi task create 'Investigate slow startup' --report`.
+It also works with `task edit` and `task profile save`. Leave off
+`--auto-merge`. The deliverable is Markdown in the step reports. Every
+revision must include the whole report (at most 65,536 bytes). Worktree
+changes are discarded. Don't commit, push or open a pull request for it.
+Read it with `oodi task show ID`. Only when the user asks, accept a ready
+report with `oodi task accept ID`. Ask before using `--force` to discard
+changes or commits. Task agents and epic planners can't accept reports.
+Deleting the task deletes its report.
+
 A task can wait for others: `create --after 3` starts it only once task 3's
-pull request is merged, staying `blocked` until then. If task 3 is canceled
+pull request is merged or report accepted, staying `blocked` until then. If task 3 is canceled
 instead, it's canceled too, or with `--after 3:unblock` starts anyway. Use it
 for work that builds on another task's change. `oodi task deps ID [TASK…]`
 replaces a draft's or blocked task's dependencies, `back-to-draft ID` makes a
@@ -265,8 +275,8 @@ oodi task wait "$id" --timeout 3600
 ```
 
 `state` is `draft`, `blocked` (waiting for its dependencies), `running`, `attention` (it waits for the user; `attention` says why
-and in which pane), `ready` (done; waiting for a merge or cleanup), or
-`finished` (merged and cleaned up, or canceled). `wait` returns on the last
+and in which pane), `ready` (done; waiting for acceptance, merge or cleanup), or
+`finished` (cleaned up or canceled). `wait` returns on the last
 three (or a `--state`) and exits 2 on timeout. Tasks take a while: wait in the
 background, or look now and then.
 

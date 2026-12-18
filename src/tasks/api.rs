@@ -79,7 +79,7 @@ pub(crate) struct ListQuery {
     tag = "Tasks",
     operation_id = "create-a-task",
     summary = "Create a task",
-    description = "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until those tasks are merged. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
+    description = "Queues a task for agents to carry out. Supply the settings or the name of a saved task profile. With `draft`, saves it without starting it: a draft keeps the request as given and resolves its profile when started, with the `start` action. With `dependencies`, a started task stays blocked until their pull requests are merged or reports accepted. Refused from the panes of an unfinished task, except for drafts, so a task's agents can't start more.",
     request_body = NewTask,
     responses(
         (status = 200, description = "The new task", body = TaskSummary),
@@ -187,7 +187,7 @@ pub(crate) async fn wait_for_task(
     tag = "Tasks",
     operation_id = "act-on-a-task",
     summary = "Act on a task",
-    description = "Cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
+    description = "Accepts a ready report and cleans up its workspace (force confirms discarding changes or unique commits, unavailable to task agents and epic planners), cancels, retries, or merges a task, adds or removes review stages, amends or starts a draft, changes the tasks a draft or blocked task waits for, duplicates a finished task as a draft, or does anything else its buttons in the app do. Starting a draft, or changing a blocked task's dependencies, is refused from the panes of an unfinished task. With `planner_starts`, an epic planner can use `add_stages`, `switch_provider` and `resolve_conflicts` in its own open epic. For a planner, `resolve_conflicts` requires `attention.reason` of `conflicts` and requests one implementer step without requesting a merge. For `switch_provider`, pass step.number as step, limit_wait.id as hold and a replacement agent from another provider. Task agents cannot switch providers or request conflict resolution.",
     params(
         ("task_id" = u64, Path, description = "Task number"),
     ),
@@ -768,8 +768,22 @@ struct ReportReply {
 async fn report(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
-    Json(body): Json<ReportRequest>,
+    body: Result<Json<ReportRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return (
+                error.status(),
+                format!(
+                    "Shorten the report to {} bytes or less and report again",
+                    super::MAX_REPORT
+                ),
+            )
+                .into_response();
+        }
+        Err(error) => return error.into_response(),
+    };
     // Not between a reminder's paste and its Enter.
     let prompting = super::prompt_lock(&state, pane_id).await;
     let _submitting = super::submitted(&prompting).await;

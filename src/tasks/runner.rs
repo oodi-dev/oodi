@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     git, now, now_millis, prompts, AgentCli, Attention, AttentionReason, ChecksRound, ChecksState,
-    ChecksStatus, Interface, LimitWait, MergeMode, ModelWindow, Phase, Placed, PrStatus, Questions,
+    ChecksStatus, Interface, LimitWait, ModelWindow, Outcome, Phase, Placed, PrStatus, Questions,
     Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
 };
 use crate::saved_state::Unsaved;
@@ -166,7 +166,7 @@ the task."
     }
     let branch = task.branch().unwrap_or("BRANCH");
     let merge = match task.phase {
-        Phase::Ready => ", merge the pull request yourself",
+        Phase::Ready if task.outcome != Outcome::Report => ", merge the pull request yourself",
         _ => "",
     };
     let message = format!(
@@ -851,6 +851,10 @@ its input with Ctrl+U in the pane, or submit it."
     }
 
     async fn ready(&mut self, state: &AppState, task: &Placed) -> Result<(), String> {
+        if task.outcome == Outcome::Report {
+            announce(state, task.id, Announcing::Report).await;
+            return Ok(());
+        }
         let Some(pr) = &task.pr else {
             // Nothing to wait for; the user cleans up.
             return Ok(());
@@ -1013,7 +1017,7 @@ checks failed. Retry, or merge again, once that's resolved.",
                 Checks::Passed => {
                     attend(state, task, None).await;
                     // Once asked, the forge merges when it can; nothing to repeat.
-                    let auto = task.merge == MergeMode::Auto && task.merge_requested_at.is_none();
+                    let auto = task.outcome == Outcome::AUTO && task.merge_requested_at.is_none();
                     if auto && current.status == PrStatus::Open {
                         // Not if the user acted meanwhile.
                         merge(state, task.id, true).await?;
@@ -1531,12 +1535,16 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
 /// request head) or that its pull request merged.
 async fn announce(state: &AppState, id: TaskId, what: Announcing) {
     let due = |task: &Task| match (what, task.phase) {
+        (Announcing::Report, Phase::Ready) if task.outcome == Outcome::Report => {
+            let key = format!("report-{}", task.steps.len());
+            (!task.ready_notified.contains(&key)).then_some(Some(key))
+        }
         (Announcing::Ready, Phase::Ready) => {
             let head = task.pr.as_ref().and_then(|pr| pr.head.clone())?;
             // Mergeable means no merge the forge accepted, as the poll just
             // saw: `merge_armed` alone outlives a queue that dropped the pull
             // request for conflicts or failed checks, which waits on the user.
-            let waits = task.merge == MergeMode::Manual
+            let waits = task.outcome == Outcome::default()
                 && task.readiness() == Some(Readiness::Mergeable)
                 && !task.ready_notified.contains(&head);
             waits.then_some(Some(head))
@@ -1556,6 +1564,10 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
         return;
     };
     let (level, title) = match what {
+        Announcing::Report => (
+            NotificationLevel::Attention,
+            format!("Task #{id} report is ready to accept: {title}"),
+        ),
         Announcing::Ready => (
             NotificationLevel::Attention,
             format!("Task #{id} is ready to merge: {title}"),
@@ -1566,7 +1578,7 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
         ),
     };
     let msg = ServerMessage::Notification {
-        neutral: matches!(what, Announcing::Ready),
+        neutral: matches!(what, Announcing::Ready | Announcing::Report),
         literal_body: false,
         level,
         title,
@@ -1579,6 +1591,7 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
 
 #[derive(Clone, Copy)]
 enum Announcing {
+    Report,
     /// Ready for the user to merge, at a head not announced before.
     Ready,
     Merged,
@@ -1970,6 +1983,9 @@ async fn finish(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
     if step.kind.plans() {
         return finish_plan(state, task, index).await;
     }
+    if task.outcome == Outcome::Report {
+        return advance_step(state, task, index, next_step(task, step), None, None).await;
+    }
     let (worktree, branch) = on_branch(state, task).await?;
     let message = format!("Task {}: {}", task.id, step_label(step));
     git::commit_leftovers(&worktree, &message).await?;
@@ -2064,6 +2080,18 @@ retry, or cancel the task.";
             open.status = PrStatus::Open;
         }
     }
+    advance_step(state, task, index, next, pr, Some(head)).await
+}
+
+async fn advance_step(
+    state: &AppState,
+    task: &Placed,
+    index: usize,
+    next: Option<Step>,
+    pr: Option<TaskPr>,
+    head: Option<String>,
+) -> Result<(), String> {
+    let step = &task.steps[index];
     // The lock keeps a cancel or restart from coming between.
     let mut mgr = state.write().await;
     let moved_on = mgr.tasks.update(task.id, |t| {
@@ -2078,7 +2106,7 @@ retry, or cancel the task.";
         t.attention = None;
         let step = &mut t.steps[index];
         step.ended_at = Some(now());
-        step.head = Some(head);
+        step.head = head;
         match next {
             Some(next) => t.steps.push(next),
             None => t.phase = Phase::Ready,
@@ -2170,7 +2198,7 @@ pub async fn merge(state: &AppState, id: TaskId, auto: bool) -> Result<bool, Str
         if task.phase != Phase::Ready || task.merge_in_flight {
             return None;
         }
-        if auto && (task.merge != MergeMode::Auto || task.merge_requested_at.is_some()) {
+        if auto && (task.outcome != Outcome::AUTO || task.merge_requested_at.is_some()) {
             return None;
         }
         let pr = task
@@ -2231,6 +2259,23 @@ pub async fn clean_up(
     keep_branch: bool,
     force: bool,
 ) -> Result<(), String> {
+    cleanup(state, task, keep_branch, force, false).await
+}
+
+pub(super) async fn accept(state: &AppState, task: &Placed, force: bool) -> Result<(), String> {
+    if task.readiness() != Some(Readiness::Report) || task.workspace.is_none() {
+        return Err("Only a ready report task can be accepted".into());
+    }
+    cleanup(state, task, false, force, true).await
+}
+
+async fn cleanup(
+    state: &AppState,
+    task: &Placed,
+    keep_branch: bool,
+    force: bool,
+    accept_report: bool,
+) -> Result<(), String> {
     // As release and promotion take it. Then still the task's: a release
     // may have come first.
     let workspaces = state.read().await.workspaces.clone();
@@ -2247,6 +2292,17 @@ pub async fn clean_up(
         }
         None => None,
     };
+    if task.outcome == Outcome::Report && task.phase == Phase::Ready {
+        let current = state.read().await.tasks.get(task.id);
+        if !current.is_some_and(|t| {
+            t.readiness() == Some(Readiness::Report) && t.steps.len() == task.steps.len()
+        }) {
+            return Err("The report task moved on".into());
+        }
+    }
+    if accept_report && !force {
+        check_report_cleanup(task).await?;
+    }
     let stopping = {
         let mgr = state.read().await;
         task.agent_panes()
@@ -2273,13 +2329,30 @@ pub async fn clean_up(
         .as_ref()
         .is_some_and(|pr| pr.status == PrStatus::Merged)
         || task.phase == Phase::Merged;
+    if accept_report && !force {
+        check_report_cleanup(task).await?;
+    }
     let how = Cleanup {
+        accept_report,
         keep_branch,
         force,
         renamable: task.pr.is_none(),
         delete_remote: merged,
     };
     workspaces::clean_up(state, workspace.id, how).await
+}
+
+async fn check_report_cleanup(task: &Placed) -> Result<(), String> {
+    let ws = task.workspace.as_ref().ok_or("Missing report workspace")?;
+    let reasons = workspaces::control::git_holds(ws, false).await;
+    if !reasons.is_empty() {
+        return Err(format!(
+            "{} To discard this work, run `oodi task accept {} --force`.",
+            workspaces::control::describe(ws.id, &reasons),
+            task.id
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2312,7 +2385,8 @@ mod tests {
                     fixer,
                 })
                 .collect(),
-            merge: MergeMode::Manual,
+            accepted: false,
+            outcome: Outcome::default(),
             planner_questions: Questions::Ask,
             implementer_questions: Questions::Ask,
             reviewer_questions: Questions::Ask,
@@ -3918,7 +3992,7 @@ mod tests {
         let ready = crate::tasks::tests::ready(Some(ChecksState::Passed));
         mgr.tasks.update(id, |task| {
             task.phase = Phase::Ready;
-            task.merge = MergeMode::Manual;
+            task.outcome = Outcome::default();
             task.steps = ready.steps.clone();
             task.pr = ready.pr.clone();
             task.check_rounds = ready.check_rounds.clone();
@@ -3982,10 +4056,10 @@ mod tests {
                 state.read().await.tasks.update(id, f);
             }
         };
-        at_ghi(|task| task.merge = MergeMode::Auto).await;
+        at_ghi(|task| task.outcome = Outcome::AUTO).await;
         announce(&state, id, ready).await;
         at_ghi(|task| {
-            task.merge = MergeMode::Manual;
+            task.outcome = Outcome::default();
             task.merge_requested_at = Some(now());
         })
         .await;
@@ -4015,7 +4089,7 @@ mod tests {
         let ready = crate::tasks::tests::ready(Some(ChecksState::Passed));
         mgr.tasks.update(id, |task| {
             task.phase = Phase::Merged;
-            task.merge = MergeMode::Auto;
+            task.outcome = Outcome::AUTO;
             task.pr = ready.pr.clone();
             task.pr.as_mut().unwrap().status = PrStatus::Merged;
         });
@@ -4268,7 +4342,7 @@ mod tests {
         poll.await.unwrap().unwrap();
         let task = get(&state, id).await;
         assert_eq!(task.attention, None);
-        assert_eq!(task.merge, MergeMode::Manual);
+        assert_eq!(task.outcome, Outcome::default());
         assert_eq!(task.merge_requested_at, None);
     }
 
@@ -4279,7 +4353,7 @@ mod tests {
         gh.touch("missing");
         let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
         state.read().await.tasks.update(id, |task| {
-            task.merge = MergeMode::Manual;
+            task.outcome = Outcome::default();
             task.merge_requested_at = None;
             task.merge_armed = false;
         });
@@ -4479,6 +4553,130 @@ mod tests {
         // Unblocked in the same pass, and set up.
         assert_eq!(task.phase, Phase::Setup);
         assert!(task.attention.is_some());
+    }
+
+    #[tokio::test]
+    async fn reports_survive_restart_and_accept_only_after_safe_cleanup() {
+        let dir = crate::epics::Scratch::new();
+        let repo = dir.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+        ] {
+            git::git(&repo, args).await.unwrap();
+        }
+        let load = || {
+            Arc::new(tokio::sync::RwLock::new(crate::tasks::tests::loaded_from(
+                dir.path(),
+            )))
+        };
+        let state = load();
+        let mut spec = crate::tasks::tests::spec();
+        spec.repo = repo.display().to_string();
+        spec.outcome = Outcome::Report;
+        spec.stages.clear();
+        let id = create(&*state.read().await, spec).unwrap();
+        let accept = TaskAction::Accept { force: false };
+        assert!(act(&state, id, accept.clone()).await.is_err());
+        setup(&state, &get(&state, id).await).await.unwrap();
+        let worktree = PathBuf::from(get(&state, id).await.worktree().unwrap());
+        let initial = git::head(&worktree).await.unwrap();
+        let remote = dir.join("remote.git");
+        git::git(&repo, &["init", "--bare", remote.to_str().unwrap()])
+            .await
+            .unwrap();
+        git::git(
+            &repo,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        )
+        .await
+        .unwrap();
+        let pane = Uuid::new_v4();
+        {
+            let mgr = state.read().await;
+            mgr.tasks
+                .update(id, |task| task.steps[0].pane_id = Some(pane));
+            let done =
+                |s: &str| super::super::report(&mgr, pane, ReportKind::Done, s, None, Some(1));
+            assert!(done(&"é".repeat(MAX_REPORT / 2 + 1))
+                .unwrap_err()
+                .contains("Shorten"));
+            assert_eq!(done("# Results"), Ok(id));
+        }
+        std::fs::write(worktree.join("experiment"), "data").unwrap();
+        finish(&state, &get(&state, id).await, 0).await.unwrap();
+        let ready = get(&state, id).await;
+        assert_eq!(ready.readiness(), Some(Readiness::Report));
+        assert!(ready.pr.is_none() && ready.check_rounds.is_empty());
+        Runner::default().ready(&state, &ready).await.unwrap();
+        drop(state);
+        let state = load();
+        resume_interrupted(&state).await;
+        Runner::default().pass(&state).await;
+        let ready = get(&state, id).await;
+        assert_eq!(control::TaskState::of(&ready), control::TaskState::Ready);
+        assert_eq!(ready.report_text(), Some("# Results"));
+        assert_eq!(ready.ready_notified.len(), 1);
+        for action in [
+            TaskAction::Merge,
+            TaskAction::SetMerge {
+                merge: MergeMode::Auto,
+            },
+            TaskAction::FixChecks,
+            TaskAction::ResolveConflicts,
+        ] {
+            assert!(act(&state, id, action)
+                .await
+                .unwrap_err()
+                .contains("pull request task"));
+        }
+        act(
+            &state,
+            id,
+            TaskAction::AddStages {
+                stages: vec![ReviewStage {
+                    reviewer: None,
+                    fixer: Fixer::Reviewer,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(get(&state, id).await.phase, Phase::Running);
+        act(&state, id, TaskAction::MarkDone { summary: None })
+            .await
+            .unwrap();
+        finish(&state, &get(&state, id).await, 1).await.unwrap();
+        assert_eq!(get(&state, id).await.report_text(), Some("# Results"));
+        assert_eq!(git::head(&worktree).await.unwrap(), initial);
+        assert!(act(&state, id, accept.clone())
+            .await
+            .unwrap_err()
+            .contains("uncommitted"));
+        git::git(&worktree, &["add", "."]).await.unwrap();
+        git::git(&worktree, &["commit", "-qm", "experiment"])
+            .await
+            .unwrap();
+        assert!(act(&state, id, accept)
+            .await
+            .unwrap_err()
+            .contains("1 commit"));
+        assert_eq!(get(&state, id).await.phase, Phase::Ready);
+        act(&state, id, TaskAction::Accept { force: true })
+            .await
+            .unwrap();
+        assert!(!worktree.exists());
+        assert!(git::git(&repo, &["ls-remote", "origin"])
+            .await
+            .unwrap()
+            .is_empty());
+        let saved = get(&load(), id).await;
+        assert!(saved.accepted && saved.cleaned_up());
+        assert_eq!(saved.phase, Phase::Done);
+        assert_eq!(saved.report_text(), Some("# Results"));
     }
 
     #[tokio::test]

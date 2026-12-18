@@ -231,6 +231,7 @@ fn standing(task: &Task) -> String {
     let state = match task.phase {
         Phase::Merged | Phase::Done if merged => "merged",
         Phase::Merged => "merged",
+        Phase::Done if task.accepted => "accepted",
         Phase::Done => "done",
         Phase::Canceled => "canceled",
         Phase::Draft => "draft",
@@ -254,6 +255,7 @@ fn standing(task: &Task) -> String {
 /// Where a ready task's pull request stands, after the Tasks page's status.
 fn waiting_on(readiness: Readiness) -> &'static str {
     match readiness {
+        Readiness::Report => "ready for acceptance",
         Readiness::NoPr | Readiness::Mergeable => "ready to merge",
         Readiness::Merging => "merging",
         Readiness::MergeFailed => "merge failed",
@@ -725,7 +727,7 @@ mod tests {
         task.check_rounds[0].state = C::Running;
         assert_eq!(standing(&task), "merging");
         let mut task = needing(ready(Some(C::Passed)), AttentionReason::Error);
-        task.merge = crate::tasks::MergeMode::Auto;
+        task.outcome = crate::tasks::Outcome::AUTO;
         assert_eq!(standing(&task), "merge failed, needs you: error");
         assert_eq!(standing(&ready(None)), "waiting for checks");
         assert_eq!(standing(&ready(Some(C::Failed))), "checks failed");

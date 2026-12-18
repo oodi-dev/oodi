@@ -48,7 +48,7 @@ try {
 
   const task = await step('Bob has a task, a pane, and a home', async () => {
     const response = await bob.request.post(`${url}/api/tasks`, {
-      data: { title: 'Say hello', repo, implementer: { cli: 'claude' }, stages: [], merge: 'manual', draft: true },
+      data: { title: 'Say hello', repo, implementer: { cli: 'claude' }, stages: [], outcome: { type: 'pull_request', merge: 'manual' }, draft: true },
     });
     assert(response.ok(), await response.text());
     const { id } = (await response.json()) as { id: number };

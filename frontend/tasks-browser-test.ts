@@ -1227,7 +1227,7 @@ try {
   assert.equal((await tasks(page)).length, tasksBefore, 'Ctrl+Enter in the profile created a task');
   const twice = JSON.parse(cli(['profile', 'show', 'Twice']).stdout);
   assert.equal(twice.repo, null);
-  assert.equal(twice.merge, 'auto');
+  assert.equal(twice.outcome.merge, 'auto');
   assert.deepEqual(
     twice.stages.map((stage: Stage) => stage.reviewer),
     [null, null],
@@ -1237,7 +1237,7 @@ try {
   const fromProfileId = fromProfile.stdout.trim();
   const profileTask = JSON.parse(cli(['show', fromProfileId]).stdout);
   assert.equal(profileTask.repo, parent, 'the CLI falls back to its current directory');
-  assert.equal(profileTask.merge, 'auto');
+  assert.equal(profileTask.outcome.merge, 'auto');
   assert.equal(cli(['cancel', fromProfileId]).status, 0);
   await form.getByRole('button', { name: 'Delete profile Twice' }).click();
   await waitForAsync(page, async () => {
@@ -1313,7 +1313,7 @@ try {
   await draftForm.getByRole('button', { name: 'Save draft' }).click();
   await draftForm.waitFor({ state: 'hidden' });
   assert.equal(draftOf().request.profile, undefined);
-  assert.equal(draftOf().request.merge, 'auto');
+  assert.equal(draftOf().request.outcome.merge, 'auto');
   assert.equal(draftOf().request.repo, repo);
 
   // A new task saved as a draft, then deleted.
@@ -2241,6 +2241,26 @@ try {
     rmSync(holdImplementer);
     assert.equal(cli(['cancel', String(held)]).status, 0);
   }
+
+  const profile = cli(['profile', 'save', 'Research', '--repo', repo, '--interface=tui', '--report',
+    '--review=codex,fixer=implementer', '--review=codex', '--review=self']);
+  assert.equal(profile.status, 0, profile.stderr);
+  const research = cli(['create', 'Investigate', 'Check the evidence.', '--profile', 'Research']);
+  assert.equal(research.status, 0, research.stderr);
+  const reportId = research.stdout.trim();
+  await poll(async () => (await tasks(page)).some((t) => t.id === Number(reportId) && t.phase === 'ready'), {
+    timeout: 60_000, message: 'report task never finished review',
+  });
+  const reportTask = () => JSON.parse(cli(['show', reportId]).stdout);
+  const ready = reportTask();
+  assert.equal(ready.readiness, 'report');
+  assert.equal(ready.pr, null);
+  assert.deepEqual(ready.steps.map((s: { kind: string }) => s.kind), ['implement', 'review', 'fix', 'review', 'self_review']);
+  assert.equal(ready.steps.at(-1).report.summary, '# Final');
+  const accepted = cli(['accept', reportId]);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.equal(reportTask().accepted, true);
+  assert(!existsSync(ready.worktree));
 
   assert.deepEqual(errors, []);
 } finally {

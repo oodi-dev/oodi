@@ -244,7 +244,7 @@ async fn set_up(
     };
     let mgr = state.read().await;
     if let Some(task) = ws.owner.and_then(super::Owner::task) {
-        mgr.tasks.workspace_transition(task, ws.id, record)?;
+        mgr.tasks.workspace_transition(task, ws.id, false, record)?;
     } else {
         mgr.workspaces.update(ws.id, record);
     }
@@ -443,6 +443,7 @@ pub struct Cleanup {
     pub renamable: bool,
     /// Delete the branch on `origin` too, as after a merge.
     pub delete_remote: bool,
+    pub accept_report: bool,
 }
 
 /// Removes the workspace's worktree and window (with its changes only if
@@ -462,7 +463,7 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
                 .read()
                 .await
                 .tasks
-                .workspace_transition(task, id, |_| {})?;
+                .workspace_transition(task, id, how.accept_report, |_| {})?;
         }
         return Ok(());
     }
@@ -550,7 +551,8 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
         ws.cleaned_up_at = Some(crate::tasks::now());
     };
     if let Some(task) = ws.owner.and_then(super::Owner::task) {
-        mgr.tasks.workspace_transition(task, id, record)?;
+        mgr.tasks
+            .workspace_transition(task, id, how.accept_report, record)?;
     } else {
         mgr.workspaces.update(id, record);
     }

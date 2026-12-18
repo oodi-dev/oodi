@@ -1,6 +1,6 @@
 //! Tasks: a job an implementer agent carries out in its own Git worktree and
 //! window, checked by review stages one reviewer at a time, ending in a pull
-//! request. The runner (`runner.rs`) drives each task from its saved state,
+//! request or a report. The runner (`runner.rs`) drives each task from its saved state,
 //! so an upgrade or restart picks up where it left off; agents end each step
 //! with `oodi task report`.
 
@@ -131,6 +131,52 @@ pub enum MergeMode {
     Auto,
 }
 
+/// What the task delivers.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[schemars(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub enum Outcome {
+    PullRequest {
+        #[serde(default)]
+        merge: MergeMode,
+    },
+    Report,
+}
+
+impl<'de> Deserialize<'de> for Outcome {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // Serde ignores extra fields on unit variants, including a report's merge mode.
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+        enum Input {
+            PullRequest {
+                #[serde(default)]
+                merge: MergeMode,
+            },
+            Report {},
+        }
+        Ok(match Input::deserialize(d)? {
+            Input::PullRequest { merge } => Self::PullRequest { merge },
+            Input::Report {} => Self::Report,
+        })
+    }
+}
+
+impl Default for Outcome {
+    fn default() -> Self {
+        Self::PullRequest {
+            merge: MergeMode::Manual,
+        }
+    }
+}
+
+impl Outcome {
+    pub(crate) const AUTO: Self = Self::PullRequest {
+        merge: MergeMode::Auto,
+    };
+}
+
 /// What agents do with questions.
 #[derive(
     Serialize,
@@ -252,7 +298,7 @@ pub struct TaskSpec {
     #[serde(default)]
     pub stages: Vec<ReviewStage>,
     #[serde(default)]
-    pub merge: MergeMode,
+    pub outcome: Outcome,
     #[serde(default)]
     pub planner_questions: Questions,
     #[serde(default)]
@@ -335,6 +381,30 @@ fallback_repo, and base; the profile sets the rest)"
     }
 }
 
+// Saved explicit drafts predate outcome. Keep incoming requests strict.
+mod saved_request {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(
+        request: &Option<TaskRequest>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        request.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<TaskRequest>, D::Error> {
+        let mut value = Option::<serde_json::Value>::deserialize(d)?;
+        if let Some(serde_json::Value::Object(map)) = &mut value {
+            map.remove("merge");
+        }
+        value
+            .map(TaskRequest::deserialize)
+            .transpose()
+            .map_err(serde::de::Error::custom)
+    }
+}
 impl TaskRequest {
     fn resolve(self, profiles: &profiles::Profiles) -> Result<TaskSpec, String> {
         match self {
@@ -355,13 +425,13 @@ impl TaskRequest {
 pub enum Phase {
     /// Saved, not started: nothing runs until the user starts it.
     Draft,
-    /// Started, waiting for the tasks it depends on to be merged.
+    /// Started, waiting for dependencies.
     Blocked,
     /// Creating the worktree and window.
     Setup,
     /// Agents are working through the steps.
     Running,
-    /// Every step is done; waiting for the pull request to be merged.
+    /// Every step is done. Waiting for acceptance, merge or cleanup.
     Ready,
     /// Merged; cleaning up.
     Merged,
@@ -858,6 +928,8 @@ pub enum ChecksState {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub enum Readiness {
+    /// Waiting for the user to accept the report.
+    Report,
     /// No pull request: the branch waits for the user.
     NoPr,
     /// Merged; cleanup is to come.
@@ -896,7 +968,7 @@ impl Readiness {
     pub fn ready(self) -> bool {
         matches!(
             self,
-            Self::NoPr | Self::Merged | Self::Merging | Self::Mergeable
+            Self::Report | Self::NoPr | Self::Merged | Self::Merging | Self::Mergeable
         )
     }
 }
@@ -941,7 +1013,11 @@ pub struct Task {
     #[serde(default)]
     pub planner_implements: bool,
     pub stages: Vec<ReviewStage>,
-    pub merge: MergeMode,
+    /// Set only when the user accepts a ready report.
+    #[serde(default)]
+    pub accepted: bool,
+    #[serde(default)]
+    pub outcome: Outcome,
     #[serde(default)]
     pub planner_questions: Questions,
     #[serde(default)]
@@ -989,7 +1065,7 @@ pub struct Task {
     /// didn't record this.
     #[serde(default)]
     pub marked_ready: Option<bool>,
-    /// The pull request heads oodi told the user were ready to merge.
+    /// Pull request heads or report step counts already announced.
     #[serde(default)]
     pub ready_notified: Vec<String>,
     /// oodi told the user the pull request merged.
@@ -1019,8 +1095,10 @@ pub struct Task {
     /// while blocked, for going back to a draft, then `None`. Its other
     /// fields are as resolved when it was saved or started.
     #[serde(default)]
+    #[serde(with = "saved_request")]
+    #[cfg_attr(test, ts(type = "TaskRequest | null"))]
     pub request: Option<TaskRequest>,
-    /// Tasks to wait for: it starts once they are merged.
+    /// Tasks to wait for until merged or accepted.
     #[serde(default)]
     pub dependencies: Vec<Dependency>,
     /// Why oodi canceled it, as when a task it depends on was.
@@ -1080,6 +1158,9 @@ impl Task {
         if self.phase != Phase::Ready {
             return None;
         }
+        if self.outcome == Outcome::Report {
+            return Some(Readiness::Report);
+        }
         let Some(pr) = &self.pr else {
             return Some(Readiness::NoPr);
         };
@@ -1103,10 +1184,10 @@ impl Task {
                 Some(ChecksState::Stopped) => Readiness::ChecksStopped,
                 _ if accepted && pr.status == PrStatus::Open => Readiness::Merging,
                 Some(ChecksState::Passed) if round.is_some_and(|r| r.head == pr.head) => {
-                    match (pr.status, self.merge) {
+                    match (pr.status, self.outcome) {
                         (PrStatus::Draft, _) => Readiness::Draft,
                         _ if failed => Readiness::MergeFailed,
-                        (_, MergeMode::Auto) => Readiness::Merging,
+                        (_, Outcome::AUTO) => Readiness::Merging,
                         _ => Readiness::Mergeable,
                     }
                 }
@@ -1197,6 +1278,33 @@ impl Task {
             .filter_map(|s| s.report.as_ref())
             .find(|r| r.kind == ReportKind::Done && !(r.by_user && r.summary == MARKED_DONE))
             .map(|r| r.summary.as_str())
+    }
+
+    fn delivers_report(&self, step: &Step) -> bool {
+        self.outcome == Outcome::Report
+            && match step.kind {
+                StepKind::Implement | StepKind::SelfReview | StepKind::Fix => true,
+                StepKind::Review => !self.reports_findings(step),
+                _ => false,
+            }
+    }
+
+    /// Latest complete report, excluding findings and skipped steps.
+    pub fn report_text(&self) -> Option<&str> {
+        self.steps
+            .iter()
+            .rev()
+            .filter(|s| self.delivers_report(s))
+            .filter_map(|s| s.report.as_ref())
+            .find(|r| r.kind == ReportKind::Done && !(r.by_user && r.summary == MARKED_DONE))
+            .map(|r| r.summary.as_str())
+    }
+
+    fn check_report_size(&self, step: &Step, summary: &str) -> Result<(), String> {
+        if self.delivers_report(step) && summary.trim().len() > MAX_REPORT {
+            return Err(format!("Report too long. Shorten the complete Markdown report to {MAX_REPORT} bytes or less and report again."));
+        }
+        Ok(())
     }
 
     /// Review stages up to and including the last scheduled stage.
@@ -1553,6 +1661,11 @@ pub enum TaskAction {
     /// Ask the implementer to resolve conflicts with the base once.
     /// Epic planners need start permission and conflict attention in their own open epic.
     ResolveConflicts,
+    /// Accept a ready report and clean up. Force confirms loss of changes or commits.
+    Accept {
+        #[serde(default)]
+        force: bool,
+    },
     /// Merge the pull request now.
     Merge,
     /// Switch between merging by hand and once checks pass. Switching to
@@ -1805,6 +1918,16 @@ impl Tasks {
         self.inner.lock().unwrap().incomplete
     }
 
+    fn check_report_cleanup(&self, task: &Task) -> Result<(), String> {
+        if task.phase == Phase::Ready
+            && task.outcome == Outcome::Report
+            && task.workspace.is_some_and(|id| self.workspaces.busy(id))
+        {
+            return Err("The report workspace is busy".into());
+        }
+        Ok(())
+    }
+
     /// Refuses if `task`'s workspace is one that didn't load: which panes,
     /// worktree, and branch are its own isn't known.
     pub fn check_workspace(&self, task: &Placed) -> Result<(), String> {
@@ -1978,6 +2101,7 @@ impl Tasks {
         &self,
         id: TaskId,
         ws: WorkspaceId,
+        accept_report: bool,
         change: impl FnOnce(&mut Workspace),
     ) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
@@ -1995,7 +2119,12 @@ impl Tasks {
             .ok_or_else(|| format!("Missing workspace W{ws} for task {id}"))?;
         change(place);
         match place.phase {
-            WorkspacePhase::CleanedUp => Self::finish_cleanup(task, place.cleaned_up_at),
+            WorkspacePhase::CleanedUp => {
+                if accept_report {
+                    task.accepted = true;
+                }
+                Self::finish_cleanup(task, place.cleaned_up_at);
+            }
             WorkspacePhase::Active if task.phase == Phase::Setup => {
                 task.phase = Phase::Running;
                 task.steps = vec![task.first_step()];
@@ -2890,7 +3019,8 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         plan,
         implementer,
         stages,
-        merge: spec.merge,
+        accepted: false,
+        outcome: spec.outcome,
         planner_questions: spec.planner_questions,
         implementer_questions: spec.implementer_questions,
         reviewer_questions: spec.reviewer_questions,
@@ -2942,7 +3072,7 @@ fn spec_of(task: &Task, workspace: Option<&Workspace>) -> TaskSpec {
         plan: task.plan.clone(),
         implementer: (!task.planner_implements).then(|| task.implementer.clone()),
         stages: task.stages.clone(),
-        merge: task.merge,
+        outcome: task.outcome,
         planner_questions: task.planner_questions,
         implementer_questions: task.implementer_questions,
         reviewer_questions: task.reviewer_questions,
@@ -3376,6 +3506,19 @@ async fn act_inner(
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
     };
     let id = task.id;
+    if task.outcome == Outcome::Report
+        && matches!(
+            action,
+            TaskAction::Merge
+                | TaskAction::SetMerge { .. }
+                | TaskAction::FixChecks
+                | TaskAction::ResolveConflicts
+        )
+    {
+        return Err(
+            "This action requires a pull request task. This task delivers a report.".into(),
+        );
+    }
     if action.runs() {
         state.read().await.automation.check()?;
     }
@@ -3387,6 +3530,7 @@ async fn act_inner(
             | TaskAction::FixChecks
             | TaskAction::ResolveConflicts
             | TaskAction::Merge
+            | TaskAction::Accept { .. }
             | TaskAction::CleanUp { .. }
             | TaskAction::Delete
     ) {
@@ -3400,6 +3544,7 @@ async fn act_inner(
             | TaskAction::ResolveConflicts
             | TaskAction::Merge
             | TaskAction::SetMerge { .. }
+            | TaskAction::Accept { .. }
             | TaskAction::CleanUp { .. }
     ) {
         state.read().await.check_saving()?;
@@ -3429,6 +3574,9 @@ async fn act_inner(
                 let mut mgr = state.write().await;
                 // Stop the current agents before a waiter can observe cancellation.
                 let canceled = mgr.tasks.cancel(id, keep_workspace, |task| {
+                    if !keep_workspace {
+                        mgr.tasks.check_report_cleanup(task)?;
+                    }
                     if task.phase.finished() {
                         return Err("The task already ended".to_string());
                     }
@@ -3585,6 +3733,7 @@ async fn act_inner(
         }
         TaskAction::MarkDone { summary } => {
             let step = task.current_step().ok_or("No step is running")?;
+            task.check_report_size(step, summary.as_deref().unwrap_or_default())?;
             let prompting = match step.pane_id {
                 Some(pane) => prompt_lock(state, pane).await,
                 None => None,
@@ -3717,6 +3866,7 @@ async fn act_inner(
                 .collect::<Result<Vec<_>, String>>()?;
             let mgr = state.read().await;
             let add = |task: &mut Task| {
+                mgr.tasks.check_report_cleanup(task)?;
                 changing_stages(task)?;
                 if task.stages.len() + stages.len() > MAX_STAGES {
                     return Err(format!("At most {MAX_STAGES} review stages"));
@@ -3760,6 +3910,7 @@ async fn act_inner(
             mgr.tasks.wake();
             Ok(())
         }
+        TaskAction::Accept { force } => runner::accept(state, &task, force).await,
         TaskAction::Merge => match runner::merge(state, id, false).await? {
             true => Ok(()),
             false => Err("The task isn't ready to merge".into()),
@@ -3780,13 +3931,13 @@ async fn act_inner(
                 if task.merge_in_flight {
                     return Err(MERGING);
                 }
-                if task.merge == merge {
+                if task.outcome == (Outcome::PullRequest { merge }) {
                     return Ok(None);
                 }
                 // A running task's earlier request was taken back when it left Ready.
                 let asked = task.phase == Phase::Ready && task.merge_asked() && task.pr.is_some();
                 if merge == MergeMode::Auto || !asked {
-                    task.merge = merge;
+                    task.outcome = Outcome::PullRequest { merge };
                     return Ok(None);
                 }
                 // Nothing else changes the merge until it's taken back; the
@@ -3814,7 +3965,7 @@ async fn act_inner(
                     Phase::Merged => return Err(runner::ALREADY_MERGED.into()),
                     _ => return Err("The task moved on; the merge mode is unchanged".into()),
                 }
-                t.merge = MergeMode::Manual;
+                t.outcome = Outcome::default();
                 t.merge_armed = false;
                 t.merge_requested_at = None;
                 if let Some(pr) = t.pr.as_mut() {
@@ -4086,6 +4237,9 @@ your latest prompt asks, report with --step {current}"
     let findings = findings
         .map(|f| trimmed(f, MAX_REPORT))
         .filter(|f| !f.is_empty());
+    if kind == ReportKind::Done {
+        task.check_report_size(step, summary)?;
+    }
     let summary = trimmed(summary, MAX_REPORT);
     match kind {
         ReportKind::Findings => {
@@ -4222,7 +4376,7 @@ pub(crate) mod tests {
                 reviewer: Some(agent()),
                 fixer: Fixer::Implementer,
             }],
-            merge: MergeMode::Manual,
+            outcome: Outcome::default(),
             planner_questions: Questions::Ask,
             implementer_questions: Questions::Ask,
             reviewer_questions: Questions::Ask,
@@ -4334,7 +4488,7 @@ pub(crate) mod tests {
         assert_eq!(of(&task), Readiness::Merging);
         // Merging by itself needs the current head's checks passed.
         let mut task = ready(Some(C::Running));
-        task.merge = MergeMode::Auto;
+        task.outcome = Outcome::AUTO;
         assert_eq!(of(&task), Readiness::ChecksRunning);
         task.check_rounds[0].state = C::Passed;
         assert_eq!(of(&task), Readiness::Merging);
@@ -4348,7 +4502,7 @@ pub(crate) mod tests {
         assert_eq!(of(&task), Readiness::MergeFailed);
         // Also by hand: a merge queue dropped the merge, so the runner
         // cleared the request and holds an error.
-        task.merge = MergeMode::Manual;
+        task.outcome = Outcome::default();
         assert_eq!(of(&task), Readiness::MergeFailed);
         // Unless a merge was accepted before.
         task.merge_requested_at = Some(1);
@@ -4939,6 +5093,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn reports_have_no_merge_mode() {
+        assert!(serde_json::from_str::<Outcome>(r#"{"type":"report","merge":"auto"}"#).is_err());
+    }
+
+    #[test]
+    fn report_text_only_uses_complete_deliveries() {
+        let mut task = task(1, Phase::Running);
+        task.outcome = Outcome::Report;
+        task.stages.push(ReviewStage {
+            reviewer: Some(agent()),
+            fixer: Fixer::Reviewer,
+        });
+        let mut add = |kind, stage, summary: &str, by_user, expected: &str| {
+            let mut step = Step::new(kind, stage, agent());
+            step.report = Some(Report {
+                kind: ReportKind::Done,
+                summary: summary.into(),
+                by_user,
+                findings: None,
+            });
+            task.steps.push(step);
+            assert_eq!(task.report_text(), Some(expected));
+        };
+        add(StepKind::Implement, None, "First", false, "First");
+        add(StepKind::Review, Some(0), "Looks good", false, "First");
+        add(StepKind::Fix, Some(0), "Second", false, "Second");
+        add(StepKind::Review, Some(1), "Third", false, "Third");
+        add(StepKind::SelfReview, Some(2), "Fourth", false, "Fourth");
+        add(StepKind::SelfReview, Some(3), MARKED_DONE, true, "Fourth");
+        add(StepKind::SelfReview, Some(4), "Final", true, "Final");
+        task.outcome = Outcome::default();
+        assert_eq!(task.report_text(), None);
+    }
+
+    #[test]
     fn the_plan_is_the_last_one_reported() {
         let mgr = manager();
         let mut spec = spec_with_plan();
@@ -5123,11 +5312,11 @@ pub(crate) mod tests {
 
         // Manual to auto only sets it; the next poll merges.
         set(MergeMode::Auto).await.unwrap();
-        assert_eq!(get().await.merge, MergeMode::Auto);
+        assert_eq!(get().await.outcome, Outcome::AUTO);
         // The runner's merge only while the task wants it.
-        update(&|task| task.merge = MergeMode::Manual).await;
+        update(&|task| task.outcome = Outcome::default()).await;
         assert_eq!(runner::merge(&state, id, true).await, Ok(false));
-        update(&|task| task.merge = MergeMode::Auto).await;
+        update(&|task| task.outcome = Outcome::AUTO).await;
         update(&|task| task.merge_requested_at = Some(1)).await;
         assert_eq!(runner::merge(&state, id, true).await, Ok(false));
         assert!(!get().await.merge_in_flight);
@@ -5136,7 +5325,7 @@ pub(crate) mod tests {
         update(&|task| task.merge_in_flight = true).await;
         let refused = set(MergeMode::Manual).await.unwrap_err();
         assert!(refused.contains("merge"), "{refused}");
-        assert_eq!(get().await.merge, MergeMode::Auto);
+        assert_eq!(get().await.outcome, Outcome::AUTO);
         update(&|task| task.merge_in_flight = false).await;
 
         // A merge oodi asked for that can't be taken back keeps the mode.
@@ -5144,7 +5333,7 @@ pub(crate) mod tests {
         let refused = set(MergeMode::Manual).await.unwrap_err();
         assert!(refused.contains("no repository"), "{refused}");
         let task = get().await;
-        assert_eq!(task.merge, MergeMode::Auto);
+        assert_eq!(task.outcome, Outcome::AUTO);
         assert_eq!(task.merge_requested_at, Some(1));
 
         // Nothing to take back.
@@ -5154,7 +5343,7 @@ pub(crate) mod tests {
         })
         .await;
         set(MergeMode::Manual).await.unwrap();
-        assert_eq!(get().await.merge, MergeMode::Manual);
+        assert_eq!(get().await.outcome, Outcome::default());
         // The same mode again does nothing.
         set(MergeMode::Manual).await.unwrap();
 
@@ -5178,7 +5367,7 @@ pub(crate) mod tests {
         update(&|task| task.phase = Phase::Draft).await;
         let refused = set(MergeMode::Auto).await.unwrap_err();
         assert!(refused.contains("draft"), "{refused}");
-        assert_eq!(get().await.merge, MergeMode::Manual);
+        assert_eq!(get().await.outcome, Outcome::default());
     }
 
     /// A fake `gh` serving one pull request from files in its directory:
@@ -5269,7 +5458,7 @@ esac
         let id = create(&mgr, spec()).unwrap();
         mgr.tasks.update(id, |task| {
             task.phase = Phase::Ready;
-            task.merge = MergeMode::Auto;
+            task.outcome = Outcome::AUTO;
             task.merge_requested_at = Some(1);
             task.merge_armed = true;
             task.pr = Some(TaskPr {
@@ -5312,10 +5501,10 @@ esac
         // Until the forge took it back, the task still merges by itself, as
         // it would after a restart, which forgets the claim.
         let task = get().await;
-        assert_eq!(task.merge, MergeMode::Auto);
+        assert_eq!(task.outcome, Outcome::AUTO);
         assert_eq!(task.merge_requested_at, Some(1));
         let saved = serde_json::to_value(&task).unwrap();
-        assert_eq!(saved["merge"], "auto");
+        assert_eq!(saved["outcome"]["merge"], "auto");
         assert!(saved.get("merge_in_flight").is_none());
         // Nothing else changes the merge meanwhile.
         for action in [
@@ -5337,7 +5526,7 @@ esac
         gh.remove("hold-disable");
         switching.await.unwrap().unwrap();
         let task = get().await;
-        assert_eq!(task.merge, MergeMode::Manual);
+        assert_eq!(task.outcome, Outcome::default());
         assert_eq!(task.merge_requested_at, None);
         assert!(!task.merge_armed && !task.merge_in_flight);
         assert!(!gh.has("automerge"));
@@ -5357,7 +5546,7 @@ esac
         let refused = act(&state, id, manual.clone()).await.unwrap_err();
         assert!(refused.contains("disable failed"), "{refused}");
         let task = state.read().await.tasks.get(id).unwrap();
-        assert_eq!(task.merge, MergeMode::Auto);
+        assert_eq!(task.outcome, Outcome::AUTO);
         assert_eq!(task.merge_requested_at, Some(1));
         assert!(task.merge_armed && !task.merge_in_flight);
         // Retried once the forge answers.
@@ -5407,7 +5596,7 @@ esac
         let refused = act(&state, id, manual).await.unwrap_err();
         assert!(refused.contains("already merged"), "{refused}");
         let task = state.read().await.tasks.get(id).unwrap();
-        assert_eq!(task.merge, MergeMode::Auto);
+        assert_eq!(task.outcome, Outcome::AUTO);
         assert_eq!(task.merge_requested_at, Some(1));
         assert!(!task.merge_in_flight);
     }

@@ -1131,7 +1131,7 @@ async fn trash_folder(epics: &super::Epics, id: EpicId) -> Result<(), String> {
 mod tests {
     use super::Progress;
     use crate::tasks::tests::{ready, task};
-    use crate::tasks::{Attention, AttentionReason, ChecksState as C, MergeMode, Phase, PrStatus};
+    use crate::tasks::{Attention, AttentionReason, ChecksState as C, Phase, PrStatus};
 
     #[test]
     fn progress_counts_only_mergeable_tasks_as_ready() {
@@ -1146,7 +1146,7 @@ mod tests {
         let mut accepted = ready(Some(C::Running));
         accepted.merge_requested_at = Some(1);
         let mut failed_merge = ready(Some(C::Passed));
-        failed_merge.merge = MergeMode::Auto;
+        failed_merge.outcome = crate::tasks::Outcome::AUTO;
         failed_merge.attention = Some(Attention {
             reason: AttentionReason::Error,
             message: None,
