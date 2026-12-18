@@ -590,7 +590,7 @@ async fn entry_at(
     Ok(None)
 }
 
-async fn text_at(dir: &Path, commit: &str, path: &str) -> Option<Vec<u8>> {
+pub(super) async fn text_at(dir: &Path, commit: &str, path: &str) -> Option<Vec<u8>> {
     git(dir, &["cat-file", "blob", &format!("{commit}:{path}")])
         .await
         .ok()

@@ -15,20 +15,26 @@ by `refresh`, never saved. Take locks in order, tasks, epics,
 workspaces, then the shared database. Planner setup and adoption commit
 the epic and its workspace together. After trashing an epic's folder,
 `Tasks::forget_epic` detaches its tasks, removes cleaned planner workspaces
-and deletes the epic in one transaction. Git runs off every lock, serialized
+and deletes the epic in one transaction. It keeps the deleted epic's ID in
+`epic_logged` for tasks detached by deletion, even if logging hadn't run,
+so dependents can name the source. Git runs off every lock, serialized
 by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
 startup) and recounts. Prompts quote the epic after the task's body
 (`context.rs`): included docs in full, in link order from `index.md`, others
 by path and first line (`log.md` by its entry count and any compaction
 summary, `docs::describe`, also the Epics page's `first_line`; `log::scan`
 finds entry headings as `entry` writes them, outside fenced code), the log
-entries of the task's direct pull request dependencies in the epic while
-`log.md` is by reference, as new epics start it (`log::entry_of`, from the
-quoted commit), and the other tasks. A step
-records what it quotes (`Step::quoted`: epic, commit, docs by reference, and
-dependencies, with the entries' tokens), kept across restarts
-and cleared by `restart-step`; a commit that can't be read is an error, never
-the head. A follow-up carries only what changed in what its agent was shown
+entries of direct pull request dependencies in user order, and the other
+tasks. Including `log.md` in full suppresses only this epic's separate
+entries. Read only `log.md` from each other epic. For a missing entry,
+find the summary that names the task in its heading. Quote each matching
+summary once inline because agents only have their own folder. If the
+other epic or log is unavailable, name the dependency.
+`Step::quoted` records the epic, commit, docs by reference, dependencies
+with their source epics and foreign commits, and token estimate including
+the entries. Restart preserves it and `restart-step` clears it. Never
+substitute HEAD. An unreadable local commit is an error. A follow-up
+carries only what changed in what its agent was shown
 (`changes`: diffs of docs it has in full, docs newly included, and others by
 path and first line), toggles included; dependencies' entries aren't resent. Agents get the folder through
 `--add-dir` (Codex chats: the sandbox's `writableRoots`; agy chats: ACP
@@ -40,10 +46,12 @@ pane unless the agent was borrowed (`replace_unrooted`). A
 terminal prompt too long for one argument (`fits_argument`, smaller on
 Windows) goes through a file in `.prompts/`. Each
 runner pass first appends finished tasks to `log.md` (`log.rs`,
-`Task::epic_logged`, set only once the entry is committed; a folder that
-isn't a repository is a failure, retried each pass) and skips tasks whose
-dependencies in the same epic aren't logged, judged from the list steps
-launch from. Report tasks get a separate log entry. The heading says
+`Task::epic_logged`, set on commit). The runner retries failed writes each
+pass. Before launching steps, it checks the latest task list for unlogged direct
+dependencies, including those that finished after logging ran.
+`waits_for_log` holds dependents in any epic until the entry is committed.
+If a write failed this pass, only dependents in the same epic wait for it.
+Report tasks get a separate log entry. The heading says
 `accepted` or `canceled`, including cleanup without acceptance as cancellation.
 Accepted entries give the `oodi task show ID --report` command. They quote
 up to 320 bytes plus an ellipsis when the opening block is a paragraph.

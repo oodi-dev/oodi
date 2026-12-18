@@ -147,10 +147,28 @@ pub fn description(log: &str) -> String {
 /// Task `id`'s entry in `log`: its heading up to the next entry's or a
 /// summary's.
 pub fn entry_of(log: &str, id: u64) -> Option<String> {
+    section(log, |_, kind| kind == Line::Entry(id))
+}
+
+/// Only a summary whose heading names this task.
+pub fn summary_of(log: &str, id: u64) -> Option<String> {
+    section(log, |line, kind| {
+        kind == Line::Summary
+            && line.split('#').skip(1).any(|part| {
+                let digits = part
+                    .split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap_or_default();
+                digits.parse::<u64>() == Ok(id)
+            })
+    })
+}
+
+fn section(log: &str, matches: impl Fn(&str, Line) -> bool) -> Option<String> {
     let mut entry: Option<String> = None;
     for (line, kind) in scan(log) {
         match (&mut entry, kind) {
-            (None, Line::Entry(n)) if n == id => entry = Some(line.to_string()),
+            (None, kind) if matches(line, kind) => entry = Some(line.to_string()),
             (None, _) => {}
             (Some(_), Line::Entry(_) | Line::Summary) => break,
             (Some(entry), Line::Text) => entry.push_str(line),
