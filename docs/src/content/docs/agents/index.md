@@ -371,11 +371,14 @@ marked, to tick again only if it didn't.
 
 ## Notifications
 
-oodi notifies you when an agent gets blocked, fails, or finishes. A turn
-that ends with background work running notifies only if the agent doesn't
-start again by itself: while it is **waiting**, the notification is held (up
-to 10 minutes), and the turn it resumes notifies instead. A
-[task](tasks.md)'s agent doesn't notify on its own while it works on a step:
+oodi notifies you when an agent gets blocked, fails, or finishes.
+If the turn ends with work still running, oodi tells you as soon as it
+confirms the agent is **waiting**. For example, “Claude is waiting on 1 shell”
+comes with Claude's message, so you can read it while the shell runs.
+If oodi can't confirm that within 2 seconds, you get the usual finished
+notification.
+
+A [task](tasks.md)'s agent doesn't notify on its own while it works on a step:
 the task notifies when it needs you. A task you merge yourself also notifies
 when its pull request is ready to merge (once per commit), and every task
 notifies when its pull request merged. Clicking a task's notification opens

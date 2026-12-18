@@ -191,12 +191,19 @@ See [Team mode](security.md#team-mode) for sign-in.
 ## Notification presentation
 
 `PaneAlert` and the control socket's notification messages carry `neutral`
-for a finished turn, an idle prompt or a task ready to merge. These keep
+for a finished or waiting turn, an idle prompt or a task ready to merge. These keep
 the `attention` level for toast eligibility, unread priority and OS filtering.
 Toasts use accent for neutral news. Unread dots use success for finished
 and idle agents and keep pulsing where enabled. A blocked agent takes
 precedence over neutral alerts in its pane and window. The message carries its
 own flag because a pane can retain an earlier, more severe alert.
+
+`SessionManager` holds a Stop with background work for up to 2 seconds.
+The reaper uses the shown status from the terminal or chat host to title
+it as soon as waiting is confirmed. Working alone can't distinguish a
+resumption from stale records. A turn-start hook or acknowledgement drops
+the hold, and a later Stop replaces it. A visible, attended waiting chat
+acknowledges the unread mark without focusing the terminal.
 
 `frontend/src/lib/notificationText.ts` converts Markdown to plain text for
 toasts and OS notifications. Toasts also use the HTTP(S) destinations.

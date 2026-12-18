@@ -153,13 +153,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     const focusId = zoomedPaneId ?? activePaneId;
     // Don't steal focus into the terminal while the file browser occupies that pane.
     const browserOwnsActivePane = fileBrowserOpen && fileBrowserPaneId === focusId;
-    // Surfaces over the active pane (Neovim, editors, a chat) take focus themselves.
+    // Editors and browsers cover the pane.
     const nvimOwnsActivePane =
-      nvimPaneId === focusId ||
-      vscodePaneId === focusId ||
-      browserPaneId === focusId ||
-      !!focusedPane?.editor.shown ||
-      chatOverFocused;
+      nvimPaneId === focusId || vscodePaneId === focusId || browserPaneId === focusId || !!focusedPane?.editor.shown;
     if (
       settingsOpen ||
       overlay ||
@@ -173,10 +169,13 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     ) {
       return;
     }
+    // A visible chat can acknowledge waiting without giving focus to the terminal.
+    if (chatOverFocused && focusedAgentState !== 'waiting') return;
     // A hidden or unfocused tab must not mark the pane as seen.
     if (attended && (focusedUnread || focusedAgentState === 'done')) {
       send({ type: 'acknowledge_pane', pane_id: focusId });
     }
+    if (chatOverFocused) return;
     registryRef.current.get(focusId)?.focus();
     if (dialogClosed) {
       const id = window.setTimeout(() => registryRef.current.get(focusId)?.focus(), 0);

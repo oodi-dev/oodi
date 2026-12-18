@@ -26,6 +26,12 @@ actions, saved state, and API types can change in any release.
   reset to manual merging
   ([#501](https://github.com/oodi-dev/oodi/pull/501)).
 
+### Changed
+
+- Agents notify you as soon as they are waiting on background work and
+  name what is still running
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A226-notify-on-waiting)).
+
 ## [0.0.255] - 2026-12-18
 
 ### Changed

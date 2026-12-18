@@ -56,12 +56,12 @@ oodi uses these rules to resolve conflicting reports.
   for 700 ms, to avoid redraw flicker.
 - A permission `Notification` that repeats a pending `PermissionRequest`, and
   an `idle_prompt` after the turn already finished, are not shown again.
-- A `Stop` while the screen lists background work is held:
-  for up to 2 s until the agent shows `waiting`, then while it waits (at most
-  10 minutes) and through the turn that resumes it. That turn's start drops
-  it, as its own `Stop` notifies; without one, it is shown once that turn
-  ends. Seeing the result, or a newer `Stop`, also drops it, and an upgrade
-  shows it. An `idle_prompt` while waiting isn't shown.
+- When a terminal or chat reports background work at `Stop`, oodi waits up
+  to 2 seconds for `waiting`. As soon as it appears, a neutral notification
+  names the work and includes the turn's message. Otherwise the usual
+  finished notification goes out. A turn-start hook, a newer `Stop`, or
+  acknowledging the pane cancels the pending notification. An upgrade
+  delivers it. An `idle_prompt` while waiting stays silent.
 - Antigravity CLI reports one `Stop` per turn, with a reason: a canceled turn
   is interrupted, and an error or a step, invocation, or token limit fails.
   One sent while background tasks still run (`fullyIdle: false`) doesn't end

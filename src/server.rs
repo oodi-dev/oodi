@@ -724,17 +724,7 @@ impl PaneNotifyRequest {
         event: &str,
         detected: Option<&str>,
     ) -> (Option<String>, Option<String>) {
-        let agent = || {
-            use crate::agents::AgentCli;
-            let name = self.agent.as_deref().or(detected).unwrap_or_default();
-            match AgentCli::ALL.into_iter().find(|a| {
-                a.program().eq_ignore_ascii_case(name) || a.label().eq_ignore_ascii_case(name)
-            }) {
-                Some(AgentCli::Claude) => "Claude",
-                Some(agent) => agent.label(),
-                None => "Agent",
-            }
-        };
+        let agent = || crate::session::agent::notification_name(self.agent.as_deref().or(detected));
         match event {
             "Stop" => (
                 Some(format!("{} finished", agent())),
@@ -2714,8 +2704,29 @@ mod pane_notification_tests {
         hook(permission).await;
         assert_eq!(titles(), ["Claude needs permission"]);
         program(State::Done).await;
-        hook(idle).await;
+        hook(idle.clone()).await;
         assert_eq!(titles(), ["Claude is waiting for you"]);
+
+        // A chat host owns waiting even as hooks arrive.
+        state.write().await.set_host_status(
+            pane,
+            AgentStatus {
+                agent: Some("claude".into()),
+                state: AgentState::Waiting,
+                background: Some("1 shell".into()),
+                ..Default::default()
+            },
+            None,
+        );
+        hook(idle).await;
+        hook(serde_json::json!({"hook_event_name": "Stop"})).await;
+        hook(serde_json::json!({"hook_event_name": "UserPromptSubmit"})).await;
+        assert!(titles().is_empty());
+        assert!(state
+            .write()
+            .await
+            .release_held_alerts(Instant::now())
+            .is_empty());
     }
 
     #[tokio::test]

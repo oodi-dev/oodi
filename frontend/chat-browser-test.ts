@@ -1121,6 +1121,35 @@ try {
     status: { background: string | null };
   }[];
   assert.equal(listed.find((a) => a.pane_id === claude)?.status.background, '1 shell');
+  // Look away while the Stop hook arrives, then read the waiting chat.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+    window.dispatchEvent(new Event('blur'));
+  });
+  await settled(page);
+  const stop = await page.request.post(`${url}/api/panes/${claude}/notify`, {
+    data: { agent: 'claude', hook_event_name: 'Stop', last_assistant_message: 'Watching CI' },
+  });
+  assert.equal(stop.status(), 204);
+  const toast = page.locator('[data-btm-toast]').filter({ hasText: 'Claude is waiting on 1 shell' });
+  await toast.waitFor({ timeout: 5000 });
+  assert.match(await toast.innerText(), /Watching CI/);
+  const unread = () =>
+    page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const session = useStore.getState().allSessions[0];
+      const win = session.windows[session.active_window];
+      return win.panes[win.active_pane].unread != null;
+    });
+  assert(await unread());
+  await page.evaluate(() => {
+    delete (document as { hasFocus?: unknown }).hasFocus;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await until('waiting chat acknowledged', async () => !(await unread()));
+  await toast.waitFor({ state: 'detached', timeout: 5000 });
+  assert.equal(await agentState(page, claude), 'waiting');
+
   // Its own resumption would look like a waited-for prompt's turn.
   const busy = await page.request.post(`${url}/api/panes/${claude}/prompt`, {
     data: { prompt: 'hi', timeout_ms: 1_000 },

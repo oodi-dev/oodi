@@ -359,6 +359,19 @@ fn copilot_is_tui(args: &[String]) -> bool {
     true
 }
 
+pub fn notification_name(name: Option<&str>) -> &'static str {
+    use crate::agents::AgentCli;
+    let name = name.unwrap_or_default();
+    match AgentCli::ALL
+        .into_iter()
+        .find(|a| a.program().eq_ignore_ascii_case(name) || a.label().eq_ignore_ascii_case(name))
+    {
+        Some(AgentCli::Claude) => "Claude",
+        Some(agent) => agent.label(),
+        None => "Agent",
+    }
+}
+
 pub fn agent_name(process: &PaneProcess) -> Option<&'static str> {
     // Mid-exec, Linux names a wrapper script but shows no arguments yet. Taken
     // for an agent, it would end at the next scan, along with its hook status.
@@ -858,6 +871,12 @@ impl AgentLifecycle {
             self.waiting_gone = None;
             if self.waiting_since.take().is_some() {
                 self.since = unix_now();
+                // Background work can resume without a turn-start hook.
+                // The completed turn's ID remains retired.
+                if self.turn_complete && self.status.state == AgentState::Working {
+                    self.turn_complete = false;
+                    self.turn_id = None;
+                }
             }
             if matches!(self.handed, Some((AgentState::Waiting, _)))
                 && self.detection.is_some()
@@ -1849,6 +1868,37 @@ mod tests {
         assert_eq!(agent.shown().state, AgentState::Done);
         agent.acknowledge();
         assert_eq!(agent.shown().state, AgentState::Waiting);
+    }
+
+    #[test]
+    fn a_turn_resumed_without_a_start_hook_can_report_its_stop() {
+        let now = Instant::now();
+        let ms = |ms| now + Duration::from_millis(ms);
+        let detector = Detector::new(None);
+        let mut agent = claude(now);
+        agent.observe_program(Some(&summary(program_status::State::Working)), now);
+        let stop = |turn| report(AgentEvent::TurnFinished, "s", turn);
+        agent.apply(report(AgentEvent::TurnStart, "s", Some("a")), 0, now);
+        assert!(agent.apply(stop(Some("a")), 0, now).is_some());
+        let idle = screen(
+            &format!("{CLAUDE_IDLE}\n  ⏵⏵ auto mode on · 1 shell"),
+            "",
+            1,
+        );
+        agent.scan_screen(&detector, &idle, ms(100));
+        agent.scan_screen(&detector, &idle, ms(800));
+        assert_eq!(agent.shown().state, AgentState::Waiting);
+        let busy = screen(
+            &format!("{CLAUDE_IDLE}\n  ⏵⏵ auto mode on · esc to interrupt"),
+            "",
+            2,
+        );
+        agent.scan_screen(&detector, &busy, ms(900));
+        agent.scan_screen(&detector, &busy, ms(1600));
+        assert_eq!(agent.shown().state, AgentState::Working);
+        assert!(agent.apply(stop(Some("a")), 2, ms(1700)).is_none());
+        assert!(agent.apply(stop(None), 2, ms(1800)).is_some());
+        assert!(agent.apply(stop(None), 2, ms(1900)).is_none());
     }
 
     #[test]
