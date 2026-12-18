@@ -1,6 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
-import { confirmRestart } from './src/components/tasks/taskActions';
+import { confirmCleanUp, confirmRestart, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type Readiness, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
@@ -446,6 +446,13 @@ test('reports keep the latest complete version through findings and skipped step
   t.steps = t.steps.slice(1, 3);
   expect(reportText(t)).toBeNull();
   expect(taskGroup(t)).toBe('attention');
+  expect(taskAbilities(t, null, false).accept).toBe(false);
+  expect(taskDots([t, { ...t, id: 2, steps: [ { ...step('implement'), report: done(draft) } ] }]).summary)
+    .toBe('2 tasks: 1 awaiting acceptance, 1 missing a report');
+  expect(confirmCleanUp(t, [], null).description).not.toContain('Choose Accept');
+  expect(taskStatus(t)).toContain('add a review');
+  t.stages = Array(8).fill(t.stages[0]);
+  expect(taskStatus(t)).not.toContain('add a review');
 });
 
 // The server judges readiness (`Task::readiness`); its tests cover the rules.

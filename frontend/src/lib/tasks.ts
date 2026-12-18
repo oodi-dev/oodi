@@ -353,6 +353,8 @@ export function stepAgent(task: Task, step: Step | Pick<Step, 'kind' | 'stage'>)
   }
 }
 
+export const MAX_STAGES = 8;
+
 /** How many review stages have started, as the server counts them: the rest may be removed. */
 export const stagesStarted = (task: Pick<Task, 'steps'>) =>
   Math.max(0, ...task.steps.map((s) => (s.stage == null ? 0 : s.stage + 1)));
@@ -446,17 +448,21 @@ export interface TaskDot {
  */
 export function taskDots(tasks: Task[]): { dots: TaskDot[]; summary: string } {
   const dots: TaskDot[] = [];
+  let missingReports = 0;
   for (const task of tasks) {
     const stage = taskStage(task);
+    if (stage === 'report' && !reportText(task)) missingReports++;
     if (stage) dots.push({ id: task.id, stage, moving: taskMoving(task), blocked: task.phase === 'blocked' });
   }
   dots.sort(
     (a, b) => Number(a.blocked) - Number(b.blocked) || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.id - b.id,
   );
   const counts = STAGES.flatMap((stage) => {
-    const count = dots.filter((dot) => !dot.blocked && dot.stage === stage).length;
+    const count =
+      dots.filter((dot) => !dot.blocked && dot.stage === stage).length - (stage === 'report' ? missingReports : 0);
     return count ? [`${count} ${STAGE_PHRASES[stage]}`] : [];
   });
+  if (missingReports) counts.push(`${missingReports} missing a report`);
   const blocked = dots.filter((dot) => dot.blocked).length;
   if (blocked) counts.push(`${blocked} blocked`);
   const summary = dots.length ? `${dots.length} task${dots.length === 1 ? '' : 's'}: ${counts.join(', ')}` : '';
@@ -693,7 +699,10 @@ export function taskStatus(task: Task): string {
       const round = currentRound(task);
       switch (task.readiness) {
         case 'report':
-          return reportText(task) ? 'Ready to accept' : 'No report yet · add a review or cancel';
+          if (reportText(task)) return 'Ready to accept';
+          return task.stages.length < MAX_STAGES
+            ? 'No report yet · add a review or cancel'
+            : 'No report · review limit reached · cancel the task';
         case 'no_pr':
           return 'Done; no pull request';
         case 'merged':

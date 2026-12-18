@@ -7,7 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { ReviewStage, TaskView as Task } from '../../generated/protocol';
 import { layerTakesEscape } from '../../lib/layerEscape';
-import { defaultAgent } from '../../lib/tasks';
+import { defaultAgent, reportText } from '../../lib/tasks';
 import { StageFields, useAgentModels } from './NewTaskDialog';
 import { SubmitHint, submitKey } from './newForm';
 
@@ -21,6 +21,8 @@ interface Props {
 
 /** Like the task's last stage, else a reviewer of another agent. */
 function defaultStage(task: Task | null): ReviewStage {
+  // A findings-only reviewer may finish without supplying the missing report.
+  if (task?.readiness === 'report' && !reportText(task)) return { reviewer: null, fixer: 'reviewer' };
   return (
     task?.stages[task.stages.length - 1] ?? {
       reviewer: defaultAgent(task?.implementer.cli === 'codex' ? 'claude' : 'codex'),

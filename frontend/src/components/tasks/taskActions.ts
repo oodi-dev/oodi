@@ -1,6 +1,7 @@
 import type { Step, TaskView as Task, Workspace } from '../../generated/protocol';
 import type { ConfirmSpec } from '../../lib/agentKeys';
 import {
+  MAX_STAGES,
   canChangeStages,
   cancelEffects,
   focusPane,
@@ -11,7 +12,6 @@ import {
   taskRefs,
 } from '../../lib/tasks';
 import { FORGES, changeRef } from '../ForgeBadge';
-import { MAX_STAGES } from './NewTaskDialog';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
 export interface TaskAbilities {
@@ -141,7 +141,9 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
     description:
       `Removes ${workspace?.worktree ?? 'the worktree'}, its window, and uncommitted changes in it. The branch ${workspace?.branch ?? ''} stays.` +
       (task.phase === 'ready' && task.outcome.type === 'report'
-        ? ' This ends the task without accepting the report. You cannot accept it later. Choose Accept instead to deliver the report.'
+        ? reportText(task)
+          ? ' This ends the task without accepting the report. You cannot accept it later. Choose Accept instead to deliver the report.'
+          : ' This ends the task without a report.'
         : '') +
       // Unmerged, the task ends as if canceled.
       (task.phase === 'ready' && task.pr?.status !== 'merged' ? dependentsNote(task, tasks) : ''),

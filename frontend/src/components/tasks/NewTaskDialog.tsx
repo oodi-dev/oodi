@@ -46,6 +46,7 @@ import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import {
   EFFORTS,
+  MAX_STAGES,
   PERMISSIONS_TIP,
   PERMISSION_OPTIONS,
   STAGE_COLORS,
@@ -88,7 +89,6 @@ interface ProfileLink {
 
 // The last submitted agents, stages, questions, merge mode, and repository, per browser.
 const DEFAULTS_KEY = 'oodi-task-defaults';
-export const MAX_STAGES = 8;
 const DEFAULT_EFFORT = '';
 const DEFAULT_MODEL = '';
 // Longer menus get a search field.
