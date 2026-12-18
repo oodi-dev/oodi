@@ -6,8 +6,9 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
-import { dotVariant, dismissAllNotifications, subscribeNotifications } from '../lib/notifications';
+import { MAX_VISIBLE_TOASTS, dotVariant, dismissAllNotifications, subscribeNotifications } from '../lib/notifications';
 import { notificationParts } from '../lib/notificationText';
+import { windowAttended } from '../lib/windowAttention';
 import { useStore } from '../state/store';
 
 function linkify(text: string, literal = false): ReactNode {
@@ -75,31 +76,37 @@ export function NotificationToasts() {
     return () => document.removeEventListener('focusin', noteFocusEntry);
   }, []);
   useEffect(() => {
-    // Dismissers of every shown toast, by key, and keys of those with an id.
-    const shown = new Map<string, () => void>();
-    const byId = new Map<string, string>();
-    const changed = () => setCount(shown.size);
+    // Astryx overwrites in place. Map.set keeps the same row order.
+    const shown = new Map<
+      string | number,
+      { key: string; uniqueID: string; dismiss: () => void; discardable: boolean }
+    >();
     return subscribeNotifications({
-      dismiss: (id) => {
-        const key = byId.get(id);
-        if (key) shown.get(key)?.();
-      },
-      // Oldest first, so queued toasts go before they could surface.
+      dismiss: (id) => shown.get(id)?.dismiss(),
       dismissAll: () => {
-        for (const dismiss of [...shown.values()]) dismiss();
+        for (const row of shown.values()) row.dismiss();
       },
-      show: ({ message, level, neutral, body, literalBody, paneId, taskId, persistent, id, action }) => {
+      show: ({ message, level, neutral, body, literalBody, paneId, taskId, persistent, id, action, hasOtherTrace }) => {
         const key = String(++toastKeys);
-        // An overwrite replaces its namesake's row without hiding it.
-        const replaced = id && byId.get(id);
-        if (replaced) shown.delete(replaced);
+        const slot = id || toastKeys;
+        // A repeat must surface even if its previous row is queued.
+        // Preserve focus on visible rows and avoid moving the newest row.
+        const previous = shown.get(slot);
+        if (previous) {
+          const visible = [...shown.values()].slice(-MAX_VISIBLE_TOASTS);
+          if (!visible.includes(previous) || (!windowAttended() && previous !== visible[visible.length - 1]))
+            previous.dismiss();
+        }
+        const uniqueID = shown.get(slot)?.uniqueID ?? `oodi-${key}`;
         const dismiss: () => void = toast({
           type: level === 'error' ? 'error' : 'info',
           ...(persistent && { isAutoHide: false }),
-          ...(id && { uniqueID: id }),
+          uniqueID,
           onHide: () => {
-            if (id && byId.get(id) === key) byId.delete(id);
-            if (shown.delete(key)) changed();
+            if (shown.get(slot)?.key === key) {
+              shown.delete(slot);
+              setCount(shown.size);
+            }
             void finishExit(key);
           },
           body: (
@@ -141,9 +148,15 @@ export function NotificationToasts() {
             />
           ) : undefined,
         });
-        shown.set(key, dismiss);
-        if (id) byId.set(id, key);
-        changed();
+        const discardable = !!hasOtherTrace && level !== 'error' && !persistent && !action;
+        shown.set(slot, { key, uniqueID, dismiss, discardable });
+        // Hidden rows would get a fresh timer when the visible ones expire.
+        let hidden = shown.size - MAX_VISIBLE_TOASTS;
+        for (const row of shown.values()) {
+          if (hidden-- <= 0) break;
+          if (row.discardable) row.dismiss();
+        }
+        setCount(shown.size);
       },
     });
   }, [toast]);

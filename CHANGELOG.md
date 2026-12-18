@@ -34,6 +34,11 @@ actions, saved state, and API types can change in any release.
   name what is still running
   ([#508](https://github.com/oodi-dev/oodi/pull/508)).
 
+### Fixed
+
+- Returning to oodi no longer brings up older unread pane and Needs you
+  alerts in waves ([#509](https://github.com/oodi-dev/oodi/pull/509)).
+
 ## [0.0.255] - 2026-12-18
 
 ### Changed

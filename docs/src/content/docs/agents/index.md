@@ -388,7 +388,10 @@ the task.
   pane clears it everywhere.
 - **A toast**, unless you are already looking at that pane. A pane has one
   toast at a time, and it goes away in every client once the pane is viewed
-  in any of them or its agent is working again. With two or more toasts,
+  in any of them or its agent is working again. Up to five toasts show at
+  once. When newer toasts push an alert out of view, its unread dot or
+  **Needs you** entry remains. Errors, persistent messages, and notifications
+  with no other record wait for space. With two or more toasts,
   **Dismiss all** above them, or `dismiss-notifications` in the command
   palette, clears them all.
 - **An OS notification** while the oodi window is hidden or unfocused. The

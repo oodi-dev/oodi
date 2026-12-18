@@ -83,6 +83,15 @@ and pull request truncate first, and below 16rem the owner and pull request go,
 so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
 
+## Notification toasts
+
+`ToastLayer` and `NotificationToasts` share the five-row limit. Astryx pauses
+timers on blur and starts a fresh timer when a queued row mounts. Dismiss
+overflow only when the unread alert matches the notification or the task is
+in Needs you. A pane can retain an earlier, more severe alert, and a task
+ID alone can also point to a completed merge. Errors,
+persistent toasts and actions always keep their place.
+
 ## Branch changes
 
 `B` in Git status or history opens a full-width `GitCommitDiffPreview` even on

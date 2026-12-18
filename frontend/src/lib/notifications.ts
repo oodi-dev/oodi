@@ -1,6 +1,10 @@
 import type { NotificationLevel } from '../protocol/messages';
 
+export const MAX_VISIBLE_TOASTS = 5;
+
 export interface Notification {
+  /** Also recorded on an unread pane or in Needs you. */
+  hasOtherTrace?: boolean;
   message: string;
   level: NotificationLevel;
   neutral?: boolean;
@@ -48,7 +52,6 @@ export function showNotification(notification: Notification) {
   else {
     if (notification.id) pending = pending.filter((n) => n.id !== notification.id);
     pending.push(notification);
-    if (pending.length > 20) pending.shift();
   }
 }
 
