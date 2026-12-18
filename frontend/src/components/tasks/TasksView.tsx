@@ -1083,6 +1083,25 @@ export function TasksView({
     },
     { action: 'task-retry', keys: ['r'], label: 'retry', when: can('retry', 'retry'), run: actOn({ type: 'retry' }) },
     {
+      action: 'task-create-from-report',
+      keys: ['N'],
+      label: 'create task from report',
+      when: (ctx) => !!canOf(ctx)?.createFromReport,
+      run: (ctx) => {
+        const task = ctx.selected!;
+        const workspace = taskWorkspace(task, ctx.workspaces);
+        onNew({
+          kind: 'task',
+          epic: epics.find((epic) => epic.id === task.epic && epic.state === 'open')?.id ?? null,
+          fromReport: {
+            id: task.id,
+            repo: workspace?.repo_root ?? task.repo,
+            base: workspace?.base ?? task.requested_base,
+          },
+        });
+      },
+    },
+    {
       action: 'task-accept',
       keys: ['m'],
       label: 'accept',
@@ -1835,6 +1854,15 @@ function TaskDetail({
           isDisabled={isBusy('accept')}
           data-agent-action="task-accept"
           onClick={() => run('task-accept')}
+        />
+      )}
+      {can.createFromReport && (
+        <Button
+          label="Create task from report"
+          size="sm"
+          variant="secondary"
+          data-agent-action="task-create-from-report"
+          onClick={() => run('task-create-from-report')}
         />
       )}
       {can.merge && (

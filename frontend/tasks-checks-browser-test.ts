@@ -482,9 +482,45 @@ try {
   writeFileSync(path.join(gh, 'pr', 'pass'), '');
   for (const inEpic of [false, true]) {
     const epic = inEpic ? cli('epic', 'create', 'Greetings', 'Say hello.', '--repo', repo) : '';
-    const options = ['--repo', repo, '--interface=tui', ...(epic ? ['--epic', epic] : [])];
+    const linked = path.join(parent, 'linked');
+    if (epic) git(repo, 'worktree', 'add', '-q', '--detach', linked, 'main');
+    const options = ['--repo', epic ? linked : repo, '--interface=tui', ...(epic ? ['--epic', epic] : [])];
     const source = cli('task', 'create', 'Study greetings', 'Gather handoff evidence', '--report', ...options);
-    const next = cli('task', 'create', 'Greet', 'Use the handoff', '--after', source, ...options);
+    const form = page.getByRole('dialog', { name: 'New task' });
+    const followUp = page.locator(`[data-task-detail="${source}"]`).getByRole('button', { name: 'Create task from report' });
+    const field = (name: string) => form.getByRole('textbox', { name });
+    const visitReport = async () => {
+      // A saved repository matching the report would mask a missing prefill.
+      await page.evaluate((other) => {
+        const defaults = JSON.parse(localStorage.getItem('oodi-task-defaults') ?? '{}');
+        localStorage.setItem('oodi-task-defaults', JSON.stringify({ ...defaults, repo: other }));
+      }, path.join(parent, 'other'));
+      await page.goto(`${url}/agents/tasks/${source}`);
+      await followUp.waitFor({ timeout: 30_000 });
+    };
+    const checkRepository = async () => {
+      assert.equal(realpathSync(await field('Repository').inputValue()), repo);
+      assert.equal(await field('Base branch').inputValue(), 'main');
+    };
+    let next: string;
+    if (epic) {
+      await visitReport();
+      await followUp.click();
+      await form.getByRole('combobox', { name: 'Outcome' }).getByText('Pull request').waitFor();
+      await form.getByRole('combobox', { name: 'Epic' }).getByText(/Greetings/).waitFor();
+      await form.locator(`[data-task-dependency="${source}"]`).waitFor();
+      await checkRepository();
+      git(repo, 'worktree', 'remove', linked);
+      assert.equal(await field('Title').inputValue(), '');
+      assert.equal(await field('Description').inputValue(), '');
+      await field('Title').fill('Greet');
+      await field('Description').fill('Use the handoff');
+      await form.getByRole('button', { name: 'Create task' }).click();
+      await form.waitFor({ state: 'hidden' });
+      next = String(Number(source) + 1);
+    } else {
+      next = cli('task', 'create', 'Greet', 'Use the handoff', '--after', source, ...options);
+    }
     await waitForTask(Number(next), (task) => task.phase === 'blocked');
     await waitForTask(Number(source), (task) => task.phase === 'ready');
     cli('task', 'accept', source);
@@ -503,6 +539,15 @@ try {
       assert(log.includes(command) && !log.includes('Hello, world!'));
     }
     await action(Number(next), { type: 'cancel' });
+    if (epic) {
+      cli('epic', 'close', epic);
+      await visitReport();
+      await press('N');
+      await form.locator(`[data-task-dependency="${source}"]`).waitFor();
+      await checkRepository();
+      assert.equal(await form.getByRole('combobox', { name: 'Epic' }).count(), 0);
+      await press('Escape');
+    }
   }
 
   assert.deepEqual(errors, []);

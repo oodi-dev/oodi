@@ -41,6 +41,7 @@ import type {
   Workspace,
 } from '../../generated/protocol';
 import { cliLabel, TASK_AGENTS } from '../../lib/agents';
+import type { NewRequest } from '../../lib/newItem';
 import { ownerTask, workspaceAction } from '../../lib/workspaces';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -74,6 +75,8 @@ interface Props {
   onPromoted?: (task: number) => void;
   /** The epic a new task joins unless changed, such as the epic page's. */
   epic?: number | null;
+  /** The report the new task depends on. */
+  fromReport?: NewRequest['fromReport'];
 }
 
 /** A profile the form took its settings from, which the request names while they're unchanged. */
@@ -661,6 +664,7 @@ export function NewTaskForm({
   promote,
   onPromoted,
   epic: presetEpic = null,
+  fromReport,
   onDone,
 }: Props &
   NewFormProps & {
@@ -753,16 +757,21 @@ export function NewTaskForm({
         setProfileName('');
         setLink(null);
       } else {
-        // Each new task starts from the defaults.
-        setSpec({ ...defaults, title: '', body: '' });
-        setDependencies([]);
+        setSpec({
+          ...defaults,
+          title: '',
+          body: '',
+          repo: fromReport?.repo ?? defaults.repo,
+          base: fromReport ? fromReport.base : defaults.base,
+        });
+        setDependencies(fromReport ? [{ task: fromReport.id, on_cancel: 'cancel' }] : []);
         setProfileName('');
         setLink(null);
       }
       if (isActive) requestAnimationFrame(() => titleRef.current?.querySelector('input')?.focus());
     }
     wasOpen.current = isOpen;
-  }, [isOpen, isActive, draft, profiles, promote, presetEpic]);
+  }, [isOpen, isActive, draft, profiles, promote, presetEpic, fromReport]);
   useEffect(() => onBusyChange?.(!!submitting), [submitting, onBusyChange]);
 
   const update = (change: Partial<TaskSpec>) => setSpec((prev) => ({ ...prev, ...change }));
