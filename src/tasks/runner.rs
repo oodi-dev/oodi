@@ -102,8 +102,10 @@ pub fn spawn(state: AppState) {
         }
         resume_interrupted(&state).await;
         let mut runner = Runner::default();
+        let mut observer = Runner::default();
+        let agents = std::sync::Mutex::new(Agents::default());
         loop {
-            let ticked = tokio::select! {
+            let mut ticked = tokio::select! {
                 _ = tick.tick() => true,
                 _ = wake.notified() => false,
                 event = statuses.recv() => {
@@ -124,7 +126,33 @@ pub fn spawn(state: AppState) {
                     false
                 }
             };
-            runner.pass(&state).await;
+            let mut pending = false;
+            let pass = runner.serial_pass(&state, &agents);
+            tokio::pin!(pass);
+            loop {
+                // Only the serial pass launches or finishes steps.
+                let busy = {
+                    let mut agents = agents.lock().unwrap();
+                    observer.watches.extend(agents.launched.drain());
+                    agents.busy
+                };
+                observer.check_agents(&state, busy).await;
+                tokio::select! {
+                    biased;
+                    () = &mut pass => break,
+                    _ = tick.tick() => ticked = true,
+                    _ = wake.notified() => {},
+                    event = statuses.recv() => {
+                        if matches!(event, Err(broadcast::error::RecvError::Closed)) {
+                            return;
+                        }
+                    }
+                }
+                pending = true;
+            }
+            if pending {
+                wake.notify_one();
+            }
             // Usage arrives with every export, so it goes out on the tick.
             if ticked {
                 flush(&state).await;
@@ -525,8 +553,54 @@ fn waits_for_log(
     })
 }
 
+/// Launch state handed to the observer between polls of the serial pass.
+#[derive(Default)]
+struct Agents {
+    launched: HashMap<(TaskId, usize), Watch>,
+    busy: Option<TaskId>,
+}
+
+fn same_poll(live: &Task, seen: &Task) -> bool {
+    live.phase == Phase::Ready
+        && live.owner == seen.owner
+        && live.pr == seen.pr
+        && live.merge_requested_at == seen.merge_requested_at
+        && live.merge_in_flight == seen.merge_in_flight
+        && live.merge_armed == seen.merge_armed
+        && live.outcome == seen.outcome
+        && live.steps.len() == seen.steps.len()
+        && live.steps.last().and_then(|s| s.head.as_ref())
+            == seen.steps.last().and_then(|s| s.head.as_ref())
+}
+
+fn watching(task: &Task) -> bool {
+    task.current_step()
+        .is_some_and(|step| step.launched && step.report.is_none())
+        && !task.attention.as_ref().is_some_and(|a| a.reason.holds())
+}
+
 impl Runner {
+    async fn check_agents(&mut self, state: &AppState, busy: Option<TaskId>) {
+        let tasks = state.read().await.tasks.list_placed();
+        self.watches.retain(|(id, index), _| {
+            tasks
+                .iter()
+                .any(|t| t.id == *id && t.phase == Phase::Running && t.steps.len() == index + 1)
+        });
+        for task in tasks {
+            if busy != Some(task.id) && watching(&task) {
+                self.run_task(state, &task).await;
+            }
+        }
+    }
+
+    #[cfg(test)]
     async fn pass(&mut self, state: &AppState) {
+        self.check_agents(state, None).await;
+        self.serial_pass(state, &Default::default()).await;
+    }
+
+    async fn serial_pass(&mut self, state: &AppState, agents: &std::sync::Mutex<Agents>) {
         state.read().await.tasks.settle_dependencies();
         // Before any step launches, so a dependent's prompt has the entry.
         let failed = crate::epics::log::log_finished(state).await;
@@ -542,11 +616,6 @@ impl Runner {
             .filter(|t| crate::epics::log::unlogged(t))
             .filter_map(|t| Some((t.id, t.epic?)))
             .collect();
-        self.watches.retain(|(id, index), _| {
-            tasks
-                .iter()
-                .any(|t| t.id == *id && t.phase == Phase::Running && t.steps.len() == index + 1)
-        });
         self.polled
             .retain(|id, _| tasks.iter().any(|t| t.id == *id && t.phase == Phase::Ready));
         for task in tasks {
@@ -564,48 +633,59 @@ impl Runner {
                 }
                 continue;
             }
-            // As its owner: its panes, commits, and pull requests are theirs.
-            // An owner who is gone, disabled, or suspended stops it: nothing runs for
-            // them as the server.
-            // A removal may have handed it over since the list was taken:
-            // then it runs next pass, as its new owner.
-            if !owned_by(state, task.id, task.owner).await {
+            if watching(&task) {
                 continue;
             }
-            // A running agent has its place, or will say so.
-            let alive = match task.current_step().and_then(|step| step.pane_id) {
-                Some(pane) => agent_alive(&*state.read().await, &task, pane),
-                None => false,
-            };
-            if !alive {
-                if let Some(missing) = missing_place(&task, false) {
-                    attend(state, &task, Some(missing)).await;
-                    continue;
+            agents.lock().unwrap().busy = Some(task.id);
+            self.run_task(state, &task).await;
+            let mut agents = agents.lock().unwrap();
+            agents.busy = None;
+            agents.launched.extend(self.watches.drain());
+        }
+    }
+
+    async fn run_task(&mut self, state: &AppState, task: &Placed) {
+        // As its owner: its panes, commits, and pull requests are theirs.
+        // An owner who is gone, disabled, or suspended stops it: nothing runs for
+        // them as the server.
+        // A removal may have handed it over since the list was taken:
+        // then it runs next pass, as its new owner.
+        if !owned_by(state, task.id, task.owner).await {
+            return;
+        }
+        // A running agent has its place, or will say so.
+        let alive = match task.current_step().and_then(|step| step.pane_id) {
+            Some(pane) => agent_alive(&*state.read().await, task, pane),
+            None => false,
+        };
+        if !alive {
+            if let Some(missing) = missing_place(task, false) {
+                attend(state, task, Some(missing)).await;
+                return;
+            }
+        }
+        let advanced = match crate::team::RunAs::member(task.owner).await {
+            Ok(_) => {
+                let loaded = state.read().await.tasks.check_workspace(task);
+                match loaded {
+                    Ok(()) => crate::team::acting(task.owner, self.advance(state, task)).await,
+                    Err(error) => Err(error),
                 }
             }
-            let advanced = match crate::team::RunAs::member(task.owner).await {
-                Ok(_) => {
-                    let loaded = state.read().await.tasks.check_workspace(&task);
-                    match loaded {
-                        Ok(()) => crate::team::acting(task.owner, self.advance(state, &task)).await,
-                        Err(error) => Err(error),
-                    }
-                }
-                Err(error) => Err(format!("Its owner can't run it: {error}")),
-            };
-            // Nor is an old owner's failure the new one's.
-            if advanced.is_err() && !owned_by(state, task.id, task.owner).await {
-                continue;
-            }
-            if let Err(error) = advanced {
-                tracing::warn!("task #{}: {error}", task.id);
-                attend(
-                    state,
-                    &task,
-                    Some((AttentionReason::Error, Some(error), None)),
-                )
-                .await;
-            }
+            Err(error) => Err(format!("Its owner can't run it: {error}")),
+        };
+        // Nor is an old owner's failure the new one's.
+        if advanced.is_err() && !owned_by(state, task.id, task.owner).await {
+            return;
+        }
+        if let Err(error) = advanced {
+            tracing::warn!("task #{}: {error}", task.id);
+            attend(
+                state,
+                task,
+                Some((AttentionReason::Error, Some(error), None)),
+            )
+            .await;
         }
     }
 
@@ -970,7 +1050,18 @@ its input with Ctrl+U in the pane, or submit it."
         let shell = state.read().await.shell().to_owned();
         let dir = task.dir()?;
         // By URL, which names its repository.
-        let current = match git::pr_view(&shell, &dir, pr.forge, &pr.url).await {
+        let result = git::pr_view(&shell, &dir, pr.forge, &pr.url).await;
+        if !state
+            .read()
+            .await
+            .tasks
+            .get(task.id)
+            .is_some_and(|live| same_poll(&live, task))
+        {
+            self.polled.remove(&task.id);
+            return Ok(());
+        }
+        let current = match result {
             Ok(current) => current,
             Err(error) => {
                 // Such as waking without a network: polled again, and cleared then.
@@ -1007,29 +1098,36 @@ forge CLI's login can't see it. oodi keeps checking.",
         }
         let fix_limit = state.read().await.tasks_config().fix_checks;
         let judged = judge_checks(task, &current, seen_since, fix_limit, now());
-        if judged == Checks::Stale && matches!(current.status, PrStatus::Draft | PrStatus::Open) {
-            state.read().await.tasks.update(task.id, |task| {
-                record_checks(task, &current, &judged, now());
-            });
+        let stale =
+            judged == Checks::Stale && matches!(current.status, PrStatus::Draft | PrStatus::Open);
+        let applied = state.read().await.tasks.update(task.id, |live| {
+            if !same_poll(live, task) {
+                return false;
+            }
+            let at = now();
+            record_checks(live, &current, &judged, at);
+            if !stale {
+                live.pr = Some(current.clone());
+            }
+            if current.status == PrStatus::Merged {
+                live.end_checks();
+                live.phase = Phase::Merged;
+                // Keep the request for the merge queue timeline.
+                live.merge_duration = live
+                    .merge_requested_at
+                    .map(|start| at.saturating_sub(start));
+                live.attention = None;
+            }
+            true
+        });
+        if applied != Some(true) {
+            self.polled.remove(&task.id);
+            return Ok(());
+        }
+        if stale {
             attend(state, task, None).await;
             return Ok(());
         }
-        state.read().await.tasks.update(task.id, |task| {
-            if task.phase == Phase::Ready {
-                let at = now();
-                task.pr = Some(current.clone());
-                record_checks(task, &current, &judged, at);
-                if current.status == PrStatus::Merged {
-                    task.end_checks();
-                    task.phase = Phase::Merged;
-                    // The request stays, so the timeline can place the merge queue.
-                    task.merge_duration = task
-                        .merge_requested_at
-                        .map(|start| at.saturating_sub(start));
-                    task.attention = None;
-                }
-            }
-        });
         let open = matches!(current.status, PrStatus::Draft | PrStatus::Open);
         let seen = Placed {
             task: Task {
@@ -1065,7 +1163,7 @@ forge CLI's login can't see it. oodi keeps checking.",
         {
             // Not one oodi took back meanwhile, or is taking back.
             let owned = state.read().await.tasks.update(task.id, |task| {
-                let owned = task.merge_requested_at == requested && !task.merge_in_flight;
+                let owned = same_poll(task, &seen) && !task.merge_in_flight;
                 if owned {
                     // Neither queued nor set to merge automatically.
                     task.merge_requested_at = None;
@@ -4986,6 +5084,101 @@ mod tests {
             task,
             workspace: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn changed_tasks_discard_in_flight_polls() {
+        for change in 0..4 {
+            let gh = crate::tasks::tests::FakeGh::new();
+            gh.touch("hold-view");
+            let (state, id) = crate::tasks::tests::asked_to_merge(&gh);
+            state.read().await.tasks.update(id, |task| {
+                task.merge_requested_at = None;
+                task.merge_armed = false;
+                task.outcome = Outcome::default();
+            });
+            let task = get(&state, id).await;
+            let poll = tokio::spawn({
+                let state = state.clone();
+                async move {
+                    let mut runner = Runner::default();
+                    runner.ready(&state, &task).await.unwrap();
+                    assert!(!runner.polled.contains_key(&id));
+                }
+            });
+            gh.held("view").await;
+            state.read().await.tasks.update(id, |task| match change {
+                0 => task.phase = Phase::Canceled,
+                1 => task.pr.as_mut().unwrap().head = Some("new".into()),
+                2 => task.merge_requested_at = Some(now()),
+                _ => task.owner = Some(Uuid::new_v4()),
+            });
+            let before = get(&state, id).await;
+            gh.remove("hold-view");
+            poll.await.unwrap();
+            assert_eq!(get(&state, id).await.task, before.task);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stalled_forge_does_not_delay_agent_alerts() {
+        let gh = crate::tasks::tests::FakeGh::new();
+        gh.touch("hold-view");
+        gh.touch("queued");
+        let (state, ready) = crate::tasks::tests::asked_to_merge(&gh);
+        {
+            let mgr = state.read().await;
+            mgr.tasks.set_workspace(ready, |w| {
+                std::fs::create_dir(Path::new(w.repo_root.as_ref().unwrap()).join(".git")).unwrap();
+            });
+        }
+        spawn(state.clone());
+        gh.held("view").await;
+        let (id, pane, mut events, wake) = {
+            let mut mgr = state.write().await;
+            let session = mgr.create_session(None).await;
+            let pane = mgr.snapshot_by_id(session).unwrap().windows[0].panes[0].id;
+            let id = crate::tasks::create(&mgr, crate::tasks::tests::spec()).unwrap();
+            mgr.tasks.update(id, |task| {
+                task.phase = Phase::Running;
+                task.interface = Interface::Tui;
+                let mut step = Step::new(StepKind::Implement, None, agent(AgentCli::Claude));
+                step.pane_id = Some(pane);
+                step.launched = true;
+                task.steps.push(step);
+            });
+            (id, pane, mgr.events().subscribe(), mgr.tasks.waker())
+        };
+        set_state(&state, pane, AgentState::Working).await;
+        for (status, reason) in [
+            (AgentState::Blocked, AttentionReason::Blocked),
+            // Exiting is noticed immediately only if the Watch survived.
+            (AgentState::Unknown, AttentionReason::AgentExited),
+        ] {
+            set_state(&state, pane, status).await;
+            wake.notify_one();
+            let event = tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let event: serde_json::Value =
+                        serde_json::from_str(&events.recv().await.unwrap()).unwrap();
+                    if event["type"] == "pane_notification" {
+                        break event;
+                    }
+                }
+            })
+            .await
+            .expect("agent still unnoticed while gh pr view stalled");
+            assert_eq!(event["task_id"], id);
+            assert_eq!(event["event"], "TaskAttention");
+            assert_eq!(
+                get(&state, id).await.attention.as_ref().unwrap().reason,
+                reason
+            );
+        }
+        gh.remove("hold-view");
+        assert_eq!(gh.log().matches("pr view").count(), 1);
     }
 
     #[cfg(unix)]
