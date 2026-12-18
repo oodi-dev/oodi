@@ -2303,8 +2303,21 @@ async fn cleanup(
             return Err("The report task moved on".into());
         }
     }
-    if accept_report && !force {
-        check_report_cleanup(state, task).await?;
+    if accept_report {
+        if !force {
+            check_report_cleanup(state, task).await?;
+        }
+        // A lock blocks even forced removal. Check before closing agents.
+        if let Some(dir) = task.worktree().map(Path::new).filter(|dir| dir.exists()) {
+            if let Err(error) = crate::worktree::check_removable(dir, force).await {
+                let hint = if !force && crate::worktree::check_removable(dir, true).await.is_ok() {
+                    format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task.id)
+                } else {
+                    String::new()
+                };
+                return Err(format!("Cannot accept the report because {error}{hint}"));
+            }
+        }
     }
     let stopping = {
         let mgr = state.read().await;
@@ -4605,6 +4618,32 @@ mod tests {
         }
         let task = get(&state, id).await;
         assert!(!task.accepted && !task.cleaned_up());
+    }
+
+    #[tokio::test]
+    async fn report_acceptance_leaves_agents_in_a_locked_worktree() {
+        let (parent, state, id) = repository().await;
+        let dir = parent.join("worktree");
+        let pane = get(&state, id).await.shell_pane().unwrap();
+        state.read().await.tasks.update(id, |task| {
+            task.outcome = Outcome::Report;
+            task.phase = Phase::Ready;
+            task.implementer_pane = Some(pane);
+        });
+        git::git(
+            &parent.join("repo"),
+            &["worktree", "lock", dir.to_str().unwrap()],
+        )
+        .await
+        .unwrap();
+        for force in [false, true] {
+            let error = act(&state, id, TaskAction::Accept { force })
+                .await
+                .unwrap_err();
+            assert!(error.contains("locked"), "{error}");
+            assert!(state.read().await.find_pane(pane).is_some());
+            assert!(!get(&state, id).await.accepted);
+        }
     }
 
     #[cfg(unix)]
