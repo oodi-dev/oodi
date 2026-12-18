@@ -20,6 +20,8 @@ actions, saved state, and API types can change in any release.
   ([#496](https://github.com/oodi-dev/oodi/pull/496)).
 - Replies appear faster and scroll more smoothly in long chats
   ([#498](https://github.com/oodi-dev/oodi/pull/498)).
+- Live chats keep following replies when the oldest entries drop out of view
+  ([#500](https://github.com/oodi-dev/oodi/pull/500)).
 
 ## [0.0.254] - 2026-12-16
 

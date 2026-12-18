@@ -1,5 +1,6 @@
 import {
   memo,
+  PureComponent,
   useImperativeHandle,
   type Ref,
   useCallback,
@@ -588,6 +589,53 @@ function blocks(rows: Row[]): Block[] {
   return out;
 }
 
+type EarlierEntriesProps = {
+  hidden: number;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+};
+
+type ScrollSnapshot = { top: number; atBottom: boolean };
+
+// Only eviction needs geometry on both sides of React's DOM mutations.
+class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollSnapshot | null> {
+  private followingScroller() {
+    const el = this.props.scrollRef.current;
+    return el?.clientHeight && el.hasAttribute('data-astryx-scroll-anchoring') ? el : null;
+  }
+
+  getSnapshotBeforeUpdate() {
+    const el = this.followingScroller();
+    if (!el) return null;
+    const top = el.scrollTop;
+    return { top, atBottom: el.scrollHeight - el.clientHeight - top < 1 };
+  }
+
+  componentDidUpdate(prev: EarlierEntriesProps, _state: unknown, before: ScrollSnapshot | null) {
+    if (!before || this.props.hidden <= prev.hidden) return;
+    const el = this.followingScroller();
+    if (!el) return;
+    const bottom = el.scrollHeight - el.clientHeight;
+    if (bottom - el.scrollTop >= 1) {
+      // WebKit can clamp between removing the old row and inserting the new one.
+      if (el.scrollTop >= before.top) return;
+      // Restore an in-flight spring or pending reader scroll within the final range.
+      el.scrollTop = before.atBottom ? bottom : Math.min(before.top, bottom);
+      if (bottom - el.scrollTop >= 1) return;
+    }
+    // Both listeners need the clamped position before more streamed text arrives.
+    el.dispatchEvent(new Event('scroll'));
+  }
+
+  render() {
+    const { hidden } = this.props;
+    return hidden > 0 ? (
+      <ChatSystemMessage variant="divider">
+        {hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
+      </ChatSystemMessage>
+    ) : null;
+  }
+}
+
 function Transcript({
   paneId,
   view,
@@ -650,11 +698,7 @@ function Transcript({
           </Text>
         }
       >
-        {view && view.hidden > 0 && (
-          <ChatSystemMessage variant="divider">
-            {view.hidden} earlier {view.hidden === 1 ? 'entry' : 'entries'} not shown (at most {MAX_ROWS})
-          </ChatSystemMessage>
-        )}
+        <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} />
         {grouped.map((block) =>
           block.rows[0].kind === 'tool' ? (
             <ToolGroup key={block.key} rows={block.rows} openPath={openPath} />
