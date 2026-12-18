@@ -83,6 +83,16 @@ and pull request truncate first, and below 16rem the owner and pull request go,
 so Show chat, the LaTeX toggle, and the number stay inside the pane
 (`pane-corner-browser-test.ts`).
 
+## Branch changes
+
+`B` in Git status or history opens a full-width `GitCommitDiffPreview` even on
+phones. `BranchChanges` requests `git_compare` every five seconds while visible,
+after the previous request finishes. Keep the viewport and keyed file sections
+mounted across refreshes so scrolling and file jumps survive edits.
+The task detail's View changes action (`B`) uses the workspace worktree as
+the browser directory even if the shell changed directories. It selects the
+shell or another pane in that window through the usual Agents navigation.
+
 ## Chat headers
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave

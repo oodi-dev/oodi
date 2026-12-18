@@ -111,6 +111,8 @@ pub struct GitCommitDiff {
 pub struct CommitFileDiff {
     #[serde(flatten)]
     pub diff: FileDiff,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncommitted: bool,
     pub additions: usize,
     pub deletions: usize,
 }
@@ -534,6 +536,145 @@ fn display_ref_name(name: &str) -> Option<(&'static str, String)> {
     None
 }
 
+#[derive(Deserialize)]
+pub struct Comparison {
+    from: String,
+    to: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ComparisonResult {
+    #[serde(flatten)]
+    diff: GitCommitDiff,
+    base: String,
+    from: String,
+}
+
+pub async fn git_compare(
+    root: PathBuf,
+    endpoints: Comparison,
+    bases: HashMap<PathBuf, String>,
+    context_lines: u32,
+) -> Result<ComparisonResult, String> {
+    tokio::task::spawn_blocking(move || compare_sync(&root, &endpoints, &bases, context_lines))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn branch_base(repo: &Repository, recorded: Option<&str>) -> Result<(String, Oid), String> {
+    let default;
+    let branch = match recorded {
+        Some(name) => name,
+        None => {
+            default = repo
+                .find_reference("refs/remotes/origin/HEAD")
+                .map_err(|_| "No base branch. The remote default branch is unknown.".to_string())?;
+            default
+                .symbolic_target()
+                .ok()
+                .flatten()
+                .and_then(|name| name.strip_prefix("refs/remotes/origin/"))
+                .ok_or("No base branch. The remote default branch is unknown.")?
+        }
+    };
+    let (name, tip) = [BranchType::Remote, BranchType::Local]
+        .into_iter()
+        .find_map(|kind| {
+            let name = if kind == BranchType::Remote {
+                format!("origin/{branch}")
+            } else {
+                branch.to_owned()
+            };
+            let tip = repo
+                .find_branch(&name, kind)
+                .ok()?
+                .get()
+                .peel_to_commit()
+                .ok()?
+                .id();
+            Some((name, tip))
+        })
+        .ok_or_else(|| format!("Base branch {branch} was not found."))?;
+    let head = repo
+        .head()
+        .and_then(|head| head.peel_to_commit())
+        .map_err(|_| "HEAD has no commit yet.")?;
+    let from = repo
+        .merge_base(tip, head.id())
+        .map_err(|_| format!("No common history between {name} and HEAD."))?;
+    Ok((name, from))
+}
+
+fn compare_sync(
+    root: &Path,
+    endpoints: &Comparison,
+    bases: &HashMap<PathBuf, String>,
+    context: u32,
+) -> Result<ComparisonResult, String> {
+    let repo = open_repo(root)?;
+    let parse = |id: &str| {
+        if id.len() != 40 {
+            return Err("Expected a full commit ID".to_string());
+        }
+        Oid::from_str(id).map_err(|e| e.to_string())
+    };
+    let (base, from) = if endpoints.from == "branch_base" {
+        let recorded = repo.workdir().and_then(|dir| bases.get(dir));
+        branch_base(&repo, recorded.map(String::as_str))?
+    } else {
+        (endpoints.from.clone(), parse(&endpoints.from)?)
+    };
+    let tree = |id| {
+        repo.find_commit(id)
+            .and_then(|commit| commit.tree())
+            .map_err(|e| e.to_string())
+    };
+    let start = tree(from)?;
+    let mut opts = DiffOptions::new();
+    opts.context_lines(context);
+    let worktree = endpoints.to == "worktree";
+    let mut diff = if worktree {
+        opts.include_untracked(true)
+            .recurse_untracked_dirs(true)
+            .show_untracked_content(true);
+        repo.diff_tree_to_workdir_with_index(Some(&start), Some(&mut opts))
+    } else {
+        repo.diff_tree_to_tree(
+            Some(&start),
+            Some(&tree(parse(&endpoints.to)?)?),
+            Some(&mut opts),
+        )
+    }
+    .map_err(|e| e.to_string())?;
+    diff.find_similar(Some(
+        DiffFindOptions::new().renames(true).for_untracked(worktree),
+    ))
+    .map_err(|e| e.to_string())?;
+    let mut diff = commit_diff_from(endpoints.to.clone(), &diff)?;
+    if worktree {
+        let mut opts = StatusOptions::new();
+        opts.include_untracked(true).recurse_untracked_dirs(true);
+        let statuses = repo.statuses(Some(&mut opts)).map_err(|e| e.to_string())?;
+        let dirty: HashSet<_> = statuses
+            .iter()
+            .map(|entry| String::from_utf8_lossy(entry.path_bytes()).into_owned())
+            .collect();
+        for file in &mut diff.files {
+            file.uncommitted = dirty.contains(&file.diff.path)
+                || file
+                    .diff
+                    .old_path
+                    .as_ref()
+                    .is_some_and(|path| dirty.contains(path));
+        }
+    }
+    Ok(ComparisonResult {
+        diff,
+        base,
+        from: from.to_string(),
+    })
+}
+
 fn git_commit_diff_sync(
     root: &Path,
     commit_id: &str,
@@ -604,6 +745,7 @@ fn commit_diff_from(commit_id: String, diff: &git2::Diff<'_>) -> Result<GitCommi
         };
 
         result.files.push(CommitFileDiff {
+            uncommitted: false,
             diff: FileDiff {
                 path: diff_path,
                 old_path,
@@ -1623,6 +1765,108 @@ mod tests {
         repo.commit(Some("HEAD"), &signature, &signature, "large", &tree, &[])
             .unwrap()
             .to_string()
+    }
+
+    #[test]
+    fn compare_branch_after_merging_its_remote_base() {
+        let root = std::env::temp_dir().join(format!("oodi-compare-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .current_dir(&root)
+                .args([
+                    "-c",
+                    "user.name=oodi",
+                    "-c",
+                    "user.email=oodi@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        git(&["init", "-b", "main"]);
+        fs::write(root.join("old"), "original\n").unwrap();
+        let initial = commit_all(&root);
+        git(&["checkout", "-b", "feature"]);
+        git(&["mv", "old", "renamed"]);
+        git(&["commit", "-m", "rename"]);
+        git(&["checkout", "-b", "upstream", "main"]);
+        fs::write(root.join("theirs"), "unrelated\n").unwrap();
+        git(&["add", "theirs"]);
+        git(&["commit", "-m", "advance"]);
+        let remote = git(&["rev-parse", "HEAD"]);
+        git(&["update-ref", "refs/remotes/origin/main", &remote]);
+        git(&["checkout", "feature"]);
+        git(&["merge", "-m", "merge", "upstream"]);
+        let head = git(&["rev-parse", "HEAD"]);
+        fs::write(root.join("staged"), "one\n").unwrap();
+        git(&["add", "staged"]);
+        fs::create_dir(root.join("dir")).unwrap();
+        fs::write(
+            root.join("dir/new"),
+            "extra\n".repeat(MAX_DIFF_FILE_LINES + 1),
+        )
+        .unwrap();
+        let compare = |from: &str, to: &str, base: Option<&str>| {
+            let bases = base
+                .map(|name| (root.canonicalize().unwrap(), name.to_string()))
+                .into_iter()
+                .collect();
+            super::compare_sync(
+                &root,
+                &super::Comparison {
+                    from: from.into(),
+                    to: to.into(),
+                },
+                &bases,
+                3,
+            )
+        };
+        let branch = |base| compare("branch_base", "worktree", base);
+        assert!(branch(None).unwrap_err().contains("No base"));
+        assert!(branch(Some("missing")).unwrap_err().contains("missing"));
+        let result = branch(Some("main")).unwrap();
+        assert_eq!(result.from, remote);
+        assert_eq!(result.base, "origin/main");
+        assert_eq!(result.diff.total_files, 3);
+        assert_eq!(result.diff.additions, MAX_DIFF_FILE_LINES + 2);
+        let files = &result.diff.files;
+        assert_eq!(files[0].diff.path, "dir/new");
+        assert!(files[0].uncommitted && files[0].diff.truncated);
+        assert_eq!(files[1].diff.old_path.as_deref(), Some("old"));
+        assert_eq!(files[1].diff.path, "renamed");
+        assert!(!files[1].uncommitted);
+        assert!(files[2].uncommitted);
+        git(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]);
+        assert_eq!(branch(None).unwrap().from, remote);
+        assert_eq!(compare(&remote, &head, None).unwrap().diff.total_files, 1);
+        assert_eq!(
+            compare(&initial, "worktree", None)
+                .unwrap()
+                .diff
+                .total_files,
+            4
+        );
+        assert!(compare("--bad", &head, None).is_err());
+        assert!(compare(&head, "HEAD", None).is_err());
+        let unrelated = git(&["commit-tree", "HEAD^{tree}", "-m", "unrelated"]);
+        git(&["branch", "other", &unrelated]);
+        assert!(branch(Some("other"))
+            .unwrap_err()
+            .contains("No common history"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn shown_lines(file: &super::CommitFileDiff) -> usize {

@@ -447,7 +447,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           onOpenChange={(open) => {
             if (!open) useStore.getState().setFileBrowserOpen(false);
           }}
-          aria-label={fileBrowserMode === 'process' ? 'Processes' : fileBrowserMode === 'git' ? 'Git' : 'Files'}
+          aria-label={fileBrowserMode === 'process' ? 'Processes' : fileBrowserMode === 'files' ? 'Files' : 'Git'}
           padding={0}
           {...dialogSize('XL', { fullscreen: narrow })}
         >

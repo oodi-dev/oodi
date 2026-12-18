@@ -517,6 +517,32 @@ try {
   await assertFocusKept();
   console.log('PASS preview fullscreen toggle');
 
+  await page.keyboard.press('Escape');
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await page.evaluate(async ({ pane, repo }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().setFileBrowserOpen(true, repo, pane, 'git');
+  }, { pane, repo });
+  await dialog.getByRole('button', { name: 'Branch changes', exact: true }).click();
+  await dialog.getByText(/No base branch/).waitFor();
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  const live = path.join(repo, 'live.txt');
+  writeFileSync(live, 'working\n'.repeat(150));
+  await page.keyboard.press('s');
+  await dialog.getByRole('button', { name: 'Branch changes', exact: true }).waitFor();
+  await page.keyboard.press('B');
+  const branch = dialog.getByRole('group', { name: 'Branch changes', exact: true });
+  await branch.getByText(/Since the merge base with origin\/main/).waitFor();
+  const liveRow = branch.getByRole('listitem').filter({ hasText: 'live.txt' });
+  await liveRow.getByText(/Uncommitted/).waitFor();
+  assert(await branch.evaluate((el) => el.scrollWidth <= el.clientWidth), 'branch diff fits a narrow screen');
+  await branch.evaluate((el) => { el.scrollTop = 300; });
+  writeFileSync(live, 'working\n'.repeat(150) + 'done\n');
+  await liveRow.getByText('+151', { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(await branch.evaluate((el) => el.scrollTop), 300);
+  console.log('PASS narrow branch changes refresh in place');
+
   assert.deepEqual(errors, []);
 } catch (error) {
   console.error('Open dialogs:', await page.locator('dialog[open]').allTextContents());

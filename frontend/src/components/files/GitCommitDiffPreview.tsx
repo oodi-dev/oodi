@@ -6,7 +6,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { filterGitLog } from '@/lib/gitGraph';
-import type { CommitFileDiff } from '@/protocol/file-messages';
+import type { CommitFileDiff, GitComparison, ServerFileMessage } from '@/protocol/file-messages';
 import { chunkDiffs, DiffRows } from './DiffRows';
 import { Placeholder } from './Placeholder';
 
@@ -61,6 +61,11 @@ const ChangedFiles = memo(function ChangedFiles({
           onClick={() => onJump(file.path)}
           label={
             <Text type="code" size="sm" maxLines={1}>
+              {file.uncommitted && (
+                <Text size="sm" color="secondary">
+                  Uncommitted ·{' '}
+                </Text>
+              )}
               {fileLabel(file)}
             </Text>
           }
@@ -108,6 +113,11 @@ const FilePatches = memo(function FilePatches({
           gap={2}
         >
           <Text type="code" size="sm" weight="medium" maxLines={1}>
+            {file.uncommitted && (
+              <Text size="sm" color="secondary">
+                Uncommitted ·{' '}
+              </Text>
+            )}
             {fileLabel(file)}
           </Text>
 
@@ -133,7 +143,58 @@ const FilePatches = memo(function FilePatches({
   );
 });
 
-export function GitCommitDiffPreview() {
+export function BranchChanges({
+  cwd,
+  context,
+  send,
+}: {
+  cwd: string;
+  context: number;
+  send: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
+}) {
+  const [diff, setDiff] = useState<GitComparison>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let stopped = false;
+    let pending = false;
+    let timer: number | undefined;
+    const refresh = async () => {
+      if (pending || stopped || document.hidden) return;
+      clearTimeout(timer);
+      pending = true;
+      try {
+        const response = await send('git_compare', {
+          cwd,
+          from: 'branch_base',
+          to: 'worktree',
+          context_lines: context,
+        });
+        if (stopped) return;
+        const next = response.payload as unknown as GitComparison;
+        setDiff((shown) => (JSON.stringify(shown) === JSON.stringify(next) ? shown : next));
+        setError('');
+      } catch (e) {
+        if (!stopped) setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        pending = false;
+        if (!stopped) timer = window.setTimeout(refresh, 5000);
+      }
+    };
+    void refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [cwd, context, send]);
+
+  if (error) return <Placeholder isError>{error}</Placeholder>;
+  if (!diff) return <Placeholder isLoading>Loading branch changes…</Placeholder>;
+  return <GitCommitDiffPreview branch={diff} />;
+}
+
+export function GitCommitDiffPreview({ branch }: { branch?: GitComparison }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const releasePin = useRef<(() => void) | null>(null);
@@ -141,7 +202,7 @@ export function GitCommitDiffPreview() {
   const [isScrolled, setIsScrolled] = useState(false);
   const gitLog = useFileStore((s) => s.gitLog);
   const gitLogFocusedIndex = useFileStore((s) => s.gitLogFocusedIndex);
-  const gitCommitDiff = useFileStore((s) => s.gitCommitDiff);
+  const gitCommitDiff = useFileStore((s) => branch ?? s.gitCommitDiff);
   const filterQuery = useFileStore((s) => s.filterQuery);
   const isFilterActive = useFileStore((s) => s.isFilterActive);
   const commit = filterGitLog(gitLog?.commits ?? [], isFilterActive ? filterQuery : '')[gitLogFocusedIndex];
@@ -161,11 +222,11 @@ export function GitCommitDiffPreview() {
     viewport.parentElement?.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
   }, []);
 
-  if (!commit) {
+  if (!branch && !commit) {
     return <Placeholder>Select a commit</Placeholder>;
   }
 
-  if (!gitCommitDiff || gitCommitDiff.commit_id !== commit.id) {
+  if (!gitCommitDiff || (!branch && gitCommitDiff.commit_id !== commit?.id)) {
     return <Placeholder isLoading>Loading commit diff…</Placeholder>;
   }
 
@@ -175,7 +236,7 @@ export function GitCommitDiffPreview() {
     <VStack className="relative h-full min-h-0">
       <ScrollableArea
         ref={viewportRef}
-        label="Commit diff"
+        label={branch ? 'Branch changes' : 'Commit diff'}
         axis="block"
         data-preview-viewport
         className="min-h-0 flex-1 overflow-auto"
@@ -183,29 +244,51 @@ export function GitCommitDiffPreview() {
       >
         <VStack ref={contentRef} padding={3} gap={3} className="leading-5">
           <VStack gap={1} className="border-b border-border pb-3">
-            <Text type="large" weight="medium">
-              {commit.summary}
-            </Text>
-            <HStack gap={2} wrap="wrap" vAlign="center">
-              <Text size="sm" color="secondary">
-                {commit.author}
-              </Text>
-              <Text size="sm" color="secondary" aria-hidden="true">
-                ·
-              </Text>
-              <Text size="sm" color="secondary">
-                <time dateTime={new Date(commit.timestamp * 1000).toISOString()}>{formatDate(commit.timestamp)}</time>
-              </Text>
-              <Text size="sm" color="secondary" aria-hidden="true">
-                ·
-              </Text>
-              <Text type="code" size="sm" color="secondary">
-                {commit.short_id}
-              </Text>
-            </HStack>
+            {branch ? (
+              <>
+                <Text type="large" weight="medium">
+                  Branch changes
+                </Text>
+                <Text size="sm" color="secondary" className="[overflow-wrap:anywhere]">
+                  Since the merge base with {branch.base} ({branch.from.slice(0, 7)})
+                </Text>
+              </>
+            ) : (
+              commit && (
+                <>
+                  <Text type="large" weight="medium">
+                    {commit.summary}
+                  </Text>
+                  <HStack gap={2} wrap="wrap" vAlign="center">
+                    <Text size="sm" color="secondary">
+                      {commit.author}
+                    </Text>
+                    <Text size="sm" color="secondary" aria-hidden="true">
+                      ·
+                    </Text>
+                    <Text size="sm" color="secondary">
+                      <time dateTime={new Date(commit.timestamp * 1000).toISOString()}>
+                        {formatDate(commit.timestamp)}
+                      </time>
+                    </Text>
+                    <Text size="sm" color="secondary" aria-hidden="true">
+                      ·
+                    </Text>
+                    <Text type="code" size="sm" color="secondary">
+                      {commit.short_id}
+                    </Text>
+                  </HStack>
+                </>
+              )
+            )}
           </VStack>
 
-          <VStack gap={0} role="region" aria-label="Commit change summary" className="border-b border-border pb-3">
+          <VStack
+            gap={0}
+            role="region"
+            aria-label={branch ? 'Branch change summary' : 'Commit change summary'}
+            className="border-b border-border pb-3"
+          >
             {files.length > 0 && <ChangedFiles files={files} onJump={jumpToFile} />}
             <Text size="sm" color="secondary" role="status">
               {totalFiles} {totalFiles === 1 ? 'file' : 'files'} changed, {additions}{' '}
@@ -215,13 +298,20 @@ export function GitCommitDiffPreview() {
             </Text>
             {(files.length < totalFiles || files.some((file) => file.truncated)) && (
               <Text size="sm" color="secondary">
-                Too large to show in full. For all of it, run{' '}
-                <Text type="code" size="sm">
-                  {/* The preview diffs against the first parent; `git show` combines a merge's. */}
-                  {commit.parents.length > 1
-                    ? `git diff ${commit.short_id}^ ${commit.short_id}`
-                    : `git show ${commit.short_id}`}
-                </Text>
+                Too large to show in full.{' '}
+                {branch
+                  ? 'Totals include all changes.'
+                  : commit && (
+                      <>
+                        For all of it, run{' '}
+                        <Text type="code" size="sm">
+                          {/* The preview diffs against the first parent; `git show` combines a merge's. */}
+                          {commit.parents.length > 1
+                            ? `git diff ${commit.short_id}^ ${commit.short_id}`
+                            : `git show ${commit.short_id}`}
+                        </Text>
+                      </>
+                    )}
               </Text>
             )}
           </VStack>

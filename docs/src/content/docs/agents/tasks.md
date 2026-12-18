@@ -296,6 +296,17 @@ worktree and window but keeps the branch. oodi names the repository from
 `origin`'s URL in every command, so a CLI's default repository and variables
 like `GH_REPO` don't change which pull request a task acts on.
 
+## Review branch changes
+
+Choose **View changes** or press `B` in a pull request task's details to
+open [Branch changes](../features/files-and-git.md#branch-changes) in Git mode.
+You can follow edits from the moment the worktree exists, even before the
+pull request opens. The action disappears after cleanup. Report tasks omit it.
+
+oodi takes you to the task's shell or another pane in the same window if
+the shell closed. If the whole window closed, oodi tells you why it can't
+open the view.
+
 ## Questions
 
 Three settings say what agents do when something is unclear:
@@ -627,6 +638,7 @@ allows:
 | `a` | Add a review stage |
 | `D` | Remove the last review stage that hasn't started |
 | `g` | Go to the step's pane, when the details don't show its agent |
+| `B` | [View changes](#review-branch-changes) in Git mode |
 | `o` | Open the agent's pane in the Panes view |
 | `h` | Show the chat, or the terminal instead |
 | `=` | Fit the agent's terminal to this screen |

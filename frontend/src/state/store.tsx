@@ -29,7 +29,7 @@ import type { NewRequest } from '../lib/newItem';
 
 export const forgeKey = (repoId: string, branch: string) => `${repoId}\n${branch}`;
 
-export type FileBrowserMode = 'files' | 'git' | 'process';
+export type FileBrowserMode = 'files' | 'git' | 'branch' | 'process';
 
 interface AppStore {
   // All sessions from server (broadcast to all tabs)

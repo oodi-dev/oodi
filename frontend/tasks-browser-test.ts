@@ -946,11 +946,32 @@ try {
       '--',
     ]);
 
+  await detail.getByRole('button', { name: 'View changes' }).click();
+  await page.waitForURL(/\/s\//);
+  const changes = page.getByRole('dialog', { name: 'Git', exact: true });
+  await changes.getByText('Branch changes', { exact: true }).first().waitFor();
+  await changes.getByText(/Since the merge base with (origin\/)?main/).waitFor();
+  await changes.getByText('Reviewed.', { exact: true }).waitFor();
+  await settled(page);
+  assert(await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const state = useStore.getState();
+    const workspace = state.workspaces.find((w: any) => w.id === state.tasks.find((t: any) => t.id === 1).workspace);
+    const win = state.allSessions.flatMap((s: any) => s.windows).find((w: any) => w.id === workspace.window_id);
+    return workspace.shell_pane === state.fileBrowserPaneId && win.panes[win.active_pane].id === workspace.shell_pane;
+  }), 'changes open over the task shell');
+  await page.keyboard.press('Escape');
+  await changes.waitFor({ state: 'hidden' });
+  await page.goBack();
+  await detail.waitFor();
+  console.log('PASS branch changes from a task');
+
   // Cleaning up removes the worktree and its window, keeping the branch.
   await detail.getByRole('button', { name: 'Clean up' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove worktree' }).click();
   await page.locator('[data-task-group="finished"] [data-task-row="1"]').waitFor();
   assert.equal(await detail.locator('[data-task-agent]').count(), 0, 'a finished task shows no terminal');
+  await detail.getByRole('button', { name: 'View changes' }).waitFor({ state: 'detached' });
   assert(!existsSync(task.worktree), 'the worktree is gone');
   assert.equal(git('branch', '--list', '1-hello'), '1-hello');
   const windows = await page.evaluate(async () => {
@@ -1843,6 +1864,7 @@ try {
       'task-duplicate',
       'task-open',
       'task-time-scale',
+      'task-view-changes',
       'tasks-fold',
     ]);
     const before = (await tasks(page)).length;
@@ -2140,7 +2162,7 @@ try {
     assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
     await expectSectionRing(page, 'detail');
     await expectHints(
-      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'o: open in Panes', 'c: cancel'],
+      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open in Panes', 'c: cancel'],
       ['g:', 'C:', 'M:', 'p:'],
     );
     assert.deepEqual((await expectActionKeys(page)).sort(), [
@@ -2151,6 +2173,7 @@ try {
       'task-open-pane',
       'task-restart-step',
       'task-time-scale',
+      'task-view-changes',
       'tasks-fold',
     ]);
     // i: typing reaches the agent, which reads it, and the hints hide without resizing the terminal.

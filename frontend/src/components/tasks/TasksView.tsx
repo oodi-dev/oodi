@@ -1180,6 +1180,24 @@ export function TasksView({
       },
     },
     {
+      action: 'task-view-changes',
+      keys: ['B'],
+      label: 'view changes',
+      when: inDetail((detail) => !!detail.step.changes),
+      run: (ctx) => {
+        const workspace = ctx.detail!.step.changes!;
+        const paneId = paneExists(workspace.shell_pane)
+          ? workspace.shell_pane
+          : allSessions.flatMap((s) => s.windows).find((w) => w.id === workspace.window_id)?.panes[0]?.id;
+        if (!paneId) {
+          useStore.getState().showToast('Cannot show changes because the task window is closed.', 'error');
+          return;
+        }
+        onGoToPane(paneId);
+        useStore.getState().setFileBrowserOpen(true, workspace.worktree, paneId, 'branch');
+      },
+    },
+    {
       action: 'task-go-to-pane',
       keys: ['g'],
       label: 'go to pane',
@@ -1745,6 +1763,15 @@ function TaskDetail({
           variant="secondary"
           data-agent-action="task-edit"
           onClick={() => run('task-edit')}
+        />
+      )}
+      {step.changes && (
+        <Button
+          label="View changes"
+          variant="secondary"
+          size="sm"
+          data-agent-action="task-view-changes"
+          onClick={() => run('task-view-changes')}
         />
       )}
       {step.goToPane && (

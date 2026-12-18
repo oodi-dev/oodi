@@ -160,6 +160,7 @@ export interface StepAbilities {
   agentPane: string | null;
   /** The pane Go to pane shows, while the detail shows no agent. */
   goToPane: string | null;
+  changes: Workspace | null;
   remind: boolean;
   markDone: boolean;
   restart: boolean;
@@ -187,6 +188,10 @@ export function stepAbilities(
   return {
     current,
     agentPane,
+    changes:
+      task.outcome.type === 'pull_request' && workspace?.worktree && workspace.phase !== 'cleaned_up'
+        ? workspace
+        : null,
     goToPane: !draft && !agentPane && paneExists(pane) ? pane : null,
     remind: asking && !!current?.launched,
     markDone: !!current && !current.report,
