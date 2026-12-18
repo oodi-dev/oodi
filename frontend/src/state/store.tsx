@@ -202,7 +202,7 @@ interface AppStore {
     level?: NotificationLevel,
     opts?: Pick<
       Notification,
-      'neutral' | 'literalBody' | 'body' | 'paneId' | 'taskId' | 'persistent' | 'id' | 'action'
+      'hasOtherTrace' | 'neutral' | 'literalBody' | 'body' | 'paneId' | 'taskId' | 'persistent' | 'id' | 'action'
     >,
   ) => void;
   toggleLatex: (paneId: string) => void;

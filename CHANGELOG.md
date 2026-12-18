@@ -26,6 +26,11 @@ actions, saved state, and API types can change in any release.
   reset to manual merging
   ([#501](https://github.com/oodi-dev/oodi/pull/501)).
 
+### Fixed
+
+- Returning to oodi no longer brings up older unread pane and Needs you
+  alerts in waves ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A228-trim-stale-toasts)).
+
 ## [0.0.255] - 2026-12-18
 
 ### Changed

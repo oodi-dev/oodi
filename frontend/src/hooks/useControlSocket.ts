@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
 import { taskPath } from '../lib/views';
-import { taskGroup } from '../lib/tasks';
+import { taskGroup, waitsOnUser } from '../lib/tasks';
 import { ClientMessage, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
 import { windowAttended } from '../lib/windowAttention';
@@ -267,18 +267,19 @@ export function useControlSocket() {
                 ]?.id
               : null;
             if ((away || msg.pane_id !== focusedPaneId) && !taskShown(taskId, away)) {
+              const pane = findPane(state.allSessions, paneId);
               const label = msg.title || msg.event;
               // One per pane: a newer one replaces it, as the OS notification's tag does.
               showToast(label, msg.level, {
                 neutral: msg.neutral,
                 body: msg.body ?? undefined,
                 literalBody: msg.literal_body,
+                hasOtherTrace: pane?.unread != null,
                 paneId: msg.pane_id,
                 taskId,
                 id: paneToastId(paneId),
               });
               // The pane's state, sent just before, has the alert it keeps.
-              const pane = findPane(state.allSessions, paneId);
               const working = pane?.agent_status.state === 'working';
               paneToasts.set(paneId, { working, taskId, alert: pane?.unread ?? null });
             }
@@ -292,15 +293,16 @@ export function useControlSocket() {
             taskId != null ? () => useStore.getState().navigateToTask(taskId) : undefined,
           );
           if (!taskShown(taskId, !windowAttended())) {
+            // The task's state came first. Others, like a merge, just expire.
+            const task = useStore.getState().tasks.find((t) => t.id === taskId);
             showToast(msg.title, msg.level, {
+              hasOtherTrace: task != null && waitsOnUser(task),
               literalBody: msg.literal_body,
               neutral: msg.neutral,
               body: msg.body ?? undefined,
               taskId,
               ...(taskId != null && { id: taskToastId(taskId) }),
             });
-            // The task's state came first. Others, like a merge, just expire.
-            const task = useStore.getState().tasks.find((t) => t.id === taskId);
             if (task?.attention) taskToasts.set(task.id, 'attention');
             else if (task && ['ready', 'accept'].includes(taskGroup(task))) taskToasts.set(task.id, 'ready');
             else if (taskId != null) taskToasts.delete(taskId);

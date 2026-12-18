@@ -280,6 +280,53 @@ try {
     assert.equal(await toasts(phone).count(), 0, 'queued toasts surfaced');
   });
 
+  await step('returning after a burst shows only the newest five unread panes once', async () => {
+    const page = await open();
+    const sessionId = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().allSessions[0].id as string;
+    });
+    for (let i = 0; i < 7; i++) await command(page, { type: 'create_window', session_id: sessionId });
+    const panes = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore
+        .getState()
+        .allSessions[0].windows.slice(0, 7)
+        .map((w: any) => w.panes[0].id) as string[];
+    });
+    await setFocused(page, false);
+    await page.evaluate(async () => {
+      const { showNotification } = await import('/src/lib/notifications.ts' as string);
+      showNotification({ message: 'Failure', level: 'error', hasOtherTrace: true });
+      showNotification({ message: 'Keep', level: 'info', persistent: true, hasOtherTrace: true });
+    });
+    const notice = await page.request.post(`${url}/api/notify`, {
+      headers,
+      data: { level: 'info', title: 'One-off' },
+    });
+    assert(notice.ok());
+    // Refresh the oldest visible alert before the final two arrive.
+    panes.splice(5, 0, panes[0]);
+    for (const [i, pane] of panes.entries()) {
+      const res = await page.request.post(`${url}/api/panes/${pane}/notify`, {
+        headers,
+        data: { level: 'attention', title: `Burst ${i}` },
+      });
+      assert(res.ok());
+    }
+    await settled(page);
+    const newest = toasts(page).filter({ hasText: /Burst [3-7]/ });
+    assert.equal(await newest.count(), 5);
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (8)');
+    await setFocused(page, true);
+    await newest.first().waitFor({ state: 'detached', timeout: 10000 });
+    await settled(page);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Failure', 'Keep', 'One-off']);
+    assert.equal(await dismissAll(page).textContent(), 'Dismiss all (3)');
+    await dismissAll(page).click();
+    await toasts(page).first().waitFor({ state: 'detached' });
+  });
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

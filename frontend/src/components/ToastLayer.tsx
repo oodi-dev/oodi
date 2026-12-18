@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { LayerProvider } from '@astryxdesign/core/Layer';
 import { VStack } from '@astryxdesign/core/Layout';
+import { MAX_VISIBLE_TOASTS } from '../lib/notifications';
 
-const toastOptions = { position: 'topEnd' as const };
+const toastOptions = { position: 'topEnd' as const, maxVisible: MAX_VISIBLE_TOASTS };
 
 export function ToastLayer({ children }: { children: ReactNode }) {
   const [appHost, setAppHost] = useState<HTMLElement | null>(null);
