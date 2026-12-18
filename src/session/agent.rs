@@ -13,11 +13,11 @@ pub const UNVERIFIED_AGENT_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 const MAX_RETIRED: usize = 8;
 const MAX_PARKED: usize = 4;
 
-/// Numbers each agent instance a lifecycle tracks.
-static NEXT_INCARNATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Identifies agent instances and turns across lifecycle replacements.
+static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-fn next_incarnation() -> u64 {
-    NEXT_INCARNATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+fn next_serial() -> u64 {
+    NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Unknown and idle look alike to clients, so moving between them keeps an age.
@@ -464,6 +464,8 @@ pub struct AgentReport {
     pub agent: Option<String>,
     pub source: Option<String>,
     pub message: Option<String>,
+    /// The longer reply for a waiting task.
+    pub stop_message: Option<String>,
     /// What a turn that ended on an error failed with.
     pub failure: Option<String>,
 }
@@ -493,12 +495,36 @@ const SCREEN_SETTLE: Duration = Duration::from_millis(700);
 /// How long positive screen evidence must contradict a hook before winning.
 const HOOK_OVERRIDE_SETTLE: Duration = Duration::from_millis(1500);
 
+/// The prompt hash distinguishes quick turns across an upgrade without
+/// publishing the hook's ID. Serials restart at zero with the lifecycle.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+pub struct TerminalTurn {
+    #[serde(skip)]
+    serial: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_hash: Option<u64>,
+}
+
+impl TerminalTurn {
+    pub fn matches(self, other: Self) -> bool {
+        match (self.prompt_hash, other.prompt_hash) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.serial == other.serial,
+        }
+    }
+}
+
 pub struct AgentLifecycle {
     pub status: AgentStatus,
     authority: Authority,
     session_id: Option<String>,
     turn_id: Option<String>,
     turn_complete: bool,
+    // A short turn can start and stop between task runner passes.
+    turn_serial: u64,
+    awaiting_resume: bool,
+    pub(super) stop_message: Option<String>,
     /// OpenCode can show multiple pending prompts in one pane.
     blocked_tools: Vec<(ToolCall, Option<String>)>,
     /// The state hooks last announced, whatever owns the state.
@@ -591,6 +617,11 @@ impl AgentLifecycle {
             lifecycle.screen_floor = previous.screen_floor;
             lifecycle.waiting_from = previous.waiting_from;
             lifecycle.waiting_since = previous.waiting_since;
+            if previous.waiting_since.is_some() || previous.awaiting_resume {
+                lifecycle.awaiting_resume = previous.awaiting_resume;
+                lifecycle.turn_serial = previous.turn_serial;
+                lifecycle.stop_message.clone_from(&previous.stop_message);
+            }
             lifecycle.waiting_gone = previous.waiting_gone;
             lifecycle.settle_waiting(now);
         }
@@ -660,12 +691,15 @@ impl AgentLifecycle {
             session_id: None,
             turn_id: None,
             turn_complete: false,
+            turn_serial: 0,
+            awaiting_resume: false,
+            stop_message: None,
             blocked_tools: Vec::new(),
             hook_state: None,
             hook_failure: None,
             program_failure: None,
             host_failure: None,
-            incarnation: next_incarnation(),
+            incarnation: next_serial(),
             since: unix_now(),
             handed: None,
             process: None,
@@ -790,6 +824,7 @@ impl AgentLifecycle {
 
     /// Takes the age an upgrade handed off for the pane, if its state matches.
     pub fn hand_off(&mut self, state: AgentState, since: u64) {
+        self.awaiting_resume = state == AgentState::Waiting;
         self.handed = Some((state, since));
         self.settle_handed();
     }
@@ -871,9 +906,18 @@ impl AgentLifecycle {
             self.waiting_gone = None;
             if self.waiting_since.take().is_some() {
                 self.since = unix_now();
-                // Background work can resume without a turn-start hook.
-                // The completed turn's ID remains retired.
-                if self.turn_complete && self.status.state == AgentState::Working {
+                self.awaiting_resume = self.screen_floor.is_none();
+            }
+            // A menu hides the prompt while OSC still says working.
+            if self.awaiting_resume
+                && self.screen_floor.is_none()
+                && self
+                    .detection
+                    .as_ref()
+                    .is_some_and(|d| d.state == AgentState::Working)
+            {
+                self.new_turn();
+                if self.turn_complete {
                     self.turn_complete = false;
                     self.turn_id = None;
                 }
@@ -1312,6 +1356,9 @@ impl AgentLifecycle {
                 AgentEvent::PermissionRequest | AgentEvent::TurnFinished
             ) && report.turn_id.is_some();
             if identifies_turn && (self.turn_complete || self.turn_id.is_none()) {
+                if self.turn_complete {
+                    self.new_turn();
+                }
                 self.turn_id.clone_from(&report.turn_id);
                 self.turn_complete = false;
             } else if self.turn_complete
@@ -1331,7 +1378,8 @@ impl AgentLifecycle {
                 ..AgentStatus::default()
             };
             self.process = report.process;
-            self.incarnation = next_incarnation();
+            self.incarnation = next_serial();
+            self.new_turn();
             self.since = unix_now();
             self.handed = None;
             self.turn_id = None;
@@ -1373,6 +1421,7 @@ impl AgentLifecycle {
                 None
             }
             AgentEvent::TurnStart => {
+                self.new_turn();
                 // Earlier screens can't show this turn waiting.
                 self.screen_floor = Some(revision);
                 self.retire_turn();
@@ -1422,6 +1471,7 @@ impl AgentLifecycle {
                 self.turn_complete = true;
                 self.blocked_tools.clear();
                 // Kept even where the program's records own the state.
+                self.stop_message = report.stop_message.or_else(|| report.message.clone());
                 self.hook_failure = report.failure;
                 Some((AgentState::Done, report.message))
             }
@@ -1451,6 +1501,23 @@ impl AgentLifecycle {
         // A replacement is news even in the same state: it starts a new age.
         self.settle_waiting(now);
         Some(self.shown() != previous || self.incarnation != incarnation)
+    }
+
+    pub(super) fn terminal_turn(&self) -> TerminalTurn {
+        use aws_lc_rs::digest::{digest, SHA256};
+        TerminalTurn {
+            serial: self.turn_serial,
+            prompt_hash: self.turn_id.as_ref().map(|id| {
+                let hash = digest(&SHA256, id.as_bytes());
+                u64::from_be_bytes(hash.as_ref()[..8].try_into().unwrap())
+            }),
+        }
+    }
+
+    fn new_turn(&mut self) {
+        self.awaiting_resume = false;
+        self.turn_serial = next_serial();
+        self.stop_message = None;
     }
 
     fn retire_turn(&mut self) {
@@ -1492,7 +1559,8 @@ impl AgentLifecycle {
         self.hook_failure = None;
         self.program_failure = None;
         self.host_failure = None;
-        self.incarnation = next_incarnation();
+        self.incarnation = next_serial();
+        self.new_turn();
         self.process = None;
         self.observed = None;
         self.observed_name = None;
@@ -1951,7 +2019,9 @@ mod tests {
         assert_eq!(agent.shown().state, AgentState::Waiting);
         agent.waiting_since = Some(42);
 
+        let serial = agent.turn_serial;
         let agent = AgentLifecycle::explicit(status, Some(&agent), now + SCREEN_SETTLE);
+        assert_eq!(agent.turn_serial, serial);
         assert_eq!(agent.shown().state, AgentState::Waiting);
         assert_eq!(agent.shown_since(), 42);
     }
@@ -2860,6 +2930,7 @@ mod tests {
             ancestors: Vec::new(),
             agent: None,
             source: Some("hook".to_string()),
+            stop_message: None,
             message: None,
             failure: None,
         }

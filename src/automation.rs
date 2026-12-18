@@ -970,6 +970,7 @@ mod tests {
             ancestors: Vec::new(),
             agent: None,
             source: Some("hook".into()),
+            stop_message: None,
             message: None,
             failure: None,
         };

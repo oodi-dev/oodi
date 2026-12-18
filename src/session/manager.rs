@@ -5,7 +5,9 @@ use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use super::{
-    agent::{AgentEvent, AgentLifecycle, AgentProcess, AgentReport, Authority, ToolCall},
+    agent::{
+        AgentEvent, AgentLifecycle, AgentProcess, AgentReport, Authority, TerminalTurn, ToolCall,
+    },
     layout::{Layout, LayoutPreset},
     AgentPane, AgentState, AgentStatus, Pane, PaneAlert, PaneInfo, PaneSnapshot, Runtime, Session,
     SessionOwner, SessionSummary, SystemTag, Window,
@@ -297,6 +299,12 @@ impl SessionManager {
             .and_then(|agent| agent.failure().map(str::to_owned))
     }
 
+    /// OSC records can own the state even when only the Stop hook has the reply.
+    pub fn terminal_turn(&self, pane: Uuid) -> Option<(TerminalTurn, Option<String>)> {
+        let agent = self.agents.get(&pane)?;
+        Some((agent.terminal_turn(), agent.stop_message.clone()))
+    }
+
     /// Identifies the pane's active agent instance, including explicitly reported ones.
     pub fn agent_id(&self, pane_id: Uuid) -> Option<u64> {
         self.agents
@@ -345,6 +353,20 @@ impl SessionManager {
         (agent.status.state == AgentState::Unknown && detector.reports_idle(name)).then_some(
             "the agent's state is unknown, so typed text could answer a prompt; read the pane and send keys instead",
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scan_test_screen(
+        &mut self,
+        pane: Uuid,
+        screen: &crate::pty::screen::ScreenSnapshot,
+        now: Instant,
+    ) {
+        self.agents.get_mut(&pane).unwrap().scan_screen(
+            &super::detection::Detector::new(None),
+            screen,
+            now,
+        );
     }
 
     /// Applies OSC 7501 records as `sync_program_status` would.
@@ -3206,6 +3228,7 @@ mod agent_tests {
             ancestors: Vec::new(),
             agent: Some("codex".to_string()),
             source: Some("hook".to_string()),
+            stop_message: None,
             message: None,
             failure: None,
         }

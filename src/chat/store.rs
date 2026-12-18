@@ -1115,7 +1115,17 @@ impl Chats {
         chat.sync_pause(enabled);
         changes.context = chat.context_change(pane);
         let shown = chat.shown(enabled);
-        if chat.shown.as_ref() != Some(&shown) {
+        // A whole turn can arrive in one batch. Broadcast even if it
+        // ended on the same background work, so the task runner wakes.
+        let ended_waiting = shown.state == AgentState::Waiting
+            && shown.background.is_some()
+            && chat
+                .transcript
+                .state()
+                .last_turn
+                .as_ref()
+                .is_some_and(|turn| turn.seq >= first);
+        if ended_waiting || chat.shown.as_ref() != Some(&shown) {
             chat.shown = Some(shown.clone());
             changes.shown = Some(shown);
         }
@@ -1283,6 +1293,33 @@ impl Chats {
             .unwrap()
             .get_mut(&pane)?
             .context_change(pane)
+    }
+
+    pub fn waiting_turn(&self, pane: Uuid, seen: Option<u64>) -> Option<(u64, Option<String>)> {
+        let chats = self.chats.lock().unwrap();
+        let transcript = &chats.get(&pane)?.transcript;
+        let state = transcript.state();
+        let turn = state.last_turn.as_ref()?;
+        if state.running || Some(turn.seq) == seen {
+            return None;
+        }
+        let reply = transcript.last_reply();
+        let body = match turn.reason {
+            TurnEnd::UsageLimit | TurnEnd::Interrupted | TurnEnd::Superseded => return None,
+            TurnEnd::Error | TurnEnd::Limit => {
+                let failure = turn
+                    .message
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("The turn failed");
+                Some(match reply {
+                    Some(text) if text != failure => format!("{failure}\n\n{text}"),
+                    _ => failure.to_owned(),
+                })
+            }
+            TurnEnd::Done => reply.map(str::to_owned).or_else(|| turn.message.clone()),
+        };
+        Some((turn.seq, crate::server::waiting_message(body)))
     }
 
     /// The state of the pane's chat, if loaded.
@@ -1691,7 +1728,7 @@ mod tests {
                     tasks: vec![shell("a"), shell("b")],
                 },
             ),
-            at(3, done),
+            at(3, done.clone()),
         ];
         let shown = chats
             .host_events(pane, conn, events)
@@ -1701,6 +1738,17 @@ mod tests {
         assert_eq!(shown.state, AgentState::Waiting);
         let status = shown.status(AgentCli::Claude);
         assert_eq!(status.background.as_deref(), Some("2 shells"));
+        // A complete turn in one batch still has to wake the task runner.
+        let batch = vec![at(4, ChatEvent::TurnStarted), at(5, done)];
+        assert_eq!(
+            chats.host_events(pane, conn, batch.clone()).unwrap().shown,
+            Some(shown)
+        );
+        assert!(chats
+            .host_events(pane, conn, batch)
+            .unwrap()
+            .shown
+            .is_none());
         // The same host back after an upgrade still runs it.
         assert!(chats.detach(pane, conn));
         let (tx, _rx) = mpsc::unbounded_channel();

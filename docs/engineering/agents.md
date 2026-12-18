@@ -206,8 +206,9 @@ Working alone can't distinguish a resumption from stale records.
 A turn start, permission request or acknowledgement drops the hold.
 A later Stop replaces it. After a completed turn, a Stop or permission
 request with a fresh turn ID can identify a resumption even without a
-start hook. Without an ID, the screen must have
-settled from waiting back to working. Visible, attended chats acknowledge
+start hook. Without an ID, the screen must show a running turn after
+the wait ends. A menu hiding the prompt while OSC still says working
+preserves the previous turn. Visible, attended chats acknowledge
 neutral unread alerts even after the agent resumes. The chat keeps keyboard
 focus and leaves permission requests marked.
 

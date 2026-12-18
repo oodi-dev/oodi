@@ -200,6 +200,19 @@ impl Transcript {
         super::event::bound_event(event)
     }
 
+    pub fn last_reply(&self) -> Option<&str> {
+        for (event, _) in self.events.iter().rev() {
+            match &event.event {
+                ChatEvent::TurnStarted => break,
+                ChatEvent::AssistantMessage { text, .. } if !text.trim().is_empty() => {
+                    return Some(text)
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
     pub fn since(&self, seq: u64) -> impl Iterator<Item = &SeqEvent> {
         let start = self.events.partition_point(|(event, _)| event.seq <= seq);
         self.events.range(start..).map(|(event, _)| event)

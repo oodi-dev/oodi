@@ -127,9 +127,35 @@ and with `Decide` an agent that stops without a report is reminded once
 (`remind`), unless someone typed in its pane since the step launched
 (`InputSender::typed`). Follow-ups wait while the pane may hold a draft
 (`InputSender::draft`). A step takes one report, and `--step` keeps a late one
-from ending a later step in the same pane. Agent states without a report become
-attention (question, blocked, exited), which notifies. A step whose chat is
-paused on a usage limit isn't: it gets `Task::limit_wait` and a `UsageLimit`
+from ending a later step in the same pane. Questions, blocked agents and exits
+without a report raise attention and notify.
+
+For a confirmed `Waiting` with background text, `Runner::observe` keeps
+attention and reminders off. `notify_waiting` sends one neutral `TaskWaiting`
+pane alert per turn, with the task ID for navigation. It checks the live
+step for a report, dismissal or limit hold. The toast follows the pane's
+unread state even on task updates. A Stop on an already waiting pane
+wakes the runner directly. Chat broadcasts the end of a turn that
+started and ended in one batch even if the same background work remains.
+
+`Step::notified_turn` survives runner passes and upgrades. Follow-ups
+capture the old turn before queueing their prompt. Question and error
+alerts count too, so acknowledging a completed turn can't announce it
+again as waiting. Terminal turns compare hashes of hook prompt IDs when
+both are known. This distinguishes a quick new Stop after an upgrade
+even without a start hook. Otherwise the runner compares process-local
+serials. A restored terminal and its saved marker start at zero. A turn
+start, fresh turn ID or confirmed working screen identifies a new turn.
+A menu hiding the prompt while OSC still says working preserves the
+serial and the Stop message.
+
+Chat uses the ended turn's sequence and its last assistant reply.
+Errors and turn limits lead with the failure. Interrupted, superseded
+and usage-limit turns stay quiet. Both interfaces keep line breaks and
+cap the waiting message at 2,000 characters with an ellipsis.
+Once idle, normal question handling applies.
+
+A step whose chat is paused on a usage limit gets `Task::limit_wait` and a `UsageLimit`
 wait (a wait reason only, never attention), and so does a launch (new agent
 or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
 local chat of the same owner, or `agent_limits::last_exhausted`, the cached plan limits),

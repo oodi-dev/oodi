@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use super::{
     git, now, now_millis, prompts, AgentCli, Attention, AttentionReason, ChecksRound, ChecksState,
-    ChecksStatus, Interface, LimitWait, ModelWindow, Outcome, Phase, Placed, PrStatus, Questions,
-    Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
+    ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn, Outcome, Phase, Placed,
+    PrStatus, Questions, Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
 };
 use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
@@ -419,6 +419,72 @@ impl Watch {
     }
 }
 
+fn current_turn(mgr: &SessionManager, interface: Interface, pane: Uuid) -> Option<NotifiedTurn> {
+    match interface {
+        Interface::Chat => Some(NotifiedTurn::Chat(mgr.chats.state(pane)?.last_turn?.seq)),
+        Interface::Tui => Some(NotifiedTurn::Terminal(mgr.terminal_turn(pane)?.0)),
+    }
+}
+
+async fn notify_waiting(state: &AppState, id: TaskId, index: usize, pane: Uuid) {
+    let mut mgr = state.write().await;
+    if !mgr.tasks.handles_agent_alerts(pane) {
+        return;
+    }
+    let Some(status) = mgr.agent_status(pane) else {
+        return;
+    };
+    let Some(work) = status
+        .background
+        .filter(|_| status.state == AgentState::Waiting)
+    else {
+        return;
+    };
+    // Claim this turn on the live step. It may have reported or been
+    // replaced since the pass began.
+    let notify = mgr.tasks.update(id, |task| {
+        if task.steps.len() != index + 1 || task.limit_wait.is_some() {
+            return None;
+        }
+        let interface = task.interface;
+        let step = task.current_step_mut()?;
+        if step.pane_id != Some(pane) || !step.launched || step.dismissed || step.report.is_some() {
+            return None;
+        }
+        let (turn, reply) = match interface {
+            Interface::Chat if status.source.as_deref() == Some("chat") => {
+                let seen = match step.notified_turn {
+                    Some(NotifiedTurn::Chat(seq)) => Some(seq),
+                    _ => None,
+                };
+                let (seq, body) = mgr.chats.waiting_turn(pane, seen)?;
+                (NotifiedTurn::Chat(seq), body)
+            }
+            Interface::Chat => return None,
+            Interface::Tui => {
+                let (turn, body) = mgr.terminal_turn(pane)?;
+                if matches!(step.notified_turn, Some(NotifiedTurn::Terminal(seen)) if seen.matches(turn)) {
+                    return None;
+                }
+                (NotifiedTurn::Terminal(turn), body)
+            }
+        };
+        step.notified_turn = Some(turn);
+        Some((task.title.clone(), reply))
+    });
+    let Some((title, reply)) = notify.flatten() else {
+        return;
+    };
+    let name = crate::session::agent::notification_name(status.agent.as_deref());
+    let alert = PaneAlert {
+        neutral: true,
+        level: NotificationLevel::Attention,
+        title: Some(format!("Task #{id}: {name} is waiting on {work} — {title}")),
+        body: reply.or(status.message).filter(|m| !m.trim().is_empty()),
+    };
+    crate::server::alert_pane(&mut mgr, pane, "TaskWaiting".into(), alert, Some(id), false);
+}
+
 #[derive(Default)]
 struct Runner {
     watches: HashMap<(TaskId, usize), Watch>,
@@ -817,6 +883,8 @@ its input with Ctrl+U in the pane, or submit it."
                             step.dismissed = false;
                         }
                     });
+                } else if status.background.is_some() {
+                    notify_waiting(state, task.id, index, pane).await;
                 }
                 None
             }
@@ -1452,10 +1520,10 @@ async fn owned_by(state: &AppState, id: TaskId, owner: Option<Uuid>) -> bool {
 /// the task left the phase it was `seen` in, as when the user canceled it.
 async fn attend(state: &AppState, seen: &Task, need: Need) {
     let id = seen.id;
-    // Returns what to notify of, or None with `notifying` false when a new
+    // Returns what to notify of, or None without the manager when a new
     // attention needs the write lock, so the pane is marked under the same
     // lock and a cancel can't come between.
-    let record = |task: &mut Task, need: &Need, notifying: bool| -> Option<Option<_>> {
+    let record = |task: &mut Task, notifying: Option<&SessionManager>| -> Option<Option<_>> {
         // Or changed hands, as when its owner was removed.
         if task.phase != seen.phase
             || task.steps.len() != seen.steps.len()
@@ -1476,8 +1544,18 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
                 current.message = message;
                 current.pane_id = pane_id;
             }
-            (Some(_), _) if !notifying => return None,
             (Some((reason, message, pane_id)), _) => {
+                let mgr = notifying?;
+                // Acknowledging Done can reveal background work on the same turn.
+                if let (AttentionReason::Question | AttentionReason::AgentError, Some(pane)) =
+                    (reason, pane_id)
+                {
+                    let interface = task.interface;
+                    if let Some(step) = task.current_step_mut().filter(|s| s.pane_id == Some(pane))
+                    {
+                        step.notified_turn = current_turn(mgr, interface, pane);
+                    }
+                }
                 task.attention = Some(Attention {
                     reason,
                     message: message.clone(),
@@ -1495,14 +1573,14 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
         .read()
         .await
         .tasks
-        .update(id, |task| record(task, &need, false));
+        .update(id, |task| record(task, None));
     if recorded != Some(None) {
         return;
     }
     let mut mgr = state.write().await;
     let notify = mgr
         .tasks
-        .update(id, |task| record(task, &need, true))
+        .update(id, |task| record(task, Some(&mgr)))
         .flatten()
         .flatten();
     let Some((title, reason, body, pane_id)) = notify else {
@@ -1678,6 +1756,8 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
                 let started = now_millis();
                 let epic =
                     crate::epics::context::follow_up(state, task, step, quoted.as_ref()).await?;
+                // The previous turn can still be shown after the prompt is queued.
+                let previous = current_turn(&*state.read().await, task.interface, pane);
                 match crate::automation::send_prompt_unless(
                     state,
                     pane,
@@ -1697,8 +1777,11 @@ async fn launch(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
                 .await
                 {
                     Ok(_) => {
-                        let roles = Roles::default();
-                        mark_launched(state, task.id, index, pane, roles, started, quoted).await;
+                        let launch = LaunchInfo {
+                            previous,
+                            ..Default::default()
+                        };
+                        mark_launched(state, task.id, index, pane, launch, started, quoted).await;
                         let mgr = state.read().await;
                         if let Some(chat) = mgr.chats.info(pane) {
                             mgr.tasks.record_chat(pane, &chat);
@@ -1785,11 +1868,12 @@ pane to start a new {role}."
         // Leading space: kept out of shell history.
         (pane_id, format!(" {} task run-agent", pane.pty.shell_bin()))
     };
-    let roles = Roles {
+    let launch = LaunchInfo {
+        previous: None,
         implementer: task.by_implementer(step),
         planner: step.kind.by_planner(),
     };
-    if !mark_launched(state, task.id, index, pane_id, roles, now_millis(), quoted).await {
+    if !mark_launched(state, task.id, index, pane_id, launch, now_millis(), quoted).await {
         // Canceled while the pane was made, so nothing else would close it.
         let mut mgr = state.write().await;
         let _ = mgr.kill_pane_by_id(pane_id);
@@ -1842,9 +1926,10 @@ async fn replace_unrooted(
     true
 }
 
-/// Which follow-ups a new agent's pane takes.
+/// The reused turn or the roles a new pane takes.
 #[derive(Default, Clone, Copy)]
-struct Roles {
+struct LaunchInfo {
+    previous: Option<NotifiedTurn>,
     implementer: bool,
     planner: bool,
 }
@@ -1855,7 +1940,7 @@ async fn mark_launched(
     id: TaskId,
     index: usize,
     pane: Uuid,
-    roles: Roles,
+    launch: LaunchInfo,
     started: u64,
     quoted: Option<crate::epics::context::Quoted>,
 ) -> bool {
@@ -1863,15 +1948,16 @@ async fn mark_launched(
         if task.phase != Phase::Running || task.steps.len() != index + 1 {
             return false;
         }
-        if roles.implementer {
+        if launch.implementer {
             task.implementer_pane = Some(pane);
         }
-        if roles.planner {
+        if launch.planner {
             task.planner_pane = Some(pane);
         }
         let step = &mut task.steps[index];
         step.pane_id = Some(pane);
         step.launched = true;
+        step.notified_turn = launch.previous;
         step.quoted = quoted;
         step.started_at = started / 1000;
         step.model_window = Some(ModelWindow {
@@ -3288,6 +3374,380 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn waiting_terminal_notifies_once_per_stop_despite_redraws() {
+        use crate::pty::program_status::{State, Summary};
+        use crate::session::agent::AgentProcess;
+        use futures_util::FutureExt;
+        let (mut runner, state, task, pane) = stalled().await;
+        let detect = |mgr: &mut SessionManager| {
+            mgr.reset_agent(pane);
+            mgr.update_detected_agents(
+                &[(
+                    pane,
+                    AgentProcess {
+                        pid: 10,
+                        start_time: 5,
+                    },
+                    "claude".into(),
+                )],
+                |_| true,
+            );
+            mgr.observe_program(
+                pane,
+                &Summary {
+                    state: State::Working,
+                    app: Some("claude".into()),
+                    kind: None,
+                    text: None,
+                },
+            );
+        };
+        let mut mgr = state.write().await;
+        detect(&mut mgr);
+        let mut events = mgr.events().subscribe();
+        drop(mgr);
+        let now = Instant::now();
+        // The first fresh Stop after an upgrade can also lack a start hook.
+        for (turn, reply) in [
+            (1, "Which port?"),
+            (2, "Keep it running?"),
+            (3, "Ready to deploy?"),
+        ] {
+            let at = now + Duration::from_secs(10 * turn);
+            let wake = state.read().await.tasks.waker();
+            let _ = wake.notified().now_or_never();
+            let mut statuses = state.read().await.statuses().subscribe();
+            let hook = serde_json::from_value(serde_json::json!({
+                "hook_event_name": "Stop", "session_id": "s", "prompt_id": turn.to_string(),
+                "agent": "claude", "last_assistant_message": reply
+            }))
+            .unwrap();
+            let response = crate::server::api_pane_notify(
+                axum::extract::State(state.clone()),
+                axum::extract::Path(pane),
+                Default::default(),
+                axum::Json(hook),
+            )
+            .await;
+            assert_eq!(response.status(), 204);
+            if turn > 1 {
+                assert!(
+                    statuses.try_recv().is_ok() || wake.notified().now_or_never().is_some(),
+                    "the waiting Stop didn't wake the runner"
+                );
+            }
+            for offset in 0..7 {
+                let mut mgr = state.write().await;
+                mgr.scan_test_screen(
+                    pane,
+                    &crate::pty::screen::ScreenSnapshot {
+                        text: if matches!(offset, 3 | 4) {
+                            "Background tasks\n Local server".into()
+                        } else {
+                            format!(
+                                "──────────\n❯\n──────────\n  ⏵⏵ auto mode on · {} shell",
+                                offset + 1
+                            )
+                        },
+                        revision: 100 * turn + offset,
+                        ..Default::default()
+                    },
+                    at + Duration::from_secs(offset),
+                );
+                drop(mgr);
+                runner.step(&state, &task).await.unwrap();
+            }
+            let mut mgr = state.write().await;
+            assert_eq!(mgr.agent_status(pane).unwrap().state, AgentState::Waiting);
+            assert_eq!(mgr.terminal_turn(pane).unwrap().1.as_deref(), Some(reply));
+            if turn == 2 {
+                // An upgrade reloads the step and redetects the terminal.
+                mgr.tasks.update(task.id, |t| {
+                    t.steps =
+                        serde_json::from_slice(&serde_json::to_vec(&t.steps).unwrap()).unwrap();
+                });
+                detect(&mut mgr);
+                for offset in 7..9 {
+                    mgr.scan_test_screen(
+                        pane,
+                        &crate::pty::screen::ScreenSnapshot {
+                            text: "──────────\n❯\n──────────\n  ⏵⏵ auto mode on · 1 shell".into(),
+                            revision: 200 + offset,
+                            ..Default::default()
+                        },
+                        at + Duration::from_secs(offset),
+                    );
+                }
+                assert_eq!(mgr.agent_status(pane).unwrap().state, AgentState::Waiting);
+            }
+            drop(mgr);
+            Runner::default().step(&state, &task).await.unwrap();
+            let alerts: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+                .map(|event| serde_json::from_str::<serde_json::Value>(&event).unwrap())
+                .filter(|e| e["type"] == "pane_notification")
+                .collect();
+            assert_eq!(alerts.len(), 1, "{alerts:?}");
+            let alert = &alerts[0];
+            assert_eq!(alert["task_id"], task.id);
+            assert_eq!(alert["neutral"], true);
+            assert_eq!(alert["body"], reply);
+            let title = alert["title"].as_str().unwrap();
+            assert!(
+                title.contains("Claude is waiting on") && title.contains("Fix it"),
+                "{title}"
+            );
+            let seen = get(&state, task.id).await;
+            assert_eq!(seen.phase, Phase::Running);
+            assert!(seen.attention.is_none() && !seen.steps[0].reminded);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn acknowledging_a_question_does_not_announce_waiting() {
+        let (mut runner, state, task, pane) = stalled().await;
+        set_state(&state, pane, AgentState::Done).await;
+        let mut mgr = state.write().await;
+        mgr.tasks
+            .update(task.id, |t| t.reviewer_questions = Questions::Ask);
+        mgr.update_detected_agents(
+            &[(
+                pane,
+                crate::session::agent::AgentProcess {
+                    pid: 10,
+                    start_time: 5,
+                },
+                "claude".into(),
+            )],
+            |_| true,
+        );
+        mgr.scan_test_screen(
+            pane,
+            &crate::pty::screen::ScreenSnapshot {
+                text: "──────────\n❯\n──────────\n  ⏵⏵ auto mode on · 1 shell".into(),
+                revision: 100,
+                ..Default::default()
+            },
+            Instant::now(),
+        );
+        drop(mgr);
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        assert_eq!(
+            get(&state, task.id)
+                .await
+                .attention
+                .as_ref()
+                .unwrap()
+                .reason,
+            AttentionReason::Question
+        );
+        let mut mgr = state.write().await;
+        assert!(mgr.acknowledge_pane(pane));
+        assert_eq!(mgr.agent_status(pane).unwrap().state, AgentState::Waiting);
+        drop(mgr);
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        assert!(state.read().await.find_pane(pane).unwrap().unread.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waiting_follow_up_skips_the_reported_turn_and_keeps_failures() {
+        use crate::chat::event::{BackgroundKind, BackgroundTask, ChatEvent, SeqEvent, TurnEnd};
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let turn = async |seq: u64, reason, message: Option<&str>| {
+            let events = [
+                ChatEvent::TurnStarted,
+                ChatEvent::AssistantMessage {
+                    id: seq.to_string(),
+                    text: "Implemented it all.".into(),
+                },
+                ChatEvent::Background {
+                    tasks: vec![BackgroundTask {
+                        id: "server".into(),
+                        kind: BackgroundKind::Shell,
+                        description: String::new(),
+                    }],
+                },
+                ChatEvent::TurnEnded {
+                    reason,
+                    usage: None,
+                    message: message.map(str::to_owned),
+                    resets_at: None,
+                },
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, event)| SeqEvent {
+                seq: seq + i as u64,
+                at: 0,
+                event,
+            })
+            .collect();
+            show_chat(&state, pane, conn, events).await;
+        };
+        turn(1u64, TurnEnd::Done, None).await;
+        let mgr = state.read().await;
+        mgr.tasks
+            .set_workspace(task.id, |w| w.worktree = Some("/".into()));
+        mgr.tasks.update(task.id, |t| {
+            t.implementer_pane = Some(pane);
+            t.steps[0].kind = StepKind::Implement;
+            t.steps[0] = reported(t.steps[0].clone(), ReportKind::Done);
+            t.steps.push(Step::new(
+                StepKind::SelfReview,
+                Some(0),
+                agent(AgentCli::Claude),
+            ));
+        });
+        let mut events = mgr.events().subscribe();
+        drop(mgr);
+        let mut next = || {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .map(|event| serde_json::from_str::<serde_json::Value>(&event).unwrap())
+                .find(|e| e["type"] == "pane_notification")
+        };
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        let launched = get(&state, task.id).await;
+        assert!(launched.steps[1].launched);
+        runner.step(&state, &launched).await.unwrap();
+        assert!(next().is_none());
+        for (seq, reason) in [(5, TurnEnd::Interrupted), (9, TurnEnd::Superseded)] {
+            turn(seq, reason, None).await;
+            runner.step(&state, &launched).await.unwrap();
+            assert!(next().is_none());
+        }
+        for (seq, reason) in [(13, TurnEnd::Error), (17, TurnEnd::Limit)] {
+            turn(seq, reason, Some("API error 500")).await;
+            runner.step(&state, &launched).await.unwrap();
+            let alert = next().unwrap();
+            assert_eq!(alert["body"], "API error 500\n\nImplemented it all.");
+            assert_eq!(alert["neutral"], true);
+            assert!(get(&state, task.id).await.attention.is_none());
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waiting_chat_notifies_per_turn_then_needs_attention_when_idle() {
+        use crate::chat::event::{BackgroundKind, BackgroundTask, ChatEvent, SeqEvent, TurnEnd};
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let mut events = state.read().await.events().subscribe();
+        let mut next = || {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .map(|event| serde_json::from_str::<serde_json::Value>(&event).unwrap())
+                .find(|e| e["type"] == "pane_notification")
+        };
+        let apply = async |seq, event| {
+            show_chat(&state, pane, conn, vec![SeqEvent { seq, at: 0, event }]).await;
+        };
+        let done = ChatEvent::TurnEnded {
+            reason: TurnEnd::Done,
+            usage: None,
+            message: None,
+            resets_at: None,
+        };
+        apply(1, ChatEvent::TurnStarted).await;
+        runner.step(&state, &task).await.unwrap();
+        apply(
+            2,
+            ChatEvent::AssistantMessage {
+                id: "a".into(),
+                text: "Which port?".into(),
+            },
+        )
+        .await;
+        apply(
+            3,
+            ChatEvent::Background {
+                tasks: vec![BackgroundTask {
+                    id: "b".into(),
+                    kind: BackgroundKind::Shell,
+                    description: String::new(),
+                }],
+            },
+        )
+        .await;
+        apply(4, done.clone()).await;
+        // A stale pass must check the live step.
+        for case in 0..3 {
+            state.read().await.tasks.update(task.id, |t| {
+                t.steps.clone_from(&task.steps);
+                match case {
+                    0 => t.steps[0].dismissed = true,
+                    1 => t.steps[0] = reported(t.steps[0].clone(), ReportKind::Done),
+                    _ => t.steps.push(Step::new(
+                        StepKind::Review,
+                        Some(1),
+                        agent(AgentCli::Claude),
+                    )),
+                }
+            });
+            runner.observe(&state, &task, 0).await;
+            assert!(next().is_none());
+        }
+        state
+            .read()
+            .await
+            .tasks
+            .update(task.id, |t| t.steps.clone_from(&task.steps));
+        for _ in 0..2 {
+            runner.step(&state, &task).await.unwrap();
+        }
+        let alert = next().unwrap();
+        assert_eq!(alert["body"], "Which port?");
+        assert_eq!(alert["neutral"], true);
+        assert!(alert["title"]
+            .as_str()
+            .unwrap()
+            .contains("Claude is waiting on 1 shell"));
+        assert!(next().is_none());
+        Runner::default().step(&state, &task).await.unwrap();
+        assert!(next().is_none());
+        apply(5, ChatEvent::TurnStarted).await;
+        apply(6, done.clone()).await;
+        runner.step(&state, &task).await.unwrap();
+        assert!(next().unwrap()["body"].is_null());
+        let seen = get(&state, task.id).await;
+        assert!(seen.attention.is_none() && !seen.steps[0].reminded);
+        hit_the_limit(&state, pane, conn, 7, now() + 3600).await;
+        runner.step(&state, &task).await.unwrap();
+        assert!(get(&state, task.id).await.limit_wait.is_some());
+        assert!(next().is_none());
+        apply(9, ChatEvent::TurnStarted).await;
+        apply(10, ChatEvent::Background { tasks: vec![] }).await;
+        apply(11, done).await;
+        state
+            .read()
+            .await
+            .tasks
+            .update(task.id, |t| t.reviewer_questions = Questions::Ask);
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        assert_eq!(next().unwrap()["neutral"], false);
+        assert_eq!(
+            get(&state, task.id)
+                .await
+                .attention
+                .as_ref()
+                .unwrap()
+                .reason,
+            AttentionReason::Question
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn an_open_chat_question_needs_attention_until_answered() {
         use crate::chat::event::{ChatEvent, Question, SeqEvent};
         let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
@@ -3443,6 +3903,7 @@ mod tests {
             ancestors: Vec::new(),
             agent: Some("claude".into()),
             source: Some("hook".into()),
+            stop_message: None,
             message: Some("API Error: 529 overloaded".into()),
             failure: failure.map(str::to_owned),
         };

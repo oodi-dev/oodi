@@ -514,6 +514,15 @@ pub struct Report {
     pub by_user: bool,
 }
 
+/// The turn already announced or inherited from a previous step.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+enum NotifiedTurn {
+    Chat(u64),
+    Terminal(crate::session::agent::TerminalTurn),
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Step {
@@ -547,6 +556,9 @@ pub struct Step {
     /// oodi reminded the agent to decide and report.
     #[serde(default)]
     pub reminded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(skip))]
+    notified_turn: Option<NotifiedTurn>,
     /// The user dismissed the agent's stop without a report, until it works
     /// again.
     #[serde(default)]
@@ -614,6 +626,7 @@ impl Step {
             changes_base: None,
             restarted: false,
             reminded: false,
+            notified_turn: None,
             dismissed: false,
             models: Vec::new(),
             chat: None,
@@ -684,6 +697,7 @@ impl Step {
         self.new_agent = false;
         self.restarted = true;
         self.reminded = false;
+        self.notified_turn = None;
         self.dismissed = false;
         self.models.clear();
         self.model_requests.clear();

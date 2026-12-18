@@ -284,7 +284,12 @@ export function useControlSocket() {
               });
               // The pane's state, sent just before, has the alert it keeps.
               const working = pane?.agent_status.state === 'working';
-              paneToasts.set(paneId, { working, taskId, alert: pane?.unread ?? null });
+              // A neutral wait follows the pane even while the task needs no attention.
+              paneToasts.set(paneId, {
+                working,
+                taskId: msg.neutral ? undefined : taskId,
+                alert: pane?.unread ?? null,
+              });
             }
           }
         } else if (msg.type === 'notification') {

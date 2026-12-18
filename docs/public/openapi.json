@@ -13646,6 +13646,35 @@
           "error"
         ]
       },
+      "NotifiedTurn": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "chat"
+            ],
+            "properties": {
+              "chat": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "terminal"
+            ],
+            "properties": {
+              "terminal": {
+                "$ref": "#/components/schemas/TerminalTurn"
+              }
+            }
+          }
+        ],
+        "description": "The turn already announced or inherited from a previous step."
+      },
       "NotifyRequest": {
         "type": "object",
         "required": [
@@ -15906,6 +15935,16 @@
             "type": "boolean",
             "description": "oodi reminded the agent to decide and report."
           },
+          "notified_turn": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotifiedTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dismissed": {
             "type": "boolean",
             "description": "The user dismissed the agent's stop without a report, until it works\nagain."
@@ -17504,6 +17543,20 @@
           },
           "timed_out": {
             "type": "boolean"
+          }
+        }
+      },
+      "TerminalTurn": {
+        "type": "object",
+        "description": "The prompt hash distinguishes quick turns across an upgrade without\npublishing the hook's ID. Serials restart at zero with the lifecycle.",
+        "properties": {
+          "prompt_hash": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
