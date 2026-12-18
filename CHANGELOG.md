@@ -11,7 +11,7 @@ actions, saved state, and API types can change in any release.
 ### Added
 
 - Agents in an epic get log entries from direct pull request dependencies
-  in other epics ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A225-cross-epic-log-entries)).
+  in other epics ([#507](https://github.com/oodi-dev/oodi/pull/507)).
 - Review the changes from a single task step and switch to the whole branch
   ([#506](https://github.com/oodi-dev/oodi/pull/506)).
 - Review Branch changes in Git mode or open them from a pull request task

@@ -230,6 +230,8 @@ For a pull request, the entry includes the link and the implementer's
 reports. For an accepted report, it gives a short preview and the command
 `oodi task show ID --report` to read the full Markdown. oodi writes the entry
 before a dependent task in this or another epic starts its next step.
+If writing fails, oodi retries. Tasks in the same epic wait for the entry.
+Tasks in other epics can start without it.
 
 ## What agents get
 
@@ -258,12 +260,12 @@ If another epic compacted its log, the prompt includes its summary for
 tasks that lost their individual entries. If the epic was deleted or its
 log is unreadable, the prompt names the task without quoting its entry.
 
-A step quotes the docs and log entries as committed when it launched, also after oodi
-restarts, so a step resumed later reads what it started with. A follow-up to
-an agent (a fix, a review's findings) carries only what changed in the docs
-since that agent's last prompt, as a diff, or the changed files' names when
-the diff is long. A `log.md` listed by reference that grew is listed again
-with its new count, without its new entries. Follow-ups skip other epics' logs.
+After a restart, a step quotes the same commits of the docs and log
+entries it started with. A follow-up to an agent (a fix, a review's
+findings) carries only what changed in the docs since that agent's last
+prompt, as a diff, or the changed files' names when the diff is long.
+If a `log.md` listed by reference grew, the follow-up gives its new count
+without its new entries. Follow-ups skip other epics' logs.
 
 Docs are included in full by default. New epics list `log.md` by reference,
 though: it only grows, what merged is in the code, and decisions belong in

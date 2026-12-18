@@ -1116,11 +1116,7 @@ async fn prompts_quote_the_log_entries_of_dependencies() {
     let (block, quoted) = new_agent_block(&state, task).await;
     // Only its dependencies in the epic, in their order.
     assert_eq!(
-        quoted
-            .dependencies
-            .iter()
-            .map(|d| d.task)
-            .collect::<Vec<_>>(),
+        quoted.entries.iter().map(|d| d.task).collect::<Vec<_>>(),
         [second, first]
     );
     assert!(
@@ -1217,6 +1213,7 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
     let position = |id| block.find(&format!("Did {id}.")).unwrap();
     assert!(position(first) < position(local) && position(local) < position(last));
     assert_eq!(block.matches(&format!("From epic E{other}")).count(), 2);
+    assert!(block.contains(&format!("From this epic:\n\n## #{local} ")));
     assert!(!block.contains("Private design."));
     assert!(!block.contains(&format!("task {outside}")));
     reference(&state, own, folder::LOG, false).await;
@@ -1243,6 +1240,29 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
     }
     assert_eq!(compact.matches("Use SQLite.").count(), 1);
 
+    write(
+        &state,
+        other,
+        folder::LOG,
+        &format!(
+            "## Summary of #{first}2\n\nUnrelated.\n\n\
+             ## Summary of #{last}\n\nLast decision.\n\n\
+             ## Summary of #{first}\n\nFirst decision.\n"
+        ),
+    )
+    .await;
+    let (compact, _) = new_agent_block(&state, task).await;
+    assert!(!compact.contains("Unrelated."));
+    assert!(compact.find("First decision.").unwrap() < compact.find("Last decision.").unwrap());
+
+    let dir = state.read().await.epics.dir(other).unwrap();
+    let mut bytes = format!("## #{first} Task: merged 2026-12-11\n\nStill readable.").into_bytes();
+    bytes.push(0xff);
+    std::fs::write(dir.join(folder::LOG), bytes).unwrap();
+    folder::commit(&dir, "Invalid UTF-8").await.unwrap();
+    let (lossy, _) = new_agent_block(&state, task).await;
+    assert!(lossy.contains("Still readable.\u{fffd}"));
+
     let mut step = Step::new(StepKind::Implement, None, crate::tasks::tests::agent());
     step.quoted = Some(serde_json::from_str(&serde_json::to_string(&quoted).unwrap()).unwrap());
     let resume = async || {
@@ -1254,7 +1274,6 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
             .unwrap()
     };
     assert_eq!(resume().await, block);
-    let dir = state.read().await.epics.dir(other).unwrap();
     std::fs::rename(dir.join(".git"), dir.join("away")).unwrap();
     for text in [resume().await, new_agent_block(&state, task).await.0] {
         assert!(text.contains(&format!(

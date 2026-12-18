@@ -442,11 +442,28 @@ struct Poll {
 
 type Need = Option<(AttentionReason, Option<String>, Option<Uuid>)>;
 
+/// A failed write blocks only tasks sharing that log. A dependency that
+/// finished after logging ran still needs a chance to write its entry.
+fn waits_for_log(
+    task: &Task,
+    unlogged: &HashMap<TaskId, crate::epics::EpicId>,
+    failed: &HashSet<TaskId>,
+) -> bool {
+    let Some(epic) = task.epic else {
+        return false;
+    };
+    task.dependencies.iter().any(|d| {
+        unlogged
+            .get(&d.task)
+            .is_some_and(|&source| source == epic || !failed.contains(&d.task))
+    })
+}
+
 impl Runner {
     async fn pass(&mut self, state: &AppState) {
         state.read().await.tasks.settle_dependencies();
         // Before any step launches, so a dependent's prompt has the entry.
-        crate::epics::log::log_finished(state).await;
+        let failed = crate::epics::log::log_finished(state).await;
         // Planners hear of finished tasks once their entries are logged.
         crate::epics::planner::tend(state, &mut self.planners).await;
         // A planner's launch grace ends, or its program exits, without a broadcast.
@@ -454,10 +471,10 @@ impl Runner {
         let tasks = state.read().await.tasks.list_placed();
         // From the list steps launch from: a task finished since the logging
         // above is unlogged here too.
-        let unlogged: HashSet<TaskId> = tasks
+        let unlogged = tasks
             .iter()
             .filter(|t| crate::epics::log::unlogged(t))
-            .map(|t| t.id)
+            .filter_map(|t| Some((t.id, t.epic?)))
             .collect();
         self.watches.retain(|(id, index), _| {
             tasks
@@ -472,8 +489,7 @@ impl Runner {
             }
             // A merge the runner saw, before cleanup ends the task.
             announce(state, task.id, Announcing::Merged).await;
-            // Wait for entries even when they come from another epic.
-            if task.epic.is_some() && task.dependencies.iter().any(|d| unlogged.contains(&d.task)) {
+            if waits_for_log(&task, &unlogged, &failed) {
                 continue;
             }
             if task.phase.finished() || task.attention.as_ref().is_some_and(|a| a.reason.holds()) {
@@ -2792,6 +2808,19 @@ mod tests {
         assert_eq!(implement.kind, StepKind::Implement);
     }
 
+    #[test]
+    fn another_epics_dependency_finished_after_logging_waits_one_pass() {
+        let mut task = task_of(&[]);
+        task.epic = Some(1);
+        task.dependencies.push(Dependency {
+            task: 42,
+            on_cancel: OnCancel::Unblock,
+        });
+        let unlogged = HashMap::from([(42, 2)]);
+        assert!(waits_for_log(&task, &unlogged, &HashSet::new()));
+        assert!(!waits_for_log(&task, &HashMap::new(), &HashSet::new()));
+    }
+
     #[tokio::test]
     async fn dependents_wait_until_the_log_entry_is_committed() {
         let scratch = crate::epics::Scratch::new();
@@ -2866,7 +2895,7 @@ mod tests {
         assert_eq!(logged().await, None);
         assert_eq!(log(), "");
         assert!(!runner.polled[&dependent].held, "the dependent went on");
-        assert!(!runner.polled[&cross].held);
+        assert!(runner.polled[&cross].held);
         assert!(runner.polled[&outside].held);
         // Once it is again, the entry is committed, and the dependent goes on.
         std::fs::rename(dir.join("git-away"), dir.join(".git")).unwrap();

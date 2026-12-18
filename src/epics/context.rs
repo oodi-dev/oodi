@@ -36,9 +36,9 @@ pub struct QuotedEntry {
     pub commit: Option<String>,
 }
 
-/// What a prompt quoted from an epic: its docs at `commit`, those in
-/// `by_reference` by path and first line only, and the log entries of `dependencies`. Saved with the step, so a
-/// step resumed after a restart quotes the same, whatever changed since.
+/// The epic docs and log entries a prompt quoted. Docs in `by_reference`
+/// are listed by path and first line. The step keeps this record so a
+/// restart can reproduce the prompt from the same commits.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Quoted {
@@ -47,8 +47,10 @@ pub struct Quoted {
     pub commit: String,
     #[serde(default)]
     pub by_reference: BTreeSet<String>,
+    /// Direct dependencies in user order. Skip separate entries from
+    /// this epic when its `log.md` is included in full.
     #[serde(default)]
-    pub dependencies: Vec<QuotedEntry>,
+    pub entries: Vec<QuotedEntry>,
     /// Estimated tokens of the docs and log entries it quoted in full.
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number | null"))]
@@ -129,7 +131,7 @@ async fn foreign_log(
         commit?.to_owned()
     };
     let log = folder::text_at(&dir, &commit, folder::LOG).await?;
-    Some((commit, String::from_utf8(log).ok()?))
+    Some((commit, String::from_utf8_lossy(&log).into_owned()))
 }
 
 async fn dependency_entries(
@@ -141,7 +143,8 @@ async fn dependency_entries(
     let mut logs = BTreeMap::new();
     let mut summarized = BTreeSet::new();
     let mut text = String::new();
-    for dep in &mut quoted.dependencies {
+    let mixed = quoted.entries.iter().any(|dep| dep.epic != quoted.epic);
+    for dep in &mut quoted.entries {
         let id = dep.task;
         let epic = dep.epic;
         let local = epic == quoted.epic;
@@ -150,6 +153,9 @@ async fn dependency_entries(
         }
         if text.is_empty() {
             text.push_str("\nLog entries of the tasks this task depends on:\n");
+        }
+        if local && mixed {
+            text.push_str("\nFrom this epic:\n");
         }
         let log = if local {
             docs.get(folder::LOG)
@@ -172,11 +178,11 @@ async fn dependency_entries(
             text.push_str(&format!("\n{entry}\n"));
         } else if local {
             text.push_str(&format!("\ntask {id} has no entry of its own in log.md, which may summarize it: read it there.\n"));
-        } else if let Some(summary) = log.and_then(|log| super::log::summary(log)) {
+        } else if let Some(summary) = log.and_then(|log| super::log::summary_of(log, id)) {
             text.push_str(&format!(
                 "\nFor task {id}, see the summary of epic E{epic} in this prompt.\n"
             ));
-            if summarized.insert(epic) {
+            if summarized.insert((epic, summary.clone())) {
                 text.push_str(&format!("\n{summary}\n"));
             }
         } else {
@@ -407,7 +413,7 @@ async fn quote(
         epic: id,
         commit,
         by_reference: epic.by_reference,
-        dependencies,
+        entries: dependencies,
         tokens: None,
     };
     let entries = dependency_entries(&epics, &docs, &mut quoted, true).await;
@@ -706,6 +712,19 @@ mod tests {
     use crate::tasks::{
         Attention, AttentionReason, ChecksState, Phase, PrStatus, Step, StepKind, TaskPr,
     };
+
+    #[test]
+    fn steps_with_numeric_dependency_ids_still_load() {
+        let mut saved =
+            serde_json::to_value(Step::new(StepKind::Implement, None, agent())).unwrap();
+        saved["quoted"] = serde_json::json!({
+            "epic": 1, "commit": "abc", "by_reference": ["log.md"], "dependencies": [2]
+        });
+        let step: Step = serde_json::from_value(saved).unwrap();
+        let quoted = step.quoted.unwrap();
+        assert_eq!(quoted.commit, "abc");
+        assert!(quoted.entries.is_empty());
+    }
 
     fn at(phase: Phase, steps: &[StepKind]) -> crate::tasks::Task {
         let mut task = task(22, phase);

@@ -2433,7 +2433,12 @@ export type QuotedEntry = { task: number, epic: number,
 commit: string | null, };
 
 // prettier-ignore
-export type Quoted = { epic: number, commit: string, by_reference: Array<string>, dependencies: Array<QuotedEntry>,
+export type Quoted = { epic: number, commit: string, by_reference: Array<string>,
+/**
+ * Direct dependencies in user order. Skip separate entries from
+ * this epic when its `log.md` is included in full.
+ */
+entries: Array<QuotedEntry>,
 /**
  * Estimated tokens of the docs and log entries it quoted in full.
  */

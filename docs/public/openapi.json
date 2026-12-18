@@ -15068,7 +15068,7 @@
       },
       "Quoted": {
         "type": "object",
-        "description": "What a prompt quoted from an epic: its docs at `commit`, those in\n`by_reference` by path and first line only, and the log entries of `dependencies`. Saved with the step, so a\nstep resumed after a restart quotes the same, whatever changed since.",
+        "description": "The epic docs and log entries a prompt quoted. Docs in `by_reference`\nare listed by path and first line. The step keeps this record so a\nrestart can reproduce the prompt from the same commits.",
         "required": [
           "epic",
           "commit"
@@ -15087,11 +15087,12 @@
             },
             "uniqueItems": true
           },
-          "dependencies": {
+          "entries": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/QuotedEntry"
-            }
+            },
+            "description": "Direct dependencies in user order. Skip separate entries from\nthis epic when its `log.md` is included in full."
           },
           "tokens": {
             "type": [
