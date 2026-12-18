@@ -121,8 +121,9 @@ Background sessions have zero height. Treating that as the bottom clears
 “New messages” for a reader in another session.
 
 If eviction moved the viewport up and left a gap, restore the bottom
-only if it was there before the commit. Otherwise preserve the previous
-position when it still fits. This lets the spring continue and respects
+if it was there before the commit. Otherwise preserve the previous
+position, clamped to the final scroll range. A tall row can expire while
+the spring is still moving. This lets the spring continue and respects
 a reader's move even before its scroll event arrives. At the bottom,
 dispatch a scroll event immediately so both listeners record the clamp
 before any further growth. Text deltas alone need no correction.

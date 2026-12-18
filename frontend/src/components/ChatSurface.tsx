@@ -618,12 +618,9 @@ class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollS
     if (bottom - el.scrollTop >= 1) {
       // WebKit can clamp between removing the old row and inserting the new one.
       if (el.scrollTop >= before.top) return;
-      if (!before.atBottom) {
-        // Keep an in-flight spring or pending reader scroll at its previous position.
-        if (before.top < bottom) el.scrollTop = before.top;
-        return;
-      }
-      el.scrollTop = bottom;
+      // Restore an in-flight spring or pending reader scroll within the final range.
+      el.scrollTop = before.atBottom ? bottom : Math.min(before.top, bottom);
+      if (bottom - el.scrollTop >= 1) return;
     }
     // Both listeners need the clamped position before more streamed text arrives.
     el.dispatchEvent(new Event('scroll'));

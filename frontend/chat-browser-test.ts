@@ -256,7 +256,7 @@ async function checkChatEviction(source: Page, pane: string) {
       const reply: ChatServerMessage = JSON.parse(String(data));
       if (reply.type === 'snapshot' && reply.chat) {
         reply.chat.events = Array.from({ length: 400 }, (_, i) =>
-          message(`History ${i}` + (i < 5 ? '\n\nExtra paragraph.'.repeat(4) : '')),
+          message(`History ${i}` + (i < 6 ? '\n\nExtra paragraph.'.repeat(4) : '')),
         );
         reply.chat.last_seq = seq;
       }
@@ -327,6 +327,19 @@ async function checkChatEviction(source: Page, pane: string) {
     ),
   );
   await button.click();
+  await following();
+  // Model a spring still 20px behind when a taller row expires.
+  const top = await scroller.evaluate((el) => {
+    el.style.paddingBottom = '20px';
+    return el.scrollTop;
+  });
+  await settled(page);
+  assert.equal(await scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), 20);
+  await append();
+  assert((await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)) < top);
+  await following();
+  await scroller.evaluate((el) => el.style.removeProperty('padding-bottom'));
+  await settled(page);
   await following();
   await evict();
 
