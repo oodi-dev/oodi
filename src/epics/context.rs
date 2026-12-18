@@ -458,6 +458,14 @@ pub async fn quote_for(
 /// The docs `quoted` names, failing rather than quoting others if its
 /// commit can't be read.
 pub async fn view(state: &AppState, quoted: &Quoted) -> Result<View, String> {
+    let mut view = docs_view(state, quoted).await?;
+    let epics = state.read().await.epics.clone();
+    view.entries = dependency_entries(&epics, &view.docs, &mut view.quoted, false).await;
+    Ok(view)
+}
+
+/// Follow-ups to an agent that has seen this epic only need its docs.
+async fn docs_view(state: &AppState, quoted: &Quoted) -> Result<View, String> {
     let id = quoted.epic;
     let (epic, dir) = {
         let mgr = state.read().await;
@@ -473,14 +481,11 @@ pub async fn view(state: &AppState, quoted: &Quoted) -> Result<View, String> {
                 short(&quoted.commit)
             )
         })?;
-    let mut quoted = quoted.clone();
-    let epics = state.read().await.epics.clone();
-    let entries = dependency_entries(&epics, &docs, &mut quoted, false).await;
     Ok(View {
-        entries,
+        entries: String::new(),
         epic,
         dir,
-        quoted,
+        quoted: quoted.clone(),
         docs,
         tasks_heading: "The epic's other tasks:",
         no_tasks: "The epic has no other tasks yet.",
@@ -563,24 +568,23 @@ pub async fn follow_up(
             changes,
         });
     };
-    let full = || async {
-        let view = view(state, now).await?;
+    let full = async |view: View| {
         let others = others(state, now.epic, Some(task.id)).await;
-        Ok::<_, String>(Context {
+        Context {
             block: Some(view.render(&others)),
             changes: None,
-        })
+        }
     };
     let Some(seen) = seen.filter(|seen| seen.epic == now.epic) else {
-        return full().await;
+        return Ok(full(view(state, now).await?).await);
     };
     if seen.commit == now.commit && seen.by_reference == now.by_reference {
         return Ok(Context::default());
     }
-    let now_view = view(state, now).await?;
-    // The agent's earlier docs, if still readable; else all of it again.
-    let Ok(seen_view) = view(state, seen).await else {
-        return full().await;
+    let now_view = docs_view(state, now).await?;
+    // If the old commit is gone, resend the docs without dependency entries.
+    let Ok(seen_view) = docs_view(state, seen).await else {
+        return Ok(full(now_view).await);
     };
     Ok(Context {
         block: None,

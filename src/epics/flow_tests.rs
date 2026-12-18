@@ -1354,3 +1354,37 @@ async fn follow_ups_list_a_longer_log_without_its_entries() {
     assert!(!changes.contains(&format!("Did {later}.")), "{changes}");
     assert!(!changes.contains(&format!("Did {first}.")), "{changes}");
 }
+
+#[tokio::test]
+async fn follow_up_recovers_missing_history_without_resending_entries() {
+    let (_scratch, state) = app().await;
+    let own = epic(&state, "Current goal.").await;
+    let other = epic(&state, "Other.").await;
+    let local = task_in(&state, Some(own)).await;
+    let remote = task_in(&state, Some(other)).await;
+    let task = task_in(&state, Some(own)).await;
+    depend(&state, task, &[local, remote]).await;
+    log_entries(&state, own, &[local]).await;
+    log_entries(&state, other, &[remote]).await;
+    let (_, now) = new_agent_block(&state, task).await;
+    let mut seen = now.clone();
+    seen.commit = "0".repeat(40);
+    let pane = Uuid::new_v4();
+    let fix = Step::new(StepKind::Fix, Some(0), crate::tasks::tests::agent());
+    state.read().await.tasks.update(task, |t| {
+        t.phase = Phase::Running;
+        t.implementer_pane = Some(pane);
+        t.steps = vec![
+            launched(StepKind::Implement, pane, Some(&seen)),
+            fix.clone(),
+        ];
+    });
+    let placed = state.read().await.tasks.placed(task).unwrap();
+    let block = super::context::follow_up(&state, &placed, &fix, Some(&now))
+        .await
+        .unwrap()
+        .block
+        .unwrap();
+    assert!(block.contains("Current goal."));
+    assert!(!block.contains("Log entries of the tasks"), "{block}");
+}
