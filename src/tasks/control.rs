@@ -106,7 +106,7 @@ pub struct TaskDetail {
     pub shell_pane: Option<Uuid>,
     /// The worktree and window were removed.
     pub cleaned_up: bool,
-    /// Where it stands while ready: mergeable, merging, or what it waits on.
+    /// What the task waits for after its steps finish.
     pub readiness: Option<super::Readiness>,
 }
 

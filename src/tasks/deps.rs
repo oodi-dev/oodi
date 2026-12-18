@@ -103,7 +103,7 @@ pub fn upstream(task: Option<&Task>) -> Upstream {
         Phase::Done if task.accepted => Upstream::Delivered,
         Phase::Merged => Upstream::Delivered,
         Phase::Done | Phase::Canceled if merged => Upstream::Delivered,
-        // Cleaned up without a merge: its change never landed.
+        // Cleaned up without delivery.
         Phase::Done | Phase::Canceled => Upstream::Canceled,
         _ => Upstream::Pending,
     }

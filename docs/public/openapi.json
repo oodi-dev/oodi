@@ -13280,7 +13280,7 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "A task that takes its agents, stages, questions, and merging from a profile.",
+            "description": "A task that takes its agents, stages, questions, and outcome from a profile.",
             "required": [
               "profile"
             ],
@@ -14808,7 +14808,7 @@
       },
       "ProfileTaskSpec": {
         "type": "object",
-        "description": "A task that takes its agents, stages, questions, and merging from a profile.",
+        "description": "A task that takes its agents, stages, questions, and outcome from a profile.",
         "required": [
           "profile"
         ],
@@ -16763,7 +16763,7 @@
           },
           {
             "type": "object",
-            "description": "Start a draft, keeping its number. An optional request replaces its\nsettings as part of the same action. Refused while its epic is\nclosed, even when moving out of it. With dependencies not yet\nmerged, it waits, blocked, until they are.",
+            "description": "Start a draft, keeping its number. An optional request replaces its\nsettings as part of the same action. Refused while its epic is\nclosed, even when moving out of it. It stays blocked until its\ndependencies are met.",
             "required": [
               "type"
             ],
@@ -16960,7 +16960,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/Readiness",
-                    "description": "Where it stands while ready: mergeable, merging, or what it waits on."
+                    "description": "What the task waits for after its steps finish."
                   },
                   {
                     "type": "null"

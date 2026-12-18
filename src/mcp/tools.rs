@@ -205,7 +205,7 @@ enum TaskActionName {
     Delete,
     /// Replace a draft's request with `request`, which takes create_task's fields.
     UpdateDraft,
-    /// Start a draft. Start one only when the user asked for it. Refused while its epic is closed. With dependencies not yet merged, it waits, blocked.
+    /// Start a draft. Start one only when the user asked for it. Refused while its epic is closed. It stays blocked until its dependencies are met.
     Start,
     /// Replace a draft's or blocked task's dependencies with `dependencies`.
     SetDependencies,

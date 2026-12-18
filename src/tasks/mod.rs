@@ -314,7 +314,7 @@ pub struct TaskSpec {
     pub permissions: Option<Permissions>,
 }
 
-/// A task that takes its agents, stages, questions, and merging from a profile.
+/// A task that takes its agents, stages, questions, and outcome from a profile.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -1700,8 +1700,8 @@ pub enum TaskAction {
     },
     /// Start a draft, keeping its number. An optional request replaces its
     /// settings as part of the same action. Refused while its epic is
-    /// closed, even when moving out of it. With dependencies not yet
-    /// merged, it waits, blocked, until they are.
+    /// closed, even when moving out of it. It stays blocked until its
+    /// dependencies are met.
     Start {
         #[serde(default)]
         #[cfg_attr(test, ts(optional))]
@@ -2482,7 +2482,7 @@ impl Tasks {
     }
 
     /// Deletes a finished task or a draft. Tasks depending on it take it
-    /// as canceled, unless it was merged.
+    /// as canceled unless its pull request merged or its report was accepted.
     fn remove(&self, id: TaskId) -> Result<(), String> {
         let remove = |tasks: &mut Vec<Task>| -> Result<(), String> {
             let index = tasks
@@ -2559,7 +2559,7 @@ impl Tasks {
         f(&inner.saved.tasks)
     }
 
-    /// Unblocks tasks whose dependencies were merged and cancels those whose
+    /// Unblocks tasks whose dependencies were met and cancels those whose
     /// dependencies were canceled. Returns whether any changed.
     pub fn settle_dependencies(&self) -> bool {
         self.update_all(|tasks| {
@@ -3265,7 +3265,7 @@ pub fn submit_in(
 }
 
 /// Moves a task being started on to setup, or to blocked while its
-/// dependencies aren't merged, keeping `request` for going back to a draft.
+/// dependencies are unmet, keeping `request` for going back to a draft.
 fn begin(task: &mut Task, request: TaskRequest, tasks: &[Task]) -> Result<(), String> {
     if let Some(reason) = deps::dead(task, tasks) {
         return Err(format!(
