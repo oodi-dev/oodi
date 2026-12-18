@@ -13,11 +13,11 @@ pub const UNVERIFIED_AGENT_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 const MAX_RETIRED: usize = 8;
 const MAX_PARKED: usize = 4;
 
-/// Numbers each agent instance a lifecycle tracks.
-static NEXT_INCARNATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Identifies agent instances and turns across lifecycle replacements.
+static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-fn next_incarnation() -> u64 {
-    NEXT_INCARNATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+fn next_serial() -> u64 {
+    NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Unknown and idle look alike to clients, so moving between them keeps an age.
@@ -499,6 +499,9 @@ pub struct AgentLifecycle {
     session_id: Option<String>,
     turn_id: Option<String>,
     turn_complete: bool,
+    // A short turn can start and stop between task runner passes.
+    pub(super) turn_serial: u64,
+    pub(super) stop_message: Option<String>,
     /// OpenCode can show multiple pending prompts in one pane.
     blocked_tools: Vec<(ToolCall, Option<String>)>,
     /// The state hooks last announced, whatever owns the state.
@@ -591,6 +594,10 @@ impl AgentLifecycle {
             lifecycle.screen_floor = previous.screen_floor;
             lifecycle.waiting_from = previous.waiting_from;
             lifecycle.waiting_since = previous.waiting_since;
+            if previous.waiting_since.is_some() {
+                lifecycle.turn_serial = previous.turn_serial;
+                lifecycle.stop_message.clone_from(&previous.stop_message);
+            }
             lifecycle.waiting_gone = previous.waiting_gone;
             lifecycle.settle_waiting(now);
         }
@@ -660,12 +667,14 @@ impl AgentLifecycle {
             session_id: None,
             turn_id: None,
             turn_complete: false,
+            turn_serial: next_serial(),
+            stop_message: None,
             blocked_tools: Vec::new(),
             hook_state: None,
             hook_failure: None,
             program_failure: None,
             host_failure: None,
-            incarnation: next_incarnation(),
+            incarnation: next_serial(),
             since: unix_now(),
             handed: None,
             process: None,
@@ -873,9 +882,12 @@ impl AgentLifecycle {
                 self.since = unix_now();
                 // Background work can resume without a turn-start hook.
                 // The completed turn's ID remains retired.
-                if self.turn_complete && self.status.state == AgentState::Working {
-                    self.turn_complete = false;
-                    self.turn_id = None;
+                if self.status.state == AgentState::Working {
+                    self.new_turn();
+                    if self.turn_complete {
+                        self.turn_complete = false;
+                        self.turn_id = None;
+                    }
                 }
             }
             if matches!(self.handed, Some((AgentState::Waiting, _)))
@@ -1312,6 +1324,9 @@ impl AgentLifecycle {
                 AgentEvent::PermissionRequest | AgentEvent::TurnFinished
             ) && report.turn_id.is_some();
             if identifies_turn && (self.turn_complete || self.turn_id.is_none()) {
+                if self.turn_complete {
+                    self.new_turn();
+                }
                 self.turn_id.clone_from(&report.turn_id);
                 self.turn_complete = false;
             } else if self.turn_complete
@@ -1331,7 +1346,8 @@ impl AgentLifecycle {
                 ..AgentStatus::default()
             };
             self.process = report.process;
-            self.incarnation = next_incarnation();
+            self.incarnation = next_serial();
+            self.new_turn();
             self.since = unix_now();
             self.handed = None;
             self.turn_id = None;
@@ -1373,6 +1389,7 @@ impl AgentLifecycle {
                 None
             }
             AgentEvent::TurnStart => {
+                self.new_turn();
                 // Earlier screens can't show this turn waiting.
                 self.screen_floor = Some(revision);
                 self.retire_turn();
@@ -1422,6 +1439,7 @@ impl AgentLifecycle {
                 self.turn_complete = true;
                 self.blocked_tools.clear();
                 // Kept even where the program's records own the state.
+                self.stop_message.clone_from(&report.message);
                 self.hook_failure = report.failure;
                 Some((AgentState::Done, report.message))
             }
@@ -1451,6 +1469,11 @@ impl AgentLifecycle {
         // A replacement is news even in the same state: it starts a new age.
         self.settle_waiting(now);
         Some(self.shown() != previous || self.incarnation != incarnation)
+    }
+
+    fn new_turn(&mut self) {
+        self.turn_serial = next_serial();
+        self.stop_message = None;
     }
 
     fn retire_turn(&mut self) {
@@ -1492,7 +1515,8 @@ impl AgentLifecycle {
         self.hook_failure = None;
         self.program_failure = None;
         self.host_failure = None;
-        self.incarnation = next_incarnation();
+        self.incarnation = next_serial();
+        self.new_turn();
         self.process = None;
         self.observed = None;
         self.observed_name = None;
@@ -1951,7 +1975,9 @@ mod tests {
         assert_eq!(agent.shown().state, AgentState::Waiting);
         agent.waiting_since = Some(42);
 
+        let serial = agent.turn_serial;
         let agent = AgentLifecycle::explicit(status, Some(&agent), now + SCREEN_SETTLE);
+        assert_eq!(agent.turn_serial, serial);
         assert_eq!(agent.shown().state, AgentState::Waiting);
         assert_eq!(agent.shown_since(), 42);
     }

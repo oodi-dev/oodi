@@ -1285,6 +1285,20 @@ impl Chats {
             .context_change(pane)
     }
 
+    pub fn waiting_turn(&self, pane: Uuid) -> Option<(u64, Option<String>)> {
+        let chats = self.chats.lock().unwrap();
+        let transcript = &chats.get(&pane)?.transcript;
+        let state = transcript.state();
+        let turn = state.last_turn.as_ref()?;
+        if state.running || turn.reason == TurnEnd::UsageLimit {
+            return None;
+        }
+        let body = transcript
+            .last_reply()
+            .map(|text| text.chars().take(2000).collect());
+        Some((turn.seq, body.or_else(|| turn.message.clone())))
+    }
+
     /// The state of the pane's chat, if loaded.
     pub fn state(&self, pane: Uuid) -> Option<ChatState> {
         self.chats

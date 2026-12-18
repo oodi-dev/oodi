@@ -127,9 +127,20 @@ and with `Decide` an agent that stops without a report is reminded once
 (`remind`), unless someone typed in its pane since the step launched
 (`InputSender::typed`). Follow-ups wait while the pane may hold a draft
 (`InputSender::draft`). A step takes one report, and `--step` keeps a late one
-from ending a later step in the same pane. Agent states without a report become
-attention (question, blocked, exited), which notifies. A step whose chat is
-paused on a usage limit isn't: it gets `Task::limit_wait` and a `UsageLimit`
+from ending a later step in the same pane. Questions, blocked agents and exits
+without a report raise attention and notify.
+
+For a confirmed `Waiting` with background text, `Runner::observe` keeps
+attention and reminders off. The step's `Watch` sends one neutral
+`TaskWaiting` pane alert per turn, with the task ID for navigation. It
+checks the live current step for a report, dismissal or limit hold first.
+Terminal agents retain the Stop message even when OSC owns the state.
+Chat uses the last ended turn's sequence and the assistant reply from
+that turn. A redraw or a change in background counts doesn't start a
+turn. The toast follows the pane's unread state even on task updates.
+Once idle, normal question handling applies.
+
+A step whose chat is paused on a usage limit gets `Task::limit_wait` and a `UsageLimit`
 wait (a wait reason only, never attention), and so does a launch (new agent
 or follow-up) held while its CLI is out of its limit (`limit_held`: a paused
 local chat of the same owner, or `agent_limits::last_exhausted`, the cached plan limits),

@@ -397,6 +397,7 @@ struct Watch {
     since: Instant,
     seen_agent: bool,
     seen_working: bool,
+    notified_turn: Option<(Uuid, u64)>,
     settled_since: Option<Instant>,
     /// What was typed in the pane once this server launched the step.
     typed: Option<u64>,
@@ -411,11 +412,65 @@ impl Watch {
             since: Instant::now(),
             seen_agent: false,
             seen_working: false,
+            notified_turn: None,
             settled_since: None,
             typed: None,
             unsent: None,
             blocked: false,
         }
+    }
+
+    async fn notify_waiting(&mut self, state: &AppState, id: TaskId, index: usize, pane: Uuid) {
+        let mut mgr = state.write().await;
+        // The step may have reported or been replaced since the pass began.
+        let Some(task) = mgr.tasks.get(id) else {
+            return;
+        };
+        let Some(step) = task.current_step() else {
+            return;
+        };
+        if task.steps.len() != index + 1
+            || step.pane_id != Some(pane)
+            || !step.launched
+            || step.dismissed
+            || step.report.is_some()
+            || task.limit_wait.is_some()
+            || !mgr.tasks.handles_agent_alerts(pane)
+        {
+            return;
+        }
+        let Some(status) = mgr.agent_status(pane) else {
+            return;
+        };
+        let Some(work) = status
+            .background
+            .filter(|_| status.state == AgentState::Waiting)
+        else {
+            return;
+        };
+        let turn = match task.interface {
+            Interface::Chat if status.source.as_deref() == Some("chat") => {
+                mgr.chats.waiting_turn(pane)
+            }
+            Interface::Chat => None,
+            Interface::Tui => mgr.terminal_turn(pane),
+        };
+        let Some((number, reply)) = turn else { return };
+        if self.notified_turn == Some((pane, number)) {
+            return;
+        }
+        self.notified_turn = Some((pane, number));
+        let name = crate::session::agent::notification_name(status.agent.as_deref());
+        let alert = PaneAlert {
+            neutral: true,
+            level: NotificationLevel::Attention,
+            title: Some(format!(
+                "Task #{id}: {name} is waiting on {work} — {}",
+                task.title
+            )),
+            body: reply.or(status.message).filter(|m| !m.trim().is_empty()),
+        };
+        crate::server::alert_pane(&mut mgr, pane, "TaskWaiting".into(), alert, Some(id), false);
     }
 }
 
@@ -810,6 +865,7 @@ its input with Ctrl+U in the pane, or submit it."
                 watch.settled_since = None;
                 watch.unsent = None;
                 if status.state == AgentState::Working {
+                    watch.notified_turn = None;
                     // Its next stop asks again. Checked on the task itself, as
                     // the user may have dismissed it since `task` was read.
                     state.read().await.tasks.update(task.id, |task| {
@@ -817,6 +873,8 @@ its input with Ctrl+U in the pane, or submit it."
                             step.dismissed = false;
                         }
                     });
+                } else if status.background.is_some() {
+                    watch.notify_waiting(state, task.id, index, pane).await;
                 }
                 None
             }
@@ -3284,6 +3342,204 @@ mod tests {
         };
         let task = get(&state, task.id).await;
         (runner, state, task, pane, rx, conn)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waiting_terminal_notifies_once_per_stop_despite_redraws() {
+        use crate::pty::program_status::{State, Summary};
+        use crate::session::agent::{AgentEvent, AgentProcess, AgentReport};
+        let (mut runner, state, task, pane) = stalled().await;
+        let mut mgr = state.write().await;
+        mgr.reset_agent(pane);
+        mgr.update_detected_agents(
+            &[(
+                pane,
+                AgentProcess {
+                    pid: 10,
+                    start_time: 5,
+                },
+                "claude".into(),
+            )],
+            |_| true,
+        );
+        mgr.observe_program(
+            pane,
+            &Summary {
+                state: State::Working,
+                app: Some("claude".into()),
+                kind: None,
+                text: None,
+            },
+        );
+        let mut events = mgr.events().subscribe();
+        drop(mgr);
+        let now = Instant::now();
+        for (turn, reply) in [(1, "Which port?"), (2, "Keep it running?")] {
+            let mut mgr = state.write().await;
+            let at = now + Duration::from_secs(5 * turn);
+            mgr.apply_agent_report(
+                pane,
+                AgentReport {
+                    event: AgentEvent::TurnFinished,
+                    session_id: Some("s".into()),
+                    turn_id: Some(turn.to_string()),
+                    tool: None,
+                    process: None,
+                    ancestors: vec![],
+                    agent: Some("claude".into()),
+                    source: Some("hook".into()),
+                    message: Some(reply.into()),
+                    failure: None,
+                },
+                at,
+            )
+            .unwrap();
+            drop(mgr);
+            for offset in 0..3 {
+                let mut mgr = state.write().await;
+                mgr.scan_test_screen(
+                    pane,
+                    &crate::pty::screen::ScreenSnapshot {
+                        text: format!(
+                            "──────────\n❯\n──────────\n  ⏵⏵ auto mode on · {} shell",
+                            offset + 1
+                        ),
+                        revision: 100 * turn + offset,
+                        ..Default::default()
+                    },
+                    at + Duration::from_secs(offset),
+                );
+                drop(mgr);
+                runner.step(&state, &task).await.unwrap();
+            }
+            let alerts: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+                .map(|event| serde_json::from_str::<serde_json::Value>(&event).unwrap())
+                .filter(|e| e["type"] == "pane_notification")
+                .collect();
+            assert_eq!(alerts.len(), 1, "{alerts:?}");
+            let alert = &alerts[0];
+            assert_eq!(alert["task_id"], task.id);
+            assert_eq!(alert["neutral"], true);
+            assert_eq!(alert["body"], reply);
+            let title = alert["title"].as_str().unwrap();
+            assert!(
+                title.contains("Claude is waiting on") && title.contains("Fix it"),
+                "{title}"
+            );
+            let seen = get(&state, task.id).await;
+            assert_eq!(seen.phase, Phase::Running);
+            assert!(seen.attention.is_none() && !seen.steps[0].reminded);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waiting_chat_notifies_per_turn_then_needs_attention_when_idle() {
+        use crate::chat::event::{BackgroundKind, BackgroundTask, ChatEvent, SeqEvent, TurnEnd};
+        let (mut runner, state, task, pane, _commands, conn) = stalled_chat().await;
+        let mut events = state.read().await.events().subscribe();
+        let mut next = || {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .map(|event| serde_json::from_str::<serde_json::Value>(&event).unwrap())
+                .find(|e| e["type"] == "pane_notification")
+        };
+        let apply = async |seq, event| {
+            show_chat(&state, pane, conn, vec![SeqEvent { seq, at: 0, event }]).await;
+        };
+        let done = ChatEvent::TurnEnded {
+            reason: TurnEnd::Done,
+            usage: None,
+            message: None,
+            resets_at: None,
+        };
+        apply(1, ChatEvent::TurnStarted).await;
+        runner.step(&state, &task).await.unwrap();
+        apply(
+            2,
+            ChatEvent::AssistantMessage {
+                id: "a".into(),
+                text: "Which port?".into(),
+            },
+        )
+        .await;
+        apply(
+            3,
+            ChatEvent::Background {
+                tasks: vec![BackgroundTask {
+                    id: "b".into(),
+                    kind: BackgroundKind::Shell,
+                    description: String::new(),
+                }],
+            },
+        )
+        .await;
+        apply(4, done.clone()).await;
+        // A stale pass must check the live step.
+        for case in 0..3 {
+            state.read().await.tasks.update(task.id, |t| {
+                t.steps.clone_from(&task.steps);
+                match case {
+                    0 => t.steps[0].dismissed = true,
+                    1 => t.steps[0] = reported(t.steps[0].clone(), ReportKind::Done),
+                    _ => t.steps.push(Step::new(
+                        StepKind::Review,
+                        Some(1),
+                        agent(AgentCli::Claude),
+                    )),
+                }
+            });
+            runner.observe(&state, &task, 0).await;
+            assert!(next().is_none());
+        }
+        state
+            .read()
+            .await
+            .tasks
+            .update(task.id, |t| t.steps.clone_from(&task.steps));
+        for _ in 0..2 {
+            runner.step(&state, &task).await.unwrap();
+        }
+        let alert = next().unwrap();
+        assert_eq!(alert["body"], "Which port?");
+        assert_eq!(alert["neutral"], true);
+        assert!(alert["title"]
+            .as_str()
+            .unwrap()
+            .contains("Claude is waiting on 1 shell"));
+        assert!(next().is_none());
+        apply(5, ChatEvent::TurnStarted).await;
+        apply(6, done.clone()).await;
+        runner.step(&state, &task).await.unwrap();
+        assert!(next().unwrap()["body"].is_null());
+        let seen = get(&state, task.id).await;
+        assert!(seen.attention.is_none() && !seen.steps[0].reminded);
+        hit_the_limit(&state, pane, conn, 7, now() + 3600).await;
+        runner.step(&state, &task).await.unwrap();
+        assert!(get(&state, task.id).await.limit_wait.is_some());
+        assert!(next().is_none());
+        apply(9, ChatEvent::TurnStarted).await;
+        apply(10, ChatEvent::Background { tasks: vec![] }).await;
+        apply(11, done).await;
+        state
+            .read()
+            .await
+            .tasks
+            .update(task.id, |t| t.reviewer_questions = Questions::Ask);
+        runner
+            .step(&state, &get(&state, task.id).await)
+            .await
+            .unwrap();
+        assert_eq!(next().unwrap()["neutral"], false);
+        assert_eq!(
+            get(&state, task.id)
+                .await
+                .attention
+                .as_ref()
+                .unwrap()
+                .reason,
+            AttentionReason::Question
+        );
     }
 
     #[cfg(unix)]

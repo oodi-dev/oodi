@@ -297,6 +297,12 @@ impl SessionManager {
             .and_then(|agent| agent.failure().map(str::to_owned))
     }
 
+    /// OSC records can own the state even when only the Stop hook has the reply.
+    pub fn terminal_turn(&self, pane: Uuid) -> Option<(u64, Option<String>)> {
+        let agent = self.agents.get(&pane)?;
+        Some((agent.turn_serial, agent.stop_message.clone()))
+    }
+
     /// Identifies the pane's active agent instance, including explicitly reported ones.
     pub fn agent_id(&self, pane_id: Uuid) -> Option<u64> {
         self.agents
@@ -345,6 +351,20 @@ impl SessionManager {
         (agent.status.state == AgentState::Unknown && detector.reports_idle(name)).then_some(
             "the agent's state is unknown, so typed text could answer a prompt; read the pane and send keys instead",
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scan_test_screen(
+        &mut self,
+        pane: Uuid,
+        screen: &crate::pty::screen::ScreenSnapshot,
+        now: Instant,
+    ) {
+        self.agents.get_mut(&pane).unwrap().scan_screen(
+            &super::detection::Detector::new(None),
+            screen,
+            now,
+        );
     }
 
     /// Applies OSC 7501 records as `sync_program_status` would.

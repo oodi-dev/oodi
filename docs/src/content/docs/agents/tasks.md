@@ -683,15 +683,25 @@ than move on.
 A task that waits for you moves to **Needs you** and sends a notification,
 and **Needs you** in the side nav counts the tasks waiting. Tasks whose pull
 request is [ready for you to merge](#how-a-task-runs) are listed there too,
-under **Ready to merge**, and counted. The task sends its
-agents' notifications: the agent working on the current step doesn't notify on
-its own, such as for a finished turn or a permission prompt, so you hear once,
-and only when the task needs you. A notification about an agent marks its pane
-like the agent's own would, opens the pane when clicked, and shows no toast
-while you're looking at that pane. Agents kept for later steps, an
-implementer waiting for its pull request, and shells and agents you start
-yourself in the task's window notify as usual. So does an agent when the
-task is paused until you retry. The task needs you in these cases:
+under **Ready to merge**, and counted.
+
+The task handles notifications for the agent on the current step, including
+permission prompts. A notification marks the agent's pane unread. You
+won't see a toast while you're looking at that pane. Click the notification
+to open the task.
+
+If the agent ends a turn without reporting while background work runs,
+you get one notification for that turn. It tells you what the agent is
+waiting on and includes its last message, so you can see a question even
+while a dev server runs. The task stays out of **Needs you** and oodi
+doesn't remind the agent. It may resume on its own. If it stays idle
+after the work ends, the usual rules for questions apply.
+
+Agents kept for later steps stay quiet while the task runs. Shells and
+agents you start yourself in the task's window notify as usual. So do
+the task's agents once it's ready to merge or paused until you retry.
+
+The task needs you in these cases:
 
 | Reason                | What happened                                                     |
 | --------------------- | ----------------------------------------------------------------- |

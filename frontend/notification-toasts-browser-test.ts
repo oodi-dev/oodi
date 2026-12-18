@@ -89,6 +89,25 @@ try {
       // A newer toast of the same pane replaces the older one.
       assert.equal(await toasts(page).count(), 1, 'toasts of one pane stack');
     }
+    // A waiting task has no attention entry. Refreshing tasks keeps its pane toast.
+    await idle.evaluate((paneId) => {
+      const socket = (window as any).controlSocket as WebSocket;
+      const receive = (msg: object) => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }));
+      receive({
+        type: 'pane_notification',
+        pane_id: paneId,
+        event: 'TaskWaiting',
+        task_id: 1,
+        level: 'attention',
+        neutral: true,
+        title: 'Claude is waiting on 1 shell',
+        body: 'Which port?',
+      });
+      receive({ type: 'tasks', tasks: [] });
+    }, paneId);
+    await settled(idle);
+    const waiting = idle.locator('[data-toast-id]', { hasText: 'Which port?' });
+    assert.equal(await waiting.getByRole('button', { name: 'View task' }).count(), 1);
     await viewPane(active, 'Second alert');
     await toasts(idle).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(active);
