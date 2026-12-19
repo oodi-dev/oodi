@@ -660,7 +660,12 @@ dialog::backdrop {
 .btm-toolbar-glass:not(dialog) {
   /* Shifted toward the text as inactive panes are, so the active pane stands out. */
   --btm-frame-shift: 3%;
-  --btm-frame: color-mix(in srgb, var(--color-text-primary) var(--btm-frame-shift), var(--color-background-body));
+  /* The result over a plain background, for what must hide what's under it. */
+  --btm-frame: color-mix(
+    in srgb,
+    var(--color-text-primary) var(--btm-frame-shift),
+    color-mix(in srgb, var(--color-background-surface) var(--btm-toolbar-opacity, 0%), var(--color-background-body))
+  );
   background-image: linear-gradient(
     color-mix(in srgb, var(--color-text-primary) var(--btm-frame-shift), transparent) 0 0
   ) !important;
