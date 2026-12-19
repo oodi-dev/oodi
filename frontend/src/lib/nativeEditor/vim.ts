@@ -410,6 +410,8 @@ const exCompletion = ViewPlugin.define((view) => {
 });
 
 const exCompletionTheme = EditorView.theme({
+  // Lets the list shrink and scroll, rather than widen the line past the pane.
+  '.cm-vim-panel > div': { minWidth: 0 },
   '.cm-oodi-ex-matches': {
     display: 'flex',
     gap: '2ch',
