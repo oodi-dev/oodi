@@ -10,6 +10,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- `oodi workspace promote` prints the new task number and exits successfully.
+  Agent context identifies workspaces owned by tasks and epic planners
+  ([#513](https://github.com/oodi-dev/oodi/pull/513)).
 - Completing a Vim command in the native editor no longer scrolls the editor
   sideways ([#512](https://github.com/oodi-dev/oodi/pull/512)).
 

@@ -942,12 +942,17 @@ fn workspace_text(ws: &Value) -> String {
         ws["title"].as_str().unwrap_or_default(),
         ws["worktree"].as_str().unwrap_or("(not yet created)"),
     );
-    match ws["owner"].as_u64() {
-        Some(task) => {
-            text.push_str(&format!(" It belongs to oodi task {task}.\n"));
+    match serde_json::from_value::<crate::workspaces::Owner>(ws["owner"].clone()) {
+        Ok(owner) => {
+            text.push_str(&format!(" It belongs to oodi {}.\n", owner.describe()));
             if let Some(epic) = ws["epic"]["id"].as_u64() {
+                let relation = if owner.task().is_some() {
+                    "The task is part of"
+                } else {
+                    "The planner works on"
+                };
                 text.push_str(&format!(
-                    "The task is part of oodi epic E{epic} ({:?}), whose shared context docs \
+                    "{relation} oodi epic E{epic} ({:?}), whose shared context docs \
                      are in {}: read them, and record decisions there. `oodi epic show E{epic}` \
                      prints the epic.\n",
                     ws["epic"]["title"].as_str().unwrap_or_default(),
@@ -955,7 +960,7 @@ fn workspace_text(ws: &Value) -> String {
                 ));
             }
         }
-        None => text.push_str(
+        Err(_) => text.push_str(
             " It is standalone: no task or pull request is expected; commit on its branch \
              as the user asks. `oodi workspace show` prints it.\n",
         ),
@@ -1353,15 +1358,18 @@ mod tests {
         );
         assert!(text.contains("at /src/repo-ws-12 on branch \"ws-12\", from \"main\""));
         assert!(text.contains("standalone"));
+        let text = workspace_text(&json!({"owner": {"epic": 2}}));
+        assert!(text.contains("epic E2's planner"));
+        assert!(!text.contains("standalone"));
         let text = workspace_text(&json!({
-            "id": 3, "title": "t", "branch": null, "base": "v1.0", "worktree": "/w", "owner": 7,
+            "id": 3, "title": "t", "branch": null, "base": "v1.0", "worktree": "/w", "owner": {"task": 7},
         }));
         assert!(text.contains("a detached checkout of \"v1.0\""), "{text}");
         assert!(text.contains("task 7"));
         assert!(!text.contains("epic"));
         let text = workspace_text(&json!({
             "id": 3, "title": "t", "branch": "task-7", "base": "main", "worktree": "/w",
-            "owner": 7, "epic": {"id": 2, "title": "Ship", "dir": "/state/epics/2"},
+            "owner": {"task": 7}, "epic": {"id": 2, "title": "Ship", "dir": "/state/epics/2"},
         }));
         assert!(
             text.contains(

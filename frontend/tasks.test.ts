@@ -115,7 +115,7 @@ function workspace(change: Partial<Workspace> = {}): Workspace {
     created_session: false,
     window_id: null,
     shell_pane: 'shell',
-    owner: 1,
+    owner: { task: 1 },
     phase: 'active',
     error: null,
     created_at: 0,
