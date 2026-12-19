@@ -291,23 +291,27 @@ reflog), and cleanup deletes no other. The runner works on snapshots, so what
 it writes back checks the task is still where it was (`finishing`, `attend`,
 `mark_launched`). A merge passes `--match-head-commit` and only
 sets `merge_requested_at`, as GitHub may queue it; the task is merged once a
-poll says so, and its cleanup doesn't force and keeps commits the merge lacks
+poll says so. Its cleanup doesn't force, keeps commits the merge lacks
 (`holds_branch`), and refuses while programs run in the worktree
-(`worktree::blocking_program`), so all three wait for the user. Only a
-confirmed `CleanUp` forces, which closes those panes in `worktree::remove_at`
-after its checks, so a locked or shared worktree keeps them. Its confirmation
-lists them first (`runner::programs`, `GET /api/tasks/{id}/programs`) and
-sends the list back (`Running::Confirmed`): any other program refuses it,
-checked before the task's agents and chats stop and again under the lock that
-closes the panes. Without a list, as from the CLI and MCP, all stop. Only the
-CLI that asks is exempt (`TaskCaller::runs_in`), never by name, so the runner
-exempts nothing. `RunningProgram::program` has a command pane's whole command,
-only to show in the confirmation. Errors, which are logged, saved and sent,
-use `safe` (`PopupCommand::summary`: the program or script, no arguments). An
-upgrade doesn't hand commands over: the process's name stands in. A request the queue dropped
-(`pr_queued`) is cleared. The auto-merge it may turn on (`merge_armed`) is
-turned off before a fix and on cancel (`disarm`). `merge` claims the task (`merge_in_flight`, not saved) under the
-task lock, and cancel refuses while it's set, so no merge follows a cancel.
+(`worktree::blocking_program`), so all three wait for the user.
+
+Only a confirmed `CleanUp` forces, which closes those panes in
+`worktree::remove_at` after its checks, so a locked or shared worktree keeps
+them. Its confirmation lists them first (`runner::programs`,
+`GET /api/tasks/{id}/programs`) and sends the list back
+(`Running::Confirmed`): any other program refuses it, checked before the
+task's agents and chats stop and again under the lock that closes the panes.
+Without a list, as from the CLI and MCP, all stop. Only the CLI that asks is
+exempt (`TaskCaller::runs_in`), never by name, so the runner exempts nothing.
+`RunningProgram::program` has a command pane's whole command, only to show
+live. Errors, which are logged, saved and sent, use `safe`
+(`PopupCommand::summary`: the program or script, no arguments). An upgrade
+doesn't hand commands over: the process's name stands in.
+
+A request the queue dropped (`pr_queued`) is cleared. The auto-merge it may
+turn on (`merge_armed`) is turned off before a fix and on cancel (`disarm`).
+`merge` claims the task (`merge_in_flight`, not saved) under the task lock,
+and cancel refuses while it's set, so no merge follows a cancel.
 At startup (`resume_interrupted`), a step whose pane runs no program (a
 restart, not an upgrade) gets a new agent, told the step was interrupted.
 After a restore the runner waits until automation is resumed (Paused automation in
