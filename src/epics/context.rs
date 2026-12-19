@@ -268,6 +268,9 @@ fn short(commit: &str) -> &str {
 }
 
 fn doc_block(path: &str, text: &str) -> String {
+    // A resumed step may quote a commit from before the log migration.
+    let log = (path == folder::LOG).then(|| super::log::migrate_headings(text));
+    let text = log.as_deref().unwrap_or(text);
     format!("\n<doc path=\"{path}\">\n{}\n</doc>\n", text.trim_end())
 }
 

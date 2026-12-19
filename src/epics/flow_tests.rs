@@ -1102,6 +1102,17 @@ async fn new_agent_block(state: &AppState, task: TaskId) -> (String, Quoted) {
 }
 
 #[tokio::test]
+async fn legacy_log_full_prompt_uses_task_numbers() {
+    let (_scratch, state) = app().await;
+    let id = epic(&state, "Goal.").await;
+    let task = task_in(&state, Some(id)).await;
+    reference(&state, id, folder::LOG, false).await;
+    write(&state, id, folder::LOG, "## #7 Fix #8: done\n\nSee #8.\n").await;
+    let (block, _) = new_agent_block(&state, task).await;
+    assert!(block.contains("## T7 Fix #8: done\n\nSee #8."), "{block}");
+}
+
+#[tokio::test]
 async fn prompts_quote_the_log_entries_of_dependencies() {
     let (_scratch, state) = app().await;
     let id = epic(&state, "Goal.").await;
