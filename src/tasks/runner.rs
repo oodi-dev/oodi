@@ -6113,7 +6113,7 @@ mod tests {
             std::os::unix::fs::symlink(exe, &oodi).unwrap();
         }
         let command = format!(
-            "OODI_TEST_STAND_IN=1 exec {} --exact tasks::runner::tests::stands_in_for_the_cli",
+            "exec env OODI_TEST_STAND_IN=1 {} --exact tasks::runner::tests::stands_in_for_the_cli",
             oodi.display()
         );
         let pane = super::super::tests::leave_preview(&state, &ws, &[&command]).await[0];
