@@ -581,14 +581,15 @@ pub async fn wait(
 /// Names the pane a CLI command runs in.
 pub const PANE_HEADER: &str = "x-oodi-pane";
 
-/// The process group the CLI runs in, sent with its pane.
+/// The process group the CLI runs in (on Windows, its process), sent with
+/// its pane.
 pub const PGRP_HEADER: &str = "x-oodi-pgrp";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TaskCaller {
     pub(crate) pane: Option<Uuid>,
     pub(crate) peer: Option<SocketAddr>,
-    /// The CLI's process group.
+    /// The CLI's process group, or on Windows its process.
     pub(crate) pgrp: Option<crate::process::Pid>,
 }
 
@@ -604,9 +605,13 @@ impl TaskCaller {
 
     /// Whether `pane`'s foreground program is the caller.
     pub(crate) fn runs_in(&self, mgr: &SessionManager, pane: Uuid) -> bool {
-        self.pane == Some(pane)
-            && self.pgrp.is_some()
-            && mgr.find_pane(pane).and_then(|p| p.pty.foreground_pgrp()) == self.pgrp
+        if self.pane != Some(pane) {
+            return false;
+        }
+        let group = self.pgrp;
+        #[cfg(windows)]
+        let group = group.and_then(crate::process::group);
+        group.is_some() && mgr.find_pane(pane).and_then(|p| p.pty.foreground_pgrp()) == group
     }
 }
 
