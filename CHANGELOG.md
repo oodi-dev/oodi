@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Workspace badges show a task as `T17` instead of `Task T17`
+  ([#516](https://github.com/oodi-dev/oodi/pull/516)).
+
 ## [0.0.258] - 2026-12-19
 
 ### Changed

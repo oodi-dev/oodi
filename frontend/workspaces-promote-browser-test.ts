@@ -203,6 +203,9 @@ try {
   });
 
   await step('canceling with Keep the workspace hands it back', async () => {
+    const row = page.locator('[data-workspace-row="1"]');
+    await page.goto(`${url}/agents/workspaces/1`);
+    await row.getByText('T1', { exact: true }).waitFor();
     await page.goto(`${url}/agents/tasks/1`);
     await settled(page);
     const detail = page.locator('[data-task-detail="1"]');
@@ -230,9 +233,8 @@ try {
     assert.equal(await detail.getByRole('button', { name: 'Clean up', exact: true }).count(), 0);
     await detail.locator('[data-task-workspace-link]').click();
     await page.waitForURL(/\/agents\/workspaces\/1$/);
-    const row = page.locator('[data-workspace-row="1"]');
     await row.waitFor();
-    assert.equal(await row.getByText('Task T1').count(), 0);
+    assert.equal(await row.getByText('T1', { exact: true }).count(), 0);
     await page.locator('[data-workspace-detail="1"]').getByRole('button', { name: 'Make a task' }).waitFor();
   });
 
