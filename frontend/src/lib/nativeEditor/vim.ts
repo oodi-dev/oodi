@@ -412,6 +412,9 @@ const exCompletion = ViewPlugin.define((view) => {
 const exCompletionTheme = EditorView.theme({
   // Lets the list shrink and scroll, rather than widen the line past the pane.
   '.cm-vim-panel > div': { minWidth: 0 },
+  // The input's intrinsic width can crowd out the selected name in a narrow pane.
+  '.cm-vim-panel span:has(+ .cm-oodi-ex-matches)': { minWidth: 0 },
+  '.cm-vim-panel span:has(+ .cm-oodi-ex-matches) input': { minWidth: 0 },
   '.cm-oodi-ex-matches': {
     display: 'flex',
     gap: '2ch',
