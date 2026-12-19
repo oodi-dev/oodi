@@ -199,7 +199,7 @@ on normal completion and clear them on interruption or failure.
   immediately. Its completed `agentMessage` has `delivery: "async"` and
   `questions` with titles and optional string choices. Use that array.
   A `call_` ID also occurs on `send_message_to_user_async` updates with
-  null questions. In default mode the model from task 70 advertised only
+  null questions. In default mode the model from task T70 advertised only
   the async question tool even with `default_mode_request_user_input`
   enabled. Message and automated prompts leave async questions open. The
   pane stays “Needs you” until each is answered or skipped. Typing in the

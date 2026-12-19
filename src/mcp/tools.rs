@@ -895,7 +895,7 @@ impl OodiMcpServer {
         let task = crate::tasks::control::TaskDetail::of(&self.state.read().await.tasks, task_id);
         match task {
             Some(task) => ok_json(task),
-            None => tool_error(format!("no task {task_id}")),
+            None => tool_error(format!("no task {}", crate::tasks::task_ref(task_id))),
         }
     }
 
@@ -917,7 +917,7 @@ impl OodiMcpServer {
         let timeout = automation::wait_duration(timeout_ms);
         match control::wait(&self.state, task_id, &states, timeout).await {
             Some(outcome) => ok_json(outcome),
-            None => tool_error(format!("no task {task_id}")),
+            None => tool_error(format!("no task {}", crate::tasks::task_ref(task_id))),
         }
     }
 
@@ -1104,7 +1104,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Start compacting an epic's docs: an agent rewrites one doc, or every included doc, shorter (keeping decisions, interfaces, and open questions; log.md becomes one summary entry), in a worktree of its folder, as a chat in a window of the epic's system session (named \"Epic #N\"). Nothing changes until the user reviews the diff on the epic's page and accepts it. One compaction at a time. Compact only when the user asked for it, or when they agreed the context is too large."
+        description = "Start compacting an epic's docs: an agent rewrites one doc, or every included doc, shorter (keeping decisions, interfaces, and open questions; log.md becomes one summary entry), in a worktree of its folder, as a chat in a window of the epic's system session (named \"EN\"). Nothing changes until the user reviews the diff on the epic's page and accepts it. One compaction at a time. Compact only when the user asked for it, or when they agreed the context is too large."
     )]
     async fn compact_epic(
         &self,

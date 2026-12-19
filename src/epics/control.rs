@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{folder, planner, refresh, EpicId, EpicState, EpicView, Epics};
 use crate::session::manager::SessionManager;
 use crate::tasks::control::{Role, TaskCaller, TaskSummary};
-use crate::tasks::{Phase, Readiness, Task, TaskAction, TaskId};
+use crate::tasks::{task_ref, Phase, Readiness, Task, TaskAction, TaskId};
 use crate::workspaces::{WorkspaceAgent, WorkspaceId, WorkspacePhase};
 use crate::AppState;
 
@@ -444,7 +444,7 @@ instead.",
 
 fn describe_role(role: Role) -> String {
     match role {
-        Role::Task(id) => format!("task {id}'s"),
+        Role::Task(id) => format!("task {}'s", task_ref(id)),
         Role::Planner(id) => format!("epic E{id}'s planner's"),
     }
 }
@@ -936,7 +936,10 @@ fn refuse_close(tasks: &[Task], id: EpicId) -> Result<(), String> {
 }
 
 fn names(ids: &[TaskId]) -> String {
-    let names: Vec<String> = ids.iter().map(|id| format!("task {id}")).collect();
+    let names: Vec<String> = ids
+        .iter()
+        .map(|id| format!("task {}", task_ref(*id)))
+        .collect();
     names.join(", ")
 }
 
@@ -1004,7 +1007,7 @@ pub async fn start_all(state: &AppState, id: EpicId, planner: Option<Uuid>) -> R
         };
         let within = crate::tasks::Within { epic: id, planner };
         if let Err(error) = crate::tasks::act_within(state, task, start, Some(within)).await {
-            errors.push(format!("task {task}: {error}"));
+            errors.push(format!("task {}: {error}", task_ref(task)));
         }
     }
     joined(errors)
@@ -1037,7 +1040,7 @@ pub async fn cancel_all(state: &AppState, id: EpicId) -> Result<(), String> {
             crate::tasks::act(state, task.id, cancel).await.map(drop)
         };
         if let Err(error) = canceled {
-            errors.push(format!("task {}: {error}", task.id));
+            errors.push(format!("task {}: {error}", task_ref(task.id)));
         }
     }
     joined(errors)

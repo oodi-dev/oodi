@@ -19,7 +19,15 @@ and deletes the epic in one transaction. It keeps the deleted epic's ID in
 `epic_logged` for tasks detached by deletion, even if logging hadn't run,
 so dependents can name the source. Git runs off every lock, serialized
 by `Epics::git`. `watch.rs` commits edits after 10 s of quiet (and at
-startup) and recounts. Prompts quote the epic after the task's body
+startup) and recounts.
+
+Log entries start with `## T17 Title: outcome date`. Compaction writes
+`## Summary of T17, T18`. At startup the watcher commits pending edits,
+then converts legacy headings in a separate commit under the Git lock.
+The scanner skips fenced examples and reads both formats because prompts
+can quote older commits. Repeating the conversion leaves Git history alone.
+
+Prompts quote the epic after the task's body
 (`context.rs`): included docs in full, in link order from `index.md`, others
 by path and first line (`log.md` by its entry count and any compaction
 summary, `docs::describe`, also the Epics page's `first_line`; `log::scan`
@@ -103,7 +111,7 @@ edits first. `new_doc` creates folders one at a time, never through a
 symlink, refuses ignored paths, and checks the commit holds the doc. `Quoted::tokens` records the included
 tokens a step launched with.
 Each epic has a system session (`Session::owner`, `SessionOwner::Epic`,
-named `Epic #N` or a unique variant), local, made on first need
+named `E17` or a unique variant), local, made on first need
 (`open_owned_window`) and found by owner, never by name. Deleting the epic
 kills it with every window (`kill_owned_session`, which first makes a
 default session if it's the last); startup drops one whose epic is gone

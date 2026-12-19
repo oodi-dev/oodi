@@ -1819,6 +1819,6 @@ mod tests {
         assert!(error.contains("system session"), "{error}");
         let mgr = state.read().await;
         let session = mgr.sessions.iter().find(|s| s.id == session_id).unwrap();
-        assert_eq!(session.name, "Epic #3");
+        assert_eq!(session.name, "E3");
     }
 }

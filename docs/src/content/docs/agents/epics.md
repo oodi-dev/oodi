@@ -19,7 +19,7 @@ Add full-text search to the app: an index, an API, and a search page.
 EOF
 )
 oodi task create 'Build the search index' --epic "$epic" --draft
-oodi task create 'Add the search API' --epic "$epic" --after 12 --draft
+oodi task create 'Add the search API' --epic "$epic" --after T12 --draft
 oodi epic start-all "$epic"
 ```
 
@@ -225,7 +225,9 @@ changes, and when a step starts, as `oodi`, so each step's agent sees a
 fixed version and its history shows who changed what. The epic's page shows
 that history, or run `git log` in the folder.
 
-When a task finishes, oodi adds its title and outcome to `log.md`.
+When a task finishes, oodi adds its number, title, and outcome to `log.md`.
+Entries start with `## T17` and summaries list the tasks they cover, as in
+`## Summary of T17, T18`. oodi updates older headings in a separate Git commit.
 For a pull request, the entry includes the link and the implementer's
 reports. For an accepted report, it gives a short preview and the command
 `oodi task show ID --report` to read the full Markdown. oodi writes the entry
@@ -346,7 +348,7 @@ own pane, so only you apply what it did; agents may start one.
 
 ## The epic's session
 
-Each epic gets a session of its own, **Epic #3** for E3, where its
+Each epic gets a session of its own, **E3** for epic 3, where its
 compactions open their windows. Its **docs** window, in the epic's folder,
 holds the editor its page shows, so the files you open there show over that
 window too, and the other browser tabs see the same ones. It is a system
@@ -364,7 +366,7 @@ the split; the editor always works in the epic's folder, wherever the docs
 pane's shell goes.
 Only renaming the session is refused,
 since oodi finds the session by its owner and names it. If a session of
-yours already has its name, oodi picks another, such as `Epic #3-2`, and
+yours already has its name, oodi picks another, such as `E3-2`, and
 leaves yours alone.
 
 ## The planner
@@ -429,11 +431,11 @@ to you:
 
 Without `--planner-starts`, its tasks wait as drafts for you to review and
 start (`oodi epic start-all E3`). The planner can still choose reviewers in
-a draft. With the permission, it can also run `oodi task add-review 12 codex`
-to [append a review](tasks.md#changing-review-stages) once task 12 is underway.
+a draft. With the permission, it can also run `oodi task add-review T12 codex`
+to [append a review](tasks.md#changing-review-stages) once task T12 is underway.
 It can also [switch providers](tasks.md#switch-providers) when a usage
 limit holds a launch or pauses a task chat. When a task needs help with
-conflicts, `oodi task resolve-conflicts 12` asks the implementer of task 12
+conflicts, `oodi task resolve-conflicts T12` asks the implementer of task T12
 to try once more. These actions work only in the planner's own open epic.
 In team mode the planner, epic and task must have the same owner.
 

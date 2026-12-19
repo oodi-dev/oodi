@@ -140,7 +140,7 @@ try {
     assert.equal(canceled.status, 200, String(canceled.body));
     await poll(() => existsSync(agentFile('planner-news')), { timeout: 30_000, message: 'no news' });
     const news = read('planner-news');
-    assert.match(news, new RegExp(`## #${id} Planned: canceled`));
+    assert.match(news, new RegExp(`## T${id} Planned: canceled`));
     assert.match(news, /The epic's tasks now/);
   });
 

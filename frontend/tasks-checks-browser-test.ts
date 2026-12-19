@@ -119,7 +119,7 @@ try {
         last = await taskOf(page, id);
         return last && check(last) ? last : undefined;
       },
-      { timeout: 30_000, interval: 100, message: `task ${id} never got there` },
+      { timeout: 30_000, interval: 100, message: `task T${id} never got there` },
     ).catch((error) => {
       throw new Error(`${error.message}: ${JSON.stringify(last)}`);
     })) as Task;
@@ -292,7 +292,7 @@ try {
   });
   await second.getByRole('button', { name: 'Merge', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await second.getByRole('button', { name: 'Fix checks', exact: true }).count(), 0);
-  // The fake serves one pull request, which task 3 takes over.
+  // The fake serves one pull request, which task T3 takes over.
   const action = async (id: number, body: object) => {
     const result = await fetch(`${backend}/api/tasks/${id}/action`, {
       method: 'POST',
@@ -325,7 +325,7 @@ try {
   await readyToMerge.click({ timeout: 30_000 });
   // Ready to merge, it waits on the user: Needs you lists it in its own group, and counts it.
   await page.locator('a[data-agents-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
-  await poll(() => notifiedOf('Task #3 is ready to merge: Say hello once more') === 1, {
+  await poll(() => notifiedOf('Task T3 is ready to merge: Say hello once more') === 1, {
     message: 'no ready to merge notification',
   });
   await page.evaluate(async () => {
@@ -369,10 +369,10 @@ try {
   assert.equal(merged.attention, null, JSON.stringify(merged.attention));
   // Once per head: the conflict's resolution was ready again. Each merge is told once;
   // a task oodi merges by itself is never ready to merge.
-  assert.equal(notifiedOf('Task #3 is ready to merge: '), 2, JSON.stringify(notified));
-  assert.equal(notifiedOf('Task #3 merged: Say hello once more'), 1, JSON.stringify(notified));
-  assert.equal(notifiedOf('Task #1 is ready to merge: '), 0, JSON.stringify(notified));
-  assert.equal(notifiedOf('Task #1 merged: Say hello'), 1, JSON.stringify(notified));
+  assert.equal(notifiedOf('Task T3 is ready to merge: '), 2, JSON.stringify(notified));
+  assert.equal(notifiedOf('Task T3 merged: Say hello once more'), 1, JSON.stringify(notified));
+  assert.equal(notifiedOf('Task T1 is ready to merge: '), 0, JSON.stringify(notified));
+  assert.equal(notifiedOf('Task T1 merged: Say hello'), 1, JSON.stringify(notified));
   assert.deepEqual(
     merged.check_rounds.map((round) => [round.after, round.state]),
     [
@@ -426,7 +426,7 @@ try {
   assert(existsSync(path.join(gh, 'pr', 'automerge')));
   const reopened = readFileSync(path.join(gh, 'log'), 'utf8').length;
   await fourth.getByRole('button', { name: 'Add review' }).click();
-  const addForm = page.getByRole('dialog', { name: 'Add a review stage to task #4' });
+  const addForm = page.getByRole('dialog', { name: 'Add a review stage to task T4' });
   await addForm.getByText(/becomes a draft again/).waitFor();
   await addForm.getByRole('button', { name: 'Add stage' }).click();
   await addForm.waitFor({ state: 'hidden' });
@@ -448,7 +448,7 @@ try {
   assert.equal(readFileSync(path.join(gh, 'pr', 'draft'), 'utf8').trim(), 'false', 'ready again after the review');
   assert.equal(reviewed.marked_ready, true);
 
-  // Only task 5 should be polling when the fake holds the next view.
+  // Only task T5 should be polling when the fake holds the next view.
   await action(4, { type: 'cancel' });
   const extraReview = { type: 'add_stages', stages: [{ reviewer: null, fixer: 'implementer' }] };
 
@@ -535,8 +535,8 @@ try {
     await waitForTask(Number(next), (task) => task.phase === 'ready');
     assert(JSON.parse(cli('task', 'show', next)).pr);
     const prompt = readFileSync(path.join(agents, `handoff-${next}`), 'utf8');
-    const command = `oodi task show ${source} --report`;
-    assert(prompt.includes(`Task ${source}, Study greetings`));
+    const command = `oodi task show T${source} --report`;
+    assert(prompt.includes(`Task T${source}, Study greetings`));
     assert.equal(prompt.split(command).length, 2);
     assert(!prompt.includes('Use a greeting.'));
     assert.equal(readFileSync(path.join(agents, `report-${next}`), 'utf8'),

@@ -50,7 +50,8 @@ pub fn spawn(state: AppState) {
         };
         // Edits made while oodi wasn't running.
         for epic in epics.list() {
-            commit_edits(&epics, epic.id).await;
+            commit_folder(&epics, epic.id, true).await;
+            refresh(&epics, epic.id).await;
         }
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
@@ -105,6 +106,10 @@ pub async fn commit_edits(epics: &Epics, id: EpicId) {
 /// Commits what changed in epic `id`'s folder; true if it made a commit.
 /// Waits while a Git operation is in progress there.
 pub async fn commit_pending(epics: &Epics, id: EpicId) -> bool {
+    commit_folder(epics, id, false).await
+}
+
+async fn commit_folder(epics: &Epics, id: EpicId, startup: bool) -> bool {
     if epics.get(id).is_none() {
         return false;
     }
@@ -117,7 +122,12 @@ pub async fn commit_pending(epics: &Epics, id: EpicId) -> bool {
             tracing::debug!("epic E{id}: not committing edits during {what}");
             return false;
         }
-        Ok(None) => commit_changes(&dir).await,
+        Ok(None) => match commit_changes(&dir).await {
+            Ok(changed) if startup => super::log::migrate(&dir)
+                .await
+                .map(|migrated| migrated || changed),
+            result => result,
+        },
         Err(error) => Err(error),
     };
     committed.unwrap_or_else(|error| {
@@ -169,6 +179,43 @@ mod tests {
             message(&["a.md".into(), "b.md".into(), "c.md".into(), "d.md".into()]),
             "Edit a.md, b.md, c.md and 1 more"
         );
+    }
+
+    #[tokio::test]
+    async fn startup_commits_pending_edits_before_migrating_once() {
+        let root = crate::epics::Scratch::new();
+        let (events, _) = tokio::sync::broadcast::channel(16);
+        let epics = Epics::new(events);
+        epics.set_dir(root.path().to_path_buf());
+        let id = epics.insert(|id| super::super::new_epic(id, "E".into(), None));
+        let dir = epics.dir(id).unwrap();
+        folder::create(&dir, "E", "").await.unwrap();
+        let old = "## #5 Five: done\n";
+        std::fs::write(dir.join(folder::LOG), old).unwrap();
+        folder::commit(&dir, "Old log").await.unwrap();
+        std::fs::write(dir.join("design.md"), "Pending edit").unwrap();
+
+        assert!(commit_folder(&epics, id, true).await);
+        assert!(!commit_folder(&epics, id, true).await);
+        let history = crate::file_git::git_head_log(&dir, 10).await.unwrap();
+        let commits = history.commits;
+        assert_eq!(
+            commits
+                .iter()
+                .map(|c| c.summary.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Use T numbers in epic log headings",
+                "Edit design.md",
+                "Old log",
+                "Create the epic"
+            ]
+        );
+        let edited = folder::docs_at(&dir, &commits[1].id).await.unwrap();
+        assert_eq!(edited["design.md"], "Pending edit");
+        assert_eq!(edited[folder::LOG], old);
+        let migrated = folder::docs_at(&dir, &commits[0].id).await.unwrap();
+        assert_eq!(migrated[folder::LOG], "## T5 Five: done\n");
     }
 
     #[tokio::test]

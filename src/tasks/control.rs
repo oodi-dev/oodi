@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    Attention, Dependency, Outcome, Phase, Placed, StepKind, Task, TaskAction, TaskId, TaskPr,
-    TaskRequest, Tasks,
+    task_ref, Attention, Dependency, Outcome, Phase, Placed, StepKind, Task, TaskAction, TaskId,
+    TaskPr, TaskRequest, Tasks,
 };
 use crate::session::manager::SessionManager;
 use crate::AppState;
@@ -375,8 +375,9 @@ pub async fn create(
             match (own, epic) {
                 (Some(own), Some(epic)) if epic != own => {
                     return Err(CreateError::TaskPane(format!(
-                        "This pane belongs to task {id}, whose drafts join its epic, E{own}, not \
-E{epic}. Suggest the task to the user instead."
+                        "This pane belongs to task {}, whose drafts join its epic, E{own}, not \
+E{epic}. Suggest the task to the user instead.",
+                        task_ref(id)
                     )));
                 }
                 (Some(own), _) => Some(own),
@@ -481,8 +482,9 @@ async fn action_scope(
         Some((Role::Task(task), _)) => {
             if let Some(what) = changes_tasks(action) {
                 return Err(format!(
-                    "This pane belongs to task {task}, and a task's agents can't {what}. Suggest \
-it to the user, or in your report, instead."
+                    "This pane belongs to task {}, and a task's agents can't {what}. Suggest \
+it to the user, or in your report, instead.",
+                    task_ref(task)
                 ));
             }
         }
@@ -503,8 +505,9 @@ it to the user, or in your report, instead."
             }
             let epic = epic.ok_or_else(|| {
                 format!(
-                    "This pane is epic E{own}'s planner's, which can't change task {id}: it isn't \
-in an epic."
+                    "This pane is epic E{own}'s planner's, which can't change task {}: it isn't \
+in an epic.",
+                    task_ref(id)
                 )
             })?;
             let needs_start = starts || action.planner_work();
@@ -649,9 +652,10 @@ fn planners(mgr: &SessionManager) -> bool {
 
 fn task_refusal(id: TaskId) -> String {
     format!(
-        "This pane belongs to task {id}, and a task's agents can't create or start tasks. Do the \
+        "This pane belongs to task {}, and a task's agents can't create or start tasks. Do the \
 work as part of the task, create a draft task (`--draft`) for the user to start, or suggest a new \
-task in your report."
+task in your report.",
+        task_ref(id)
     )
 }
 
@@ -865,7 +869,7 @@ mod tests {
         };
         set(Box::new(move |t| t.implementer_pane = Some(pane))).await;
         let error = refuse_agents(&state, caller).await.unwrap_err();
-        assert!(error.contains(&format!("task {id}")), "{error}");
+        assert!(error.contains(&format!("task {}", task_ref(id))), "{error}");
         let window = state.read().await.sessions.last().unwrap().windows[0].id;
         set(Box::new(move |t| t.implementer_pane = None)).await;
         state
@@ -1109,7 +1113,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(error.contains(&format!("task {id}")), "{error}");
+        assert!(error.contains(&format!("task {}", task_ref(id))), "{error}");
         act(&state, TaskCaller::default(), draft.id, TaskAction::Delete)
             .await
             .unwrap();

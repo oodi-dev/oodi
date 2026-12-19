@@ -1,6 +1,7 @@
 import type { Step, TaskView as Task, Workspace } from '../../generated/protocol';
 import type { ConfirmSpec } from '../../lib/agentKeys';
 import {
+  taskRef,
   MAX_STAGES,
   canChangeStages,
   cancelEffects,
@@ -86,7 +87,7 @@ const subject = (task: Task) => `task-${task.id}`;
 export function confirmDelete(task: Task, tasks: Task[]): ConfirmSpec {
   if (task.phase !== 'draft')
     return {
-      title: `Delete task #${task.id}?`,
+      title: `Delete task ${taskRef(task.id)}?`,
       description:
         task.outcome.type === 'report'
           ? 'Deletes the task and its report, including earlier versions.'
@@ -96,7 +97,7 @@ export function confirmDelete(task: Task, tasks: Task[]): ConfirmSpec {
     };
   const note = dependentsNote(task, tasks);
   return {
-    title: `Delete draft #${task.id}?`,
+    title: `Delete draft ${taskRef(task.id)}?`,
     description: note
       ? `Removes it from the list, as if it were canceled.${note}`
       : 'Removes it from the list. It never started, so nothing else changes.',
@@ -108,7 +109,7 @@ export function confirmDelete(task: Task, tasks: Task[]): ConfirmSpec {
 /** Its option keeps the task's workspace, when it has an active one. */
 export function confirmCancel(task: Task, tasks: Task[], workspace: Workspace | null | undefined): ConfirmSpec {
   return {
-    title: `Cancel task #${task.id}?`,
+    title: `Cancel task ${taskRef(task.id)}?`,
     description:
       (task.phase === 'blocked'
         ? 'It never started, so there is nothing to clean up.'

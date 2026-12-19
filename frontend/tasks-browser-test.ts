@@ -65,9 +65,9 @@ async function dependencyRowFits(scope: Locator, id: number, viewport?: number) 
   const row = scope.locator(`[data-task-dependency="${id}"]`);
   const rows = scope.locator('[data-task-dependency-rows]');
   const status = await row.locator('[data-task-dependency-status]').boundingBox();
-  const rule = (await row.getByRole('combobox', { name: `If #${id} is canceled` }).boundingBox())!;
+  const rule = (await row.getByRole('combobox', { name: `If T${id} is canceled` }).boundingBox())!;
   const box = (await rows.boundingBox())!;
-  assert(status && rule && box, `#${id}'s row is laid out`);
+  assert(status && rule && box, `T${id}'s row is laid out`);
   assert(box.width <= 641, `the rows are at most 40rem wide (${box.width})`);
   if (viewport) assert(box.x + box.width <= viewport, 'the rows fit the screen');
   assert(rule.x + rule.width <= box.x + box.width + 0.5, "the rule's selector stays in the row");
@@ -453,7 +453,7 @@ try {
     window.dispatchEvent(new Event('oodi-recent-agents'));
   });
   const recentTask = nav.locator('[data-recent-item="task-1"]');
-  await recentTask.getByText('#1', { exact: true }).waitFor();
+  await recentTask.getByText('T1', { exact: true }).waitFor();
   assert.equal(await nav.locator('[data-recent-item="task-999"]').count(), 0, 'a gone task stays recent');
   await page.setViewportSize({ width: 1470, height: 900 });
   await until(isSplit, 'the details never split');
@@ -662,7 +662,7 @@ try {
   await setOpen(page, true);
   assert.equal(await detail.getByRole('button', { name: 'Remove review 1' }).count(), 0, 'review 1 has started');
   await detail.getByRole('button', { name: 'Add review' }).click();
-  const addForm = page.getByRole('dialog', { name: 'Add a review stage to task #1' });
+  const addForm = page.getByRole('dialog', { name: 'Add a review stage to task T1' });
   // Like the last stage: the implementer's own review.
   await addForm.getByRole('combobox', { name: 'Stage 4 reviewer agent' }).getByText('Implementer').waitFor();
   await addForm.getByRole('button', { name: 'Add stage' }).click();
@@ -878,8 +878,8 @@ try {
   await filterTasks.fill('no such task');
   await page.getByText('No tasks match the filter.').waitFor();
   await timelineRow.waitFor({ state: 'detached' });
-  await filterTasks.fill('#1');
-  await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^#1 / }).click();
+  await filterTasks.fill('T1');
+  await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).click();
   await page.waitForURL(/\/agents\/tasks\/1$/);
   await detail.waitFor();
   await page.getByRole('button', { name: 'Timeline', exact: true }).click();
@@ -897,7 +897,7 @@ try {
 
   // The implementer couldn't create tasks through any of the server's entry points.
   for (const attempt of ['create-cli', 'create-curl', 'create-mcp', 'create-ws']) {
-    assert.match(readFileSync(path.join(agents, attempt), 'utf8'), /belongs to task 1/);
+    assert.match(readFileSync(path.join(agents, attempt), 'utf8'), /belongs to task T1/);
   }
   assert.equal((await tasks(page)).length, 1);
 
@@ -906,7 +906,7 @@ try {
   assert(task.worktree);
   assert.deepEqual(git('log', '--format=%s', 'main..1-hello').split('\n'), [
     'Check the greeting',
-    'Task 1: review 2',
+    'Task T1: review 2',
     'Greet the world',
     'Add hello.txt',
   ]);
@@ -1392,7 +1392,7 @@ try {
   await editButton.waitFor();
   assert.equal(await page.getByRole('dialog').count(), 0, 'selecting a draft opens no dialog');
   await editButton.click();
-  const draftForm = page.getByRole('dialog', { name: `Draft #${draftId}` });
+  const draftForm = page.getByRole('dialog', { name: `Draft T${draftId}` });
   const draftTitle = draftForm.getByRole('textbox', { name: 'Title' });
   assert.equal(await draftTitle.inputValue(), 'Draft hello');
   await draftForm.getByRole('combobox', { name: 'Profile' }).getByText('Quick').waitFor();
@@ -1447,7 +1447,7 @@ try {
   assert.equal(secondOf().request.fallback_repo, null, 'edit keeps a missing fallback repository');
   assert.equal(cli(['profile', 'delete', 'Quick']).status, 0);
   await editDraft(second.id);
-  const secondForm = page.getByRole('dialog', { name: `Draft #${second.id}` });
+  const secondForm = page.getByRole('dialog', { name: `Draft T${second.id}` });
   await secondForm.getByText('Profile Quick was deleted.').waitFor();
   const secondTitle = secondForm.getByRole('textbox', { name: 'Title' });
   await secondTitle.fill('Unsaved draft title');
@@ -1494,21 +1494,21 @@ try {
   await form.getByRole('textbox', { name: 'Title' }).fill('Downstream');
   await form.getByRole('textbox', { name: 'Repository' }).fill(path.join(parent, 'missing-downstream'));
   await form.getByRole('button', { name: /^Wait for Add a task/ }).click();
-  await page.getByRole('option', { name: `#${upstream} Upstream` }).click();
+  await page.getByRole('option', { name: `T${upstream} Upstream` }).click();
   const link = form.locator(`[data-task-dependency="${upstream}"]`);
   // A row: the upstream's status, then its cancel rule beside it, and its title linking to it.
   await link.locator('[data-task-dependency-status]').getByText('Draft', { exact: true }).waitFor();
   await link.getByText('If canceled:').waitFor();
   await form.locator('[data-task-dependencies-heading]').getByText('Wait for').waitFor();
   await link
-    .getByRole('combobox', { name: `If #${upstream} is canceled` })
+    .getByRole('combobox', { name: `If T${upstream} is canceled` })
     .getByText('cancel this too')
     .waitFor();
   // The title opens the upstream in a new tab, keeping the form and what it holds.
   const formUrl = page.url();
   const [upstreamTab] = await Promise.all([
     page.context().waitForEvent('page'),
-    link.getByRole('link', { name: `#${upstream} Upstream` }).click(),
+    link.getByRole('link', { name: `T${upstream} Upstream` }).click(),
   ]);
   await upstreamTab.waitForURL(new RegExp(`/agents/tasks/${upstream}$`));
   await upstreamTab.locator(`[data-task-detail="${upstream}"]`).waitFor();
@@ -1524,8 +1524,8 @@ try {
   assert.equal(downstreamOf().phase, 'blocked');
   assert.deepEqual(downstreamOf().dependencies, [{ task: upstream, on_cancel: 'cancel' }]);
   const blockedRow = page.locator(`[data-task-group="blocked"] [data-task-row="${downstream}"]`);
-  await blockedRow.getByText(`Blocked by #${upstream} (#${upstream} not started)`).waitFor();
-  await page.locator(`[data-task-row="${upstream}"]`).getByText(`Blocks #${downstream}`).waitFor();
+  await blockedRow.getByText(`Blocked by T${upstream} (T${upstream} not started)`).waitFor();
+  await page.locator(`[data-task-row="${upstream}"]`).getByText(`Blocks T${downstream}`).waitFor();
   // On the day's timeline, waiting on the task it runs after, which its tooltip names.
   await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
   const blockedTrack = page.locator(`[data-task-timeline-all] [data-timeline-track="${downstream}"]`);
@@ -1541,14 +1541,14 @@ try {
         `[data-task-timeline-all] [data-timeline-track="${id}"] [data-timeline-segment="blocked"]`,
       );
       const tip = document.getElementById(bar?.getAttribute('aria-describedby') ?? '');
-      return !!tip?.textContent?.includes('After #');
+      return !!tip?.textContent?.includes('After T');
     },
     downstream,
   );
   const blockedTip = await blockedBar.evaluate(
     (el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
   );
-  assert(blockedTip.includes(`After #${upstream}`), blockedTip);
+  assert(blockedTip.includes(`After T${upstream}`), blockedTip);
   await page.mouse.move(0, 0);
   await page.getByRole('radio', { name: 'List', exact: true }).click();
   const blockedWait = JSON.parse(cli(['wait', String(downstream), '--state', 'blocked']).stdout);
@@ -1588,11 +1588,11 @@ try {
   await phoneDeps.locator(`[data-task-dependency="${live.id}"]`).waitFor();
   for (const id of [upstream, live.id]) await dependencyRowFits(phoneDeps, id, 390);
   // The title goes to the task.
-  await liveRow.getByRole('link', { name: new RegExp(`^#${live.id} `) }).click();
+  await liveRow.getByRole('link', { name: new RegExp(`^T${live.id} `) }).click();
   await page.waitForURL(new RegExp(`/agents/tasks/${live.id}$`));
   await page
     .locator(`[data-task-detail="${live.id}"] [data-task-blocks]`)
-    .getByRole('link', { name: `#${downstream}` })
+    .getByRole('link', { name: `T${downstream}` })
     .click();
   await page.waitForURL(new RegExp(`/agents/tasks/${downstream}$`));
   assert.equal(cli(['deps', String(downstream), String(upstream)]).status, 0);
@@ -1600,7 +1600,7 @@ try {
   // Cycles are refused, naming them; rules change while blocked.
   const cycle = cli(['deps', String(upstream), String(downstream)]);
   assert.notEqual(cycle.status, 0);
-  assert.match(cycle.stderr, new RegExp(`#${upstream} → #${downstream} → #${upstream}`));
+  assert.match(cycle.stderr, new RegExp(`T${upstream} → T${downstream} → T${upstream}`));
   assert.equal(cli(['deps', String(downstream), `${upstream}:unblock`]).status, 0);
   assert.equal(downstreamOf().dependencies[0].on_cancel, 'unblock');
   assert.equal(cli(['deps', String(downstream), String(upstream)]).status, 0);
@@ -1613,12 +1613,12 @@ try {
   await blockedRow.waitFor();
   // Deleting the draft it waits for cancels it, after a confirmation naming it.
   await editDraft(upstream);
-  const upstreamForm = page.getByRole('dialog', { name: `Draft #${upstream}` });
+  const upstreamForm = page.getByRole('dialog', { name: `Draft T${upstream}` });
   await upstreamForm.getByRole('button', { name: 'Delete', exact: true }).click();
-  await confirmation.getByText(`#${downstream} is canceled too, as it waits for it.`).waitFor();
+  await confirmation.getByText(`T${downstream} is canceled too, as it waits for it.`).waitFor();
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
   const canceledRow = page.locator(`[data-task-group="finished"] [data-task-row="${downstream}"]`);
-  await canceledRow.getByText(`Canceled because #${upstream} was deleted`).waitFor();
+  await canceledRow.getByText(`Canceled because T${upstream} was deleted`).waitFor();
   assert.equal(downstreamOf().phase, 'canceled');
   // Duplicated as it ran, without the link that canceled it.
   await canceledRow.click();
@@ -1693,7 +1693,7 @@ try {
   // A task opened from the timeline leaves the list's limit alone.
   await openTasks('/agents/tasks');
   await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
-  await page.locator(`[data-timeline-row="${manyIds[0]}"]`).getByRole('button', { name: /^#/ }).click();
+  await page.locator(`[data-timeline-row="${manyIds[0]}"]`).getByRole('button', { name: /^T/ }).click();
   await page.waitForURL(new RegExp(`/agents/tasks/${manyIds[0]}$`));
   await page.getByRole('button', { name: 'Timeline', exact: true }).click();
   await page.getByRole('radio', { name: 'List', exact: true }).click();
@@ -1894,7 +1894,7 @@ try {
     // Shown first without an address, the newest draft is deleted from the view: its neighbor takes over.
     await page.locator('[data-agents-view]').focus();
     await press('d');
-    await confirm.getByText(`Delete draft #${newest}?`).waitFor();
+    await confirm.getByText(`Delete draft T${newest}?`).waitFor();
     await press('y');
     await page.locator(`[data-task-row="${newest}"]`).waitFor({ state: 'detached' });
     await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
@@ -1918,7 +1918,7 @@ try {
       'tasks-fold',
     ]);
     await press('e');
-    const editForm = page.getByRole('dialog', { name: `Draft #${second}` });
+    const editForm = page.getByRole('dialog', { name: `Draft T${second}` });
     await editForm.waitFor();
     await press('Escape');
     await editForm.waitFor({ state: 'hidden' });
@@ -1933,14 +1933,14 @@ try {
     await expectActionKeys(page);
     // c asks first; n refuses, y cancels.
     await press('c');
-    await confirm.getByText(`Cancel task #${second}?`).waitFor();
+    await confirm.getByText(`Cancel task T${second}?`).waitFor();
     await confirm.getByRole('switch', { name: 'Keep the workspace' }).waitFor();
     await press('n');
     await confirm.waitFor({ state: 'hidden' });
     assert(await focused(`[data-task-row="${second}"] button`), 'refusing gives focus back to the row');
     assert.equal(await phaseOf(second), 'running');
     await press('c');
-    await confirm.getByText(`Cancel task #${second}?`).waitFor();
+    await confirm.getByText(`Cancel task T${second}?`).waitFor();
     await press('y');
     await confirm.waitFor({ state: 'hidden' });
     await poll(async () => (await phaseOf(second)) === 'canceled', { timeout: 30_000, message: 'y canceled it' });
@@ -1988,7 +1988,7 @@ try {
     await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
     // d deletes it, and the selection and focus go to its neighbor.
     await press('d');
-    await confirm.getByText(`Delete task #${second}?`).waitFor();
+    await confirm.getByText(`Delete task T${second}?`).waitFor();
     await press('y');
     await page.locator(`[data-task-row="${second}"]`).waitFor({ state: 'detached' });
     await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
@@ -2031,7 +2031,7 @@ try {
     await expectHints(['c: cancel', 'r: retry'], ['d:']);
     await expectActionKeys(page);
     await press('c');
-    await confirm.getByText(`Cancel task #${needing[1]}?`).waitFor();
+    await confirm.getByText(`Cancel task T${needing[1]}?`).waitFor();
     await press('y');
     await page.locator(`[data-task-row="${needing[1]}"]`).waitFor({ state: 'detached' });
     await page.waitForURL(new RegExp(`/needs-you/${needing[0]}$`));
@@ -2126,7 +2126,7 @@ try {
     await page.waitForURL(new RegExp(`/agents/tasks/${needing[1]}$`));
     await expectHints(['esc: clear filter'], ['esc: timeline']);
     await press('d');
-    await confirm.getByText(`Delete task #${needing[1]}?`).waitFor();
+    await confirm.getByText(`Delete task T${needing[1]}?`).waitFor();
     await press('y');
     await page.waitForURL(new RegExp(`/agents/tasks/${needing[0]}$`));
     await settled(page);
@@ -2297,7 +2297,7 @@ try {
     await heldDetail
       .getByRole('button', { name: 'Add review' })
       .evaluate((button) => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    const clickedReview = page.getByRole('dialog', { name: `Add a review stage to task #${held}` });
+    const clickedReview = page.getByRole('dialog', { name: `Add a review stage to task T${held}` });
     await clickedReview.waitFor();
     await press('Escape');
     await clickedReview.waitFor({ state: 'hidden' });
@@ -2309,7 +2309,7 @@ try {
     assert(await focused('[data-agent-section="detail"]'));
     // a opens Add review; closing it gives the keys back to the detail.
     await press('a');
-    const addReview = page.getByRole('dialog', { name: `Add a review stage to task #${held}` });
+    const addReview = page.getByRole('dialog', { name: `Add a review stage to task T${held}` });
     await addReview.waitFor();
     await press('Escape');
     await addReview.waitFor({ state: 'hidden' });

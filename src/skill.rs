@@ -1365,7 +1365,7 @@ mod tests {
             "id": 3, "title": "t", "branch": null, "base": "v1.0", "worktree": "/w", "owner": {"task": 7},
         }));
         assert!(text.contains("a detached checkout of \"v1.0\""), "{text}");
-        assert!(text.contains("task 7"));
+        assert!(text.contains("task T7"));
         assert!(!text.contains("epic"));
         let text = workspace_text(&json!({
             "id": 3, "title": "t", "branch": "task-7", "base": "main", "worktree": "/w",

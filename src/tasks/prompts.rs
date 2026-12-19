@@ -1,7 +1,7 @@
 //! What agents are told at each step. They end every step with
 //! `oodi task report`, which is how the runner knows a step is done.
 
-use super::{trimmed, Placed, Questions, Reviser, Step, StepKind};
+use super::{task_ref, trimmed, Placed, Questions, Reviser, Step, StepKind};
 pub use crate::epics::context::Context;
 use crate::forge::Forge;
 
@@ -32,7 +32,8 @@ fn report_findings(task: &Placed) -> String {
 fn header(task: &Placed, role: &str, epic: &Context) -> String {
     let mut text = format!(
         "You are the {role} for oodi task {}: {}\n\n",
-        task.id, task.title
+        task_ref(task.id),
+        task.title
     );
     if task.body.is_empty() {
         text.push_str("The task has no further description.\n");
@@ -74,7 +75,7 @@ fn place(task: &Placed, step: &Step) -> String {
             " A usage limit interrupted this step. You are taking over in a fresh session. \
 Read earlier reports with `oodi task show {}`. Check `git status`, `git diff` and `git log` \
 first. Preserve existing edits and commits and continue the step.",
-            task.id
+            task_ref(task.id)
         ));
     } else if step.restarted && step.kind.plans() {
         text.push_str(
@@ -143,7 +144,7 @@ fn plan_report_block(task: &Placed, tag: &str, text: &str, max: usize) -> String
         let flag = if tag == "report" { " --report" } else { "" };
         block.push_str(&format!(
             "\nRead the full {tag} with `oodi task show {}{flag}`.",
-            task.id
+            task_ref(task.id)
         ));
     }
     block
@@ -173,8 +174,7 @@ const VERIFY: &str = "If you change code, batch the fixes for this step and run 
 local checks, lint, tests, and relevant browser tests before reporting. oodi pushes the \
 commits together after your report.";
 
-const TAIL: &str = "Stay on the task's branch: don't create or switch to another. Write the task number without `#` in commits and reports (\"task 12\", not \
-\"#12\"): forges link `#12` to issue or pull request 12. Run `oodi` as `\"$OODI_BIN\"` if \
+const TAIL: &str = "Stay on the task's branch: don't create or switch to another. Use the T prefix for task numbers in commits and reports (for example, T12). Run `oodi` as `\"$OODI_BIN\"` if \
 it isn't on PATH. The report is how oodi knows you're finished, so always end with it, then \
 stop.";
 
@@ -204,7 +204,7 @@ pub fn report_references(task: &super::Task, tasks: &[super::Task]) -> String {
             .join(" ");
         reports.push_str(&format!(
             "- Task {0}, {title} — `oodi task show {0} --report`\n",
-            source.id
+            task_ref(source.id)
         ));
     }
     reports
@@ -299,7 +299,7 @@ fn adopt(task: &Placed, step: &Step, epic: &Context) -> String {
     format!(
         "The work in this worktree{workspace} is now oodi task {}. Carry it on with what you \
 know of it so far; what you did here already counts toward the task.\n\n{}",
-        task.id,
+        task_ref(task.id),
         start(task, step, epic)
     )
 }
@@ -387,7 +387,7 @@ such as a flaky test, an outage, or missing secrets, don't change anything, and 
 your summary. {ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n",
-        task.id,
+        task_ref(task.id),
     )
 }
 
@@ -421,7 +421,7 @@ commits already pushed: oodi pushes without force. Don't push either: oodi does,
 checks run again. {ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report how you resolved the conflicts:\n\n{done}\n\n{TAIL}\n",
-        task.id,
+        task_ref(task.id),
     )
 }
 
@@ -434,7 +434,7 @@ fn research(task: &Placed, step: &Step) -> String {
         StepKind::Fix => "Check the reviewer's findings, resolve questions, and revise the report where warranted.",
         _ => unreachable!("report task step"),
     };
-    let mut text = format!("Task {} delivers a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n\n{instruction}\n\n", task.id);
+    let mut text = format!("Task {} delivers a Markdown report. Worktree changes are discarded. Don't commit, push, or open a pull request.\n\n{instruction}\n\n", task_ref(task.id));
     if step.kind == StepKind::Implement {
         if let Some(plan) = plan_block(task) {
             text.push_str(&format!("Follow this plan:\n{plan}\n\n"));
@@ -493,7 +493,7 @@ where the code calls for it, and say where you did in your summary:\n\n{plan}"
 
 /// Sent to the planner to implement its plan.
 fn implement_planned(task: &Placed, step: &Step) -> String {
-    let mut text = format!("Now implement your plan for task {}.", task.id);
+    let mut text = format!("Now implement your plan for task {}.", task_ref(task.id));
     match plan_block(task) {
         Some(plan) => text.push_str(&format!(
             " Follow the recorded plan, departing from it only where \
@@ -646,7 +646,7 @@ fn revise(task: &Placed, step: &Step) -> String {
 Revise the plan where you agree. If you disagree with a finding, leave it, and say why at the \
 plan's end.{settle} Don't change any files. {ask}\n\n\
 When you're finished, report the whole plan, revised, as your summary:\n\n{done}\n\n{TAIL}\n",
-        task.id,
+        task_ref(task.id),
     )
 }
 
@@ -707,7 +707,7 @@ Then fix what you found. Commit each fix with a clear message and leave the work
 clean. Don't push.\n\n{ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n",
-        task.id,
+        task_ref(task.id),
         step.stage.unwrap_or(0) + 1,
         task.stages.len(),
         diff(task),
@@ -740,7 +740,7 @@ Don't push. If you disagree with a finding, don't change it, and say why in your
 {VERIFY}\n\n\
 When you're finished, report what you fixed and what you declined:\n\n{done}\n\n{TAIL}\n",
         stage + 1,
-        task.id,
+        task_ref(task.id),
     )
 }
 
@@ -749,7 +749,7 @@ pub fn nudge(task: &Placed, step: &Step) -> String {
     if task.delivers_report(step) {
         return format!(
             "oodi is waiting for you to finish this step of task {}. {}\n\n{}",
-            task.id,
+            task_ref(task.id),
             questions(task, step),
             submit_report(task)
         );
@@ -767,7 +767,7 @@ pub fn nudge(task: &Placed, step: &Step) -> String {
     format!(
         "oodi is waiting for you to finish this step of task {}. If you're done, report \
 with {report}. {waiting}",
-        task.id
+        task_ref(task.id)
     )
 }
 
@@ -985,7 +985,7 @@ mod tests {
         other.id = 2;
         other.title = "Other\nreport".into();
         let text = prompt(&[source, other]);
-        assert!(text.contains("- Task 2, Other report — `oodi task show 2 --report`\n- Task 1, Fix it — `oodi task show 1 --report`"));
+        assert!(text.contains("- Task T2, Other report — `oodi task show T2 --report`\n- Task T1, Fix it — `oodi task show T1 --report`"));
         assert!(!text.contains("999") && !text.contains("Do not quote"));
         assert!(!follow_up(
             &task,
@@ -999,7 +999,7 @@ mod tests {
         let task = task(Fixer::Reviewer);
         let step = Step::new(StepKind::Implement, None, task.implementer.clone());
         let text = start(&task, &step);
-        assert!(text.contains("task 12: Fix login"));
+        assert!(text.contains("task T12: Fix login"));
         assert!(text.contains("Logins time out."));
         assert!(text.contains(VERIFY));
         assert!(text.contains("git branch -m 12-"));
@@ -1015,8 +1015,8 @@ mod tests {
         let mut step = Step::new(StepKind::Implement, None, task.implementer.clone());
         step.adopted = true;
         let text = follow_up(&task, &step);
-        assert!(text.starts_with("The work in this worktree (workspace W3) is now oodi task 12."));
-        assert!(text.contains("You are the implementer for oodi task 12"));
+        assert!(text.starts_with("The work in this worktree (workspace W3) is now oodi task T12."));
+        assert!(text.contains("You are the implementer for oodi task T12"));
         // Named like a task's, as oodi named it.
         assert!(text.contains("git branch -m 12-"));
         // As is one oodi named around an existing `ws-3`.
@@ -1082,7 +1082,7 @@ mod tests {
         let task = task(Fixer::Implementer);
         let step = Step::new(StepKind::SelfReview, Some(0), task.implementer.clone());
         let text = follow_up(&task, &step);
-        assert!(text.contains("review the work on task 12 (review stage 1 of 1)"));
+        assert!(text.contains("review the work on task T12 (review stage 1 of 1)"));
         assert!(text.contains("git diff 0123456789ab...HEAD"));
         assert!(text.contains("fix what you found") && !text.contains("report findings"));
         assert!(!nudge(&task, &step).contains("findings"));
@@ -1300,7 +1300,7 @@ mod tests {
         let step = Step::new(StepKind::Plan, None, task.implementer.clone());
         task.steps.push(step.clone());
         let text = start(&task, &step);
-        assert!(text.contains("You are the planner for oodi task 12"));
+        assert!(text.contains("You are the planner for oodi task T12"));
         assert!(text.contains("Don't change any files"));
         assert!(text.contains("you may be asked to revise it"));
         assert!(text.contains("an implementer follows it"));
@@ -1351,7 +1351,7 @@ mod tests {
         *findings = "é".repeat(crate::pty::MAX_INPUT / 2);
         let text = follow_up(&task, &step);
         assert!(text.len() + "\x1b[200~\x1b[201~".len() <= crate::pty::MAX_INPUT);
-        assert!(text.contains("Read the full findings with `oodi task show 12`"));
+        assert!(text.contains("Read the full findings with `oodi task show T12`"));
     }
 
     #[test]
@@ -1360,9 +1360,9 @@ mod tests {
         let long = "a".repeat(MAX_PLAN + 1);
         let block = |tag| plan_report_block(&task, tag, &long, MAX_PLAN);
         assert!(
-            block("report").ends_with("Read the full report with `oodi task show 12 --report`.")
+            block("report").ends_with("Read the full report with `oodi task show T12 --report`.")
         );
-        assert!(block("plan").ends_with("Read the full plan with `oodi task show 12`."));
+        assert!(block("plan").ends_with("Read the full plan with `oodi task show T12`."));
     }
 
     #[test]
@@ -1378,7 +1378,7 @@ mod tests {
         // Both entry points use the recorded plan, including revisions.
         let task = planned(None, true);
         let text = follow_up(&task, &step);
-        assert!(text.starts_with("Now implement your plan for task 12."));
+        assert!(text.starts_with("Now implement your plan for task T12."));
         assert!(text.contains("<plan>\n1. Raise the timeout.\n</plan>"));
         let mut task = planned(Some(Reviser::Reviewer), true);
         let mut review = Step::new(StepKind::PlanReview, None, task.implementer.clone());

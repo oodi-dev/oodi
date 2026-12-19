@@ -840,7 +840,7 @@ pub fn add_dirs(mgr: &SessionManager, id: EpicId) -> Vec<String> {
 pub(crate) async fn news(state: &AppState, id: EpicId, unheard: &[Heard]) -> String {
     let mut text = format!("Tasks of epic E{id} finished since you last heard from oodi:\n\n");
     for heard in unheard {
-        text.push_str(&heard.entry);
+        text.push_str(&super::log::migrate_headings(&heard.entry));
         text.push('\n');
     }
     let others = context::others(state, id, None).await;

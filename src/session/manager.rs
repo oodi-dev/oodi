@@ -3945,7 +3945,7 @@ mod system_session_tests {
     #[tokio::test]
     async fn found_by_owner_never_by_name() {
         let mut mgr = manager();
-        let taken = mgr.create_session(Some("Epic #1".into())).await;
+        let taken = mgr.create_session(Some("E1".into())).await;
         let epics = mgr.create_session(Some("epics".into())).await;
         let pane = mgr
             .open_owned_window(EPIC, "E1 compact-1".into(), None)
@@ -3953,7 +3953,7 @@ mod system_session_tests {
             .unwrap();
         let session = mgr.owned_session(EPIC).unwrap();
         assert!(session != taken && session != epics);
-        assert_eq!(named(&mgr, session).name, "Epic #1-2");
+        assert_eq!(named(&mgr, session).name, "E1-2");
         assert_eq!(mgr.session_of_pane(pane), Some(session));
         assert_eq!(named(&mgr, taken).windows.len(), 1);
         assert_eq!(named(&mgr, epics).windows.len(), 1);
@@ -3966,7 +3966,7 @@ mod system_session_tests {
         assert_eq!(named(&mgr, session).windows.len(), 2);
         // The name doesn't make a session the epic's.
         mgr.kill_session(session);
-        mgr.rename_session(taken, "Epic #1".into()).unwrap();
+        mgr.rename_session(taken, "E1".into()).unwrap();
         assert_eq!(mgr.owned_session(EPIC), None);
         mgr.open_owned_window(EPIC, "E1 compact-3".into(), None)
             .await
@@ -3989,7 +3989,7 @@ mod system_session_tests {
         let session = mgr.owned_session(EPIC).unwrap();
         let error = mgr.rename_session(session, "mine".into()).unwrap_err();
         assert!(error.contains("system session"), "{error}");
-        assert_eq!(named(&mgr, session).name, "Epic #1");
+        assert_eq!(named(&mgr, session).name, "E1");
         mgr.rename_session(user, "mine".into()).unwrap();
         assert_eq!(named(&mgr, user).name, "mine");
     }
@@ -4026,7 +4026,7 @@ mod system_session_tests {
         assert!(mgr.drop_orphaned_sessions(|_| false));
         assert_eq!(mgr.sessions.len(), 1);
         assert_eq!(mgr.sessions[0].owner, None);
-        assert_eq!(mgr.sessions[0].name, "Epic #2");
+        assert_eq!(mgr.sessions[0].name, "E2");
     }
 
     #[tokio::test]

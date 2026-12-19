@@ -330,7 +330,7 @@ mod tests {
             "main",
         ];
         assert!(git(&dir, &merge).await.is_err());
-        let error = commit_leftovers(&dir, "Task 1").await.unwrap_err();
+        let error = commit_leftovers(&dir, "Task T1").await.unwrap_err();
         assert!(error.contains("unresolved conflicts (a.txt)"), "{error}");
         assert_eq!(head(&dir).await.unwrap(), before, "nothing committed");
         let _ = std::fs::remove_dir_all(dir);

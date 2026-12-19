@@ -51,6 +51,11 @@ pub(crate) use switch::restore_retired_pauses;
 
 pub type TaskId = u64;
 
+/// A task number for people. Wire IDs and branch names stay numeric.
+pub(crate) fn task_ref(id: TaskId) -> String {
+    format!("T{id}")
+}
+
 /// Titles and bodies longer than this are refused.
 pub(crate) const MAX_TITLE: usize = 200;
 pub(crate) const MAX_BODY: usize = 64 * 1024;
@@ -2147,13 +2152,13 @@ impl Tasks {
             .tasks
             .iter_mut()
             .find(|t| t.id == id && t.workspace == Some(ws))
-            .ok_or_else(|| format!("W{ws} no longer belongs to task {id}"))?;
+            .ok_or_else(|| format!("W{ws} no longer belongs to task {}", task_ref(id)))?;
         let mut places = self.workspaces.stage();
         let place = places
             .records()
             .get_mut(ws)
             .filter(|w| w.owner == Some(Owner::Task(id)))
-            .ok_or_else(|| format!("Missing workspace W{ws} for task {id}"))?;
+            .ok_or_else(|| format!("Missing workspace W{ws} for task {}", task_ref(id)))?;
         change(place);
         match place.phase {
             WorkspacePhase::CleanedUp => {
@@ -2201,7 +2206,7 @@ impl Tasks {
             .tasks
             .iter_mut()
             .find(|t| t.id == id)
-            .ok_or_else(|| format!("No task #{id}"))?;
+            .ok_or_else(|| format!("No task {}", task_ref(id)))?;
         if let Some(workspace) = task.workspace {
             if phase == WorkspacePhase::CleanedUp && self.workspaces.get(workspace).is_none() {
                 Self::finish_cleanup(task, None);
@@ -2335,7 +2340,7 @@ impl Tasks {
             .tasks
             .iter()
             .position(|t| t.id == id)
-            .ok_or_else(|| format!("No task #{id}"))?;
+            .ok_or_else(|| format!("No task {}", task_ref(id)))?;
         let mut before = inner.saved.tasks[index].clone();
         let mut changed = false;
         let result = f(&mut inner.saved.tasks[index])
@@ -2526,7 +2531,7 @@ impl Tasks {
             let index = tasks
                 .iter()
                 .position(|task| task.id == id)
-                .ok_or_else(|| format!("No task #{id}"))?;
+                .ok_or_else(|| format!("No task {}", task_ref(id)))?;
             let phase = tasks[index].phase;
             if !phase.finished() && phase != Phase::Draft {
                 return Err("Cancel the task first".into());
@@ -3369,7 +3374,7 @@ impl Within {
     fn check_task(self, task: &Task) -> Result<(), String> {
         let epic = self.epic;
         if task.epic != Some(epic) {
-            return Err(format!("Task {} isn't in epic E{epic}", task.id));
+            return Err(format!("Task {} isn't in epic E{epic}", task_ref(task.id)));
         }
         Ok(())
     }
@@ -3413,7 +3418,7 @@ impl Within {
         let index = tasks
             .iter()
             .position(|t| t.id == id)
-            .ok_or_else(|| format!("No task #{id}"))?;
+            .ok_or_else(|| format!("No task {}", task_ref(id)))?;
         self.check_task(&tasks[index])?;
         if tasks[index].owner != actor || mgr.find_pane(pane).map(|p| p.owner) != Some(actor) {
             return Err("The planner and task must belong to the same team member".into());
@@ -3499,7 +3504,7 @@ async fn act_detailed(
             .await
             .tasks
             .get(id)
-            .ok_or_else(|| format!("No task #{id}"))?;
+            .ok_or_else(|| format!("No task {}", task_ref(id)))?;
         let owner = task.owner;
         // A delayed request must not apply to a later conflict.
         let conflict =
@@ -3521,7 +3526,7 @@ async fn act_detailed(
                 None => mgr
                     .tasks
                     .placed(id)
-                    .ok_or_else(|| format!("No task #{id}"))?,
+                    .ok_or_else(|| format!("No task {}", task_ref(id)))?,
             }
         };
         crate::team::acting(acts_as, act_inner(&state, task, action, within, actor)).await
@@ -3650,7 +3655,8 @@ async fn act_inner(
                     task.request = None;
                     Ok((task.clone(), asked))
                 });
-                let (canceled, asked) = canceled.ok_or_else(|| format!("No task #{id}"))??;
+                let (canceled, asked) =
+                    canceled.ok_or_else(|| format!("No task {}", task_ref(id)))??;
                 let task = Placed {
                     task: canceled,
                     ..task
@@ -3681,7 +3687,7 @@ async fn act_inner(
                 if let Ok(dir) = task.dir() {
                     if let Err(error) = git::pr_disable_auto(&shell, &dir, pr.forge, &pr.url).await
                     {
-                        tracing::warn!("task #{id}: {error}");
+                        tracing::warn!("task {}: {error}", task_ref(id));
                     }
                 }
             }
@@ -4029,7 +4035,7 @@ async fn act_inner(
                 Ok(())
             });
             mgr.tasks.wake();
-            set.ok_or_else(|| format!("No task #{id}"))?
+            set.ok_or_else(|| format!("No task {}", task_ref(id)))?
         }
         TaskAction::CleanUp { keep_branch } => {
             if let Some(ws) = task.released_workspace {
@@ -4091,7 +4097,7 @@ async fn act_inner(
                 let index = tasks
                     .iter()
                     .position(|t| t.id == id)
-                    .ok_or_else(|| format!("No task #{id}"))?;
+                    .ok_or_else(|| format!("No task {}", task_ref(id)))?;
                 let task = &tasks[index];
                 if task.phase != Phase::Draft {
                     return Err(NOT_DRAFT.to_string());
@@ -4143,7 +4149,7 @@ async fn act_inner(
                 let task = tasks
                     .iter()
                     .find(|t| t.id == id)
-                    .ok_or_else(|| format!("No task #{id}"))?;
+                    .ok_or_else(|| format!("No task {}", task_ref(id)))?;
                 if !matches!(task.phase, Phase::Draft | Phase::Blocked) {
                     return Err("Only a draft's or a blocked task's dependencies can change".into());
                 }
@@ -4206,7 +4212,7 @@ fn duplicate(
             let task = tasks
                 .iter()
                 .find(|t| t.id == id)
-                .ok_or_else(|| format!("No task #{id}"))?;
+                .ok_or_else(|| format!("No task {}", task_ref(id)))?;
             if !task.phase.finished() {
                 return Err("Only a finished task can be duplicated".into());
             }
@@ -6210,7 +6216,7 @@ esac
         let first = submit(&mgr, explicit(), &[], true).unwrap();
         let second = submit(&mgr, explicit(), &[after(first, OnCancel::Cancel)], true).unwrap();
         let refused = submit(&mgr, explicit(), &[after(99, OnCancel::Cancel)], true);
-        assert!(refused.unwrap_err().contains("#99"));
+        assert!(refused.unwrap_err().contains("T99"));
         let state: AppState = Arc::new(tokio::sync::RwLock::new(mgr));
         let set = |deps: Vec<Dependency>| TaskAction::SetDependencies { dependencies: deps };
         // Bob's, whoever edits or starts it.
@@ -6221,7 +6227,7 @@ esac
         let cycle = act(&state, first, set(vec![after(second, OnCancel::Cancel)]))
             .await
             .unwrap_err();
-        assert!(cycle.ends_with("#1 → #2 → #1"), "{cycle}");
+        assert!(cycle.ends_with("T1 → T2 → T1"), "{cycle}");
         assert!(
             act(&state, first, set(vec![after(first, OnCancel::Cancel)]))
                 .await
@@ -6401,7 +6407,7 @@ esac
         assert_eq!(get(third).phase, Phase::Canceled);
         assert_eq!(
             get(third).cancel_reason.as_deref(),
-            Some("Canceled because #2 was canceled")
+            Some("Canceled because T2 was canceled")
         );
         assert_eq!(get(fourth).phase, Phase::Setup);
         assert_eq!(get(draft).phase, Phase::Draft);
@@ -6415,7 +6421,7 @@ esac
         )
         .await
         .unwrap_err();
-        assert!(refused.starts_with("#1 was canceled"), "{refused}");
+        assert!(refused.starts_with("T1 was canceled"), "{refused}");
         // Nor can such a link be added.
         let set = |on_cancel| TaskAction::SetDependencies {
             dependencies: vec![after(first, OnCancel::Cancel), after(second, on_cancel)],
@@ -6452,7 +6458,7 @@ esac
         assert_eq!(task.phase, Phase::Canceled);
         assert_eq!(
             task.cancel_reason.as_deref(),
-            Some("Canceled because #1 was deleted")
+            Some("Canceled because T1 was deleted")
         );
         assert_eq!(phase(&state, started).await, Phase::Setup);
     }

@@ -812,8 +812,8 @@ export function cancelEffects(
   return { canceled, drafts: [...drafts], unblocked: [...unblocked].filter((id) => !dead.has(id)) };
 }
 
-/** "#3, #5" */
-export const taskRefs = (ids: number[]) => ids.map((id) => `#${id}`).join(', ');
+export const taskRef = (id: number) => `T${id}`;
+export const taskRefs = (ids: number[]) => ids.map(taskRef).join(', ');
 
 /** How an upstream task stands, for its dependency's row: its group while live, else how it ended. */
 export function dependencyStatus({ task, state }: DependencyLink): {
@@ -1067,18 +1067,18 @@ export function draftView(task: Task, profiles: TaskProfile[], defaultPermission
   };
 }
 
-/** Whether the task matches a filter: every word is in its number (`#12` or `12`), epic (`E3`), title, repository, or branch. */
+/** Whether the task matches a filter: every word is in its number (`T12` or `12`), epic (`E3`), title, repository, or branch. */
 export function matchesTaskFilter(task: Task, workspace: Workspace | null, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const repoName = workspace?.repo_name ?? task.repo_name ?? '';
   const text = [task.title, repoName, task.repo, workspace?.branch ?? ''].join('\n').toLowerCase();
   return words.every((word) => {
-    const number = /^#?(\d+)$/.exec(word);
+    const number = /^t?(\d+)$/.exec(word);
     if (number && task.id === Number(number[1])) return true;
     // E3: its epic.
     const epic = /^e(\d+)$/.exec(word);
     if (epic && task.epic === Number(epic[1])) return true;
-    return !word.startsWith('#') && text.includes(word);
+    return text.includes(word);
   });
 }

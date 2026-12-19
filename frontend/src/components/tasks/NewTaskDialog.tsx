@@ -46,6 +46,7 @@ import { ownerTask, workspaceAction } from '../../lib/workspaces';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import {
+  taskRef,
   EFFORTS,
   MAX_STAGES,
   PERMISSIONS_TIP,
@@ -642,7 +643,7 @@ export function NewTaskDialog(props: Props) {
       <Layout
         header={
           <DialogHeader
-            title={draft ? `Draft #${draft.id}` : promote ? `Make W${promote.id} a task` : 'New task'}
+            title={draft ? `Draft ${taskRef(draft.id)}` : promote ? `Make W${promote.id} a task` : 'New task'}
             onOpenChange={(value) => !value && close()}
           />
         }
@@ -817,7 +818,9 @@ export function NewTaskForm({
         return;
       }
       const id = result.workspace ? ownerTask(result.workspace) : null;
-      useStore.getState().showToast(`Task ${id != null ? `#${id} ` : ''}queued: ${task.title.trim()}`, 'success');
+      useStore
+        .getState()
+        .showToast(`Task ${id != null ? `${taskRef(id)} ` : ''}queued: ${task.title.trim()}`, 'success');
       onDone();
       if (id != null) onPromoted?.(id);
       return;

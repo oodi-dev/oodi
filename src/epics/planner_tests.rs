@@ -628,7 +628,7 @@ async fn planners_edit_and_close_their_epic_only() {
     let refused = epic_act(&state, planner, mine, close(false))
         .await
         .unwrap_err();
-    assert!(refused.contains(&format!("task {task}")), "{refused}");
+    assert!(refused.contains(&format!("task T{task}")), "{refused}");
     set(crate::tasks::Phase::Draft).await;
     let user = TaskCaller::default();
     task_act(&state, user, task, TaskAction::Delete)
@@ -705,7 +705,7 @@ async fn tasks_agents_and_planners_start_no_planners() {
     let refused = epic_act(&state, from(other), mine, start)
         .await
         .unwrap_err();
-    assert!(refused.contains(&format!("task {task}'s")), "{refused}");
+    assert!(refused.contains(&format!("task T{task}'s")), "{refused}");
     // A task's agent may still switch docs.
     let doc = EpicAction::Include { doc: "a.md".into() };
     epic_act(&state, from(other), mine, doc).await.unwrap();
@@ -758,7 +758,7 @@ async fn planners_hear_of_finished_tasks_once_logged() {
         .unwrap();
     let news = super::planner::news(&state, mine, &planner.unheard).await;
     assert!(
-        news.contains(&format!("## #{task} Split the work: canceled")),
+        news.contains(&format!("## T{task} Split the work: canceled")),
         "{news}"
     );
     assert!(news.contains("The epic's tasks now"), "{news}");
@@ -1180,12 +1180,23 @@ async fn planner_options_require_a_new_planner_and_valid_values() {
 }
 
 #[tokio::test]
+async fn legacy_log_planner_news_uses_task_numbers() {
+    let (_scratch, state, _, mine, _) = app().await;
+    let unheard = super::Heard {
+        task: 7,
+        entry: "## #7 Fix #8: done\n\nSee #8.\n".into(),
+    };
+    let news = super::planner::news(&state, mine, &[unheard]).await;
+    assert!(news.contains("## T7 Fix #8: done\n\nSee #8."), "{news}");
+}
+
+#[tokio::test]
 async fn a_refused_restart_changes_nothing() {
     let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
     let heard = super::Heard {
         task: 7,
-        entry: "## #7 Done: merged\n".into(),
+        entry: "## T7 Done: merged\n".into(),
     };
     {
         let mut mgr = state.write().await;
@@ -1378,7 +1389,7 @@ async fn tasks_agents_draft_in_their_epic_and_cannot_edit_drafts() {
         TaskAction::SetEpic { epic: None },
     ] {
         let refused = task_act(&state, caller, id, action).await.unwrap_err();
-        assert!(refused.contains(&format!("task {task}")), "{refused}");
+        assert!(refused.contains(&format!("task T{task}")), "{refused}");
     }
     let cancel = TaskAction::Cancel {
         keep_workspace: false,

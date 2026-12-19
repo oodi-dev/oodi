@@ -53,10 +53,10 @@ impl Owner {
         }
     }
 
-    /// "task 4" or "epic E3", for messages.
+    /// "task T4" or "epic E3", for messages.
     pub fn describe(self) -> String {
         match self {
-            Self::Task(id) => format!("task {id}"),
+            Self::Task(id) => format!("task {}", crate::tasks::task_ref(id)),
             Self::Epic(id) => format!("epic E{id}'s planner"),
         }
     }
