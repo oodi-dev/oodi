@@ -296,10 +296,15 @@ poll says so, and its cleanup doesn't force and keeps commits the merge lacks
 (`worktree::blocking_program`), so all three wait for the user. Only a
 confirmed `CleanUp` forces, which closes those panes in `worktree::remove_at`
 after its checks, so a locked or shared worktree keeps them. Its confirmation
-lists them first (`runner::programs`, `GET /api/tasks/{id}/programs`).
-`RunningProgram` names the window and, for a command pane, its command
-(`PtyHandle::program_label`), which isn't handed over in an upgrade: the
-process's name stands in. A request the queue dropped
+lists them first (`runner::programs`, `GET /api/tasks/{id}/programs`) and
+sends the list back (`Running::Confirmed`): any other program refuses it,
+checked before the task's agents and chats stop and again under the lock that
+closes the panes. Without a list, as from the CLI and MCP, all stop. Only the
+CLI that asks is exempt (`TaskCaller::runs_in`), never by name, so the runner
+exempts nothing. `RunningProgram::program` has a command pane's whole command,
+only to show in the confirmation. Errors, which are logged, saved and sent,
+use `safe` (`PopupCommand::summary`: the program or script, no arguments). An
+upgrade doesn't hand commands over: the process's name stands in. A request the queue dropped
 (`pr_queued`) is cleared. The auto-merge it may turn on (`merge_armed`) is
 turned off before a fix and on cancel (`disarm`). `merge` claims the task (`merge_in_flight`, not saved) under the
 task lock, and cancel refuses while it's set, so no merge follows a cancel.

@@ -1270,10 +1270,14 @@ impl SessionManager {
             .map(|s| s.id)
     }
 
-    /// Panes whose local directory is in one of `dirs`, as named or through
-    /// symlinks. `dirs` should include the canonical path.
+    /// Panes whose local directory is in one of `dirs`, either of them as
+    /// named or through symlinks.
     pub fn panes_under(&self, dirs: &[&std::path::Path]) -> Vec<Uuid> {
-        let under = |path: &std::path::Path| dirs.iter().any(|dir| path.starts_with(dir));
+        let real: Vec<_> = dirs.iter().map(|d| crate::pane_git::real_path(d)).collect();
+        let under = |path: &std::path::Path| {
+            dirs.iter().any(|dir| path.starts_with(dir))
+                || real.iter().any(|dir| path.starts_with(dir))
+        };
         self.sessions
             .iter()
             .flat_map(|s| &s.windows)

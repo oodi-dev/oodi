@@ -159,7 +159,9 @@ pub(crate) async fn task_programs(
 ) -> Response {
     let mgr = state.read().await;
     match mgr.tasks.placed(id) {
-        Some(task) => Json(super::runner::programs(&mgr, &task)).into_response(),
+        Some(task) => {
+            Json(super::runner::programs(&mgr, &task, TaskCaller::default())).into_response()
+        }
         None => no_task(id),
     }
 }

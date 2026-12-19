@@ -15,6 +15,7 @@ use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
 use crate::tasks::control::TaskCaller;
 use crate::tasks::AgentCli;
+use crate::worktree::Running;
 use crate::ws::control::broadcast_state;
 use crate::AppState;
 
@@ -193,8 +194,12 @@ pub struct RunningProgram {
     pub pane_id: Uuid,
     /// The window it's in.
     pub window: String,
-    /// The program's name, a command pane's command, or a chat's agent.
+    /// The program's name, a command pane's command, or a chat's agent. For
+    /// showing only, as a command may hold secrets.
     pub program: String,
+    /// `program` without a command's arguments, to log and keep.
+    #[serde(skip)]
+    pub safe: String,
 }
 
 impl RunningProgram {
@@ -206,26 +211,32 @@ impl RunningProgram {
             .flat_map(|s| &s.windows)
             .find(|w| w.panes.iter().any(|p| p.id == pane_id))?;
         let pane = mgr.find_pane(pane_id)?;
-        let program = match &pane.chat {
+        let (program, safe) = match &pane.chat {
             // Its foreground program is oodi's host.
-            Some(_) => mgr
-                .agent_status(pane_id)
-                .and_then(|s| s.agent)
-                .unwrap_or_else(|| "a chat's agent".into()),
-            None => pane.pty.program_label()?,
+            Some(chat) => {
+                let agent = chat.agent.program().to_string();
+                (agent.clone(), agent)
+            }
+            None => (pane.pty.program_label()?, pane.pty.safe_program_label()?),
         };
         Some(Self {
             pane_id,
             window: window.name.clone(),
             program,
+            safe,
         })
     }
 
-    /// `signal-preview: vite, server: make run`.
+    /// The same program in the same pane.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        self.pane_id == other.pane_id && self.program == other.program
+    }
+
+    /// `signal-preview: bunx vite …, server: make run`, safe to log and keep.
     pub(crate) fn list(programs: &[Self]) -> String {
         let names: Vec<_> = programs
             .iter()
-            .map(|p| format!("{}: {}", p.window, p.program))
+            .map(|p| format!("{}: {}", p.window, p.safe))
             .collect();
         names.join(", ")
     }
@@ -302,9 +313,6 @@ impl ActError {
 
 pub use crate::tasks::control::CreateError;
 
-/// The process group the CLI runs in, sent with its pane.
-pub const PGRP_HEADER: &str = "x-oodi-pgrp";
-
 /// Who asks: the CLI names its pane and process group, which a cleanup
 /// doesn't count as a program running in the workspace; a promotion checks
 /// the caller isn't a task's agent.
@@ -323,20 +331,13 @@ impl Caller {
         headers: &axum::http::HeaderMap,
         peer: Option<std::net::SocketAddr>,
     ) -> Self {
-        let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-        Self {
-            pane: header(crate::tasks::control::PANE_HEADER).and_then(|v| v.parse().ok()),
-            pgrp: header(PGRP_HEADER).and_then(|v| v.parse().ok()),
-            peer,
-            ending: None,
-        }
+        Self::of_task_caller(TaskCaller::from_request(headers, peer))
     }
 
-    /// A control socket's or MCP's caller, which names no process group.
     pub fn of_task_caller(caller: TaskCaller) -> Self {
         Self {
             pane: caller.pane,
-            pgrp: None,
+            pgrp: caller.pgrp,
             peer: caller.peer,
             ending: None,
         }
@@ -346,14 +347,13 @@ impl Caller {
         TaskCaller {
             pane: self.pane,
             peer: self.peer,
+            pgrp: self.pgrp,
         }
     }
 
     /// Whether `pane`'s foreground program is the caller.
     fn runs_in(&self, mgr: &SessionManager, pane: Uuid) -> bool {
-        self.pane == Some(pane)
-            && self.pgrp.is_some()
-            && mgr.find_pane(pane).and_then(|p| p.pty.foreground_pgrp()) == self.pgrp
+        self.task_caller().runs_in(mgr, pane)
     }
 }
 
@@ -1316,6 +1316,10 @@ pub(crate) async fn clean_up_owned_then(
         renamable: true,
         delete_remote: false,
         accept_report: false,
+        running: match force {
+            true => Running::Stop,
+            false => Running::default(),
+        },
     };
     lifecycle::clean_up(state, id, how)
         .await
@@ -2039,7 +2043,10 @@ mod tests {
             (None, Some(ws.id))
         );
         assert!(state.read().await.find_pane(pane).is_some());
-        let cleanup = crate::tasks::TaskAction::CleanUp { keep_branch: true };
+        let cleanup = crate::tasks::TaskAction::CleanUp {
+            keep_branch: true,
+            programs: None,
+        };
         assert!(crate::tasks::act(&state, task, cleanup).await.is_err());
         assert!(worktree.exists());
         // Deleting the task keeps it.
@@ -2389,15 +2396,17 @@ mod tests {
             .update(task, |t| t.phase = crate::tasks::Phase::Merged);
         let placed = state.read().await.tasks.placed(task).unwrap();
         // As after the merge.
-        let error = crate::tasks::clean_up(&state, &placed, false, false)
+        let error = crate::tasks::clean_up(&state, &placed, false, false, Running::default())
             .await
             .unwrap_err();
-        let named = format!("signal-preview: {command}");
-        assert!(error.contains(&named), "{error}");
+        assert!(error.error.contains("signal-preview: sleep …"), "{error:?}");
         assert!(worktree.exists());
         assert!(state.read().await.find_pane(panes[0]).is_some());
 
-        let confirmed = crate::tasks::TaskAction::CleanUp { keep_branch: true };
+        let confirmed = crate::tasks::TaskAction::CleanUp {
+            keep_branch: true,
+            programs: None,
+        };
         crate::tasks::act(&state, task, confirmed).await.unwrap();
         assert!(!worktree.exists());
         let mgr = state.read().await;
@@ -2424,15 +2433,18 @@ mod tests {
             state.read().await.tasks.get(task).unwrap().phase,
             crate::tasks::Phase::Running
         );
-        assert!(crate::tasks::clean_up(&state, &snapshot, false, true)
-            .await
-            .unwrap_err()
-            .contains("busy"));
+        assert!(
+            crate::tasks::clean_up(&state, &snapshot, false, true, Running::Stop)
+                .await
+                .unwrap_err()
+                .error
+                .contains("busy")
+        );
         drop(busy);
         // Released first, a cleanup from before leaves it.
         crate::tasks::act(&state, task, keep).await.unwrap();
-        let stale = crate::tasks::clean_up(&state, &snapshot, false, true).await;
-        assert!(stale.unwrap_err().contains("no longer belongs"));
+        let stale = crate::tasks::clean_up(&state, &snapshot, false, true, Running::Stop).await;
+        assert!(stale.unwrap_err().error.contains("no longer belongs"));
         assert!(worktree.exists());
         let kept = state.read().await.workspaces.get(ws.id).unwrap();
         assert_eq!((kept.owner, kept.phase), (None, WorkspacePhase::Active));

@@ -1064,7 +1064,7 @@ try {
   // Cleaning up removes the worktree and its window, keeping the branch, and
   // first lists the programs left in the worktree, which it stops.
   const preview = 'sleep 600; echo preview';
-  const opened = await page.evaluate(
+  const openPreview = (command: string) => page.evaluate(
     async ({ session, cwd, command }) => {
       const response = await fetch(`/api/sessions/${session}/windows`, {
         method: 'POST',
@@ -1074,15 +1074,16 @@ try {
       if (!response.ok) throw new Error(await response.text());
       return (await response.json()).pane_id as string;
     },
-    { session: shell.session, cwd: task.worktree, command: preview },
+    { session: shell.session, cwd: task.worktree, command },
   );
-  const paneOpen = () =>
+  const opened = await openPreview(preview);
+  const paneOpen = (pane = opened) =>
     page.evaluate(async (pane) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore
         .getState()
         .allSessions.some((s: any) => s.windows.some((w: any) => w.panes.some((p: any) => p.id === pane)));
-    }, opened);
+    }, pane);
   await poll(paneOpen, { message: 'the preview never showed' });
   const cleanUp = page.getByRole('alertdialog');
   const remove = cleanUp.getByRole('button', { name: 'Remove worktree' });
@@ -1114,9 +1115,21 @@ try {
   answer.resolve();
   await lookup.getByRole('listitem').waitFor();
   assert.deepEqual(await lookup.getByRole('listitem').allInnerTexts(), [`signal-preview: ${preview}`]);
+  // One started while the dialog is open isn't stopped unseen: it asks again.
+  const second = 'sleep 601; echo second';
+  const secondPane = await openPreview(second);
+  await remove.click();
+  await cleanUp.getByText('Stop these programs too?').waitFor();
+  await lookup.getByRole('listitem').nth(1).waitFor();
+  const listed = await lookup.getByRole('listitem').allInnerTexts();
+  assert.equal(listed.length, 2);
+  assert(listed.some((text) => text.endsWith(preview)) && listed.some((text) => text.endsWith(second)), `${listed}`);
+  assert(existsSync(task.worktree) && (await paneOpen()), 'the refusal stopped something');
   await remove.click();
   await page.locator('[data-task-group="finished"] [data-task-row="1"]').waitFor();
-  await poll(async () => !(await paneOpen()), { message: 'the preview kept running' });
+  await poll(async () => !(await paneOpen()) && !(await paneOpen(secondPane)), {
+    message: 'the previews kept running',
+  });
   assert.equal(await detail.locator('[data-task-agent]').count(), 0, 'a finished task shows no terminal');
   await detail.getByRole('button', { name: 'View changes' }).waitFor({ state: 'detached' });
   assert(!existsSync(task.worktree), 'the worktree is gone');

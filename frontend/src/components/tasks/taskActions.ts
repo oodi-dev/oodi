@@ -1,4 +1,4 @@
-import type { Step, TaskView as Task, Workspace } from '../../generated/protocol';
+import type { RunningProgram, Step, TaskView as Task, Workspace } from '../../generated/protocol';
 import type { ConfirmSpec } from '../../lib/agentKeys';
 import {
   taskRef,
@@ -12,7 +12,7 @@ import {
   stepLabel,
   taskRefs,
 } from '../../lib/tasks';
-import { describeProgram, taskPrograms } from '../../lib/workspaces';
+import { taskPrograms } from '../../lib/workspaces';
 import { FORGES, changeRef } from '../ForgeBadge';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
@@ -156,9 +156,19 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
     lookup: {
       pending: 'Checking for running programs…',
       label: 'Stops these programs:',
-      load: async () => (await taskPrograms(task.id)).map(describeProgram),
+      load: () => taskPrograms(task.id),
     },
     subject: subject(task),
+  };
+}
+
+/** Asks again once other programs run than the ones confirmed: these. */
+export function confirmCleanUpAgain(spec: ConfirmSpec, programs: RunningProgram[]): ConfirmSpec {
+  return {
+    ...spec,
+    title: 'Stop these programs too?',
+    description: `The programs running in the worktree changed, so it wasn't removed. ${spec.description}`,
+    lookup: spec.lookup && { ...spec.lookup, load: () => Promise.resolve(programs) },
   };
 }
 

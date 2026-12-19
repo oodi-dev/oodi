@@ -52,7 +52,7 @@ pub async fn request_with_status(
         #[cfg(unix)]
         {
             let pgrp = unsafe { libc::getpgrp() };
-            request = request.header(crate::workspaces::control::PGRP_HEADER, pgrp.to_string());
+            request = request.header(crate::tasks::control::PGRP_HEADER, pgrp.to_string());
         }
     }
     if let Some(body) = body {

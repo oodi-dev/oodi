@@ -609,7 +609,11 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
         }
         TaskCommand::CleanUp { id, delete_branch } => {
             let keep_branch = !delete_branch;
-            (id, TaskAction::CleanUp { keep_branch })
+            let action = TaskAction::CleanUp {
+                keep_branch,
+                programs: None,
+            };
+            (id, action)
         }
         TaskCommand::Delete { id } => (id, TaskAction::Delete),
     };

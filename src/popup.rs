@@ -77,6 +77,54 @@ impl PopupCommand {
         }
     }
 
+    /// What it runs without the arguments, which may hold secrets, to log and
+    /// keep: the program and, for an interpreter or package runner, the
+    /// script. `None` if a command line can't be told apart safely.
+    pub(crate) fn summary(&self) -> Option<String> {
+        const RUNNERS: [&str; 22] = [
+            "sh", "bash", "zsh", "dash", "fish", "node", "bun", "bunx", "npx", "npm", "pnpm",
+            "pnpx", "yarn", "deno", "python", "python3", "ruby", "uv", "uvx", "cargo", "just",
+            "make",
+        ];
+        let plain = |word: &str| {
+            !word.starts_with('-')
+                && word
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "_./+-~@".contains(c))
+        };
+        let words: Vec<&str> = match self {
+            Self::Exec(argv) => argv.iter().map(String::as_str).collect(),
+            Self::Shell(line) => line.split_whitespace().collect(),
+        };
+        let mut words = words.into_iter().peekable();
+        let program = loop {
+            let word = words.next()?;
+            if matches!(word, "env" | "exec" | "nohup") {
+                continue;
+            }
+            match word.split_once('=') {
+                // A quoted value may go on in the next word.
+                Some((name, value)) if plain(name) && plain(value) => {}
+                _ if plain(word) && !word.is_empty() => break word,
+                _ => return None,
+            }
+        };
+        let mut shown = vec![program];
+        let name = program.rsplit('/').next().unwrap_or(program);
+        if RUNNERS.contains(&name) {
+            while let Some(word) = words.next_if(|word| plain(word)) {
+                shown.push(word);
+                if !matches!(word, "run" | "exec" | "x" | "dlx") {
+                    break;
+                }
+            }
+        }
+        if words.peek().is_some() {
+            shown.push("…");
+        }
+        Some(crate::tasks::trimmed(&shown.join(" "), 200))
+    }
+
     /// The host program and arguments, through `shell` for a command line.
     /// Without the caller's environment, an interactive shell reads the
     /// startup files panes do, for their `PATH`.
@@ -1083,6 +1131,42 @@ mod tests {
         assert!(PopupCommand::Exec(vec![]).validate().is_err());
         assert!(PopupCommand::Exec(vec!["".into()]).validate().is_err());
         assert!(PopupCommand::Shell(" ".into()).validate().is_err());
+    }
+
+    #[test]
+    fn summaries_name_the_script_without_arguments() {
+        let shell = |line: &str| PopupCommand::Shell(line.into()).summary();
+        for (line, shown) in [
+            ("/tmp/preview/backend.sh", "/tmp/preview/backend.sh"),
+            ("TOKEN=hunter2 ./preview.sh --key hunter2", "./preview.sh …"),
+            ("env TOKEN=hunter2 bunx vite --port 5174", "bunx vite …"),
+            ("npm run dev -- --token=hunter2", "npm run dev …"),
+            ("bash preview.sh hunter2", "bash preview.sh …"),
+            ("mysql -phunter2", "mysql …"),
+            ("curl https://me:hunter2@example.com", "curl …"),
+            ("deno run https://me:hunter2@example.com/x", "deno run …"),
+            ("sh -c 'TOKEN=hunter2 x'", "sh …"),
+            ("sleep 30; export TOKEN=hunter2", "sleep …"),
+        ] {
+            assert_eq!(shell(line).as_deref(), Some(shown), "{line}");
+        }
+        // A value that goes on in the next word can't be told apart.
+        for line in [
+            "TOKEN='my hunter2' ./x",
+            "TOKEN=$(cat hunter2) ./x",
+            "TOKEN=my\\ hunter2 ./x",
+            "env -S hunter2",
+            "\"$(echo hunter2)\"",
+        ] {
+            assert_eq!(shell(line), None, "{line}");
+        }
+        let exec = |argv: &[&str]| {
+            let argv = argv.iter().map(|arg| arg.to_string()).collect();
+            PopupCommand::Exec(argv).summary()
+        };
+        let vite = exec(&["bunx", "vite", "--token", "hunter2"]);
+        assert_eq!(vite.as_deref(), Some("bunx vite …"));
+        assert_eq!(exec(&["env", "TOKEN=my hunter2", "./x"]), None);
     }
 
     #[test]

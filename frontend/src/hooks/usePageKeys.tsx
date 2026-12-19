@@ -200,8 +200,8 @@ export function usePageKeys<C>(
     <ConfirmDialog
       spec={shownSpec}
       onClose={close}
-      onConfirm={(option) => {
-        if (entry && scoped) entry.run(scoped, null, option);
+      onConfirm={(option, programs) => {
+        if (entry && scoped) entry.run(scoped, null, option, programs);
         close();
       }}
     />

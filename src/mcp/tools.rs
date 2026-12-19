@@ -525,7 +525,7 @@ impl OodiMcpServer {
         Parameters(RemoveWorktreeParams { pane_id }): Parameters<RemoveWorktreeParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let pane_id = parse_uuid(&pane_id, "pane_id")?;
-        match crate::worktree::remove(&self.state, pane_id).await {
+        match crate::worktree::remove(&self.state, pane_id, Default::default()).await {
             Ok(removed) => ok_json(removed),
             Err(error) => automation_error(error),
         }
@@ -985,6 +985,7 @@ impl OodiMcpServer {
             },
             TaskActionName::CleanUp => TaskAction::CleanUp {
                 keep_branch: !delete_branch.unwrap_or(false),
+                programs: None,
             },
             TaskActionName::Delete => TaskAction::Delete,
             TaskActionName::UpdateDraft => TaskAction::UpdateDraft {

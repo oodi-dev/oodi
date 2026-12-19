@@ -412,7 +412,7 @@ async fn the_runner_starts_the_agent_and_shows_what_it_did() {
     std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
     let own = TaskCaller {
         pane: Some(pane),
-        peer: None,
+        ..TaskCaller::default()
     };
     let head = c.head.clone().unwrap();
     assert!(control::act(&state, own, id, accept(&c, &head))

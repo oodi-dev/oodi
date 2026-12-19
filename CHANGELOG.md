@@ -23,7 +23,7 @@ actions, saved state, and API types can change in any release.
 
 - **Clean up** on a task stops programs left in its worktree, such as a dev
   server, after listing them in its confirmation. The cleanup after a merge
-  still waits for you, and names each program's window and command
+  still waits for you, and names each program and its window
   ([#517](https://github.com/oodi-dev/oodi/pull/517)).
 
 ## [0.0.258] - 2026-12-19

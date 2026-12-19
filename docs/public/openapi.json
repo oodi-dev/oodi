@@ -15423,7 +15423,7 @@
           },
           "program": {
             "type": "string",
-            "description": "The program's name, a command pane's command, or a chat's agent."
+            "description": "The program's name, a command pane's command, or a chat's agent. For\nshowing only, as a command may hold secrets."
           }
         }
       },
@@ -16907,6 +16907,16 @@
             "properties": {
               "keep_branch": {
                 "type": "boolean"
+              },
+              "programs": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/RunningProgram"
+                },
+                "description": "The programs the user was shown, from `GET /api/tasks/{task_id}/programs`.\nWith others running, it's refused with the current list. Without\nthis, all of them stop."
               },
               "type": {
                 "type": "string",

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use super::control::TaskCaller;
 use super::{
     git, now, now_millis, prompts, task_ref, AgentCli, Attention, AttentionReason, ChecksRound,
     ChecksState, ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn, Outcome, Phase,
@@ -23,6 +24,7 @@ use crate::workspaces::{
     control::{CleanupReason, RunningProgram, WorkspaceError},
     Cleanup,
 };
+use crate::worktree::Running;
 use crate::ws::control::{broadcast_state, ServerMessage};
 use crate::AppState;
 
@@ -749,7 +751,8 @@ Retry once they're elsewhere, or choose Clean up, which keeps the branch."
                     }
                 }
                 // Not forced: edits made in the worktree meanwhile wait for the user.
-                clean_up(state, task, false, false).await.map_err(|error| {
+                let cleaned = clean_up(state, task, false, false, Running::default()).await;
+                cleaned.map_err(|WorkspaceError { error, .. }| {
                     format!(
                         "Merged, but oodi can't remove the worktree: {error}. Retry once that's \
 resolved, or choose Clean up to discard the worktree's changes and stop programs running in it."
@@ -2537,25 +2540,24 @@ pub async fn merge(state: &AppState, id: TaskId, auto: bool) -> Result<bool, Str
 }
 
 /// Stops the task's agents, then cleans up its workspace: removes its
-/// worktree and window (with its changes and the programs running there only
-/// if `force`, which the user confirms), its branch unless
-/// `keep_branch`, and its session if it was made for it and is left with
-/// nothing else.
+/// worktree and window (with its changes only if `force`, and programs
+/// running there as `running` says), its branch unless `keep_branch`, and its
+/// session if it was made for it and is left with nothing else.
 pub async fn clean_up(
     state: &AppState,
     task: &Placed,
     keep_branch: bool,
     force: bool,
-) -> Result<(), String> {
-    cleanup(state, task, keep_branch, force, false)
-        .await
-        .map_err(|e| e.error)
+    running: Running<'_>,
+) -> Result<(), WorkspaceError> {
+    cleanup(state, task, keep_branch, force, false, running).await
 }
 
 pub(super) async fn accept(
     state: &AppState,
     task: &Placed,
     force: bool,
+    caller: TaskCaller,
 ) -> Result<(), WorkspaceError> {
     if task.readiness() != Some(Readiness::Report) || task.workspace.is_none() {
         return Err("Only a ready report task can be accepted".into());
@@ -2563,7 +2565,11 @@ pub(super) async fn accept(
     if task.report_text().is_none() {
         return Err(format!("No report was submitted. Add a review stage with `oodi task add-review {} self` to write one, or cancel the task.", task_ref(task.id)).into());
     }
-    cleanup(state, task, false, force, true).await
+    let running = match force {
+        true => Running::Stop,
+        false => Running::Refuse(caller),
+    };
+    cleanup(state, task, false, force, true, running).await
 }
 
 async fn cleanup(
@@ -2572,7 +2578,12 @@ async fn cleanup(
     keep_branch: bool,
     force: bool,
     accept_report: bool,
+    running: Running<'_>,
 ) -> Result<(), WorkspaceError> {
+    let caller = match running {
+        Running::Refuse(caller) => caller,
+        _ => TaskCaller::default(),
+    };
     // As release and promotion take it. Then still the task's: a release
     // may have come first.
     let workspaces = state.read().await.workspaces.clone();
@@ -2606,7 +2617,7 @@ async fn cleanup(
                     WorkspaceError::from(format!("Cannot accept the report because {error}"));
                 if forceable {
                     // Prefer the specific losses to Git's general refusal.
-                    check_report_cleanup(state, task).await?;
+                    check_report_cleanup(state, task, caller).await?;
                     refusal.error.push_str(&format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task_ref(task.id)));
                     refusal.reasons.push(CleanupReason::Removal {
                         error: error.to_string(),
@@ -2616,9 +2627,10 @@ async fn cleanup(
             }
         }
         if !force {
-            check_report_cleanup(state, task).await?;
+            check_report_cleanup(state, task, caller).await?;
         }
     }
+    check_confirmed(&*state.read().await, task, running)?;
     let stopping = {
         let mgr = state.read().await;
         task.agent_panes()
@@ -2651,7 +2663,7 @@ async fn cleanup(
         .is_some_and(|pr| pr.status == PrStatus::Merged)
         || task.phase == Phase::Merged;
     if accept_report && !force {
-        check_report_cleanup(state, task).await?;
+        check_report_cleanup(state, task, caller).await?;
     }
     let how = Cleanup {
         accept_report,
@@ -2659,15 +2671,46 @@ async fn cleanup(
         force,
         renamable: task.pr.is_none(),
         delete_remote: merged,
+        running,
     };
-    workspaces::clean_up(state, workspace.id, how)
-        .await
-        .map_err(Into::into)
+    if let Err(error) = workspaces::clean_up(state, workspace.id, how).await {
+        // With the new list, if that's what refused it.
+        check_confirmed(&*state.read().await, task, running)?;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+/// Refuses with the current list if programs run that the user, who
+/// confirmed others, wasn't shown.
+fn check_confirmed(
+    mgr: &SessionManager,
+    task: &Placed,
+    running: Running<'_>,
+) -> Result<(), WorkspaceError> {
+    if !matches!(running, Running::Confirmed(_)) {
+        return Ok(());
+    }
+    let programs = programs(mgr, task, TaskCaller::default());
+    if !running.refuses(&programs) {
+        return Ok(());
+    }
+    Err(WorkspaceError {
+        error: format!(
+            "The programs running in the worktree changed since you confirmed ({})",
+            RunningProgram::list(&programs)
+        ),
+        reasons: vec![CleanupReason::Programs { programs }],
+    })
 }
 
 /// The programs a confirmed cleanup stops with the worktree, besides the
-/// task's own agents.
-pub(super) fn programs(mgr: &SessionManager, task: &Placed) -> Vec<RunningProgram> {
+/// task's own agents and `caller`.
+pub(super) fn programs(
+    mgr: &SessionManager,
+    task: &Placed,
+    caller: TaskCaller,
+) -> Vec<RunningProgram> {
     let Some(ws) = &task.workspace else {
         return Vec::new();
     };
@@ -2682,16 +2725,20 @@ pub(super) fn programs(mgr: &SessionManager, task: &Placed) -> Vec<RunningProgra
     mgr.panes_under(&[dir])
         .into_iter()
         .filter(|pane| !agents.contains(pane))
-        .filter_map(|pane| crate::worktree::blocking_program(mgr, pane))
+        .filter_map(|pane| crate::worktree::blocking_program(mgr, pane, caller))
         .collect()
 }
 
-async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), WorkspaceError> {
+async fn check_report_cleanup(
+    state: &AppState,
+    task: &Placed,
+    caller: TaskCaller,
+) -> Result<(), WorkspaceError> {
     use workspaces::control::{describe_reasons, git_holds_with_examples};
 
     let ws = task.workspace.as_ref().ok_or("Missing report workspace")?;
     let mut reasons = git_holds_with_examples(ws, false, true).await;
-    let programs = programs(&*state.read().await, task);
+    let programs = programs(&*state.read().await, task, caller);
     if !programs.is_empty() {
         reasons.push(CleanupReason::Programs { programs });
     }
@@ -4522,7 +4569,10 @@ mod tests {
             TaskAction::Cancel {
                 keep_workspace: false,
             },
-            TaskAction::CleanUp { keep_branch: false },
+            TaskAction::CleanUp {
+                keep_branch: false,
+                programs: None,
+            },
             TaskAction::Delete,
         ] {
             let what = format!("{action:?}");
@@ -5674,10 +5724,15 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("dirty"), "experiment").unwrap();
         for force in [false, true] {
-            let refusal =
-                crate::tasks::act_detailed(&state, id, TaskAction::Accept { force }, None)
-                    .await
-                    .unwrap_err();
+            let refusal = crate::tasks::act_detailed(
+                &state,
+                id,
+                TaskAction::Accept { force },
+                None,
+                TaskCaller::default(),
+            )
+            .await
+            .unwrap_err();
             assert!(refusal.error.contains("locked"), "{refusal:?}");
             assert!(refusal.reasons.is_empty());
             assert!(state.read().await.find_pane(pane).is_some());
@@ -5714,10 +5769,9 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let mgr = state.read().await;
-                if [agent, benchmark]
-                    .into_iter()
-                    .all(|id| crate::worktree::blocking_program(&mgr, id).is_some())
-                {
+                if [agent, benchmark].into_iter().all(|id| {
+                    crate::worktree::blocking_program(&mgr, id, TaskCaller::default()).is_some()
+                }) {
                     break;
                 }
                 drop(mgr);
@@ -5733,7 +5787,12 @@ mod tests {
             error.contains("panes run") && error.contains("accept T1 --force"),
             "{error}"
         );
-        assert!(crate::worktree::blocking_program(&*state.read().await, agent).is_some());
+        assert!(crate::worktree::blocking_program(
+            &*state.read().await,
+            agent,
+            TaskCaller::default()
+        )
+        .is_some());
         assert!(dir.exists());
         act(&state, id, TaskAction::Accept { force: true })
             .await
@@ -5929,7 +5988,9 @@ mod tests {
                 std::fs::remove_dir_all(&worktree).unwrap();
             }
             let task = get(&state, id).await;
-            clean_up(&state, &task, false, true).await.unwrap();
+            clean_up(&state, &task, false, true, Running::Stop)
+                .await
+                .unwrap();
             let branches = git::git(&repo, &["branch", "--format=%(refname:short)"]).await;
             let branches = branches.unwrap();
             assert!(!branches.contains("1-fix"), "{missing}: {branches}");
@@ -5944,39 +6005,191 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn clean_up_stops_programs_left_in_the_worktree() {
+        use super::super::tests::leave_preview;
         let (parent, state, id) = repository().await;
         let worktree = parent.join("worktree");
-        let commands = ["sleep 30; true", "sleep 31; true"];
+        let commands = ["TOKEN=hunter2 sleep 30", "sh -c 'sleep 31; true' hunter2"];
         let ws = get(&state, id).await.workspace.unwrap();
-        let panes = super::super::tests::leave_preview(&state, &ws, &commands).await;
+        let mut panes = leave_preview(&state, &ws, &commands).await;
         let merged = |t: &mut Task| t.phase = Phase::Merged;
         state.read().await.tasks.update(id, merged);
         Runner::default().pass(&state).await;
         let stuck = get(&state, id).await;
         assert_eq!(stuck.phase, Phase::Merged);
+        // Logged, saved, and sent, so without arguments, which may be secrets.
         let error = stuck.attention.as_ref().unwrap().message.clone().unwrap();
-        for command in commands {
-            let named = format!("signal-preview: {command}");
-            assert!(error.contains(&named), "{error}");
-        }
+        assert!(error.contains("signal-preview: sleep …"), "{error}");
+        assert!(error.contains("signal-preview: sh …"), "{error}");
+        assert!(!error.contains("hunter2"), "{error}");
         assert!(error.contains("stop programs running in it"), "{error}");
         assert!(worktree.exists());
-        {
+        let list = async || programs(&*state.read().await, &stuck, TaskCaller::default());
+        let shown = list().await;
+        let labels: Vec<_> = shown.iter().map(|p| p.program.as_str()).collect();
+        assert!(commands.iter().all(|c| labels.contains(c)), "{labels:?}");
+
+        // Another starts while the user reads the list.
+        panes.extend(leave_preview(&state, &ws, &["sleep 32"]).await);
+        state.read().await.tasks.update(id, |t| {
+            t.implementer_pane = Some(ws.shell_pane.unwrap());
+        });
+        for shown in [Vec::new(), shown] {
+            let clean_up = TaskAction::CleanUp {
+                keep_branch: true,
+                programs: Some(shown),
+            };
+            let refused =
+                crate::tasks::act_detailed(&state, id, clean_up, None, TaskCaller::default())
+                    .await
+                    .unwrap_err();
+            assert!(!refused.error.contains("hunter2"), "{refused:?}");
+            let [CleanupReason::Programs { programs }] = refused.reasons.as_slice() else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(programs.len(), 3);
+            assert!(worktree.exists());
             let mgr = state.read().await;
+            // Before anything stops, the task's agents too.
+            assert!(mgr.find_pane(ws.shell_pane.unwrap()).is_some());
             assert!(panes.iter().all(|pane| mgr.find_pane(*pane).is_some()));
-            let mut listed: Vec<_> = programs(&mgr, &stuck).iter().map(|p| p.pane_id).collect();
-            listed.sort();
-            let mut left = panes.clone();
-            left.sort();
-            assert_eq!(listed, left);
         }
 
-        let clean_up = TaskAction::CleanUp { keep_branch: true };
-        act(&state, id, clean_up).await.unwrap();
+        // As a client sends it back.
+        let shown = serde_json::to_value(list().await).unwrap();
+        let clean_up = serde_json::json!({
+            "type": "clean_up", "keep_branch": true, "programs": shown,
+        });
+        act(&state, id, serde_json::from_value(clean_up).unwrap())
+            .await
+            .unwrap();
         assert!(!worktree.exists());
         let mgr = state.read().await;
         assert!(panes.iter().all(|pane| mgr.find_pane(*pane).is_none()));
         assert!(get_sync(&mgr, id).cleaned_up());
+    }
+
+    /// Without a list, as from the CLI, whatever runs there stops.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unconditional_clean_up_stops_every_program() {
+        let (parent, state, id) = repository().await;
+        let ws = get(&state, id).await.workspace.unwrap();
+        super::super::tests::leave_preview(&state, &ws, &["sleep 30"]).await;
+        state
+            .read()
+            .await
+            .tasks
+            .update(id, |t| t.phase = Phase::Merged);
+        let clean_up = TaskAction::CleanUp {
+            keep_branch: true,
+            programs: None,
+        };
+        act(&state, id, clean_up).await.unwrap();
+        assert!(!parent.join("worktree").exists());
+    }
+
+    /// What `only_the_asking_cli_is_not_a_program` runs in a pane.
+    #[test]
+    fn stands_in_for_the_cli() {
+        if std::env::var_os("OODI_TEST_STAND_IN").is_some() {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+
+    /// The CLI that asks doesn't count, but any other oodi command does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_the_asking_cli_is_not_a_program() {
+        let (parent, state, id) = repository().await;
+        let worktree = parent.join("worktree");
+        let ws = get(&state, id).await.workspace.unwrap();
+        // Named as the CLI is: Linux names a process after the link it was
+        // started by, macOS after the file.
+        let oodi = parent.join("oodi");
+        let exe = std::env::current_exe().unwrap();
+        if cfg!(target_os = "macos") {
+            std::fs::copy(exe, &oodi).unwrap();
+        } else {
+            std::os::unix::fs::symlink(exe, &oodi).unwrap();
+        }
+        let command = format!(
+            "OODI_TEST_STAND_IN=1 exec {} --exact tasks::runner::tests::stands_in_for_the_cli",
+            oodi.display()
+        );
+        let pane = super::super::tests::leave_preview(&state, &ws, &[&command]).await[0];
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while state
+                .read()
+                .await
+                .find_pane(pane)
+                .and_then(|p| p.pty.foreground_program())
+                .as_deref()
+                != Some("oodi")
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let task = get(&state, id).await;
+        let automatic = clean_up(&state, &task, true, false, Running::default()).await;
+        let error = automatic.unwrap_err().error;
+        assert!(error.contains("signal-preview: "), "{error}");
+        assert!(worktree.exists());
+        let pgrp = {
+            let mgr = state.read().await;
+            let found = mgr.find_pane(pane).unwrap();
+            assert_eq!(programs(&mgr, &task, TaskCaller::default()).len(), 1);
+            found.pty.foreground_pgrp()
+        };
+        let caller = |pane, pgrp| TaskCaller {
+            pane: Some(pane),
+            pgrp,
+            peer: None,
+        };
+        // Another pane's, or an earlier command in this one.
+        for other in [
+            caller(ws.shell_pane.unwrap(), pgrp),
+            caller(pane, Some(1)),
+            caller(pane, None),
+        ] {
+            let refused = crate::worktree::remove(&state, pane, other).await;
+            assert!(refused.is_err());
+        }
+        crate::worktree::remove(&state, pane, caller(pane, pgrp))
+            .await
+            .unwrap();
+        assert!(!worktree.exists());
+    }
+
+    /// The list and the removal see the same panes, however the worktree and
+    /// the panes' directories are spelled.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn lists_programs_in_worktrees_under_symlinks() {
+        let (parent, state, id) = repository().await;
+        let physical = crate::pane_git::real_path(&parent.join("worktree"));
+        let alias = parent.join("alias");
+        std::os::unix::fs::symlink(physical.parent().unwrap(), &alias).unwrap();
+        let ws = get(&state, id).await.workspace.unwrap();
+        let real = workspaces::Workspace {
+            worktree: Some(physical.display().to_string()),
+            ..ws
+        };
+        super::super::tests::leave_preview(&state, &real, &["sleep 30"]).await;
+        state.read().await.tasks.set_workspace(id, |w| {
+            w.worktree = Some(alias.join("worktree").display().to_string());
+        });
+        let task = get(&state, id).await;
+        let shown = programs(&*state.read().await, &task, TaskCaller::default());
+        assert_eq!(shown.len(), 1);
+        let refused = clean_up(&state, &task, true, true, Running::Confirmed(&[])).await;
+        assert_eq!(refused.unwrap_err().reasons.len(), 1);
+        let confirmed = Running::Confirmed(&shown);
+        clean_up(&state, &task, true, true, confirmed)
+            .await
+            .unwrap();
+        assert!(!physical.exists());
     }
 
     #[cfg(unix)]
@@ -6003,12 +6216,12 @@ mod tests {
                 git::git(&parent.join("repo"), &lock).await.unwrap();
             }
             let task = get(&state, id).await;
-            let listed = programs(&*state.read().await, &task).len();
+            let listed = programs(&*state.read().await, &task, TaskCaller::default()).len();
             assert_eq!(listed, usize::from(!shared));
-            let cleaned = clean_up(&state, &task, true, true).await;
+            let cleaned = clean_up(&state, &task, true, true, Running::Stop).await;
             match shared {
                 true => cleaned.unwrap(),
-                false => assert!(cleaned.unwrap_err().contains("locked")),
+                false => assert!(cleaned.unwrap_err().error.contains("locked")),
             }
             assert!(worktree.exists());
             assert!(state.read().await.find_pane(panes[0]).is_some());
@@ -6033,15 +6246,28 @@ mod tests {
                 limit: None,
             });
         set_state(&state, pane, AgentState::Working).await;
-        let error = clean_up(&state, &get(&state, id).await, true, false)
-            .await
-            .unwrap_err();
+        let error = clean_up(
+            &state,
+            &get(&state, id).await,
+            true,
+            false,
+            Running::default(),
+        )
+        .await
+        .unwrap_err()
+        .error;
         assert!(error.contains("signal-preview: claude"), "{error}");
         assert!(worktree.exists());
         set_state(&state, pane, AgentState::Idle).await;
-        clean_up(&state, &get(&state, id).await, true, false)
-            .await
-            .unwrap();
+        clean_up(
+            &state,
+            &get(&state, id).await,
+            true,
+            false,
+            Running::default(),
+        )
+        .await
+        .unwrap();
         assert!(!worktree.exists());
     }
 
@@ -6052,7 +6278,7 @@ mod tests {
         git::git(&worktree, &["switch", "-q", "-c", "other"])
             .await
             .unwrap();
-        clean_up(&state, &get(&state, id).await, false, true)
+        clean_up(&state, &get(&state, id).await, false, true, Running::Stop)
             .await
             .unwrap();
         let branches = git::git(&repo, &["branch"]).await.unwrap();
@@ -6508,7 +6734,10 @@ mod tests {
         Runner::default().pass(&state).await;
         for id in [promoted, merged] {
             for action in [
-                TaskAction::CleanUp { keep_branch: false },
+                TaskAction::CleanUp {
+                    keep_branch: false,
+                    programs: None,
+                },
                 TaskAction::Cancel {
                     keep_workspace: false,
                 },

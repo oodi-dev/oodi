@@ -1,4 +1,11 @@
-import type { CleanupReason, RunningProgram, Workspace, WorkspaceAction, WorkspaceError } from '../generated/protocol';
+import type {
+  CleanupReason,
+  RunningProgram,
+  TaskAction,
+  Workspace,
+  WorkspaceAction,
+  WorkspaceError,
+} from '../generated/protocol';
 import { cliLabel } from './agents';
 
 /** The Workspaces tab's groups, in order: stale ones sort after the rest still in use. */
@@ -150,13 +157,18 @@ export async function taskPrograms(id: number): Promise<RunningProgram[]> {
   return (await response.json()) as RunningProgram[];
 }
 
+/** Cleans up task `id`, keeping its branch; refused if it would stop any program but `programs`. */
+export function cleanUpTask(id: number, programs: RunningProgram[]): Promise<ActResult> {
+  return sendAction(`/api/tasks/${id}/action`, { type: 'clean_up', keep_branch: true, programs });
+}
+
 export function acceptReport(id: number, force: boolean): Promise<ActResult> {
   return sendAction(`/api/tasks/${id}/action`, { type: 'accept', force });
 }
 
 async function sendAction(
   url: string,
-  action: WorkspaceAction | { type: 'accept'; force: boolean },
+  action: WorkspaceAction | Extract<TaskAction, { type: 'accept' | 'clean_up' }>,
 ): Promise<ActResult> {
   try {
     const response = await fetch(url, {
