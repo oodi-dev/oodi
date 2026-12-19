@@ -355,7 +355,7 @@ impl SessionManager {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn scan_test_screen(
         &mut self,
         pane: Uuid,

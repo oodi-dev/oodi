@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- Tasks notify you when an agent ends a turn waiting on background work,
+  including any question it left ([#510](https://github.com/oodi-dev/oodi/pull/510)).
+
 ### Fixed
 
 - Tasks alert you when an agent needs help even while another task waits
@@ -17,8 +22,6 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
-- Tasks notify you when an agent ends a turn waiting on background work,
-  including any question it left ([#510](https://github.com/oodi-dev/oodi/pull/510)).
 - Agents in an epic get log entries from direct pull request dependencies
   in other epics ([#507](https://github.com/oodi-dev/oodi/pull/507)).
 - Review the changes from a single task step and switch to the whole branch
