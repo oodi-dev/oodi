@@ -5,8 +5,25 @@ set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 
-# DNS can fail early in the first boot, so retry.
-retry() { for _ in 1 2 3 4 5 6; do "$@" && return; sleep 10; done; return 1; }
+# An optional GitHub token, for api.github.com's rate limit, in the file that
+# OODI_GITHUB_TOKEN_FILE names. The file is removed and the token never
+# exported, so the third-party installers below don't get it.
+github_token=''
+if [[ -f "${OODI_GITHUB_TOKEN_FILE:-}" ]]; then
+    github_token="$(<"$OODI_GITHUB_TOKEN_FILE")"
+    rm -f "$OODI_GITHUB_TOKEN_FILE"
+fi
+
+# DNS can fail early in the first boot, so retry. Names what failed, as curl
+# doesn't print its URL.
+retry() {
+    for _ in 1 2 3 4 5 6; do
+        "$@" && return
+        echo "provision.sh: failed: $*" >&2
+        sleep 10
+    done
+    return 1
+}
 
 # Wait for the dpkg lock, which unattended-upgrades may hold on first boot,
 # as cloud-init's packages module did.
@@ -141,13 +158,29 @@ for tool in ty ruff; do
         bash -c "set -o pipefail; curl -fsSL https://astral.sh/$tool/install.sh | sh"
 done
 
+# github_api PATH prints api.github.com's response, or on failure GitHub's
+# reason. The token goes through stdin, out of the process arguments, and
+# curl drops it if redirected to another host.
+github_api() {
+    local body auth=without
+    [[ -z "$github_token" ]] || auth=with
+    if body="$(printf '%s\n' "${github_token:+Authorization: Bearer $github_token}" |
+        curl -sSL --fail-with-body -H @- "https://api.github.com/$1")"; then
+        printf '%s\n' "$body"
+    else
+        echo "provision.sh: https://api.github.com/$1 ($auth a token):" \
+            "$(jq -r '.message // empty' <<<"$body" 2>/dev/null)" >&2
+        return 1
+    fi
+}
+
 # Other language servers, from their latest GitHub releases, checked against
 # the digests GitHub records. github_release REPO ASSET_REGEX prints the
 # path of the downloaded asset, in a new temporary directory.
 machine="$(uname -m)"
 github_release() {
     local release url digest tmp
-    release="$(retry curl -fsSL "https://api.github.com/repos/$1/releases/latest")" || return 1
+    release="$(retry github_api "repos/$1/releases/latest")" || return 1
     url="$(jq -r --arg re "$2" '[.assets[] | select(.name | test($re))][0].browser_download_url // empty' <<<"$release")"
     digest="$(jq -r --arg re "$2" '[.assets[] | select(.name | test($re))][0].digest // empty' <<<"$release")"
     [[ -n "$url" && "$digest" == sha256:* ]] || { echo "provision.sh: no $2 with a digest in $1" >&2; return 1; }

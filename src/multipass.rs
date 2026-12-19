@@ -2278,6 +2278,50 @@ mod tests {
         assert!(scripts.contains_key("/etc/oodi/firstboot.disabled"));
     }
 
+    /// The GitHub token reaches curl's stdin, never its arguments or
+    /// environment, and is optional.
+    #[cfg(unix)]
+    #[test]
+    fn provision_authenticates_github_api_requests() {
+        let start = PROVISION.find("github_token=''").unwrap();
+        let end = start + PROVISION[start..].find("\nfi\n").unwrap() + 4;
+        let read_token = &PROVISION[start..end];
+        let start = PROVISION.find("github_api() {").unwrap();
+        let end = start + PROVISION[start..].find("\n}\n").unwrap() + 3;
+        let github_api = &PROVISION[start..end];
+        let script = format!(
+            r#"set -euo pipefail
+{read_token}
+curl() {{ echo "args: $*"; echo "stdin: $(cat)"; env | grep s3cret || true; }}
+{github_api}
+github_api repos/a/b/releases/latest"#
+        );
+        let file = std::env::temp_dir().join(format!("oodi-token-{}", uuid::Uuid::new_v4()));
+        let run = || {
+            let output = Command::new("bash")
+                .args(["-c", &script])
+                .env("OODI_GITHUB_TOKEN_FILE", &file)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let args = "args: -sSL --fail-with-body -H @- \
+                    https://api.github.com/repos/a/b/releases/latest\n";
+
+        std::fs::write(&file, "s3cret\n").unwrap();
+        assert_eq!(
+            run(),
+            format!("{args}stdin: Authorization: Bearer s3cret\n")
+        );
+        // Removed once read, so this run has none.
+        assert!(!file.exists());
+        assert_eq!(run(), format!("{args}stdin: \n"));
+        // As `just image` without a token.
+        std::fs::write(&file, "\n").unwrap();
+        assert_eq!(run(), format!("{args}stdin: \n"));
+    }
+
     /// Hooks are set up once per version, also when the binary was already
     /// there (the agent image), and again after a failure.
     #[cfg(unix)]
