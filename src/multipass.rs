@@ -2278,17 +2278,20 @@ mod tests {
         assert!(scripts.contains_key("/etc/oodi/firstboot.disabled"));
     }
 
+    /// From `start` through the first `end` after it in provision.sh.
+    #[cfg(unix)]
+    fn provision_part(start: &str, end: &str) -> &'static str {
+        let part = &PROVISION[PROVISION.find(start).unwrap()..];
+        &part[..part.find(end).unwrap() + end.len()]
+    }
+
     /// The GitHub token reaches curl's stdin, never its arguments or
     /// environment, and is optional.
     #[cfg(unix)]
     #[test]
     fn provision_authenticates_github_api_requests() {
-        let start = PROVISION.find("github_token=''").unwrap();
-        let end = start + PROVISION[start..].find("\nfi\n").unwrap() + 4;
-        let read_token = &PROVISION[start..end];
-        let start = PROVISION.find("github_api() {").unwrap();
-        let end = start + PROVISION[start..].find("\n}\n").unwrap() + 3;
-        let github_api = &PROVISION[start..end];
+        let read_token = provision_part("github_token=''", "\nfi\n");
+        let github_api = provision_part("github_api() {", "\n}\n");
         let script = format!(
             r#"set -euo pipefail
 {read_token}
@@ -2320,6 +2323,46 @@ github_api repos/a/b/releases/latest"#
         // As `just image` without a token.
         std::fs::write(&file, "\n").unwrap();
         assert_eq!(run(), format!("{args}stdin: \n"));
+    }
+
+    /// A failed GitHub API request is named in the log, without the token, and
+    /// its error body stays out of the retried response.
+    #[cfg(unix)]
+    #[test]
+    fn provision_names_failed_github_api_requests() {
+        let retry = provision_part("retry() {", "\n}\n");
+        let github_api = provision_part("github_api() {", "\n}\n");
+        let failed = std::env::temp_dir().join(format!("oodi-failed-{}", uuid::Uuid::new_v4()));
+        let script = format!(
+            r#"set -euo pipefail
+github_token=s3cret
+sleep() {{ :; }}
+curl() {{
+    cat >/dev/null
+    [[ ! -e "$FAILED" ]] || {{ echo '{{"ok":1}}'; return; }}
+    touch "$FAILED"
+    echo '{{"message":"rate limited"}}'
+    return 22
+}}
+{retry}
+{github_api}
+release="$(retry github_api repos/a/b/releases/latest)"
+echo "$release""#
+        );
+        let output = Command::new("bash")
+            .args(["-c", &script])
+            .env("FAILED", &failed)
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_file(&failed);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "{\"ok\":1}\n");
+        let log = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            log.contains("https://api.github.com/repos/a/b/releases/latest (with a token):"),
+            "{log}"
+        );
+        assert!(!log.contains("s3cret"), "{log}");
     }
 
     /// Hooks are set up once per version, also when the binary was already
