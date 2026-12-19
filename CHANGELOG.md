@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Completing a Vim command in the native editor no longer scrolls the editor
+  sideways ([#512](https://github.com/oodi-dev/oodi/pull/512)).
+
 ## [0.0.257] - 2026-12-19
 
 ### Added

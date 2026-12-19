@@ -335,6 +335,43 @@ try {
   await page.keyboard.press('Control+u');
   assert.equal(await exLine.inputValue(), '');
   await pane.locator('.cm-oodi-ex-matches').waitFor({ state: 'detached' });
+  // Names that don't fit scroll in their list, not the pane.
+  const vimPanel = pane.locator('.cm-vim-panel');
+  // Include colorscheme, one of the longest names, in the narrowest panel.
+  for (const [width, prefix] of [
+    ['', ''],
+    ['320px', ''],
+    ['150px', 'c'],
+  ]) {
+    await vimPanel.evaluate((panel, width) => (panel.style.width = width), width);
+    if (prefix) await page.keyboard.type(prefix);
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      const layout = await pane.locator('.cm-oodi-ex-matches').evaluate((list) => {
+        const scrolled: string[] = [];
+        for (let el = list.parentElement; el; el = el.parentElement) if (el.scrollLeft) scrolled.push(el.className);
+        const box = list.getBoundingClientRect();
+        const name = list.querySelector('.cm-oodi-ex-match-selected')!.getBoundingClientRect();
+        const panel = list.closest('.cm-vim-panel')!.getBoundingClientRect();
+        const input = list.closest('.cm-vim-panel')!.querySelector('input')!.getBoundingClientRect();
+        return {
+          scrolled,
+          overflows: list.scrollWidth > list.clientWidth,
+          inPanel: box.right <= panel.right + 1,
+          nameShown: name.left >= box.left - 1 && name.right <= box.right + 1,
+          inputShown: input.left >= panel.left && input.width > 50,
+        };
+      });
+      assert.deepEqual(
+        layout,
+        { scrolled: [], overflows: true, inPanel: true, nameShown: true, inputShown: true },
+        `${width || 'full'} ${key}: ${JSON.stringify(layout)}`,
+      );
+    }
+    await page.keyboard.press('Control+u');
+    await pane.locator('.cm-oodi-ex-matches').waitFor({ state: 'detached' });
+  }
+  await vimPanel.evaluate((panel) => panel.style.removeProperty('width'));
   await page.keyboard.type('copen');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.activeElement?.closest('.cm-oodi-problems'));

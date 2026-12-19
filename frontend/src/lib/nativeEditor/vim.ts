@@ -410,13 +410,18 @@ const exCompletion = ViewPlugin.define((view) => {
 });
 
 const exCompletionTheme = EditorView.theme({
+  // Lets the list shrink and scroll, rather than widen the line past the pane.
+  '.cm-vim-panel > div': { minWidth: 0 },
+  // Wrap the list below the prompt when they can't share a row.
+  '.cm-vim-panel div:has(> .cm-oodi-ex-matches)': { flexWrap: 'wrap', columnGap: '2ch' },
+  '.cm-vim-panel span:has(+ .cm-oodi-ex-matches)': { minWidth: 'min(6ch, 100%)' },
+  '.cm-vim-panel span:has(+ .cm-oodi-ex-matches) input': { minWidth: 0 },
   '.cm-oodi-ex-matches': {
     display: 'flex',
     gap: '2ch',
     flex: '0 1 auto',
     minWidth: 0,
-    maxWidth: '70%',
-    marginLeft: '2ch',
+    maxWidth: 'max(70%, 12ch)',
     overflowX: 'auto',
     scrollbarWidth: 'none',
     whiteSpace: 'pre',
