@@ -12,7 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Tasks use `T17` so their numbers stay distinct from issue and pull request
   numbers. The CLI accepts `T17`, `t17`, and `17`. Epic sessions use `E17`
-  ([pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A235-task-labels)).
+  ([#514](https://github.com/oodi-dev/oodi/pull/514)).
 
 ### Fixed
 
