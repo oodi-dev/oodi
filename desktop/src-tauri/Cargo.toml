@@ -1,6 +1,6 @@
 [package]
 name = "oodi-desktop"
-version = "0.0.257"
+version = "0.0.258"
 description = "Desktop client for oodi"
 authors = ["oodi contributors"]
 license = ""
