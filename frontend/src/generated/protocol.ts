@@ -2175,7 +2175,15 @@ effort?: string, };
 export type WorkspaceAction = { "type": "open" } | { "type": "retry" } | { "type": "refresh" } | { "type": "clean_up", force?: boolean, keep_branch?: boolean, } | { "type": "delete" } | { "type": "promote", task: TaskRequest, };
 
 // prettier-ignore
-export type RunningProgram = { pane_id: string, program: string, };
+export type RunningProgram = { pane_id: string,
+/**
+ * The window it's in.
+ */
+window: string,
+/**
+ * The program's name, a command pane's command, or a chat's agent.
+ */
+program: string, };
 
 // prettier-ignore
 export type CleanupReason = { "kind": "changes", count: number,

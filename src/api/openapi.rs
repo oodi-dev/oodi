@@ -99,6 +99,7 @@ use crate::{
         tasks::api::list_tasks,
         tasks::api::create_task,
         tasks::api::get_task,
+        tasks::api::task_programs,
         tasks::api::wait_for_task,
         tasks::api::task_action,
         tasks::api::list_profiles,
@@ -1178,6 +1179,7 @@ mod tests {
         });
         let (tasks, one) = ("/api/tasks", "/api/tasks/{task_id}");
         let (wait, action) = ("/api/tasks/{task_id}/wait", "/api/tasks/{task_id}/action");
+        let programs = "/api/tasks/{task_id}/programs";
         assert!(check.accepts(&M::POST, tasks, &task));
         let mut report = task.clone();
         report["outcome"] = json!({"type":"report"});
@@ -1198,6 +1200,14 @@ mod tests {
             (S::OK, M::GET, one, "/api/tasks/1", None),
             (S::NOT_FOUND, M::GET, one, "/api/tasks/2", None),
             (S::BAD_REQUEST, M::GET, one, "/api/tasks/x", None),
+            (S::OK, M::GET, programs, "/api/tasks/1/programs", None),
+            (
+                S::NOT_FOUND,
+                M::GET,
+                programs,
+                "/api/tasks/2/programs",
+                None,
+            ),
             (S::OK, M::GET, wait, "/api/tasks/1/wait?timeout_ms=0", None),
             (
                 S::BAD_REQUEST,

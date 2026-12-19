@@ -70,7 +70,7 @@ impl PopupCommand {
         Ok(())
     }
 
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         match self {
             Self::Exec(argv) => argv.join(" "),
             Self::Shell(command) => command.clone(),

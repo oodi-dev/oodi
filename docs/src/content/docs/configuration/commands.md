@@ -403,7 +403,7 @@ Commands:
   set-merge          Switch between merging once checks pass (auto) and by you (manual). Manual takes back a merge oodi asked for
   add-review         Add review stages after the others. A ready task goes back to review
   remove-review      Remove a review stage that hasn't started
-  clean-up           Remove the worktree, discarding changes in it, and its window
+  clean-up           Remove the worktree, discarding changes in it and stopping programs that run there, and its window
   delete             Remove a finished task or a draft from the list
   report             End this pane's task step: `done` with a summary, or (for a reviewer whose findings the implementer fixes) `findings`. Text is read from stdin when not given
   help               Print this message or the help of the given subcommand(s)
@@ -1037,7 +1037,7 @@ Arguments:
 
 #### `oodi task clean-up`
 
-Remove the worktree, discarding changes in it, and its window
+Remove the worktree, discarding changes in it and stopping programs that run there, and its window
 
 ```text
 Usage: oodi task clean-up [OPTIONS] <ID>

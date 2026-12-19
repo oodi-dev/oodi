@@ -1,4 +1,4 @@
-import type { CleanupReason, Workspace, WorkspaceAction, WorkspaceError } from '../generated/protocol';
+import type { CleanupReason, RunningProgram, Workspace, WorkspaceAction, WorkspaceError } from '../generated/protocol';
 import { cliLabel } from './agents';
 
 /** The Workspaces tab's groups, in order: stale ones sort after the rest still in use. */
@@ -109,6 +109,9 @@ export function workspaceAgentLabel(ws: Workspace): string | null {
     .join(' · ');
 }
 
+/** A running program by its window, e.g. "preview: vite". */
+export const describeProgram = (p: RunningProgram) => `${p.window}: ${p.program}`;
+
 /** A cleanup reason as a sentence. */
 export function describeReason(reason: CleanupReason): string {
   switch (reason.kind) {
@@ -121,7 +124,7 @@ export function describeReason(reason: CleanupReason): string {
         : `${commits} on its detached HEAD and no branch`;
     }
     case 'programs':
-      return `${reason.programs.map((p) => p.program).join(', ')} still running`;
+      return `${reason.programs.map(describeProgram).join(', ')} still running`;
     case 'removal':
       return reason.error;
     case 'unverified':
@@ -138,6 +141,13 @@ export type ActResult =
  */
 export function workspaceAction(id: number, action: WorkspaceAction): Promise<ActResult> {
   return sendAction(`/api/workspaces/${id}/action`, action);
+}
+
+/** The programs cleaning up task `id` stops in its worktree. */
+export async function taskPrograms(id: number): Promise<RunningProgram[]> {
+  const response = await fetch(`/api/tasks/${id}/programs`);
+  if (!response.ok) throw new Error((await response.text()) || response.statusText);
+  return (await response.json()) as RunningProgram[];
 }
 
 export function acceptReport(id: number, force: boolean): Promise<ActResult> {

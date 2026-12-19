@@ -191,7 +191,44 @@ pub enum CleanupReason {
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct RunningProgram {
     pub pane_id: Uuid,
+    /// The window it's in.
+    pub window: String,
+    /// The program's name, a command pane's command, or a chat's agent.
     pub program: String,
+}
+
+impl RunningProgram {
+    /// What runs in the pane, besides its shell.
+    pub(crate) fn in_pane(mgr: &SessionManager, pane_id: Uuid) -> Option<Self> {
+        let window = mgr
+            .sessions
+            .iter()
+            .flat_map(|s| &s.windows)
+            .find(|w| w.panes.iter().any(|p| p.id == pane_id))?;
+        let pane = mgr.find_pane(pane_id)?;
+        let program = match &pane.chat {
+            // Its foreground program is oodi's host.
+            Some(_) => mgr
+                .agent_status(pane_id)
+                .and_then(|s| s.agent)
+                .unwrap_or_else(|| "a chat's agent".into()),
+            None => pane.pty.program_label()?,
+        };
+        Some(Self {
+            pane_id,
+            window: window.name.clone(),
+            program,
+        })
+    }
+
+    /// `signal-preview: vite, server: make run`.
+    pub(crate) fn list(programs: &[Self]) -> String {
+        let names: Vec<_> = programs
+            .iter()
+            .map(|p| format!("{}: {}", p.window, p.program))
+            .collect();
+        names.join(", ")
+    }
 }
 
 /// A refused action: why, and for a refused cleanup, what would be lost.
@@ -933,7 +970,7 @@ async fn retry(state: &AppState, ws: &Workspace) -> Result<(), ActError> {
 
 /// Whether the pane's program is an agent waiting for the user, which
 /// cleanup may stop.
-fn idle_agent(mgr: &SessionManager, pane: Uuid) -> bool {
+pub(crate) fn idle_agent(mgr: &SessionManager, pane: Uuid) -> bool {
     use crate::session::AgentState;
     mgr.agent_status(pane)
         .is_some_and(|status| matches!(status.state, AgentState::Idle | AgentState::Done))
@@ -971,18 +1008,7 @@ pub async fn holds(
         .filter(|pane| {
             !idle_agent(&mgr, *pane) && !caller.runs_in(&mgr, *pane) && caller.ending != Some(*pane)
         })
-        .filter_map(|pane_id| {
-            let pane = mgr.find_pane(pane_id)?;
-            let program = match &pane.chat {
-                // Its foreground program is oodi's host.
-                Some(_) => mgr
-                    .agent_status(pane_id)
-                    .and_then(|s| s.agent)
-                    .unwrap_or_else(|| "a chat's agent".into()),
-                None => pane.pty.foreground_program()?,
-            };
-            Some(RunningProgram { pane_id, program })
-        })
+        .filter_map(|pane| RunningProgram::in_pane(&mgr, pane))
         .collect();
     if !programs.is_empty() {
         reasons.push(CleanupReason::Programs { programs });
@@ -1143,8 +1169,7 @@ pub(crate) fn describe_reasons(reasons: &[CleanupReason]) -> String {
                 }
             }
             CleanupReason::Programs { programs } => {
-                let names: Vec<&str> = programs.iter().map(|p| p.program.as_str()).collect();
-                format!("its panes run {}", names.join(", "))
+                format!("its panes run {}", RunningProgram::list(programs))
             }
             CleanupReason::Unverified { error } => {
                 format!("Git couldn't check what it would lose ({error})")
@@ -2346,6 +2371,38 @@ mod tests {
         assert_eq!(placed.interface, crate::tasks::Interface::Tui);
         // Left in its mode.
         assert!(commands.lock().unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_promoted_tasks_clean_up_stops_programs_from_before() {
+        let (state, repo) = repo().await;
+        let ws = standalone(&state, &repo, |_| {}).await;
+        let worktree = PathBuf::from(ws.worktree.clone().unwrap());
+        let command = "sleep 30; true";
+        let panes = crate::tasks::tests::leave_preview(&state, &ws, &[command]).await;
+        let task = promote(&state, ws.id, "Fix").await.unwrap();
+        state
+            .read()
+            .await
+            .tasks
+            .update(task, |t| t.phase = crate::tasks::Phase::Merged);
+        let placed = state.read().await.tasks.placed(task).unwrap();
+        // As after the merge.
+        let error = crate::tasks::clean_up(&state, &placed, false, false)
+            .await
+            .unwrap_err();
+        let named = format!("signal-preview: {command}");
+        assert!(error.contains(&named), "{error}");
+        assert!(worktree.exists());
+        assert!(state.read().await.find_pane(panes[0]).is_some());
+
+        let confirmed = crate::tasks::TaskAction::CleanUp { keep_branch: true };
+        crate::tasks::act(&state, task, confirmed).await.unwrap();
+        assert!(!worktree.exists());
+        let mgr = state.read().await;
+        assert!(mgr.find_pane(panes[0]).is_none());
+        assert!(mgr.tasks.placed(task).unwrap().cleaned_up());
     }
 
     #[tokio::test]

@@ -1723,7 +1723,8 @@ pub enum TaskAction {
         #[serde(default)]
         expected_stages: Option<Vec<ReviewStage>>,
     },
-    /// Remove the worktree and window, and the branch unless `keep_branch`.
+    /// Remove the worktree, stopping programs in it, its window, and the
+    /// branch unless `keep_branch`.
     CleanUp { keep_branch: bool },
     /// Forget a finished task or a draft.
     Delete,
@@ -4056,7 +4057,7 @@ async fn act_inner(
             if task.merge_in_flight {
                 return Err(MERGING.into());
             }
-            // Confirmed by the user, so the worktree's changes go too.
+            // Confirmed by the user, so the worktree's changes and programs go too.
             runner::clean_up(state, &task, keep_branch, true).await
         }
         TaskAction::Delete => state.read().await.tasks.remove(id),
@@ -4367,6 +4368,44 @@ pub(crate) mod tests {
             model: Some(" opus ".into()),
             effort: None,
         }
+    }
+
+    /// A window like a user's preview, whose commands run in the workspace's
+    /// worktree; returns their panes.
+    #[cfg(unix)]
+    pub(crate) async fn leave_preview(
+        state: &crate::AppState,
+        ws: &Workspace,
+        commands: &[&str],
+    ) -> Vec<Uuid> {
+        let mut mgr = state.write().await;
+        let dir = std::path::PathBuf::from(ws.worktree.as_deref().unwrap());
+        let launch = |command: &str| {
+            let command = crate::popup::PopupCommand::Shell(command.into());
+            crate::pane_exit::launch_of(Some(command), None, true).unwrap()
+        };
+        let name = Some("signal-preview".into());
+        let first = mgr
+            .create_window_with(
+                ws.session_id.unwrap(),
+                name,
+                Some(dir.clone()),
+                false,
+                launch(commands[0]),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let mut panes = vec![first];
+        for command in &commands[1..] {
+            let pane = mgr
+                .split_pane_with(first, "right", Some(dir.clone()), false, launch(command))
+                .await
+                .unwrap()
+                .unwrap();
+            panes.push(pane);
+        }
+        panes
     }
 
     #[test]

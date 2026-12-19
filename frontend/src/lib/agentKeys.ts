@@ -8,6 +8,8 @@ export interface ConfirmSpec {
   actionLabel: string;
   /** Destructive unless it says otherwise. */
   actionVariant?: 'primary' | 'destructive';
+  /** What else it ends, looked up as it opens and listed under `label`; it can't be confirmed before. */
+  lookup?: { pending: string; label: string; load: () => Promise<string[]> };
   /** A switch that changes the action, passed to `run`. */
   option?: { label: string; tip: string };
   /** What it acts on: the confirmation closes once the context names another. */

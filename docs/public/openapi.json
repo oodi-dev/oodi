@@ -3646,6 +3646,77 @@
         }
       }
     },
+    "/api/tasks/{task_id}/programs": {
+      "get": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List programs in a task's worktree",
+        "description": "The programs running in the task's worktree that `clean_up` stops, besides the task's own agents.",
+        "operationId": "list-a-tasks-programs",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "description": "Task number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The programs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunningProgram"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed ID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong access token",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request's `Host` or `Origin` isn't allowed, or the caller can't use this route (a guest token, or oodi connect)"
+          },
+          "404": {
+            "description": "No such task",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/{task_id}/wait": {
       "get": {
         "tags": [
@@ -15338,6 +15409,7 @@
         "type": "object",
         "required": [
           "pane_id",
+          "window",
           "program"
         ],
         "properties": {
@@ -15345,8 +15417,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "window": {
+            "type": "string",
+            "description": "The window it's in."
+          },
           "program": {
-            "type": "string"
+            "type": "string",
+            "description": "The program's name, a command pane's command, or a chat's agent."
           }
         }
       },
@@ -16822,7 +16899,7 @@
           },
           {
             "type": "object",
-            "description": "Remove the worktree and window, and the branch unless `keep_branch`.",
+            "description": "Remove the worktree, stopping programs in it, its window, and the\nbranch unless `keep_branch`.",
             "required": [
               "keep_branch",
               "type"

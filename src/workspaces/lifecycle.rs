@@ -262,7 +262,7 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// The live workspace other than `id` whose worktree is `path`.
-fn holder(list: &[Workspace], id: WorkspaceId, path: &Path) -> Option<WorkspaceId> {
+pub(crate) fn holder(list: &[Workspace], id: WorkspaceId, path: &Path) -> Option<WorkspaceId> {
     let path = canonical(path);
     list.iter()
         .filter(|w| w.id != id && !w.cleaned_up())
@@ -437,7 +437,7 @@ pub async fn deletion_target(
 pub struct Cleanup {
     /// Keep the branch.
     pub keep_branch: bool,
-    /// Remove the worktree with its changes.
+    /// Remove the worktree with its changes, stopping programs in it.
     pub force: bool,
     /// The branch may have been renamed, and the new name is its own.
     pub renamable: bool,
@@ -486,15 +486,10 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
     if let (Some(worktree), Some(root)) = (worktree, root) {
         // Only the repository's: setup reserves the path before adding it.
         if worktree.exists() && git::is_worktree(root, worktree).await {
-            checked_out = crate::worktree::remove_at(
-                state,
-                worktree,
-                how.force,
-                how.accept_report && how.force,
-            )
-            .await
-            .map_err(|e| e.to_string())?
-            .branch;
+            checked_out = crate::worktree::remove_at(state, worktree, how.force, how.force)
+                .await
+                .map_err(|e| e.to_string())?
+                .branch;
         } else if !worktree.exists() {
             checked_out = git::forget_worktree(root, worktree).await;
         }

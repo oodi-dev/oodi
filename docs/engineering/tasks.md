@@ -292,7 +292,14 @@ it writes back checks the task is still where it was (`finishing`, `attend`,
 `mark_launched`). A merge passes `--match-head-commit` and only
 sets `merge_requested_at`, as GitHub may queue it; the task is merged once a
 poll says so, and its cleanup doesn't force and keeps commits the merge lacks
-(`holds_branch`), so both wait for the user; a request the queue dropped
+(`holds_branch`), and refuses while programs run in the worktree
+(`worktree::blocking_program`), so all three wait for the user. Only a
+confirmed `CleanUp` forces, which closes those panes in `worktree::remove_at`
+after its checks, so a locked or shared worktree keeps them. Its confirmation
+lists them first (`runner::programs`, `GET /api/tasks/{id}/programs`).
+`RunningProgram` names the window and, for a command pane, its command
+(`PtyHandle::program_label`), which isn't handed over in an upgrade: the
+process's name stands in. A request the queue dropped
 (`pr_queued`) is cleared. The auto-merge it may turn on (`merge_armed`) is
 turned off before a fix and on cancel (`disarm`). `merge` claims the task (`merge_in_flight`, not saved) under the
 task lock, and cancel refuses while it's set, so no merge follows a cancel.

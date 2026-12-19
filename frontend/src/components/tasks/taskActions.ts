@@ -12,6 +12,7 @@ import {
   stepLabel,
   taskRefs,
 } from '../../lib/tasks';
+import { describeProgram, taskPrograms } from '../../lib/workspaces';
 import { FORGES, changeRef } from '../ForgeBadge';
 
 /** Which of the task's own actions (not its step's) its buttons offer, as its state allows. */
@@ -152,6 +153,11 @@ export function confirmCleanUp(task: Task, tasks: Task[], workspace: Workspace |
       // Unmerged, the task ends as if canceled.
       (task.phase === 'ready' && task.pr?.status !== 'merged' ? dependentsNote(task, tasks) : ''),
     actionLabel: 'Remove worktree',
+    lookup: {
+      pending: 'Checking for running programs…',
+      label: 'Stops these programs:',
+      load: async () => (await taskPrograms(task.id)).map(describeProgram),
+    },
     subject: subject(task),
   };
 }

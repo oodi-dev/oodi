@@ -384,6 +384,8 @@ pub struct PtyHandle {
     keep_open: bool,
     /// It runs a command, not a shell: its program is never at a prompt.
     runs_command: bool,
+    /// What it runs, as given. An upgrade forgets it.
+    command_line: Option<String>,
     /// The reader reached the end of the output.
     reader_done: Arc<AtomicBool>,
     /// A kept pane finished: its exit was written to its output.
@@ -475,6 +477,7 @@ impl PtyHandle {
             exit_status: Arc::default(),
             keep_open: false,
             runs_command: false,
+            command_line: None,
             reader_done: Arc::default(),
             exit_noted: AtomicBool::new(false),
             exited_at: Mutex::new(None),
@@ -502,6 +505,7 @@ impl PtyHandle {
 
     /// Run a program instead of the shell, once spawned.
     pub fn set_command(&mut self, spawn: crate::popup::Spawn) {
+        self.command_line = Some(spawn.command.title());
         self.command = Some(spawn);
         self.runs_command = true;
     }
@@ -751,6 +755,19 @@ impl PtyHandle {
                 unix::is_shell(name) || self.shell_name.as_deref() == Some(name)
             });
         (!shell).then(|| name.unwrap_or_else(|| "a program".into()))
+    }
+
+    /// `foreground_program` as shown to people: a command pane's command on
+    /// one line, not the shell wrapping it.
+    pub fn program_label(&self) -> Option<String> {
+        let program = self.foreground_program()?;
+        Some(match &self.command_line {
+            Some(line) => {
+                let line: Vec<&str> = line.split_whitespace().collect();
+                crate::tasks::trimmed(&line.join(" "), 200)
+            }
+            None => program,
+        })
     }
 
     /// `effective_cwd`, unless it's on another host.

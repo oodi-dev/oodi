@@ -125,5 +125,7 @@ test('reasons read as sentences', () => {
     '1 commit only on ws-1, which cleanup deletes',
   );
   expect(describeReason({ kind: 'unverified', error: 'boom' })).toBe("Git couldn't check what it would lose: boom");
-  expect(describeReason({ kind: 'programs', programs: [{ pane_id: 'p', program: 'vim' }] })).toBe('vim still running');
+  expect(describeReason({ kind: 'programs', programs: [{ pane_id: 'p', window: 'edit', program: 'vim' }] })).toBe(
+    'edit: vim still running',
+  );
 });

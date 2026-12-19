@@ -12,7 +12,7 @@ import type { ConfirmSpec } from '../lib/agentKeys';
 /**
  * The Agents view's confirmation: `y` confirms, `n` and `esc` refuse, and
  * focus starts on refusing, so Enter is safe. `option` adds a switch, whose
- * value `onConfirm` gets.
+ * value `onConfirm` gets; `lookup` holds confirming until what it found is shown.
  */
 export function ConfirmDialog({
   spec,
@@ -31,6 +31,24 @@ export function ConfirmDialog({
   const descriptionId = useId();
   const isOpen = spec !== null;
   const title = spec?.title;
+  const lookup = spec?.lookup;
+  const load = useRef(lookup?.load);
+  load.current = lookup?.load;
+  const [found, setFound] = useState<{ items: string[] } | { error: string } | null>(null);
+  const items = found && 'items' in found ? found.items : null;
+  const waiting = !!lookup && !items;
+  useEffect(() => {
+    if (!isOpen || !load.current) return;
+    let current = true;
+    load.current().then(
+      (items) => current && setFound({ items }),
+      (error: unknown) => current && setFound({ error: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => {
+      current = false;
+      setFound(null);
+    };
+  }, [isOpen, title]);
   useEffect(() => {
     if (!isOpen) return;
     setOn(false);
@@ -57,7 +75,7 @@ export function ConfirmDialog({
           onClose();
         } else if (e.key === 'y') {
           e.preventDefault();
-          onConfirm(on);
+          if (!waiting) onConfirm(on);
         }
       }}
       data-agent-confirm
@@ -70,6 +88,28 @@ export function ConfirmDialog({
               <Text id={descriptionId} className="[overflow-wrap:anywhere]">
                 {spec?.description}
               </Text>
+              {lookup && (
+                <div role="status" className="[overflow-wrap:anywhere]" data-confirm-lookup>
+                  {!found && (
+                    <Text type="supporting" color="secondary">
+                      {lookup.pending}
+                    </Text>
+                  )}
+                  {found && 'error' in found && <Text>Can&apos;t check what it stops: {found.error}</Text>}
+                  {!!items?.length && (
+                    <>
+                      <Text type="label">{lookup.label}</Text>
+                      <ul className="list-disc pl-5">
+                        {items.map((item, i) => (
+                          <li className="btm-mono" key={i}>
+                            {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
               {children}
               {spec?.option && (
                 <Switch
@@ -94,6 +134,7 @@ export function ConfirmDialog({
               <Button
                 label={spec?.actionLabel ?? ''}
                 variant={spec?.actionVariant ?? 'destructive'}
+                isDisabled={waiting}
                 onClick={() => onConfirm(on)}
               />
             </HStack>
