@@ -173,6 +173,11 @@ export function paneRectStyle(rect: Bounds) {
   };
 }
 
+/** A surface over a pane, which draws the hairline of the terminal it hides. Without a rect, it fills its parent. */
+export function surfaceRectStyle(rect: Bounds | null | undefined) {
+  return rect ? { ...paneRectStyle(rect), boxShadow: PANE_HAIRLINE } : { inset: 0 };
+}
+
 /** Absolute position for a divider's touch target, centered in its gap. */
 export function dividerStyle(divider: Divider) {
   const along = `calc(${divider.position / 100} * (100% + ${PANE_GAP}) - ${PANE_GAP} / 2)`;

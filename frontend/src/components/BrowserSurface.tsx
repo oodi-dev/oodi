@@ -25,7 +25,7 @@ import { IS_MAC, RESERVED_CMD_KEYS } from '../lib/nvimKeys';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { paneRectStyle } from '../state/layout';
+import { surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
 
@@ -433,7 +433,7 @@ export function BrowserSurface({
       gap={0}
       className="absolute overflow-hidden"
       style={{
-        ...(rect ? paneRectStyle(rect) : { inset: 0 }),
+        ...surfaceRectStyle(rect),
         // Mirrors TerminalPane's focus line.
         borderTop: `2px solid ${zoomed ? theme.magenta : focused ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 30,

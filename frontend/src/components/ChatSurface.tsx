@@ -156,7 +156,7 @@ export function ChatSurface({
   rect: LayoutRect;
   visible: boolean;
   focused: boolean;
-  /** Another pane is active. */
+  /** Whether another pane is active; unset outside a window, where `focused` sets the line. */
   inactive?: boolean;
   zoomed: boolean;
   config: ClientConfig | null;
@@ -254,7 +254,7 @@ export function ChatSurface({
       style={{
         position: 'absolute',
         ...paneRectStyle(rect),
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
+        borderTop: `2px solid ${zoomed ? theme.magenta : (inactive === undefined ? focused : !inactive) ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 31,
         display: 'flex',
         flexDirection: 'column',

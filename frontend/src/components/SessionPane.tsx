@@ -29,6 +29,7 @@ import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
+import { filledBy, useOnePane } from '../hooks/useOnePane';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
 interface Props {
@@ -85,9 +86,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // Phones get PhoneDock in place of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);
   // Narrow screens and phones show only the active pane, as if zoomed (locally), with a minimap to switch.
-  const onePane = narrow || phone;
-  const zoomedPaneId =
-    activeWindow?.zoomed_pane ?? (onePane && (activeWindow?.panes.length ?? 0) > 1 ? activePaneId : null);
+  const onePane = useOnePane();
+  const zoomedPaneId = filledBy(activeWindow, onePane);
   const focusedPane = activeWindow?.panes.find((pane) => pane.id === (zoomedPaneId ?? activePaneId));
   // A popup over the active pane, else the newest over another pane of the window.
   const popups = useStore((s) => s.popups);

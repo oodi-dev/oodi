@@ -716,12 +716,18 @@ try {
   await shows(page, claude, 'You said: keep focus');
   await waitState(page, claude, 'done');
   assert(await composer(page, claude).evaluate((input) => input === document.activeElement), 'the input lost focus');
-  // So does a popup over the chat's pane, once it closes.
+  // So does a popup over the chat's pane, once it closes. Behind it, the pane stays the active one.
+  const focusLine = () => surface(page, claude).evaluate((el) => getComputedStyle(el).borderTopColor);
+  const activeLine = await focusLine();
+  const popupDone = join(agents, 'popup-done');
   const popup = await page.request.post(`${url}/api/panes/${claude}/popup`, {
-    data: { command: { shell: 'sleep 1' } },
+    data: { command: { shell: `until [ -e '${popupDone}' ]; do sleep 0.1; done` } },
   });
   assert(popup.ok(), await popup.text());
   await page.waitForSelector('dialog[open] [data-popup]');
+  await page.waitForFunction(() => document.activeElement?.closest('[data-popup]') != null);
+  assert.equal(await focusLine(), activeLine, 'the focus line behind a popup');
+  writeFileSync(popupDone, '');
   await page.waitForSelector('dialog[open] [data-popup]', { state: 'detached' });
   await until('the input focused after the popup', () =>
     composer(page, claude).evaluate((input) => input === document.activeElement),
