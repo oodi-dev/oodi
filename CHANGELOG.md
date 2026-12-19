@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.257] - 2026-12-19
+
 ### Added
 
 - Tasks notify you when an agent ends a turn waiting on background work,
