@@ -1180,6 +1180,17 @@ async fn planner_options_require_a_new_planner_and_valid_values() {
 }
 
 #[tokio::test]
+async fn legacy_log_planner_news_uses_task_numbers() {
+    let (_scratch, state, _, mine, _) = app().await;
+    let unheard = super::Heard {
+        task: 7,
+        entry: "## #7 Fix #8: done\n\nSee #8.\n".into(),
+    };
+    let news = super::planner::news(&state, mine, &[unheard]).await;
+    assert!(news.contains("## T7 Fix #8: done\n\nSee #8."), "{news}");
+}
+
+#[tokio::test]
 async fn a_refused_restart_changes_nothing() {
     let (_scratch, state, pane, mine, _) = app().await;
     let ws = plan_in(&state, pane, mine).await;
