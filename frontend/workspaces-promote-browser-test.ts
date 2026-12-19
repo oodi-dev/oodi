@@ -240,9 +240,13 @@ try {
     const pane = ws.agent!.pane_id!;
     const hold = path.join(agents, 'hold-implementer');
     writeFileSync(hold, '');
-    const promoted = await rest('POST', '/api/workspaces/1/action', { type: 'promote', task: { title: 'Again', implementer: { cli: 'claude' }, stages: [] } });
-    assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
-    const id = promoted.body.owner.task as number;
+    const oodi = path.resolve(import.meta.dir, '..', process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'oodi');
+    const output = execFileSync(oodi, ['workspace', 'promote', '1', '--title', 'Again'], {
+      env: { ...process.env, OODI_PANE_ID: '', OODI_API_URL: process.env.OODI_TEST_BACKEND_URL ?? url },
+      encoding: 'utf8',
+    });
+    const id = (await rest('GET', '/api/workspaces/1')).body.owner.task as number;
+    assert.equal(output, `${id}\n`);
     const again = await until(async () => await task(page, id), 'the task never showed');
     assert(again.steps[0].adopted);
     // Mid-turn, held before it changes anything.
