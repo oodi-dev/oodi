@@ -178,7 +178,7 @@ writeConfig('[tasks]\ninterface = "tui"\n');
 
 const browser = await launchBrowser();
 // Too narrow to split the task detail (see the split below).
-const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1150, height: 900 } });
 const page = await context.newPage();
 const headers = { Authorization: `Bearer ${token}` };
 // New task is at the header's end, where toasts show: dismiss them first.
@@ -342,13 +342,19 @@ try {
   const reviewer = readFileSync(path.join(agents, 'reviewer-pane'), 'utf8').trim();
   const detail = page.locator('[data-task-detail="1"]');
   await detail.getByText('Which greeting?').first().waitFor();
-  // The waiting reviewer's terminal, under the actions, at the detail's full width.
+  // The waiting reviewer's terminal, under the actions, at the detail's full width inside its padding.
   const panel = detail.locator(`[data-task-agent-panel="${reviewer}"]`);
   const agentBox = detail.locator(`[data-task-agent="${reviewer}"]`);
   await agentBox.getByText('Which greeting?').waitFor();
   const terminalBox = (await agentBox.boundingBox())!;
-  const detailWidth = await detail.evaluate((el) => el.clientWidth);
-  assert(Math.abs(terminalBox.width - detailWidth) < 1, 'the terminal takes the full width');
+  const detailWidth = await detail.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  });
+  assert(
+    Math.abs(terminalBox.width - detailWidth) < 1,
+    `the terminal takes the full width: ${JSON.stringify({ terminalBox, detailWidth })}`,
+  );
   const factsBox = (await detail.getByText('Repository', { exact: true }).boundingBox())!;
   assert(terminalBox.y < factsBox.y, 'the terminal is above the facts');
   // Its header names the agent, its role, and where it runs.
@@ -458,9 +464,9 @@ try {
   await page.setViewportSize({ width: 1470, height: 900 });
   await until(isSplit, 'the details never split');
   assert(await page.locator('[data-task-list]').isVisible(), 'the list is shown');
-  // As on a 13" laptop: the sidebar and list leave the detail about 830px.
+  // As on a 13" laptop: the sidebar and list leave the detail about 890px.
   const detailColumn = await detail.evaluate((el) => el.parentElement!.clientWidth);
-  assert(detailColumn > 800 && detailColumn < 870, `the detail column is ${detailColumn}px`);
+  assert(detailColumn > 860 && detailColumn < 920, `the detail column is ${detailColumn}px`);
   const [splitDetail, splitDetails, splitAgent] = [
     (await detail.boundingBox())!,
     (await details.boundingBox())!,
@@ -505,7 +511,7 @@ try {
   await page.mouse.wheel(0, 120);
   await until(async () => (await terminalWheels()) > wheelsBefore, 'the wheel never reached the split terminal');
   // Narrower, stacked again, with the same terminal and socket.
-  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.setViewportSize({ width: 1150, height: 900 });
   await sidebar(false);
   await until(async () => !(await isSplit()), 'the details never stacked again');
   await pty.until(boxGrid, 'the stacked terminal sizes the pane');
@@ -2184,7 +2190,7 @@ try {
     await page.locator('[data-task-list]').waitFor();
     await settled(page);
     assert(await focused(`[data-task-row="${rowIds[0]}"] button`), 'back on its row');
-    await page.setViewportSize({ width: 1200, height: 600 });
+    await page.setViewportSize({ width: 1150, height: 600 });
 
     // Finished tasks show a batch at a time: Show more, or Down from the last one shown, renders the next.
     await page.evaluate(async () => {
@@ -2222,7 +2228,7 @@ try {
       await press('Enter');
       await poll(async () => (await finishedRows.count()) > shownNow, { message: 'Show more showed more' });
     }
-    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.setViewportSize({ width: 1150, height: 900 });
 
     // The task detail's keys: i focuses the agent, a double esc comes back, R restarts the step.
     writeFileSync(holdImplementer, '');

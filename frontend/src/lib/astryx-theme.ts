@@ -158,6 +158,8 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
     teal: palette.brightCyan,
     yellow: palette.yellow,
   };
+  // The neutral theme fixes it at 28px.
+  tokens['--radius-chat'] = 'var(--radius-container)';
   for (const [name, color] of Object.entries(colors)) {
     tokens[`--color-background-${name}` as TokenName] = mix(background, color, 0.18);
     tokens[`--color-border-${name}` as TokenName] = readableColor(color, surface, 3);
@@ -172,6 +174,8 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
       heading: { family: UI_SANS, fallbacks: SANS_FALLBACKS },
       code: { family: fontFamily, fallbacks: FONT_FALLBACKS },
     },
+    // 4px controls and 6px panels, beside square panes.
+    radius: { base: 4, multiplier: 0.5 },
     // 5 ms (Astryx rounds to 5), not 0: a 0s transition fires no `transitionend`, which its toasts wait for to leave.
     ...(animations ? {} : { motion: { fast: 5, medium: 5, ratio: 1 } }),
     tokens,

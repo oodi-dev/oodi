@@ -217,9 +217,9 @@ export function EpicPage({
   if (editor.pane) {
     const pane = editor.pane;
     return (
-      <VStack gap={2} className="min-h-0 min-w-0 flex-1" data-epic-page={epic.id} data-epic-editor>
-        {back}
-        <HStack gap={2} vAlign="center">
+      <VStack gap={0} className="min-h-0 min-w-0 flex-1" data-epic-page={epic.id} data-epic-editor>
+        {back && <div className="px-4 pt-2">{back}</div>}
+        <HStack gap={2} vAlign="center" className="border-b border-border px-4 py-2">
           <Text type="large" hasTabularNumbers maxLines={1} className="min-w-0 flex-1">
             E{epic.id} {epic.title}
           </Text>

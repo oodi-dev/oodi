@@ -12,6 +12,14 @@ actions, saved state, and API types can change in any release.
 
 - Workspace badges show a task as `T17` instead of `Task T17`
   ([#516](https://github.com/oodi-dev/oodi/pull/516)).
+- Panes sit flush, with hairlines between them instead of gaps. A line along
+  the top marks the active pane, and the others are slightly dimmed. The
+  Agents view follows suit, with live panes filling its width and height, and
+  corners are sharper throughout
+  ([#515](https://github.com/oodi-dev/oodi/pull/515)).
+- `pane-switch-border` animates the new top line. Its `trace` style is gone:
+  use `wipe`, `sweep`, or `none`
+  ([#515](https://github.com/oodi-dev/oodi/pull/515)).
 
 ## [0.0.258] - 2026-12-19
 

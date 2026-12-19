@@ -8,7 +8,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { paneRectStyle } from '../state/layout';
+import { surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import {
   getCursorAnimationDuration,
@@ -614,12 +614,12 @@ export function NvimSurface({
       className="btm-mono"
       inert={!visible}
       aria-hidden={!visible}
+      data-pane-tinted={!focused || undefined}
       style={{
         position: 'absolute',
-        ...(rect ? paneRectStyle(rect) : { inset: 0 }),
-        // Mirrors TerminalPane's border.
-        border: `1px solid ${zoomed ? theme.magenta : focused ? theme.blue : theme.selectionBackground}`,
-        borderRadius: 'var(--radius-container)',
+        ...surfaceRectStyle(rect),
+        // Mirrors TerminalPane's focus line.
+        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 30,
         overflow: 'hidden',
         visibility: visible ? undefined : 'hidden',

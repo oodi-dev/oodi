@@ -59,11 +59,11 @@ pub const DEFAULT_BACKDROP_DIM: f32 = 0.5;
 pub const DEFAULT_POPUP_OPACITY: f32 = 0.85;
 /// Blur radius in pixels behind editor popups.
 pub const DEFAULT_POPUP_BLUR: f32 = 2.0;
-/// Background opacity of the side bar and status bar.
+/// Background opacity of the side bar, status bar, and Agents view.
 pub const DEFAULT_TOOLBAR_OPACITY: f32 = 0.0;
-/// Blur radius in pixels behind the side bar and status bar.
+/// Blur radius in pixels behind the side bar, status bar, and Agents view.
 pub const DEFAULT_TOOLBAR_BLUR: f32 = 40.0;
-/// Saturation multiplier behind the side bar and status bar.
+/// Saturation multiplier behind the side bar, status bar, and Agents view.
 pub const DEFAULT_TOOLBAR_SATURATE: f32 = 1.0;
 /// Default pane-switch border-draw style (`"none"` disables it). The style
 /// registry lives in the frontend (`lib/paneSwitchBorder.ts`); an unknown name
@@ -1678,21 +1678,21 @@ pub struct FileConfig {
     /// blur. Defaults to 2.0.
     #[serde(rename = "popup-blur")]
     pub popup_blur: Option<f32>,
-    /// Background opacity of the side bar and status bar: 0.0 = clear, 1.0 =
+    /// Background opacity of the side bar, status bar, and Agents view: 0.0 = clear, 1.0 =
     /// opaque. Defaults to 0.0.
     #[serde(rename = "toolbar-opacity")]
     pub toolbar_opacity: Option<f32>,
-    /// Blur radius in pixels behind the side bar and status bar. 0 = no blur.
+    /// Blur radius in pixels behind the side bar, status bar, and Agents view. 0 = no blur.
     /// Defaults to 40.0.
     #[serde(rename = "toolbar-blur")]
     pub toolbar_blur: Option<f32>,
-    /// Saturation multiplier behind the side bar and status bar: 0.0 =
+    /// Saturation multiplier behind the side bar, status bar, and Agents view: 0.0 =
     /// grayscale, 1.0 = unchanged. Defaults to 1.0.
     #[serde(rename = "toolbar-saturate")]
     pub toolbar_saturate: Option<f32>,
-    /// Border-draw effect played on the pane you switch to: `"none"`, `"trace"`
-    /// (counter-clockwise perimeter draw), `"sweep"` (clockwise conic sweep), or
-    /// `"wipe"` (diagonal gradient wipe). A pure-CSS accent; the style registry lives in the frontend and an
+    /// How the line along the top of the pane you switch to is drawn: `"none"`,
+    /// `"wipe"` (right to left), or `"sweep"` (left to right, with a bright
+    /// edge). The style registry lives in the frontend and an
     /// unknown name falls back there. Disabled entirely when
     /// `animations = false`. Defaults to `"wipe"`.
     #[serde(rename = "pane-switch-border")]
@@ -2715,11 +2715,11 @@ pub struct ClientConfig {
     pub popup_opacity: f32,
     /// Blur radius in pixels behind editor popups (0–50).
     pub popup_blur: f32,
-    /// Background opacity of the side bar and status bar (0–1).
+    /// Background opacity of the side bar, status bar, and Agents view (0–1).
     pub toolbar_opacity: f32,
-    /// Blur radius in pixels behind the side bar and status bar (0–80).
+    /// Blur radius in pixels behind the side bar, status bar, and Agents view (0–80).
     pub toolbar_blur: f32,
-    /// Saturation multiplier behind the side bar and status bar (0–3).
+    /// Saturation multiplier behind the side bar, status bar, and Agents view (0–3).
     pub toolbar_saturate: f32,
     /// Resolved pane-switch border-draw style, or `null` when disabled (`"none"`
     /// in the file). The frontend also gates this on `animations`.
@@ -3291,16 +3291,16 @@ pub fn generate_config_toml() -> String {
 # popup-opacity = {DEFAULT_POPUP_OPACITY:.2}
 # popup-blur = {DEFAULT_POPUP_BLUR:.1}
 
-# The side bar and status bar: background opacity (0.0-1.0), blur radius in
-# pixels (0-80), and saturation of what shows through (0.0-3.0).
+# The side bar, status bar, and Agents view: background opacity (0.0-1.0),
+# blur radius in pixels (0-80), and saturation of what shows through
+# (0.0-3.0).
 # toolbar-opacity = {DEFAULT_TOOLBAR_OPACITY:.2}
 # toolbar-blur = {DEFAULT_TOOLBAR_BLUR:.1}
 # toolbar-saturate = {DEFAULT_TOOLBAR_SATURATE:.2}
 
-# Border-draw effect played on the switched-to pane (pure CSS). Disabled
+# How the line along the top of the switched-to pane is drawn. Disabled
 # entirely when `animations = false`.
-# "none" | "trace" (counter-clockwise perimeter) | "sweep" (clockwise conic)
-# | "wipe" (diagonal gradient)
+# "none" | "wipe" (right to left) | "sweep" (left to right, with a bright edge)
 # pane-switch-border = "{DEFAULT_PANE_SWITCH_BORDER_STYLE}"
 
 # Seconds for the pane-switch border draw to complete (lower = faster).

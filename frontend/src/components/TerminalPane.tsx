@@ -5,7 +5,7 @@ import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/st
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { paneRectStyle } from '../state/layout';
+import { PANE_HAIRLINE, paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
 import { mix, withAlpha } from '../lib/chrome-colors';
@@ -217,7 +217,7 @@ export function TerminalPane({
     term?.setTransparent(allowTransparency);
   }, [allowTransparency, term]);
 
-  // One-shot border-draw effect on the pane you switch to (`pane-switch-border`,
+  // One-shot draw of the focus line on the pane you switch to (`pane-switch-border`,
   // style-selectable, `wipe` by default; null = disabled). Pure CSS, keyed
   // on this nonce so the element remounts and replays on every activation:
   // pane-to-pane nav, and a window/session switch (where the newly active pane
@@ -228,7 +228,7 @@ export function TerminalPane({
   const paneSwitchBorderSpeed = getPaneSwitchBorderSpeed(config);
   const [borderTraceNonce, setBorderTraceNonce] = useState(0);
   const prevIsActiveForBorderTrace = useRef(isActive);
-  // Layout effect so the ring is hidden before the first paint of an activation.
+  // Layout effect so the line is hidden before the first paint of an activation.
   useLayoutEffect(() => {
     const wasActive = prevIsActiveForBorderTrace.current;
     prevIsActiveForBorderTrace.current = isActive;
@@ -348,7 +348,6 @@ export function TerminalPane({
         .find((pane) => pane.id === paneId)?.unread ?? null,
   );
 
-  const accentGlow = withAlpha(borderColor, 0.2);
   // A quick connect (a new pane, a reconnect) shows no label, which would
   // only flash by.
   const [slowConnection, setSlowConnection] = useState(false);
@@ -364,6 +363,7 @@ export function TerminalPane({
     <div
       ref={outerRef}
       data-pane-id={paneId}
+      data-pane-inactive={!isActive || undefined}
       onMouseDown={onMouseDown}
       style={{
         // Panes of inactive windows stay mounted but hidden (the keep-alive
@@ -375,14 +375,12 @@ export function TerminalPane({
         flexDirection: 'column',
         position: 'absolute',
         ...paneRectStyle(rect),
-        border: `1px solid ${isActive || isZoomed ? 'transparent' : borderColor}`,
-        borderRadius: 'var(--radius-container)',
+        boxShadow: PANE_HAIRLINE,
         overflow: 'hidden',
         caretColor: 'transparent',
         // A zoomed pane fills the grid and must paint over the panes it covers
-        // (which stay mounted). Above dividers' zIndex of 10.
+        // (which stay mounted).
         zIndex: isZoomed ? 20 : undefined,
-        transition: animations ? 'border-color .15s ease, background .15s ease' : undefined,
       }}
     >
       {connection !== 'connected' && (slowConnection || connectionError) && (
@@ -427,17 +425,15 @@ export function TerminalPane({
           owner={ownerName}
         />
       )}
-      {/* Focus ring — only rendered on the active/zoomed pane so mounting it
+      {/* Focus line, along the top edge — only rendered on the active/zoomed pane so mounting it
           replays btm-bloom on every focus change without needing a key trick. */}
       {(isActive || isZoomed) && (
         <div
           style={{
             position: 'absolute',
-            inset: 0,
-            border: `1.5px solid ${borderColor}`,
-            // Concentric inside the pane's 1px border.
-            borderRadius: 'max(0px, calc(var(--radius-container) - 1px))',
-            boxShadow: `0 0 0 1px ${borderColor}, 0 0 26px ${accentGlow}`,
+            inset: '0 0 auto',
+            height: 2,
+            background: borderColor,
             pointerEvents: 'none',
             animation: animations ? 'btm-bloom .3s cubic-bezier(.2,.8,.2,1)' : undefined,
             visibility: borderPlaying ? 'hidden' : undefined,
@@ -445,9 +441,9 @@ export function TerminalPane({
           }}
         />
       )}
-      {/* One-shot pane-switch border draw. Keyed on the nonce so React remounts
+      {/* One-shot pane-switch draw. Keyed on the nonce so React remounts
           it (restarting its CSS animation) on each activation. It draws the
-          focus ring itself, which stays hidden until the draw unmounts. */}
+          focus line itself, which stays hidden until the draw unmounts. */}
       {borderPlaying && (isActive || isZoomed) && (
         <PaneBorderDraw
           key={borderTraceNonce}

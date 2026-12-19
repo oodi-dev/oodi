@@ -29,6 +29,7 @@ import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { DIVIDER_TOUCH_TARGET } from '../hooks/useSidebarResize';
 import { useDividerDrag } from '../hooks/useDividerDrag';
 import { useLayoutMotion } from '../hooks/useLayoutMotion';
+import { filledBy, useOnePane } from '../hooks/useOnePane';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
 interface Props {
@@ -85,9 +86,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // Phones get PhoneDock in place of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);
   // Narrow screens and phones show only the active pane, as if zoomed (locally), with a minimap to switch.
-  const onePane = narrow || phone;
-  const zoomedPaneId =
-    activeWindow?.zoomed_pane ?? (onePane && (activeWindow?.panes.length ?? 0) > 1 ? activePaneId : null);
+  const onePane = useOnePane();
+  const zoomedPaneId = filledBy(activeWindow, onePane);
   const focusedPane = activeWindow?.panes.find((pane) => pane.id === (zoomedPaneId ?? activePaneId));
   // A popup over the active pane, else the newest over another pane of the window.
   const popups = useStore((s) => s.popups);
@@ -347,6 +347,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 visible={visible && chatShown}
                 // A popup has the keyboard; its closing refocuses the input.
                 focused={isActive && !popupOpen}
+                inactive={!isActive}
                 zoomed={isZoomed}
                 config={config}
                 send={send}
@@ -418,6 +419,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             className={DIVIDER_TOUCH_TARGET}
             // Final positions, ahead of the boxes still moving there.
             data-settling={settling || undefined}
+            // Above the surfaces over panes, whose edges its hit area overlaps.
             style={
               divider.orientation === 'vertical'
                 ? {
@@ -427,7 +429,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     width: '8px',
                     cursor: 'col-resize',
                     pointerEvents: settling ? 'none' : undefined,
-                    zIndex: 10,
+                    zIndex: 32,
                   }
                 : {
                     position: 'absolute',
@@ -436,7 +438,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     height: '8px',
                     cursor: 'row-resize',
                     pointerEvents: settling ? 'none' : undefined,
-                    zIndex: 10,
+                    zIndex: 32,
                   }
             }
           />
@@ -531,7 +533,6 @@ function PaneGhost({ from, to, color, onDone }: { from: Bounds; to: Bounds; colo
         position: 'absolute',
         ...paneRectStyle(to),
         border: `1px solid ${color}`,
-        borderRadius: 'var(--radius-container)',
         pointerEvents: 'none',
       }}
     />

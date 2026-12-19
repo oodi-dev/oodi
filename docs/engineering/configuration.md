@@ -108,8 +108,8 @@ core's `logicalViewportSize` is that size times the capped device pixel ratio.
 the whole `wallpaper_shaders` stack. GPU failure leaves the image or the theme background visible.
 Core rendering has no telemetry collector.
 
-`PANE_BORDER_STYLES` in `lib/paneSwitchBorder.ts` is a CSS-masked one-shot border
-draw on the pane you switch to, controlled by `pane-switch-border` and
+`PANE_BORDER_STYLES` in `lib/paneSwitchBorder.ts` is a CSS-masked one-shot
+draw of the focus line on the pane you switch to, controlled by `pane-switch-border` and
 `pane-switch-border-speed`. Unknown border IDs fall back in the frontend, and `animations = false` disables
 both animated shader and border effects.
 

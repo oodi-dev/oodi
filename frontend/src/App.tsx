@@ -58,6 +58,7 @@ import { terminalColorMode } from './lib/astryx-theme';
 import { hasShaderWallpaper } from './lib/wallpaperCatalog';
 import { desktopVersionMismatch, setDesktopColorScheme } from './lib/desktopApp';
 import { dismissNotification } from './lib/notifications';
+import { filledBy, useOnePane } from './hooks/useOnePane';
 import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { MobileKeyBar } from './components/MobileKeyBar';
@@ -179,9 +180,8 @@ function AppInner({
   const nvimPane = allSessions.flatMap((s) => s.windows.flatMap((w) => w.panes)).find((p) => p.id === nvimPaneId);
   const nvimInActiveWindow = !!activeWindow?.panes.some((p) => p.id === nvimPaneId);
   const nvimShownRect = nvimInActiveWindow && nvimRect?.paneId === nvimPaneId ? nvimRect : null;
-  const focusPaneId = activeWindow
-    ? (activeWindow.zoomed_pane ?? activeWindow.panes[activeWindow.active_pane]?.id)
-    : null;
+  const zoomedPaneId = filledBy(activeWindow, useOnePane());
+  const focusPaneId = zoomedPaneId ?? activeWindow?.panes[activeWindow.active_pane]?.id ?? null;
   // Close the surface when its pane is killed.
   const nvimPaneGone = nvimOpen && !nvimPane;
   useEffect(() => {
@@ -289,7 +289,7 @@ function AppInner({
                   paneId={nvimPaneId}
                   rect={nvimOpen ? nvimShownRect : null}
                   focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                  zoomed={activeWindow?.zoomed_pane === nvimPaneId}
+                  zoomed={zoomedPaneId !== null && zoomedPaneId === nvimPaneId}
                   onActivate={() => {
                     if (activeSessionId && nvimPaneId)
                       send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
@@ -306,7 +306,7 @@ function AppInner({
                   paneId={vscodePaneId}
                   rect={vscodeOpen ? vscodeShownRect : null}
                   focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                  zoomed={activeWindow?.zoomed_pane === vscodePaneId}
+                  zoomed={zoomedPaneId !== null && zoomedPaneId === vscodePaneId}
                   onActivate={() => {
                     if (activeSessionId && vscodePaneId)
                       send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
@@ -319,7 +319,7 @@ function AppInner({
                   open={browserOpen}
                   rect={browserOpen ? browserShownRect : null}
                   focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                  zoomed={activeWindow?.zoomed_pane === browserPaneId}
+                  zoomed={zoomedPaneId !== null && zoomedPaneId === browserPaneId}
                   onActivate={() => {
                     if (activeSessionId && browserPaneId)
                       send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });

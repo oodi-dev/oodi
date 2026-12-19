@@ -1162,8 +1162,14 @@ export function ConfigPage({ config, send, request }: Props) {
         0.5,
         "Completions, hovers, and pickers in the editors, and Neovim floats made translucent by 'winblend'.",
       ),
-      withTerms(range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar and status bar.'), TOOLBAR_TERMS),
-      withTerms(range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar and status bar.'), TOOLBAR_TERMS),
+      withTerms(
+        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, status bar, and Agents view.'),
+        TOOLBAR_TERMS,
+      ),
+      withTerms(
+        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, status bar, and Agents view.'),
+        TOOLBAR_TERMS,
+      ),
       withTerms(
         range(
           'toolbarSaturate',
@@ -1171,17 +1177,17 @@ export function ConfigPage({ config, send, request }: Props) {
           0,
           3,
           0.05,
-          'Of what shows through the side bar and status bar.',
+          'Of what shows through the side bar, status bar, and Agents view.',
         ),
         TOOLBAR_TERMS,
       ),
       choose(
         'paneSwitchBorderStyle',
-        'Pane switch border animation',
+        'Pane switch animation',
         [none, ...PANE_BORDER_STYLES.map((item) => ({ value: item.id, label: item.label }))],
-        'Drawn around the pane you switch to, unless Animations is off.',
+        'Draws the line along the top of the pane you switch to, unless Animations is off.',
       ),
-      range('paneSwitchBorderSpeed', 'Border duration (s)', 0.05, 1, 0.01, undefined, paneBorderOff),
+      range('paneSwitchBorderSpeed', 'Pane switch duration (s)', 0.05, 1, 0.01, undefined, paneBorderOff),
     ],
     keybinds: bindingRows.map((row) => {
       const field = row.group === 'agents' ? 'agentsKeyOverrides' : 'keyOverrides';

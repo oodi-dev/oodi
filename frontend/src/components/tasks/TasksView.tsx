@@ -1464,7 +1464,7 @@ export function TasksView({
   );
 
   return (
-    <HStack ref={rootRef} gap={4} className="h-full min-h-0" vAlign="stretch" data-task-view>
+    <HStack ref={rootRef} gap={0} className="h-full min-h-0" vAlign="stretch" data-task-view>
       {keys.confirm}
       <NewTaskDialog
         isOpen={!!editing}
@@ -1507,7 +1507,9 @@ export function TasksView({
       />
       {showList && (
         <VStack
-          className={narrow ? 'min-w-0 flex-1 overflow-auto' : 'w-80 shrink-0 overflow-auto'}
+          className={
+            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+          }
           gap={3}
           tabIndex={-1}
           data-task-list
@@ -1524,7 +1526,13 @@ export function TasksView({
         </VStack>
       )}
       {showTimeline && (
-        <VStack className="min-w-0 flex-1" gap={3} tabIndex={-1} data-agent-section="timeline" data-agent-section-tabs>
+        <VStack
+          className="min-w-0 flex-1 p-4"
+          gap={3}
+          tabIndex={-1}
+          data-agent-section="timeline"
+          data-agent-section-tabs
+        >
           {toolbar}
           {shown.length > 0 && (
             <TaskTimeline
@@ -1554,7 +1562,7 @@ export function TasksView({
         // The container the detail's split measures: the list or timeline may take part of the width. A size
         // container, as the stacked agent takes its height; flex-1 and the row's stretch give it both sizes.
         <div
-          className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col"
+          className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
           data-agent-section="detail"
           data-agent-section-tabs
@@ -1597,7 +1605,7 @@ export function TasksView({
               }
             />
           ) : (
-            <VStack className="min-h-0 flex-1 overflow-auto" gap={4}>
+            <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
               {nothing && empty}
             </VStack>
           )}

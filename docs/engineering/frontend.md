@@ -6,7 +6,21 @@ Astryx provides the app shell, navigation, forms, dialogs, tabs, and notificatio
 Follow `frontend/AGENTS.md` and inspect component docs with `cd frontend && bunx
 astryx component <Name>`. `OodiTheme.tsx` derives the Astryx theme from the
 resolved terminal palette and font family, including settings previews; semantic
-colors and contrast belong in `lib/astryx-theme.ts`.
+colors and contrast belong in `lib/astryx-theme.ts`, as does the radius scale:
+4px controls and 6px panels, half Astryx's default.
+
+A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
+between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
+bars. The active pane has a 2px line along its top, magenta while zoomed, which
+surfaces over a pane repeat as their top border. Surfaces also draw the hairline
+(`surfaceRectStyle`), as the terminal under an editor or browser is transparent.
+The rest fade their text and shift their background toward it
+(`--btm-inactive-*` in `index.css`): terminals by CSS on `[data-pane-inactive]`,
+opaque surfaces by a veil on `[data-pane-tinted]`. The bars and the Agents view
+(`.btm-toolbar-glass`) shift by `--btm-frame-shift`, so the active pane stands
+out. The Agents view's pages are flush columns, but its live tiles stand apart,
+as their agents may share no session or repository.
+
 Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
 XL `min(1440px, 94vw)` × 88dvh; `fixed` keeps tabbed ones one height), and
 fill the screen on narrow ones. The command palette keeps a fixed 480px
