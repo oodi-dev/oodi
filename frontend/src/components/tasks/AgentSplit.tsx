@@ -33,10 +33,10 @@ export function AgentSplit({ agent, scrollsToAgent, details, children, className
       data-agent-split={scrollsToAgent ? '' : undefined}
       {...rest}
       className={clsx(
-        'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto',
+        'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-4',
         split && scrollsToAgent && '[overflow-anchor:none]',
         split &&
-          '@min-[50rem]/detail:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[50rem]/detail:grid-rows-[minmax(0,1fr)] @min-[50rem]/detail:content-stretch @min-[50rem]/detail:gap-6 @min-[50rem]/detail:overflow-hidden',
+          '@min-[50rem]/detail:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[50rem]/detail:grid-rows-[minmax(0,1fr)] @min-[50rem]/detail:content-stretch @min-[50rem]/detail:gap-0 @min-[50rem]/detail:overflow-hidden @min-[50rem]/detail:p-0',
         className,
       )}
     >
@@ -46,13 +46,13 @@ export function AgentSplit({ agent, scrollsToAgent, details, children, className
         className={clsx(
           'contents',
           split &&
-            '@min-[50rem]/detail:grid @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:grid-cols-[minmax(0,1fr)] @min-[50rem]/detail:content-start @min-[50rem]/detail:gap-4 @min-[50rem]/detail:overflow-auto',
+            '@min-[50rem]/detail:grid @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:grid-cols-[minmax(0,1fr)] @min-[50rem]/detail:content-start @min-[50rem]/detail:gap-4 @min-[50rem]/detail:overflow-auto @min-[50rem]/detail:p-4',
         )}
       >
         {children}
       </div>
       {/* Under what it may be asking while stacked, so it has the width to draw. */}
-      {split && <div className="order-1 flex min-w-0 flex-col">{agent}</div>}
+      {split && <div className="order-1 flex min-w-0 flex-col border-border @min-[50rem]/detail:border-s">{agent}</div>}
     </div>
   );
 }

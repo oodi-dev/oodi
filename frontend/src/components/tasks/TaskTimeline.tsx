@@ -558,8 +558,8 @@ export function TaskTimeline({
           <div
             className={`grid items-center gap-x-3 ${stacked ? 'grid-cols-1 gap-y-0.5' : 'grid-cols-[14rem_1fr] gap-y-1'}`}
           >
-            {!stacked && <span className="bg-surface sticky top-0 z-10 self-stretch" />}
-            <span className="bg-surface sticky top-0 z-[5]">
+            {!stacked && <span className="sticky bg-(--btm-frame) top-0 z-10 self-stretch" />}
+            <span className="sticky bg-(--btm-frame) top-0 z-[5]">
               {/* Drafts alone have no time to show. */}
               {all.length > 0 && <Axis marks={marks} ref={axisRef} />}
             </span>

@@ -141,6 +141,7 @@ export function ChatSurface({
   rect,
   visible,
   focused,
+  inactive,
   zoomed,
   config,
   send,
@@ -155,6 +156,8 @@ export function ChatSurface({
   rect: LayoutRect;
   visible: boolean;
   focused: boolean;
+  /** Whether another pane is active; unset outside a window, where `focused` sets the line. */
+  inactive?: boolean;
   zoomed: boolean;
   config: ClientConfig | null;
   send: (msg: ClientMessage) => void;
@@ -218,6 +221,7 @@ export function ChatSurface({
     <div
       ref={rootRef}
       data-chat-pane={paneId}
+      data-pane-tinted={inactive || undefined}
       // The container the header's @max-* classes measure.
       className="@container"
       inert={!visible}
@@ -250,8 +254,7 @@ export function ChatSurface({
       style={{
         position: 'absolute',
         ...paneRectStyle(rect),
-        border: `1px solid ${zoomed ? theme.magenta : focused ? theme.blue : theme.selectionBackground}`,
-        borderRadius: 'var(--radius-container)',
+        borderTop: `2px solid ${zoomed ? theme.magenta : (inactive === undefined ? focused : !inactive) ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 31,
         display: 'flex',
         flexDirection: 'column',

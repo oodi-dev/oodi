@@ -758,7 +758,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   return (
     <HStack
       ref={rootRef}
-      gap={4}
+      gap={0}
       className="h-full min-h-0"
       vAlign="stretch"
       data-workspace-view
@@ -775,7 +775,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       />
       {showList && (
         <VStack
-          className={narrow ? 'min-w-0 flex-1 overflow-auto' : 'w-80 shrink-0 overflow-auto'}
+          className={
+            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+          }
           gap={3}
           tabIndex={-1}
           data-agent-section="list"
@@ -785,7 +787,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       )}
       {showDetail && (
         <div
-          className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col"
+          className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
           data-agent-section="detail"
           data-agent-section-tabs
@@ -822,7 +824,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               }
             />
           ) : (
-            <VStack className="min-h-0 flex-1 overflow-auto" gap={4}>
+            <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
               {workspaces.length === 0 && empty}
             </VStack>
           )}
