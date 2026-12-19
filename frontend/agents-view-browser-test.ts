@@ -305,11 +305,14 @@ try {
     [true, true, true, true],
   );
   // Tile widths follow the panes' current columns, not the fallback: in a row, a wider pane's tile is no narrower.
-  const tileColumns = [200, 120, 90, 160];
+  const started = new Map([200, 120, 90, 160].map((cols, i) => [agents[i].id, cols]));
+  const columns = (
+    await page.$$eval('[data-agent-tile]', (tiles) => tiles.map((tile) => tile.getAttribute('data-agent-tile')!))
+  ).map((id) => started.get(id)!);
   for (const [i, a] of shown.entries()) {
     for (const [j, b] of shown.entries()) {
-      if (tileColumns[i] > tileColumns[j] && Math.abs(a.y - b.y) < 1)
-        assert(a.w > b.w, `${tileColumns[i]} and ${tileColumns[j]} columns: ${JSON.stringify(shown)}`);
+      if (columns[i] > columns[j] && Math.abs(a.y - b.y) < 1)
+        assert(a.w > b.w, `${columns[i]} and ${columns[j]} columns: ${JSON.stringify(shown)}`);
     }
   }
 
@@ -841,10 +844,7 @@ try {
     },
   };
   await victimTile.locator('button[aria-label="Agent actions"]').click();
-  await page
-    .getByRole('menuitem', { name: /^Kill agent session/ })
-    .filter({ hasText: 'x' })
-    .waitFor({ timeout: 5000 });
+  await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
   await page.keyboard.press('Escape');
   await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
   const interrupts = async () => {
@@ -1419,11 +1419,7 @@ try {
   await page.reload();
   await nav.getByRole('button', { name: 'New epic', exact: true }).waitFor();
   // Of the counts, the rail shows only Needs you's, and that only when nonzero.
-  assert.equal(
-    await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(),
-    0,
-    'the rail shows counts',
-  );
+  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
   for (const name of ['Memory', 'Server home volume'])
     assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
@@ -1562,10 +1558,7 @@ try {
       await settled(page);
       const room = await navBody.evaluate((el) => el.clientHeight);
       const least = collapsedNav && tailscale ? 88 : 120;
-      assert(
-        room >= least,
-        `the nav body has ${room}px at 1000x320 (collapsed: ${collapsedNav}, tailnet: ${!!tailscale})`,
-      );
+      assert(room >= least, `the nav body has ${room}px at 1000x320 (collapsed: ${collapsedNav}, tailnet: ${!!tailscale})`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitForAsync(page, () => {
@@ -1591,10 +1584,7 @@ try {
       const row = link.getBoundingClientRect();
       const style = getComputedStyle(body);
       const top = Math.min(body.scrollTop, parseFloat(style.scrollPaddingTop));
-      const bottom = Math.min(
-        body.scrollHeight - body.clientHeight - body.scrollTop,
-        parseFloat(style.scrollPaddingBottom),
-      );
+      const bottom = Math.min(body.scrollHeight - body.clientHeight - body.scrollTop, parseFloat(style.scrollPaddingBottom));
       const x = row.left + row.width / 2;
       return (
         row.top >= view.top + top - 1 &&
@@ -1620,9 +1610,7 @@ try {
       if (!expand && height === 330) {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
-          useStore
-            .getState()
-            .setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+          useStore.getState().setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
         });
         await nav.locator('[data-frame-status] [role="progressbar"]').waitFor();
         await settled(page);
@@ -1720,15 +1708,11 @@ try {
     return {
       bars: bars.length,
       right: Math.max(...bars.map((bar) => bar.right)),
-      memory: document.querySelector('[role="meter"][aria-label="Memory"] div[aria-hidden]')!.getBoundingClientRect()
-        .right,
+      memory: document.querySelector('[role="meter"][aria-label="Memory"] div[aria-hidden]')!.getBoundingClientRect().right,
     };
   });
   assert.equal(fewPlot.bars, 8);
-  assert(
-    Math.abs(fewPlot.right - fewPlot.memory) <= 2,
-    `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`,
-  );
+  assert(Math.abs(fewPlot.right - fewPlot.memory) <= 2, `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`);
   await few.close();
 
   // On narrow screens the nav is a drawer: a page picked there takes the keyboard
@@ -1741,11 +1725,7 @@ try {
   const drawer = page.locator('dialog.btm-side-nav');
   await menu.click();
   await drawer.locator('[data-frame-status]').waitFor();
-  assert.equal(
-    await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(),
-    0,
-    'the drawer scrolls the status',
-  );
+  assert.equal(await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(), 0, 'the drawer scrolls the status');
   await drawer.locator('a[data-agents-page="epics"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(/\/agents\/epics$/);
@@ -1841,11 +1821,7 @@ try {
     await agentsView.focus();
   }
   // From the Epics filter, which shows with an epic, to Tasks.
-  const epic = await fetch(`${url}/api/epics`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ title: 'Filtered' }),
-  });
+  const epic = await fetch(`${url}/api/epics`, { method: 'POST', headers, body: JSON.stringify({ title: 'Filtered' }) });
   assert.equal(epic.status, 200, await epic.text());
   for (const viewport of [
     { width: 1440, height: 900 },
