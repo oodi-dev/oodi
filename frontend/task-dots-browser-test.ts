@@ -134,19 +134,19 @@ try {
   );
   for (const dot of shown) {
     const color = dot.stage === 'plan' ? colors.purple : colors.blue;
-    assert.equal(dot.stage, planners.includes(dot.id) ? 'plan' : 'implement', `#${dot.id}'s stage`);
-    assert.equal(dot.blocked, dot.id !== first.id, `#${dot.id} blocked`);
+    assert.equal(dot.stage, planners.includes(dot.id) ? 'plan' : 'implement', `T${dot.id}'s stage`);
+    assert.equal(dot.blocked, dot.id !== first.id, `T${dot.id} blocked`);
     if (dot.blocked) {
       // A hollow ring in the color of the stage it starts in.
-      assert.equal(dot.color, 'rgba(0, 0, 0, 0)', `#${dot.id} is hollow`);
-      assert(dot.ring.startsWith(color) && dot.ring.endsWith('0px 0px 0px 1px inset'), `#${dot.id}'s ring`);
+      assert.equal(dot.color, 'rgba(0, 0, 0, 0)', `T${dot.id} is hollow`);
+      assert(dot.ring.startsWith(color) && dot.ring.endsWith('0px 0px 0px 1px inset'), `T${dot.id}'s ring`);
     } else {
-      assert.equal(dot.color, color, `#${dot.id}'s color`);
-      assert.equal(dot.ring, 'none', `#${dot.id} has no ring`);
+      assert.equal(dot.color, color, `T${dot.id}'s color`);
+      assert.equal(dot.ring, 'none', `T${dot.id} has no ring`);
     }
     // The working planner pulses; blocked tasks are steady.
-    assert.equal(dot.moving, dot.id === first.id, `#${dot.id} moving`);
-    assert.equal(dot.animations.includes('btm-agent-breathe'), dot.id === first.id, `#${dot.id} pulsing`);
+    assert.equal(dot.moving, dot.id === first.id, `T${dot.id} moving`);
+    assert.equal(dot.animations.includes('btm-agent-breathe'), dot.id === first.id, `T${dot.id} pulsing`);
   }
   // At 4px, a blocked dot's ring still shows against the nav.
   await page.evaluate(
@@ -174,7 +174,7 @@ try {
   assert(ringContrast > 60, `a blocked dot's ring barely shows (${ringContrast})`);
   // With reduced motion, the working planner's dot holds still.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `#${d.id} animates with reduced motion`);
+  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} animates with reduced motion`);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   // Rows of four, below the rail's icon.
   // Layout sizes: the entrance scales dots.
@@ -283,7 +283,7 @@ try {
     const config = useStore.getState().config;
     useStore.setState({ config: { ...config, animations: false } });
   });
-  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `#${d.id} still animates`);
+  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} still animates`);
 
   // Canceling the lead cancels those blocked on it: no dots.
   await api(`/api/tasks/${first.id}/action`, { type: 'cancel' });

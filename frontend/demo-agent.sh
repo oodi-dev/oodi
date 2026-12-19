@@ -75,7 +75,7 @@ hook '{"hook_event_name":"SessionStart"}'
 if [[ "${OODI_DEMO:-}" == tasks && $# -gt 0 ]]; then
     task_prompt="${*: -1}"
     task_step=$(sed -n 's/.*oodi task report [a-z]* --step \([0-9][0-9]*\).*/\1/p' <<<"$task_prompt" | head -n 1)
-    task_id=$(sed -n 's/.*oodi task \([0-9][0-9]*\).*/\1/p' <<<"$task_prompt" | head -n 1)
+    task_id=$(sed -n 's/.*oodi task T\([0-9][0-9]*\).*/\1/p' <<<"$task_prompt" | head -n 1)
     printf '\n%s>%s %s\n\n' "$bold" "$reset" "$(head -n 1 <<<"$task_prompt")"
     hook '{"hook_event_name":"UserPromptSubmit"}'
     pause 1

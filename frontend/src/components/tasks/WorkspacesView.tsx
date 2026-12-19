@@ -1,3 +1,4 @@
+import { taskRef } from '../../lib/tasks';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -862,7 +863,7 @@ function RowAgentStatus({ agent }: { agent: RowAgent }) {
 function OwnerBadge({ ws }: { ws: Workspace }) {
   const task = ownerTask(ws);
   const epic = ownerEpic(ws);
-  if (task != null) return <Badge label={`Task #${task}`} variant="purple" />;
+  if (task != null) return <Badge label={`Task ${taskRef(task)}`} variant="purple" />;
   if (epic != null) return <Badge label={`E${epic} planner`} variant="purple" data-workspace-planner={epic} />;
   return null;
 }
@@ -1002,7 +1003,7 @@ function WorkspaceDetail({
       'Task',
       task != null && (
         <Link href={taskPath(task)} as={RouterLink}>
-          #{task}
+          {taskRef(task)}
         </Link>
       ),
     ],

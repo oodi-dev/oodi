@@ -47,6 +47,7 @@ import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { formatSince } from '../../lib/agentGroups';
 import {
+  taskRef,
   FINISHED_BATCH,
   PERMISSIONS_TIP,
   STAGE_COLORS,
@@ -271,7 +272,7 @@ export function TasksFilter({
         type="search"
         label="Filter tasks"
         isLabelHidden
-        placeholder="Filter by title, #number, E number, repository, or branch"
+        placeholder="Filter by title, T number, E number, repository, or branch"
         size="sm"
         startIcon="search"
         hasClear
@@ -695,7 +696,7 @@ export function TasksView({
           return;
         }
       }
-      useStore.getState().showToast(`Task #${id}: ${result.error}`, 'error');
+      useStore.getState().showToast(`Task ${taskRef(id)}: ${result.error}`, 'error');
     } finally {
       sent.current.delete(key);
       setBusy(new Set(sent.current));
@@ -1478,7 +1479,7 @@ export function TasksView({
         spec={
           confirmLoss
             ? {
-                title: `Accept report #${confirmLoss.id} and discard work?`,
+                title: `Accept report ${taskRef(confirmLoss.id)} and discard work?`,
                 description:
                   'Accepting removes the worktree and branch, discards this work and stops programs running there.',
                 actionLabel: 'Discard and accept',
@@ -1677,7 +1678,7 @@ export function TaskListRow({
       label={
         <Text maxLines={1}>
           <Text type="inherit" color="secondary" hasTabularNumbers>
-            #{task.id}
+            {taskRef(task.id)}
           </Text>{' '}
           {task.title}
         </Text>
@@ -2027,7 +2028,7 @@ function TaskDetail({
       <VStack gap={1}>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
-            #{task.id} {task.title}
+            {taskRef(task.id)} {task.title}
           </Text>
           {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
           {isDraft && <Badge label="Draft" variant="purple" />}
@@ -2169,13 +2170,13 @@ function revealRow(task: Task, segment: Segment, animations: boolean) {
   row.focus({ preventScroll: true });
 }
 
-/** "#3, #5", each a link to its task. */
+/** "T3, T5", each a link to its task. */
 function TaskRefLinks({ ids }: { ids: number[] }) {
   return ids.map((id, i) => (
     <Fragment key={id}>
       {i > 0 && ', '}
       <Link href={taskPath(id)} as={RouterLink}>
-        #{id}
+        {taskRef(id)}
       </Link>
     </Fragment>
   ));
@@ -2715,7 +2716,7 @@ function TaskSteps({
                 activeStep={local}
                 orientation="vertical"
                 density="compact"
-                label={`Task #${task.id} ${STAGE_LABELS[stage].toLowerCase()} steps`}
+                label={`Task ${taskRef(task.id)} ${STAGE_LABELS[stage].toLowerCase()} steps`}
               >
                 {rows.map(({ row, progress }, index) => {
                   const view = rowView(task, row, progress, reports);

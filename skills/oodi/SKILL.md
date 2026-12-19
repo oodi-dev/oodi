@@ -197,6 +197,11 @@ choose `claude`, `codex`, `agy`, `grok`, `opencode`, or `copilot`.
 
 ## Tasks
 
+Refer to tasks as `T17` in commits and pull requests. Forges interpret `#17`
+as an issue or pull request. The CLI accepts `T17`, `t17`, or `17` for any
+task number, including dependencies. Commands that print a new task number
+print just `17` for scripts. JSON IDs stay numeric.
+
 A task hands a whole change to other agents. oodi runs it: an implementer
 works in a new worktree and window, review stages check it one at a time, and
 it delivers a pull request by default. Create one when the user asks for a task, or wants
@@ -257,9 +262,9 @@ programs in the worktree and discard changes or commits. Task agents and
 epic planners can't accept reports.
 Deleting the task deletes its report.
 
-A task can wait for others: `create --after 3` starts it only once task 3's
-pull request is merged or report accepted, staying `blocked` until then. If task 3 is canceled
-instead, it's canceled too, or with `--after 3:unblock` starts anyway. Use it
+A task can wait for others: `create --after T3` starts it only once task T3's
+pull request is merged or report accepted, staying `blocked` until then. If task T3 is canceled
+instead, it's canceled too, or with `--after T3:unblock` starts anyway. Use it
 for work that builds on another task's change. `oodi task deps ID [TASK…]`
 replaces a draft's or blocked task's dependencies, `back-to-draft ID` makes a
 blocked task a draft again, and `duplicate ID` saves a new draft like a
@@ -351,7 +356,7 @@ Add full-text search: an index, an API, and a page.
 EOF
 )
 oodi task create 'Build the index' --epic "$epic" --draft
-oodi task set-epic 12 "$epic"      # or none, to leave it
+oodi task set-epic T12 "$epic"      # or none, to leave it
 oodi epic show "$epic"             # its tasks and docs, as JSON
 oodi epic docs "$epic"             # the folder's path
 oodi epic context "$epic"          # what a new agent of its tasks reads
@@ -381,13 +386,13 @@ a task finishes.
 
 Only with `--planner-starts` may you start tasks, switch providers on usage
 holds, append reviews and request conflict resolution in your open epic.
-For example, `oodi task add-review 12 codex`
+For example, `oodi task add-review T12 codex`
 adds Codex after any existing reviews. A task ready to merge goes back to
 review. In team mode the task must have the same owner as the epic.
 
 When `oodi task list --epic E3` shows `attention.reason` of `conflicts`,
-read the last resolution. If the base moved again, `oodi task resolve-conflicts 12`
-asks task 12's implementer for one more attempt. Check the result before
+read the last resolution. If the base moved again, `oodi task resolve-conflicts T12`
+asks task T12's implementer for one more attempt. Check the result before
 deciding what to do next. Don't loop. Leave merging, merge settings,
 removing reviews, canceling, deleting and changes to other epics to the user.
 

@@ -286,7 +286,9 @@ test('filters by number, title, repository, and branch', () => {
   const t = task({ id: 12 });
   const workspace = { repo_name: 'oodi', branch: '50-task-timeline' } as Workspace;
   expect(matchesTaskFilter(t, workspace, '')).toBe(true);
-  expect(matchesTaskFilter(t, workspace, '#12')).toBe(true);
+  expect(matchesTaskFilter(t, workspace, 'T12')).toBe(true);
+  expect(matchesTaskFilter(t, workspace, 't12')).toBe(true);
+  expect(matchesTaskFilter(t, workspace, '#12')).toBe(false);
   expect(matchesTaskFilter(t, workspace, '12')).toBe(true);
   expect(matchesTaskFilter(t, workspace, '1')).toBe(false);
   expect(matchesTaskFilter(t, workspace, 'timeline oodi')).toBe(true);

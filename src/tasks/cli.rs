@@ -10,8 +10,8 @@ use reqwest::Method;
 use super::api::AgentLaunch;
 use super::control::TaskState;
 use super::{
-    AgentCli, AgentSpec, Dependency, Fixer, OnCancel, Outcome, PlanReview, PlanStage, Questions,
-    ReviewStage, Reviser, Task, TaskAction, TaskId, TaskRequest,
+    task_ref, AgentCli, AgentSpec, Dependency, Fixer, OnCancel, Outcome, PlanReview, PlanStage,
+    Questions, ReviewStage, Reviser, Task, TaskAction, TaskId, TaskRequest,
 };
 use crate::api_client::request;
 
@@ -23,6 +23,7 @@ pub enum TaskCommand {
     /// Replace a draft's title, description, and settings with these, as
     /// `create` takes them. Without `--repo`, the draft keeps its repository.
     Edit {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         #[command(flatten)]
         request: Box<RequestArgs>,
@@ -32,10 +33,14 @@ pub enum TaskCommand {
     },
     /// Start a draft. Refused in the panes of an unfinished task, and while
     /// its epic is closed. It stays blocked until its dependencies are met.
-    Start { id: TaskId },
+    Start {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Replace the tasks a draft or blocked task waits for; none clears
     /// them. Refused for a blocked task in the panes of an unfinished task.
     Deps {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// TASK[:unblock]: a task to wait for until it's merged or its report accepted. If it's
         /// canceled instead, this one is canceled too, or with `:unblock`
@@ -44,10 +49,16 @@ pub enum TaskCommand {
         dependencies: Vec<Dependency>,
     },
     /// Turn a blocked task back into a draft.
-    BackToDraft { id: TaskId },
+    BackToDraft {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Save a new draft with a finished task's title, description, and
     /// settings as it ran, and print its number.
-    Duplicate { id: TaskId },
+    Duplicate {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Print every task as JSON, without descriptions and reports.
     List {
         /// Only the tasks in this epic (E3 or 3).
@@ -57,6 +68,7 @@ pub enum TaskCommand {
     /// Move a task into an epic, or out of its epic with `none`, at any
     /// time: its next step's prompt follows.
     SetEpic {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// E3 or 3, or `none`.
         #[arg(value_parser = parse_epic_or_none)]
@@ -69,6 +81,7 @@ pub enum TaskCommand {
     },
     /// Print a task as JSON, with its description, steps, and reports.
     Show {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// Print only the latest complete Markdown report. Fails for a pull
         /// request task or if no report has been submitted yet.
@@ -79,6 +92,7 @@ pub enum TaskCommand {
     /// `--state`), then print it as JSON. Exits 2 on timeout. A draft returns
     /// at once, in state `draft`.
     Wait {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// Repeatable.
         #[arg(long = "state", value_enum)]
@@ -89,6 +103,7 @@ pub enum TaskCommand {
     },
     /// Stop a task's agents, keeping its worktree, branch, and pull request.
     Cancel {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// Hand its workspace back as a standalone one, which you clean up
         /// (`oodi workspace rm`), rather than the task.
@@ -96,12 +111,19 @@ pub enum TaskCommand {
         keep_workspace: bool,
     },
     /// Try again after an error.
-    Retry { id: TaskId },
+    Retry {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Start the current step again with a new agent.
-    RestartStep { id: TaskId },
+    RestartStep {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Give a step held by a usage limit to a fresh agent of another provider.
     /// Take the step and hold from the same `oodi task list` entry.
     SwitchProvider {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// AGENT[,model=MODEL][,effort=EFFORT].
         #[arg(value_parser = parse_agent)]
@@ -115,41 +137,60 @@ pub enum TaskCommand {
     },
     /// End the current step without its agent's report.
     MarkDone {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// Stands in for the agent's summary.
         #[arg(long)]
         summary: Option<String>,
     },
     /// Remind the current step's agent to report.
-    Nudge { id: TaskId },
+    Nudge {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Dismiss the notice that the agent stopped without reporting or on an
     /// error, until it works again.
-    Dismiss { id: TaskId },
+    Dismiss {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Have the implementer fix the pull request's failed checks.
-    FixChecks { id: TaskId },
+    FixChecks {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Ask the implementer to resolve conflicts with the base once.
     ///
     /// An epic planner needs --planner-starts and a task waiting for help
     /// with conflicts in its own open epic. This does not request a merge.
-    ResolveConflicts { id: TaskId },
+    ResolveConflicts {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Accept a ready report and clean up its workspace.
     Accept {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// Stop programs in the worktree and discard changes and unique commits.
         #[arg(long)]
         force: bool,
     },
     /// Ask the forge to merge the pull request.
-    Merge { id: TaskId },
+    Merge {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// Switch between merging once checks pass (auto) and by you (manual).
     /// Manual takes back a merge oodi asked for.
     SetMerge {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         #[arg(value_enum)]
         merge: super::MergeMode,
     },
     /// Add review stages after the others. A ready task goes back to review.
     AddReview {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// AGENT[,model=MODEL][,effort=EFFORT][,fixer=FIXER], where FIXER is
         /// reviewer (default) or implementer; or `self`, for the implementer
@@ -159,6 +200,7 @@ pub enum TaskCommand {
     },
     /// Remove a review stage that hasn't started.
     RemoveReview {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// The stage's number, from 1.
         #[arg(value_parser = clap::value_parser!(u64).range(1..=super::MAX_STAGES as u64))]
@@ -166,13 +208,17 @@ pub enum TaskCommand {
     },
     /// Remove the worktree, discarding changes in it, and its window.
     CleanUp {
+        #[arg(value_parser = parse_task)]
         id: TaskId,
         /// Also delete the local branch, and the remote branch if merged.
         #[arg(long)]
         delete_branch: bool,
     },
     /// Remove a finished task or a draft from the list.
-    Delete { id: TaskId },
+    Delete {
+        #[arg(value_parser = parse_task)]
+        id: TaskId,
+    },
     /// End this pane's task step: `done` with a summary, or (for a reviewer
     /// whose findings the implementer fixes) `findings`. Text is read from
     /// stdin when not given.
@@ -403,13 +449,17 @@ fn parse_plan_review(spec: &str) -> Result<PlanReview, String> {
     Ok(PlanReview { reviewer, reviser })
 }
 
-/// `TASK[:unblock|:cancel]`, with or without a `#`.
+fn parse_task(text: &str) -> Result<TaskId, String> {
+    text.strip_prefix(['T', 't'])
+        .unwrap_or(text)
+        .parse()
+        .map_err(|_| format!("not a task number: {text:?}"))
+}
+
+/// `TASK[:unblock|:cancel]`.
 fn parse_dependency(spec: &str) -> Result<Dependency, String> {
     let (task, rule) = spec.split_once(':').unwrap_or((spec, "cancel"));
-    let task = task
-        .trim_start_matches('#')
-        .parse()
-        .map_err(|_| format!("not a task number: {task:?}"))?;
+    let task = parse_task(task)?;
     let on_cancel = <OnCancel as clap::ValueEnum>::from_str(rule, false)
         .map_err(|_| format!("unknown rule {rule:?}: use unblock or cancel"))?;
     Ok(Dependency { task, on_cancel })
@@ -496,11 +546,11 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
                 Err(error) => return fail(&error),
             };
             if task.outcome != Outcome::Report {
-                return fail(&format!("Task {id} isn't a report task"));
+                return fail(&format!("Task {} isn't a report task", task_ref(*id)));
             }
             return match task.report_text() {
                 Some(text) => print_raw(&mut stdout().lock(), text),
-                None => fail(&format!("Task {id} has no report yet")),
+                None => fail(&format!("Task {} has no report yet", task_ref(*id))),
             };
         }
         TaskCommand::Wait {
@@ -1063,6 +1113,19 @@ mod tests {
         use clap::Parser;
         Cli::try_parse_from(std::iter::once("task").chain(args.iter().copied()))
             .map(|cli| cli.command)
+    }
+
+    #[test]
+    fn task_numbers() {
+        for id in ["17", "t17", "T17"] {
+            assert!(matches!(
+                parse(&["start", id]),
+                Ok(TaskCommand::Start { id: 17 })
+            ));
+        }
+        assert!(parse(&["deps", "T12", "t4", "T17:unblock", "3"]).is_ok());
+        assert!(parse(&["create", "title", "--after", "T17:unblock"]).is_ok());
+        assert!(parse(&["start", "#17"]).is_err());
     }
 
     #[test]

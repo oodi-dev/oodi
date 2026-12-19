@@ -24,7 +24,7 @@ test('session cycling skips system sessions', () => {
   const epic = { type: 'epic' as const, id: 1 };
   const withSystem = [
     { id: 'one', name: 'One', owner: null },
-    { id: 'epic', name: 'Epic #1', owner: epic },
+    { id: 'epic', name: 'E1', owner: epic },
     { id: 'two', name: 'Two', owner: null },
   ];
   expect(adjacentSession(withSystem, 'one', 1)?.id).toBe('two');

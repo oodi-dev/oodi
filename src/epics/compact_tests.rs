@@ -18,7 +18,7 @@ use crate::chat::event::{ChatEvent, SeqEvent, TurnEnd};
 use crate::tasks::control::TaskCaller;
 use crate::AppState;
 
-const LOG: &str = "## #4 Schema: merged 2026-12-01\n\nChose SQLite, after much back and forth.\n";
+const LOG: &str = "## T4 Schema: merged 2026-12-01\n\nChose SQLite, after much back and forth.\n";
 
 async fn app() -> (AppState, Scratch, EpicId) {
     let scratch = Scratch::new();
@@ -104,7 +104,7 @@ async fn worktrees_come_and_go_with_their_branch() {
             "Mine",
         ],
     );
-    std::fs::write(tree.join(folder::LOG), "## Summary of #4\n\nSQLite.\n").unwrap();
+    std::fs::write(tree.join(folder::LOG), "## Summary of T4\n\nSQLite.\n").unwrap();
     let head = folder::squash_worktree(&tree, &base, message)
         .await
         .unwrap();
@@ -184,11 +184,11 @@ async fn accepting_merges_one_commit_and_keeps_edits_made_meanwhile() {
     let (state, _scratch, id) = app().await;
     let dir = state.read().await.epics.dir(id).unwrap();
     let short = "# Design\n\nDecided: SQLite.\n";
-    let summary = "## Summary of #4\n\nSQLite.\n";
+    let summary = "## Summary of T4\n\nSQLite.\n";
     let (base, head) = compacted(&dir, &[("design.md", short), (folder::LOG, summary)]).await;
     // Meanwhile: a new doc, and a log entry appended.
     edit(&dir, "notes.md", "# Notes\n").await;
-    let entry = "## #5 API: merged 2026-12-02\n\nAdded the API.\n";
+    let entry = "## T5 API: merged 2026-12-02\n\nAdded the API.\n";
     edit(&dir, folder::LOG, &format!("{LOG}\n{entry}")).await;
     let before = folder::head(&dir).await.unwrap();
 
@@ -375,7 +375,7 @@ async fn the_runner_starts_the_agent_and_shows_what_it_did() {
         let owner = crate::session::SessionOwner::Epic { id };
         let session = mgr.owned_session(owner).unwrap();
         let session = mgr.sessions.iter().find(|s| s.id == session).unwrap();
-        assert_eq!(session.name, "Epic #1");
+        assert_eq!(session.name, "E1");
         assert!(session.windows.iter().any(|w| w.name == "E1 compact-1"));
     }
     // Accepting waits for the agent.
@@ -384,7 +384,7 @@ async fn the_runner_starts_the_agent_and_shows_what_it_did() {
 
     // The agent works, then its turn ends.
     std::fs::write(tree.join("design.md"), "# Design\n\nDecided: SQLite.\n").unwrap();
-    std::fs::write(tree.join("log.md"), "## Summary of #4\n\nSQLite.\n").unwrap();
+    std::fs::write(tree.join("log.md"), "## Summary of T4\n\nSQLite.\n").unwrap();
     turn(&state, pane, Some("s1"), TurnEnd::Done).await;
     runner.pass(&state).await;
     let c = phase(&state, id).await.unwrap();
@@ -574,10 +574,10 @@ async fn an_accept_cut_short_leaves_the_folder_clean() {
     let caller = TaskCaller::default();
     let epics = state.read().await.epics.clone();
     let dir = epics.dir(id).unwrap();
-    let summary = "## Summary of #4\n\nSQLite.\n";
+    let summary = "## Summary of T4\n\nSQLite.\n";
     let c = reviewing(&state, id, folder::LOG, &[(folder::LOG, summary)]).await;
     let head = c.head.clone().unwrap();
-    let entry = "## #5 API: merged 2026-12-02\n\nAdded the API.\n";
+    let entry = "## T5 API: merged 2026-12-02\n\nAdded the API.\n";
     edit(&dir, folder::LOG, &format!("{LOG}\n{entry}")).await;
     // Stopped after updating the checkout, before the folder's head moved.
     let now = folder::head(&dir).await.unwrap();
@@ -910,7 +910,7 @@ async fn deleting_the_epic_kills_its_session() {
             assert_eq!(mgr.sessions[0].name, "0");
         } else {
             assert_eq!(mgr.sessions.len(), sessions - 1);
-            assert!(mgr.sessions.iter().any(|s| s.name == "Epic #1"));
+            assert!(mgr.sessions.iter().any(|s| s.name == "E1"));
         }
     }
 }

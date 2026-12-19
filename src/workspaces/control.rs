@@ -416,8 +416,9 @@ pub async fn create(
 ) -> Result<WorkspaceSummary, CreateError> {
     crate::tasks::control::refuse_task_agents(state, caller, |id| {
         format!(
-            "This pane belongs to task {id}, and a task's agents can't create workspaces. Do the \
-work as part of the task, or suggest it in your report."
+            "This pane belongs to task {}, and a task's agents can't create workspaces. Do the \
+work as part of the task, or suggest it in your report.",
+            crate::tasks::task_ref(id)
         )
     })
     .await
@@ -784,8 +785,9 @@ pub async fn act(
             // planners may.
             let refusal = match crate::tasks::control::role_of(state, caller.task_caller()).await {
                 Some(crate::tasks::control::Role::Task(task)) => Some(format!(
-                    "This pane belongs to task {task}, and a task's agents can't promote \
-workspaces. Suggest it in your report instead."
+                    "This pane belongs to task {}, and a task's agents can't promote \
+workspaces. Suggest it in your report instead.",
+                    crate::tasks::task_ref(task)
                 )),
                 Some(crate::tasks::control::Role::Planner(epic)) => Some(format!(
                     "This pane is epic E{epic}'s planner's, which can't promote workspaces: that \
@@ -1103,7 +1105,10 @@ pub(crate) async fn git_holds_with_examples(
 fn owned_message(id: WorkspaceId, owner: Owner) -> String {
     match owner {
         Owner::Task(task) => {
-            format!("W{id} belongs to task {task}, which cleans it up; act on the task instead")
+            format!(
+                "W{id} belongs to task {}, which cleans it up; act on the task instead",
+                crate::tasks::task_ref(task)
+            )
         }
         Owner::Epic(epic) => format!(
             "W{id} belongs to epic E{epic}'s planner, and is cleaned up when the epic closes \
@@ -2379,7 +2384,10 @@ mod tests {
         let late = clean_up(&state, ws.id, true, false, Caller::default()).await;
         let error = late.unwrap_err().message();
         assert!(
-            error.contains(&format!("belongs to task {again}")),
+            error.contains(&format!(
+                "belongs to task {}",
+                crate::tasks::task_ref(again)
+            )),
             "{error}"
         );
         assert!(worktree.exists());

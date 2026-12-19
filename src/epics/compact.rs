@@ -166,8 +166,8 @@ line, and keep relative links between docs working.\n\
     );
     if docs.iter().any(|d| d == folder::LOG) {
         text.push_str(&format!(
-            "- {log} has one entry per finished task, each headed `## #N Title: outcome date`. \
-Replace the entries so far with one summary entry, headed `## Summary of #N, #M, …` naming \
+            "- {log} has one entry per finished task, each headed `## TN Title: outcome date`. \
+Replace the entries so far with one summary entry, headed `## Summary of TN, TM, …` naming \
 every task it covers, that keeps what later tasks need from them. oodi appends new entries \
 after it.\n",
             log = folder::LOG,

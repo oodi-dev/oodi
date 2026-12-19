@@ -50,7 +50,8 @@ pub fn spawn(state: AppState) {
         };
         // Edits made while oodi wasn't running.
         for epic in epics.list() {
-            commit_edits(&epics, epic.id).await;
+            commit_folder(&epics, epic.id, true).await;
+            refresh(&epics, epic.id).await;
         }
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
@@ -105,6 +106,10 @@ pub async fn commit_edits(epics: &Epics, id: EpicId) {
 /// Commits what changed in epic `id`'s folder; true if it made a commit.
 /// Waits while a Git operation is in progress there.
 pub async fn commit_pending(epics: &Epics, id: EpicId) -> bool {
+    commit_folder(epics, id, false).await
+}
+
+async fn commit_folder(epics: &Epics, id: EpicId, startup: bool) -> bool {
     if epics.get(id).is_none() {
         return false;
     }
@@ -117,7 +122,12 @@ pub async fn commit_pending(epics: &Epics, id: EpicId) -> bool {
             tracing::debug!("epic E{id}: not committing edits during {what}");
             return false;
         }
-        Ok(None) => commit_changes(&dir).await,
+        Ok(None) => match commit_changes(&dir).await {
+            Ok(changed) if startup => super::log::migrate(&dir)
+                .await
+                .map(|migrated| migrated || changed),
+            result => result,
+        },
         Err(error) => Err(error),
     };
     committed.unwrap_or_else(|error| {

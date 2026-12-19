@@ -19,7 +19,16 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import type { TaskView as Task } from '../../generated/protocol';
 import { PHONE_QUERY } from '../../lib/touch';
-import { agentLabel, checksSummary, formatDuration, formatStepUsage, stepLabel, taskStatus } from '../../lib/tasks';
+import {
+  taskRef,
+  taskRefs,
+  agentLabel,
+  checksSummary,
+  formatDuration,
+  formatStepUsage,
+  stepLabel,
+  taskStatus,
+} from '../../lib/tasks';
 import { EpicBadge } from './EpicBadge';
 import {
   ROLES,
@@ -188,7 +197,7 @@ function SegmentDetails({ segment, now }: { segment: Segment; now: number }) {
   );
   if (step && !wait) lines.push(formatStepUsage(segment.usage));
   if (round) lines.push(checksSummary(round));
-  if (segment.after?.length) lines.push(`After ${segment.after.map((id) => `#${id}`).join(', ')}`);
+  if (segment.after?.length) lines.push(`After ${taskRefs(segment.after)}`);
   const summary = step && !wait && !segment.faded ? step.report?.summary.split('\n', 1)[0] : null;
   return (
     <VStack gap={0.5} className="max-w-80">
@@ -294,7 +303,7 @@ export function TimelineTrack({
     <div
       className="relative h-6 w-full"
       role="group"
-      aria-label={`Task #${task.id} timeline`}
+      aria-label={`Task ${taskRef(task.id)} timeline`}
       data-timeline-track={task.id}
     >
       {/* First, so bars paint over them. */}
@@ -568,11 +577,11 @@ export function TaskTimeline({
                     type="button"
                     className="min-w-0 flex-1 cursor-pointer self-stretch text-start"
                     data-timeline-row-button
-                    aria-label={`#${task.id} ${task.title}: ${taskStatus(task)}`}
+                    aria-label={`${taskRef(task.id)} ${task.title}: ${taskStatus(task)}`}
                   >
                     <Text maxLines={1} type="supporting">
                       <Text type="inherit" color="secondary" hasTabularNumbers>
-                        #{task.id}
+                        {taskRef(task.id)}
                       </Text>{' '}
                       {task.title}
                     </Text>

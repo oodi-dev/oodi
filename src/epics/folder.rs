@@ -784,7 +784,7 @@ pub async fn holds(dir: &Path, commit: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// For the log, if the folder only appended task entries (`## #N …`) to it
+/// For the log, if the folder only appended task entries (`## TN …`) to it
 /// since the compaction began: the compacted text, then those entries,
 /// byte for byte.
 async fn appended_log(
@@ -807,15 +807,26 @@ fn log_with_entries(base: &[u8], current: &[u8], compacted: &[u8]) -> Option<Vec
     if !(base.is_empty() || base.ends_with(b"\n")) {
         return None;
     }
-    let added = current.strip_prefix(base)?;
+    // A compaction started before the log migration may still be in review.
+    let migrated;
+    let added = if let Some(added) = current.strip_prefix(base) {
+        added
+    } else {
+        migrated = super::log::migrate_headings(std::str::from_utf8(base).ok()?);
+        current.strip_prefix(migrated.as_bytes())?
+    };
+    let compacted = super::log::migrate_headings(std::str::from_utf8(compacted).ok()?);
+    if added.is_empty() && current != base {
+        return Some(compacted.into_bytes());
+    }
     let start = added.iter().position(|b| *b != b'\n')?;
     let added = &added[start..];
-    let heading = added.strip_prefix(b"## #")?;
+    let heading = added.strip_prefix(b"## T")?;
     let digits = heading.iter().take_while(|b| b.is_ascii_digit()).count();
     if digits == 0 || heading.get(digits) != Some(&b' ') {
         return None;
     }
-    let mut text = compacted.trim_ascii_end().to_vec();
+    let mut text = compacted.as_bytes().trim_ascii_end().to_vec();
     if !text.is_empty() {
         text.extend_from_slice(b"\n\n");
     }
@@ -874,19 +885,26 @@ mod tests {
 
     #[test]
     fn only_appended_task_entries_merge_into_a_compacted_log() {
-        let entry = b"## #7 Seven: done 2026-01-03\n\nSeven.\n";
-        let base = b"## #5 Five: done\n\nLong.\n".to_vec();
+        let entry = b"## T7 Seven: done 2026-01-03\n\nSeven.\n";
+        let base = b"## T5 Five: done\n\nLong.\n".to_vec();
         let current = [base.clone(), b"\n".to_vec(), entry.to_vec()].concat();
-        let merged = log_with_entries(&base, &current, b"## Summary of #5\n\nShort.\n");
+        let merged = log_with_entries(&base, &current, b"## Summary of T5\n\nShort.\n");
         assert_eq!(
-            merged.unwrap(),
-            [b"## Summary of #5\n\nShort.\n\n".to_vec(), entry.to_vec()].concat()
+            merged.as_ref().unwrap(),
+            &[b"## Summary of T5\n\nShort.\n\n".to_vec(), entry.to_vec()].concat()
         );
+        let old = b"## #5 Five: done\n\nLong.\n";
+        let summary = b"## Summary of #5\n\nShort.\n";
+        assert_eq!(
+            log_with_entries(old, &base, summary).unwrap(),
+            b"## Summary of T5\n\nShort.\n"
+        );
+        assert_eq!(log_with_entries(old, &current, summary), merged);
         // Not an entry, or not only appended.
         for current in [
             [base.clone(), b"More text\n".to_vec()].concat(),
-            [base.clone(), b"## #x Seven\n".to_vec()].concat(),
-            b"## #5 Five: done\n\nEdited.\n".to_vec(),
+            [base.clone(), b"## Tx Seven\n".to_vec()].concat(),
+            b"## T5 Five: done\n\nEdited.\n".to_vec(),
         ] {
             assert_eq!(log_with_entries(&base, &current, b"Short\n"), None);
         }

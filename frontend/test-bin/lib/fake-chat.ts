@@ -49,7 +49,7 @@ type Step =
 /** What a prompt makes the agent do. */
 function script(text: string): Step[] {
   const words = text.toLowerCase();
-  if (/oodi task \d+/.test(text)) return [{ kind: 'think', text: 'A task step.' }];
+  if (/oodi task T\d+/.test(text)) return [{ kind: 'think', text: 'A task step.' }];
   if (text.includes('You are compacting the docs of oodi epic')) {
     const docs = (text.split('Make these docs shorter:\n')[1] ?? '')
       .split('\n\n')[0]
@@ -141,7 +141,7 @@ function script(text: string): Step[] {
 function compactDoc(doc: string) {
   const path = join(process.cwd(), doc);
   const text = readFileSync(path, 'utf8');
-  const tasks = [...text.matchAll(/^## (#\d+)/gm)].map((m) => m[1]);
+  const tasks = [...text.matchAll(/^## (T\d+)/gm)].map((m) => m[1]);
   const first = text.split('\n').find((line) => line.trim()) ?? doc;
   writeFileSync(path, doc === 'log.md' ? `## Summary of ${tasks.join(', ')}\n\nCompacted.\n` : `${first}\n\nCompacted.\n`);
 }
@@ -154,7 +154,7 @@ const nextContext = (text: string) => (context = /full context/i.test(text) ? 85
 // The task of the chat's first step; follow-ups name only `oodi task report`.
 let task: string | undefined;
 const taskStep = (text: string) => {
-  task ??= /oodi task (\d+)/.exec(text)?.[1];
+  task ??= /oodi task T(\d+)/.exec(text)?.[1];
   return task !== undefined && /oodi task report/.test(text);
 };
 
@@ -279,7 +279,7 @@ async function claude() {
       // With $OODI_FAKE_AGENTS/limit, a step first hits a usage limit, and
       // does its work once resumed.
       const limit = dir ? join(dir, 'limit') : '';
-      if (/^You are the implementer for oodi task \d+: Switch CLI\n/.test(text)) {
+      if (/^You are the implementer for oodi task T\d+: Switch CLI\n/.test(text)) {
         writeFileSync('partial.txt', 'Started before the usage limit.\n');
         limitedStep = text;
         steps = [{ kind: 'limit' }];

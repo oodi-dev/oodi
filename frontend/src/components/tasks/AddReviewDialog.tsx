@@ -7,7 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { ReviewStage, TaskView as Task } from '../../generated/protocol';
 import { layerTakesEscape } from '../../lib/layerEscape';
-import { defaultAgent, reportText } from '../../lib/tasks';
+import { taskRef, defaultAgent, reportText } from '../../lib/tasks';
 import { StageFields, useAgentModels } from './NewTaskDialog';
 import { SubmitHint, submitKey } from './newForm';
 
@@ -83,7 +83,7 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
       <Layout
         header={
           <DialogHeader
-            title={task ? `Add a review stage to task #${task.id}` : 'Add a review stage'}
+            title={task ? `Add a review stage to task ${taskRef(task.id)}` : 'Add a review stage'}
             onOpenChange={(value) => !value && onClose()}
           />
         }

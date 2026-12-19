@@ -31,7 +31,7 @@ The list groups tasks by what they wait for:
 
 A task in an [epic](epics.md) shows a badge with the epic's number, such as
 `E3`, which opens the epic on the Epics page. The filter in the page's
-header matches titles, task numbers (`#12`), epics (`E3`), repositories, and
+header matches titles, task numbers (`T12` or `12`), epics (`E3`), repositories, and
 branches.
 
 Each task has its own address, `/agents/tasks/<id>`, which notifications
@@ -135,14 +135,14 @@ start until you remove it or switch it to **Start anyway**. Deleting a draft
 that others wait for counts as canceling it, and the confirmation lists the
 tasks it affects.
 
-The list shows what each task waits for ("Blocked by #3, #5", noting ones
+The list shows what each task waits for ("Blocked by T3, T5", noting ones
 that haven't started) and the tasks it blocks. A task's details list its
 dependencies as rows, with how many it still waits for: each names the
 task, linked, its status (Running, Ready to merge, Merged, Canceled, …),
 and its rule. A blocked task's details let you change them; removing the
 last one that isn't merged starts it. **Back to draft** makes it a draft again, and **Cancel task** cancels it.
 oodi refuses a dependency on the task itself, one that would form a cycle
-("#3 → #5 → #3"), and a new **Cancel this too** dependency on a task that was
+("T3 → T5 → T3"), and a new **Cancel this too** dependency on a task that was
 already canceled.
 
 **Duplicate**, on a finished task, saves a new draft with its title,
@@ -476,10 +476,10 @@ the limit, so their steps stop on it as before.
 To keep working before the reset, choose another provider. Check capacity
 with `oodi agent-limits`. In `oodi task list`, find the task and copy
 `step.number` and `limit_wait.id` from the same entry. For example, to
-switch step 2 of task 12 to Codex, replace the example hold ID with yours.
+switch step 2 of task T12 to Codex, replace the example hold ID with yours.
 
 ```sh
-oodi task switch-provider 12 codex,effort=high --step 2 --hold 9379857e-fa36-4973-a35e-08a0ef44797e
+oodi task switch-provider T12 codex,effort=high --step 2 --hold 9379857e-fa36-4973-a35e-08a0ef44797e
 ```
 
 This works for a launch waiting on a limit and for a task chat paused
@@ -769,8 +769,8 @@ Other actions:
 
 ### Resolve conflicts
 
-If the base branch moves again, `oodi task resolve-conflicts 12` asks the
-implementer of task 12 to merge the base into the task branch once more.
+If the base branch moves again, `oodi task resolve-conflicts T12` asks the
+implementer of task T12 to merge the base into the task branch once more.
 The command leaves the task's merge mode alone. It doesn't ask the forge to
 merge the pull request.
 
@@ -858,6 +858,11 @@ an optional `force` boolean. Task agents and epic planners cannot accept reports
 
 ## Automation
 
+Refer to tasks as `T17` in commits and pull requests. Forges interpret `#17`
+as an issue or pull request. The CLI accepts `T17`, `t17`, or `17` for any
+task number, including dependencies. Commands that print a new task number
+print just `17` for scripts. JSON IDs stay numeric.
+
 Scripts and agents can create tasks and follow them:
 
 ```sh
@@ -908,8 +913,8 @@ new draft like a finished task and prints its number:
 
 ```sh
 first=$(oodi task create 'Add the settings API' --draft)
-oodi task create 'Use the settings API in the UI' --after "$first" --after 12:unblock
-oodi task deps 14 "$first"
+oodi task create 'Use the settings API in the UI' --after "$first" --after T12:unblock
+oodi task deps T14 "$first"
 ```
 
 `--epic E3` makes the task part of an [epic](epics.md), whose docs its

@@ -51,7 +51,7 @@ impl SessionOwner {
     /// The name the session is created with, made unique if taken.
     pub fn session_name(&self) -> String {
         match self {
-            Self::Epic { id } => format!("Epic #{id}"),
+            Self::Epic { id } => format!("E{id}"),
         }
     }
 }

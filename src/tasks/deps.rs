@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{now, Phase, PrStatus, Task, TaskId};
+use super::{now, task_ref, Phase, PrStatus, Task, TaskId};
 
 /// At most this many dependencies per task.
 pub const MAX_DEPENDENCIES: usize = 32;
@@ -132,9 +132,9 @@ pub fn link(dependency: &Dependency, tasks: &[Task]) -> Link {
 /// Why a dead link stops its dependent.
 pub fn dead_reason(id: TaskId, upstream: Upstream) -> String {
     match upstream {
-        Upstream::Deleted => format!("#{id} was deleted"),
-        Upstream::Canceled => format!("#{id} was canceled"),
-        _ => format!("#{id} can't finish"),
+        Upstream::Deleted => format!("{} was deleted", task_ref(id)),
+        Upstream::Canceled => format!("{} was canceled", task_ref(id)),
+        _ => format!("{} can't finish", task_ref(id)),
     }
 }
 
@@ -171,7 +171,7 @@ pub fn check(
             return Err("A task can't depend on itself".into());
         }
         if dependencies[..index].iter().any(|d| d.task == other) {
-            return Err(format!("#{other} is listed twice"));
+            return Err(format!("{} is listed twice", task_ref(other)));
         }
         // A link it has may stay, or switch to unblock, whatever became of its task.
         let kept = old.iter().any(|d| {
@@ -183,19 +183,21 @@ pub fn check(
             continue;
         }
         let Some(found) = tasks.iter().find(|t| t.id == other) else {
-            return Err(format!("No task #{other}"));
+            return Err(format!("No task {}", task_ref(other)));
         };
         if dependency.on_cancel == OnCancel::Cancel && upstream(Some(found)) == Upstream::Canceled {
             return Err(format!(
-                "#{other} was canceled, so this task would be canceled too: depend on it with \
-unblock, or not at all"
+                "{} was canceled, so this task would be canceled too: depend on it with \
+unblock, or not at all",
+                task_ref(other)
             ));
         }
     }
     if let Some(cycle) = cycle(id, dependencies, tasks) {
         let path = cycle
             .iter()
-            .map(|id| format!("#{id}"))
+            .copied()
+            .map(task_ref)
             .collect::<Vec<_>>()
             .join(" → ");
         return Err(format!("Dependencies can't form a cycle: {path}"));
@@ -355,9 +357,9 @@ mod tests {
             task(7, Phase::Draft, &[]),
         ];
         let error = check(7, &[dep(3)], &[], &tasks).unwrap_err();
-        assert!(error.ends_with("#7 → #3 → #5 → #7"), "{error}");
+        assert!(error.ends_with("T7 → T3 → T5 → T7"), "{error}");
         let error = check(5, &[dep(3)], &[], &tasks).unwrap_err();
-        assert!(error.ends_with("#5 → #3 → #5"), "{error}");
+        assert!(error.ends_with("T5 → T3 → T5"), "{error}");
         assert!(check(3, &[dep(3)], &[], &tasks).is_err());
         // Diamonds aren't cycles.
         assert!(check(3, &[dep(5), dep(7)], &[], &tasks).is_ok());
@@ -441,7 +443,7 @@ mod tests {
         assert_eq!(phase(&tasks, 3), Phase::Canceled);
         assert_eq!(
             tasks[2].cancel_reason.as_deref(),
-            Some("Canceled because #2 was canceled")
+            Some("Canceled because T2 was canceled")
         );
         // Started anyway.
         assert_eq!(phase(&tasks, 4), Phase::Setup);
@@ -490,7 +492,7 @@ mod tests {
         assert_eq!(phase(&tasks, 2), Phase::Canceled);
         assert_eq!(
             tasks[0].cancel_reason.as_deref(),
-            Some("Canceled because #1 was deleted")
+            Some("Canceled because T1 was deleted")
         );
         assert_eq!(phase(&tasks, 3), Phase::Setup);
         assert!(tasks[1].dependencies.is_empty());

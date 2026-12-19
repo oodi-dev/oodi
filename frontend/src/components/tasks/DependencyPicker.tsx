@@ -10,7 +10,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { X } from 'lucide-react';
 import type { Dependency, OnCancel, TaskView as Task } from '../../generated/protocol';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { dependencyCandidates, dependencyLinks, dependencyStatus, type DependencyLink } from '../../lib/tasks';
+import { taskRef, dependencyCandidates, dependencyLinks, dependencyStatus, type DependencyLink } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import { isDesktopApp } from '../../lib/desktopApp';
 import { RouterLink } from '../RouterLink';
@@ -60,14 +60,14 @@ function DependencyRow({
               data-task-dependency-link
             >
               <Text type="inherit" color="secondary" hasTabularNumbers>
-                #{id}
+                {taskRef(id)}
               </Text>{' '}
               {link.task.title}
             </Link>
           ) : (
             <>
               <Text type="inherit" color="secondary" hasTabularNumbers>
-                #{id}
+                {taskRef(id)}
               </Text>{' '}
               {link.task?.title ?? 'Deleted task'}
             </>
@@ -89,7 +89,7 @@ function DependencyRow({
             </Text>
             {onRule ? (
               <Selector
-                label={`If #${id} is canceled`}
+                label={`If ${taskRef(id)} is canceled`}
                 isLabelHidden
                 size="sm"
                 options={ON_CANCEL}
@@ -104,7 +104,13 @@ function DependencyRow({
       }
       endContent={
         onRemove && (
-          <IconButton label={`Don't wait for #${id}`} icon={<X />} size="sm" variant="ghost" onClick={onRemove} />
+          <IconButton
+            label={`Don't wait for ${taskRef(id)}`}
+            icon={<X />}
+            size="sm"
+            variant="ghost"
+            onClick={onRemove}
+          />
         )
       }
     />
@@ -223,7 +229,7 @@ export function DependencyPicker({
           hasSearch={candidates.length > 0}
           emptyText="No unfinished tasks"
           width="min(320px, 100%)"
-          options={candidates.map((t) => ({ value: String(t.id), label: `#${t.id} ${t.title}` }))}
+          options={candidates.map((t) => ({ value: String(t.id), label: `${taskRef(t.id)} ${t.title}` }))}
           key={picks}
           onChange={pick}
         />

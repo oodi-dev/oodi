@@ -11,9 +11,9 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use super::{
-    git, now, now_millis, prompts, AgentCli, Attention, AttentionReason, ChecksRound, ChecksState,
-    ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn, Outcome, Phase, Placed,
-    PrStatus, Questions, Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
+    git, now, now_millis, prompts, task_ref, AgentCli, Attention, AttentionReason, ChecksRound,
+    ChecksState, ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn, Outcome, Phase,
+    Placed, PrStatus, Questions, Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
 };
 use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
@@ -313,7 +313,7 @@ pub(super) async fn resume_interrupted(state: &AppState) {
             let _ = mgr.kill_pane_by_id(pane);
         }
         killed = true;
-        tracing::info!(task = task.id, "restarting a step whose agent was stopped");
+        tracing::info!(task = %task_ref(task.id), "restarting a step whose agent was stopped");
         mgr.tasks.update(task.id, |task| {
             if task.implementer_pane == Some(pane) {
                 task.implementer_pane = None;
@@ -509,7 +509,10 @@ async fn notify_waiting(state: &AppState, id: TaskId, index: usize, pane: Uuid) 
     let alert = PaneAlert {
         neutral: true,
         level: NotificationLevel::Attention,
-        title: Some(format!("Task #{id}: {name} is waiting on {work} — {title}")),
+        title: Some(format!(
+            "Task {}: {name} is waiting on {work} — {title}",
+            task_ref(id)
+        )),
         body: reply.or(status.message).filter(|m| !m.trim().is_empty()),
     };
     crate::server::alert_pane(&mut mgr, pane, "TaskWaiting".into(), alert, Some(id), false);
@@ -717,7 +720,7 @@ impl Runner {
             return;
         }
         if let Err(error) = advanced {
-            tracing::warn!("task #{}: {error}", task.id);
+            tracing::warn!("task {}: {error}", task_ref(task.id));
             attend(
                 state,
                 task,
@@ -916,10 +919,10 @@ Don't resume was chosen. Prompt it once the limit resets.";
         let error = error.to_string();
         if !error.contains("pasted but not submitted") {
             // Tried again, unless the next pass sees why.
-            tracing::debug!("task #{id}: can't remind its agent: {error}");
+            tracing::debug!("task {}: can't remind its agent: {error}", task_ref(id));
             return need;
         }
-        tracing::warn!("task #{id}: can't remind its agent: {error}");
+        tracing::warn!("task {}: can't remind its agent: {error}", task_ref(id));
         let message = format!(
             "The agent stopped without reporting, and oodi couldn't remind it: {error}. Clear \
 its input with Ctrl+U in the pane, or submit it."
@@ -1095,7 +1098,7 @@ its input with Ctrl+U in the pane, or submit it."
             Ok(current) => current,
             Err(error) => {
                 // Such as waking without a network: polled again, and cleared then.
-                tracing::warn!("task #{}: {error}", task.id);
+                tracing::warn!("task {}: {error}", task_ref(task.id));
                 if poll.failures >= POLL_FAILURES {
                     unreachable(state, task, error).await;
                 }
@@ -1105,7 +1108,7 @@ its input with Ctrl+U in the pane, or submit it."
         let Some(current) = current else {
             // Deleted, moved, or hidden from the CLI's login; or a hiccup,
             // so counted as a failed poll.
-            tracing::warn!("task #{}: no pull request at {}", task.id, pr.url);
+            tracing::warn!("task {}: no pull request at {}", task_ref(task.id), pr.url);
             if poll.failures >= POLL_FAILURES {
                 let error = format!(
                     "{} has no pull request at {}: it may have been deleted or moved, or the \
@@ -1733,7 +1736,7 @@ async fn attend(state: &AppState, seen: &Task, need: Need) {
     };
     // A blocked agent's message can be the command awaiting permission.
     let literal_body = reason == AttentionReason::Blocked;
-    let title = format!("Task #{id} needs you: {title}");
+    let title = format!("Task {} needs you: {title}", task_ref(id));
     // Marked like an agent's alert, so no toast shows while its pane is in
     // view; a click shows the task.
     if let Some(pane_id) = pane_id {
@@ -1801,15 +1804,15 @@ async fn announce(state: &AppState, id: TaskId, what: Announcing) {
     let (level, title) = match what {
         Announcing::Report => (
             NotificationLevel::Attention,
-            format!("Task #{id} report is ready to accept: {title}"),
+            format!("Task {} report is ready to accept: {title}", task_ref(id)),
         ),
         Announcing::Ready => (
             NotificationLevel::Attention,
-            format!("Task #{id} is ready to merge: {title}"),
+            format!("Task {} is ready to merge: {title}", task_ref(id)),
         ),
         Announcing::Merged => (
             NotificationLevel::Success,
-            format!("Task #{id} merged: {title}"),
+            format!("Task {} merged: {title}", task_ref(id)),
         ),
     };
     let msg = ServerMessage::Notification {
@@ -2253,7 +2256,7 @@ async fn finish(state: &AppState, task: &Placed, index: usize) -> Result<(), Str
         return advance_step(state, task, index, next_step(task, step), None, None).await;
     }
     let (worktree, branch) = on_branch(state, task).await?;
-    let message = format!("Task {}: {}", task.id, step_label(step));
+    let message = format!("Task {}: {}", task_ref(task.id), step_label(step));
     git::commit_leftovers(&worktree, &message).await?;
     let head = git::head(&worktree).await?;
     let current = || async {
@@ -2305,7 +2308,7 @@ retry, or cancel the task.";
                 .map(|r| r.summary.as_str())
                 .unwrap_or("");
             // No `#`, which forges would link to another issue or pull request.
-            let body = format!("{summary}\n\n---\noodi task {}", task.id);
+            let body = format!("{summary}\n\n---\noodi task {}", task_ref(task.id));
             let base = task.base().ok_or("The task has no base branch")?;
             pr = Some(
                 git::pr_create(&shell, &worktree, &repo, &branch, base, &task.title, &body).await?,
@@ -2422,7 +2425,11 @@ async fn finish_plan(state: &AppState, task: &Placed, index: usize) -> Result<()
     if task.promoted && index == 0 {
         let (worktree, _) = on_branch(state, task).await?;
         let ws = task.workspace.as_ref().map_or(0, |ws| ws.id);
-        git::commit_leftovers(&worktree, &format!("Task {}: work from W{ws}", task.id)).await?;
+        git::commit_leftovers(
+            &worktree,
+            &format!("Task {}: work from W{ws}", task_ref(task.id)),
+        )
+        .await?;
     }
     let mut close = Vec::new();
     if step.kind == StepKind::PlanReview {
@@ -2553,7 +2560,7 @@ pub(super) async fn accept(
         return Err("Only a ready report task can be accepted".into());
     }
     if task.report_text().is_none() {
-        return Err(format!("No report was submitted. Add a review stage with `oodi task add-review {} self` to write one, or cancel the task.", task.id).into());
+        return Err(format!("No report was submitted. Add a review stage with `oodi task add-review {} self` to write one, or cancel the task.", task_ref(task.id)).into());
     }
     cleanup(state, task, false, force, true).await
 }
@@ -2599,7 +2606,7 @@ async fn cleanup(
                 if forceable {
                     // Prefer the specific losses to Git's general refusal.
                     check_report_cleanup(state, task).await?;
-                    refusal.error.push_str(&format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task.id));
+                    refusal.error.push_str(&format!(". To discard the worktree and its contents, run `oodi task accept {} --force`", task_ref(task.id)));
                     refusal.reasons.push(CleanupReason::Removal {
                         error: error.to_string(),
                     });
@@ -2684,7 +2691,7 @@ async fn check_report_cleanup(state: &AppState, task: &Placed) -> Result<(), Wor
     if !reasons.is_empty() {
         let error = format!(
             "Cannot accept the report because {}. Save the work and stop any programs first, or run `oodi task accept {} --force` to discard the work and stop programs in the worktree.",
-            describe_reasons(&reasons), task.id
+            describe_reasons(&reasons), task_ref(task.id)
         );
         return Err(WorkspaceError { error, reasons });
     }
@@ -3128,7 +3135,11 @@ mod tests {
         std::fs::rename(dir.join("git-away"), dir.join(".git")).unwrap();
         runner.pass(&state).await;
         assert_eq!(logged().await, Some(epic));
-        assert!(log().contains(&format!("#{upstream} ")), "{}", log());
+        assert!(
+            log().contains(&format!("{} ", task_ref(upstream))),
+            "{}",
+            log()
+        );
         assert!(runner.polled[&dependent].held);
         assert!(runner.polled[&cross].held);
     }
@@ -4075,7 +4086,7 @@ mod tests {
         assert_eq!(notification["level"], "error");
         assert_eq!(
             notification["title"],
-            format!("Task #{} needs you: Fix it", task.id)
+            format!("Task {} needs you: Fix it", task_ref(task.id))
         );
 
         // Working again: the error is past.
@@ -4830,7 +4841,7 @@ mod tests {
         assert_eq!(sent[0]["task_id"], id);
         assert_eq!(
             sent[0]["title"],
-            format!("Task #{id} is ready to merge: {title}")
+            format!("Task {} is ready to merge: {title}", task_ref(id))
         );
         announce(&state, id, ready).await;
         assert!(notifications(&mut events).is_empty());
@@ -4913,7 +4924,10 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["level"], "success");
         assert_eq!(sent[0]["task_id"], id);
-        assert_eq!(sent[0]["title"], format!("Task #{id} merged: {title}"));
+        assert_eq!(
+            sent[0]["title"],
+            format!("Task {} merged: {title}", task_ref(id))
+        );
         assert!(get(&state, id).await.merged_notified);
         announce(&state, id, Announcing::Merged).await;
         assert!(notifications(&mut events).is_empty());
@@ -5709,7 +5723,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            error.contains("panes run") && error.contains("accept 1 --force"),
+            error.contains("panes run") && error.contains("accept T1 --force"),
             "{error}"
         );
         assert!(crate::worktree::blocking_program(&*state.read().await, agent).is_some());
@@ -5828,7 +5842,7 @@ mod tests {
             .unwrap();
         let error = act(&state, id, accept).await.unwrap_err();
         assert!(
-            error.contains("1 commit") && error.contains("accept 1 --force"),
+            error.contains("1 commit") && error.contains("accept T1 --force"),
             "{error}"
         );
         assert!(

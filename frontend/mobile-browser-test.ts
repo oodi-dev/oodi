@@ -1036,7 +1036,7 @@ try {
       d.setHours(0, 0, 0, 0);
       return d.getTime() / 1000 + hours * 3600;
     };
-    // Four tasks a day from yesterday back four days, with idle gaps between them; #1 is the newest.
+    // Four tasks a day from yesterday back four days, with idle gaps between them. T1 is the newest.
     const tasks = [];
     for (let i = 0; i < 16; i++) {
       const end = at(1 + Math.floor(i / 4), 16 - (i % 4) * 2);

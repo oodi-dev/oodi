@@ -62,7 +62,7 @@ function task(id: number, change: Partial<Task> = {}): Task {
   const spec = emptySpec();
   return {
     id,
-    title: `Task ${id}`,
+    title: `Task T${id}`,
     body: '',
     repo: '/r',
     repo_name: null,
@@ -103,7 +103,7 @@ function task(id: number, change: Partial<Task> = {}): Task {
 function workspace(change: Partial<Workspace> = {}): Workspace {
   return {
     id: 1,
-    title: 'Task 1',
+    title: 'Task T1',
     repo: '/r',
     repo_root: '/r',
     repo_name: 'r',
@@ -724,12 +724,12 @@ test('dependencies are met once merged, and dead once canceled unless they unblo
     'dead',
   ]);
   const blocked = task(5, { phase: 'blocked', dependencies: [after(4), after(1)] });
-  expect(waitingSummary(blocked, [...tasks, blocked])).toBe('Blocked by #4 (#4 not started)');
+  expect(waitingSummary(blocked, [...tasks, blocked])).toBe('Blocked by T4 (T4 not started)');
   expect(taskGroup(blocked)).toBe('blocked');
   const dead = task(6, { phase: 'draft', dependencies: [after(9)] });
-  expect(waitingSummary(dead, tasks)).toBe('#9 deleted: remove it, or start anyway, to start');
+  expect(waitingSummary(dead, tasks)).toBe('T9 deleted: remove it, or start anyway, to start');
   expect(waitingSummary(task(7), tasks)).toBeNull();
-  expect(deadDependencies(dead, tasks)).toBe('#9 deleted: remove it, or start anyway, to start');
+  expect(deadDependencies(dead, tasks)).toBe('T9 deleted: remove it, or start anyway, to start');
   expect(deadDependencies(blocked, tasks)).toBeNull();
   expect(waitingCount(blocked, [...tasks, blocked])).toBe(1);
   expect(waitingCount(task(8, { dependencies: [after(4)] }), tasks)).toBe(0);
@@ -773,7 +773,7 @@ test("a dependency's status is its upstream's group while live, else how it ende
   // The warning names each dead link's outcome as its row does.
   const mixed = task(6, { phase: 'draft', dependencies: [after(3), after(9), after(2), after(8)] });
   expect(deadDependencies(mixed, tasks)).toBe(
-    '#3 canceled, #9, #8 deleted, #2 ended without a merge: remove them, or start anyway, to start',
+    'T3 canceled, T9, T8 deleted, T2 ended without a merge: remove them, or start anyway, to start',
   );
 });
 

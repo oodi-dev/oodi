@@ -1,5 +1,11 @@
 # Epics
 
+Log entries start with `## T17 Title: outcome date`. Compaction writes
+`## Summary of T17, T18`. At startup the watcher commits pending edits,
+then converts legacy headings in a separate commit under the Git lock.
+The scanner skips fenced examples and reads both formats because prompts
+can quote older commits. Repeating the conversion leaves Git history alone.
+
 `src/epics/` groups tasks (`Task::epic`) that share a docs folder,
 `<state dir>/epics/<id>/`: `index.md` from the epic's body, `log.md`, and
 any other Markdown, in a Git repository `folder.rs` commits as `oodi`
@@ -103,7 +109,7 @@ edits first. `new_doc` creates folders one at a time, never through a
 symlink, refuses ignored paths, and checks the commit holds the doc. `Quoted::tokens` records the included
 tokens a step launched with.
 Each epic has a system session (`Session::owner`, `SessionOwner::Epic`,
-named `Epic #N` or a unique variant), local, made on first need
+named `E17` or a unique variant), local, made on first need
 (`open_owned_window`) and found by owner, never by name. Deleting the epic
 kills it with every window (`kill_owned_session`, which first makes a
 default session if it's the last); startup drops one whose epic is gone

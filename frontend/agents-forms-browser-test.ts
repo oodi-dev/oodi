@@ -211,17 +211,17 @@ try {
     // A search field's button, else a combobox.
     const waitFor = taskForm.locator('[data-dependency-add] [aria-haspopup]');
     await tabTo(waitFor, 'the dependency picker');
-    await type('upstr');
+    await type(`T${upstream}`);
     const options = page.getByRole('listbox').getByRole('option');
     await options.first().waitFor();
-    assert.deepEqual(await options.allInnerTexts(), [`#${upstream} Upstream`]);
+    assert.deepEqual(await options.allInnerTexts(), [`T${upstream} Upstream`]);
     await press('ArrowDown');
     await press('Enter');
     await taskForm.locator(`[data-task-dependency="${upstream}"]`).waitFor();
     // Focus stays on the picker, now with the row before it.
     await expectFocus(waitFor, 'the dependency picker');
     // The row's rule is a picker too, before it.
-    const rule = taskForm.getByRole('combobox', { name: `If #${upstream} is canceled` });
+    const rule = taskForm.getByRole('combobox', { name: `If T${upstream} is canceled` });
     await tabTo(rule, "the dependency's rule", { back: true, max: 4 });
     await pick(rule, 'start anyway');
     await rule.getByText('start anyway').waitFor();
@@ -254,7 +254,7 @@ try {
     // Mod+Enter submits from an open menu's search too, not picking what it highlights: the form owns the key.
     await tabTo(waitFor, 'the dependency picker', { back: true });
     await type('oth');
-    await page.getByRole('listbox').getByRole('option', { name: `#${other} Other` }).waitFor();
+    await page.getByRole('listbox').getByRole('option', { name: `T${other} Other` }).waitFor();
     await press('ArrowDown');
     await press(`${mod}+Enter`);
     await dialog.waitFor({ state: 'hidden' });
@@ -523,10 +523,10 @@ try {
     const picker = detail.locator('[data-dependency-add] [aria-haspopup]');
     await picker.waitFor();
     await detail.locator('[data-dependency-add] [data-submit-hint]').getByText('add').waitFor();
-    // The detail's keys are task 45's; here, the picker by focus.
+    // The detail's keys are task T45's; here, the picker by focus.
     await picker.focus();
     await type('oth');
-    await page.getByRole('listbox').getByRole('option', { name: `#${other} Other` }).waitFor();
+    await page.getByRole('listbox').getByRole('option', { name: `T${other} Other` }).waitFor();
     await press('ArrowDown');
     // Outside a form, Mod+Enter adds the highlighted task, as Enter does.
     await press(`${mod}+Enter`);
@@ -537,8 +537,8 @@ try {
     // The picker is a field, with its rows' remove buttons: every other button there has a key.
     await expectActionKeys(page);
     // Removing one leaves focus on the picker, though its row goes only once the server agrees.
-    const remove = detail.getByRole('button', { name: `Don't wait for #${other}` });
-    await tabTo(remove, `#${other}'s remove button`, { back: true });
+    const remove = detail.getByRole('button', { name: `Don't wait for T${other}` });
+    await tabTo(remove, `T${other}'s remove button`, { back: true });
     await press('Enter');
     await detail.locator(`[data-task-dependency="${other}"]`).waitFor({ state: 'detached' });
     await expectFocus(picker, 'the dependency picker');
@@ -562,10 +562,10 @@ try {
     const detail = page.locator(`[data-task-detail="${upstream}"]`);
     const add = detail.getByRole('button', { name: 'Add review' });
     await add.waitFor();
-    // The detail's keys are task 45's; here, the button by focus.
+    // The detail's keys are task T45's; here, the button by focus.
     await add.focus();
     await press('Enter');
-    const review = page.getByRole('dialog', { name: `Add a review stage to task #${upstream}` });
+    const review = page.getByRole('dialog', { name: `Add a review stage to task T${upstream}` });
     await review.waitFor();
     await settled(page);
     const reviewer = review.getByRole('combobox', { name: /reviewer agent$/ });

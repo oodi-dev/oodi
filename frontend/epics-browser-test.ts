@@ -607,7 +607,7 @@ try {
     const created = await fetch(`${url}/api/sessions`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Epic #1' }),
+      body: JSON.stringify({ name: 'E1' }),
     });
     assert.equal(created.status, 200, await created.text());
     head = (await history())[0].id;
@@ -624,7 +624,7 @@ try {
     await page1.getByRole('tab', { name: /Docs/ }).click();
     assert(await page1.getByRole('button', { name: 'Compact all' }).isDisabled());
     const system = (await systemSession())!;
-    assert.equal(system.name, 'Epic #1-2');
+    assert.equal(system.name, 'E1-2');
     assert.deepEqual(
       system.windows.map((w) => w.name),
       ['E1 compact-2'],
@@ -641,9 +641,9 @@ try {
     await switcher.getByText('System', { exact: true }).waitFor();
     assert.equal(await lists.count(), 2);
     // The user's sessions, then the system group, with its token.
-    await lists.first().getByText('Epic #1', { exact: true }).waitFor();
+    await lists.first().getByRole('button', { name: 'E1', exact: true }).waitFor();
     assert.equal(await lists.first().getByText('system', { exact: true }).count(), 0);
-    const row = lists.last().getByRole('listitem').filter({ hasText: 'Epic #1-2' });
+    const row = lists.last().getByRole('listitem').filter({ hasText: 'E1-2' });
     await row.getByText('system', { exact: true }).waitFor();
     // Its rename isn't offered.
     await switcher.getByText('rename', { exact: true }).waitFor();
@@ -658,7 +658,7 @@ try {
       const sessions: { name: string; owner: unknown }[] = useStore.getState().allSessions;
       return sessions.filter((s) => !s.owner).map((s) => s.name);
     });
-    assert(users.includes('Epic #1') && users.length >= 2, JSON.stringify(users));
+    assert(users.includes('E1') && users.length >= 2, JSON.stringify(users));
     const at = (name: string) =>
       page.waitForURL((u) => {
         const route = `/s/${encodeURIComponent(name)}`;

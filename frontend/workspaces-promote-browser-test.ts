@@ -175,10 +175,10 @@ try {
     assert.equal((await chat(ws.agent!.pane_id!)).state.info.mode, 'default');
     const log = await until(async () => {
       const log = chatLog();
-      return log.some((e) => e.prompt?.includes('is now oodi task 1')) && log;
+      return log.some((e) => e.prompt?.includes('is now oodi task T1')) && log;
     }, 'the task’s prompt never reached the agent');
     const switched = log.findIndex((e) => e.control?.subtype === 'set_permission_mode' && e.control.mode === 'default');
-    const prompted = log.findIndex((e) => e.prompt?.includes('is now oodi task 1'));
+    const prompted = log.findIndex((e) => e.prompt?.includes('is now oodi task T1'));
     assert(switched >= 0 && switched < prompted, 'the step went to the agent before its mode changed');
     await page.locator('[data-task-detail="1"] [data-task-workspace-link]').getByText('W1').waitFor();
   });
@@ -187,7 +187,7 @@ try {
     const ready = await until(async () => {
       const t = await task(page, 1);
       return t?.phase === 'ready' ? t : undefined;
-    }, 'task 1 never got ready', 120_000);
+    }, 'task T1 never got ready', 120_000);
     // The agent named the branch, as a task's implementer does.
     const branch = readFileSync(path.join(gh, 'pr', 'branch'), 'utf8').trim();
     assert.equal(branch, '1-hello');
@@ -207,14 +207,14 @@ try {
     await settled(page);
     const detail = page.locator('[data-task-detail="1"]');
     await detail.getByRole('button', { name: 'Cancel task' }).click();
-    const confirm = page.getByRole('alertdialog', { name: 'Cancel task #1?' });
+    const confirm = page.getByRole('alertdialog', { name: 'Cancel task T1?' });
     await confirm.waitFor();
     await confirm.getByRole('switch', { name: 'Keep the workspace' }).click();
     await confirm.getByRole('button', { name: 'Cancel task' }).click();
     const canceled = await until(async () => {
       const t = await task(page, 1);
       return t?.phase === 'canceled' ? t : undefined;
-    }, 'task 1 was never canceled');
+    }, 'task T1 was never canceled');
     assert.equal(canceled.workspace, null);
     assert.equal(canceled.released_workspace, 1);
     const kept = await until(async () => {
@@ -232,7 +232,7 @@ try {
     await page.waitForURL(/\/agents\/workspaces\/1$/);
     const row = page.locator('[data-workspace-row="1"]');
     await row.waitFor();
-    assert.equal(await row.getByText('Task #1').count(), 0);
+    assert.equal(await row.getByText('Task T1').count(), 0);
     await page.locator('[data-workspace-detail="1"]').getByRole('button', { name: 'Make a task' }).waitFor();
   });
 
@@ -250,7 +250,7 @@ try {
     const again = await until(async () => await task(page, id), 'the task never showed');
     assert(again.steps[0].adopted);
     // Mid-turn, held before it changes anything.
-    await until(async () => (await chat(pane)).state.running && prompts().some((p) => p.includes(`is now oodi task ${id}`)), 'the turn never started');
+    await until(async () => (await chat(pane)).state.running && prompts().some((p) => p.includes(`is now oodi task T${id}`)), 'the turn never started');
     const canceled = await rest('POST', `/api/tasks/${id}/action`, { type: 'cancel', keep_workspace: true });
     assert(canceled.status < 300, JSON.stringify(canceled.body));
     // Stopped by the time cancel returns, with its chat.
@@ -291,7 +291,7 @@ try {
     assert.notEqual(implementing.implementer_pane, pane);
     // Committed after the plan, before the implementer started.
     assert.equal(git(planned.worktree!, 'status', '--porcelain', '--', 'idea.txt'), '');
-    assert.match(git(planned.worktree!, 'log', '-1', '--format=%s', '--', 'idea.txt'), new RegExp(`^Task ${owner}: work from W${id}$`));
+    assert.match(git(planned.worktree!, 'log', '-1', '--format=%s', '--', 'idea.txt'), new RegExp(`^Task T${owner}: work from W${id}$`));
     rmSync(hold);
     assert((await panes(page)).includes(pane), 'the workspace’s agent was closed');
     assert.equal((await chat(pane)).live, true);

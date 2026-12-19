@@ -645,14 +645,14 @@ mod tests {
             .await
             .unwrap();
         let system = mgr.owned_session(owner).unwrap();
-        let ws = Workspace::new(1, "t".into(), "/tmp/Epic #3".into(), None);
+        let ws = Workspace::new(1, "t".into(), "/tmp/E3".into(), None);
         let state: AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        let (id, created) = session(&state, &ws, Path::new("/tmp/Epic #3")).await;
+        let (id, created) = session(&state, &ws, Path::new("/tmp/E3")).await;
         assert!(created && id != system);
         let mgr = state.read().await;
         assert_eq!(
             mgr.sessions.iter().find(|s| s.id == id).unwrap().name,
-            "Epic #3-2"
+            "E3-2"
         );
     }
 }

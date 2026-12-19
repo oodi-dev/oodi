@@ -67,7 +67,7 @@ if [ -z "$dir" ] || [ $# -eq 0 ]; then exit 2; fi
 prompt="${*: -1}"
 name="${FAKE_AGENT_NAME:-claude}"
 epic=$(printf '%s\n' "$prompt" | sed -n 's/.*You are the planner of oodi epic E\([0-9][0-9]*\).*/\1/p' | head -n 1)
-task=${FAKE_TASK:-$(printf '%s\n' "$prompt" | sed -n 's/.*oodi task \([0-9][0-9]*\).*/\1/p' | head -n 1)}
+task=${FAKE_TASK:-$(printf '%s\n' "$prompt" | sed -n 's/.*oodi task T\([0-9][0-9]*\).*/\1/p' | head -n 1)}
 [ -n "$task$epic" ] || exit 2
 mkdir -p "$dir"
 printf "%s\n" "$name" "$@" >"$dir/$name-$$.args"
@@ -276,7 +276,7 @@ turn() {
     ;;
   *"You are the implementer"*)
     if [[ "$1" == *"Use the handoff"* ]]; then
-      source_id=$(printf '%s\n' "$1" | sed -n 's/.*oodi task show \([0-9]*\) --report.*/\1/p')
+      source_id=$(printf '%s\n' "$1" | sed -n 's/.*oodi task show T\([0-9]*\) --report.*/\1/p')
       printf '%s' "$1" >"$dir/handoff-$task"
       "$OODI_BIN" task show "$source_id" --report >"$dir/report-$task"
     fi

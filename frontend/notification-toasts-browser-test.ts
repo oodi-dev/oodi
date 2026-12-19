@@ -371,11 +371,11 @@ try {
           { id: 2, phase: 'done', steps: [] },
         ],
       });
-      receive({ type: 'notification', level: 'info', task_id: 1, title: 'Task 1 ready' });
-      receive({ type: 'notification', level: 'info', task_id: 2, title: 'Task 2 merged' });
+      receive({ type: 'notification', level: 'info', task_id: 1, title: 'Task T1 ready' });
+      receive({ type: 'notification', level: 'info', task_id: 2, title: 'Task T2 merged' });
     });
-    await toasts(page).filter({ hasText: 'Task 1 ready' }).waitFor();
-    await toasts(page).filter({ hasText: 'Task 2 merged' }).waitFor();
+    await toasts(page).filter({ hasText: 'Task T1 ready' }).waitFor();
+    await toasts(page).filter({ hasText: 'Task T2 merged' }).waitFor();
     // Refresh the oldest visible alert before the final two arrive.
     panes.splice(5, 0, panes[0]);
     for (const [i, pane] of panes.entries()) {
@@ -392,7 +392,7 @@ try {
     await setFocused(page, true);
     await newest.first().waitFor({ state: 'detached', timeout: 10000 });
     await settled(page);
-    assert.deepEqual(await toasts(page).allTextContents(), ['Failure', 'Keep', 'One-off', 'Task 2 merged']);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Failure', 'Keep', 'One-off', 'Task T2 merged']);
     assert.equal(await dismissAll(page).textContent(), 'Dismiss all (4)');
     await dismissAll(page).click();
     await toasts(page).first().waitFor({ state: 'detached' });

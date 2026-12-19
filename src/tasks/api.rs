@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::control::{self, CreateError, NewTask, TaskCaller, TaskState, TaskSummary};
 use super::profiles::{ProfileError, TaskProfile};
-use super::{prompts, AgentCli, AgentSpec, Permissions, ReportKind, TaskAction, TaskId};
+use super::{prompts, task_ref, AgentCli, AgentSpec, Permissions, ReportKind, TaskAction, TaskId};
 use crate::config::TasksConfig;
 use crate::AppState;
 
@@ -39,7 +39,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn no_task(id: TaskId) -> Response {
-    (StatusCode::NOT_FOUND, format!("No task #{id}")).into_response()
+    (StatusCode::NOT_FOUND, format!("No task {}", task_ref(id))).into_response()
 }
 
 #[cfg_attr(test, utoipa::path(
@@ -733,7 +733,7 @@ async fn agent(State(state): State<AppState>, Path(pane_id): Path<Uuid>) -> Resp
         match crate::epics::context::prompt_file(
             &dir,
             &format!("task-{}-step-{}", task.id, index + 1),
-            &format!("an agent of oodi task {}", task.id),
+            &format!("an agent of oodi task {}", task_ref(task.id)),
             &prompt,
         )
         .await
@@ -812,7 +812,8 @@ async fn report(
         Ok(task) => Json(ReportReply {
             task,
             message: format!(
-                "Reported to task {task}. This step is done: stop here, without further changes."
+                "Reported to task {}. This step is done: stop here, without further changes.",
+                task_ref(task)
             ),
         })
         .into_response(),

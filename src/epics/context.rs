@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::{docs, folder, Epic, EpicId};
 use crate::session::manager::SessionManager;
 use crate::tasks::{
-    AttentionReason, Outcome, Phase, Placed, PrStatus, Readiness, Step, StepKind, Task, TaskId,
+    task_ref, AttentionReason, Outcome, Phase, Placed, PrStatus, Readiness, Step, StepKind, Task,
+    TaskId,
 };
 use crate::AppState;
 
@@ -177,17 +178,19 @@ async fn dependency_entries(
             }
             text.push_str(&format!("\n{entry}\n"));
         } else if local {
-            text.push_str(&format!("\ntask {id} has no entry of its own in log.md, which may summarize it: read it there.\n"));
+            text.push_str(&format!("\ntask {} has no entry of its own in log.md, which may summarize it: read it there.\n", task_ref(id)));
         } else if let Some(summary) = log.and_then(|log| super::log::summary_of(log, id)) {
             text.push_str(&format!(
-                "\nFor task {id}, see the summary of epic E{epic} in this prompt.\n"
+                "\nFor task {}, see the summary of epic E{epic} in this prompt.\n",
+                task_ref(id)
             ));
             if summarized.insert((epic, summary.clone())) {
                 text.push_str(&format!("\n{summary}\n"));
             }
         } else {
             text.push_str(&format!(
-                "\nNo log entry available for task {id} in epic E{epic}.\n"
+                "\nNo log entry available for task {} in epic E{epic}.\n",
+                task_ref(id)
             ));
         }
     }
@@ -361,7 +364,12 @@ fn needs(reason: AttentionReason) -> &'static str {
 }
 
 fn other_line(task: &Task) -> String {
-    let mut line = format!("- task {}, {}: {}", task.id, task.title, standing(task));
+    let mut line = format!(
+        "- task {}, {}: {}",
+        task_ref(task.id),
+        task.title,
+        standing(task)
+    );
     if let Some(pr) = &task.pr {
         line.push_str(&format!(", {}", pr.url));
     }
@@ -678,7 +686,7 @@ async fn changes(seen: &View, now: &View) -> Result<Option<String>, String> {
 
 /// Writes a prompt too long for an argument to the epic's `.prompts/` as
 /// `name`, returning the short prompt that tells the agent (`who`, such as
-/// "an agent of oodi task 4") to read it.
+/// "an agent of oodi task T4") to read it.
 pub async fn prompt_file(
     dir: &Path,
     name: &str,
@@ -869,7 +877,7 @@ mod tests {
         task.title = "Center the empty state".into();
         assert_eq!(
             other_line(&task),
-            "- task 22, Center the empty state: fixing failed checks"
+            "- task T22, Center the empty state: fixing failed checks"
         );
         task.pr = Some(TaskPr {
             forge: Default::default(),
@@ -887,7 +895,7 @@ mod tests {
         });
         assert_eq!(
             other_line(&task),
-            "- task 22, Center the empty state: fixing failed checks, \
+            "- task T22, Center the empty state: fixing failed checks, \
              https://github.com/oodi-dev/oodi/pull/362"
         );
     }

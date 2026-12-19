@@ -126,8 +126,8 @@ async fn prompts_quote_included_docs_in_link_order() {
     // A new epic lists its log by reference, with a fixed description.
     assert!(!block.contains("<doc path=\"log.md\">"));
     assert!(block.contains("- log.md: what finished tasks did and reported, no entries yet"));
-    assert!(block.contains(&format!("- task {other}, Fix it: draft")));
-    assert!(!block.contains(&format!("- task {task},")));
+    assert!(block.contains(&format!("- task T{other}, Fix it: draft")));
+    assert!(!block.contains(&format!("- task T{task},")));
     let context = control::context(&state, id).await.unwrap();
     assert!(context.tokens > 0);
     // The step records what it quoted in full.
@@ -468,11 +468,11 @@ async fn finished_tasks_are_logged_once() {
     let dir = state.read().await.epics.dir(id).unwrap();
     let log = std::fs::read_to_string(dir.join(folder::LOG)).unwrap();
     assert!(
-        log.starts_with(&format!("## #{task} Fix it: canceled 1970-01-01")),
+        log.starts_with(&format!("## T{task} Fix it: canceled 1970-01-01")),
         "{log}"
     );
     assert!(log.contains("Chose X over Y."));
-    assert!(!log.contains(&format!("#{dependent} ")));
+    assert!(!log.contains(&format!("T{dependent} ")));
     let after = state.read().await.epics.head(id).unwrap();
     assert_ne!(before, after, "committed");
     assert_eq!(
@@ -525,10 +525,10 @@ async fn lifecycle_refusals() {
     })
     .await
     .unwrap_err();
-    assert!(refused.contains(&format!("task {running}")), "{refused}");
-    assert!(!refused.contains(&format!("task {draft}")), "{refused}");
+    assert!(refused.contains(&format!("task T{running}")), "{refused}");
+    assert!(!refused.contains(&format!("task T{draft}")), "{refused}");
     let refused = act(EpicAction::Delete).await.unwrap_err();
-    assert!(refused.contains(&format!("task {draft}")), "{refused}");
+    assert!(refused.contains(&format!("task T{draft}")), "{refused}");
     // Docs switch between included and by reference.
     assert!(act(EpicAction::Reference {
         doc: "../x.md".into()
@@ -691,7 +691,7 @@ async fn a_close_that_canceled_refuses_drafts_joining_after() {
     // As if it joined after `cancel_all` listed the epic's tasks.
     let late = task_in(&state, Some(id)).await;
     let refused = control::close(&state, id, true).await.unwrap_err();
-    assert!(refused.contains(&format!("task {late}")), "{refused}");
+    assert!(refused.contains(&format!("task T{late}")), "{refused}");
     assert_eq!(
         state.read().await.epics.get(id).unwrap().state,
         super::EpicState::Open
@@ -1066,7 +1066,9 @@ async fn docs_open_over_the_docs_window_made_again_when_closed() {
 async fn log_entries(state: &AppState, epic: EpicId, tasks: &[TaskId]) -> String {
     let log: Vec<String> = tasks
         .iter()
-        .map(|t| format!("## #{t} Task {t}: merged 2026-12-11\n\n### Implementation\n\nDid {t}.\n"))
+        .map(|t| {
+            format!("## T{t} Task T{t}: merged 2026-12-11\n\n### Implementation\n\nDid {t}.\n")
+        })
         .collect();
     write(state, epic, folder::LOG, &log.join("\n")).await
 }
@@ -1131,8 +1133,8 @@ async fn prompts_quote_the_log_entries_of_dependencies() {
     assert_eq!(
         section,
         format!(
-            "\n## #{second} Task {second}: merged 2026-12-11\n\n### Implementation\n\nDid {second}.\n\
-\n## #{first} Task {first}: merged 2026-12-11\n\n### Implementation\n\nDid {first}.\n"
+            "\n## T{second} Task T{second}: merged 2026-12-11\n\n### Implementation\n\nDid {second}.\n\
+\n## T{first} Task T{first}: merged 2026-12-11\n\n### Implementation\n\nDid {first}.\n"
         )
     );
     assert!(!block.contains(&format!("Did {unrelated}.")));
@@ -1175,14 +1177,14 @@ async fn prompts_quote_the_log_entries_of_dependencies() {
         &state,
         id,
         folder::LOG,
-        &format!("## Summary of #{first}\n\nDid it all.\n\n## #{second} Task {second}: merged 2026-12-11\n\nDid {second}.\n"),
+        &format!("## Summary of T{first}\n\nDid it all.\n\n## T{second} Task T{second}: merged 2026-12-11\n\nDid {second}.\n"),
     )
     .await;
     let (block, _) = new_agent_block(&state, task).await;
     assert!(block.contains(&format!("Did {second}.")), "{block}");
     assert!(
         block.contains(&format!(
-            "task {first} has no entry of its own in log.md, which may summarize it"
+            "task T{first} has no entry of its own in log.md, which may summarize it"
         )),
         "{block}"
     );
@@ -1213,9 +1215,9 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
     let position = |id| block.find(&format!("Did {id}.")).unwrap();
     assert!(position(first) < position(local) && position(local) < position(last));
     assert_eq!(block.matches(&format!("From epic E{other}")).count(), 2);
-    assert!(block.contains(&format!("From this epic:\n\n## #{local} ")));
+    assert!(block.contains(&format!("From this epic:\n\n## T{local} ")));
     assert!(!block.contains("Private design."));
-    assert!(!block.contains(&format!("task {outside}")));
+    assert!(!block.contains(&format!("task T{outside}")));
     reference(&state, own, folder::LOG, false).await;
     let (full, now) = new_agent_block(&state, task).await;
     for id in [first, local, last] {
@@ -1231,12 +1233,12 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
         &state,
         other,
         folder::LOG,
-        &format!("## Summary of #{first}, #{last}\n\nUse SQLite.\n"),
+        &format!("## Summary of T{first}, T{last}\n\nUse SQLite.\n"),
     )
     .await;
     let (compact, _) = new_agent_block(&state, task).await;
     for id in [first, last] {
-        assert!(compact.contains(&format!("task {id}, see the summary of epic E{other}")));
+        assert!(compact.contains(&format!("task T{id}, see the summary of epic E{other}")));
     }
     assert_eq!(compact.matches("Use SQLite.").count(), 1);
 
@@ -1245,9 +1247,9 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
         other,
         folder::LOG,
         &format!(
-            "## Summary of #{first}2\n\nUnrelated.\n\n\
-             ## Summary of #{last}\n\nLast decision.\n\n\
-             ## Summary of #{first}\n\nFirst decision.\n"
+            "## Summary of T{first}2\n\nUnrelated.\n\n\
+             ## Summary of T{last}\n\nLast decision.\n\n\
+             ## Summary of T{first}\n\nFirst decision.\n"
         ),
     )
     .await;
@@ -1256,7 +1258,7 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
     assert!(compact.find("First decision.").unwrap() < compact.find("Last decision.").unwrap());
 
     let dir = state.read().await.epics.dir(other).unwrap();
-    let mut bytes = format!("## #{first} Task: merged 2026-12-11\n\nStill readable.").into_bytes();
+    let mut bytes = format!("## T{first} Task: merged 2026-12-11\n\nStill readable.").into_bytes();
     bytes.push(0xff);
     std::fs::write(dir.join(folder::LOG), bytes).unwrap();
     folder::commit(&dir, "Invalid UTF-8").await.unwrap();
@@ -1277,7 +1279,7 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
     std::fs::rename(dir.join(".git"), dir.join("away")).unwrap();
     for text in [resume().await, new_agent_block(&state, task).await.0] {
         assert!(text.contains(&format!(
-            "No log entry available for task {first} in epic E{other}"
+            "No log entry available for task T{first} in epic E{other}"
         )));
     }
     std::fs::rename(dir.join("away"), dir.join(".git")).unwrap();
@@ -1287,7 +1289,7 @@ async fn dependencies_across_epics_keep_their_order_and_commits() {
     drop(mgr);
     for text in [resume().await, new_agent_block(&state, task).await.0] {
         assert!(text.contains(&format!(
-            "No log entry available for task {first} in epic E{other}"
+            "No log entry available for task T{first} in epic E{other}"
         )));
         assert!(!text.contains(&format!("Did {first}.")));
     }
@@ -1409,10 +1411,10 @@ async fn deletion_before_logging_still_names_the_dependency() {
     mgr.tasks.forget_epic(&mgr.epics, other);
     drop(mgr);
     let (block, _) = new_agent_block(&state, task).await;
-    assert!(!block.contains(&format!("task {detached} in epic E{other}")));
+    assert!(!block.contains(&format!("task T{detached} in epic E{other}")));
     assert!(
         block.contains(&format!(
-            "No log entry available for task {remote} in epic E{other}"
+            "No log entry available for task T{remote} in epic E{other}"
         )),
         "{block}"
     );

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::folder::{self, LOG};
-use crate::tasks::{Outcome, Phase, Placed, PrStatus, ReportKind, Step, StepKind, Task};
+use crate::tasks::{task_ref, Outcome, Phase, Placed, PrStatus, ReportKind, Step, StepKind, Task};
 
 /// How a task ended, once it has: merged, accepted, done, or canceled.
 pub fn outcome(task: &Task) -> Option<&'static str> {
@@ -36,9 +36,11 @@ fn label(step: &Step) -> String {
     }
 }
 
+const SUMMARY: &str = "## Summary of ";
+
 /// The heading that starts task `id`'s entry.
 fn heading_prefix(id: u64) -> String {
-    format!("## #{id} ")
+    format!("## {} ", task_ref(id))
 }
 
 /// What a line of the log is to its structure.
@@ -51,10 +53,13 @@ enum Line {
     Text,
 }
 
-/// The id of the entry `line` heads: `## #N Title: outcome date`, as
+/// The id of the entry `line` heads: `## TN Title: outcome date`, as
 /// `entry` writes it, so headings in reports don't count.
 fn entry_heading(line: &str) -> Option<u64> {
-    let rest = line.trim_end().strip_prefix("## #")?;
+    let rest = line
+        .trim_end()
+        .strip_prefix("## ")?
+        .strip_prefix(['T', '#'])?;
     let (id, rest) = rest.split_once(' ')?;
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -106,13 +111,59 @@ fn scan(log: &str) -> impl Iterator<Item = (&str, Line)> {
         }
         let kind = if let Some(id) = entry_heading(line) {
             Line::Entry(id)
-        } else if line.starts_with("## Summary of ") {
+        } else if line.starts_with(SUMMARY) {
             Line::Summary
         } else {
             Line::Text
         };
         (line, kind)
     })
+}
+
+/// Older commits can still be quoted, so the scanner accepts both formats.
+/// Rewrite only structural headings, preserving titles, reports and line endings.
+pub(super) fn migrate_headings(log: &str) -> String {
+    let mut result = String::with_capacity(log.len());
+    for (line, kind) in scan(log) {
+        match kind {
+            Line::Entry(_) if line.starts_with("## #") => {
+                result.push_str("## T");
+                result.push_str(&line[4..]);
+            }
+            Line::Summary
+                if line[SUMMARY.len()..].split(',').all(|part| {
+                    part.trim()
+                        .strip_prefix(['#', 'T'])
+                        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                }) =>
+            {
+                result.push_str(SUMMARY);
+                result.push_str(&line[SUMMARY.len()..].replace('#', "T"));
+            }
+            _ => result.push_str(line),
+        }
+    }
+    result
+}
+
+/// Run under the folder Git lock after committing any pending edits.
+pub(super) async fn migrate(dir: &Path) -> Result<bool, String> {
+    let path = dir.join(LOG);
+    if path.is_symlink() {
+        return Ok(false);
+    }
+    let log = match tokio::fs::read_to_string(&path).await {
+        Ok(log) => log,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("Can't read {}: {e}", path.display())),
+    };
+    let updated = migrate_headings(&log);
+    if updated == log {
+        return Ok(false);
+    }
+    crate::fs_ops::write_atomic(&path, updated.as_bytes())
+        .map_err(|e| format!("Can't write {}: {e}", path.display()))?;
+    folder::commit(dir, "Use T numbers in epic log headings").await
 }
 
 /// Whether `log` holds task `id`'s entry.
@@ -154,7 +205,7 @@ pub fn entry_of(log: &str, id: u64) -> Option<String> {
 pub fn summary_of(log: &str, id: u64) -> Option<String> {
     section(log, |line, kind| {
         kind == Line::Summary
-            && line.split('#').skip(1).any(|part| {
+            && line.split(['T', '#']).skip(1).any(|part| {
                 let digits = part
                     .split(|c: char| !c.is_ascii_digit())
                     .next()
@@ -174,7 +225,7 @@ fn section(log: &str, matches: impl Fn(&str, Line) -> bool) -> Option<String> {
             (Some(entry), Line::Text) => entry.push_str(line),
         }
     }
-    entry.map(|entry| entry.trim_end().to_string())
+    entry.map(|entry| migrate_headings(entry.trim_end()))
 }
 
 /// Keep one paragraph on one quoted line so it cannot start another entry.
@@ -218,7 +269,7 @@ pub fn entry(task: &Placed, outcome: &str, date: &str) -> String {
             }
             text.push_str(&format!(
                 "Read the report with `oodi task show {} --report`.\n",
-                task.id
+                task_ref(task.id)
             ));
         } else if let Some(reason) = &task.cancel_reason {
             text.push_str(&format!("Canceled: {reason}\n"));
@@ -297,7 +348,7 @@ pub async fn append(dir: &Path, id: u64, outcome: &str, entry: &str) -> Result<(
             .await
             .map_err(|e| format!("Can't write {}: {e}", path.display()))?;
     }
-    folder::commit(dir, &format!("Log task {id}: {outcome}")).await?;
+    folder::commit(dir, &format!("Log task {}: {outcome}", task_ref(id))).await?;
     Ok(())
 }
 
@@ -332,7 +383,10 @@ pub async fn log_finished(state: &crate::AppState) -> std::collections::HashSet<
         if dir.is_none() && epics.incomplete() {
             warn_once(
                 task.id,
-                &format!("epic E{epic} didn't load: can't log task {} yet", task.id),
+                &format!(
+                    "epic E{epic} didn't load: can't log task {} yet",
+                    task_ref(task.id)
+                ),
             );
             failed.insert(task.id);
             continue;
@@ -350,7 +404,10 @@ pub async fn log_finished(state: &crate::AppState) -> std::collections::HashSet<
             if let Err(error) = appended {
                 warn_once(
                     task.id,
-                    &format!("epic E{epic}: can't log task {}: {error}", task.id),
+                    &format!(
+                        "epic E{epic}: can't log task {}: {error}",
+                        task_ref(task.id)
+                    ),
                 );
                 failed.insert(task.id);
                 continue;
@@ -428,10 +485,11 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "## #{id} Workspaces 1/3: done 2026-12-12\n\n\
+                "## {} Workspaces 1/3: done 2026-12-12\n\n\
 Repository: {}, no pull request\n\n\
 ### Implementation\n\nDid it.\n\n\
 ### Fixes from review 1\n\nFixed it; kept X because Y.\n",
+                task_ref(id),
                 task.repo
             )
         );
@@ -486,7 +544,7 @@ Repository: {}, no pull request\n\n\
             assert!(!text.contains("pull request"));
             assert_eq!(text.contains("> First line second line."), accepted);
             assert_eq!(
-                text.contains(&format!("oodi task show {id} --report")),
+                text.contains(&format!("oodi task show {} --report", task_ref(id))),
                 accepted
             );
             assert!(text.contains(if accepted {
@@ -499,19 +557,19 @@ Repository: {}, no pull request\n\n\
 
     #[test]
     fn finds_entries_by_heading() {
-        let log = "## #4 A: merged 2026-01-01\n\nOne.\n\n### #5 not a heading\n\
-## #40 a report's heading\n\n## #40 B: done 2026-01-02\n\nTwo.\n\n\
-## #5 C: done 2026-01-03\n\nThree.\n";
+        let log = "## T4 A: merged 2026-01-01\n\nOne.\n\n### T5 not a heading\n\
+## T40 a report's heading\n\n## T40 B: done 2026-01-02\n\nTwo.\n\n\
+## T5 C: done 2026-01-03\n\nThree.\n";
         assert_eq!(
             entry_of(log, 4).as_deref(),
             Some(
-                "## #4 A: merged 2026-01-01\n\nOne.\n\n### #5 not a heading\n\
-## #40 a report's heading"
+                "## T4 A: merged 2026-01-01\n\nOne.\n\n### T5 not a heading\n\
+## T40 a report's heading"
             )
         );
         assert_eq!(
             entry_of(log, 5).as_deref(),
-            Some("## #5 C: done 2026-01-03\n\nThree.")
+            Some("## T5 C: done 2026-01-03\n\nThree.")
         );
         assert_eq!(entry_of(log, 6), None);
         assert_eq!(count(log), 3);
@@ -527,9 +585,9 @@ Repository: {}, no pull request\n\n\
 
     #[test]
     fn headings_in_fenced_examples_are_text() {
-        let example = "## #4 A: merged 2026-01-01\n\nThe log looks like:\n\n\
-````md\n## #5 Fixture: done 2026-01-02\n\n```\nnested\n```\n````\n\n~~~\n## Summary of #1\n~~~\n";
-        let real = "## #5 B: done 2026-01-03\n\nThe real one.";
+        let example = "## T4 A: merged 2026-01-01\n\nThe log looks like:\n\n\
+````md\n## T5 Fixture: done 2026-01-02\n\n```\nnested\n```\n````\n\n~~~\n## Summary of T1\n~~~\n";
+        let real = "## T5 B: done 2026-01-03\n\nThe real one.";
         let log = format!("{example}\n{real}\n");
         assert_eq!(count(&log), 2);
         assert_eq!(entry_of(&log, 4).as_deref(), Some(example.trim_end()));
@@ -544,12 +602,12 @@ Repository: {}, no pull request\n\n\
 
     #[test]
     fn describes_a_compacted_log() {
-        let summary = "## Summary of #1, #2\n\nSQLite.\n";
+        let summary = "## Summary of T1, T2\n\nSQLite.\n";
         assert_eq!(
             description(summary),
             "what finished tasks did and reported, a summary of earlier tasks"
         );
-        let log = format!("{summary}\n## #3 C: merged 2026-01-03\n\nThree.\n");
+        let log = format!("{summary}\n## T3 C: merged 2026-01-03\n\nThree.\n");
         assert_eq!(
             description(&log),
             "what finished tasks did and reported, a summary of earlier tasks and 1 entry since"
@@ -557,14 +615,46 @@ Repository: {}, no pull request\n\n\
         assert_eq!(entry_of(&log, 1), None);
         assert_eq!(
             entry_of(&log, 3).as_deref(),
-            Some("## #3 C: merged 2026-01-03\n\nThree.")
+            Some("## T3 C: merged 2026-01-03\n\nThree.")
         );
         // An entry before a summary ends at it.
-        let log = format!("## #3 C: merged 2026-01-03\n\nThree.\n\n{summary}");
+        let log = format!("## T3 C: merged 2026-01-03\n\nThree.\n\n{summary}");
         assert_eq!(
             entry_of(&log, 3).as_deref(),
-            Some("## #3 C: merged 2026-01-03\n\nThree.")
+            Some("## T3 C: merged 2026-01-03\n\nThree.")
         );
+    }
+
+    #[tokio::test]
+    async fn migrates_only_old_headings_once() {
+        let root = crate::epics::Scratch::new();
+        let dir = root.path().join("1");
+        folder::create(&dir, "E", "").await.unwrap();
+        let body =
+            "Fix #4.\r\n## #5 Not an entry\n```\n## #6 Example: merged\n## Summary of #7\n```";
+        let old = format!("## Summary of #1, #2\r\n\n## #4 Fix #8: done 2026-01-01\r\n{body}");
+        std::fs::write(dir.join(LOG), &old).unwrap();
+        folder::commit(&dir, "Old entries").await.unwrap();
+        let before = folder::head(&dir).await.unwrap();
+        assert!(migrate(&dir).await.unwrap());
+        let after = folder::head(&dir).await.unwrap();
+        assert_ne!(before, after);
+        assert!(!migrate(&dir).await.unwrap());
+        append(&dir, 4, "done", "duplicate").await.unwrap();
+        assert_eq!(folder::head(&dir).await.unwrap(), after);
+        let log = std::fs::read_to_string(dir.join(LOG)).unwrap();
+        assert_eq!(
+            log,
+            format!("## Summary of T1, T2\r\n\n## T4 Fix #8: done 2026-01-01\r\n{body}")
+        );
+        for revision in [&old, &log] {
+            assert_eq!(count(revision), 1);
+            assert!(entry_of(revision, 4).unwrap().ends_with(body));
+            assert_eq!(
+                summary_of(revision, 2).as_deref(),
+                Some("## Summary of T1, T2")
+            );
+        }
     }
 
     #[tokio::test]
@@ -572,20 +662,20 @@ Repository: {}, no pull request\n\n\
         let root = crate::epics::Scratch::new();
         let dir = root.path().join("1");
         let first = folder::create(&dir, "E", "").await.unwrap();
-        append(&dir, 4, "merged", "## #4 A: merged 2026-01-01\n\nOne.\n")
+        append(&dir, 4, "merged", "## T4 A: merged 2026-01-01\n\nOne.\n")
             .await
             .unwrap();
-        append(&dir, 5, "done", "## #5 B: done 2026-01-02\n\nTwo.\n")
+        append(&dir, 5, "done", "## T5 B: done 2026-01-02\n\nTwo.\n")
             .await
             .unwrap();
         // Again, as after a crash before the task recorded it.
-        append(&dir, 5, "done", "## #5 B: done 2026-01-02\n\nTwo.\n")
+        append(&dir, 5, "done", "## T5 B: done 2026-01-02\n\nTwo.\n")
             .await
             .unwrap();
         let log = std::fs::read_to_string(dir.join(LOG)).unwrap();
         assert_eq!(
             log,
-            "## #4 A: merged 2026-01-01\n\nOne.\n\n## #5 B: done 2026-01-02\n\nTwo.\n"
+            "## T4 A: merged 2026-01-01\n\nOne.\n\n## T5 B: done 2026-01-02\n\nTwo.\n"
         );
         let head = folder::head(&dir).await.unwrap();
         assert_ne!(head, first);

@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../state/store';
-import { GROUP_DOT, needsYouCount, taskGroup } from '../lib/tasks';
+import { taskRef, GROUP_DOT, needsYouCount, taskGroup } from '../lib/tasks';
 import { epicStatus, epicTasks, unfinished, type EpicStatus } from '../lib/epics';
 import { useRecentItems } from '../lib/recentAgents';
 import { AGENTS_PAGE_TITLES, agentsPagePath, epicPath, taskPath, type AgentsRoute, type AgentsTab } from '../lib/views';
@@ -146,7 +146,7 @@ function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
           ? [
               {
                 key: `task-${task.id}`,
-                ref: `#${task.id}`,
+                ref: taskRef(task.id),
                 title: task.title,
                 href: taskPath(task.id),
                 dot: GROUP_DOT[taskGroup(task)],
