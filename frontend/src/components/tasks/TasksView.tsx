@@ -1562,7 +1562,7 @@ export function TasksView({
         // The container the detail's split measures: the list or timeline may take part of the width. A size
         // container, as the stacked agent takes its height; flex-1 and the row's stretch give it both sizes.
         <div
-          className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col"
+          className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
           data-agent-section="detail"
           data-agent-section-tabs

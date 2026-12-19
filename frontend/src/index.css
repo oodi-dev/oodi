@@ -806,11 +806,22 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   border-radius: var(--radius-element);
 }
 /* Flush columns have no gutter for it. */
-[data-agent-section]:is([data-agent-section='list'], [data-agent-section='detail'], [data-agent-section='timeline']):not(
-    #\#
-  ):focus-visible {
+[data-agent-section]:is([data-agent-section='list'], [data-agent-section='timeline']):focus-visible {
   outline-offset: -2px;
   border-radius: 0;
+}
+/* Nor has the detail, whose agent's terminal would cover its own outline. */
+[data-agent-section][data-agent-section='detail']:focus-visible {
+  outline: none;
+}
+[data-agent-section='detail']:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
 }
 
 [data-agent-section][role='tabpanel'] {

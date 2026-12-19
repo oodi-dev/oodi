@@ -493,12 +493,13 @@ export async function signInAs(browser: Browser, url: string, member: TeamMember
 /** Check the painted outline against every clipping ancestor, including the epic's scrolling grid. */
 export async function expectSectionRing(page: Page, name: string) {
   const section = page.locator(`[data-agent-section="${name}"]:focus-visible`);
-  const result = await section.evaluate((el: HTMLElement) => {
+  const result = await section.evaluate((el: HTMLElement, name) => {
     const frame = el.dataset.agentSection === 'usage' ? el.parentElement! : el;
     const content = el.firstElementChild!;
     const bounds = () => content.getBoundingClientRect().toJSON();
     const focused = bounds();
-    const style = getComputedStyle(frame);
+    // The detail's is above its content, which would cover it.
+    const style = getComputedStyle(frame, name === 'detail' ? '::after' : undefined);
     const outline = [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor];
     const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
     el.blur();
@@ -525,7 +526,7 @@ export async function expectSectionRing(page: Page, name: string) {
       }
     }
     return { focused, blurred, outline, clipped };
-  });
+  }, name);
   // Flush columns have no gutter for it, so it's inside them.
   const flush = ['list', 'detail', 'timeline'].includes(name);
   assert.deepEqual(result.outline.slice(0, 3), ['solid', '2px', flush ? '-2px' : '6px']);

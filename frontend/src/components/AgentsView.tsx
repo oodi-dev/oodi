@@ -1255,7 +1255,8 @@ export function AgentsView({ route, send, request }: Props) {
                 variant="transparent"
                 padding={0}
                 height="100%"
-                className="overflow-hidden rounded-none border-0 shadow-none"
+                // Its focus outline goes inside, as the tile clips it.
+                className="overflow-hidden rounded-[inherit] border-0 -outline-offset-2 shadow-none"
               >
                 <VStack gap={0} className="h-full min-h-0">
                   <HStack gap={2} vAlign="center" className="mt-1 h-7 min-w-0 shrink-0 px-2">

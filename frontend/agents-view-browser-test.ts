@@ -316,6 +316,20 @@ try {
     }
   }
 
+  // A focused tile's outline is inside it, as it clips its content.
+  const tileOutline = await page
+    .locator('[data-agent-tile] input')
+    .first()
+    .evaluate((input: HTMLElement) => {
+      const before = document.activeElement as HTMLElement | null;
+      input.focus({ focusVisible: true } as FocusOptions);
+      const style = getComputedStyle(input.closest('.astryx-card')!);
+      const outline = [style.outlineStyle, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)];
+      before?.focus();
+      return outline;
+    });
+  assert.deepEqual(tileOutline, ['solid', 0]);
+
   // The Agents view is a page beside the side nav, not a dialog.
   assert.equal(await page.evaluate(() => document.querySelectorAll(':modal').length), 0);
   // Going back to the panes shows the same terminals, without a new socket or replay.

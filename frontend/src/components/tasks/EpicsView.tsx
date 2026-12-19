@@ -925,7 +925,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       )}
       {showDetail && (
         <div
-          className="@container-size/detail flex min-h-0 min-w-0 flex-1 flex-col"
+          className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
           data-agent-section="detail"
           data-agent-section-tabs

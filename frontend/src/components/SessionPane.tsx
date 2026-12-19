@@ -419,6 +419,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             className={DIVIDER_TOUCH_TARGET}
             // Final positions, ahead of the boxes still moving there.
             data-settling={settling || undefined}
+            // Above the surfaces over panes, whose edges its hit area overlaps.
             style={
               divider.orientation === 'vertical'
                 ? {
