@@ -865,7 +865,7 @@ function RowAgentStatus({ agent }: { agent: RowAgent }) {
 function OwnerBadge({ ws }: { ws: Workspace }) {
   const task = ownerTask(ws);
   const epic = ownerEpic(ws);
-  if (task != null) return <Badge label={`Task ${taskRef(task)}`} variant="purple" />;
+  if (task != null) return <Badge label={taskRef(task)} variant="purple" />;
   if (epic != null) return <Badge label={`E${epic} planner`} variant="purple" data-workspace-planner={epic} />;
   return null;
 }
