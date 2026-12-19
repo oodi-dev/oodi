@@ -115,9 +115,9 @@ export function TaskAgent({
       ref={panelRef}
       gap={2}
       data-task-agent-panel={paneId}
-      className="@min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
+      className="@min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1 @min-[50rem]/detail:gap-0"
     >
-      <HStack gap={2} vAlign="center" wrap="wrap">
+      <HStack gap={2} vAlign="center" wrap="wrap" className="@min-[50rem]/detail:px-4 @min-[50rem]/detail:py-2">
         <VStack gap={0.5} className="min-w-0 flex-1">
           <HStack gap={2} vAlign="center" className="min-w-0">
             <Text type="label" data-task-agent-role>
@@ -172,7 +172,7 @@ export function TaskAgent({
         // sliver of what follows, so it fills the area once scrolled to and shrinks with the iOS keyboard; at
         // least room for a chat's header, a few messages, and its composer (useFocusInView keeps it in view).
         // Beside the details (see AgentSplit), the rest of the view's height.
-        className="rounded-card-inset-2 relative isolate h-[calc(100cqh-4.5rem)] min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
+        className="relative isolate h-[calc(100cqh-4.5rem)] min-h-64 w-full overflow-hidden @min-[50rem]/detail:h-auto @min-[50rem]/detail:min-h-0 @min-[50rem]/detail:flex-1"
         style={{ background }}
         onKeyDownCapture={(e) => {
           if (!onDoubleEscape) return;

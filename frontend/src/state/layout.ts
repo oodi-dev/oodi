@@ -150,15 +150,18 @@ export function computeRectsAndDividers(
 }
 
 /**
- * Space between panes and around the pane area. Layout percentages map onto
- * the area inset by half of it; each pane then gives up half on every side.
+ * Space between panes, which their hairlines fill. The outer panes meet the
+ * pane area's edges: layout percentages map onto the area grown by one gap.
  */
-export const PANE_GAP = 'var(--spacing-1)';
+export const PANE_GAP = '1px';
+
+/** A pane's hairline, drawn in the gap around it; the pane area clips the outer edges. */
+export const PANE_HAIRLINE = `0 0 0 ${PANE_GAP} var(--color-border)`;
 
 /** Where a layout percentage's pane edge starts along one axis. */
-const paneStart = (pct: number) => `calc(${pct / 100} * (100% - ${PANE_GAP}) + ${PANE_GAP})`;
+const paneStart = (pct: number) => `calc(${pct / 100} * (100% + ${PANE_GAP}))`;
 /** How long a span of layout percentage is along one axis, less the gap. */
-const paneSize = (pct: number) => `calc(${pct / 100} * (100% - ${PANE_GAP}) - ${PANE_GAP})`;
+const paneSize = (pct: number) => `calc(${pct / 100} * (100% + ${PANE_GAP}) - ${PANE_GAP})`;
 
 /** Absolute position for a pane, or a surface over it, in the pane area. */
 export function paneRectStyle(rect: Bounds) {
@@ -172,7 +175,7 @@ export function paneRectStyle(rect: Bounds) {
 
 /** Absolute position for a divider's touch target, centered in its gap. */
 export function dividerStyle(divider: Divider) {
-  const along = `calc(${divider.position / 100} * (100% - ${PANE_GAP}) + ${PANE_GAP} / 2)`;
+  const along = `calc(${divider.position / 100} * (100% + ${PANE_GAP}) - ${PANE_GAP} / 2)`;
   const crossStart = paneStart(divider.crossStart);
   const crossSize = paneSize(divider.crossSize);
   return divider.orientation === 'vertical'
@@ -185,5 +188,5 @@ export function dividerStyle(divider: Divider) {
  * area, the inverse of `dividerStyle`. `gap` is `PANE_GAP` in px.
  */
 export function layoutPercent(offset: number, size: number, gap: number): number {
-  return ((offset - gap / 2) / (size - gap)) * 100;
+  return ((offset + gap / 2) / (size + gap)) * 100;
 }

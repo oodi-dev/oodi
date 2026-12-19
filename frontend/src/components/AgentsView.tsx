@@ -28,6 +28,7 @@ import { Bot, Ellipsis, Eye, EyeOff, Menu, MessagesSquare, Plus, RotateCcw, X, t
 import { forgeKey, useStore } from '../state/store';
 import { AGENT_CLIS } from '../generated/protocol';
 import { ClientMessage } from '../protocol/messages';
+import { PANE_HAIRLINE } from '../state/layout';
 import type { AgentStatus, PaneGit } from '../state/types';
 import { AgentStatusBadge } from './PaneTitleBar';
 import { AGENTS } from './AgentIcon';
@@ -209,10 +210,9 @@ function useNow(active: boolean) {
 
 const SIDEBAR_WIDTH = 320;
 const selectedAgentRow = () => '[data-agent-row][data-selected]';
-// Per-tile card chrome around the terminal (padding, border, header and detail rows).
-const CHROME_W = 24;
-const CHROME_H = 84;
-const MIRROR_INSET = 8; // inset-2
+// Per-tile chrome around the terminal (its inset, and the header and detail rows).
+const CHROME_W = 16;
+const CHROME_H = 76;
 // Below this, a tile's state moves to its detail row and its actions to a menu.
 const COMPACT_TILE_W = 400;
 // Leave room for the full state and the menu before showing the badge or the age.
@@ -247,6 +247,8 @@ interface Packed {
   sizes: (Size | null)[];
   /** Card width per entry index, at least its terminal box plus `CHROME_W`. */
   widths: (number | null)[];
+  /** Card height per entry index: its row's. */
+  heights: (number | null)[];
 }
 
 /** A card's packed width: its terminal plus chrome, or the floor if that is wider. */
@@ -262,7 +264,7 @@ function flow(
   scale: number,
   width: number,
   gap: number,
-): Omit<Packed, 'widths'> & { height: number } {
+): Pick<Packed, 'lines' | 'sizes'> & { height: number } {
   const sizes = naturals.map((n) => n && { w: n.w * scale, h: n.h * scale });
   const order = sizes.flatMap((size, i) => (size ? [i] : []));
   const n = order.length;
@@ -301,20 +303,21 @@ function pack(naturals: (Size | null)[], width: number, height: number, gap: num
   let lo = MIN_SCALE;
   let hi = Math.max(MIN_SCALE, Math.min(1, (width - CHROME_W) / widest));
   const largest = flow(naturals, hi, width, gap);
-  if (largest.height <= height) return widen(largest, width, gap);
+  if (largest.height <= height) return fill(largest, width, height, gap);
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
     if (flow(naturals, mid, width, gap).height <= height) lo = mid;
     else hi = mid;
   }
-  return widen(flow(naturals, lo, width, gap), width, gap);
+  return fill(flow(naturals, lo, width, gap), width, height, gap);
 }
 
 /**
- * Shares each row's spare width among its narrowest cards, raising them toward
- * `READABLE_TILE_W`. Rows, heights and the scale stay as packed.
+ * Stretches the rows over the whole area: each row's spare width goes to its
+ * narrowest tiles, up to `READABLE_TILE_W`, then to all alike, and spare height
+ * to every row alike. Rows stay as packed; a mirror grows with its tile, up to 1:1.
  */
-function widen({ lines, sizes }: Omit<Packed, 'widths'>, width: number, gap: number): Packed {
+function fill({ lines, sizes }: Pick<Packed, 'lines' | 'sizes'>, width: number, height: number, gap: number): Packed {
   const widths = sizes.map((size) => size && tileWidth(size, width));
   for (const line of lines) {
     // Reserve wider cards first, then divide what's left evenly among the narrower ones.
@@ -325,8 +328,13 @@ function widen({ lines, sizes }: Omit<Packed, 'widths'>, width: number, gap: num
       widths[i] = Math.max(widths[i]!, Math.min(share, READABLE_TILE_W));
       available -= widths[i];
     }
+    if (available > 0) for (const i of line) widths[i]! += available / line.length;
   }
-  return { lines, sizes, widths };
+  const rows = lines.map((line) => Math.max(...line.map((i) => sizes[i]!.h)) + CHROME_H);
+  const spare = Math.max(0, height - gap * (rows.length - 1) - rows.reduce((sum, h) => sum + h, 0));
+  const heights: Packed['heights'] = sizes.map(() => null);
+  for (const [row, line] of lines.entries()) for (const i of line) heights[i] = rows[row] + spare / rows.length;
+  return { lines, sizes, widths, heights };
 }
 
 /** Each tile's own wait for its mirror's size; a stuck mirror can't affect later tiles. */
@@ -477,10 +485,14 @@ export function AgentsView({ route, send, request }: Props) {
     observerRef.current = null;
     if (!el) return;
     const measure = () => {
-      // gap-x-3, resolved to px.
-      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
-      // 1px slack: client sizes are rounded, and a row a fraction too wide wraps.
-      if (el.clientWidth > 1 && el.clientHeight > 1) setArea({ w: el.clientWidth - 1, h: el.clientHeight - 1, gap });
+      // gap-x-3 and p-3, resolved to px.
+      const style = getComputedStyle(el);
+      const gap = parseFloat(style.columnGap) || 0;
+      const inset = 2 * (parseFloat(style.paddingLeft) || 0);
+      // 1px slack: client sizes are rounded, and a row a fraction too wide wraps. Tiles grow over it.
+      const w = el.clientWidth - inset - 1;
+      const h = Math.min(el.clientHeight, Math.floor(el.getBoundingClientRect().height)) - inset;
+      if (w > 0 && h > 1) setArea({ w, h, gap });
     };
     measure();
     observerRef.current = new ResizeObserver(measure);
@@ -1132,8 +1144,7 @@ export function AgentsView({ route, send, request }: Props) {
   );
 
   const tiles = (
-    // Rows are `packed.lines`, ended by breaks rather than wrapped by width; safe
-    // alignment keeps an overflowing first row or column reachable by scrolling.
+    // Rows are `packed.lines`, ended by breaks rather than wrapped by width.
     <HStack
       ref={areaRef}
       data-agent-tiles
@@ -1146,8 +1157,12 @@ export function AgentsView({ route, send, request }: Props) {
       wrap="wrap"
       vAlign="center"
       isScrollable
-      // Tailwind emits plain centering before the safe kind, which browsers without `safe` drop.
-      className={`h-full min-h-0 min-w-0 flex-1 content-center content-center-safe justify-center justify-center-safe gap-x-3 ${tilesShown || allSized ? '' : 'opacity-0'}`}
+      className={clsx(
+        // Apart, unlike a window's panes: their agents may share no session or repository.
+        'h-full min-h-0 min-w-0 flex-1 gap-x-3 p-3',
+        shown.length ? 'content-start' : 'content-center justify-center',
+        !tilesShown && !allSized && 'opacity-0',
+      )}
     >
       {shown.length === 0 &&
         (entries.length ? (
@@ -1229,18 +1244,21 @@ export function AgentsView({ route, send, request }: Props) {
               key={entry.paneId}
               data-agent-tile={entry.paneId}
               width={width}
-              height={size ? size.h + CHROME_H : FALLBACK_SIZE.h}
-              className={size ? undefined : 'pointer-events-none absolute opacity-0'}
+              height={packed.heights[i] ?? FALLBACK_SIZE.h}
+              className={size ? 'relative grow overflow-hidden rounded-lg' : 'pointer-events-none absolute opacity-0'}
+              style={{ boxShadow: PANE_HAIRLINE, background: terminalBg }}
             >
               <SelectableCard
                 label={`${entry.sessionName} › ${entry.windowName} › ${name}`}
                 isSelected={entry === selected}
                 onChange={() => select(entry)}
-                padding={2}
+                variant="transparent"
+                padding={0}
                 height="100%"
+                className="overflow-hidden rounded-none border-0 shadow-none"
               >
-                <VStack gap={2} className="h-full min-h-0">
-                  <HStack gap={2} vAlign="center" className="h-7 min-w-0 shrink-0">
+                <VStack gap={0} className="h-full min-h-0">
+                  <HStack gap={2} vAlign="center" className="mt-1 h-7 min-w-0 shrink-0 px-2">
                     {n < 9 && <Kbd keys={String(n + 1)} />}
                     <Text maxLines={1} className="min-w-0 flex-1" data-agent-title>
                       {brief ? (
@@ -1282,7 +1300,12 @@ export function AgentsView({ route, send, request }: Props) {
                     )}
                   </HStack>
                   {/* Compact, the state leads the detail row and the actions are a menu, so the title has the width. */}
-                  <HStack gap={brief ? 1 : 2} vAlign="center" className="h-6 min-w-0 shrink-0" data-agent-detail>
+                  <HStack
+                    gap={brief ? 1 : 2}
+                    vAlign="center"
+                    className="mb-1 h-6 min-w-0 shrink-0 px-2"
+                    data-agent-detail
+                  >
                     {brief && (
                       <Text
                         type="supporting"
@@ -1374,11 +1397,9 @@ export function AgentsView({ route, send, request }: Props) {
                       />
                     )}
                   </HStack>
-                  {/* Widen the card around the packed terminal and its two insets. */}
                   <VStack
                     data-agent-mirror
-                    className="rounded-card-inset-2 relative min-h-0 w-full flex-1 self-center overflow-hidden"
-                    maxWidth={size ? size.w + 2 * MIRROR_INSET : undefined}
+                    className="relative min-h-0 w-full flex-1 overflow-hidden"
                     style={{ background: terminalBg }}
                   >
                     {/* Only while shown: a hidden mirror can't report its size, and closing clears expiries. */}
@@ -1386,7 +1407,11 @@ export function AgentsView({ route, send, request }: Props) {
                       <SizeDeadline paneId={entry.paneId} onExpire={sizeTimedOut} />
                     )}
                     {mirrorsReady && (
-                      <div className="absolute inset-2">
+                      // Scaled to the tile, but never past the pane's own size.
+                      <div
+                        className="absolute inset-2"
+                        style={{ maxWidth: naturals[entry.paneId]?.w, maxHeight: naturals[entry.paneId]?.h }}
+                      >
                         <MirrorPane
                           paneId={entry.paneId}
                           visible={open && view === 'live'}
@@ -1397,6 +1422,10 @@ export function AgentsView({ route, send, request }: Props) {
                   </VStack>
                 </VStack>
               </SelectableCard>
+              {/* As a pane's focus line, in place of the card's ring. */}
+              {entry === selected && (
+                <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-accent" />
+              )}
             </VStack>,
           ];
         })}
@@ -1419,8 +1448,8 @@ export function AgentsView({ route, send, request }: Props) {
       ref={dialogRef}
       tabIndex={-1}
       padding={0}
-      // Hidden, it stays mounted, so its live panes and state are kept. Inset like a pane.
-      className={`absolute inset-1 overflow-hidden outline-none ${open ? '' : 'hidden'}`}
+      // Hidden, it stays mounted, so its live panes and state are kept. Flush like a pane, on the rail's glass.
+      className={`btm-toolbar-glass absolute inset-0 overflow-hidden rounded-none border-0 outline-none ${open ? '' : 'hidden'}`}
       role="region"
       aria-label="Agents"
       // Set only while shown.
@@ -1488,19 +1517,26 @@ export function AgentsView({ route, send, request }: Props) {
           }
           start={
             hasSidebar && !isNarrow ? (
-              <LayoutPanel ref={list.viewportRef} data-agent-list width={SIDEBAR_WIDTH} label="Agent list">
-                <div className="pt-4 pl-4">{sidebar}</div>
+              <LayoutPanel
+                ref={list.viewportRef}
+                data-agent-list
+                width={SIDEBAR_WIDTH}
+                padding={0}
+                hasDivider
+                label="Agent list"
+              >
+                <div className="p-4">{sidebar}</div>
               </LayoutPanel>
             ) : undefined
           }
           content={
-            <LayoutContent padding={4}>
+            <LayoutContent padding={view === 'usage' ? 4 : 0}>
               <VStack
                 id="agents-live"
                 data-tab-panel
                 role="region"
                 aria-label="Live panes"
-                gap={2}
+                gap={0}
                 className={view === 'live' ? 'h-full min-h-0' : 'hidden'}
               >
                 {allEntries.length === 0 ? (
@@ -1518,7 +1554,11 @@ export function AgentsView({ route, send, request }: Props) {
                       <VStack
                         ref={list.viewportRef}
                         data-agent-list
-                        className={shown.length ? 'max-h-1/3 shrink-0 overflow-auto' : 'min-h-0 flex-1 overflow-auto'}
+                        className={
+                          shown.length
+                            ? 'max-h-1/3 shrink-0 overflow-auto border-b border-border p-4'
+                            : 'min-h-0 flex-1 overflow-auto p-4'
+                        }
                       >
                         {sidebar}
                       </VStack>

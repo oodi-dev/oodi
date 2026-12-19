@@ -526,7 +526,9 @@ export async function expectSectionRing(page: Page, name: string) {
     }
     return { focused, blurred, outline, clipped };
   });
-  assert.deepEqual(result.outline.slice(0, 3), ['solid', '2px', '6px']);
+  // Flush columns have no gutter for it, so it's inside them.
+  const flush = ['list', 'detail', 'timeline'].includes(name);
+  assert.deepEqual(result.outline.slice(0, 3), ['solid', '2px', flush ? '-2px' : '6px']);
   assert.notEqual(result.outline[3], 'rgba(0, 0, 0, 0)');
   assert.deepEqual(result.focused, result.blurred, name + ' content moved');
   assert.deepEqual(result.clipped, [], name + ' ring clipped');
@@ -562,5 +564,5 @@ export async function expectEpicScrollClear(page: Page) {
     return { max, crossed };
   });
   assert(result.max > 0, 'epic must scroll');
-  assert.deepEqual(result.crossed, [], 'epic paints in the detail gutter');
+  assert.deepEqual(result.crossed, [], 'epic paints outside the detail');
 }

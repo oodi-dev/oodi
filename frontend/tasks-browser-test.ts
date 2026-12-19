@@ -14,7 +14,20 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { agentsHints, command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import {
+  agentsHints,
+  command,
+  expectActionKeys,
+  expectAgentsHints,
+  expectSectionRing,
+  focusMatches,
+  launchBrowser,
+  poll,
+  pressKey,
+  settled,
+  waitForAsync,
+  writeConfig,
+} from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -178,7 +191,7 @@ writeConfig('[tasks]\ninterface = "tui"\n');
 
 const browser = await launchBrowser();
 // Too narrow to split the task detail (see the split below).
-const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1150, height: 900 } });
 const page = await context.newPage();
 const headers = { Authorization: `Bearer ${token}` };
 // New task is at the header's end, where toasts show: dismiss them first.
@@ -342,13 +355,19 @@ try {
   const reviewer = readFileSync(path.join(agents, 'reviewer-pane'), 'utf8').trim();
   const detail = page.locator('[data-task-detail="1"]');
   await detail.getByText('Which greeting?').first().waitFor();
-  // The waiting reviewer's terminal, under the actions, at the detail's full width.
+  // The waiting reviewer's terminal, under the actions, at the detail's full width inside its padding.
   const panel = detail.locator(`[data-task-agent-panel="${reviewer}"]`);
   const agentBox = detail.locator(`[data-task-agent="${reviewer}"]`);
   await agentBox.getByText('Which greeting?').waitFor();
   const terminalBox = (await agentBox.boundingBox())!;
-  const detailWidth = await detail.evaluate((el) => el.clientWidth);
-  assert(Math.abs(terminalBox.width - detailWidth) < 1, 'the terminal takes the full width');
+  const detailWidth = await detail.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  });
+  assert(
+    Math.abs(terminalBox.width - detailWidth) < 1,
+    `the terminal takes the full width: ${JSON.stringify({ terminalBox, detailWidth })}`,
+  );
   const factsBox = (await detail.getByText('Repository', { exact: true }).boundingBox())!;
   assert(terminalBox.y < factsBox.y, 'the terminal is above the facts');
   // Its header names the agent, its role, and where it runs.
@@ -458,9 +477,9 @@ try {
   await page.setViewportSize({ width: 1470, height: 900 });
   await until(isSplit, 'the details never split');
   assert(await page.locator('[data-task-list]').isVisible(), 'the list is shown');
-  // As on a 13" laptop: the sidebar and list leave the detail about 830px.
+  // As on a 13" laptop: the sidebar and list leave the detail about 890px.
   const detailColumn = await detail.evaluate((el) => el.parentElement!.clientWidth);
-  assert(detailColumn > 800 && detailColumn < 870, `the detail column is ${detailColumn}px`);
+  assert(detailColumn > 860 && detailColumn < 920, `the detail column is ${detailColumn}px`);
   const [splitDetail, splitDetails, splitAgent] = [
     (await detail.boundingBox())!,
     (await details.boundingBox())!,
@@ -505,7 +524,7 @@ try {
   await page.mouse.wheel(0, 120);
   await until(async () => (await terminalWheels()) > wheelsBefore, 'the wheel never reached the split terminal');
   // Narrower, stacked again, with the same terminal and socket.
-  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.setViewportSize({ width: 1150, height: 900 });
   await sidebar(false);
   await until(async () => !(await isSplit()), 'the details never stacked again');
   await pty.until(boxGrid, 'the stacked terminal sizes the pane');
@@ -752,7 +771,9 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const tasks = useStore.getState().tasks as Task[];
     useStore.setState({
-      tasks: tasks.map((t) => (t.id === 1 ? { ...t, steps: t.steps.map((s, i) => ({ ...s, report: reports[i] })) } : t)),
+      tasks: tasks.map((t) =>
+        t.id === 1 ? { ...t, steps: t.steps.map((s, i) => ({ ...s, report: reports[i] })) } : t,
+      ),
     });
   }, reports);
   await settled(page);
@@ -955,18 +976,26 @@ try {
   await changes.getByText(/Since the merge base with (origin\/)?main/).waitFor();
   await changes.getByText('Reviewed.', { exact: true }).waitFor();
   await settled(page);
-  const taskWindow = () => page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const state = useStore.getState();
-    const workspace = state.workspaces.find((w: any) => w.id === state.tasks.find((t: any) => t.id === 1).workspace);
-    const win = state.allSessions.flatMap((s: any) => s.windows).find((w: any) => w.id === workspace.window_id);
-    return {
-      session: workspace.session_id, window: workspace.window_id, shell: workspace.shell_pane,
-      browser: state.fileBrowserPaneId, active: win.panes[win.active_pane].id, count: win.panes.length,
-    };
-  });
+  const taskWindow = () =>
+    page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      const workspace = state.workspaces.find((w: any) => w.id === state.tasks.find((t: any) => t.id === 1).workspace);
+      const win = state.allSessions.flatMap((s: any) => s.windows).find((w: any) => w.id === workspace.window_id);
+      return {
+        session: workspace.session_id,
+        window: workspace.window_id,
+        shell: workspace.shell_pane,
+        browser: state.fileBrowserPaneId,
+        active: win.panes[win.active_pane].id,
+        count: win.panes.length,
+      };
+    });
   const shell = await taskWindow();
-  assert(shell.shell && shell.browser === shell.shell && shell.active === shell.shell, 'changes open over the task shell');
+  assert(
+    shell.shell && shell.browser === shell.shell && shell.active === shell.shell,
+    'changes open over the task shell',
+  );
   const backToTask = async () => {
     await page.keyboard.press('Escape');
     await changes.waitFor({ state: 'hidden' });
@@ -1020,9 +1049,14 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const tasks = useStore.getState().tasks as Task[];
     useStore.setState({
-      tasks: tasks.map((t) => t.id === 1 ? {
-        ...t, steps: t.steps.map((s, i) => i === 2 ? { ...s, changes_from: '0'.repeat(40) } : s),
-      } : t),
+      tasks: tasks.map((t) =>
+        t.id === 1
+          ? {
+              ...t,
+              steps: t.steps.map((s, i) => (i === 2 ? { ...s, changes_from: '0'.repeat(40) } : s)),
+            }
+          : t,
+      ),
     });
   });
   await settled(page);
@@ -1043,7 +1077,10 @@ try {
   await changes.getByText('Reviewed.', { exact: true }).waitFor();
   await settled(page);
   const fallback = await taskWindow();
-  assert(fallback.active !== shell.shell && fallback.browser === fallback.active, 'B uses another pane in the task window');
+  assert(
+    fallback.active !== shell.shell && fallback.browser === fallback.active,
+    'B uses another pane in the task window',
+  );
   await backToTask();
   await command(page, { type: 'kill_window', window_id: shell.window });
   await settled(page);
@@ -1295,7 +1332,13 @@ try {
   await page.locator('[data-task-row="3"]').click();
 
   // Profiles: saved with the CLI, applied and saved again in the form, deleted there.
-  const chatProfile = cli(['profile', 'save', 'OpenCode chat', '--interface=chat', '--implementer=opencode,effort=high']);
+  const chatProfile = cli([
+    'profile',
+    'save',
+    'OpenCode chat',
+    '--interface=chat',
+    '--implementer=opencode,effort=high',
+  ]);
   assert.equal(chatProfile.status, 0, chatProfile.stderr);
   const savedProfile = cli(['profile', 'save', 'Quick', '--repo', repo, '--review=self', '--auto-merge']);
   assert.equal(savedProfile.status, 0, savedProfile.stderr);
@@ -2184,7 +2227,7 @@ try {
     await page.locator('[data-task-list]').waitFor();
     await settled(page);
     assert(await focused(`[data-task-row="${rowIds[0]}"] button`), 'back on its row');
-    await page.setViewportSize({ width: 1200, height: 600 });
+    await page.setViewportSize({ width: 1150, height: 600 });
 
     // Finished tasks show a batch at a time: Show more, or Down from the last one shown, renders the next.
     await page.evaluate(async () => {
@@ -2222,7 +2265,7 @@ try {
       await press('Enter');
       await poll(async () => (await finishedRows.count()) > shownNow, { message: 'Show more showed more' });
     }
-    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.setViewportSize({ width: 1150, height: 900 });
 
     // The task detail's keys: i focuses the agent, a double esc comes back, R restarts the step.
     writeFileSync(holdImplementer, '');
@@ -2252,7 +2295,15 @@ try {
     assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
     await expectSectionRing(page, 'detail');
     await expectHints(
-      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open in Panes', 'c: cancel'],
+      [
+        'i: focus terminal',
+        'R: restart step',
+        'f: mark step done',
+        'a: add review',
+        'B: view changes',
+        'o: open in Panes',
+        'c: cancel',
+      ],
       ['g:', 'C:', 'M:', 'p:'],
     );
     assert.deepEqual((await expectActionKeys(page)).sort(), [
@@ -2355,10 +2406,23 @@ try {
     assert.equal(cli(['cancel', String(held)]).status, 0);
   }
 
-  const profile = cli(['profile', 'save', 'Research', '--repo', repo, '--interface=tui', '--report',
-    '--review=codex,fixer=implementer', '--review=codex', '--review=self']);
+  const profile = cli([
+    'profile',
+    'save',
+    'Research',
+    '--repo',
+    repo,
+    '--interface=tui',
+    '--report',
+    '--review=codex,fixer=implementer',
+    '--review=codex',
+    '--review=self',
+  ]);
   assert.equal(profile.status, 0, profile.stderr);
-  for (const [flags, reason] of [[[], 'report task'], [['--report'], 'no report yet']] as const) {
+  for (const [flags, reason] of [
+    [[], 'report task'],
+    [['--report'], 'no report yet'],
+  ] as const) {
     const draft = cli(['create', 'Draft', 'Investigate.', '--repo', repo, '--draft', ...flags]);
     assert.equal(draft.status, 0, draft.stderr);
     const missing = cli(['show', draft.stdout.trim(), '--report']);
@@ -2370,13 +2434,17 @@ try {
   assert.equal(research.status, 0, research.stderr);
   const reportId = research.stdout.trim();
   await poll(async () => (await tasks(page)).some((t) => t.id === Number(reportId) && t.phase === 'ready'), {
-    timeout: 60_000, message: 'report task never finished review',
+    timeout: 60_000,
+    message: 'report task never finished review',
   });
   const reportTask = () => JSON.parse(cli(['show', reportId]).stdout);
   const ready = reportTask();
   assert.equal(ready.readiness, 'report');
   assert.equal(ready.pr, null);
-  assert.deepEqual(ready.steps.map((s: { kind: string }) => s.kind), ['implement', 'review', 'fix', 'review', 'self_review']);
+  assert.deepEqual(
+    ready.steps.map((s: { kind: string }) => s.kind),
+    ['implement', 'review', 'fix', 'review', 'self_review'],
+  );
   assert.equal(ready.steps.at(-1).report.summary, '# Final');
   assert.equal(cli(['show', reportId, '--report']).stdout, '# Final');
   const accepted = cli(['accept', reportId]);

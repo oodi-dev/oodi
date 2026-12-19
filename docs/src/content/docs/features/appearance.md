@@ -80,15 +80,16 @@ The server fetches remote images itself and serves them to the browser.
 
 - `show-pane-titles = true` adds a title bar to each pane with its title,
   directory, and size.
-- `pane-switch-border` draws a border on the pane you switch to: `"wipe"` (the
-  default), `"trace"`, `"sweep"`, or `"none"`.
+- `pane-switch-border` animates the line along the top of the pane you switch
+  to: `"wipe"` (the default), `"sweep"`, or `"none"`.
 - `backdrop-blur` and `backdrop-dim` set the backdrop behind dialogs.
 - `popup-opacity` and `popup-blur` set the editor's popups (completions,
   hovers, pickers): how opaque their background is and how much they blur
   what's behind them.
-- `toolbar-opacity`, `toolbar-blur`, and `toolbar-saturate` set the side bar
-  and status bar: how opaque their background is, and how much they blur and
-  saturate what shows through. By default they're clear, with a 40 px blur.
+- `toolbar-opacity`, `toolbar-blur`, and `toolbar-saturate` set the side bar,
+  status bar, and Agents view: how opaque their background is, and how much
+  they blur and saturate what shows through. By default they have only a slight
+  tint, with a 40 px blur.
 - Panes grow and shrink into place when they split, close, or change layout,
   while the programs in them resize once, at the start.
 - `animations = false` turns off all animated effects, as does the system's

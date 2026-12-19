@@ -899,15 +899,15 @@ popup_opacity: number,
  */
 popup_blur: number,
 /**
- * Background opacity of the side bar and status bar (0–1).
+ * Background opacity of the side bar, status bar, and Agents view (0–1).
  */
 toolbar_opacity: number,
 /**
- * Blur radius in pixels behind the side bar and status bar (0–80).
+ * Blur radius in pixels behind the side bar, status bar, and Agents view (0–80).
  */
 toolbar_blur: number,
 /**
- * Saturation multiplier behind the side bar and status bar (0–3).
+ * Saturation multiplier behind the side bar, status bar, and Agents view (0–3).
  */
 toolbar_saturate: number,
 /**

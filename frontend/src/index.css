@@ -208,44 +208,46 @@
     transform: scale(1);
   }
 }
-/* ── Pane-switch border-draw effects (see lib/paneSwitchBorder.ts) ──────────
-   One-shot, played on the pane you switch to. Each is a copy of the focus ring
-   (same box, width, and color) revealed by an animated mask, so drawn segments
-   always match the ring it hands over to. TerminalPane sets --btm-border-speed /
-   --btm-border-color / --btm-border-edge inline; PaneBorderDraw sets
-   --btm-border-v. Registered custom properties so masks re-resolve each frame. */
-@property --btm-bi-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
+/* Inactive panes: text fades by --btm-inactive-fade, and the background shifts
+   toward it by --btm-inactive-shift, so darker in light mode and lighter in
+   dark. Surfaces over a pane are opaque, so a veil does both. */
+[data-pane-inactive],
+[data-pane-tinted] {
+  --btm-inactive-fade: 0.15;
+  --btm-inactive-shift: 2%;
+  --btm-inactive-tint: color-mix(in srgb, var(--color-text-primary) var(--btm-inactive-shift), transparent);
 }
+[data-pane-inactive] {
+  background: var(--btm-inactive-tint);
+}
+[data-pane-inactive] .wterm.btm-wterm {
+  opacity: calc(1 - var(--btm-inactive-fade));
+}
+[data-pane-tinted]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  /* At the fade's opacity, it leaves the background shifted as a terminal's. */
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--btm-inactive-shift) / var(--btm-inactive-fade)),
+    var(--color-background-body)
+  );
+  opacity: var(--btm-inactive-fade);
+}
+/* ── Pane-switch effects (see lib/paneSwitchBorder.ts) ──────────────────────
+   One-shot, played on the pane you switch to. Each is a copy of the focus line
+   revealed by an animated mask. PaneBorderDraw sets --btm-border-speed /
+   --btm-border-color / --btm-border-edge inline. A registered custom property
+   so masks re-resolve each frame. */
 @property --btm-bi-pct {
   syntax: '<percentage>';
   initial-value: 0%;
   inherits: false;
 }
-@property --btm-bi-p {
-  syntax: '<number>';
-  initial-value: 0;
-  inherits: false;
-}
-@keyframes btm-pane-border-trace {
-  from {
-    --btm-bi-p: 0;
-  }
-  to {
-    --btm-bi-p: 1;
-  }
-}
-@keyframes btm-pane-border-sweep {
-  from {
-    --btm-bi-angle: 0deg;
-  }
-  to {
-    --btm-bi-angle: 360deg;
-  }
-}
-@keyframes btm-pane-border-wipe {
+@keyframes btm-pane-border-draw {
   from {
     --btm-bi-pct: 0%;
   }
@@ -253,69 +255,36 @@
     --btm-bi-pct: 100%;
   }
 }
-/* Concentric inside a Card with padding 2: no radius token is the container's minus 8px. */
-@utility rounded-card-inset-2 {
-  border-radius: max(0px, calc(var(--radius-container) - var(--spacing-2)));
-}
 .btm-pane-border {
-  --btm-ring-width: 1.5px;
-  /* Concentric inside the pane's 1px border. */
-  --btm-ring-radius: max(0px, calc(var(--radius-container) - 1px));
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
+  height: 2px;
   pointer-events: none;
   z-index: 2;
-  border: var(--btm-ring-width) solid var(--btm-border-color);
-  border-radius: var(--btm-ring-radius);
+  background: var(--btm-border-color);
 }
-/* `trace` — one strip per edge, grown counter-clockwise from the top-left
-   corner at constant perimeter speed. Strips are as wide as the corner radius
-   so they reveal the rounded corners. --btm-border-v is one vertical edge's
-   share of the perimeter. */
-.btm-pane-border--trace {
-  --v: var(--btm-border-v, 0.25);
-  --h: calc(0.5 - var(--v));
-  --w: max(var(--btm-ring-width), var(--btm-ring-radius));
-  mask-image:
-    linear-gradient(#000 0 0), linear-gradient(#000 0 0), linear-gradient(#000 0 0), linear-gradient(#000 0 0);
-  mask-repeat: no-repeat;
-  mask-position:
-    left top,
-    left bottom,
-    right bottom,
-    right top;
-  mask-size:
-    var(--w) calc(clamp(0, var(--btm-bi-p) / var(--v), 1) * 100%),
-    calc(clamp(0, (var(--btm-bi-p) - var(--v)) / var(--h), 1) * 100%) var(--w),
-    var(--w) calc(clamp(0, (var(--btm-bi-p) - var(--v) - var(--h)) / var(--v), 1) * 100%),
-    calc(clamp(0, (var(--btm-bi-p) - 2 * var(--v) - var(--h)) / var(--h), 1) * 100%) var(--w);
-  animation: btm-pane-border-trace var(--btm-border-speed, 0.35s) linear forwards;
-}
-/* `sweep` — a conic mask rotated clockwise, with a bright tail behind the
-   leading edge that fades once the sweep completes. */
+/* `sweep` — drawn from left to right, with a bright tail behind the leading
+   edge that fades once the sweep completes. */
 .btm-pane-border--sweep {
-  mask-image: conic-gradient(from 45deg, #000 var(--btm-bi-angle), transparent 0);
-  animation: btm-pane-border-sweep var(--btm-border-speed, 0.35s) linear forwards;
+  mask-image: linear-gradient(to right, #000 var(--btm-bi-pct), transparent 0);
+  animation: btm-pane-border-draw var(--btm-border-speed, 0.35s) linear forwards;
 }
 .btm-pane-border--sweep::after {
-  --btm-bi-angle: inherit;
+  --btm-bi-pct: inherit;
   content: '';
   position: absolute;
-  inset: calc(-1 * var(--btm-ring-width));
-  border: var(--btm-ring-width) solid var(--btm-border-edge, #fff);
-  border-radius: inherit;
-  mask-image: conic-gradient(
-    from 45deg,
-    transparent calc(var(--btm-bi-angle) - 40deg),
-    #000 var(--btm-bi-angle),
-    transparent 0
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    transparent calc(var(--btm-bi-pct) - 20%),
+    var(--btm-border-edge, #fff) var(--btm-bi-pct)
   );
   animation: btm-fade-out 0.25s linear var(--btm-border-speed, 0.35s) forwards;
 }
-/* `wipe` — a linear mask slid across the ring on the -45° diagonal. */
+/* `wipe` — drawn from right to left. */
 .btm-pane-border--wipe {
-  mask-image: linear-gradient(-45deg, #000 var(--btm-bi-pct), transparent 0);
-  animation: btm-pane-border-wipe var(--btm-border-speed, 0.35s) linear forwards;
+  mask-image: linear-gradient(to left, #000 var(--btm-bi-pct), transparent 0);
+  animation: btm-pane-border-draw var(--btm-border-speed, 0.35s) linear forwards;
 }
 @keyframes btm-prefix-in {
   from {
@@ -665,13 +634,7 @@
   @keyframes btm-prefix-pulse {
     from, to { box-shadow: none; }
   }
-  @keyframes btm-pane-border-trace {
-    from, to { --btm-bi-p: 1; }
-  }
-  @keyframes btm-pane-border-sweep {
-    from, to { --btm-bi-angle: 360deg; }
-  }
-  @keyframes btm-pane-border-wipe {
+  @keyframes btm-pane-border-draw {
     from, to { --btm-bi-pct: 100%; }
   }
 }
@@ -687,7 +650,7 @@ dialog::backdrop {
   ) !important;
 }
 
-/* The side bar and status bar: the toolbar-* config, set on :root by
+/* The side bar, status bar, and Agents view: the toolbar-* config, set on :root by
    useModalBackdrop. Astryx's SideNav inherits its background otherwise; as
    a drawer (a dialog, below the breakpoint) it paints its own. */
 .btm-toolbar-glass {
@@ -695,6 +658,12 @@ dialog::backdrop {
   backdrop-filter: blur(var(--btm-toolbar-blur, 40px)) saturate(var(--btm-toolbar-saturate, 1));
 }
 .btm-toolbar-glass:not(dialog) {
+  /* Shifted toward the text as inactive panes are, so the active pane stands out. */
+  --btm-frame-shift: 3%;
+  --btm-frame: color-mix(in srgb, var(--color-text-primary) var(--btm-frame-shift), var(--color-background-body));
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--color-text-primary) var(--btm-frame-shift), transparent) 0 0
+  ) !important;
   background-color: color-mix(
     in srgb,
     var(--color-background-surface) var(--btm-toolbar-opacity, 0%),
@@ -782,7 +751,8 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   box-shadow: none;
   scrollbar-width: none;
 }
-.wterm.btm-wterm-transparent {
+.wterm.btm-wterm-transparent,
+[data-pane-inactive] .wterm.btm-wterm {
   background: transparent;
 }
 .btm-wterm-decorations {
@@ -833,20 +803,14 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 #agents-usage:has(> [data-agent-section]:focus-visible) {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-element);
 }
-
-/* Extend both epic scrollports into the gutter without moving their contents.
-   The inner grid uses display: contents until the planner is beside it. */
-[data-epic-page][data-agent-split],
-[data-epic-page] > [data-epic-details] {
-  margin: -8px;
-  padding: 8px;
-}
-
-/* Keep scrolling rows inside the detail while its own outline is visible. */
-[data-agent-section='detail']:focus-visible > [data-epic-page][data-agent-split] {
-  clip-path: inset(8px 0);
+/* Flush columns have no gutter for it. */
+[data-agent-section]:is([data-agent-section='list'], [data-agent-section='detail'], [data-agent-section='timeline']):not(
+    #\#
+  ):focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
 }
 
 [data-agent-section][role='tabpanel'] {

@@ -281,12 +281,12 @@ try {
   assert.equal(first.length, 1, `showing all moved tiles: ${JSON.stringify(first)}`);
   const shown = first[0];
   assert.equal(shown.length, 4);
-  // The card rows take exactly the height packing reserves (CHROME_H in AgentsView.tsx), so terminals aren't clipped.
+  // The tile's rows take exactly the height packing reserves (CHROME_H in AgentsView.tsx, less the terminal's inset).
   assert.deepEqual(
     await page.$$eval('[data-agent-tile]', (tiles) =>
       tiles.map((tile) => tile.clientHeight - tile.querySelector<HTMLElement>('[data-agent-mirror]')!.offsetHeight),
     ),
-    [84, 84, 84, 84],
+    [60, 60, 60, 60],
   );
   // Mirrors keep an 8px gutter inside their box, and their terminals fit inside it.
   assert.deepEqual(
@@ -304,10 +304,14 @@ try {
     ),
     [true, true, true, true],
   );
-  // Tile widths follow the panes' current columns, not the fallback.
-  const widths = shown.map((tile) => tile.w).sort((a, b) => b - a);
-  const perColumn = [200, 160, 120, 90].map((cols, i) => widths[i] / cols);
-  assert(Math.max(...perColumn) / Math.min(...perColumn) < 1.1, JSON.stringify(shown));
+  // Tile widths follow the panes' current columns, not the fallback: in a row, a wider pane's tile is no narrower.
+  const tileColumns = [200, 120, 90, 160];
+  for (const [i, a] of shown.entries()) {
+    for (const [j, b] of shown.entries()) {
+      if (tileColumns[i] > tileColumns[j] && Math.abs(a.y - b.y) < 1)
+        assert(a.w > b.w, `${tileColumns[i]} and ${tileColumns[j]} columns: ${JSON.stringify(shown)}`);
+    }
+  }
 
   // The Agents view is a page beside the side nav, not a dialog.
   assert.equal(await page.evaluate(() => document.querySelectorAll(':modal').length), 0);
@@ -837,7 +841,10 @@ try {
     },
   };
   await victimTile.locator('button[aria-label="Agent actions"]').click();
-  await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
+  await page
+    .getByRole('menuitem', { name: /^Kill agent session/ })
+    .filter({ hasText: 'x' })
+    .waitFor({ timeout: 5000 });
   await page.keyboard.press('Escape');
   await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
   const interrupts = async () => {
@@ -1029,9 +1036,19 @@ try {
       const box = area.getBoundingClientRect();
       const tiles = [...area.querySelectorAll<HTMLElement>(':scope > [data-agent-tile]')].map((tile) => {
         const rect = tile.getBoundingClientRect();
-        return { w: rect.width, h: rect.height, top: rect.top - box.top, left: rect.left - box.left };
+        const term = tile.querySelector<HTMLElement>('.btm-wterm')!;
+        return {
+          w: rect.width,
+          h: rect.height,
+          top: rect.top - box.top,
+          left: rect.left - box.left,
+          // The pane's own size, before the mirror's scale.
+          natural: { w: term.offsetWidth, h: term.offsetHeight },
+          scale: term.getBoundingClientRect().width / term.offsetWidth,
+        };
       });
       return {
+        pad: parseFloat(getComputedStyle(area).paddingLeft),
         w: area.clientWidth,
         h: area.clientHeight,
         scrollH: area.scrollHeight,
@@ -1039,26 +1056,27 @@ try {
         tiles,
       };
     });
-  // The largest factor by which the terminals could grow and still fit, over every ordered split into rows.
-  const headroom = ({ w, h, gap, tiles }: Awaited<ReturnType<typeof tileLayout>>) => {
-    const fits = (f: number, breaks: boolean[]) => {
+  // The largest shared scale, at most 1:1, at which every terminal fits, over every ordered split into rows.
+  const bestScale = ({ w, h, pad, gap, tiles }: Awaited<ReturnType<typeof tileLayout>>) => {
+    const fits = (scale: number, breaks: boolean[]) => {
       let height = -gap;
       for (let i = 0; i < tiles.length;) {
         let j = i + 1;
         while (j < tiles.length && !breaks[j]) j++;
         const row = tiles.slice(i, j);
-        const width = row.reduce((sum, t) => sum + (t.w - 24) * f + 24, 0) + gap * (row.length - 1);
-        if (width > w + 0.5) return false;
-        height += gap + Math.max(...row.map((t) => (t.h - 84) * f + 84));
+        // CHROME_W, CHROME_H, and MIN_TILE_W in AgentsView.tsx.
+        const width = row.reduce((sum, t) => sum + Math.max(96, t.natural.w * scale + 16), 0) + gap * (row.length - 1);
+        if (width > w - 2 * pad + 0.5) return false;
+        height += gap + Math.max(...row.map((t) => t.natural.h * scale + 76));
         i = j;
       }
-      return height <= h + 0.5;
+      return height <= h - 2 * pad + 0.5;
     };
     let best = 0;
     for (let mask = 0; mask < 1 << (tiles.length - 1); mask++) {
       const breaks = tiles.map((_, i) => i > 0 && (mask & (1 << (i - 1))) !== 0);
       let lo = 0;
-      let hi = 10;
+      let hi = 1;
       for (let k = 0; k < 40; k++) {
         const mid = (lo + hi) / 2;
         if (fits(mid, breaks)) lo = mid;
@@ -1067,6 +1085,19 @@ try {
       best = Math.max(best, lo);
     }
     return best;
+  };
+  /** Every terminal is at least at the best shared scale, never past 1:1, and the tiles fill the area. */
+  const expectPacked = (layout: Awaited<ReturnType<typeof tileLayout>>) => {
+    const detail = JSON.stringify(layout);
+    assert(layout.scrollH <= layout.h, `tiles overflow: ${detail}`);
+    const best = bestScale(layout);
+    for (const { scale } of layout.tiles) {
+      assert(scale > best * 0.98 && scale < 1.005, `terminal at ${scale}, could be ${best}: ${detail}`);
+    }
+    const right = Math.max(...layout.tiles.map((t) => t.left + t.w));
+    const bottom = Math.max(...layout.tiles.map((t) => t.top + t.h));
+    assert(Math.abs(right - (layout.w - layout.pad)) <= 1.5, `spare width: ${detail}`);
+    assert(Math.abs(bottom - (layout.h - layout.pad)) <= 1.5, `spare height: ${detail}`);
   };
   // Waits for the tiles to repack at a new viewport and hold still for 10 frames.
   const resizeTo = async (viewport: { width: number; height: number }) => {
@@ -1097,10 +1128,7 @@ try {
     { width: 768, height: 587 },
   ]) {
     await resizeTo(viewport);
-    const layout = await tileLayout();
-    assert(layout.scrollH <= layout.h, `tiles overflow at ${viewport.width}: ${JSON.stringify(layout)}`);
-    const factor = headroom(layout);
-    assert(factor > 0.98 && factor < 1.02, `tiles could be ${factor}x at ${viewport.width}: ${JSON.stringify(layout)}`);
+    expectPacked(await tileLayout());
   }
   const expectDenseTiles = async () => {
     const layout = await tileLayout();
@@ -1165,15 +1193,21 @@ try {
   });
   await resizeTo({ width: 900, height: 420 });
   const rowLayout = await expectDenseTiles();
-  assert(rowLayout.scrollH <= rowLayout.h, `unnecessary extra row: ${JSON.stringify(rowLayout)}`);
-  const heights = await page.$$eval('[data-agent-mirror] .btm-wterm', (terms) =>
-    terms.map((term) => term.getBoundingClientRect().height),
-  );
+  expectPacked(rowLayout);
+  assert.equal(new Set(rowLayout.tiles.map((t) => Math.round(t.top))).size, 1, JSON.stringify(rowLayout));
+  // With room to spare, small panes fill their tiles' width only up to their own size.
+  for (const agent of mixed) agent.ws.send(JSON.stringify({ type: 'resize', cols: 20, rows: 10 }));
+  await waitForAsync(page, () => {
+    const terms = [...document.querySelectorAll<HTMLElement>('[data-agent-mirror] .btm-wterm')];
+    return terms.length === 4 && terms.every((term) => term.offsetHeight < 300 && term.offsetWidth < 300);
+  });
+  await resizeTo({ width: 1440, height: 900 });
+  const roomy = await tileLayout();
+  expectPacked(roomy);
   assert(
-    Math.min(...heights) > 0 && Math.max(...heights) - Math.min(...heights) <= 1,
-    `same row count at different scales: ${JSON.stringify(heights)}`,
+    roomy.tiles.every((t) => Math.abs(t.scale - 1) < 0.005 && t.w > t.natural.w + 20),
+    JSON.stringify(roomy),
   );
-  await page.setViewportSize({ width: 1440, height: 900 });
 
   // The side nav's Views: Agents is selected here, and counts agents waiting on the user.
   const nav = page.getByRole('navigation', { name: 'Navigation' });
@@ -1385,7 +1419,11 @@ try {
   await page.reload();
   await nav.getByRole('button', { name: 'New epic', exact: true }).waitFor();
   // Of the counts, the rail shows only Needs you's, and that only when nonzero.
-  assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
+  assert.equal(
+    await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(),
+    0,
+    'the rail shows counts',
+  );
   for (const name of ['Memory', 'Server home volume'])
     assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
@@ -1524,7 +1562,10 @@ try {
       await settled(page);
       const room = await navBody.evaluate((el) => el.clientHeight);
       const least = collapsedNav && tailscale ? 88 : 120;
-      assert(room >= least, `the nav body has ${room}px at 1000x320 (collapsed: ${collapsedNav}, tailnet: ${!!tailscale})`);
+      assert(
+        room >= least,
+        `the nav body has ${room}px at 1000x320 (collapsed: ${collapsedNav}, tailnet: ${!!tailscale})`,
+      );
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitForAsync(page, () => {
@@ -1550,7 +1591,10 @@ try {
       const row = link.getBoundingClientRect();
       const style = getComputedStyle(body);
       const top = Math.min(body.scrollTop, parseFloat(style.scrollPaddingTop));
-      const bottom = Math.min(body.scrollHeight - body.clientHeight - body.scrollTop, parseFloat(style.scrollPaddingBottom));
+      const bottom = Math.min(
+        body.scrollHeight - body.clientHeight - body.scrollTop,
+        parseFloat(style.scrollPaddingBottom),
+      );
       const x = row.left + row.width / 2;
       return (
         row.top >= view.top + top - 1 &&
@@ -1576,7 +1620,9 @@ try {
       if (!expand && height === 330) {
         await page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
-          useStore.getState().setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+          useStore
+            .getState()
+            .setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
         });
         await nav.locator('[data-frame-status] [role="progressbar"]').waitFor();
         await settled(page);
@@ -1674,11 +1720,15 @@ try {
     return {
       bars: bars.length,
       right: Math.max(...bars.map((bar) => bar.right)),
-      memory: document.querySelector('[role="meter"][aria-label="Memory"] div[aria-hidden]')!.getBoundingClientRect().right,
+      memory: document.querySelector('[role="meter"][aria-label="Memory"] div[aria-hidden]')!.getBoundingClientRect()
+        .right,
     };
   });
   assert.equal(fewPlot.bars, 8);
-  assert(Math.abs(fewPlot.right - fewPlot.memory) <= 2, `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`);
+  assert(
+    Math.abs(fewPlot.right - fewPlot.memory) <= 2,
+    `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`,
+  );
   await few.close();
 
   // On narrow screens the nav is a drawer: a page picked there takes the keyboard
@@ -1691,7 +1741,11 @@ try {
   const drawer = page.locator('dialog.btm-side-nav');
   await menu.click();
   await drawer.locator('[data-frame-status]').waitFor();
-  assert.equal(await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(), 0, 'the drawer scrolls the status');
+  assert.equal(
+    await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(),
+    0,
+    'the drawer scrolls the status',
+  );
   await drawer.locator('a[data-agents-page="epics"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(/\/agents\/epics$/);
@@ -1787,7 +1841,11 @@ try {
     await agentsView.focus();
   }
   // From the Epics filter, which shows with an epic, to Tasks.
-  const epic = await fetch(`${url}/api/epics`, { method: 'POST', headers, body: JSON.stringify({ title: 'Filtered' }) });
+  const epic = await fetch(`${url}/api/epics`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: 'Filtered' }),
+  });
   assert.equal(epic.status, 200, await epic.text());
   for (const viewport of [
     { width: 1440, height: 900 },

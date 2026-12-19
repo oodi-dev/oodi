@@ -347,6 +347,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                 visible={visible && chatShown}
                 // A popup has the keyboard; its closing refocuses the input.
                 focused={isActive && !popupOpen}
+                inactive={!isActive}
                 zoomed={isZoomed}
                 config={config}
                 send={send}
@@ -427,7 +428,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     width: '8px',
                     cursor: 'col-resize',
                     pointerEvents: settling ? 'none' : undefined,
-                    zIndex: 10,
+                    zIndex: 32,
                   }
                 : {
                     position: 'absolute',
@@ -436,7 +437,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
                     height: '8px',
                     cursor: 'row-resize',
                     pointerEvents: settling ? 'none' : undefined,
-                    zIndex: 10,
+                    zIndex: 32,
                   }
             }
           />
@@ -531,7 +532,6 @@ function PaneGhost({ from, to, color, onDone }: { from: Bounds; to: Bounds; colo
         position: 'absolute',
         ...paneRectStyle(to),
         border: `1px solid ${color}`,
-        borderRadius: 'var(--radius-container)',
         pointerEvents: 'none',
       }}
     />

@@ -120,7 +120,7 @@ const tileGeometry = (page: Page, pane: string) =>
     return {
       width: box.width,
       mirrorTop: tile.querySelector('[data-agent-mirror]')!.getBoundingClientRect().top - box.top,
-      // CHROME_H in AgentsView.tsx, which packing reserves.
+      // CHROME_H in AgentsView.tsx, which packing reserves, less the terminal's inset.
       chrome: tile.clientHeight - tile.querySelector<HTMLElement>('[data-agent-mirror]')!.offsetHeight,
       compact: tile.querySelector('[data-agent-actions]') !== null,
       title: title.innerText,
@@ -138,7 +138,7 @@ const tileGeometry = (page: Page, pane: string) =>
         w: mirror.width,
         h: mirror.height,
         inside: mirror.left >= box.left && mirror.right <= box.right + 0.5,
-        centered: Math.abs(mirror.left - box.left - (box.right - mirror.right)) <= 1,
+        fills: Math.abs(mirror.left - box.left) <= 1 && Math.abs(box.right - mirror.right) <= 1,
       },
       term: {
         w: term.width,
@@ -189,16 +189,17 @@ const expectPacked = async (page: Page, allowScroll = true) => {
   return area;
 };
 
-/** A compact chat tile names its pane, shows its state and keeps its 28 px menu inside. */
+/** A chat tile names its pane and keeps its 28 px buttons inside; a compact one shows its state beside one menu. */
 const expectReadable = (geometry: Awaited<ReturnType<typeof tileGeometry>>) => {
   const detail = JSON.stringify(geometry);
-  assert.equal(geometry.chrome, 84, detail);
-  assert(geometry.compact, detail);
+  assert.equal(geometry.chrome, 60, detail);
+  assert.equal(geometry.compact, geometry.width < 400, detail);
   assert(geometry.titleInside && geometry.titleFull && /codex/i.test(geometry.title), `title: ${detail}`);
   const { state, buttons } = geometry;
-  assert(state?.full && state.inside && /\b(done|idle|working)\b/.test(state.text), `state: ${detail}`);
+  if (geometry.compact)
+    assert(state?.full && state.inside && /\b(done|idle|working)\b/.test(state.text), `state: ${detail}`);
   assert(
-    buttons.length === 1 && buttons.every((b) => b.inside && b.width >= 28 && b.height >= 28),
+    buttons.length === (geometry.compact ? 1 : 4) && buttons.every((b) => b.inside && b.width >= 28 && b.height >= 28),
     `actions: ${detail}`,
   );
   assert(geometry.mirror.inside, `mirror: ${detail}`);
@@ -281,12 +282,12 @@ try {
     await waitForTile(page, chat);
     await settled(page);
     const tall = await tileGeometry(page, chat);
-    assert(tall.mirror.h > tall.mirror.w * 1.5, `not a tall mirror: ${JSON.stringify(tall)}`);
+    assert(tall.term.h > tall.term.w * 1.5, `not a tall mirror: ${JSON.stringify(tall)}`);
     const emulator = await tile.locator('[data-agent-mirror] .btm-wterm').elementHandle();
     const aspect = tall.term.w / tall.term.h;
     for (const viewport of [
-      { width: 320, height: 540 },
       { width: 568, height: 320 },
+      { width: 320, height: 540 },
     ]) {
       await page.setViewportSize(viewport);
       await settled(page);
@@ -295,13 +296,13 @@ try {
       expectReadable(geometry);
       assert(geometry.width >= Math.min(240, area.width) - 1, JSON.stringify({ geometry, area }));
       assert(await emulator.evaluate((el) => el.isConnected), 'resizing replaced the mirror');
-      // The terminal keeps its shape; only the card around it widens.
+      // The terminal keeps its shape; only the tile around it widens.
       const detail = JSON.stringify({ viewport, tall, geometry });
-      assert(geometry.mirror.w < geometry.width / 2, detail);
       const term = geometry.term;
       assert(Math.abs(term.w / term.h - aspect) < 0.02, detail);
-      // The mirror keeps its packed size, centered in the wider card, with the terminal inside its inset.
-      assert(geometry.mirror.centered, detail);
+      assert(term.w < geometry.width / 2, detail);
+      // The mirror fills the tile's width, with the terminal inside its inset.
+      assert(geometry.mirror.fills, detail);
       assert(Math.min(term.left, term.right, term.top, term.bottom) >= 7.5, detail);
       // The full available height sets the scale, even when the terminal is only a few pixels wide.
       assert(term.w > 0 && Math.abs(term.h - (geometry.mirror.h - 16)) <= 1, detail);
@@ -338,7 +339,7 @@ try {
     await settled(page);
     const geometry = await tileGeometry(page, chat);
     const detail = JSON.stringify(geometry);
-    assert.equal(geometry.chrome, 84, detail);
+    assert.equal(geometry.chrome, 60, detail);
     assert(geometry.compact, `the narrow tile keeps all its actions: ${detail}`);
     assert(geometry.titleInside && geometry.titleWidth >= 40, `no readable title: ${detail}`);
     assert(geometry.title.includes('codex') || geometry.title.length >= 4, `title: ${detail}`);
@@ -409,7 +410,7 @@ try {
     for (const t of [narrowTile, wideTile]) assert(t.buttons.every((b) => b.inside) && t.titleInside, detail);
     // Same chrome height, so packing holds for both; side by side, within the area.
     assert(Math.abs(narrowTile.mirrorTop - wideTile.mirrorTop) <= 0.5, detail);
-    assert(narrowTile.chrome === 84 && wideTile.chrome === 84, detail);
+    assert(narrowTile.chrome === 60 && wideTile.chrome === 60, detail);
     await expectPacked(page, false);
     return wide;
   });

@@ -895,7 +895,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   return (
     <HStack
       ref={rootRef}
-      gap={4}
+      gap={0}
       className="h-full min-h-0"
       vAlign="stretch"
       data-epic-view
@@ -913,7 +913,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       {keys.confirm}
       {showList && (
         <VStack
-          className={narrow ? 'min-w-0 flex-1 overflow-auto' : 'w-80 shrink-0 overflow-auto'}
+          className={
+            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+          }
           gap={3}
           tabIndex={-1}
           data-agent-section="list"
@@ -973,7 +975,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               />
             </VStack>
           ) : (
-            <VStack className="min-h-0 flex-1 overflow-auto" gap={4}>
+            <VStack className="min-h-0 flex-1 overflow-auto p-4" gap={4}>
               {nothing && empty}
             </VStack>
           )}
