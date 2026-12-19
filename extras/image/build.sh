@@ -12,6 +12,9 @@
 # is the host's; otherwise QEMU emulates the machine, which is several
 # times slower.
 #
+# $PACKER_GITHUB_API_TOKEN, a GitHub token (optional), raises the rate limit of
+# api.github.com for `packer init` and provision.sh. It isn't in the image.
+#
 # Writes oodi-agent-ubuntu-26.04-ARCH.qcow2 and its .sha256 to
 # $OODI_IMAGE_OUT (default target/image).
 set -euo pipefail
@@ -107,7 +110,12 @@ rm -rf "$build"
 export PACKER_CACHE_DIR="$CACHE/packer_cache"
 export PACKER_PLUGIN_PATH="$CACHE/packer_plugins"
 "$packer" init "$HERE/agent-image.pkr.hcl"
-"$packer" build -force \
+# Packer leaves the token's temporary file behind. In /tmp, as macOS's TMPDIR
+# nears the length limit of its plugins' socket paths.
+packer_tmp="$(mktemp -d /tmp/oodi-image.XXXXXX)"
+trap 'rm -rf "$packer_tmp"' EXIT
+TMPDIR="$packer_tmp" PKR_VAR_github_token="${PACKER_GITHUB_API_TOKEN:-}" \
+    "$packer" build -force \
     -var "arch=$arch" \
     -var "base_image=$base/ubuntu-$UBUNTU-server-cloudimg-$arch.img" \
     -var "base_checksum=file:$base/SHA256SUMS" \

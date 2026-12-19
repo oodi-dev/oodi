@@ -36,6 +36,12 @@ variable "password" {
   type      = string
   sensitive = true
 }
+# Optional, for provision.sh's api.github.com requests.
+variable "github_token" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
 
 locals {
   arm64 = var.arch == "arm64"
@@ -104,7 +110,7 @@ build {
   }
 
   provisioner "shell" {
-    inline = ["mkdir -p /tmp/oodi-image"]
+    inline = ["mkdir -p /tmp/oodi-image", "mkdir -m 700 /dev/shm/oodi-image"]
   }
   provisioner "file" {
     sources = [
@@ -122,11 +128,17 @@ build {
     source      = var.oodi_binary
     destination = "/tmp/oodi-image/oodi"
   }
+  # In memory, never on the image's disk; provision.sh removes it once read.
+  # The newline is for Packer, which rejects empty content.
+  provisioner "file" {
+    content     = "${var.github_token}\n"
+    destination = "/dev/shm/oodi-image/github-token"
+  }
 
   provisioner "shell" {
     execute_command = "sudo -S env {{ .Vars }} bash -eu {{ .Path }}"
     inline = [
-      "OODI_SKIP_RUST=1 bash /tmp/oodi-image/provision.sh",
+      "OODI_SKIP_RUST=1 OODI_GITHUB_TOKEN_FILE=/dev/shm/oodi-image/github-token bash /tmp/oodi-image/provision.sh",
       "bash /tmp/oodi-image/provision-image.sh /tmp/oodi-image/oodi",
       "bash /tmp/oodi-image/clean-image.sh",
     ]
