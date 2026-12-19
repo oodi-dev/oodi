@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.259] - 2026-12-19
+
 ### Changed
 
 - Workspace badges show a task as `T17` instead of `Task T17`
