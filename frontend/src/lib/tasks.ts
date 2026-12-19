@@ -1079,6 +1079,6 @@ export function matchesTaskFilter(task: Task, workspace: Workspace | null, query
     // E3: its epic.
     const epic = /^e(\d+)$/.exec(word);
     if (epic && task.epic === Number(epic[1])) return true;
-    return !word.startsWith('#') && text.includes(word);
+    return text.includes(word);
   });
 }

@@ -182,6 +182,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn startup_commits_pending_edits_before_migrating_once() {
+        let root = crate::epics::Scratch::new();
+        let (events, _) = tokio::sync::broadcast::channel(16);
+        let epics = Epics::new(events);
+        epics.set_dir(root.path().to_path_buf());
+        let id = epics.insert(|id| super::super::new_epic(id, "E".into(), None));
+        let dir = epics.dir(id).unwrap();
+        folder::create(&dir, "E", "").await.unwrap();
+        let old = "## #5 Five: done\n";
+        std::fs::write(dir.join(folder::LOG), old).unwrap();
+        folder::commit(&dir, "Old log").await.unwrap();
+        std::fs::write(dir.join("design.md"), "Pending edit").unwrap();
+
+        assert!(commit_folder(&epics, id, true).await);
+        assert!(!commit_folder(&epics, id, true).await);
+        let history = crate::file_git::git_head_log(&dir, 10).await.unwrap();
+        let commits = history.commits;
+        assert_eq!(
+            commits
+                .iter()
+                .map(|c| c.summary.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Use T numbers in epic log headings",
+                "Edit design.md",
+                "Old log",
+                "Create the epic"
+            ]
+        );
+        let edited = folder::docs_at(&dir, &commits[1].id).await.unwrap();
+        assert_eq!(edited["design.md"], "Pending edit");
+        assert_eq!(edited[folder::LOG], old);
+        let migrated = folder::docs_at(&dir, &commits[0].id).await.unwrap();
+        assert_eq!(migrated[folder::LOG], "## T5 Five: done\n");
+    }
+
+    #[tokio::test]
     async fn commits_edits_and_recounts() {
         let root = crate::epics::Scratch::new();
         let (events, _) = tokio::sync::broadcast::channel(16);

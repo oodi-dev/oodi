@@ -130,15 +130,15 @@ pub(super) fn migrate_headings(log: &str) -> String {
                 result.push_str("## T");
                 result.push_str(&line[4..]);
             }
-            Line::Summary
-                if line[SUMMARY.len()..].split(',').all(|part| {
-                    part.trim()
-                        .strip_prefix(['#', 'T'])
-                        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-                }) =>
-            {
-                result.push_str(SUMMARY);
-                result.push_str(&line[SUMMARY.len()..].replace('#', "T"));
+            Line::Summary => {
+                let mut chars = line.chars().peekable();
+                while let Some(c) = chars.next() {
+                    if c == '#' && chars.peek().is_some_and(char::is_ascii_digit) {
+                        result.push('T');
+                    } else {
+                        result.push(c);
+                    }
+                }
             }
             _ => result.push_str(line),
         }
@@ -632,7 +632,7 @@ Repository: {}, no pull request\n\n\
         folder::create(&dir, "E", "").await.unwrap();
         let body =
             "Fix #4.\r\n## #5 Not an entry\n```\n## #6 Example: merged\n## Summary of #7\n```";
-        let old = format!("## Summary of #1, #2\r\n\n## #4 Fix #8: done 2026-01-01\r\n{body}");
+        let old = format!("## Summary of #1, #2 and #3: storage #notes\r\n\n## #4 Fix #8: done 2026-01-01\r\n{body}");
         std::fs::write(dir.join(LOG), &old).unwrap();
         folder::commit(&dir, "Old entries").await.unwrap();
         let before = folder::head(&dir).await.unwrap();
@@ -645,14 +645,14 @@ Repository: {}, no pull request\n\n\
         let log = std::fs::read_to_string(dir.join(LOG)).unwrap();
         assert_eq!(
             log,
-            format!("## Summary of T1, T2\r\n\n## T4 Fix #8: done 2026-01-01\r\n{body}")
+            format!("## Summary of T1, T2 and T3: storage #notes\r\n\n## T4 Fix #8: done 2026-01-01\r\n{body}")
         );
         for revision in [&old, &log] {
             assert_eq!(count(revision), 1);
             assert!(entry_of(revision, 4).unwrap().ends_with(body));
             assert_eq!(
                 summary_of(revision, 2).as_deref(),
-                Some("## Summary of T1, T2")
+                Some("## Summary of T1, T2 and T3: storage #notes")
             );
         }
     }

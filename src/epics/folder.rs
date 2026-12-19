@@ -786,7 +786,7 @@ pub async fn holds(dir: &Path, commit: &str) -> Result<bool, String> {
 
 /// For the log, if the folder only appended task entries (`## TN …`) to it
 /// since the compaction began: the compacted text, then those entries,
-/// byte for byte.
+/// updating legacy task headings.
 async fn appended_log(
     dir: &Path,
     base: &str,
@@ -821,7 +821,9 @@ fn log_with_entries(base: &[u8], current: &[u8], compacted: &[u8]) -> Option<Vec
     }
     let start = added.iter().position(|b| *b != b'\n')?;
     let added = &added[start..];
-    let heading = added.strip_prefix(b"## T")?;
+    let heading = added
+        .strip_prefix(b"## T")
+        .or_else(|| added.strip_prefix(b"## #"))?;
     let digits = heading.iter().take_while(|b| b.is_ascii_digit()).count();
     if digits == 0 || heading.get(digits) != Some(&b' ') {
         return None;
@@ -830,7 +832,9 @@ fn log_with_entries(base: &[u8], current: &[u8], compacted: &[u8]) -> Option<Vec
     if !text.is_empty() {
         text.extend_from_slice(b"\n\n");
     }
-    text.extend_from_slice(added);
+    text.extend_from_slice(
+        super::log::migrate_headings(std::str::from_utf8(added).ok()?).as_bytes(),
+    );
     Some(text)
 }
 
@@ -900,6 +904,12 @@ mod tests {
             b"## Summary of T5\n\nShort.\n"
         );
         assert_eq!(log_with_entries(old, &current, summary), merged);
+        let legacy = [
+            old.as_slice(),
+            b"\n## #7 Seven: done 2026-01-03\n\nSeven.\n",
+        ]
+        .concat();
+        assert_eq!(log_with_entries(old, &legacy, summary), merged);
         // Not an entry, or not only appended.
         for current in [
             [base.clone(), b"More text\n".to_vec()].concat(),

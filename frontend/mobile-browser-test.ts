@@ -1062,7 +1062,7 @@ try {
     useStore.setState({ tasks });
   });
   await page.getByRole('radio', { name: 'Timeline', exact: true }).tap();
-  const timelineLabel = page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^#1 / });
+  const timelineLabel = page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / });
   await timelineLabel.waitFor();
   const checkTimeline = async (what: string) => {
     const problems = await page.evaluate(() => {
@@ -1142,7 +1142,7 @@ try {
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   // Focus stays in the timeline when paging removes the focused row or Latest, so the keys go on paging.
   const focusedIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-task-timeline-all]'));
-  await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^#1 / }).focus();
+  await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).focus();
   await page.keyboard.press('ArrowLeft');
   await page.locator('[data-timeline-row="5"]').waitFor();
   assert(await focusedIn(), 'focus after paging from a row');

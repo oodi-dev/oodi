@@ -246,7 +246,7 @@ isn't in a form, `Cmd+Enter` in its open menu adds the highlighted task, as
 `Enter` does.
 
 Below, **Recent** lists the last tasks and epics you opened in this
-browser, with a dot for their state and their number, such as `#12` or
+browser, with a dot for their state and their number, such as `T12` or
 `E3`.
 
 Each page has its own address, so back, forward, and reload work, and you

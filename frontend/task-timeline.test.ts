@@ -289,6 +289,8 @@ test('filters by number, title, repository, and branch', () => {
   expect(matchesTaskFilter(t, workspace, 'T12')).toBe(true);
   expect(matchesTaskFilter(t, workspace, 't12')).toBe(true);
   expect(matchesTaskFilter(t, workspace, '#12')).toBe(false);
+  const regression = task({ title: 'Fix the regression from #510' });
+  expect(matchesTaskFilter(regression, workspace, '#510')).toBe(true);
   expect(matchesTaskFilter(t, workspace, '12')).toBe(true);
   expect(matchesTaskFilter(t, workspace, '1')).toBe(false);
   expect(matchesTaskFilter(t, workspace, 'timeline oodi')).toBe(true);
