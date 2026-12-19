@@ -1116,18 +1116,18 @@ try {
   await lookup.getByRole('listitem').waitFor();
   assert.deepEqual(await lookup.getByRole('listitem').allInnerTexts(), [`signal-preview: ${preview}`]);
   // One started while the dialog is open isn't stopped unseen: it asks again.
-  const second = 'sleep 601; echo second';
-  const secondPane = await openPreview(second);
+  const another = 'sleep 601; echo second';
+  const anotherPane = await openPreview(another);
   await remove.click();
   await cleanUp.getByText('Stop these programs too?').waitFor();
   await lookup.getByRole('listitem').nth(1).waitFor();
   const listed = await lookup.getByRole('listitem').allInnerTexts();
   assert.equal(listed.length, 2);
-  assert(listed.some((text) => text.endsWith(preview)) && listed.some((text) => text.endsWith(second)), `${listed}`);
+  assert(listed.some((text) => text.endsWith(preview)) && listed.some((text) => text.endsWith(another)), `${listed}`);
   assert(existsSync(task.worktree) && (await paneOpen()), 'the refusal stopped something');
   await remove.click();
   await page.locator('[data-task-group="finished"] [data-task-row="1"]').waitFor();
-  await poll(async () => !(await paneOpen()) && !(await paneOpen(secondPane)), {
+  await poll(async () => !(await paneOpen()) && !(await paneOpen(anotherPane)), {
     message: 'the previews kept running',
   });
   assert.equal(await detail.locator('[data-task-agent]').count(), 0, 'a finished task shows no terminal');
