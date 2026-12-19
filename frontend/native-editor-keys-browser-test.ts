@@ -337,8 +337,14 @@ try {
   await pane.locator('.cm-oodi-ex-matches').waitFor({ state: 'detached' });
   // Names that don't fit scroll in their list, not the pane.
   const vimPanel = pane.locator('.cm-vim-panel');
-  for (const width of ['', '320px']) {
+  // Include colorscheme, one of the longest names, in the narrowest panel.
+  for (const [width, prefix] of [
+    ['', ''],
+    ['320px', ''],
+    ['150px', 'c'],
+  ]) {
     await vimPanel.evaluate((panel, width) => (panel.style.width = width), width);
+    if (prefix) await page.keyboard.type(prefix);
     for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
       await page.keyboard.press(key);
       const layout = await pane.locator('.cm-oodi-ex-matches').evaluate((list) => {
@@ -359,7 +365,7 @@ try {
       assert.deepEqual(
         layout,
         { scrolled: [], overflows: true, inPanel: true, nameShown: true, inputShown: true },
-        `${key}: ${JSON.stringify(layout)}`,
+        `${width || 'full'} ${key}: ${JSON.stringify(layout)}`,
       );
     }
     await page.keyboard.press('Control+u');
