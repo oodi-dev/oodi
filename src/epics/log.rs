@@ -205,13 +205,10 @@ pub fn entry_of(log: &str, id: u64) -> Option<String> {
 pub fn summary_of(log: &str, id: u64) -> Option<String> {
     section(log, |line, kind| {
         kind == Line::Summary
-            && line.split(['T', '#']).skip(1).any(|part| {
-                let digits = part
-                    .split(|c: char| !c.is_ascii_digit())
-                    .next()
-                    .unwrap_or_default();
-                digits.parse::<u64>() == Ok(id)
-            })
+            && line
+                .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '#')
+                .filter_map(|word| word.strip_prefix(['T', '#']))
+                .any(|digits| digits.parse::<u64>() == Ok(id))
     })
 }
 
@@ -623,6 +620,15 @@ Repository: {}, no pull request\n\n\
             entry_of(&log, 3).as_deref(),
             Some("## T3 C: merged 2026-01-03\n\nThree.")
         );
+    }
+
+    #[test]
+    fn legacy_log_summary_matches_only_task_numbers() {
+        let log = "## Summary of #7, T8: SET42 and T9example\n";
+        assert!(summary_of(log, 7).is_some());
+        assert!(summary_of(log, 8).is_some());
+        assert!(summary_of(log, 42).is_none());
+        assert!(summary_of(log, 9).is_none());
     }
 
     #[tokio::test]
