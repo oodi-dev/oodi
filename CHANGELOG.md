@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.258] - 2026-12-19
+
 ### Changed
 
 - Tasks use `T17` so their numbers stay distinct from issue and pull request
