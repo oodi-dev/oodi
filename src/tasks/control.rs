@@ -450,7 +450,7 @@ pub(super) async fn act_detailed(
     action: TaskAction,
 ) -> Result<Option<TaskSummary>, super::WorkspaceError> {
     let within = action_scope(state, caller, id, &action).await?;
-    let Some(created) = super::act_detailed(state, id, action, within).await? else {
+    let Some(created) = super::act_detailed(state, id, action, within, caller).await? else {
         return Ok(None);
     };
     let task = state.read().await.tasks.placed(created);
@@ -581,18 +581,37 @@ pub async fn wait(
 /// Names the pane a CLI command runs in.
 pub const PANE_HEADER: &str = "x-oodi-pane";
 
+/// The process group the CLI runs in (on Windows, its process), sent with
+/// its pane.
+pub const PGRP_HEADER: &str = "x-oodi-pgrp";
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TaskCaller {
     pub(crate) pane: Option<Uuid>,
     pub(crate) peer: Option<SocketAddr>,
+    /// The CLI's process group, or on Windows its process.
+    pub(crate) pgrp: Option<crate::process::Pid>,
 }
 
 impl TaskCaller {
     pub fn from_request(headers: &HeaderMap, peer: Option<SocketAddr>) -> Self {
-        let pane = headers
-            .get(PANE_HEADER)
-            .and_then(|pane| pane.to_str().ok()?.parse().ok());
-        Self { pane, peer }
+        let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+        Self {
+            pane: header(PANE_HEADER).and_then(|pane| pane.parse().ok()),
+            peer,
+            pgrp: header(PGRP_HEADER).and_then(|pgrp| pgrp.parse().ok()),
+        }
+    }
+
+    /// Whether `pane`'s foreground program is the caller.
+    pub(crate) fn runs_in(&self, mgr: &SessionManager, pane: Uuid) -> bool {
+        if self.pane != Some(pane) {
+            return false;
+        }
+        let group = self.pgrp;
+        #[cfg(windows)]
+        let group = group.and_then(crate::process::group);
+        group.is_some() && mgr.find_pane(pane).and_then(|p| p.pty.foreground_pgrp()) == group
     }
 }
 
@@ -1034,7 +1053,7 @@ mod tests {
         state.write().await.find_pane_mut(pane).unwrap().owner = Some(bob);
         let caller = TaskCaller {
             pane: Some(pane),
-            peer: None,
+            ..TaskCaller::default()
         };
         let draft = crate::team::acting(
             Some(ada),

@@ -8,11 +8,14 @@ import { KeyHint } from './KeyHint';
 import { dialogSize } from '../lib/dialogSize';
 import { layerTakesEscape } from '../lib/layerEscape';
 import type { ConfirmSpec } from '../lib/agentKeys';
+import { describeProgram } from '../lib/workspaces';
+import type { RunningProgram } from '../generated/protocol';
 
 /**
  * The Agents view's confirmation: `y` confirms, `n` and `esc` refuse, and
  * focus starts on refusing, so Enter is safe. `option` adds a switch, whose
- * value `onConfirm` gets.
+ * value `onConfirm` gets; `lookup` holds confirming until the programs it found
+ * are shown, which `onConfirm` gets too.
  */
 export function ConfirmDialog({
   spec,
@@ -23,7 +26,7 @@ export function ConfirmDialog({
   children?: React.ReactNode;
   /** Open while set. */
   spec: Omit<ConfirmSpec, 'subject'> | null;
-  onConfirm: (option: boolean) => void;
+  onConfirm: (option: boolean, programs?: RunningProgram[]) => void;
   onClose: () => void;
 }) {
   const [on, setOn] = useState(false);
@@ -31,6 +34,24 @@ export function ConfirmDialog({
   const descriptionId = useId();
   const isOpen = spec !== null;
   const title = spec?.title;
+  const lookup = spec?.lookup;
+  const load = useRef(lookup?.load);
+  load.current = lookup?.load;
+  const [found, setFound] = useState<{ items: RunningProgram[] } | { error: string } | null>(null);
+  const items = found && 'items' in found ? found.items : null;
+  const waiting = !!lookup && !items;
+  useEffect(() => {
+    if (!isOpen || !load.current) return;
+    let current = true;
+    load.current().then(
+      (items) => current && setFound({ items }),
+      (error: unknown) => current && setFound({ error: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => {
+      current = false;
+      setFound(null);
+    };
+  }, [isOpen, title]);
   useEffect(() => {
     if (!isOpen) return;
     setOn(false);
@@ -57,7 +78,7 @@ export function ConfirmDialog({
           onClose();
         } else if (e.key === 'y') {
           e.preventDefault();
-          onConfirm(on);
+          if (!waiting) onConfirm(on, items ?? undefined);
         }
       }}
       data-agent-confirm
@@ -70,6 +91,28 @@ export function ConfirmDialog({
               <Text id={descriptionId} className="[overflow-wrap:anywhere]">
                 {spec?.description}
               </Text>
+              {lookup && (
+                <div role="status" className="[overflow-wrap:anywhere]" data-confirm-lookup>
+                  {!found && (
+                    <Text type="supporting" color="secondary">
+                      {lookup.pending}
+                    </Text>
+                  )}
+                  {found && 'error' in found && <Text>Can&apos;t check what it stops: {found.error}</Text>}
+                  {!!items?.length && (
+                    <>
+                      <Text type="label">{lookup.label}</Text>
+                      <ul className="list-disc pl-5">
+                        {items.map((item, i) => (
+                          <li className="btm-mono" key={i}>
+                            {describeProgram(item)}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
               {children}
               {spec?.option && (
                 <Switch
@@ -94,7 +137,8 @@ export function ConfirmDialog({
               <Button
                 label={spec?.actionLabel ?? ''}
                 variant={spec?.actionVariant ?? 'destructive'}
-                onClick={() => onConfirm(on)}
+                isDisabled={waiting}
+                onClick={() => onConfirm(on, items ?? undefined)}
               />
             </HStack>
           </LayoutFooter>

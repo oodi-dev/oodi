@@ -284,9 +284,11 @@ a draft's mode, edit the draft.
 9. **Clean up.** After the merge, oodi removes the worktree, its window, and
    the branch, local and remote. It also closes the session if the task
    created it and nothing else runs there. If you changed files in the
-   worktree, it waits for you: **Retry** once they're committed or gone, or
-   **Clean up** to discard them. The same goes for commits the merge didn't
-   include, whose branch **Clean up** keeps.
+   worktree, or a program such as a dev server still runs there, it waits for
+   you and says what's in the way: **Retry** once that's resolved, or
+   **Clean up** to discard the changes and stop the programs it lists. If
+   another program starts before you confirm, it asks again. The same goes
+   for commits the merge didn't include, whose branch **Clean up** keeps.
 
 Pull requests need an `origin` on GitHub, GitLab, or Gitea and the forge's
 CLI, logged in (see [Pull request status](../features/files-and-git.md#pull-request-status)):
@@ -763,7 +765,7 @@ Other actions:
 | Resolve conflicts  | Has the implementer merge the base and resolve conflicts once more        |
 | Cancel task        | Stops its agents and any auto-merge oodi turned on, keeping the rest; **Keep the workspace** hands its worktree, window, and branch back as a standalone [workspace](workspaces.md) |
 | Back to draft      | Makes a blocked task a draft again                                        |
-| Clean up           | Removes the worktree, discarding changes in it, and its window            |
+| Clean up           | Removes the worktree, discarding changes in it and stopping programs that run there, and its window. Asks first, listing the programs |
 | Duplicate          | Saves a new draft like a finished task; see [Dependencies](#dependencies) |
 | Delete             | Deletes a finished task and its report, including earlier versions         |
 
@@ -986,7 +988,11 @@ open. `duplicate` replies with the new draft. REST and MCP also accept an option
 `request` with `start` to apply edits and start the draft together. For
 `clean_up`, REST takes `keep_branch`. The CLI and MCP keep
 the branch by default. `--delete-branch` or `delete_branch` deletes the
-local branch and also deletes the remote branch after a merge.
+local branch and also deletes the remote branch after a merge. They stop any
+program in the worktree without asking. Over REST, pass the list from
+`GET /api/tasks/12/programs` as `programs` to have the cleanup refused, with the
+current list, if it would stop any other. That list shows whole commands,
+which may hold secrets.
 
 `oodi task add-review ID AGENT…` adds a stage per argument, in `--review`'s
 syntax, and `oodi task remove-review ID STAGE` removes a stage by its number,

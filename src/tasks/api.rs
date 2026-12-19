@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/{task_id}", get(get_task))
+        .route("/api/tasks/{task_id}/programs", get(task_programs))
         .route("/api/tasks/{task_id}/wait", get(wait_for_task))
         .route("/api/tasks/{task_id}/action", post(task_action))
         .route("/api/task-profiles", get(list_profiles).post(save_profile))
@@ -135,6 +136,34 @@ pub(crate) async fn create_task(
 pub(crate) async fn get_task(State(state): State<AppState>, Path(id): Path<TaskId>) -> Response {
     let task = control::TaskDetail::of(&state.read().await.tasks, id);
     task.map_or_else(|| no_task(id), |task| Json(task).into_response())
+}
+
+#[cfg_attr(test, utoipa::path(
+    get,
+    path = "/api/tasks/{task_id}/programs",
+    tag = "Tasks",
+    operation_id = "list-a-tasks-programs",
+    summary = "List programs in a task's worktree",
+    description = "The programs running in the task's worktree that `clean_up` stops, besides the task's own agents.",
+    params(
+        ("task_id" = u64, Path, description = "Task number"),
+    ),
+    responses(
+        (status = 200, description = "The programs", body = Vec<crate::workspaces::control::RunningProgram>),
+        (status = 404, description = "No such task", body = String, content_type = "text/plain"),
+    ),
+))]
+pub(crate) async fn task_programs(
+    State(state): State<AppState>,
+    Path(id): Path<TaskId>,
+) -> Response {
+    let mgr = state.read().await;
+    match mgr.tasks.placed(id) {
+        Some(task) => {
+            Json(super::runner::programs(&mgr, &task, TaskCaller::default())).into_response()
+        }
+        None => no_task(id),
+    }
 }
 
 #[derive(Deserialize)]

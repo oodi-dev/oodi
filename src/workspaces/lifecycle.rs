@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{git, Workspace, WorkspaceId, WorkspacePhase};
 use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
+use crate::worktree::Running;
 use crate::ws::control::broadcast_state;
 use crate::AppState;
 
@@ -262,7 +263,7 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// The live workspace other than `id` whose worktree is `path`.
-fn holder(list: &[Workspace], id: WorkspaceId, path: &Path) -> Option<WorkspaceId> {
+pub(crate) fn holder(list: &[Workspace], id: WorkspaceId, path: &Path) -> Option<WorkspaceId> {
     let path = canonical(path);
     list.iter()
         .filter(|w| w.id != id && !w.cleaned_up())
@@ -434,11 +435,13 @@ pub async fn deletion_target(
 
 /// How to clean a workspace up.
 #[derive(Clone, Copy, Default)]
-pub struct Cleanup {
+pub struct Cleanup<'a> {
     /// Keep the branch.
     pub keep_branch: bool,
     /// Remove the worktree with its changes.
     pub force: bool,
+    /// What happens to programs running in the worktree.
+    pub running: Running<'a>,
     /// The branch may have been renamed, and the new name is its own.
     pub renamable: bool,
     /// Delete the branch on `origin` too, as after a merge.
@@ -449,8 +452,8 @@ pub struct Cleanup {
 /// Removes the workspace's worktree and window (with its changes only if
 /// `force`), its branch unless `keep_branch`, and its session if it was made
 /// for it and is left with nothing else, then marks it cleaned up. Panes
-/// running programs in the worktree refuse it, unless `force`.
-pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result<(), String> {
+/// running programs in the worktree refuse it, unless `running` stops them.
+pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup<'_>) -> Result<(), String> {
     let ws = state
         .read()
         .await
@@ -486,15 +489,10 @@ pub async fn clean_up(state: &AppState, id: WorkspaceId, how: Cleanup) -> Result
     if let (Some(worktree), Some(root)) = (worktree, root) {
         // Only the repository's: setup reserves the path before adding it.
         if worktree.exists() && git::is_worktree(root, worktree).await {
-            checked_out = crate::worktree::remove_at(
-                state,
-                worktree,
-                how.force,
-                how.accept_report && how.force,
-            )
-            .await
-            .map_err(|e| e.to_string())?
-            .branch;
+            checked_out = crate::worktree::remove_at(state, worktree, how.force, how.running)
+                .await
+                .map_err(|e| e.to_string())?
+                .branch;
         } else if !worktree.exists() {
             checked_out = git::forget_worktree(root, worktree).await;
         }

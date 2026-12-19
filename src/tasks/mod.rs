@@ -36,8 +36,9 @@ use uuid::Uuid;
 use crate::epics::EpicId;
 use crate::saved_state::{unsaved, Saver, Saving, Stored};
 use crate::telemetry::{Accepted, AgentUsage};
-use crate::workspaces::control::WorkspaceError;
+use crate::workspaces::control::{RunningProgram, WorkspaceError};
 use crate::workspaces::{Owner, Workspace, WorkspaceId, WorkspacePhase, Workspaces};
+use crate::worktree::Running;
 use crate::AppState;
 use control::CreateError;
 
@@ -1723,8 +1724,17 @@ pub enum TaskAction {
         #[serde(default)]
         expected_stages: Option<Vec<ReviewStage>>,
     },
-    /// Remove the worktree and window, and the branch unless `keep_branch`.
-    CleanUp { keep_branch: bool },
+    /// Remove the worktree, stopping programs in it, its window, and the
+    /// branch unless `keep_branch`.
+    CleanUp {
+        keep_branch: bool,
+        /// The programs the user was shown, from `GET /api/tasks/{task_id}/programs`.
+        /// With others running, it's refused with the current list. Without
+        /// this, all of them stop.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        programs: Option<Vec<RunningProgram>>,
+    },
     /// Forget a finished task or a draft.
     Delete,
     /// Replace a draft's request, and with `epic`, move it into that epic,
@@ -3467,7 +3477,7 @@ pub async fn act_within(
     action: TaskAction,
     within: Option<Within>,
 ) -> Result<Option<TaskId>, String> {
-    act_detailed(state, id, action, within)
+    act_detailed(state, id, action, within, control::TaskCaller::default())
         .await
         .map_err(|e| e.into_message())
 }
@@ -3477,6 +3487,7 @@ async fn act_detailed(
     id: TaskId,
     action: TaskAction,
     within: Option<Within>,
+    caller: control::TaskCaller,
 ) -> Result<Option<TaskId>, WorkspaceError> {
     let planner_work = within.is_some() && action.planner_work();
     if within.is_some()
@@ -3529,7 +3540,11 @@ async fn act_detailed(
                     .ok_or_else(|| format!("No task {}", task_ref(id)))?,
             }
         };
-        crate::team::acting(acts_as, act_inner(&state, task, action, within, actor)).await
+        crate::team::acting(
+            acts_as,
+            act_inner(&state, task, action, within, actor, caller),
+        )
+        .await
     })
     .await
     .map_err(|error| format!("Task action failed: {error}"))?
@@ -3558,6 +3573,7 @@ async fn act_inner(
     action: TaskAction,
     within: Option<Within>,
     actor: Option<Uuid>,
+    caller: control::TaskCaller,
 ) -> Result<Option<TaskId>, WorkspaceError> {
     let allows = |epics: &crate::epics::Epics, task: &Task, starts: bool| {
         within.map_or(Ok(()), |within| within.check(epics, task, starts))
@@ -3970,7 +3986,9 @@ async fn act_inner(
             Ok(())
         }
         TaskAction::Accept { force } => {
-            return runner::accept(state, &task, force).await.map(|()| None)
+            return runner::accept(state, &task, force, caller)
+                .await
+                .map(|()| None)
         }
         TaskAction::Merge => match runner::merge(state, id, false).await? {
             true => Ok(()),
@@ -4037,7 +4055,10 @@ async fn act_inner(
             mgr.tasks.wake();
             set.ok_or_else(|| format!("No task {}", task_ref(id)))?
         }
-        TaskAction::CleanUp { keep_branch } => {
+        TaskAction::CleanUp {
+            keep_branch,
+            programs,
+        } => {
             if let Some(ws) = task.released_workspace {
                 return Err(format!(
                     "The task handed its workspace back as W{ws}; clean that up instead"
@@ -4056,8 +4077,14 @@ async fn act_inner(
             if task.merge_in_flight {
                 return Err(MERGING.into());
             }
-            // Confirmed by the user, so the worktree's changes go too.
-            runner::clean_up(state, &task, keep_branch, true).await
+            // Confirmed by the user, so the worktree's changes and programs go too.
+            let running = match &programs {
+                Some(shown) => Running::Confirmed(shown),
+                None => Running::Stop,
+            };
+            return runner::clean_up(state, &task, keep_branch, true, running)
+                .await
+                .map(|()| None);
         }
         TaskAction::Delete => state.read().await.tasks.remove(id),
         TaskAction::UpdateDraft { request, epic } => {
@@ -4367,6 +4394,44 @@ pub(crate) mod tests {
             model: Some(" opus ".into()),
             effort: None,
         }
+    }
+
+    /// A window like a user's preview, whose commands run in the workspace's
+    /// worktree; returns their panes.
+    #[cfg(unix)]
+    pub(crate) async fn leave_preview(
+        state: &crate::AppState,
+        ws: &Workspace,
+        commands: &[&str],
+    ) -> Vec<Uuid> {
+        let mut mgr = state.write().await;
+        let dir = std::path::PathBuf::from(ws.worktree.as_deref().unwrap());
+        let launch = |command: &str| {
+            let command = crate::popup::PopupCommand::Shell(command.into());
+            crate::pane_exit::launch_of(Some(command), None, true).unwrap()
+        };
+        let name = Some("signal-preview".into());
+        let first = mgr
+            .create_window_with(
+                ws.session_id.unwrap(),
+                name,
+                Some(dir.clone()),
+                false,
+                launch(commands[0]),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let mut panes = vec![first];
+        for command in &commands[1..] {
+            let pane = mgr
+                .split_pane_with(first, "right", Some(dir.clone()), false, launch(command))
+                .await
+                .unwrap()
+                .unwrap();
+            panes.push(pane);
+        }
+        panes
     }
 
     #[test]
@@ -5577,7 +5642,10 @@ esac
                 keep_workspace: false,
             },
             TaskAction::FixChecks,
-            TaskAction::CleanUp { keep_branch: true },
+            TaskAction::CleanUp {
+                keep_branch: true,
+                programs: None,
+            },
         ] {
             let refused = act(&state, id, action.clone()).await.unwrap_err();
             assert!(refused.contains("merge"), "{action:?}: {refused}");
@@ -6018,7 +6086,10 @@ esac
         let id = create(&mgr, spec()).unwrap();
         mgr.tasks.update(id, |t| t.phase = Phase::Canceled);
         let state: crate::AppState = std::sync::Arc::new(tokio::sync::RwLock::new(mgr));
-        let clean_up = TaskAction::CleanUp { keep_branch: false };
+        let clean_up = TaskAction::CleanUp {
+            keep_branch: false,
+            programs: None,
+        };
         act(&state, id, clean_up.clone()).await.unwrap();
         let task = state.read().await.tasks.placed(id).unwrap();
         assert!(task.cleaned_up());
@@ -6305,7 +6376,10 @@ esac
         let cancel = TaskAction::Cancel {
             keep_workspace: false,
         };
-        let clean_up = TaskAction::CleanUp { keep_branch: false };
+        let clean_up = TaskAction::CleanUp {
+            keep_branch: false,
+            programs: None,
+        };
         for action in [&cancel, &clean_up] {
             assert_eq!(acts_as(action, owner, true, admin), owner);
             assert_eq!(acts_as(action, owner, false, admin), admin);

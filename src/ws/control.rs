@@ -413,7 +413,7 @@ async fn handle_command(
             .map_err(|e| e.to_string());
     }
     if let ClientMessage::RemoveWorktree { pane_id } = &cmd {
-        return crate::worktree::remove(state, *pane_id)
+        return crate::worktree::remove(state, *pane_id, caller)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string());

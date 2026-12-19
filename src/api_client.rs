@@ -47,12 +47,18 @@ pub async fn request_with_status(
         .and_then(|pane| pane.parse::<uuid::Uuid>().ok())
     {
         request = request.header(crate::tasks::control::PANE_HEADER, pane.to_string());
-        // And its process group, which a workspace cleanup it asks for
+        // And its process group, which removing a worktree it asks for
         // doesn't count as a program running there.
         #[cfg(unix)]
         {
             let pgrp = unsafe { libc::getpgrp() };
-            request = request.header(crate::workspaces::control::PGRP_HEADER, pgrp.to_string());
+            request = request.header(crate::tasks::control::PGRP_HEADER, pgrp.to_string());
+        }
+        // Windows has no groups; the server finds the one its pid stands for.
+        #[cfg(windows)]
+        {
+            let pid = std::process::id();
+            request = request.header(crate::tasks::control::PGRP_HEADER, pid.to_string());
         }
     }
     if let Some(body) = body {

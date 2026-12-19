@@ -2175,7 +2175,16 @@ effort?: string, };
 export type WorkspaceAction = { "type": "open" } | { "type": "retry" } | { "type": "refresh" } | { "type": "clean_up", force?: boolean, keep_branch?: boolean, } | { "type": "delete" } | { "type": "promote", task: TaskRequest, };
 
 // prettier-ignore
-export type RunningProgram = { pane_id: string, program: string, };
+export type RunningProgram = { pane_id: string,
+/**
+ * The window it's in.
+ */
+window: string,
+/**
+ * The program's name, a command pane's command, or a chat's agent. For
+ * showing only, as a command may hold secrets.
+ */
+program: string, };
 
 // prettier-ignore
 export type CleanupReason = { "kind": "changes", count: number,
@@ -2775,7 +2784,13 @@ hold: string, agent: AgentSpec, } | { "type": "mark_done", summary: string | nul
 /**
  * The stage list the caller selected from, if it has one.
  */
-expected_stages: Array<ReviewStage> | null, } | { "type": "clean_up", keep_branch: boolean, } | { "type": "delete" } | { "type": "update_draft", request: TaskRequest, epic?: number | null, } | { "type": "start", request?: TaskRequest,
+expected_stages: Array<ReviewStage> | null, } | { "type": "clean_up", keep_branch: boolean,
+/**
+ * The programs the user was shown, from `GET /api/tasks/{task_id}/programs`.
+ * With others running, it's refused with the current list. Without
+ * this, all of them stop.
+ */
+programs?: Array<RunningProgram>, } | { "type": "delete" } | { "type": "update_draft", request: TaskRequest, epic?: number | null, } | { "type": "start", request?: TaskRequest,
 /**
  * Moves it into an epic (`null`: out of one) as it starts.
  */

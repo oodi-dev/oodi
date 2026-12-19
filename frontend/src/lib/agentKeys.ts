@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import type { RunningProgram } from '../generated/protocol';
 import { hintKey } from '../components/KeyHint';
 
 /** What a confirmation says; `y` confirms, `n` and `esc` refuse, and refusing is the default. */
@@ -8,6 +9,8 @@ export interface ConfirmSpec {
   actionLabel: string;
   /** Destructive unless it says otherwise. */
   actionVariant?: 'primary' | 'destructive';
+  /** Programs it stops, looked up as it opens and listed under `label`, then passed to `run`; it can't be confirmed before. */
+  lookup?: { pending: string; label: string; load: () => Promise<RunningProgram[]> };
   /** A switch that changes the action, passed to `run`. */
   option?: { label: string; tip: string };
   /** What it acts on: the confirmation closes once the context names another. */
@@ -31,8 +34,8 @@ export interface PageKey<C> {
   inFilter?: boolean;
   /** Also runs from any field (`run` returning `false` leaves the key to the next entry). */
   inFields?: boolean;
-  /** Does it; `false` leaves the key to the browser. `option` is the confirmation's switch. */
-  run: (ctx: C, e: KeyboardEvent<HTMLElement> | null, option: boolean) => void | false;
+  /** Does it; `false` leaves the key to the browser. `option` is the confirmation's switch, `programs` what its `lookup` listed. */
+  run: (ctx: C, e: KeyboardEvent<HTMLElement> | null, option: boolean, programs?: RunningProgram[]) => void | false;
   confirm?: (ctx: C) => ConfirmSpec;
 }
 

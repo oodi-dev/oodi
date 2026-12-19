@@ -75,8 +75,10 @@ pub(crate) async fn api_create_worktree(
 pub(crate) async fn api_remove_worktree(
     State(state): State<AppState>,
     Path(pane_id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
-    match worktree::remove(&state, pane_id).await {
+    let caller = crate::tasks::control::TaskCaller::from_request(&headers, None);
+    match worktree::remove(&state, pane_id, caller).await {
         Ok(removed) => Json(removed).into_response(),
         Err(error) => error_response(error),
     }

@@ -12,6 +12,7 @@ pub mod git;
 pub(crate) mod lifecycle;
 mod stale;
 pub use control::spawn;
+pub(crate) use lifecycle::holder;
 pub use lifecycle::{clean_up, owns_branch, reopen_window, setup, window_of, Cleanup, Start};
 
 use std::path::{Path, PathBuf};

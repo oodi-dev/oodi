@@ -1336,7 +1336,13 @@ mod tests {
                     merge: MergeMode::Auto,
                 },
             ),
-            (2, TaskAction::CleanUp { keep_branch: false }),
+            (
+                2,
+                TaskAction::CleanUp {
+                    keep_branch: false,
+                    programs: None,
+                },
+            ),
             (2, TaskAction::Delete),
             (2, TaskAction::Duplicate),
         ] {
@@ -1419,7 +1425,10 @@ mod tests {
         let (mgr, report) = start(dir.path());
         mgr.tasks.update(1, |t| t.phase = Phase::Ready);
         mgr.tasks.update(2, |t| t.phase = Phase::Merged);
-        let cleanup = TaskAction::CleanUp { keep_branch: false };
+        let cleanup = TaskAction::CleanUp {
+            keep_branch: false,
+            programs: None,
+        };
         let error = tasks::act(&shared(mgr), 1, cleanup.clone())
             .await
             .unwrap_err();

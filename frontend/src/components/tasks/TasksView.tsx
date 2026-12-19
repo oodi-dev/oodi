@@ -35,6 +35,7 @@ import { getAnimations } from '../../state/configDefaults';
 import type {
   ChecksRound,
   CleanupReason,
+  RunningProgram,
   FailedCheck,
   MergeMode,
   Report,
@@ -93,7 +94,7 @@ import {
 } from '../../lib/tasks';
 import { NewTaskDialog } from './NewTaskDialog';
 import type { NewRequest } from '../../lib/newItem';
-import { acceptReport, describeReason } from '../../lib/workspaces';
+import { acceptReport, cleanUpTask, describeReason } from '../../lib/workspaces';
 
 import { AgentMarkdown } from '../AgentMarkdown';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -106,6 +107,7 @@ import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../..
 import {
   confirmCancel,
   confirmCleanUp,
+  confirmCleanUpAgain,
   confirmDelete,
   confirmMerge,
   confirmRestart,
@@ -674,6 +676,17 @@ export function TasksView({
   useEffect(() => {
     if (loss && !confirmLoss) setLoss(null);
   }, [loss, confirmLoss]);
+  // A cleanup refused as other programs run than the ones confirmed.
+  const [morePrograms, setMorePrograms] = useState<{ id: number; programs: RunningProgram[] } | null>(null);
+  const confirmMore =
+    morePrograms &&
+    current?.id === morePrograms.id &&
+    taskAbilities(current, taskWorkspace(current, workspaces), false).cleanUp
+      ? morePrograms
+      : null;
+  useEffect(() => {
+    if (morePrograms && !confirmMore) setMorePrograms(null);
+  }, [morePrograms, confirmMore]);
   // Actions awaiting their result, so a second click doesn't send another.
   const sent = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(sent.current);
@@ -683,6 +696,17 @@ export function TasksView({
     sent.current.add(key);
     setBusy(new Set(sent.current));
     try {
+      if (action.type === 'clean_up') {
+        const result = await cleanUpTask(id, action.programs ?? []);
+        if (result.ok) return;
+        const changed = result.reasons.find((reason) => reason.kind === 'programs');
+        if (changed && rootRef.current?.checkVisibility() && currentSelection.current?.id === id) {
+          setMorePrograms({ id, programs: changed.programs });
+          return;
+        }
+        useStore.getState().showToast(`Task ${taskRef(id)}: ${result.error}`, 'error');
+        return;
+      }
       if (action.type !== 'accept') {
         await request({ type: 'task_action', id, action });
         return;
@@ -1149,7 +1173,8 @@ export function TasksView({
       label: 'clean up',
       when: can('cleanUp', 'clean_up'),
       confirm: (ctx) => confirmCleanUp(ctx.selected!, ctx.tasks, taskWorkspace(ctx.selected!, ctx.workspaces)),
-      run: actOn({ type: 'clean_up', keep_branch: true }),
+      run: (ctx, _e, _option, programs) =>
+        void act(ctx.selected!.id, { type: 'clean_up', keep_branch: true, programs: programs ?? [] }),
     },
     {
       action: 'task-dismiss',
@@ -1496,6 +1521,23 @@ export function TasksView({
           <LossReason key={index} reason={reason} />
         ))}
       </ConfirmDialog>
+      <ConfirmDialog
+        spec={
+          confirmMore && current
+            ? confirmCleanUpAgain(
+                confirmCleanUp(current, tasks, taskWorkspace(current, workspaces)),
+                confirmMore.programs,
+              )
+            : null
+        }
+        onClose={() => setMorePrograms(null)}
+        onConfirm={(_option, programs) => {
+          if (confirmMore) {
+            void act(confirmMore.id, { type: 'clean_up', keep_branch: true, programs: programs ?? [] });
+          }
+          setMorePrograms(null);
+        }}
+      />
       <AddReviewDialog
         task={tasks.find((task) => task.id === addingTo && canChangeStages(task)) ?? null}
         onClose={() => setAddingTo(null)}

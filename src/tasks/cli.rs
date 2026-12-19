@@ -206,7 +206,8 @@ pub enum TaskCommand {
         #[arg(value_parser = clap::value_parser!(u64).range(1..=super::MAX_STAGES as u64))]
         stage: u64,
     },
-    /// Remove the worktree, discarding changes in it, and its window.
+    /// Remove the worktree, discarding changes in it and stopping programs
+    /// that run there, and its window.
     CleanUp {
         #[arg(value_parser = parse_task)]
         id: TaskId,
@@ -608,7 +609,11 @@ pub async fn run(profile: Option<&str>, command: &TaskCommand) -> i32 {
         }
         TaskCommand::CleanUp { id, delete_branch } => {
             let keep_branch = !delete_branch;
-            (id, TaskAction::CleanUp { keep_branch })
+            let action = TaskAction::CleanUp {
+                keep_branch,
+                programs: None,
+            };
+            (id, action)
         }
         TaskCommand::Delete { id } => (id, TaskAction::Delete),
     };

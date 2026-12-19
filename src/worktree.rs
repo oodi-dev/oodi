@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::automation::Error;
+use crate::session::manager::SessionManager;
+use crate::tasks::control::TaskCaller;
 use crate::team::RunAs;
+use crate::workspaces::control::{idle_agent, RunningProgram};
 use crate::ws::control::broadcast_state;
 use crate::AppState;
 
@@ -121,7 +124,7 @@ pub async fn run(
         }
         Op::Remove { path, force } => {
             let path = listed(dir, path).await?;
-            let removed = remove_at(state, &path, force, false).await?;
+            let removed = remove_at(state, &path, force, Running::default()).await?;
             let panes = removed.closed_panes.len();
             Ok(match panes {
                 0 => format!("Removed {}", removed.path),
@@ -501,14 +504,14 @@ pub async fn open(state: &AppState, session_id: Uuid, dir: &Path) -> Result<Uuid
 /// Remove the linked worktree containing `pane_id`'s directory, closing every
 /// pane in it. Refuses a main, dirty, or locked worktree, one with
 /// submodules, and panes running a program. The branch is kept.
-pub async fn remove(state: &AppState, pane_id: Uuid) -> Result<Removed, Error> {
+pub async fn remove(state: &AppState, pane_id: Uuid, caller: TaskCaller) -> Result<Removed, Error> {
     let cwd = {
         let mgr = state.read().await;
         let pane = mgr.find_pane(pane_id).ok_or(Error::PaneNotFound(pane_id))?;
         pane.pty.local_cwd()
     };
     let cwd = cwd.ok_or_else(|| Error::Conflict("The pane has no local directory".into()))?;
-    remove_at(state, Path::new(&cwd), false, false).await
+    remove_at(state, Path::new(&cwd), false, Running::Refuse(caller)).await
 }
 
 /// What [`remove_at`] would refuse (the main worktree, a locked one, and
@@ -518,40 +521,98 @@ pub async fn check_removable(dir: &Path, force: bool) -> Result<(), Error> {
     as_actor(move || removable(&dir, force)).await?.map(drop)
 }
 
-/// A running program other than the oodi CLI requesting removal.
+/// What removal does with programs running in the worktree.
+#[derive(Clone, Copy)]
+pub enum Running<'a> {
+    /// Refuses, unless it's the CLI that asks.
+    Refuse(TaskCaller),
+    /// Stops these, which the user was shown, and refuses any other.
+    Confirmed(&'a [RunningProgram]),
+    Stop,
+}
+
+impl Default for Running<'_> {
+    fn default() -> Self {
+        Self::Refuse(TaskCaller::default())
+    }
+}
+
+impl Running<'_> {
+    /// Whether any of `programs` keeps the worktree.
+    pub(crate) fn refuses(self, programs: &[RunningProgram]) -> bool {
+        match self {
+            Self::Refuse(_) => !programs.is_empty(),
+            Self::Confirmed(shown) => programs.iter().any(|p| !shown.iter().any(|s| s.is(p))),
+            Self::Stop => false,
+        }
+    }
+
+    fn check(self, mgr: &SessionManager, root: &Path) -> Result<Vec<Uuid>, Error> {
+        let caller = match self {
+            Self::Refuse(caller) => caller,
+            _ => TaskCaller::default(),
+        };
+        let panes = mgr.panes_under(&[root]);
+        let programs: Vec<_> = panes
+            .iter()
+            .filter_map(|&pane| blocking_program(mgr, pane, caller))
+            .collect();
+        if self.refuses(&programs) {
+            return Err(Error::Conflict(format!(
+                "{} still has programs running ({})",
+                root.display(),
+                RunningProgram::list(&programs)
+            )));
+        }
+        Ok(panes)
+    }
+}
+
+/// What runs in `pane` and keeps its worktree: not `caller`, the CLI that
+/// asks, nor a chat whose agent waits for the user.
 pub(crate) fn blocking_program(
-    mgr: &crate::session::manager::SessionManager,
-    id: Uuid,
-) -> Option<String> {
-    mgr.find_pane(id)?
-        .pty
-        .foreground_program()
-        .filter(|program| program != "oodi")
+    mgr: &SessionManager,
+    pane: Uuid,
+    caller: TaskCaller,
+) -> Option<RunningProgram> {
+    let found = mgr.find_pane(pane)?;
+    found.pty.foreground_program()?;
+    let ignored = match found.chat {
+        Some(_) => idle_agent(mgr, pane),
+        None => caller.runs_in(mgr, pane),
+    };
+    (!ignored)
+        .then(|| RunningProgram::in_pane(mgr, pane))
+        .flatten()
 }
 
 /// [`remove`] for the worktree containing `dir`. Force permits changes and
-/// submodules. Only a confirmed report acceptance also stops programs.
+/// submodules, `running` programs.
 pub async fn remove_at(
     state: &AppState,
     dir: &Path,
     force: bool,
-    stop_programs: bool,
+    running: Running<'_>,
 ) -> Result<Removed, Error> {
     let dir = dir.to_path_buf();
     let target = as_actor(move || removable(&dir, force)).await??;
 
+    if !matches!(running, Running::Refuse(_)) {
+        let stopping: Vec<Uuid> = {
+            let mgr = state.read().await;
+            running
+                .check(&mgr, &target.root)?
+                .into_iter()
+                .filter(|pane| crate::tasks::stop_chat(&mgr, *pane))
+                .collect()
+        };
+        crate::tasks::wait_for_chats_to_stop(state, &stopping).await;
+    }
     // Close the panes first: a shell's directory blocks removal on Windows.
     let closed_panes = {
         let mut mgr = state.write().await;
-        let panes = mgr.panes_under(&[&target.root]);
-        if !stop_programs {
-            if let Some(program) = panes.iter().find_map(|&id| blocking_program(&mgr, id)) {
-                return Err(Error::Conflict(format!(
-                    "A pane in {} is running {program}",
-                    target.root.display()
-                )));
-            }
-        }
+        // Again, as more may have started meanwhile.
+        let panes = running.check(&mgr, &target.root)?;
         for &id in &panes {
             mgr.close_pane(id).await;
         }
@@ -847,7 +908,7 @@ mod tests {
     }
 
     async fn assert_kept(state: &AppState, panes: &[Uuid], path: &Path, message: &str) {
-        let error = remove(state, panes[0]).await;
+        let error = remove(state, panes[0], TaskCaller::default()).await;
         assert!(
             matches!(&error, Err(Error::Conflict(m)) if m.contains(message)),
             "{:?}",
@@ -1198,7 +1259,7 @@ mod tests {
         let (state, panes) = panes(&[&path]).await;
         type_in(&state, panes[0], "exec sleep 30\n").await;
         wait_until(&state, panes[0], |pty| pty.foreground_program().is_some()).await;
-        assert_kept(&state, &panes, &path, "is running").await;
+        assert_kept(&state, &panes, &path, "programs running").await;
     }
 
     #[cfg(unix)]
@@ -1216,7 +1277,7 @@ mod tests {
             pty.local_cwd().as_deref() == Some(&alias) && pty.foreground_program().is_some()
         })
         .await;
-        assert_kept(&state, &panes, &path, "is running").await;
+        assert_kept(&state, &panes, &path, "programs running").await;
     }
 
     #[tokio::test]

@@ -1061,10 +1061,75 @@ try {
   assert.equal(await changes.count(), 0);
   console.log('PASS branch changes from a task');
 
-  // Cleaning up removes the worktree and its window, keeping the branch.
+  // Cleaning up removes the worktree and its window, keeping the branch, and
+  // first lists the programs left in the worktree, which it stops.
+  const preview = 'sleep 600; echo preview';
+  const openPreview = (command: string) => page.evaluate(
+    async ({ session, cwd, command }) => {
+      const response = await fetch(`/api/sessions/${session}/windows`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'signal-preview', cwd, select: false, command: { shell: command }, keep_open: true }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return (await response.json()).pane_id as string;
+    },
+    { session: shell.session, cwd: task.worktree, command },
+  );
+  const opened = await openPreview(preview);
+  const paneOpen = (pane = opened) =>
+    page.evaluate(async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore
+        .getState()
+        .allSessions.some((s: any) => s.windows.some((w: any) => w.panes.some((p: any) => p.id === pane)));
+    }, pane);
+  await poll(paneOpen, { message: 'the preview never showed' });
+  const cleanUp = page.getByRole('alertdialog');
+  const remove = cleanUp.getByRole('button', { name: 'Remove worktree' });
+  const lookup = cleanUp.locator('[data-confirm-lookup]');
+  const programsUrl = '**/api/tasks/1/programs';
+  // A failed lookup can't be confirmed.
+  await page.route(programsUrl, (route) => route.fulfill({ status: 500, body: 'No luck' }), { times: 1 });
   await detail.getByRole('button', { name: 'Clean up' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove worktree' }).click();
+  await lookup.getByText(/No luck/).waitFor();
+  assert(await remove.isDisabled());
+  await cleanUp.getByRole('button', { name: 'Back' }).click();
+  await cleanUp.waitFor({ state: 'hidden' });
+  // Nor one still running, by key either.
+  const answer = Promise.withResolvers<void>();
+  await page.route(
+    programsUrl,
+    async (route) => {
+      await answer.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await detail.getByRole('button', { name: 'Clean up' }).click();
+  await lookup.getByText('Checking for running programs…').waitFor();
+  assert(await remove.isDisabled());
+  await page.keyboard.press('y');
+  await settled(page);
+  assert(await cleanUp.isVisible(), 'y waits for the programs');
+  answer.resolve();
+  await lookup.getByRole('listitem').waitFor();
+  assert.deepEqual(await lookup.getByRole('listitem').allInnerTexts(), [`signal-preview: ${preview}`]);
+  // One started while the dialog is open isn't stopped unseen: it asks again.
+  const another = 'sleep 601; echo second';
+  const anotherPane = await openPreview(another);
+  await remove.click();
+  await cleanUp.getByText('Stop these programs too?').waitFor();
+  await lookup.getByRole('listitem').nth(1).waitFor();
+  const listed = await lookup.getByRole('listitem').allInnerTexts();
+  assert.equal(listed.length, 2);
+  assert(listed.some((text) => text.endsWith(preview)) && listed.some((text) => text.endsWith(another)), `${listed}`);
+  assert(existsSync(task.worktree) && (await paneOpen()), 'the refusal stopped something');
+  await remove.click();
   await page.locator('[data-task-group="finished"] [data-task-row="1"]').waitFor();
+  await poll(async () => !(await paneOpen()) && !(await paneOpen(anotherPane)), {
+    message: 'the previews kept running',
+  });
   assert.equal(await detail.locator('[data-task-agent]').count(), 0, 'a finished task shows no terminal');
   await detail.getByRole('button', { name: 'View changes' }).waitFor({ state: 'detached' });
   assert(!existsSync(task.worktree), 'the worktree is gone');
@@ -1968,6 +2033,7 @@ try {
     await poll(async () => (await tasks(page)).length === before + 1, { message: 'y duplicated it' });
     await press('x');
     await confirm.getByText('Remove the worktree?').waitFor();
+    await confirm.locator('button:enabled', { hasText: 'Remove worktree' }).waitFor();
     await press('y');
     await poll(
       async () => !(await page.locator('[data-agents-view] [data-agents-hints]').innerText()).includes('clean up'),

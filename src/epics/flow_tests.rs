@@ -716,7 +716,7 @@ async fn task_agents_drafts_join_their_tasks_epic() {
     });
     let caller = TaskCaller {
         pane: Some(pane),
-        peer: None,
+        ..TaskCaller::default()
     };
     let request = crate::tasks::TaskRequest::Explicit(spec());
     let draft = crate::tasks::control::create(&state, caller, request, &[], true, None)
