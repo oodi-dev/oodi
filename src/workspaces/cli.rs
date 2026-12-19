@@ -205,10 +205,7 @@ pub async fn run(profile: Option<&str>, command: &WorkspaceCommand) -> i32 {
                 println!("{body}");
             }
             if action["type"] == "promote" {
-                match serde_json::from_str::<serde_json::Value>(&body)
-                    .ok()
-                    .and_then(|ws| ws["owner"].as_u64())
-                {
+                match promoted_task(&body) {
                     Some(task) => println!("{task}"),
                     None => return fail("the server did not return the task's number"),
                 }
@@ -218,6 +215,11 @@ pub async fn run(profile: Option<&str>, command: &WorkspaceCommand) -> i32 {
         Ok((_, body)) => fail(&refusal(&body)),
         Err(error) => fail(&error),
     }
+}
+
+fn promoted_task(body: &str) -> Option<crate::tasks::TaskId> {
+    let ws: serde_json::Value = serde_json::from_str(body).ok()?;
+    ws["owner"]["task"].as_u64()
 }
 
 /// A refusal's message, with what it lists, else the reply as it is.
@@ -348,6 +350,23 @@ mod tests {
         use clap::Parser;
         Cli::try_parse_from(std::iter::once("workspace").chain(args.iter().copied()))
             .map(|cli| cli.command)
+    }
+
+    #[test]
+    fn promotion_reads_the_task_from_the_workspace_reply() {
+        use crate::workspaces::{control::WorkspaceSummary, Owner, Workspace};
+
+        let reply = |owner| {
+            serde_json::to_string(&WorkspaceSummary {
+                workspace: Workspace::new(12, "Fix".into(), "/repo".into(), owner),
+                stale: false,
+                epic: None,
+            })
+            .unwrap()
+        };
+        assert_eq!(promoted_task(&reply(Some(Owner::Task(7)))), Some(7));
+        assert_eq!(promoted_task(&reply(Some(Owner::Epic(2)))), None);
+        assert_eq!(promoted_task(&reply(None)), None);
     }
 
     #[test]

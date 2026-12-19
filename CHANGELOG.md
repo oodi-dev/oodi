@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- `oodi workspace promote` prints the new task number and exits successfully.
+  Agent context identifies workspaces owned by tasks and epic planners
+  ([PR](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A234-workspace-promote-number)).
+
 ## [0.0.257] - 2026-12-19
 
 ### Added
