@@ -11,7 +11,7 @@ export interface ConfirmSpec {
   actionVariant?: 'primary' | 'destructive';
   /** Programs it stops, looked up as it opens and listed under `label`, then passed to `run`; it can't be confirmed before. */
   lookup?: { pending: string; label: string; load: () => Promise<RunningProgram[]> };
-  /** A switch that changes the action, passed to `run`. */
+  /** A checkbox that changes the action, passed to `run`. */
   option?: { label: string; tip: string };
   /** What it acts on: the confirmation closes once the context names another. */
   subject: string;
@@ -34,7 +34,7 @@ export interface PageKey<C> {
   inFilter?: boolean;
   /** Also runs from any field (`run` returning `false` leaves the key to the next entry). */
   inFields?: boolean;
-  /** Does it; `false` leaves the key to the browser. `option` is the confirmation's switch, `programs` what its `lookup` listed. */
+  /** Does it; `false` leaves the key to the browser. `option` is the confirmation's checkbox, `programs` what its `lookup` listed. */
   run: (ctx: C, e: KeyboardEvent<HTMLElement> | null, option: boolean, programs?: RunningProgram[]) => void | false;
   confirm?: (ctx: C) => ConfirmSpec;
 }

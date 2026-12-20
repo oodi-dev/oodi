@@ -191,12 +191,12 @@ try {
     const form = page.getByRole('dialog', { name: 'New epic' });
     await form.waitFor();
     await form.getByRole('textbox', { name: 'Title' }).fill('From the form');
-    const planner = form.getByRole('switch', { name: 'Start a planner' });
+    const planner = form.getByRole('checkbox', { name: 'Start a planner' });
     assert(await planner.isDisabled(), 'a planner needs a repository');
     await form.getByRole('textbox', { name: 'Primary repository' }).fill(repo);
-    assert.equal(await form.getByRole('switch', { name: 'Planner may start tasks' }).count(), 0);
+    assert.equal(await form.getByRole('checkbox', { name: 'Planner may start tasks' }).count(), 0);
     await planner.click();
-    await form.getByRole('switch', { name: 'Planner may start tasks' }).waitFor();
+    await form.getByRole('checkbox', { name: 'Planner may start tasks' }).waitFor();
     const agent = form.getByRole('combobox', { name: 'Planner agent' });
     await agent.getByText('Claude Code').waitFor();
     // Removing the epic default while the form is open exposes the chat default.

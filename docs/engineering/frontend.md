@@ -59,12 +59,20 @@ The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 icons, and desktop icons from them.
 
 Motion: only what needs the user now pulses: a blocked agent, a task in the
-Needs you group, an error alert. Ongoing work is a steady dot, without a spinner; the
-text shimmer on agents' "working" labels and tasks' statuses is its only motion.
-A finished turn and a task ready to merge or accept are news, so they stay still
-too. Pulse with `StatusDot`'s `isPulsing`, which stops with reduced motion, and
-only if `getAnimations(config)`. `TaskDots`' 4px dots are too small for
-`StatusDot` and pulse in `index.css`.
+Needs you group, an error alert. Ongoing work is a steady dot, without a
+spinner; the text shimmer on agents' "working" labels and tasks' statuses is its
+only motion. A finished turn and a task ready to merge or accept are news, so
+they stay still too. Pulse with `StatusDot`'s `isPulsing`, which stops with
+reduced motion, and only if `getAnimations(config)`. `TaskDots`' 4px dots are
+too small for `StatusDot` and pulse in `index.css`.
+
+A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
+(`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
+Two options with short labels are a `SegmentedField`, which puts Astryx's
+`SegmentedControl` under a visible label. Options can't have descriptions, so
+explain them in its `labelTooltip`. Its labels truncate when it lacks room:
+`expectSegmentsFit` checks them in a browser test at phone width. Two long
+labels stay a `Selector`.
 
 Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
 uses the configured terminal font. Identifiers and code-like chrome go in

@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { HStack, Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
-import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
+import { CheckboxField } from './FormFields';
 import { KeyHint } from './KeyHint';
 import { dialogSize } from '../lib/dialogSize';
 import { layerTakesEscape } from '../lib/layerEscape';
@@ -13,7 +13,7 @@ import type { RunningProgram } from '../generated/protocol';
 
 /**
  * The Agents view's confirmation: `y` confirms, `n` and `esc` refuse, and
- * focus starts on refusing, so Enter is safe. `option` adds a switch, whose
+ * focus starts on refusing, so Enter is safe. `option` adds a checkbox, whose
  * value `onConfirm` gets; `lookup` holds confirming until the programs it found
  * are shown, which `onConfirm` gets too.
  */
@@ -115,7 +115,7 @@ export function ConfirmDialog({
               )}
               {children}
               {spec?.option && (
-                <Switch
+                <CheckboxField
                   label={spec.option.label}
                   labelTooltip={spec.option.tip}
                   size="sm"

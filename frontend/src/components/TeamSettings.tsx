@@ -12,7 +12,6 @@ import { InfoTip } from '@astryxdesign/core/InfoTip';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
-import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
@@ -37,6 +36,7 @@ import { createPasskey } from '../lib/passkeys';
 import { signInPath, signOut } from '../lib/signIn';
 import { call, Failed, message } from '../lib/teamApi';
 import { AccessTokens } from './AccessTokens';
+import { SegmentedField } from './FormFields';
 import { MemberAvatar } from './MemberAvatar';
 import { QrCode } from './QrCode';
 
@@ -66,8 +66,8 @@ function useRefresh(refresh: () => void) {
 
 const ROLE_OPTIONS = [
   { value: 'member', label: 'Member' },
-  { value: 'admin', label: 'Admin', description: 'Also invites and manages members, and upgrades the server.' },
-];
+  { value: 'admin', label: 'Admin' },
+] as const;
 
 function InviteLink({ invite }: { invite: CreatedInvite }) {
   const { copy, isCopied } = useClipboard({ announce: 'Copied' });
@@ -230,12 +230,12 @@ export function MembersSettings({ me }: { me: TeamMe }) {
             />
           </HStack>
           <HStack gap={2} vAlign="end" wrap="wrap">
-            <Selector
+            <SegmentedField
               label="Role"
+              labelTooltip="Admins also invite and manage members, and upgrade the server."
               options={ROLE_OPTIONS}
               value={role}
-              onChange={(value) => setRole((value ?? 'member') as Role)}
-              width={200}
+              onChange={setRole}
             />
             <Button
               label="Create invite link"

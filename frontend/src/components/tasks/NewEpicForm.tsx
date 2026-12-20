@@ -4,11 +4,11 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Switch } from '@astryxdesign/core/Switch';
 import type { AgentSpec, EpicView, NewEpic } from '../../generated/protocol';
 import { useStore } from '../../state/store';
 import { TASK_AGENTS } from '../../lib/agents';
 import { defaultAgent } from '../../lib/tasks';
+import { CheckboxField } from '../FormFields';
 import { AgentFields, RepoField, useAgentModels } from './NewTaskDialog';
 import { PLANNER_STARTS_TIP, PLANNER_TIP } from './EpicPage';
 import { SubmitHint, submitKey, type NewFormProps } from './newForm';
@@ -151,7 +151,7 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
                 isRequired={false}
               />
               <HStack gap={4} vAlign="center" wrap="wrap">
-                <Switch
+                <CheckboxField
                   label="Start a planner"
                   labelTooltip={`${PLANNER_TIP} Needs a primary repository.`}
                   value={withPlanner}
@@ -159,7 +159,7 @@ export function NewEpicForm({ isOpen, isActive, repo: initialRepo, onClose, onBu
                   onChange={setPlanner}
                 />
                 {withPlanner && (
-                  <Switch
+                  <CheckboxField
                     label="Planner may start tasks"
                     labelTooltip={PLANNER_STARTS_TIP}
                     value={plannerStarts}

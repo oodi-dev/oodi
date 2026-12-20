@@ -7,7 +7,7 @@ sidebar:
 Run shells and coding agents in a [Multipass](https://multipass.run) Ubuntu
 VM with access to mounted host directories. On macOS or Linux, install
 Multipass on the server. Open the new-session dialog (`<prefix> + C`) and
-choose **Multipass sandbox** under **Runs on**. Pick a shell (bash, zsh, or
+choose **Sandbox** under **Runs on**. Pick a shell (bash, zsh, or
 fish) and a directory to mount. The active pane's worktree is the default.
 
 ## How it works

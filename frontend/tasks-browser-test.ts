@@ -256,13 +256,11 @@ try {
   await implementerAgent.click();
   await page.getByRole('option', { name: 'GitHub Copilot CLI', exact: true }).click();
   const copilotApproval = form.getByText('Copilot uses its interactive approval settings');
-  const agentInterface = form.getByRole('combobox', { name: 'Agents run as' });
+  const agentInterface = form.getByRole('radiogroup', { name: 'Agents run as' });
   await copilotApproval.waitFor();
-  await agentInterface.click();
-  await page.getByRole('option', { name: 'Chats', exact: true }).click();
+  await agentInterface.getByRole('radio', { name: 'Chats' }).click();
   await copilotApproval.waitFor({ state: 'hidden' });
-  await agentInterface.click();
-  await page.getByRole('option', { name: 'Terminals', exact: true }).click();
+  await agentInterface.getByRole('radio', { name: 'Terminals' }).click();
   await copilotApproval.waitFor();
   assert(await implementerEffort.isDisabled(), 'Copilot has no known default model');
   await implementerModel.click();
@@ -310,11 +308,13 @@ try {
     assert(await field.isDisabled(), `${name} is the implementer's`);
   }
   // The implementer asks by default, and reviewers don't.
-  const asks = form.getByRole('combobox', { name: "Implementer's questions" });
-  await asks.getByText('Ask me').waitFor();
-  await form.getByRole('combobox', { name: "Reviewers' questions" }).getByText("Don't ask me").waitFor();
-  await asks.click();
-  await page.getByRole('option', { name: 'Decide itself' }).click();
+  const asks = form.getByRole('radiogroup', { name: "Implementer's questions" });
+  await asks.getByRole('radio', { name: 'Ask me', checked: true }).waitFor();
+  await form
+    .getByRole('radiogroup', { name: "Reviewers' questions" })
+    .getByRole('radio', { name: "Don't ask me", checked: true })
+    .waitFor();
+  await asks.getByRole('radio', { name: 'Decide itself' }).click();
   // Escape closes a pinned info tip, not the dialog under it.
   const tip = page.getByRole('tooltip');
   await form.getByRole('button', { name: 'About review stages' }).click();
@@ -1245,8 +1245,8 @@ try {
   await form.getByRole('textbox', { name: 'Title' }).fill('Plan hello');
   await form.getByRole('textbox', { name: 'Repository' }).fill(repo);
   assert.equal(await form.getByRole('combobox', { name: 'Planner agent' }).count(), 0, 'no planning by default');
-  await form.getByRole('switch', { name: 'Plan first' }).click();
-  await form.getByRole('switch', { name: 'Review the plan' }).click();
+  await form.getByRole('checkbox', { name: 'Plan first' }).click();
+  await form.getByRole('checkbox', { name: 'Review the plan' }).click();
   await form.getByRole('combobox', { name: 'Revises' }).click();
   await page.getByRole('option', { name: 'Planner revises' }).click();
   await form.getByRole('combobox', { name: 'Implementer agent' }).click();
@@ -1397,6 +1397,9 @@ try {
   await form.getByRole('combobox', { name: 'Stage 1 reviewer agent' }).getByText('Implementer').waitFor();
   assert.equal(await form.getByRole('button', { name: /^Remove stage/ }).count(), 1);
   await form.getByRole('button', { name: 'Add stage' }).click();
+  // Picking the choice that's shown by default keeps it, whatever [tasks] interface says later.
+  assert.equal(JSON.parse(cli(['profile', 'show', 'Quick']).stdout).interface, null);
+  await agentInterface.getByRole('radio', { name: 'Terminals', checked: true }).click();
   // With a title and repository, Ctrl+Enter in the profile's name saves only the profile.
   await form.getByRole('textbox', { name: 'Title' }).fill('Not a task');
   const tasksBefore = (await tasks(page)).length;
@@ -1406,7 +1409,7 @@ try {
   assert.equal(await profileName.inputValue(), 'Quick', 'the applied profile is offered to replace');
   await naming.getByRole('button', { name: 'Replace' }).waitFor();
   await profileName.fill('Twice');
-  await naming.getByRole('switch', { name: 'Include repository and base branch' }).click();
+  await naming.getByRole('checkbox', { name: 'Include repository and base branch' }).click();
   await profileName.press('Control+Enter');
   await naming.waitFor({ state: 'hidden' });
   await settled(page);
@@ -1415,6 +1418,7 @@ try {
   const twice = JSON.parse(cli(['profile', 'show', 'Twice']).stdout);
   assert.equal(twice.repo, null);
   assert.equal(twice.outcome.merge, 'auto');
+  assert.equal(twice.interface, 'tui');
   assert.deepEqual(
     twice.stages.map((stage: Stage) => stage.reviewer),
     [null, null],
@@ -2010,7 +2014,7 @@ try {
     // c asks first; n refuses, y cancels.
     await press('c');
     await confirm.getByText(`Cancel task T${second}?`).waitFor();
-    await confirm.getByRole('switch', { name: 'Keep the workspace' }).waitFor();
+    await confirm.getByRole('checkbox', { name: 'Keep the workspace' }).waitFor();
     await press('n');
     await confirm.waitFor({ state: 'hidden' });
     assert(await focused(`[data-task-row="${second}"] button`), 'refusing gives focus back to the row');
