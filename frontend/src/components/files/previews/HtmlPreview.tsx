@@ -64,6 +64,8 @@ export function HtmlPreview() {
   const onBlur = () => {
     // Now rather than on load, which a click into the frame can precede.
     const forwarding = forwardKeys();
+    // Focus can't return during blur: activeElement changes, but WebKit still sends keys to
+    // the frame. It loses those pressed before this runs; no other callback tried was sooner.
     window.setTimeout(() => {
       // Keys in a nested frame, which may be cross-origin, never reach the listener above.
       const nested = frameRef.current?.contentDocument?.activeElement?.matches('iframe, frame');
