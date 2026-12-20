@@ -13,6 +13,7 @@ import { InfoTip } from '@astryxdesign/core/InfoTip';
 import { Icon } from '@astryxdesign/core/Icon';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Popover } from '@astryxdesign/core/Popover';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import clsx from 'clsx';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { Plus, Trash2, X } from 'lucide-react';
@@ -41,6 +42,7 @@ import type {
 } from '../../generated/protocol';
 import { cliLabel, TASK_AGENTS } from '../../lib/agents';
 import type { NewRequest } from '../../lib/newItem';
+import { NARROW_QUERY } from '../../lib/touch';
 import { ownerTask, workspaceAction } from '../../lib/workspaces';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
@@ -474,6 +476,7 @@ export function RepoField({
   isRequired?: boolean;
 }) {
   const allSessions = useStore((s) => s.allSessions);
+  const isNarrow = useMediaQuery(NARROW_QUERY);
   // Main worktrees of panes' repos, for picking one quickly.
   const knownRepos = useMemo(() => {
     const roots = new Set<string>();
@@ -491,9 +494,10 @@ export function RepoField({
         labelTooltip={tooltip}
         value={value}
         onChange={onChange}
-        placeholder="~/src/project or https://github.com/owner/project"
+        placeholder={isNarrow ? '~/src/project or a Git URL' : '~/src/project or https://github.com/owner/project'}
         width="100%"
-        containerClassName="min-w-0 flex-1"
+        // On narrow screens the selector wraps below.
+        containerClassName={isNarrow ? 'basis-full' : 'min-w-0 flex-1'}
         controlClassName="btm-mono"
       />
       {knownRepos.length > 0 && (

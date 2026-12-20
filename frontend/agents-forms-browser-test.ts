@@ -536,6 +536,149 @@ try {
     await command(page, { type: 'delete_task_profile', name: 'Small phone' });
   });
 
+  await step("repository fields and an epic's docs fit narrow screens", async () => {
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const post = async (route: string, body: object) => {
+      const response = await fetch(`${url}/api/${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      assert(response.ok, `${route}: ${response.status}`);
+      return response.json();
+    };
+    // A pane in the repository offers it under Open repositories.
+    await post('sessions', { name: 'proj', cwd: repo });
+    const long = 'notes/an-unusually-long-document-name-for-phones.md';
+    const { id } = (await post('epics', { title: 'Narrow', body: `See [notes](${long}).` })) as EpicView;
+    const dir = await poll(async () => (await store('epics')).find((e) => e.id === id)?.dir);
+    mkdirSync(path.join(dir, 'notes'), { recursive: true });
+    writeFileSync(path.join(dir, long), '# Notes\n');
+    // Edits made in the folder show once it's quiet for 10 seconds.
+    await poll(async () => (await store('epics')).find((e) => e.id === id)?.docs.some((d) => d.path === long), {
+      timeout: 30_000,
+    });
+
+    const small = await context.newPage();
+    small.on('pageerror', (error) => errors.push(error.message));
+    /** The field's parts: its label on one line, its example whole, and the selector below or beside it. */
+    const expectRepoField = async (scope: Locator, side: 'below' | 'beside', what: string) => {
+      const input = scope.getByRole('textbox', { name: /repository/i });
+      const picker = scope.getByRole('button', { name: /^Known repositories/ });
+      await picker.waitFor();
+      await input.scrollIntoViewIfNeeded();
+      await settled(small);
+      const field = await input.evaluate((el: HTMLInputElement) => {
+        const root = el.closest('.astryx-field')!;
+        const texts = document.createTreeWalker(root.querySelector('.astryx-field-label')!.parentElement!, 4);
+        const lines: { text: string; top: number; bottom: number; rects: number }[] = [];
+        while (texts.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(texts.currentNode);
+          const box = range.getBoundingClientRect();
+          // Skips visually hidden text.
+          if (box.width > 1 && box.height > 1)
+            lines.push({
+              text: texts.currentNode.textContent!,
+              top: box.top,
+              bottom: box.bottom,
+              rects: range.getClientRects().length,
+            });
+        }
+        const value = el.value;
+        el.value = el.placeholder;
+        const example = { needs: el.scrollWidth, has: el.clientWidth };
+        el.value = value;
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        return { lines, example, left, right, top, bottom };
+      });
+      const box = (await picker.boundingBox())!;
+      const detail = `${what}: ${JSON.stringify({ field, box })}`;
+      assert(field.lines.length > 0, detail);
+      // Each text on one line, and all on the same one.
+      assert(
+        field.lines.every((line) => line.rects === 1),
+        detail,
+      );
+      assert(Math.max(...field.lines.map((l) => l.top)) < Math.min(...field.lines.map((l) => l.bottom)), detail);
+      assert(field.example.needs <= field.example.has, detail);
+      const width = small.viewportSize()!.width;
+      assert(field.left >= 0 && field.right <= width && box.x >= 0 && box.x + box.width <= width, detail);
+      if (side === 'below') assert(box.y >= field.bottom, detail);
+      else assert(box.x >= field.right && box.y < field.bottom, detail);
+    };
+    const epicPage = small.locator(`[data-epic-page="${id}"]`);
+    const docs = epicPage.locator('[data-epic-doc]');
+    for (const [width, side] of [
+      [390, 'below'],
+      [320, 'below'],
+      [1400, 'beside'],
+    ] as const) {
+      await small.setViewportSize({ width, height: 800 });
+      // A fresh load, as crossing 768px moves the page in steps.
+      await small.goto(`${url}/agents/epics/${id}`);
+      await epicPage.waitFor();
+      await settled(small);
+      await expectRepoField(epicPage.locator('[data-epic-planner]'), side, `the epic page at ${width}px`);
+      for (const [binding, form] of [
+        ['T', 'task'],
+        ['E', 'epic'],
+        ['W', 'workspace'],
+      ]) {
+        await pressKey(small, 'Control+a');
+        await pressKey(small, binding);
+        const shown = small.locator(`[data-new-form="${form}"]`);
+        await shown.waitFor();
+        await expectRepoField(shown, side, `${form} at ${width}px`);
+        await pressKey(small, 'Escape');
+        await small.locator('[data-new-dialog]').waitFor({ state: 'hidden' });
+      }
+
+      await epicPage.getByRole('tab', { name: /Docs/ }).click();
+      await epicPage.locator(`[data-epic-doc="${long}"]`).waitFor();
+      await settled(small);
+      const rows = await docs.evaluateAll((all) =>
+        all.map((row) => {
+          const name = row.querySelector('.btm-mono')!;
+          const text = name.firstChild!;
+          // The name may break after a slash or hyphen, not within a word.
+          const broken = [...text.textContent!.matchAll(/[^/-]+/g)].filter((word) => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            return range.getClientRects().length !== 1;
+          });
+          const box = (el: Element) => el.getBoundingClientRect().toJSON() as DOMRect;
+          const controls = [
+            row.querySelector('[data-epic-doc-tokens]')!,
+            row.querySelector('[data-agent-action="epic-doc-compact"]')!,
+            row.querySelector('[role="switch"]')!,
+          ];
+          return {
+            path: row.getAttribute('data-epic-doc'),
+            broken: broken.map(([word]) => word),
+            text: box(name.closest('button')!),
+            row: box(row),
+            controls: controls.map(box),
+          };
+        }),
+      );
+      assert.deepEqual(rows.map((row) => row.path).sort(), ['index.md', 'log.md', long].sort());
+      for (const row of rows) {
+        const what = `${row.path} at ${width}px: ${JSON.stringify(row)}`;
+        assert.deepEqual(row.broken, [], what);
+        assert(
+          row.controls.every((c) => c.left >= row.row.left && c.right <= row.row.right && c.bottom <= row.row.bottom),
+          what,
+        );
+        // One line of controls, below the text or beside it.
+        const middles = row.controls.map((c) => (c.top + c.bottom) / 2);
+        assert(Math.max(...middles) - Math.min(...middles) <= 2, what);
+        assert(
+          row.controls.every((c) => (side === 'below' ? c.top >= row.text.bottom : c.left >= row.text.right)),
+          what,
+        );
+      }
+    }
+    await small.close();
+  });
+
   await step("a blocked task's dependencies, by keyboard", async () => {
     const downstream = (await store('tasks')).find((t) => t.title === 'Downstream')!;
     assert.equal(downstream.phase, 'blocked');

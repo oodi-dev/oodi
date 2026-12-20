@@ -1,5 +1,9 @@
 /** Sessions (prefix + s) by keyboard on reopening and during live changes. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { command, focusName, launchBrowser, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot } from './src/generated/protocol';
 
@@ -9,6 +13,7 @@ assert(token, 'OODI_AUTH_TOKEN is required');
 
 writeConfig('session-sort = "created"\nwindow-sort = "alphabetical"\n');
 
+const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-switcher-test-')));
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -317,8 +322,91 @@ try {
     assert.equal(await tests.getAttribute('aria-current'), 'page');
   });
 
+  await step('repository tokens are whole, below the name, on narrow screens', async () => {
+    const repos = ['astryx', 'nix-config', 'customer-dashboard'].map((name) => {
+      const repo = path.join(parent, name);
+      execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+      return repo;
+    });
+    const name = 'customer-dashboard-redesign';
+    const create = async (route: string, data: object) => {
+      const response = await page.request.post(`${url}/api/${route}`, { headers, data });
+      assert(response.ok(), await response.text());
+      return (await response.json()) as { id: string };
+    };
+    const { id } = await create('sessions', { name, cwd: repos[0], window_name: 'server' });
+    for (const cwd of repos.slice(1))
+      await create(`sessions/${id}/windows`, { name: path.basename(cwd), cwd, select: false });
+    await waitForAsync(
+      page,
+      async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const sess = useStore.getState().allSessions.find((s: SessionSnapshot) => s.id === id) as SessionSnapshot;
+        return sess?.windows.length === 3 && sess.windows.every((w) => w.panes[0].git);
+      },
+      id,
+    );
+    // Attached, so its row has the most tokens.
+    await page.goto(`${url}/s/${name}`);
+    await terminalFocused(name);
+    const row = dialog.locator(`[data-switcher-row="${name}"]`);
+    const measure = (label: string) =>
+      dialog.locator(`[data-switcher-row="${label}"]`).evaluate((el) => {
+        const row = el.getBoundingClientRect();
+        const name = el.querySelector('.btm-mono')!.getBoundingClientRect();
+        const tokens = [...el.querySelectorAll<HTMLElement>('button .astryx-token')].map((token) => {
+          const box = token.getBoundingClientRect();
+          return {
+            text: token.textContent,
+            below: box.top >= name.bottom,
+            inside: box.left >= row.left && box.right <= row.right && box.bottom <= row.bottom,
+            cut: [token, ...token.querySelectorAll<HTMLElement>('*')].some(
+              (part) => part.clientWidth > 0 && part.scrollWidth > part.clientWidth,
+            ),
+          };
+        });
+        return { tokens, scrolls: document.querySelector('dialog[open]')!.scrollWidth > innerWidth };
+      });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setSwitcherOpen(true);
+      });
+      await row.waitFor();
+      await row.click();
+      await dialog.locator(`[data-switcher-row="${name}:customer-dashboard"]`).waitFor();
+      await settled(page);
+      for (const [label, texts] of [
+        [name, [/^(astryx|nix-config|customer-dashboard)$/, /^(astryx|nix-config|customer-dashboard)$/, /^\+1$/, /^attached$/]],
+        [`${name}:customer-dashboard`, [/^main$/]],
+      ] as const) {
+        const { tokens, scrolls } = await measure(label);
+        const what = `${label} at ${width}px: ${JSON.stringify(tokens)}`;
+        assert.equal(tokens.length, texts.length, what);
+        texts.forEach((text, i) => assert.match(tokens[i].text ?? '', text, what));
+        assert(tokens.every((token) => token.below && token.inside && !token.cut), what);
+        assert(!scrolls, `the dialog fits at ${width}px`);
+      }
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+    }
+    // With room, they share the name's line.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setSwitcherOpen(true);
+    });
+    await row.waitFor();
+    await settled(page);
+    const { tokens } = await measure(name);
+    assert.equal(tokens.length, 3, JSON.stringify(tokens));
+    assert(tokens.every((token) => !token.below), JSON.stringify(tokens));
+  });
+
   assert.deepEqual(errors, []);
   console.log('PASS session switcher');
 } finally {
   await browser.close();
+  rmSync(parent, { recursive: true, force: true });
 }

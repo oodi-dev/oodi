@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent, LayoutFooter, LayoutPanel, HStack, VStack } from '@astryxdesign/core/Layout';
@@ -487,22 +487,26 @@ export function SessionSwitcher({ send }: Props) {
     const sess = sessionById.get(row.sessionId);
     if (!sess) return null;
     if (row.kind === 'session') {
+      const git = {
+        gits: sessionRepos(sess),
+        kind: 'repo',
+        max: 2,
+        colors,
+        counts: (repo: PaneGit) => repoCounts(sess, repo, statuses),
+      } as const;
+      const tokens = [
+        sess.owner && <Token key="system" label="system" size="sm" color="teal" />,
+        sess.runtime.type === 'multipass' && <Token key="sandbox" label="sandbox" size="sm" color="purple" />,
+        sess.id === activeSession?.id && <Token key="attached" label="attached" size="sm" color="blue" />,
+      ].filter(Boolean);
       return (
         <ListItem
           key={rowKey(row)}
           ref={isSelected ? selectedRef : null}
           data-switcher-row={sess.name}
           data-selected={isSelected || undefined}
-          label={
-            <RowLabel
-              name={sess.name}
-              gits={sessionRepos(sess)}
-              kind="repo"
-              max={2}
-              colors={colors}
-              counts={(repo) => repoCounts(sess, repo, statuses)}
-            />
-          }
+          label={<RowLabel name={sess.name} stacked={isNarrow} {...git} />}
+          description={isNarrow ? tokenLine(git, tokens) : undefined}
           isSelected={isSelected}
           startContent={
             <HStack gap={2} vAlign="center">
@@ -512,9 +516,7 @@ export function SessionSwitcher({ send }: Props) {
           }
           endContent={
             <HStack gap={1} vAlign="center">
-              {sess.owner && <Token label="system" size="sm" color="teal" />}
-              {sess.runtime.type === 'multipass' && <Token label="sandbox" size="sm" color="purple" />}
-              {sess.id === activeSession?.id && <Token label="attached" size="sm" color="blue" />}
+              {!isNarrow && tokens}
               <Badge variant="neutral" label={sess.windows.length} />
             </HStack>
           }
@@ -530,22 +532,25 @@ export function SessionSwitcher({ send }: Props) {
     if (!win) return null;
     const paneCount = win.panes.length;
     const owners = windowOwners(win.panes, memberNames);
+    const git = { gits: windowWorktrees(win), kind: 'worktree', max: 1, colors, counts: worktreeCounts } as const;
+    const tokens =
+      owners.length > 0
+        ? [
+            <OwnerToken
+              key="owner"
+              name={owners.length > 2 ? `${owners[0]} +${owners.length - 1}` : owners.join(', ')}
+              tooltip={`Panes owned by ${owners.join(', ')}`}
+            />,
+          ]
+        : [];
     return (
       <ListItem
         key={rowKey(row)}
         ref={isSelected ? selectedRef : null}
         data-switcher-row={`${sess.name}:${win.name}`}
         data-selected={isSelected || undefined}
-        label={
-          <RowLabel
-            name={win.name}
-            gits={windowWorktrees(win)}
-            kind="worktree"
-            max={1}
-            colors={colors}
-            counts={worktreeCounts}
-          />
-        }
+        label={<RowLabel name={win.name} stacked={isNarrow} {...git} />}
+        description={isNarrow ? tokenLine(git, tokens) : undefined}
         isSelected={isSelected}
         className="pl-8"
         startContent={
@@ -558,12 +563,7 @@ export function SessionSwitcher({ send }: Props) {
         }
         endContent={
           <HStack gap={2} vAlign="center">
-            {owners.length > 0 && (
-              <OwnerToken
-                name={owners.length > 2 ? `${owners[0]} +${owners.length - 1}` : owners.join(', ')}
-                tooltip={`Panes owned by ${owners.join(', ')}`}
-              />
-            )}
+            {!isNarrow && tokens}
             {win.zoomed_pane && <Icon icon={Maximize2} size="sm" color="secondary" label="Zoomed" />}
             <Text color="secondary" className="min-w-[4.5em] text-end">
               {paneCount} {paneCount === 1 ? 'pane' : 'panes'}
@@ -725,8 +725,11 @@ export function SessionSwitcher({ send }: Props) {
   );
 }
 
-/** A row's name, then its tokens in the space left, at least 6rem of it. */
-function RowLabel({ name, ...tokens }: { name: string } & ComponentProps<typeof GitTokens>) {
+type GitTokensProps = ComponentProps<typeof GitTokens>;
+
+/** A row's name, then its tokens in the space left, at least 6rem of it. `stacked` leaves them to `tokenLine`. */
+function RowLabel({ name, stacked, ...tokens }: { name: string; stacked: boolean } & GitTokensProps) {
+  if (stacked) return <span className="btm-mono block truncate">{name}</span>;
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className={`btm-mono shrink-0 truncate ${tokens.gits.length ? 'max-w-[calc(100%-6.5rem)]' : 'max-w-full'}`}>
@@ -736,6 +739,18 @@ function RowLabel({ name, ...tokens }: { name: string } & ComponentProps<typeof 
         <GitTokens {...tokens} />
       </span>
     </span>
+  );
+}
+
+/** On narrow screens, a row's tokens on a line of their own, which wraps. Undefined without any. */
+function tokenLine(git: GitTokensProps, tokens: ReactNode[]) {
+  if (git.gits.length === 0 && tokens.length === 0) return undefined;
+  return (
+    <HStack gap={1} vAlign="center" wrap="wrap" className="pt-0.5">
+      {/* Its tokens wrap with the others. */}
+      <GitTokens {...git} className="contents" />
+      {tokens}
+    </HStack>
   );
 }
 
@@ -755,17 +770,19 @@ function GitTokens({
   max,
   colors,
   counts,
+  className = 'min-w-0',
 }: {
   gits: PaneGit[];
   kind: 'repo' | 'worktree';
   max: number;
   colors: Map<string, RepoColor>;
   counts: (git: PaneGit) => GitCounts | undefined;
+  className?: string;
 }) {
   if (gits.length === 0) return null;
   const shown = gits.slice(0, max);
   return (
-    <HStack gap={1} vAlign="center" className="min-w-0">
+    <HStack gap={1} vAlign="center" className={className}>
       {shown.map((git) => {
         const status = counts(git);
         return (
