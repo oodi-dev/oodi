@@ -12,7 +12,8 @@ actions, saved state, and API types can change in any release.
 
 - Forms and confirmations use checkboxes for choices that apply when you
   submit, and show both options side by side for choices such as a task's
-  **Outcome**, a session's **Runs on**, and an invite's **Role**.
+  **Outcome**, a session's **Runs on**, and an invite's **Role**
+  ([#522](https://github.com/oodi-dev/oodi/pull/522)).
 
 ## [0.0.259] - 2026-12-19
 
