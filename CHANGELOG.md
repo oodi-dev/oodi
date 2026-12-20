@@ -44,10 +44,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
-- On phones, the session switcher shows repository and branch names in full
-  below each name, an epic's docs keep their names whole, with their token
-  count and controls on a line below, and **Open repositories** sits below the
-  repository field instead of squeezing it.
+- On phones, the session switcher shows repositories and branches on a line
+  below each name instead of cutting them to a letter or two, an epic's docs
+  keep their names whole, with their token count and controls on a line below,
+  and **Open repositories** sits below the repository field instead of
+  squeezing it ([#532](https://github.com/oodi-dev/oodi/pull/532)).
 
 ## [0.0.259] - 2026-12-19
 

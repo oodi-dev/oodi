@@ -549,7 +549,8 @@ try {
     const { id } = (await post('epics', { title: 'Narrow', body: `See [notes](${long}).` })) as EpicView;
     const dir = await poll(async () => (await store('epics')).find((e) => e.id === id)?.dir);
     mkdirSync(path.join(dir, 'notes'), { recursive: true });
-    writeFileSync(path.join(dir, long), '# Notes\n');
+    // About 123k tokens, for a wide count.
+    writeFileSync(path.join(dir, long), `# Notes\n${'word '.repeat(98_400)}`);
     // Edits made in the folder show once it's quiet for 10 seconds.
     await poll(async () => (await store('epics')).find((e) => e.id === id)?.docs.some((d) => d.path === long), {
       timeout: 30_000,
@@ -645,26 +646,37 @@ try {
             return range.getClientRects().length !== 1;
           });
           const box = (el: Element) => el.getBoundingClientRect().toJSON() as DOMRect;
-          const controls = [
-            row.querySelector('[data-epic-doc-tokens]')!,
-            row.querySelector('[data-agent-action="epic-doc-compact"]')!,
-            row.querySelector('[role="switch"]')!,
-          ];
+          // The token count, Compact, and Included, each with its label.
+          const controls = [...row.querySelector('[data-epic-doc-tokens]')!.parentElement!.children];
+          const { paddingLeft, paddingRight } = getComputedStyle(row);
+          const outer = box(row);
           return {
             path: row.getAttribute('data-epic-doc'),
             broken: broken.map(([word]) => word),
             text: box(name.closest('button')!),
-            row: box(row),
+            row: {
+              left: outer.left + parseFloat(paddingLeft),
+              right: outer.right - parseFloat(paddingRight),
+              bottom: outer.bottom,
+            },
             controls: controls.map(box),
           };
         }),
       );
       assert.deepEqual(rows.map((row) => row.path).sort(), ['index.md', 'log.md', long].sort());
+      // Beside a large count's badge too.
+      const compactAll = epicPage.getByRole('button', { name: 'Compact all' });
+      await epicPage.locator('[data-epic-docs] [data-epic-tokens] .astryx-badge').first().waitFor();
+      const cut = await compactAll.evaluate((el) =>
+        [el, ...el.querySelectorAll('*')].some((part) => part.clientWidth > 0 && part.scrollWidth > part.clientWidth),
+      );
+      assert(!cut, `Compact all is cut off at ${width}px`);
       for (const row of rows) {
         const what = `${row.path} at ${width}px: ${JSON.stringify(row)}`;
         assert.deepEqual(row.broken, [], what);
+        assert.equal(row.controls.length, 3, what);
         assert(
-          row.controls.every((c) => c.left >= row.row.left && c.right <= row.row.right && c.bottom <= row.row.bottom),
+          row.controls.every((c) => c.left >= row.row.left - 0.5 && c.right <= row.row.right + 0.5 && c.bottom <= row.row.bottom),
           what,
         );
         // One line of controls, below the text or beside it.
