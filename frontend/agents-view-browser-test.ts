@@ -189,12 +189,13 @@ const replaysShown = (page: Page, count: number) =>
     count,
   );
 
-const agents = await Promise.all([
-  startAgent('agent-a', 200, 50),
-  startAgent('agent-b', 120, 40),
-  startAgent('agent-c', 90, 24),
-  startAgent('agent-d', 160, 45),
-]);
+// One by one, as the tiles follow their sessions' order, and the layout depends on it.
+// In this order, the nine tiles of the kill check are narrow.
+const agentD = await startAgent('agent-d', 160, 45);
+const agentC = await startAgent('agent-c', 90, 24);
+const agentB = await startAgent('agent-b', 120, 40);
+const agentA = await startAgent('agent-a', 200, 50);
+const agents = [agentA, agentB, agentC, agentD];
 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -761,8 +762,9 @@ try {
   await page.waitForTimeout(300);
   const resized = await stopWatching(page);
   assert.equal(resized.length, 2, `live resize: ${JSON.stringify(resized)}`);
-  const narrowest = (layout: { w: number }[]) => Math.min(...layout.map((tile) => tile.w));
-  assert(narrowest(resized[1]) > narrowest(resized[0]), JSON.stringify(resized));
+  // The resized tile grows; its neighbors make room, so the narrowest needn't.
+  const widened = tileIds.indexOf(agents[2].id);
+  assert(resized[1][widened].w > resized[0][widened].w, JSON.stringify(resized));
 
   // A new agent is listed, hidden; shown, it joins in one layout change, without a placeholder size.
   const late = await startAgent('agent-e', 100, 30);
@@ -806,6 +808,77 @@ try {
   const slowLayouts = await stopWatching(page);
   assert.equal(slowLayouts.length, 2, `slow agent beside a stuck one: ${JSON.stringify(slowLayouts)}`);
 
+  const tileLayout = () =>
+    page.evaluate(() => {
+      const area = document.querySelector<HTMLElement>('[data-agent-tiles]')!;
+      area.scrollTo(0, 0);
+      const box = area.getBoundingClientRect();
+      const tiles = [...area.querySelectorAll<HTMLElement>(':scope > [data-agent-tile]')].map((tile) => {
+        const rect = tile.getBoundingClientRect();
+        const term = tile.querySelector<HTMLElement>('.btm-wterm')!;
+        return {
+          w: rect.width,
+          h: rect.height,
+          top: rect.top - box.top,
+          left: rect.left - box.left,
+          // The pane's own size, before the mirror's scale.
+          natural: { w: term.offsetWidth, h: term.offsetHeight },
+          scale: term.getBoundingClientRect().width / term.offsetWidth,
+        };
+      });
+      return {
+        pad: parseFloat(getComputedStyle(area).paddingLeft),
+        w: area.clientWidth,
+        h: area.clientHeight,
+        scrollH: area.scrollHeight,
+        gap: parseFloat(getComputedStyle(area).columnGap),
+        tiles,
+      };
+    });
+  // The largest shared scale, at most 1:1, at which every terminal fits, over every ordered split into rows.
+  const bestScale = ({ w, h, pad, gap, tiles }: Awaited<ReturnType<typeof tileLayout>>) => {
+    const fits = (scale: number, breaks: boolean[]) => {
+      let height = -gap;
+      for (let i = 0; i < tiles.length;) {
+        let j = i + 1;
+        while (j < tiles.length && !breaks[j]) j++;
+        const row = tiles.slice(i, j);
+        // CHROME_W, CHROME_H, and MIN_TILE_W in AgentsView.tsx.
+        const width = row.reduce((sum, t) => sum + Math.max(96, t.natural.w * scale + 16), 0) + gap * (row.length - 1);
+        if (width > w - 2 * pad + 0.5) return false;
+        height += gap + Math.max(...row.map((t) => t.natural.h * scale + 76));
+        i = j;
+      }
+      return height <= h - 2 * pad + 0.5;
+    };
+    let best = 0;
+    for (let mask = 0; mask < 1 << (tiles.length - 1); mask++) {
+      const breaks = tiles.map((_, i) => i > 0 && (mask & (1 << (i - 1))) !== 0);
+      let lo = 0;
+      let hi = 1;
+      for (let k = 0; k < 40; k++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid, breaks)) lo = mid;
+        else hi = mid;
+      }
+      best = Math.max(best, lo);
+    }
+    return best;
+  };
+  /** Every terminal is at least at the best shared scale, never past 1:1, and the tiles fill the area. */
+  const expectPacked = (layout: Awaited<ReturnType<typeof tileLayout>>) => {
+    const detail = JSON.stringify(layout);
+    assert(layout.scrollH <= layout.h, `tiles overflow: ${detail}`);
+    const best = bestScale(layout);
+    for (const { scale } of layout.tiles) {
+      assert(scale > best * 0.98 && scale < 1.005, `terminal at ${scale}, could be ${best}: ${detail}`);
+    }
+    const right = Math.max(...layout.tiles.map((t) => t.left + t.w));
+    const bottom = Math.max(...layout.tiles.map((t) => t.top + t.h));
+    assert(Math.abs(right - (layout.w - layout.pad)) <= 1.5, `spare width: ${detail}`);
+    assert(Math.abs(bottom - (layout.h - layout.pad)) <= 1.5, `spare height: ${detail}`);
+  };
+
   // An agent that starts while the view is closed is listed on reopening and shows at its own size.
   await setOpen(page, false);
   await settled(page);
@@ -823,18 +896,13 @@ try {
   await eye(closedAgent.id).click();
   await replaysShown(page, 8);
   await waitForAsync(page, () => getComputedStyle(document.querySelector('[data-agent-tiles]')!).opacity === '1');
-  const tileWidthPerColumn = (name: string, cols: number) =>
-    page.evaluate(
-      ([name, cols]) => {
-        const tile = [...document.querySelector('[data-agent-tiles]')!.children].find((tile) =>
-          tile.textContent!.includes(name as string),
-        ) as HTMLElement;
-        return tile.offsetWidth / (cols as number);
-      },
-      [name, cols] as const,
-    );
-  const ratio = (await tileWidthPerColumn('agent-closed', 130)) / (await tileWidthPerColumn('agent-a', 200));
-  assert(ratio > 0.9 && ratio < 1.1, `closed-start agent's size: ${ratio}`);
+  // Without the stuck agent, whose tile has the fallback size, every tile should fit its pane's own.
+  await eye(stuck.id).click();
+  await tilesAre(7);
+  await settled(page);
+  expectPacked(await tileLayout());
+  await eye(stuck.id).click();
+  await replaysShown(page, 8);
 
   // The kill button sends two separate Ctrl-Cs.
   const victim = await startAgent(
@@ -1043,76 +1111,6 @@ try {
     await eye(agent.id).click();
   }
   await replaysShown(page, 4);
-  const tileLayout = () =>
-    page.evaluate(() => {
-      const area = document.querySelector<HTMLElement>('[data-agent-tiles]')!;
-      area.scrollTo(0, 0);
-      const box = area.getBoundingClientRect();
-      const tiles = [...area.querySelectorAll<HTMLElement>(':scope > [data-agent-tile]')].map((tile) => {
-        const rect = tile.getBoundingClientRect();
-        const term = tile.querySelector<HTMLElement>('.btm-wterm')!;
-        return {
-          w: rect.width,
-          h: rect.height,
-          top: rect.top - box.top,
-          left: rect.left - box.left,
-          // The pane's own size, before the mirror's scale.
-          natural: { w: term.offsetWidth, h: term.offsetHeight },
-          scale: term.getBoundingClientRect().width / term.offsetWidth,
-        };
-      });
-      return {
-        pad: parseFloat(getComputedStyle(area).paddingLeft),
-        w: area.clientWidth,
-        h: area.clientHeight,
-        scrollH: area.scrollHeight,
-        gap: parseFloat(getComputedStyle(area).columnGap),
-        tiles,
-      };
-    });
-  // The largest shared scale, at most 1:1, at which every terminal fits, over every ordered split into rows.
-  const bestScale = ({ w, h, pad, gap, tiles }: Awaited<ReturnType<typeof tileLayout>>) => {
-    const fits = (scale: number, breaks: boolean[]) => {
-      let height = -gap;
-      for (let i = 0; i < tiles.length;) {
-        let j = i + 1;
-        while (j < tiles.length && !breaks[j]) j++;
-        const row = tiles.slice(i, j);
-        // CHROME_W, CHROME_H, and MIN_TILE_W in AgentsView.tsx.
-        const width = row.reduce((sum, t) => sum + Math.max(96, t.natural.w * scale + 16), 0) + gap * (row.length - 1);
-        if (width > w - 2 * pad + 0.5) return false;
-        height += gap + Math.max(...row.map((t) => t.natural.h * scale + 76));
-        i = j;
-      }
-      return height <= h - 2 * pad + 0.5;
-    };
-    let best = 0;
-    for (let mask = 0; mask < 1 << (tiles.length - 1); mask++) {
-      const breaks = tiles.map((_, i) => i > 0 && (mask & (1 << (i - 1))) !== 0);
-      let lo = 0;
-      let hi = 1;
-      for (let k = 0; k < 40; k++) {
-        const mid = (lo + hi) / 2;
-        if (fits(mid, breaks)) lo = mid;
-        else hi = mid;
-      }
-      best = Math.max(best, lo);
-    }
-    return best;
-  };
-  /** Every terminal is at least at the best shared scale, never past 1:1, and the tiles fill the area. */
-  const expectPacked = (layout: Awaited<ReturnType<typeof tileLayout>>) => {
-    const detail = JSON.stringify(layout);
-    assert(layout.scrollH <= layout.h, `tiles overflow: ${detail}`);
-    const best = bestScale(layout);
-    for (const { scale } of layout.tiles) {
-      assert(scale > best * 0.98 && scale < 1.005, `terminal at ${scale}, could be ${best}: ${detail}`);
-    }
-    const right = Math.max(...layout.tiles.map((t) => t.left + t.w));
-    const bottom = Math.max(...layout.tiles.map((t) => t.top + t.h));
-    assert(Math.abs(right - (layout.w - layout.pad)) <= 1.5, `spare width: ${detail}`);
-    assert(Math.abs(bottom - (layout.h - layout.pad)) <= 1.5, `spare height: ${detail}`);
-  };
   // Waits for the tiles to repack at a new viewport and hold still for 10 frames.
   const resizeTo = async (viewport: { width: number; height: number }) => {
     const before = await page.evaluate(() => document.querySelector('[data-agent-tiles]')!.clientWidth);
