@@ -231,10 +231,12 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
   tokens['--radius-chat'] = 'var(--radius-container)';
   for (const [name, color] of Object.entries(colors)) {
     const tint = mix(background, color, TINT);
-    // Gray is only drawn on its tint. The others are also plain text in rows, and a diff's.
-    const text = readableColor(color, (candidate) =>
-      name === 'gray' ? [...surfaces, tint] : [...rows, tint, ...over([background, surface], DIFF_TINT, candidate)],
-    );
+    // Gray is only drawn on its tint. The others are also plain text in rows; green and red in diffs.
+    const text = readableColor(color, (candidate) => [
+      ...(name === 'gray' ? surfaces : rows),
+      tint,
+      ...(name === 'green' || name === 'red' ? over(surfaces, DIFF_TINT, candidate) : []),
+    ]);
     tokens[`--color-background-${name}` as TokenName] = tint;
     tokens[`--color-border-${name}` as TokenName] = readableColor(color, surface, 3);
     tokens[`--color-text-${name}` as TokenName] = text;

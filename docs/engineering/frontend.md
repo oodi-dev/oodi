@@ -18,8 +18,9 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - Secondary text passes on surfaces, also hovered and pressed, and on a neutral
   fill at rest. Controls with a neutral fill (key caps, filled selectors) use
   the primary color instead.
-- A hue's text (`--color-text-green`) passes in rows, on its own tint (badges,
-  tokens), and on a diff row's 15% tint of itself.
+- A hue's text (`--color-text-green`) passes in rows and on its own tint
+  (badges, tokens). Green and red also pass on a diff row's 15% tint of
+  themselves.
 - Selected list rows have their own text colors (`item.selected`).
 - On an accent row, such as the focused file, everything is `text-on-accent` at
   full opacity. Don't use opacity to make text quieter.
