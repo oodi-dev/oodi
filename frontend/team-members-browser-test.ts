@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import type { Page, WebSocket } from 'playwright';
-import { addAuthenticator, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
+import { addAuthenticator, expectSegmentsFit, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -78,6 +78,10 @@ try {
     const members = dialog.getByRole('list', { name: 'Members' });
     await members.locator('[data-member="Bob"]').waitFor();
     const role = dialog.getByRole('radiogroup', { name: 'Role' });
+    const viewport = ada.viewportSize()!;
+    await ada.setViewportSize({ width: 320, height: 650 });
+    await expectSegmentsFit(role, 'Role at 320px');
+    await ada.setViewportSize(viewport);
     await role.getByRole('radio', { name: 'Admin' }).click();
     await dialog.getByRole('button', { name: 'Create invite link' }).click();
     await dialog.getByText('Invite for a new admin').waitFor();
