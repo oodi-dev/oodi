@@ -132,7 +132,7 @@ try {
     async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const task = useStore.getState().tasks.find((task: { id: number }) => task.id === id);
-      return task?.steps.at(-1)?.launched && document.querySelector(`[data-task-dot="${id}"]`) != null;
+      return !task?.attention && task?.steps.at(-1)?.launched && document.querySelector(`[data-task-dot="${id}"]`) != null;
     },
     first.id,
     60_000,
