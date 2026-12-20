@@ -259,7 +259,7 @@ try {
   await closed();
   await poll(async () => !(await sessionNames()).includes('scratch'), { message: 'the session is still there' });
   assert((await sessionNames()).includes('work'), 'kills the session it named');
-  const spare: Session = await api('/api/sessions', 'POST', { name: 'spare', cwd: repo });
+  await api('/api/sessions', 'POST', { name: 'spare', cwd: repo });
   await open('spare');
   await ask(
     'K',
@@ -269,7 +269,7 @@ try {
   );
   await page.keyboard.press('y');
   await closed();
-  await poll(async () => !(await sessionNames()).includes(spare.name), { message: 'the session is still there' });
+  await poll(async () => !(await sessionNames()).includes('spare'), { message: 'the session is still there' });
   await open('work');
   console.log('PASS killing a session from a key and the palette, though no longer the one shown');
 

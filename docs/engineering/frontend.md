@@ -35,7 +35,8 @@ window counts. Other states and metadata are supporting `Text`.
 Every action that destroys something asks first, from the palette and bound
 keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
-Confirming acts on the ID of what the dialog named, not on what is active by then.
+Confirming acts on the ID of what the dialog named, not on what is active by
+then.
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner

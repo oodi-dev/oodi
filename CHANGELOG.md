@@ -45,7 +45,8 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - **Kill session** in the command palette, and a key bound to `kill-session`,
-  ask before ending the session with its windows and panes.
+  ask before ending the session with its windows and panes
+  ([#530](https://github.com/oodi-dev/oodi/pull/530)).
 
 ## [0.0.259] - 2026-12-19
 
