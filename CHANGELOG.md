@@ -50,14 +50,11 @@ actions, saved state, and API types can change in any release.
 ### Fixed
 
 - The keyboard's focus outline shows on all sides of a list's rows, and the
-  headers of task groups use the same outline.
-- Files and Git show one spinner while they connect, the "Connection lost"
-  dialog has one, and a chat's tool call that waits for your permission shows
-  a clock instead.
+  headers of task groups use the theme's outline.
+- Files and Git show one spinner while they connect, in the list, and the
+  "Connection lost" dialog shows one beside "Reconnecting…". A chat's tool call
+  that waits for your permission shows a clock instead of a spinner.
 - The process viewer no longer says "No processes" while it connects.
-
-### Fixed
-
 - **Kill session** in the command palette, and a key bound to `kill-session`,
   ask before ending the session with its windows and panes
   ([#530](https://github.com/oodi-dev/oodi/pull/530)).

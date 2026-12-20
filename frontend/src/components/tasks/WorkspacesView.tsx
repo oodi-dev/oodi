@@ -246,6 +246,14 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     }
   };
 
+  // Whether the page still shows: Clean up stale goes on after it closes.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** Cleans up each in turn; refusals are kept on each workspace, to force or keep. */
   const cleanUp = async (ids: number[], force: boolean, keepBranch: boolean, batch = false) => {
     const by = batch ? 'workspaces-clean-up-stale' : force ? 'workspace-clean-up-anyway' : 'workspace-clean-up';
@@ -278,8 +286,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         `${refused.length} of ${total} ${total === 1 ? 'workspace wasn’t' : 'workspaces weren’t'} cleaned up: see what ${refused.length === 1 ? 'it' : 'each'} would lose`,
         'attention',
       );
-      // The first, to see what it would lose.
-      onSelect(refused[0], true);
+      // The first, to see what it would lose, unless the user left the page meanwhile.
+      if (mounted.current) onSelect(refused[0], true);
     } else if (cleaned === total) toast(`Cleaned up ${total} ${total === 1 ? 'workspace' : 'workspaces'}`, 'success');
     else if (cleaned > 0) toast(`Cleaned up ${cleaned} of ${total} workspaces; ${failed} failed`, 'error');
   };
