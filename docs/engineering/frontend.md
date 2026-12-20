@@ -32,8 +32,10 @@ and run hints only when a command matches. Escape always closes the palette.
 (warnings, errors, "needs you", ready to review), for category tags in
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
 window counts. Other states and metadata are supporting `Text`.
-Confirmations name their action in the title and the button ("Kill pane?",
-"Kill pane"), with the consequences in the description.
+Every action that destroys something asks first, from the palette and bound
+keys too. Confirmations name their action in the title and the button
+("Kill pane?", "Kill pane"), with the consequences in the description.
+Confirming acts on the ID of what the dialog named, not on what is active by then.
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner

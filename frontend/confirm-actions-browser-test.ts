@@ -192,16 +192,105 @@ try {
   await shows(1);
   console.log('PASS removing a worktree, with a long name on a narrow screen too');
 
-  await page.getByRole('button', { name: 'Commands', exact: true }).click();
-  await page.locator('dialog[open] input').fill('clear sessions');
-  await page.locator('dialog[open]').getByText('clear sessions', { exact: true }).waitFor();
-  await page.keyboard.press('Enter');
+  const palette = async (label: string) => {
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await page.locator('dialog[open] input').fill(label);
+    await page.locator('dialog[open]').getByText(label, { exact: true }).waitFor();
+    await page.keyboard.press('Enter');
+  };
+  /** Opens session `name` in this tab, without a reload. */
+  const open = async (name: string) => {
+    await page.evaluate(async (name) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(`/s/${name}`);
+    }, name);
+    await waitForAsync(
+      page,
+      async (name) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const state = useStore.getState();
+        const session = state.allSessions.find((session: { name: string }) => session.name === name);
+        const pane = session && state.getActivePaneId(session.id);
+        return location.pathname.startsWith(`/s/${name}`) && !!pane && state.terminals.has(pane);
+      },
+      name,
+    );
+  };
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().controlSendFn({ type: 'update_config', update: { keys: { 'kill-session': 'K' } } });
+  });
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore
+      .getState()
+      .config?.binds.some((bind: { key: string; action: string }) => bind.key === 'K' && bind.action === 'kill-session');
+  });
+  const { id: scratchId } = await api('/api/sessions', 'POST', { name: 'scratch', cwd: repo });
+  const scratch: Session = await api(`/api/sessions/${scratchId}`);
+  await open('scratch');
+  const title = 'Kill session "scratch"?';
+  const killScratch = page.getByRole('alertdialog', { name: title, exact: true });
+  await ask('K', title, 'Kill session', 'Its window and pane close, and anything running in them stops.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await closed();
+  await api(`/api/sessions/${scratch.id}/windows`, 'POST', { name: 'logs' });
+  await api(`/api/panes/${scratch.windows[0].panes[0].id}/split`, 'POST', { direction: 'right' });
+  await waitForAsync(
+    page,
+    async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const windows = useStore.getState().getSession(id)?.windows ?? [];
+      return windows.flatMap((window: { panes: unknown[] }) => window.panes).length === 3;
+    },
+    scratch.id,
+  );
+  await palette('Kill session');
+  await killScratch
+    .getByText('Its 2 windows and 3 panes close, and anything running in them stops.', { exact: true })
+    .waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await closed();
+  assert((await sessionNames()).includes('scratch'), 'Cancel keeps the session');
+  await palette('Kill session');
+  await killScratch.waitFor();
+  await open('work');
+  await dialog.getByRole('button', { name: 'Kill session' }).click();
+  await closed();
+  await poll(async () => !(await sessionNames()).includes('scratch'), { message: 'the session is still there' });
+  assert((await sessionNames()).includes('work'), 'kills the session it named');
+  const spare: Session = await api('/api/sessions', 'POST', { name: 'spare', cwd: repo });
+  await open('spare');
+  await ask(
+    'K',
+    'Kill session "spare"?',
+    'Kill session',
+    'Its window and pane close, and anything running in them stops.',
+  );
+  await page.keyboard.press('y');
+  await closed();
+  await poll(async () => !(await sessionNames()).includes(spare.name), { message: 'the session is still there' });
+  await open('work');
+  console.log('PASS killing a session from a key and the palette, though no longer the one shown');
+
+  await palette('clear sessions');
   const clear = page.getByRole('alertdialog', { name: 'Clear sessions?', exact: true });
   await clear.getByText(/^All sessions are killed/).waitFor();
   await clear.getByRole('button', { name: 'Clear sessions', exact: true }).click();
   await closed();
   await poll(async () => (await sessionNames()).join() === '0', { message: 'sessions were left' });
   console.log('PASS a command names itself in its confirmation');
+
+  await open('0');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('K');
+  await page
+    .getByRole('region', { name: 'Notifications' })
+    .getByText('Cannot kill the last session', { exact: true })
+    .waitFor();
+  assert.equal(await dialog.count(), 0, 'no confirmation for the last session');
+  assert.deepEqual(await sessionNames(), ['0']);
+  console.log('PASS the last session is refused without asking');
 
   assert.deepEqual(errors, []);
 } finally {
