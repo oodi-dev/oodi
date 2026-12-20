@@ -179,12 +179,12 @@ try {
     await poll(async () => (await shown()) === expected, { message: `context ${expected}` });
   };
   await page.keyboard.press('+');
-  await assertContext('-U4', 'ctx2 ctx3 ctx4 ctx5');
+  await assertContext('context: 4', 'ctx2 ctx3 ctx4 ctx5');
   await page.keyboard.press('-');
   await page.keyboard.press('-');
-  await assertContext('-U2', 'ctx4 ctx5');
+  await assertContext('context: 2', 'ctx4 ctx5');
   await page.keyboard.press('0');
-  await assertContext('-U3', 'ctx3 ctx4 ctx5');
+  await assertContext('context: 3', 'ctx3 ctx4 ctx5');
   console.log('PASS diff context keys');
 
   await page.setViewportSize({ width: 1440, height: 480 });

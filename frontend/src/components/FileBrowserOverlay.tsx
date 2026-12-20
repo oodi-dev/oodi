@@ -1609,20 +1609,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
   const selectionCount = selectedPaths.size;
 
-  const diffContextHint: Hint = {
-    keys: ['+', '-', '0'],
-    label: (
-      <Text
-        type="code"
-        size="sm"
-        color={diffContext !== DEFAULT_DIFF_CONTEXT ? 'inherit' : 'disabled'}
-        className={clsx(diffContext !== DEFAULT_DIFF_CONTEXT && 'text-cyan-vivid')}
-        style={{ fontVariantLigatures: 'none' }}
-      >
-        -U{diffContext}
-      </Text>
-    ),
-  };
+  const diffContextHint: Hint = { keys: ['+', '-', '0'], label: `context: ${diffContext}` };
 
   function queryHints(): Hint[] {
     const rows = searchMode === 'off' ? visible : searchMode === 'files' ? searchResults : contentSearchResults;
@@ -1663,20 +1650,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             ? [...GIT_LOG_HINTS, diffContextHint, ...GIT_LOG_TAIL_HINTS]
             : [
                 ...GIT_STATUS_HINTS,
-                {
-                  keys: ['w'],
-                  label: (
-                    <Text
-                      type="code"
-                      size="sm"
-                      color={ignoreAllSpace ? 'inherit' : 'disabled'}
-                      className={clsx(ignoreAllSpace && 'text-cyan-vivid')}
-                      style={{ fontVariantLigatures: 'none' }}
-                    >
-                      -w/--ignore-all-space
-                    </Text>
-                  ),
-                },
+                { keys: ['w'], label: ignoreAllSpace ? 'ignore whitespace: on' : 'ignore whitespace: off' },
                 diffContextHint,
                 ...GIT_STATUS_TAIL_HINTS,
               ]

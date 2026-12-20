@@ -41,6 +41,17 @@ actions, saved state, and API types can change in any release.
   network has a plot of its last minute, with upload above the line and
   download below it, and cores sharing a CPU bar show the busiest of them
   ([#526](https://github.com/oodi-dev/oodi/pull/526)).
+- The Git footer names the state of its diff options, as in "ignore
+  whitespace: off" and "context: 3", and a Git popup's arguments say whether
+  they are on or off.
+
+### Fixed
+
+- Text and controls are easier to read, also while hovered or pressed: key
+  caps, secondary text, unselected tabs, filled menus such as **Open
+  repositories**, details on the focused file row, and the `+` and `-` signs
+  in diffs. In light schemes, badges, links, diff text, and slider thumbs have
+  more contrast too. This works for your own color schemes as well.
 
 ### Fixed
 
