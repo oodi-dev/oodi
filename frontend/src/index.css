@@ -804,7 +804,7 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
 }
 
 /* One spinner per view: a header's connection state drops its own while the body below shows one. */
-[data-loading-header]:has(~ * > :not(.hidden) .astryx-spinner) .astryx-spinner {
+[data-loading-header]:has(~ * .astryx-spinner:not(.hidden *)) .astryx-spinner {
   display: none;
 }
 

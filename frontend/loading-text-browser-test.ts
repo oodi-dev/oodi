@@ -122,6 +122,67 @@ try {
   files.release();
   await reconnecting.waitFor({ state: 'detached' });
   console.log('PASS the file browser shows one spinner while it reconnects');
+  await page.keyboard.press('Escape');
+  await header.waitFor({ state: 'detached' });
+
+  // Process viewer, whose ports have a loading state too.
+  const processes = await holdable(/\/ws\/processes$/, true);
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const state = useStore.getState();
+    state.setFileBrowserOpen(true, null, [...state.terminals.keys()][0], 'process');
+  });
+  const connecting = header.getByRole('status').getByText('Connecting…', { exact: true });
+  await connecting.waitFor();
+  assert.equal(await spinners(overlay).count(), 1);
+  assert.equal(await spinners(header).count(), 1);
+  await page.keyboard.press('p');
+  await overlay.getByText('Loading ports', { exact: true }).waitFor();
+  assert.equal(await spinners(overlay).count(), 1);
+  assert.equal(await spinners(header).count(), 0);
+  assert(await connecting.isVisible());
+  processes.release();
+  await connecting.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await header.waitFor({ state: 'detached' });
+  console.log('PASS the process viewer shows one spinner while it connects');
+
+  // Info dialog.
+  for (const [tab, api, text] of [
+    ['about', '**/api/info', 'Loading server information…'],
+    ['system', '**/api/system', 'Collecting host information…'],
+  ]) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(api, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.evaluate(async (tab) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setOverlay({ mode: 'info', title: 'oodi', tab });
+    }, tab);
+    const panel = page.locator(`#info-${tab}`);
+    const loading = panel.getByRole('status').getByText(text, { exact: true });
+    await loading.waitFor();
+    assert.equal(await spinners(panel).count(), 1, `${tab} shows one spinner`);
+    release();
+    await loading.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
+  }
+  console.log('PASS the info dialog shows a spinner while it loads');
+
+  // A pane's connection error is text alone.
+  const failing = await context.newPage();
+  await failing.routeWebSocket(/\/ws\/pane\//, (socket) =>
+    socket.send(JSON.stringify({ type: 'error', message: 'No such pane' })),
+  );
+  await failing.goto(page.url());
+  const failed = failing.locator('[data-pane-id] > [role="status"]');
+  await failed.getByText('No such pane', { exact: true }).waitFor();
+  assert.equal(await failed.locator('.astryx-spinner').count(), 0);
+  console.log('PASS a connection error has no spinner');
 } finally {
   await browser.close();
 }
