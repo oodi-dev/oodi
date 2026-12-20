@@ -79,8 +79,8 @@ A profile is a separate server with its own sessions, state file, and
 [access token](access.md#token-files):
 
 ```sh
-oodi --profile work --port 8005
-oodi --profile personal --port 8006
+oodi --profile work --port 8014
+oodi --profile personal --port 8024
 ```
 
 A profile's files are in `~/.local/state/oodi/<profile>/`. Only one server
