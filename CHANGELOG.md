@@ -8,6 +8,16 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Only what needs you pulses: blocked agents, tasks in **Needs you**, and
+  errors. Work in progress holds still: window tabs show a blue dot instead of
+  a spinner for a working agent, and task dots, steps, session icons, and the
+  dots of language servers and the sandbox no longer move. A finished turn's
+  dot holds still too.
+- The Health tab shows one spinner while its checks run instead of one per
+  check.
+
 ## [0.0.259] - 2026-12-19
 
 ### Changed

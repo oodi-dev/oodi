@@ -5,6 +5,8 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { TaskView as Task } from '../../generated/protocol';
+import { getAnimations } from '../../state/configDefaults';
+import { useStore } from '../../state/store';
 import { GROUP_DOT, TASK_GROUP_LABELS, type TaskGroup } from '../../lib/tasks';
 
 interface Props {
@@ -22,11 +24,16 @@ interface Props {
 
 /** Tasks in a list per group, each headed by its dot, label, and count. */
 export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, focusGroup }: Props) {
+  const animations = useStore((s) => getAnimations(s.config));
   return groups.map(([group, members]) => {
     const isFolded = !!folded?.has(group);
     const heading = (
       <HStack gap={2} vAlign="center">
-        <StatusDot variant={GROUP_DOT[group]} label={TASK_GROUP_LABELS[group]} />
+        <StatusDot
+          variant={GROUP_DOT[group]}
+          label={TASK_GROUP_LABELS[group]}
+          isPulsing={animations && group === 'attention'}
+        />
         <Text type="label">{TASK_GROUP_LABELS[group]}</Text>
         <Text type="supporting" color="secondary" hasTabularNumbers data-task-group-count={group}>
           {members.length + (group === 'finished' ? hiddenFinished : 0)}

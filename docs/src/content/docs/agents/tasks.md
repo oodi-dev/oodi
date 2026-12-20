@@ -548,10 +548,10 @@ because the pull request conflicts with its base shows as stopped, before
 **Resolve conflicts**. **Merge** says whether you merge or oodi does, and
 when the forge is merging it.
 
-While agents work, checks run, or a merge is underway, the current step's
-ring ripples and the task's status shimmers, in its details and in the list;
-a task waiting for you stays still. Turning `animations` off, or the system's
-reduced motion setting, stops this.
+While agents work, checks run, or a merge is underway, the task's status
+shimmers, in its details and in the list. When tasks need you, the dot of the
+list's **Needs you** group pulses. Turning `animations` off, or the system's
+reduced motion setting, stops both.
 
 ## Timeline
 

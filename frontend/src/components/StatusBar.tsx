@@ -7,7 +7,6 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Token } from '@astryxdesign/core/Token';
 import { dotVariant } from '../lib/notifications';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { KeyCap } from './KeyHint';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Activity, Box, Cast, Cog, Ellipsis, FolderOpen, GitBranch, Globe, Menu } from 'lucide-react';
@@ -169,14 +168,16 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
               value={win.id}
               label={`${displayIndex} · ${win.name}${win.zoomed_pane ? ' ⛶' : ''}`}
               endContent={
-                animations && !notification && agent?.agent_status.state === 'working' ? (
-                  <Spinner size="sm" aria-label="Agent working" />
-                ) : level ? (
+                level ? (
                   <StatusDot
                     label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${agent?.agent_status.state}`)}
                     variant={dotVariant(level, notification?.neutral && !blocked, true)}
-                    isPulsing={animations && (level === 'attention' || level === 'error')}
-                    // Hollow like other waiting dots, else it reads as working with animations off.
+                    // Only for what needs the user, not for a finished turn.
+                    isPulsing={
+                      animations &&
+                      (level === 'error' || (level === 'attention' && (blocked || !notification?.neutral)))
+                    }
+                    // Hollow like other waiting dots, else it reads as working.
                     className={waiting ? 'btm-agent-dot' : undefined}
                     data-agent-state={waiting ? 'waiting' : undefined}
                   />

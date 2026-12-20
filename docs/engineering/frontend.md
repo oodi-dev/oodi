@@ -32,9 +32,19 @@ Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
 `index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
+A `Spinner` is for loading, fetching, and submitting, at most one per view: the
+Health tab has one for all its checks, whose rows say "Checking…".
 The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.
+
+Motion: only what needs the user now pulses: a blocked agent, a task in the
+Needs you group, an error. Ongoing work is a steady dot, without a spinner; the
+text shimmer on agents' "working" labels and tasks' statuses is its only motion.
+A finished turn and a task ready to merge or accept are news, so they stay still
+too. Pulse with `StatusDot`'s `isPulsing`, which stops with reduced motion, and
+only if `getAnimations(config)`. `TaskDots`' 4px dots are too small for
+`StatusDot` and pulse in `index.css`.
 
 Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
 uses the configured terminal font. Identifiers and code-like chrome go in

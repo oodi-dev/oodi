@@ -205,7 +205,7 @@ export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
       >
         <IconButton label={label} tooltip={label} variant="ghost" size={size} icon={<Box />} />
       </Popover>
-      {health && <StatusDot variant={DOT[health.level]} label={label} isPulsing={health.level === 'busy'} />}
+      {health && <StatusDot variant={DOT[health.level]} label={label} />}
     </HStack>
   );
 }

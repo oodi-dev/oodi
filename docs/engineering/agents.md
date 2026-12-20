@@ -194,9 +194,14 @@ See [Team mode](security.md#team-mode) for sign-in.
 for a finished or waiting turn, an idle prompt or a task ready to merge. These keep
 the `attention` level for toast eligibility, unread priority and OS filtering.
 Toasts use accent for neutral news. Unread dots use success for finished
-and idle agents and keep pulsing where enabled. A blocked agent takes
-precedence over neutral alerts in its pane and window. The message carries its
-own flag because a pane can retain an earlier, more severe alert.
+and idle agents. A blocked agent takes precedence over neutral alerts in its
+pane and window. The message carries its own flag because a pane can retain an
+earlier, more severe alert.
+
+A window tab's dot pulses for a blocked agent, an error, and attention alerts
+that aren't neutral. Neutral alerts and working agents (a solid accent dot,
+hollow while waiting) stay still. See
+Motion in the [frontend guide](frontend.md#ui-and-theme).
 
 `SessionManager` holds a Stop with background work for up to 2 seconds.
 The reaper uses the shown status from the terminal or chat host to title

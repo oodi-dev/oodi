@@ -1,9 +1,7 @@
-import { useId, useMemo, type CSSProperties } from 'react';
+import { useId, useMemo } from 'react';
 import { Icon, type IconSize, type IconType } from '@astryxdesign/core/Icon';
 import type { SessionState } from '../state/types';
 import { sessionGradient, sessionInitials } from '../lib/sessionIdentity';
-import { useStore } from '../state/store';
-import { getAnimations } from '../state/configDefaults';
 import { useTerminalPalette } from './OodiTheme';
 
 const DIRECTIONS = [
@@ -13,50 +11,23 @@ const DIRECTIONS = [
   [0, 1, 1, 0],
 ];
 
-function createSessionIcon(id: string, name: string, flowing: boolean): IconType {
+function createSessionIcon(id: string, name: string): IconType {
   const glyph = sessionInitials(name);
   return function SessionGlyph(props) {
     const gradientId = useId();
-    const clipId = useId();
     const palette = useTerminalPalette();
     const colors = useMemo(() => sessionGradient(id, palette), [palette]);
     // Corner to corner of the tile, in user space.
     const [x1, y1, x2, y2] = DIRECTIONS[colors.direction].map((t) => 1 + 22 * t);
-    const [dx, dy] = [2 * (x2 - x1), 2 * (y2 - y1)];
     return (
       <svg viewBox="0 0 24 24" fill="none" {...props}>
         <defs>
-          {/* start → end → start over twice the diagonal, so shifting it one period loops. */}
-          <linearGradient
-            id={gradientId}
-            gradientUnits="userSpaceOnUse"
-            spreadMethod="repeat"
-            x1={x1}
-            y1={y1}
-            x2={x1 + dx}
-            y2={y1 + dy}
-          >
+          <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
             <stop offset="0" stopColor={colors.start} />
-            <stop offset="0.5" stopColor={colors.end} />
-            <stop offset="1" stopColor={colors.start} />
+            <stop offset="1" stopColor={colors.end} />
           </linearGradient>
-          <clipPath id={clipId}>
-            <rect x="1" y="1" width="22" height="22" rx="5" />
-          </clipPath>
         </defs>
-        <g clipPath={`url(#${clipId})`}>
-          {/* Covers the tile at any shift of up to one period. */}
-          <rect
-            x="-45"
-            y="-45"
-            width="114"
-            height="114"
-            fill={`url(#${gradientId})`}
-            className="btm-session-flow"
-            data-agent-animate={flowing || undefined}
-            style={{ '--btm-flow-x': `${dx}px`, '--btm-flow-y': `${dy}px` } as CSSProperties}
-          />
-        </g>
+        <rect x="1" y="1" width="22" height="22" rx="5" fill={`url(#${gradientId})`} />
         <text
           x="12"
           y="12.5"
@@ -74,21 +45,7 @@ function createSessionIcon(id: string, name: string, flowing: boolean): IconType
   };
 }
 
-/** The gradient flows while an agent in the session is working. */
-export function SessionIcon({
-  session,
-  size = 'lg',
-}: {
-  session: Pick<SessionState, 'id' | 'name' | 'windows'>;
-  size?: IconSize;
-}) {
-  const flowing = useStore(
-    (state) =>
-      getAnimations(state.config) &&
-      session.windows.some((win) =>
-        win.panes.some((pane) => state.agentPanes.has(pane.id) && pane.agent_status.state === 'working'),
-      ),
-  );
-  const icon = useMemo(() => createSessionIcon(session.id, session.name, flowing), [session.id, session.name, flowing]);
+export function SessionIcon({ session, size = 'lg' }: { session: Pick<SessionState, 'id' | 'name'>; size?: IconSize }) {
+  const icon = useMemo(() => createSessionIcon(session.id, session.name), [session.id, session.name]);
   return <Icon icon={icon} size={size} />;
 }

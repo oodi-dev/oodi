@@ -111,7 +111,8 @@ export function HealthPanel() {
         <Group group={{ title: 'This browser', names: browser.map((check) => check.name), checks: browser }} />
       ) : (
         <HStack gap={2} vAlign="center">
-          <Spinner size="sm" aria-label="Checking this browser" />
+          {/* One spinner at a time: the server's comes first. */}
+          {(finished || failed) && <Spinner size="sm" aria-label="Checking this browser" />}
           <Text>Checking this browser…</Text>
         </HStack>
       )}
@@ -154,10 +155,9 @@ function Group({ group, ended = false }: { group: Group; ended?: boolean }) {
               {ended ? (
                 <Text color="secondary">Not checked</Text>
               ) : (
-                <HStack gap={2} vAlign="center" data-health-checking>
-                  <Spinner size="sm" aria-label={`Checking ${name}`} />
-                  <Text color="secondary">Checking…</Text>
-                </HStack>
+                <Text color="secondary" data-health-checking>
+                  Checking…
+                </Text>
               )}
             </MetadataListItem>
           );

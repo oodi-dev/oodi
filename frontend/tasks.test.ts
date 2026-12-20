@@ -34,7 +34,6 @@ import {
   stagesStarted,
   taskGroup,
   taskIsActive,
-  taskMoving,
   taskDots,
   taskStage,
   taskRows,
@@ -344,17 +343,6 @@ test('the Agents nav dots: a stage for started, unfinished tasks, moving while a
   expect(taskStage(task(1, { phase: 'ready', pr }))).toBe('merge');
   // Attention keeps the stage.
   expect(taskStage(task(1, { steps: [step('plan', false)], attention }))).toBe('plan');
-
-  expect(taskMoving(task(1, { phase: 'setup' }))).toBe(true);
-  expect(taskMoving(task(1, { steps: [step('implement', false)] }))).toBe(true);
-  expect(taskMoving(task(1, { steps: [step('fix_checks', false)] }))).toBe(true);
-  expect(taskMoving(task(1, { steps: [{ ...step('implement', false), launched: false }] }))).toBe(false);
-  expect(taskMoving(task(1, { steps: [step('implement', false)], attention }))).toBe(false);
-  expect(taskMoving(task(1, { phase: 'blocked' }))).toBe(false);
-  // Waiting on the pull request: checks, or the user's merge.
-  expect(taskMoving(task(1, { phase: 'ready', pr }))).toBe(false);
-  expect(taskMoving(task(1, { phase: 'ready', pr, merge_requested_at: 5 }))).toBe(false);
-  expect(taskMoving(task(1, { phase: 'draft' }))).toBe(false);
 });
 
 test('the Agents nav dots: running tasks in pipeline order, then blocked ones, hollow', () => {
@@ -366,14 +354,18 @@ test('the Agents nav dots: running tasks in pipeline order, then blocked ones, h
     task(4, { phase: 'blocked', plan }),
     task(5, { steps: [step('implement', false)] }),
     task(6, { phase: 'done' }),
+    task(7, { steps: [step('review', false)], attention }),
+    task(8, { phase: 'ready', readiness: 'mergeable' }),
   ]);
   expect(dots).toEqual([
-    { id: 5, stage: 'implement', moving: true, blocked: false },
-    { id: 2, stage: 'review', moving: true, blocked: false },
-    { id: 4, stage: 'plan', moving: false, blocked: true },
-    { id: 1, stage: 'implement', moving: false, blocked: true },
+    { id: 5, stage: 'implement', attention: false, blocked: false },
+    { id: 2, stage: 'review', attention: false, blocked: false },
+    { id: 7, stage: 'review', attention: true, blocked: false },
+    { id: 8, stage: 'merge', attention: false, blocked: false },
+    { id: 4, stage: 'plan', attention: false, blocked: true },
+    { id: 1, stage: 'implement', attention: false, blocked: true },
   ]);
-  expect(summary).toBe('4 tasks: 1 implementing, 1 in review, 2 blocked');
+  expect(summary).toBe('6 tasks: 1 implementing, 2 in review, 1 at the pull request, 2 blocked');
   expect(taskDots([task(1, { phase: 'blocked' })]).summary).toBe('1 task: 1 blocked');
   expect(taskDots([task(1, { phase: 'draft' })])).toEqual({ dots: [], summary: '' });
 });
