@@ -71,6 +71,14 @@ try {
     await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel');
   };
   const closed = () => dialog.waitFor({ state: 'hidden' });
+  const fits = async (what: string) => {
+    const overflow = await dialog.evaluate((element) =>
+      [element, ...element.querySelectorAll('*')].some(
+        (part) => part.scrollWidth > part.clientWidth + 1 && part.clientWidth > 0,
+      ),
+    );
+    assert(!overflow, `${what} fits`);
+  };
 
   const first = (await read()).windows[0].panes[0].id;
   await api(`/api/panes/${first}/split`, 'POST', { direction: 'right' });
@@ -89,14 +97,17 @@ try {
   console.log('PASS killing a pane: y confirms, n and Enter cancel');
 
   const main = (await read()).windows[0].name;
+  await page.setViewportSize({ width: 320, height: 640 });
   await ask(
     'x',
     `Kill pane, window "${main}", and session "work"?`,
     'Kill pane, window, and session',
     "This is the session's last pane. Anything running in it stops.",
   );
+  await fits('the longest button at 320px');
   await page.keyboard.press('Escape');
   await closed();
+  await page.setViewportSize({ width: 1200, height: 800 });
   await ask(
     '&',
     `Kill window "${main}" and session "work"?`,
@@ -134,10 +145,21 @@ try {
   await api(`/api/panes/${logs}/split`, 'POST', { direction: 'right' });
   await shows(1, 2);
   await ask('&', 'Kill window "logs"?', 'Kill window', 'Its 2 panes close, and anything running in them stops.');
+  // Another tab switches the session's window meanwhile.
+  await api(`/api/sessions/${work.id}/windows/switch`, 'POST', { index: 0 });
+  await waitForAsync(
+    page,
+    async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return useStore.getState().getSession(id)?.active_window === 0;
+    },
+    work.id,
+  );
   await dialog.getByRole('button', { name: 'Kill window' }).click();
   await closed();
   await shows(1);
-  console.log('PASS killing a window, and a pane that is its last');
+  assert.equal((await read()).windows[0].name, main, 'kills the window it named');
+  console.log('PASS killing a window, though no longer the active one, and a pane that is its last');
 
   const { path: worktree } = await api(`/api/panes/${first}/worktree`, 'POST', { branch, select: true });
   await waitForAsync(
@@ -160,12 +182,7 @@ try {
       'Remove worktree',
       'Its folder is deleted and its pane closes. The branch stays.',
     );
-    const overflow = await dialog.evaluate((element) =>
-      [element, ...element.querySelectorAll('*')].some(
-        (part) => part.scrollWidth > part.clientWidth + 1 && part.clientWidth > 0,
-      ),
-    );
-    assert(!overflow, `a long name wraps at ${viewport.width}px`);
+    await fits(`a long name at ${viewport.width}px`);
     if (viewport.width === 360) await page.keyboard.press('n');
     else await dialog.getByRole('button', { name: 'Remove worktree' }).click();
     await closed();
