@@ -222,11 +222,11 @@ function FileResultRow({
       )}
     >
       <span className="flex h-[1lh] shrink-0 items-center">
-        <File className="size-3.5 text-secondary" />
+        <File className={clsx('size-3.5', focused ? 'text-on-accent' : 'text-secondary')} />
       </span>
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         {segments.map((seg, k) => (
-          <span key={k} className={seg.hi ? 'text-yellow-vivid' : undefined}>
+          <span key={k} className={seg.hi ? (focused ? 'underline' : 'text-yellow-vivid') : undefined}>
             <BreakablePath path={seg.text} />
           </span>
         ))}
@@ -258,17 +258,15 @@ function ContentResultRow({
     >
       <div className="flex items-start gap-1.5 min-w-0 leading-tight">
         <span className="flex h-[1lh] shrink-0 items-center">
-          <FileText className="size-3.5 text-secondary" />
+          <FileText className={clsx('size-3.5', focused ? 'text-on-accent' : 'text-secondary')} />
         </span>
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <BreakablePath path={displayPath} />
-          {result.line != null && (
-            <span className={focused ? 'text-on-accent/60' : 'text-secondary'}>:{result.line}</span>
-          )}
+          {result.line != null && <span className={focused ? 'text-on-accent' : 'text-secondary'}>:{result.line}</span>}
         </span>
       </div>
       {result.text && (
-        <div className={clsx('min-w-0 truncate pl-5 leading-tight', focused ? 'text-on-accent/70' : 'text-secondary')}>
+        <div className={clsx('min-w-0 truncate pl-5 leading-tight', focused ? 'text-on-accent' : 'text-secondary')}>
           {result.text}
         </div>
       )}

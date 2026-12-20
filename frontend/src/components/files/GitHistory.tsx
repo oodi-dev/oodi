@@ -220,7 +220,7 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
                       <GitCommitHorizontal
                         className={clsx(
                           'size-3.5 shrink-0',
-                          selected ? 'text-on-accent/70' : commit.is_head ? 'text-yellow-vivid' : 'text-secondary',
+                          selected ? 'text-on-accent' : commit.is_head ? 'text-yellow-vivid' : 'text-secondary',
                         )}
                       />
                       <span

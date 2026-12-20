@@ -11,7 +11,7 @@ export function GitIndicators({
 }: {
   counts: GitCounts;
   branch?: string | null;
-  /** Inherit the text color, as on a colored badge. */
+  /** Inherit the text color, as on a colored badge or a focused row. */
   plain?: boolean;
   size?: TextProps['size'];
 }) {
@@ -24,7 +24,12 @@ export function GitIndicators({
     <Tooltip content={labels}>
       <Text type="inherit" color="inherit" className="inline-flex shrink-0 items-center gap-0.5" aria-label={labels}>
         {branch && (
-          <Text type="inherit" size={size} color="secondary" className="min-w-0 max-w-48 truncate">
+          <Text
+            type="inherit"
+            size={size}
+            color={plain ? 'inherit' : 'secondary'}
+            className="min-w-0 max-w-48 truncate"
+          >
             ⎇ {branch}
           </Text>
         )}

@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts git-contrast-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
@@ -18,13 +18,14 @@ const git = (...args: string[]) =>
 const write = (name: string, text: string) => writeFileSync(path.join(repo, name), text);
 git('init', '--initial-branch=main');
 git('commit', '--allow-empty', '-m', 'Initial');
-write('a.txt', 'one\ntwo\nthree\n');
+mkdirSync(path.join(repo, 'src'));
+write('src/a.txt', 'one\ntwo\nthree\n');
 git('add', '.');
 git('commit', '-m', 'Add lines');
 git('tag', 'v1.0');
 git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 const hashes = git('log', '--format=%h', '--abbrev=7').trim().split('\n');
-write('a.txt', 'one\nchanged\n');
+write('src/a.txt', 'one\nchanged\n');
 write('new.txt', 'new\nlines\n');
 
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -133,6 +134,9 @@ try {
             index: Number(row.dataset.gitIndex),
             selected: row.classList.contains('bg-accent-bg'),
             text: fore(label).contrast,
+            folder: [...row.querySelectorAll('span')]
+              .filter((el) => el.textContent === 'src/')
+              .map((el) => fore(el).contrast),
             marks,
           };
         });
@@ -155,9 +159,17 @@ try {
             overflow: row.scrollWidth - row.clientWidth,
           };
         });
-        return { status, history };
+        // Signs and text of added and removed lines, with the row's tint.
+        const diff = [...document.querySelectorAll<HTMLElement>('[class*="-vivid/15"]')].map((row) =>
+          [...row.children].map((el) => ({ text: el.textContent!, ...fore(el) })),
+        );
+        return { status, history, diff };
       });
     const rows = async () => (await measure()).status;
+    const waitForDiff = async () => {
+      await page.locator('[class*="-vivid/15"]').first().waitFor();
+      return (await measure()).diff;
+    };
     const focused = () =>
       page.evaluate(async () => {
         const { useFileStore } = await import('/src/state/fileStore.ts' as string);
@@ -165,7 +177,7 @@ try {
       });
 
     await step(`${size}: selected marks are legible and follow j`, async () => {
-      // Both sections expanded: unstaged header, a.txt, untracked header, new.txt.
+      // Both sections expanded: unstaged header, src/a.txt, untracked header, new.txt.
       const count = await page.locator('[data-git-index]').count();
       assert(count >= 4, `expected 4 rows, got ${count}`);
       for (let n = 0; n < count; n++) {
@@ -186,6 +198,17 @@ try {
           row.marks.some((mark) => mark.kind === 'bar'),
           `row ${index} shows a change bar`,
         );
+        if (row.index === 1) {
+          assert(row.folder.length > 0, 'the focused row shows its folder');
+          for (const contrast of row.folder) assert(contrast >= 4.5, `${scheme} folder: ${contrast.toFixed(2)} < 4.5`);
+          // Narrow screens show the diff instead of the list.
+          const diff = viewport.width < 768 ? null : await waitForDiff();
+          if (diff) assert.deepEqual([...new Set(diff.map(([sign]) => sign.text))].sort(), ['+', '-']);
+          for (const [sign, text] of diff ?? []) {
+            assert.equal(sign.color, text.color, 'a sign has its row’s color');
+            assert(sign.contrast >= 4.5, `${scheme} diff ${sign.text}: ${sign.contrast.toFixed(2)} < 4.5`);
+          }
+        }
         for (const mark of row.marks) {
           const minimum = mark.kind === 'bar' ? 3 : Math.min(4.5, row.text);
           assert(

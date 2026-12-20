@@ -301,7 +301,7 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                   {/* Long paths wrap (preferably after a slash) instead of truncating. */}
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     {dir && (
-                      <span className={i === gitFocusedIndex ? 'text-on-accent/70' : 'text-secondary'}>
+                      <span className={i === gitFocusedIndex ? 'text-on-accent' : 'text-secondary'}>
                         {dir.split('/').map((segment, j, all) =>
                           j < all.length - 1 ? (
                             <span key={j}>
@@ -313,7 +313,7 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
                     )}
                     <span>{filename}</span>
                     {item.oldPath && (
-                      <span className={clsx('ml-2', i === gitFocusedIndex ? 'text-on-accent/70' : 'text-secondary')}>
+                      <span className={clsx('ml-2', i === gitFocusedIndex ? 'text-on-accent' : 'text-secondary')}>
                         ← {item.oldPath}
                       </span>
                     )}

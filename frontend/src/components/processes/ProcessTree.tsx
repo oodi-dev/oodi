@@ -206,7 +206,7 @@ export function ProcessTree({
                         aria-label={`${collapsed ? 'Unfold' : 'Fold'} ${process.name || process.pid}`}
                         className={clsx(
                           'inline-block w-4 shrink-0 cursor-pointer text-left pointer-coarse:w-6',
-                          focused ? 'text-on-accent/70' : 'text-secondary hover:text-primary',
+                          focused ? 'text-on-accent' : 'text-secondary hover:text-primary',
                         )}
                         onMouseDown={(e) => e.preventDefault()}
                         onDoubleClick={(e) => e.stopPropagation()}
