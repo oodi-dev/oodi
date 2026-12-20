@@ -636,8 +636,8 @@ try {
       await settled(small);
       const rows = await docs.evaluateAll((all) =>
         all.map((row) => {
-          const name = row.querySelector('.btm-mono')!;
-          const text = name.firstChild!;
+          const name = row.querySelector('[data-agent-action="epic-doc-open"]')!;
+          const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!;
           // The name may break after a slash or hyphen, not within a word.
           const broken = [...text.textContent!.matchAll(/[^/-]+/g)].filter((word) => {
             const range = document.createRange();
@@ -647,13 +647,18 @@ try {
           });
           const box = (el: Element) => el.getBoundingClientRect().toJSON() as DOMRect;
           // The token count, Compact, and Included, each with its label.
-          const controls = [...row.querySelector('[data-epic-doc-tokens]')!.parentElement!.children];
+          const ends = row.querySelector('[data-epic-doc-tokens]')!.parentElement!;
+          // Rendered ones: a tooltip's hidden parts aren't.
+          const controls = [...ends.children].filter((el) => el.getClientRects().length > 0);
+          // The name and first line: the column beside or above the controls.
+          let column: Element = name;
+          while (!column.parentElement!.contains(ends)) column = column.parentElement!;
           const { paddingLeft, paddingRight } = getComputedStyle(row);
           const outer = box(row);
           return {
             path: row.getAttribute('data-epic-doc'),
             broken: broken.map(([word]) => word),
-            text: box(name.closest('button')!),
+            text: box(column),
             row: {
               left: outer.left + parseFloat(paddingLeft),
               right: outer.right - parseFloat(paddingRight),

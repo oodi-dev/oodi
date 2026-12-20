@@ -264,7 +264,7 @@ try {
   });
 
   await step('a split left in the docs window never takes over its editor', async () => {
-    await page1.locator('[data-epic-doc="index.md"]').click();
+    await page1.locator('[data-epic-doc="index.md"] [data-agent-action="epic-doc-open"]').click();
     await pageEditor.getByText('# Storage').waitFor();
     const docs = (await docsWindow())!;
     const first = docs.panes[0].id;
@@ -280,7 +280,7 @@ try {
     assert.equal(killed.status, 204, await killed.text());
     await page1.locator('[data-page-editor]').waitFor({ state: 'detached' });
     // A new docs pane joins the split in its window.
-    await page1.locator('[data-epic-doc="index.md"]').click();
+    await page1.locator('[data-epic-doc="index.md"] [data-agent-action="epic-doc-open"]').click();
     await pageEditor.getByText('# Storage').waitFor();
     const after = (await docsWindow())!;
     assert.equal(after.id, docs.id);
@@ -328,7 +328,7 @@ try {
     const before = (await docsWindow())!;
     await killDocsWindow();
     await poll(async () => !(await docsWindow()), { message: 'the docs window stayed' });
-    await page1.locator('[data-epic-doc="index.md"]').click();
+    await page1.locator('[data-epic-doc="index.md"] [data-agent-action="epic-doc-open"]').click();
     await pageEditor.getByText('# Storage').waitFor();
     const after = (await docsWindow())!;
     assert.notEqual(after.id, before.id);
@@ -381,6 +381,24 @@ try {
       .locator('[data-epic-docs-referenced] [data-epic-doc="log.md"]')
       .getByText(/^what finished tasks did and reported, /)
       .waitFor();
+    // Only a doc's name opens it: the row isn't a control, so none nests in another.
+    const indexRow = page1.locator('[data-epic-doc="index.md"]');
+    const nested = await indexRow.evaluate((row) => {
+      const controls = 'button, a[href], input, [role="button"], [role="switch"], [tabindex="0"]';
+      if (row.closest(controls)) return ['the row'];
+      return [...row.querySelectorAll(controls)]
+        .filter((el) => row.contains(el.parentElement?.closest(controls) ?? null))
+        .map((el) => el.outerHTML.slice(0, 80));
+    });
+    assert.deepEqual(nested, [], 'controls nest in a doc row');
+    assert.equal(await indexRow.getByRole('button').first().innerText(), 'index.md');
+    // Clicks beside the name open nothing.
+    await indexRow.locator('[data-epic-doc-tokens]').click();
+    await page1.locator('[data-epic-doc="log.md"]').getByText(/^what finished tasks/).click();
+    await settled(page);
+    assert.equal(await page1.locator('[data-page-editor]').count(), 0, 'a click beside the name opened the doc');
+    await page.locator('[data-agents-view]').focus();
+    await pressOn(page, '2');
     // k to the first doc, then j to design.md.
     for (let i = 0; i < 4; i++) await pressOn(page, 'k');
     assert(await focusIn(page, 'docs', '[data-epic-doc="index.md"] button'), 'k reaches the first doc');
@@ -1598,7 +1616,7 @@ try {
     await go(page, '/agents/epics/2');
     const page2 = page.locator('[data-epic-page="2"]');
     await page2.getByRole('tab', { name: /Docs/ }).click();
-    await page2.locator('[data-epic-doc=" leading-space.md"]').click();
+    await page2.locator('[data-epic-doc=" leading-space.md"] [data-agent-action="epic-doc-open"]').click();
     await page2.locator('[data-page-editor] .cm-content[data-native-editor]').getByText('# Leading').waitFor();
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
