@@ -141,7 +141,7 @@ export function PaneUsageTable({ rows }: { rows: UsageRow[] }) {
                           aria-label={`${isCollapsed ? 'Unfold' : 'Fold'} ${row.label}`}
                           className={clsx(
                             'inline-block w-4 shrink-0 cursor-pointer text-left pointer-coarse:w-6',
-                            highlighted ? 'text-on-accent/70' : 'text-secondary hover:text-primary',
+                            highlighted ? 'text-on-accent' : 'text-secondary hover:text-primary',
                           )}
                           onMouseDown={(e) => e.preventDefault()}
                           onDoubleClick={(e) => e.stopPropagation()}

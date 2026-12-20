@@ -80,7 +80,7 @@ export function KeyCap({ keys }: { keys: string }) {
   const final = KBD_KEYS.has(named.toLowerCase()) ? (
     <Kbd keys={named} />
   ) : (
-    <kbd className="inline-flex h-5 min-w-5 flex-none select-none items-center justify-center rounded-sm border-b-2 border-b-border-strong bg-neutral px-1 font-sans text-xs font-medium text-secondary">
+    <kbd className="inline-flex h-5 min-w-5 flex-none select-none items-center justify-center rounded-sm border-b-2 border-b-border-strong bg-neutral px-1 font-sans text-xs font-medium text-primary">
       {LITERAL_NAMES[named.toLowerCase()] ?? named}
     </kbd>
   );

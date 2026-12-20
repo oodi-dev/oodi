@@ -188,17 +188,17 @@ function FileRow({
       ) : entry.is_dir ? (
         <Folder className={clsx('size-3.5 shrink-0', focused ? 'text-on-accent' : 'text-blue-vivid')} />
       ) : (
-        <File className={clsx('size-3.5 shrink-0', focused ? 'text-on-accent/70' : 'text-secondary')} />
+        <File className={clsx('size-3.5 shrink-0', focused ? 'text-on-accent' : 'text-secondary')} />
       )}
       <span className={clsx('flex-1 truncate', isCut && 'line-through decoration-secondary')} title={entry.name}>
         {entry.name}
       </span>
-      {gitStatus && <GitStatusIndicators status={gitStatus} />}
+      {gitStatus && <GitStatusIndicators status={gitStatus} focused={focused} />}
       {entry.is_dir ? (
-        <ChevronRight className={clsx('size-3 shrink-0', focused ? 'text-on-accent/70' : 'text-secondary')} />
+        <ChevronRight className={clsx('size-3 shrink-0', focused ? 'text-on-accent' : 'text-secondary')} />
       ) : (
         <span
-          className={clsx('shrink-0', focused ? 'text-on-accent/70' : 'text-secondary')}
+          className={clsx('shrink-0', focused ? 'text-on-accent' : 'text-secondary')}
           style={{ fontSize: '0.85em' }}
         >
           {formatSize(entry.size)}
@@ -208,12 +208,13 @@ function FileRow({
   );
 }
 
-function GitStatusIndicators({ status }: { status: GitStatusResult }) {
+function GitStatusIndicators({ status, focused }: { status: GitStatusResult; focused: boolean }) {
   // A folder inside a repo has its files' status, not its branch's.
   const counts = gitCounts(status);
   if (!status.is_repo_root) {
     counts.ahead = 0;
     counts.behind = 0;
   }
-  return <GitIndicators counts={counts} branch={status.is_repo_root ? status.head.branch : null} size="sm" />;
+  const branch = status.is_repo_root ? status.head.branch : null;
+  return <GitIndicators counts={counts} branch={branch} plain={focused} size="sm" />;
 }

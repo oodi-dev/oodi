@@ -9,6 +9,24 @@ resolved terminal palette and font family, including settings previews; semantic
 colors and contrast belong in `lib/astryx-theme.ts`, as does the radius scale:
 4px controls and 6px panels, half Astryx's default.
 
+Text needs 4.5:1 and essential icons and control edges 3:1 on every fill they are
+drawn on, also hovered and pressed. `createOodiTheme` moves each palette color
+toward black or white until it passes, or as far as helps, so a color that
+already reads stays as it is. When text goes on a new kind of fill, add the fill
+there and to `astryx-theme.test.ts`, which checks all bundled schemes:
+
+- Secondary text passes on surfaces, also hovered and pressed, and on a neutral
+  fill at rest. Controls with a neutral fill (key caps, filled selectors) use
+  the primary color instead.
+- A hue's text (`--color-text-green`) passes in rows and on its own tint
+  (badges, tokens). Green and red also pass on a diff row's 15% tint of
+  themselves.
+- Selected list rows have their own text colors (`item.selected`).
+- On an accent row, such as the focused file, everything is `text-on-accent` at
+  full opacity. Don't use opacity to make text quieter.
+- The disabled color is only for what can't be used. An option that is off says
+  so ("wrap: off").
+
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which

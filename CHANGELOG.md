@@ -46,9 +46,17 @@ actions, saved state, and API types can change in any release.
 - **Clean up stale** shows a spinner until every workspace is done, and can't
   start twice. While a review is removed from a task, its button shows a
   spinner and the others are disabled instead of all disappearing.
+- The Git footer names the state of its diff options, as in "ignore
+  whitespace: off" and "context: 3", and a Git popup's arguments say whether
+  they are on or off.
 
 ### Fixed
 
+- Text and controls are easier to read, also while hovered or pressed: key
+  caps, secondary text, unselected tabs, filled menus such as **Open
+  repositories**, details on the focused file row, and the `+` and `-` signs
+  in diffs. In light schemes, badges, links, diff text, and slider thumbs have
+  more contrast too. This works for your own color schemes as well.
 - The keyboard's focus outline shows on all sides of a list's rows, and the
   headers of task groups use the theme's outline.
 - Files and Git show one spinner while they connect, in the list, and the

@@ -70,9 +70,7 @@ const Chunk = memo(function Chunk({ rows, eager }: DiffRowChunk) {
         const color = added ? 'bg-green-vivid/15 text-green-vivid' : removed ? 'bg-red-vivid/15 text-red-vivid' : '';
         return (
           <div key={index} className={`${color} flex px-2`}>
-            <span className="w-4 shrink-0 select-none text-secondary opacity-60">
-              {row.origin === ' ' ? ' ' : row.origin}
-            </span>
+            <span className="w-4 shrink-0 select-none">{row.origin}</span>
             <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{row.content}</span>
           </div>
         );
