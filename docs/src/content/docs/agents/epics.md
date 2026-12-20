@@ -66,9 +66,9 @@ epic on the Epics page, and its filter matches `E3` too.
 
 Select an epic to show its page (`/agents/epics/3`):
 
-- **Header**: its state, progress, and the included docs' tokens, in the
-  warning color past `[epics] context-warn-tokens` and the critical color
-  past twice it, since every agent of every task pays for them. **Start
+- **Header**: its state, progress, and the included docs' tokens, with a
+  warning badge past `[epics] context-warn-tokens` and a red one past twice
+  it, since every agent of every task pays for them. **Start
   all**, **Cancel all**, **Close**, **Reopen**, and **Delete** act on the
   group. Close asks whether to cancel its unfinished tasks first; without,
   it's refused while a started task is unfinished, and drafts stay drafts.

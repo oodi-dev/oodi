@@ -18,6 +18,10 @@ actions, saved state, and API types can change in any release.
   ([#521](https://github.com/oodi-dev/oodi/pull/521)).
 - The Health tab shows one spinner while its checks run instead of one per
   check ([#521](https://github.com/oodi-dev/oodi/pull/521)).
+- Badges mark what needs your attention. Epic and planner states, token
+  counts, and agent setup are plain text unless something is wrong, and a
+  compaction that's ready to review gets a warning badge
+  ([#519](https://github.com/oodi-dev/oodi/pull/519)).
 - Confirmations for killing panes and windows, removing a worktree, sandbox
   actions, and commands name the action in their title and button, such as
   "Kill pane?" with **Kill pane**, instead of "Confirm action"

@@ -20,7 +20,6 @@ import { draftView } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import {
   EPIC_STATUS_LABELS,
-  PLANNER_STATE_LABELS,
   epicProgress,
   epicStatus,
   formatTokens,
@@ -29,7 +28,7 @@ import {
   progressText,
   sortEpics,
 } from '../../lib/epics';
-import { EpicPage, EpicTokens, PLANNER_BADGE, useEpicPage, type EpicPageState, type EpicTab } from './EpicPage';
+import { EpicPage, EpicTokens, PlannerStatus, useEpicPage, type EpicPageState, type EpicTab } from './EpicPage';
 import { useEpicActions, usePlannerState, type EpicActions } from './epicActions';
 import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
 import {
@@ -1031,17 +1030,15 @@ function EpicRow({
       description={
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center" wrap="wrap">
-            {status !== 'open' && (
-              <Badge label={EPIC_STATUS_LABELS[status]} variant={status === 'idle' ? 'success' : 'neutral'} />
-            )}
             {waiting > 0 && <Badge label={`${waiting} need${waiting === 1 ? 's' : ''} you`} variant="warning" />}
             <Text type="supporting" maxLines={1} data-epic-row-progress>
+              {status !== 'open' && `${EPIC_STATUS_LABELS[status]} · `}
               {progressText(epicProgress(tasks))}
             </Text>
           </HStack>
           {planner !== 'none' && (
             <HStack gap={1.5} vAlign="center" data-epic-row-planner={planner}>
-              <Badge label={PLANNER_STATE_LABELS[planner]} variant={PLANNER_BADGE[planner]} />
+              <PlannerStatus state={planner} />
             </HStack>
           )}
         </VStack>
