@@ -42,6 +42,12 @@ actions, saved state, and API types can change in any release.
   download below it, and cores sharing a CPU bar show the busiest of them
   ([#526](https://github.com/oodi-dev/oodi/pull/526)).
 
+### Fixed
+
+- **Kill session** in the command palette, and a key bound to `kill-session`,
+  ask before ending the session with its windows and panes
+  ([#530](https://github.com/oodi-dev/oodi/pull/530)).
+
 ## [0.0.259] - 2026-12-19
 
 ### Changed
