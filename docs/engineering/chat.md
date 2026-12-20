@@ -181,6 +181,11 @@ dock made Chromium recalculate styles throughout long streams.
 messages or markers also move the bottom, ChatLayout's spring follows
 the changing target on its own.
 
+A tool call whose permission is open shows as pending, with a still clock, as
+only the user can continue it. Astryx's `ChatToolCalls` spins for `pending` too,
+so `index.css` swaps the spinner by `data-chat-calls-wait` on the group and
+`data-chat-call-waits` in the call's row. Requests without a `toolCallId` mark no call.
+
 Skip sends an empty `Answer`. Claude denies the tool without interrupting,
 Codex returns an empty answer map for a tool request, declines an MCP form
 or silently dismisses an async question. All three show “dismissed”.

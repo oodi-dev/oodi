@@ -581,6 +581,14 @@ try {
     writeFileSync(index, readFileSync(index, 'utf8') + MEANWHILE);
     await page1.locator('[data-epic-compaction="1"][data-compaction-phase="review"]').waitFor({ timeout: 60_000 });
     await card.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Ready to review' }).waitFor();
+    // Also beside the header's button and in the list.
+    assert.equal((await page1.locator('[data-epic-compaction-link]').innerText()).trim(), 'Compaction');
+    const headerBadge = page1.locator('[data-epic-compaction-badge]');
+    assert.equal(await headerBadge.innerText(), 'Ready to review');
+    const rowBadge = page.locator('[data-epic-row="1"] [data-epic-row-compaction]');
+    assert.equal(await rowBadge.innerText(), 'Compaction ready to review');
+    for (const badge of [headerBadge, rowBadge]) assert.equal(await badge.getAttribute('data-variant'), 'warning');
+    assert.equal(await headerBadge.evaluate((el) => !!el.closest('button, a')), false, 'the badge is clickable');
     assert.deepEqual(await compactionWindows(), ['E1 compact-1']);
     const review = (await epic(page))!.compaction!;
     const counted = review.counts.find((d) => d.path === 'design.md')!;
@@ -603,6 +611,7 @@ try {
     assert.equal(git('-C', await dir(), 'branch', '--list', 'compact-1'), '');
     await poll(async () => (await compactionWindows()).length === 0, { message: 'its window stayed' });
     await page1.locator('[data-epic-compaction-link]').waitFor({ state: 'detached' });
+    await page.locator('[data-epic-row-compaction]').waitFor({ state: 'detached' });
     await page1
       .locator(`[data-epic-tokens="${(await epic(page))!.tokens}"]`)
       .first()

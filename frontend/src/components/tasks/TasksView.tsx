@@ -688,13 +688,13 @@ export function TasksView({
     if (morePrograms && !confirmMore) setMorePrograms(null);
   }, [morePrograms, confirmMore]);
   // Actions awaiting their result, so a second click doesn't send another.
-  const sent = useRef(new Set<string>());
-  const [busy, setBusy] = useState<ReadonlySet<string>>(sent.current);
+  const sent = useRef(new Map<string, TaskAction>());
+  const [busy, setBusy] = useState<ReadonlyMap<string, TaskAction>>(sent.current);
   const act = async (id: number, action: TaskAction) => {
     const key = `${id}:${action.type}`;
     if (sent.current.has(key)) return;
-    sent.current.add(key);
-    setBusy(new Set(sent.current));
+    sent.current.set(key, action);
+    setBusy(new Map(sent.current));
     try {
       if (action.type === 'clean_up') {
         const result = await cleanUpTask(id, action.programs ?? []);
@@ -723,10 +723,17 @@ export function TasksView({
       useStore.getState().showToast(`Task ${taskRef(id)}: ${result.error}`, 'error');
     } finally {
       sent.current.delete(key);
-      setBusy(new Set(sent.current));
+      setBusy(new Map(sent.current));
     }
   };
   const isBusy = (id: number, type: TaskAction['type']) => busy.has(`${id}:${type}`);
+  /** The review stage being removed, unless it's gone and only the reply is missing. */
+  const removingStage = (task: Task) => {
+    const action = busy.get(`${task.id}:remove_stage`);
+    return action?.type === 'remove_stage' && action.expected_stages?.length === task.stages.length
+      ? action.index
+      : null;
+  };
   /** Runs an action on the selected task. */
   const actOn = (action: TaskAction) => (ctx: TasksCtx) => void act(ctx.selected!.id, action);
 
@@ -1617,6 +1624,7 @@ export function TasksView({
               now={now}
               act={(action) => act(selected.id, action)}
               isBusy={(type) => isBusy(selected.id, type)}
+              removingStage={removingStage(selected)}
               // Its buttons act as its keys do from the detail, wherever focus is.
               // WebKit doesn't focus a clicked button, so focus may still be in the agent.
               run={(action, overrides) => keys.run(action, { section: 'detail', inAgent: false, ...overrides })}
@@ -1787,6 +1795,8 @@ interface DetailProps {
   now: number;
   act: (action: TaskAction) => Promise<void>;
   isBusy: (type: TaskAction['type']) => boolean;
+  /** The review stage whose removal is under way. */
+  removingStage: number | null;
   /** Runs a page key's action (`TasksView`'s table), confirming as its key does. */
   run: (action: string, overrides?: { stageTo?: number; reportTo?: number; changesTo?: number }) => void;
   /** Its step actions, as the task's state allows. */
@@ -1818,6 +1828,7 @@ function TaskDetail({
   now,
   act,
   isBusy,
+  removingStage,
   run,
   step,
   onClaim,
@@ -2137,11 +2148,8 @@ function TaskDetail({
               if (id) onReportToggleShown(task.id, id, shown);
             },
           }}
-          onRemoveStage={
-            canChangeStages(task) && !isBusy('remove_stage')
-              ? (index) => run('task-remove-stage', { stageTo: index })
-              : undefined
-          }
+          onRemoveStage={canChangeStages(task) ? (index) => run('task-remove-stage', { stageTo: index }) : undefined}
+          removing={isBusy('remove_stage') ? { stage: removingStage } : null}
         />
       </div>
     </AgentSplit>
@@ -2703,11 +2711,14 @@ function TaskSteps({
   task,
   reports,
   onRemoveStage,
+  removing,
 }: {
   task: Task;
   reports?: StepReports;
   /** Removes a review stage that hasn't started. */
   onRemoveStage?: (index: number) => void;
+  /** While one is being removed, which one, if it still shows. */
+  removing: { stage: number | null } | null;
 }) {
   // Steps taken, with their checks, then those still planned, in runs by stage.
   const rows = taskRows(task);
@@ -2789,6 +2800,8 @@ function TaskSteps({
                             icon={<X />}
                             variant="ghost"
                             size="sm"
+                            isLoading={removing?.stage === stage}
+                            isDisabled={!!removing && removing.stage !== stage}
                             onClick={() => onRemoveStage?.(stage)}
                           />
                         ) : (

@@ -861,6 +861,15 @@ try {
   const card = surface(page, claude).locator('[data-chat-row="permission"]');
   await card.waitFor();
   await waitState(page, claude, 'blocked');
+  // Its tool call waits for the user, so it shows as pending, with a still clock for the spinner.
+  const call = surface(page, claude).locator('[data-chat-row="tools"]').last();
+  await call.locator('[data-chat-call-waits]').waitFor({ state: 'attached' });
+  const pendingCall = await call.locator('.astryx-spinner').evaluate((spinner) => ({
+    status: spinner.parentElement!.textContent,
+    spins: spinner.checkVisibility(),
+    clock: getComputedStyle(spinner.parentElement!, '::before').maskImage.includes('svg'),
+  }));
+  assert.deepEqual(pendingCall, { status: 'Pending', spins: false, clock: true });
   // Another tab sees it too; the first answer wins.
   const other = await context.newPage();
   await other.goto(page.url());
@@ -888,6 +897,7 @@ try {
   const tools = surface(page, claude).locator('[data-chat-row="tools"]').first();
   await tools.waitFor();
   assert((await tools.innerText()).includes('ls'), await tools.innerText());
+  await call.locator('[data-chat-call-waits]').waitFor({ state: 'detached' });
 
   // A question.
   await say(page, claude, 'a question');

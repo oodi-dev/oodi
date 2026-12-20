@@ -72,6 +72,7 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const scoped = useProcessStore((s) => s.scoped);
   const sessions = useStore((s) => s.allSessions);
   const ports = useProcessStore((s) => s.snapshot?.ports);
+  const loaded = useProcessStore((s) => s.snapshot !== null);
   const uncountedPanes = useProcessStore((s) => s.snapshot?.uncounted_panes);
   const portSortMode = useProcessStore((s) => s.portSortMode);
   const portSortReversed = useProcessStore((s) => s.portSortReversed);
@@ -457,7 +458,15 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
       >
         <ProcessModeHeader
           connectionState={connectionState}
-          count={viewMode === 'ports' ? new Set(listPorts.map(portKey)).size : listProcesses.length}
+          count={
+            viewMode === 'ports'
+              ? ports
+                ? new Set(listPorts.map(portKey)).size
+                : null
+              : loaded
+                ? listProcesses.length
+                : null
+          }
           scope={narrow ? undefined : scope?.label}
         />
         <IconButton

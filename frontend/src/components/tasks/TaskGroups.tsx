@@ -50,7 +50,7 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
           onFold ? (
             <button
               type="button"
-              className="flex cursor-pointer items-center gap-1 rounded-sm text-start"
+              className="btm-focus-ring -mx-1 flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-start"
               aria-expanded={!isFolded}
               data-task-group-toggle={group}
               data-agent-action="tasks-fold"

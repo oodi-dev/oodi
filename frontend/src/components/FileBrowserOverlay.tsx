@@ -1678,6 +1678,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const hints = narrow ? repoHints.filter((hint) => hint !== MAXIMIZE_HINT) : repoHints;
   const prompting = !!(pendingRename || pendingDiscard || pendingDelete);
   const oneRow = (touch || narrow || short) && !prompting;
+  const listBeside = !narrow && !previewFullscreen;
 
   return (
     <VStack
@@ -1812,9 +1813,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               context={diffContext}
             />
           ) : isGitMode && gitView === 'log' ? (
-            <GitCommitDiffPreview />
+            <GitCommitDiffPreview isListShown={listBeside} />
           ) : (
-            <FilePreview fileSend={fileSend} />
+            <FilePreview fileSend={fileSend} isListShown={listBeside} />
           )}
         </VStack>
       </HStack>

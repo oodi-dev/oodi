@@ -41,6 +41,11 @@ actions, saved state, and API types can change in any release.
   network has a plot of its last minute, with upload above the line and
   download below it, and cores sharing a CPU bar show the busiest of them
   ([#526](https://github.com/oodi-dev/oodi/pull/526)).
+- A compaction that's ready to review also has a warning badge in the list of
+  epics and beside **Compaction** in the epic's header.
+- **Clean up stale** shows a spinner until every workspace is done, and can't
+  start twice. While a review is removed from a task, its button shows a
+  spinner and the others are disabled instead of all disappearing.
 - The Git footer names the state of its diff options, as in "ignore
   whitespace: off" and "context: 3", and a Git popup's arguments say whether
   they are on or off.
@@ -52,9 +57,12 @@ actions, saved state, and API types can change in any release.
   repositories**, details on the focused file row, and the `+` and `-` signs
   in diffs. In light schemes, badges, links, diff text, and slider thumbs have
   more contrast too. This works for your own color schemes as well.
-
-### Fixed
-
+- The keyboard's focus outline shows on all sides of a list's rows, and the
+  headers of task groups use the theme's outline.
+- Files and Git show one spinner while they connect, in the list, and the
+  "Connection lost" dialog shows one beside "Reconnecting…". A chat's tool call
+  that waits for your permission shows a clock instead of a spinner.
+- The process viewer no longer says "No processes" while it connects.
 - **Kill session** in the command palette, and a key bound to `kill-session`,
   ask before ending the session with its windows and panes
   ([#530](https://github.com/oodi-dev/oodi/pull/530)).
