@@ -18,6 +18,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Layout, LayoutContent, LayoutFooter, HStack, VStack, Section } from '@astryxdesign/core/Layout';
+import { SegmentedField } from './FormFields';
 import { InfoDialog } from './InfoDialog';
 import { ConfigErrorDialog } from './ConfigErrorBanner';
 import { useStore } from '../state/store';
@@ -384,16 +385,13 @@ export function Overlay({ sessionId, send, config }: Props) {
                   onKeyDown={keepEnter}
                 />
                 {canSandbox && (
-                  <Selector
+                  <SegmentedField
                     label="Runs on"
+                    labelTooltip="The Multipass sandbox is a shared Ubuntu VM that sees only the directory you mount."
                     value={sandbox.enabled ? 'multipass' : 'local'}
                     options={[
                       { value: 'local', label: 'This machine' },
-                      {
-                        value: 'multipass',
-                        label: 'Multipass sandbox',
-                        description: 'A shared Ubuntu VM that sees only the directory you mount',
-                      },
+                      { value: 'multipass', label: 'Multipass sandbox' },
                     ]}
                     onChange={(value) =>
                       setSandbox({
@@ -401,7 +399,6 @@ export function Overlay({ sessionId, send, config }: Props) {
                         mount: sandbox.mount || defaultMount(sessionId),
                       })
                     }
-                    presentation="adaptive"
                   />
                 )}
                 {canSandbox && sandbox.enabled && (

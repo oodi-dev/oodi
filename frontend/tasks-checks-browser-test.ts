@@ -514,7 +514,10 @@ try {
     if (epic) {
       await visitReport();
       await followUp.click();
-      await form.getByRole('combobox', { name: 'Outcome' }).getByText('Pull request').waitFor();
+      await form
+        .getByRole('radiogroup', { name: 'Outcome' })
+        .getByRole('radio', { name: 'Pull request', checked: true })
+        .waitFor();
       await form.getByRole('combobox', { name: 'Epic' }).getByText(/Greetings/).waitFor();
       await form.locator(`[data-task-dependency="${source}"]`).waitFor();
       await checkRepository();

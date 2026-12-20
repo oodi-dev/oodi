@@ -887,7 +887,7 @@ try {
     await refusal.waitFor({ state: 'detached' });
     await actions.getByRole('button', { name: 'Close', exact: true }).click();
     confirm = page.getByRole('alertdialog', { name: 'Close E1?' });
-    await confirm.getByRole('switch', { name: 'Cancel its unfinished tasks' }).click();
+    await confirm.getByRole('checkbox', { name: 'Cancel its unfinished tasks' }).click();
     await confirm.getByRole('button', { name: 'Close epic' }).click();
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
     await page1.locator('[data-epic-progress]').getByText('1 canceled').waitFor();

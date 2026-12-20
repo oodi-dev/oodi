@@ -77,6 +77,13 @@ try {
     const dialog = await settings(ada, 'Members');
     const members = dialog.getByRole('list', { name: 'Members' });
     await members.locator('[data-member="Bob"]').waitFor();
+    const role = dialog.getByRole('radiogroup', { name: 'Role' });
+    await role.getByRole('radio', { name: 'Admin' }).click();
+    await dialog.getByRole('button', { name: 'Create invite link' }).click();
+    await dialog.getByText('Invite for a new admin').waitFor();
+    await dialog.getByRole('button', { name: 'Revoke invite' }).click();
+    await dialog.getByText('Invite for a new admin').waitFor({ state: 'detached' });
+    await role.getByRole('radio', { name: 'Member' }).click();
     await dialog.getByRole('button', { name: 'Create invite link' }).click();
     link = (await dialog.locator('[data-invite-link]').innerText()).trim();
     assert(link.startsWith(`${url}/team/join#`), link);

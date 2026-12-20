@@ -11,16 +11,16 @@ import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import { InfoTip } from '@astryxdesign/core/InfoTip';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Switch } from '@astryxdesign/core/Switch';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Popover } from '@astryxdesign/core/Popover';
 import clsx from 'clsx';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { Plus, Trash2, X } from 'lucide-react';
 import { STAGE_ICONS } from './stageIcons';
+import { SegmentedField } from '../FormFields';
 import { DependencyPicker } from './DependencyPicker';
 import { SubmitHint, submitKey, type NewFormProps } from './newForm';
 import type {
-  Interface,
   Permissions,
   AgentCli,
   AgentModels,
@@ -31,7 +31,6 @@ import type {
   MergeMode,
   PlanReview,
   PlanStage,
-  Questions,
   ReviewStage,
   Reviser,
   TaskView as Task,
@@ -254,7 +253,7 @@ function SaveProfileButton({
             }}
             placeholder="Thorough review"
           />
-          <Switch
+          <CheckboxInput
             label="Include repository and base branch"
             size="sm"
             value={withRepo}
@@ -599,7 +598,7 @@ function StageSection({
 const QUESTION_OPTIONS = [
   { value: 'ask', label: 'Ask me' },
   { value: 'decide', label: 'Decide itself' },
-];
+] as const;
 
 /** The agent in a workspace that may take a promoted task's first step, as the server picks it. */
 function useWorkspaceAgent(ws: Workspace | null | undefined): { cli: AgentCli; borrowable: boolean } | null {
@@ -988,7 +987,7 @@ export function NewTaskForm({
                 rows={8}
               />
               {!promote && (
-                <Selector
+                <SegmentedField
                   label="Outcome"
                   labelTooltip="A pull request delivers code changes. A report delivers Markdown for you to read and accept. Agents can experiment in the worktree without publishing changes."
                   options={[
@@ -1042,16 +1041,15 @@ export function NewTaskForm({
                     width="min(320px, 100%)"
                   />
                 )}
-                <Selector
+                <SegmentedField
                   label="Agents run as"
                   labelTooltip="For every agent of the task. Chats run agents headless, shown as a chat over their pane. Unset, [tasks] interface decides."
-                  width={190}
                   options={[
                     { value: 'tui', label: 'Terminals' },
                     { value: 'chat', label: 'Chats' },
                   ]}
                   value={spec.interface ?? defaultInterface}
-                  onChange={(value) => update({ interface: value as Interface })}
+                  onChange={(value) => update({ interface: value })}
                 />
                 <Selector
                   label="Approval mode"
@@ -1103,7 +1101,7 @@ export function NewTaskForm({
                     ? 'A planner can outline the investigation for the researcher. A plan reviewer can revise the plan or send findings to the planner.'
                     : 'Optional. A planner works out how to carry out the task, without changing files, and reports its plan, which the implementer follows. A plan reviewer can check it first: it revises the plan itself, or reports findings for the planner to revise it.'
                 }
-                end={<Switch label="Plan first" size="sm" value={!!spec.plan} onChange={togglePlan} />}
+                end={<CheckboxInput label="Plan first" size="sm" value={!!spec.plan} onChange={togglePlan} />}
               >
                 {spec.plan && (
                   <>
@@ -1114,16 +1112,20 @@ export function NewTaskForm({
                         models={models[spec.plan.planner.cli]}
                         onChange={(planner) => setPlan({ planner })}
                       />
-                      <Selector
+                      <SegmentedField
                         label="Planner's questions"
                         labelTooltip="Decide itself: it settles what's unclear and lists its decisions in the plan. Planning is where your answers help most."
-                        width={190}
                         options={QUESTION_OPTIONS}
                         value={spec.planner_questions}
-                        onChange={(value) => update({ planner_questions: value as Questions })}
+                        onChange={(value) => update({ planner_questions: value })}
                       />
                     </HStack>
-                    <Switch label="Review the plan" size="sm" value={!!spec.plan.review} onChange={togglePlanReview} />
+                    <CheckboxInput
+                      label="Review the plan"
+                      size="sm"
+                      value={!!spec.plan.review}
+                      onChange={togglePlanReview}
+                    />
                     {spec.plan.review && (
                       <HStack gap={2} vAlign="end" wrap="wrap">
                         <AgentFields
@@ -1179,17 +1181,16 @@ export function NewTaskForm({
                     models={models[implementer.cli]}
                     onChange={(agent) => update({ implementer: agent })}
                   />
-                  <Selector
+                  <SegmentedField
                     label={report ? "Researcher's questions" : "Implementer's questions"}
                     labelTooltip={
                       report
                         ? 'The researcher can decide open questions and explain its decisions in the report. Permission prompts still come to you.'
                         : "Decide itself: it settles what's unclear, lists its decisions in each step's summary (the implementation's becomes the pull request's description), and asks only when it can't go on without you. Permission prompts still come to you."
                     }
-                    width={190}
                     options={QUESTION_OPTIONS}
                     value={spec.implementer_questions}
-                    onChange={(value) => update({ implementer_questions: value as Questions })}
+                    onChange={(value) => update({ implementer_questions: value })}
                   />
                 </HStack>
               </StageSection>
@@ -1242,20 +1243,19 @@ export function NewTaskForm({
                   />
                 ))}
                 {hasReviewers && (
-                  <Selector
+                  <SegmentedField
                     label="Reviewers' questions"
                     labelTooltip={
                       report
                         ? 'Reviewers can decide questions or include them in findings. A researcher reviewing its own report follows its own setting.'
                         : "For the plan reviewer and every review stage. Don't ask me: reviewers whose findings another agent fixes put questions in their findings, for it to settle; the others decide themselves. The implementer reviewing its own work follows its own setting."
                     }
-                    width="min(320px, 100%)"
                     options={[
                       { value: 'ask', label: 'Ask me' },
                       { value: 'decide', label: "Don't ask me" },
                     ]}
                     value={spec.reviewer_questions}
-                    onChange={(value) => update({ reviewer_questions: value as Questions })}
+                    onChange={(value) => update({ reviewer_questions: value })}
                   />
                 )}
               </StageSection>

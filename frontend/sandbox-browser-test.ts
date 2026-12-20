@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, poll, waitForAsync } from './browser-test-utils';
+import { expectSegmentsFit, launchBrowser, poll, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backendUrl = process.env.OODI_TEST_BACKEND_URL;
@@ -76,8 +76,14 @@ try {
   });
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill('sandboxed');
-  await dialog.getByRole('combobox', { name: 'Runs on' }).click();
-  await page.getByRole('option', { name: /Multipass sandbox/ }).click();
+  const runsOn = dialog.getByRole('radiogroup', { name: 'Runs on' });
+  await page.setViewportSize({ width: 320, height: 650 });
+  await expectSegmentsFit(runsOn, 'Runs on at 320px');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await dialog.getByRole('button', { name: 'About Runs on' }).click();
+  await page.getByRole('tooltip').getByText(/only the directory you mount/).waitFor();
+  await page.keyboard.press('Escape');
+  await runsOn.getByRole('radio', { name: 'Multipass sandbox' }).click();
   assert.equal(await dialog.getByLabel('Mount', { exact: true }).inputValue(), feat);
   await dialog.getByText('The sandbox can change files in this directory on the host.', { exact: true }).waitFor();
   await dialog.getByRole('combobox', { name: 'Shell' }).click();

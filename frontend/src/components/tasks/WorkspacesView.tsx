@@ -10,7 +10,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Switch } from '@astryxdesign/core/Switch';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowLeft, FolderGit2, Plus } from 'lucide-react';
 import { NARROW_QUERY } from '../../lib/touch';
@@ -546,7 +546,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           subject: `W${ws.id}`,
         };
       },
-      // The branch as the switch shows it now.
+      // The branch as the checkbox shows it now.
       run: (ctx) => void cleanUp([ctx.selected!.id], true, keepsBranch),
     },
     {
@@ -1165,7 +1165,7 @@ function WorkspaceDetail({
               onClick={() => run('workspace-clean-up')}
             />
             {can.keepBranch && (
-              <Switch
+              <CheckboxInput
                 label="Keep the branch"
                 size="sm"
                 value={keepBranch}
