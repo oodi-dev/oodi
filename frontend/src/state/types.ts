@@ -84,7 +84,12 @@ export type Overlay =
   | { mode: 'command'; title: string; commands: Command[] }
   | {
       mode: 'confirm';
+      /** Asks about the action by name: `Kill pane?` */
       title: string;
+      /** What happens, without repeating the title. */
+      description: string;
+      /** Names the action again: `Kill pane` */
+      actionLabel: string;
       onConfirm: () => void;
       returnTo?: Overlay;
     }

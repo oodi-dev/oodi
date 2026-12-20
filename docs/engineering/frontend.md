@@ -28,6 +28,8 @@ height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
 centered in it, so its input stays put and the results scroll.
 The footer uses the palette's selectable items to show navigation, cycling,
 and run hints only when a command matches. Escape always closes the palette.
+Confirmations name their action in the title and the button ("Kill pane?",
+"Kill pane"), with the consequences in the description.
 Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
