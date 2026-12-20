@@ -28,6 +28,8 @@ height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
 centered in it, so its input stays put and the results scroll.
 The footer uses the palette's selectable items to show navigation, cycling,
 and run hints only when a command matches. Escape always closes the palette.
+Confirmations name their action in the title and the button ("Kill pane?",
+"Kill pane"), with the consequences in the description.
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner

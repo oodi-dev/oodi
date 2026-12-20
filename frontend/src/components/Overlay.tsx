@@ -25,7 +25,7 @@ import type { ClientMessage } from '../protocol/messages';
 import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime } from '../state/types';
 import { getPrefix, getVscodeKeys } from '../state/configDefaults';
 import { KeyHint } from './KeyHint';
-import { actionLabel } from '../lib/actionLabel';
+import { actionLabel, capitalize } from '../lib/actionLabel';
 import { actionAvailable } from '../lib/actionAvailable';
 import { runAction } from '../hooks/useKeybindings';
 import { EDITOR_COMMANDS } from '../lib/nativeEditor/registry';
@@ -226,9 +226,11 @@ export function Overlay({ sessionId, send, config }: Props) {
         isOpen
         onOpenChange={changeOpen}
         width={alertWidth}
-        title="Confirm action"
-        description={overlay.title}
-        actionLabel="Confirm"
+        // Titles name windows, sessions, and branches.
+        className="[overflow-wrap:anywhere]"
+        title={overlay.title}
+        description={overlay.description}
+        actionLabel={overlay.actionLabel}
         onAction={() => {
           overlay.onConfirm();
           close();
@@ -313,8 +315,16 @@ export function Overlay({ sessionId, send, config }: Props) {
             return;
           }
           const run = () => send({ type: 'run_command', command: id, session_id: sessionId });
-          if (command.confirm) setOverlay({ mode: 'confirm', title: command.confirm, onConfirm: run });
-          else {
+          if (command.confirm) {
+            const label = capitalize(command.label);
+            setOverlay({
+              mode: 'confirm',
+              title: `${label}?`,
+              description: command.confirm,
+              actionLabel: label,
+              onConfirm: run,
+            });
+          } else {
             run();
             setOverlay(null);
           }

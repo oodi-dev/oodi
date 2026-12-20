@@ -2471,8 +2471,8 @@ pub struct Bind {
 
 /// A runnable entry in the in-browser command palette (prefix + `:`). `id` is the
 /// kebab-case command name matched server-side in `run_palette_command`; `confirm`
-/// is `Some(prompt)` for destructive commands (the frontend shows a y/n confirm
-/// with that text before running) and `None` otherwise. This is a static built-in
+/// is `Some(consequences)` for destructive commands (the frontend asks first,
+/// titled and labeled with `label`) and `None` otherwise. This is a static built-in
 /// registry — see `default_commands`.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -2528,7 +2528,10 @@ fn default_commands() -> Vec<Command> {
             id: "clear-sessions".to_string(),
             label: "clear sessions".to_string(),
             description: "Kill every session and reset to a single fresh session.".to_string(),
-            confirm: Some("Kill ALL sessions and reset to one fresh session?".to_string()),
+            confirm: Some(
+                "All sessions are killed, and anything running in them stops. One fresh session starts."
+                    .to_string(),
+            ),
         },
         Command {
             id: "toggle-latex".to_string(),
