@@ -136,17 +136,15 @@ export function networkDots(samples: NetworkSample[]): Dots {
   return dots;
 }
 
-/** Bytes/s in at most 4 characters, below 1000 GB/s. */
+/** Bytes/s in at most 4 characters, for any u64. */
 export function fmtRate(bytesPerSecond: number): string {
-  for (const [unit, size] of [
-    ['B', 1],
-    ['K', 1e3],
-    ['M', 1e6],
-  ] as const) {
-    const value = Math.round(bytesPerSecond / size);
-    // Rounded first, so 999.9K is 1M rather than 1000K.
-    if (value < 1000) return `${value}${unit}`;
+  let value = bytesPerSecond;
+  let unit = 0;
+  // Compared rounded, so 999.9K is 1M rather than 1000K.
+  while (Math.round(value) >= 1000) {
+    value /= 1000;
+    unit++;
   }
-  const value = bytesPerSecond / 1e9;
-  return `${value.toFixed(value < 9.95 ? 1 : 0)}G`;
+  // A decimal from G up, where it fits.
+  return `${value.toFixed(unit >= 3 && value < 9.95 ? 1 : 0)}${'BKMGTPE'[unit]}`;
 }

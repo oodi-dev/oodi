@@ -1711,7 +1711,7 @@ try {
   let sockets = 0;
   let statSocket!: WebSocketRoute;
   // Frames come only when the test sends one.
-  const sendStats = () =>
+  const sendStats = (change = {}) =>
     statSocket.send(
       JSON.stringify({
         cpu: [5, 80, 0, 40, 100, 20, 60, 10],
@@ -1720,6 +1720,7 @@ try {
         net_rx: 1e7,
         net_tx: 0,
         disk: null,
+        ...change,
       }),
     );
   await few.routeWebSocket(/\/ws\/sysstat/, (ws) => {
@@ -1760,7 +1761,17 @@ try {
   await expectSamples(5);
   await fewNav.getByRole('button', { name: 'Collapse sidebar' }).click();
   await fewNav.locator('[data-dot-plot="network"][width="24"]').waitFor();
-  sendStats();
+  // Both are 9.4%, which is a full dot. Rounded to 9% first, it would be half of one.
+  sendStats({ cpu: [9, 9, 9, 10, 10], mem_used: 47, mem_total: 500 });
+  await fewNav.getByRole('img', { name: /^CPU: 9% average across 5 cores/ }).waitFor();
+  for (const name of ['cpu', 'meter'])
+    assert.deepEqual(
+      await fewNav
+        .locator(`[data-dot-plot="${name}"] path`)
+        .evaluateAll((paths) => paths.map((path) => path.getAttribute('d')!.split('M').length - 1)),
+      [7, 0, 1],
+      `the rail's ${name} dots, unlit, half lit, and lit`,
+    );
   await fewNav.getByRole('button', { name: 'Expand sidebar' }).click();
   await expectSamples(6);
   await fewNav.getByRole('link', { name: 'Panes', exact: true }).click();
@@ -1782,19 +1793,24 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().setMobileNavOpen(open);
     }, open);
-  const disconnected = () => new Promise<void>((resolve) => statSocket.onClose(() => resolve()));
-  let idle = disconnected();
-  await few.setViewportSize({ width: 700, height: 900 });
-  await idle;
-  for (const samples of [9, 10]) {
+  // Runs `stop`, then waits for the current socket to close: after the 1s linger, but well before
+  // the idle watchdog (13s after a frame) would close a leaked one.
+  const expectDisconnect = async (stop: () => Promise<void>) => {
+    let closed = false;
+    statSocket.onClose(() => (closed = true));
+    await stop();
+    await poll(() => closed, { timeout: 5000, message: `stats socket ${sockets} stayed open without a reader` });
+  };
+  sendStats();
+  await expectSamples(9);
+  await expectDisconnect(() => few.setViewportSize({ width: 700, height: 900 }));
+  for (const samples of [10, 11]) {
     await setDrawer(true);
     await expectSamples(samples);
-    idle = disconnected();
-    await setDrawer(false);
-    await idle;
+    await expectDisconnect(() => setDrawer(false));
   }
   await few.setViewportSize({ width: 1440, height: 900 });
-  await expectSamples(11);
+  await expectSamples(12);
 
   // A drop freezes the last frame a level dimmer, without readings.
   const litOpacity = () => networkPlot.locator('[data-level="lit"]').getAttribute('stroke-opacity');

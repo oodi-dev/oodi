@@ -189,7 +189,8 @@ export function SysStatBar({ c, collapsed }: Props) {
     );
   }
 
-  const cpuAverage = Math.round(stats.cpu.reduce((a, b) => a + b, 0) / Math.max(1, stats.cpu.length));
+  const cpuMean = stats.cpu.reduce((a, b) => a + b, 0) / Math.max(1, stats.cpu.length);
+  const cpuAverage = Math.round(cpuMean);
   const cpuBusiest = Math.round(Math.max(0, ...stats.cpu));
   const cpuText =
     stats.cpu.length === 1
@@ -211,7 +212,7 @@ export function SysStatBar({ c, collapsed }: Props) {
           <Stat collapsed={collapsed}>
             <StatIcon icon={Cpu} c={c} />
             {collapsed ? (
-              <DotPlot name="cpu" dots={railDots([cpuAverage / 100], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
+              <DotPlot name="cpu" dots={railDots([cpuMean / 100], 0.5)} cols={RAIL_COLS} rows={1} live={live} />
             ) : (
               <>
                 <DotPlot name="cpu" dots={cpuDots(stats.cpu)} cols={COLS} rows={ROWS} live={live} />

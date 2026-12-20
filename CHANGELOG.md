@@ -23,7 +23,8 @@ actions, saved state, and API types can change in any release.
   ([#524](https://github.com/oodi-dev/oodi/pull/524)).
 - The side nav's system stats are a dot-matrix display in the text color. The
   network has a plot of its last minute, with upload above the line and
-  download below it, and cores sharing a CPU bar show the busiest of them.
+  download below it, and cores sharing a CPU bar show the busiest of them
+  ([#526](https://github.com/oodi-dev/oodi/pull/526)).
 
 ## [0.0.259] - 2026-12-19
 
