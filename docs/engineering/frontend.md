@@ -39,7 +39,7 @@ The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 icons, and desktop icons from them.
 
 Motion: only what needs the user now pulses: a blocked agent, a task in the
-Needs you group, an error. Ongoing work is a steady dot, without a spinner; the
+Needs you group, an error alert. Ongoing work is a steady dot, without a spinner; the
 text shimmer on agents' "working" labels and tasks' statuses is its only motion.
 A finished turn and a task ready to merge or accept are news, so they stay still
 too. Pulse with `StatusDot`'s `isPulsing`, which stops with reduced motion, and

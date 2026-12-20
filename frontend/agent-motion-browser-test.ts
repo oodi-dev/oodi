@@ -128,6 +128,19 @@ try {
     await request('DELETE', 'agent-status');
   });
 
+  await step('a blocked agent pulses over an informational alert', async () => {
+    await request('POST', 'notify', { level: 'info', title: 'Build', body: 'Build started' });
+    const started = tabDot('Build started');
+    await started.waitFor();
+    assert(!(await pulses(started)), 'an informational alert is still');
+    await setState('blocked');
+    const blocked = tabDot('Agent blocked');
+    await blocked.waitFor();
+    assert.equal(await blocked.getAttribute('data-variant'), 'warning');
+    assert(await pulses(blocked), 'a blocked agent pulses over an informational alert');
+    await request('DELETE', 'agent-status');
+  });
+
   await step('a finished turn stays still, unless the agent is blocked', async () => {
     await hook({ hook_event_name: 'UserPromptSubmit' });
     await hook({ hook_event_name: 'Stop', last_assistant_message: 'All done' });

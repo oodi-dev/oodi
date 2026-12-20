@@ -14,9 +14,10 @@ actions, saved state, and API types can change in any release.
   errors. Work in progress holds still: window tabs show a blue dot instead of
   a spinner for a working agent, and task dots, steps, session icons, and the
   dots of language servers and the sandbox no longer move. A finished turn's
-  dot holds still too.
+  dot holds still too
+  ([#521](https://github.com/oodi-dev/oodi/pull/521)).
 - The Health tab shows one spinner while its checks run instead of one per
-  check.
+  check ([#521](https://github.com/oodi-dev/oodi/pull/521)).
 
 ## [0.0.259] - 2026-12-19
 

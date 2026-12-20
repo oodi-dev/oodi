@@ -198,10 +198,10 @@ and idle agents. A blocked agent takes precedence over neutral alerts in its
 pane and window. The message carries its own flag because a pane can retain an
 earlier, more severe alert.
 
-A window tab's dot pulses for a blocked agent, an error, and attention alerts
-that aren't neutral. Neutral alerts and working agents (a solid accent dot,
-hollow while waiting) stay still. See
-Motion in the [frontend guide](frontend.md#ui-and-theme).
+A window tab's dot pulses for errors, attention alerts that aren't neutral, and
+blocked agents, which also take precedence over informational and success
+alerts. Other alerts and working agents (a solid accent dot, hollow while
+waiting) stay still. See Motion in the [frontend guide](frontend.md#ui-and-theme).
 
 `SessionManager` holds a Stop with background work for up to 2 seconds.
 The reaper uses the shown status from the terminal or chat host to title

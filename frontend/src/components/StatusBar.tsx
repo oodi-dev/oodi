@@ -151,17 +151,19 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
           const agent = [...win.panes].sort(
             (a, b) => AGENT_ORDER.indexOf(a.agent_status.state) - AGENT_ORDER.indexOf(b.agent_status.state),
           )[0];
-          const blocked = notification?.neutral && agent?.agent_status.state === 'blocked';
+          // What needs the user pulses. A blocked agent comes before other news, such as a finished turn.
+          const urgent =
+            notification?.level === 'error' || (notification?.level === 'attention' && !notification.neutral);
+          const blocked = !urgent && agent?.agent_status.state === 'blocked';
           const waiting = !notification && agent?.agent_status.state === 'waiting';
-          const level =
-            notification?.level ??
-            (agent?.agent_status.state === 'blocked'
-              ? 'attention'
-              : agent?.agent_status.state === 'working' || agent?.agent_status.state === 'waiting'
+          const level = blocked
+            ? 'attention'
+            : (notification?.level ??
+              (agent?.agent_status.state === 'working' || agent?.agent_status.state === 'waiting'
                 ? 'info'
                 : agent?.agent_status.state === 'done'
                   ? 'success'
-                  : null);
+                  : null));
           return (
             <Tab
               key={win.id}
@@ -172,11 +174,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
                   <StatusDot
                     label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${agent?.agent_status.state}`)}
                     variant={dotVariant(level, notification?.neutral && !blocked, true)}
-                    // Only for what needs the user, not for a finished turn.
-                    isPulsing={
-                      animations &&
-                      (level === 'error' || (level === 'attention' && (blocked || !notification?.neutral)))
-                    }
+                    isPulsing={animations && (urgent || blocked)}
                     // Hollow like other waiting dots, else it reads as working.
                     className={waiting ? 'btm-agent-dot' : undefined}
                     data-agent-state={waiting ? 'waiting' : undefined}
