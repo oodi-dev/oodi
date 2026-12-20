@@ -1074,10 +1074,10 @@ function GitPopupDialog({
                                 <Text
                                   type="code"
                                   size="sm"
-                                  color={active ? 'inherit' : 'disabled'}
+                                  color={active ? 'inherit' : 'secondary'}
                                   className={clsx(active && 'text-cyan-vivid')}
                                 >
-                                  {sw.flag}
+                                  {sw.flag}: {active ? 'on' : 'off'}
                                 </Text>
                               }
                               onClick={() => toggle(sw.flag)}
