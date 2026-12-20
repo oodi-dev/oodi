@@ -44,6 +44,9 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **Kill session** in the command palette, and a key bound to `kill-session`,
+  ask before ending the session with its windows and panes
+  ([#530](https://github.com/oodi-dev/oodi/pull/530)).
 - On phones, the session switcher shows repositories and branches on a line
   below each name instead of cutting them to a letter or two, an epic's docs
   keep their names whole, with their token count and controls on a line below,
