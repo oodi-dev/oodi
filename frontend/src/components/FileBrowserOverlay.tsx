@@ -1726,7 +1726,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           <Breadcrumb onNavigate={navigate} singleLine={narrow} />
         </HStack>
         {fileConnectionState !== 'connected' && (
-          <LoadingText>{CONNECTION_STATE_LABEL[fileConnectionState]}</LoadingText>
+          // Beside Branch changes, the text would leave no room for the path.
+          <LoadingText isCompact={narrow && isGitMode}>{CONNECTION_STATE_LABEL[fileConnectionState]}</LoadingText>
         )}
         {isFilterActive && !touch && (
           <Text size="sm" color="secondary">
@@ -1750,7 +1751,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             onClick={() =>
               gitView === 'branch' ? void enterGitMode(currentPath) : store.getState().setGitView('branch')
             }
-          />
+          >
+            {/* Leaves the path more room. */}
+            {narrow && gitView !== 'branch' ? 'Branch' : undefined}
+          </Button>
         )}
         <IconButton
           label="Close file browser"

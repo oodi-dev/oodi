@@ -71,11 +71,11 @@ uppercase letter.
 
 ### Branch changes
 
-Press `B` or choose **Branch changes** to review the whole branch. Select a
-file to jump to its patch. **Uncommitted** marks files with staged, unstaged
-or untracked changes. The view refreshes as you work. If a refresh fails,
-the last diff stays visible with a warning while oodi retries. Press `s` for
-status or `o` for the log.
+Press `B` or choose **Branch changes** (**Branch** on narrow screens) to
+review the whole branch. Select a file to jump to its patch. **Uncommitted**
+marks files with staged, unstaged or untracked changes. The view refreshes as
+you work. If a refresh fails, the last diff stays visible with a warning while
+oodi retries. Press `s` for status or `o` for the log.
 
 The comparison starts at the last common commit of HEAD and the base.
 When you merge the base into your branch, changes you pulled in from the
