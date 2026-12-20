@@ -418,12 +418,6 @@ export function taskStage(task: Task): TaskStage | null {
   }
 }
 
-/** Whether an agent works on the task's current step, or setup runs, rather than it waiting. */
-export function taskMoving(task: Task): boolean {
-  if (task.attention || task.limit_wait) return false;
-  return task.phase === 'setup' || (task.phase === 'running' && !!task.steps[task.steps.length - 1]?.launched);
-}
-
 const STAGE_PHRASES: Record<TaskStage, string> = {
   plan: 'planning',
   research: 'researching',
@@ -437,7 +431,8 @@ const STAGE_PHRASES: Record<TaskStage, string> = {
 export interface TaskDot {
   id: number;
   stage: TaskStage;
-  moving: boolean;
+  /** In the Needs you group. */
+  attention: boolean;
   /** Waiting for its dependencies; `stage` is the one it will start in. */
   blocked: boolean;
 }
@@ -452,7 +447,13 @@ export function taskDots(tasks: Task[]): { dots: TaskDot[]; summary: string } {
   for (const task of tasks) {
     const stage = taskStage(task);
     if (stage === 'report' && !reportText(task)) missingReports++;
-    if (stage) dots.push({ id: task.id, stage, moving: taskMoving(task), blocked: task.phase === 'blocked' });
+    if (stage)
+      dots.push({
+        id: task.id,
+        stage,
+        attention: taskGroup(task) === 'attention',
+        blocked: task.phase === 'blocked',
+      });
   }
   dots.sort(
     (a, b) => Number(a.blocked) - Number(b.blocked) || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.id - b.id,

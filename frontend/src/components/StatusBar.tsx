@@ -7,7 +7,6 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Token } from '@astryxdesign/core/Token';
 import { dotVariant } from '../lib/notifications';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
-import { Spinner } from '@astryxdesign/core/Spinner';
 import { KeyCap } from './KeyHint';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Activity, Box, Cast, Cog, Ellipsis, FolderOpen, GitBranch, Globe, Menu } from 'lucide-react';
@@ -152,31 +151,31 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
           const agent = [...win.panes].sort(
             (a, b) => AGENT_ORDER.indexOf(a.agent_status.state) - AGENT_ORDER.indexOf(b.agent_status.state),
           )[0];
-          const blocked = notification?.neutral && agent?.agent_status.state === 'blocked';
+          // What needs the user pulses. A blocked agent comes before other news, such as a finished turn.
+          const urgent =
+            notification?.level === 'error' || (notification?.level === 'attention' && !notification.neutral);
+          const blocked = !urgent && agent?.agent_status.state === 'blocked';
           const waiting = !notification && agent?.agent_status.state === 'waiting';
-          const level =
-            notification?.level ??
-            (agent?.agent_status.state === 'blocked'
-              ? 'attention'
-              : agent?.agent_status.state === 'working' || agent?.agent_status.state === 'waiting'
+          const level = blocked
+            ? 'attention'
+            : (notification?.level ??
+              (agent?.agent_status.state === 'working' || agent?.agent_status.state === 'waiting'
                 ? 'info'
                 : agent?.agent_status.state === 'done'
                   ? 'success'
-                  : null);
+                  : null));
           return (
             <Tab
               key={win.id}
               value={win.id}
               label={`${displayIndex} · ${win.name}${win.zoomed_pane ? ' ⛶' : ''}`}
               endContent={
-                animations && !notification && agent?.agent_status.state === 'working' ? (
-                  <Spinner size="sm" aria-label="Agent working" />
-                ) : level ? (
+                level ? (
                   <StatusDot
                     label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${agent?.agent_status.state}`)}
                     variant={dotVariant(level, notification?.neutral && !blocked, true)}
-                    isPulsing={animations && (level === 'attention' || level === 'error')}
-                    // Hollow like other waiting dots, else it reads as working with animations off.
+                    isPulsing={animations && (urgent || blocked)}
+                    // Hollow like other waiting dots, else it reads as working.
                     className={waiting ? 'btm-agent-dot' : undefined}
                     data-agent-state={waiting ? 'waiting' : undefined}
                   />

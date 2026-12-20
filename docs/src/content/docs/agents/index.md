@@ -193,8 +193,8 @@ rows of four, up to 16:
 | Orange | Reviews                                            |
 | Teal   | Pull request: checks, fixes to them, and the merge |
 
-A dot pulses while an agent works on its task's current step and holds
-still while the task waits: on you or on its pull request. A task blocked on
+A dot pulses while its task needs you, such as to answer a question, and
+otherwise holds still, also when the task is ready to merge. A task blocked on
 another is a hollow ring in the color of the stage it starts with, after the
 others. The item's tooltip and screen reader label count the tasks per stage
 and the blocked ones.

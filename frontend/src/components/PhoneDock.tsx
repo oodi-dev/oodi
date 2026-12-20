@@ -13,7 +13,9 @@ import {
   Search,
 } from 'lucide-react';
 import { useStore, type FileBrowserMode } from '../state/store';
-import { agentGroup } from '../lib/agentGroups';
+import { AGENT_DOT_VARIANT, agentGroup } from '../lib/agentGroups';
+import { getAnimations } from '../state/configDefaults';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { newChat } from '../lib/chat/agents';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { computeRectsAndDividers, paneIdsInOrder } from '../state/layout';
@@ -53,6 +55,7 @@ const card = (theme: Theme): CSSProperties => ({
 export function PhoneDock({ sessionId, send }: { sessionId: string; send: (message: ClientMessage) => void }) {
   const navigate = useNavigate();
   const editor = editorButton(useStore((state) => state.config?.editor) ?? 'native');
+  const animations = useStore((state) => getAnimations(state.config));
   const theme = useStore((state) => state.config?.theme) ?? STARTUP_THEME;
   const session = useStore((state) => state.allSessions.find((item) => item.id === sessionId));
   const chatMenu = useChatMenuState(session);
@@ -210,10 +213,13 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
         <span className="relative">
           <Bot />
           {alert && (
-            <span
-              className="btm-agent-dot -top-0.5 -right-0.5 size-2 rounded-full"
-              // Inline: .btm-agent-dot sets position after the utilities.
-              style={{ position: 'absolute' }}
+            <StatusDot
+              variant={AGENT_DOT_VARIANT[alert]}
+              // The button's label says it.
+              label=""
+              aria-hidden
+              isPulsing={animations && alert === 'blocked'}
+              className="btm-agent-dot absolute -top-0.5 -right-0.5"
               data-agent-state={alert}
             />
           )}

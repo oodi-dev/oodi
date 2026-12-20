@@ -55,10 +55,12 @@ const createTask = (title: string, options: { plan?: boolean; dependencies?: num
     dependencies: (options.dependencies ?? []).map((task) => ({ task, on_cancel: 'cancel' })),
   }) as Promise<{ id: number }>;
 
+const PULSE = 'btm-task-dot-pulse';
+
 type Dot = {
   id: number;
   stage: string;
-  moving: boolean;
+  attention: boolean;
   blocked: boolean;
   color: string;
   ring: string;
@@ -70,7 +72,7 @@ const dots = (page: Page) =>
       [...grid.querySelectorAll<HTMLElement>('[data-task-dot]')].map((dot) => ({
         id: Number(dot.dataset.taskDot),
         stage: dot.dataset.taskStage!,
-        moving: dot.dataset.taskMoving != null,
+        attention: dot.dataset.taskAttention != null,
         blocked: dot.dataset.taskBlocked != null,
         color: getComputedStyle(dot).backgroundColor,
         ring: getComputedStyle(dot).boxShadow,
@@ -92,6 +94,12 @@ const stageColors = (page: Page) =>
     probe.remove();
     return colors;
   });
+const setAnimations = (on: boolean) =>
+  page.evaluate(async (animations) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.setState({ config: { ...useStore.getState().config, animations } });
+    await new Promise(requestAnimationFrame);
+  }, on);
 const agentsLabel = (page: Page) => page.locator('a[href^="/agents"]').first().getAttribute('aria-label');
 
 const browser = await launchBrowser();
@@ -121,8 +129,12 @@ try {
   const planners = [first.id, ...blocked.filter((_, i) => i % 4 === 3)];
   await waitForAsync(
     page,
-    () => document.querySelector('[data-task-dot][data-task-moving]') != null,
-    undefined,
+    async (id) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const task = useStore.getState().tasks.find((task: { id: number }) => task.id === id);
+      return !task?.attention && task?.steps.at(-1)?.launched && document.querySelector(`[data-task-dot="${id}"]`) != null;
+    },
+    first.id,
     60_000,
   );
   let shown = await dots(page);
@@ -144,9 +156,9 @@ try {
       assert.equal(dot.color, color, `T${dot.id}'s color`);
       assert.equal(dot.ring, 'none', `T${dot.id} has no ring`);
     }
-    // The working planner pulses; blocked tasks are steady.
-    assert.equal(dot.moving, dot.id === first.id, `T${dot.id} moving`);
-    assert.equal(dot.animations.includes('btm-agent-breathe'), dot.id === first.id, `T${dot.id} pulsing`);
+    // Nothing needs the user: the working planner and the blocked tasks are steady.
+    assert(!dot.attention, `T${dot.id} needs the user`);
+    assert(!dot.animations.includes(PULSE), `T${dot.id} pulses`);
   }
   // At 4px, a blocked dot's ring still shows against the nav.
   await page.evaluate(
@@ -172,10 +184,6 @@ try {
     return most;
   }, (await page.locator(`[data-task-dot="${blocked[0]}"]`).screenshot()).toString('base64'));
   assert(ringContrast > 60, `a blocked dot's ring barely shows (${ringContrast})`);
-  // With reduced motion, the working planner's dot holds still.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} animates with reduced motion`);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
   // Rows of four, below the rail's icon.
   // Layout sizes: the entrance scales dots.
   const [grid, dot] = await page.evaluate(() =>
@@ -192,7 +200,7 @@ try {
   await api(`/api/tasks/${blocked[0]}/action`, { type: 'cancel' });
   await waitForAsync(page, (id) => !document.querySelector(`[data-task-dot="${id}"]`), blocked[0]);
 
-  // The planner reports; the reviewer then asks the user: orange, steady, and it needs you.
+  // The planner reports; the reviewer then asks the user: orange, pulsing, and it needs you.
   rmSync(path.join(agents, 'hold-plan'));
   await waitForAsync(
     page,
@@ -202,14 +210,22 @@ try {
   );
   await waitForAsync(
     page,
-    (id) => !document.querySelector(`[data-task-dot="${id}"]`)?.hasAttribute('data-task-moving'),
+    (id) => document.querySelector(`[data-task-dot="${id}"]`)?.hasAttribute('data-task-attention'),
     first.id,
     60_000,
   );
   shown = await dots(page);
   const lead = shown.find((d) => d.id === first.id)!;
   assert.equal(lead.color, colors.orange);
-  assert(!lead.animations.includes('btm-agent-breathe'), 'a task waiting on the user is steady');
+  assert.deepEqual(
+    shown.filter((d) => d.animations.includes(PULSE)).map((d) => d.id),
+    [first.id],
+    'only the task waiting on the user pulses',
+  );
+  // With reduced motion, it holds still.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} animates with reduced motion`);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   // Running, it still comes before the blocked tasks.
   assert.equal(shown.length, 16);
   assert.equal(shown[0].id, first.id);
@@ -225,6 +241,29 @@ try {
   const badge = (await page.locator('[data-needs-you]').boundingBox())!;
   const agentsItem = (await page.locator('a[href^="/agents"]').first().boundingBox())!;
   assert(badge.y >= agentsItem.y - 0.5, `the badge pokes ${agentsItem.y - badge.y}px above the item`);
+
+  // The task list's Needs you header pulses with it, and no other group's.
+  const navigate = (to: string) =>
+    page.evaluate(async (to) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn(to);
+    }, to);
+  await navigate('/agents/tasks');
+  await page.locator('[data-task-group="blocked"]').waitFor();
+  const pulsingGroups = () =>
+    page
+      .locator('[data-task-group]')
+      .evaluateAll((groups) =>
+        groups
+          .filter((group) => group.parentElement!.querySelector('.astryx-status-dot')!.getAnimations().length)
+          .map((group) => (group as HTMLElement).dataset.taskGroup),
+      );
+  assert.deepEqual(await pulsingGroups(), ['attention']);
+  await setAnimations(false);
+  assert.deepEqual(await pulsingGroups(), [], 'no group pulses without animations');
+  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} still animates`);
+  await setAnimations(true);
+  await navigate('/s/0');
 
   // Simulate ten waiting tasks until the reload below.
   await page.evaluate(async (id) => {
@@ -273,17 +312,9 @@ try {
   );
   const ready = (await dots(page)).find((d) => d.id === first.id)!;
   assert.equal(ready.color, colors.teal);
-  assert(!ready.moving && !ready.animations.includes('btm-agent-breathe'), 'a task past its steps is steady');
+  assert(!ready.attention && !ready.animations.includes(PULSE), 'a task past its steps is steady');
   await page.locator('[data-needs-you]').waitFor({ state: 'detached' });
   assert.equal(await agentsLabel(page), 'Agents, 16 tasks: 1 at the pull request, 15 blocked');
-
-  // No pulse without animations.
-  await page.evaluate(async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    const config = useStore.getState().config;
-    useStore.setState({ config: { ...config, animations: false } });
-  });
-  for (const d of await dots(page)) assert.deepEqual(d.animations, [], `T${d.id} still animates`);
 
   // Canceling the lead cancels those blocked on it: no dots.
   await api(`/api/tasks/${first.id}/action`, { type: 'cancel' });

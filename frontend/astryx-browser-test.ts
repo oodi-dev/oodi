@@ -1357,8 +1357,11 @@ try {
   const health = page.getByRole('tabpanel', { name: 'Health' });
   await health.getByText('Git mode, worktrees, and the branch names on sessions.').waitFor();
   if (agy) {
-    const checking = health.getByRole('progressbar', { name: 'Checking Antigravity CLI' });
+    const checking = health.getByRole('progressbar', { name: 'Checking the server' });
     assert(await checking.isVisible());
+    // Its row says so in text: one spinner for all checks.
+    await health.locator('[data-health-checking]').first().waitFor();
+    assert.equal(await health.getByRole('progressbar').count(), 1);
     // With animations off, spinners stay but don't turn.
     assert.equal(
       await checking.evaluate((el) => el.querySelector(':scope > span[aria-hidden="true"]')!.getAnimations().length),

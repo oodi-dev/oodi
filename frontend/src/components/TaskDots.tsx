@@ -12,7 +12,7 @@ export function useTaskDots(): { dots: TaskDot[]; summary: string } {
   return useMemo(() => taskDots(tasks), [tasks]);
 }
 
-/** Rows of four dots colored by stage, pulsing while their task moves, hollow while blocked; the first 16. */
+/** Rows of four dots colored by stage, pulsing while their task needs the user, hollow while blocked; the first 16. */
 export function TaskDots({ dots }: { dots: TaskDot[] }) {
   const animate = useStore((state) => getAnimations(state.config)) || undefined;
   if (!dots.length) return null;
@@ -31,7 +31,7 @@ export function TaskDots({ dots }: { dots: TaskDot[] }) {
           className="btm-task-dot size-1 rounded-full"
           data-task-dot={dot.id}
           data-task-stage={dot.stage}
-          data-task-moving={dot.moving || undefined}
+          data-task-attention={dot.attention || undefined}
           data-task-blocked={dot.blocked || undefined}
           data-animate={animate}
         />

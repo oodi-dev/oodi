@@ -33,6 +33,7 @@ import type { AgentStatus, PaneGit } from '../state/types';
 import { AgentStatusBadge } from './PaneTitleBar';
 import { AGENTS } from './AgentIcon';
 import { ForgeBadge } from './ForgeBadge';
+import { getAnimations } from '../state/configDefaults';
 import { AGENT_DOT_VARIANT, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAgents } from '../lib/agentGroups';
 import { formatCost, formatTokens, recentUsage } from '../lib/agentUsage';
 import { MirrorPane } from './MirrorPane';
@@ -368,6 +369,7 @@ export function AgentsView({ route, send, request }: Props) {
   const chatContexts = useStore((s) => s.chatContexts);
   const forges = useStore((s) => s.forges);
   const config = useStore((s) => s.config);
+  const animations = getAnimations(config);
   const navigate = useNavigate();
   const isNarrow = useMediaQuery(NARROW_QUERY);
   // The nav is a drawer here, and the view has no status bar to open it from.
@@ -1054,6 +1056,7 @@ export function AgentsView({ route, send, request }: Props) {
               <StatusDot
                 variant={AGENT_DOT_VARIANT[group]}
                 label={AGENT_GROUP_LABELS[group]}
+                isPulsing={animations && group === 'blocked'}
                 className="btm-agent-dot"
                 data-agent-state={group}
               />

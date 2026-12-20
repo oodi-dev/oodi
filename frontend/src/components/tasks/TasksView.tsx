@@ -1745,7 +1745,7 @@ export function TaskListRow({
                 size="xsm"
                 color={STAGE_COLORS[stage]}
                 label={STAGE_LABELS[stage]}
-                className={clsx('shrink-0', animate && 'btm-task-breathe')}
+                className="shrink-0"
               />
             )}
             <Text type="supporting" maxLines={2} className={clsx(animate && 'btm-task-shimmer')}>
@@ -2128,7 +2128,6 @@ function TaskDetail({
         />
         <TaskSteps
           task={task}
-          animate={animate}
           reports={{
             changes: step.changes ? (index) => run('task-step-changes', { changesTo: index }) : undefined,
             open: reportsOpen,
@@ -2702,12 +2701,10 @@ function RowTime({ timing }: { timing: RowTiming }) {
 
 function TaskSteps({
   task,
-  animate,
   reports,
   onRemoveStage,
 }: {
   task: Task;
-  animate: true | undefined;
   reports?: StepReports;
   /** Removes a review stage that hasn't started. */
   onRemoveStage?: (index: number) => void;
@@ -2752,13 +2749,7 @@ function TaskSteps({
           const local = active >= 0 ? active : rows.every((r) => r.progress === 'done') ? rows.length : -1;
           const underway = active >= 0;
           return (
-            <VStack
-              key={`${stage}-${group}`}
-              gap={1}
-              data-task-stage={stage}
-              data-task-animate={underway ? animate : undefined}
-              className="btm-task-stage"
-            >
+            <VStack key={`${stage}-${group}`} gap={1} data-task-stage={stage} className="btm-task-stage">
               <HStack gap={1.5} vAlign="center">
                 <Icon icon={STAGE_ICONS[stage]} size="xsm" color={STAGE_COLORS[stage]} />
                 <Text type="supporting" color={underway ? 'primary' : 'secondary'}>

@@ -32,12 +32,7 @@ import { WhichKey } from './WhichKey';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
-import {
-  getAnimations,
-  getTerminalFontFamily,
-  getTerminalFontSize,
-  getTerminalFontWeight,
-} from '../state/configDefaults';
+import { getTerminalFontFamily, getTerminalFontSize, getTerminalFontWeight } from '../state/configDefaults';
 import { buildFontFamily, terminalTransparency } from './TerminalPane';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { ProgressCard } from './ProgressCard';
@@ -53,20 +48,19 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function serverDot(server: LspServerStatus): {
   state: string;
   variant: StatusDotProps['variant'];
-  pulsing: boolean;
   text: string;
 } {
   if (server.state === 'failed') {
-    return { state: 'failed', variant: 'error', pulsing: false, text: server.message ?? 'failed' };
+    return { state: 'failed', variant: 'error', text: server.message ?? 'failed' };
   }
-  if (server.state === 'starting') return { state: 'starting', variant: 'neutral', pulsing: true, text: 'starting' };
-  if (server.unresponsive) return { state: 'unresponsive', variant: 'warning', pulsing: false, text: 'not responding' };
+  if (server.state === 'starting') return { state: 'starting', variant: 'neutral', text: 'starting' };
+  if (server.unresponsive) return { state: 'unresponsive', variant: 'warning', text: 'not responding' };
   const work = server.progress[0];
   if (work) {
     const text = [work.title, work.message, work.percent != null && `${work.percent}%`].filter(Boolean).join(' ');
-    return { state: 'busy', variant: 'accent', pulsing: true, text: text || 'working' };
+    return { state: 'busy', variant: 'accent', text: text || 'working' };
   }
-  return { state: 'ready', variant: 'success', pulsing: false, text: 'ready' };
+  return { state: 'ready', variant: 'success', text: 'ready' };
 }
 
 // A tab's close control; a button can't hold a button, so it isn't one.
@@ -303,7 +297,6 @@ export function NativeEditor({
   const panelId = `native-editor-${paneId}`;
   const status = active && editor ? editor.status(active) : null;
   const lsp = status ? servers.filter((s) => status.servers.includes(s.id)) : [];
-  const animations = getAnimations(config);
   const work = status ? progress.filter((p) => status.servers.includes(p.server)) : [];
   /** Whether closing `path` here would leave unsaved changes in no pane. */
   const losesChanges = (path: string) =>
@@ -600,7 +593,7 @@ export function NativeEditor({
                     // A click keeps the editor's focus.
                     onMouseDown={(event) => event.preventDefault()}
                   >
-                    <StatusDot variant={dot.variant} isPulsing={animations && dot.pulsing} label={summary} />
+                    <StatusDot variant={dot.variant} label={summary} />
                     <Text size="sm" color="secondary" maxLines={1} className="min-w-0 @max-md:hidden" data-lsp-name>
                       {server.state === 'failed'
                         ? `${server.name}: ${server.message ?? 'failed'}`
