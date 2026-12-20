@@ -55,7 +55,7 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await launchBrowser(engine);
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    // Takes focus back late, as on a busy machine, so a key sent without waiting for it is always lost.
+    // Delays HtmlPreview's focus return, as a busy machine does, so WebKit loses any key pressed right after a click.
     await page.addInitScript(() => {
       const { setTimeout } = window;
       window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) =>
