@@ -278,6 +278,9 @@ try {
     assert.notEqual(await pixel(ring.x + ring.width - 8), await pixel(ring.x));
     // Narrow: one column, between the planner's section and the tabs.
     await page.setViewportSize({ width: 760, height: 900 });
+    // Stacked at once, the page still moves as the epic list goes, then the nav rail (Astryx defers it).
+    await page.locator('[data-agent-section="list"]').waitFor({ state: 'detached' });
+    await page.locator('nav.btm-side-nav').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => {
       const page = document.querySelector('[data-epic-page="4"]');
       const panel = page?.querySelector('[data-task-agent-panel]')?.getBoundingClientRect();
