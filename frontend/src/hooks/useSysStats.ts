@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { ConnectionState } from '../lib/connectionState';
 import { onWake, watchSocket } from '../lib/liveness';
+import { addSample, type NetworkSample } from '../lib/sysStats';
 
 export interface SysStats {
   cpu: number[];
@@ -12,63 +13,105 @@ export interface SysStats {
   disk: { total: number; available: number } | null;
 }
 
+interface Snapshot {
+  /** The last frame, kept while disconnected. */
+  stats: SysStats | null;
+  state: ConnectionState;
+  /** `stats` came over the current connection. */
+  live: boolean;
+  /** About a minute, one per frame, oldest first. */
+  network: NetworkSample[];
+}
+
 const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/sysstat`;
 const RECONNECT_MS = 2000;
+/** How long the socket outlives its last reader, so a remount keeps it. */
+const LINGER_MS = 1000;
 
-export function useSysStats(): { stats: SysStats | null; state: ConnectionState } {
-  const [stats, setStats] = useState<SysStats | null>(null);
-  const [state, setState] = useState<ConnectionState>('connecting');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const mountedRef = useRef(true);
+// Shared by every reader, so each frame is one sample and the history outlives
+// the nav's remounts.
+let snapshot: Snapshot = { stats: null, state: 'connecting', live: false, network: [] };
+const listeners = new Set<() => void>();
+let stop: (() => void) | null = null;
+let lingerTimer: ReturnType<typeof setTimeout> | undefined;
 
-  useEffect(() => {
-    mountedRef.current = true;
+function update(change: Partial<Snapshot>) {
+  snapshot = { ...snapshot, ...change };
+  for (const listener of [...listeners]) listener();
+}
 
-    function connect() {
-      if (!mountedRef.current) return;
-      timerRef.current = null;
-      const ws = new WebSocket(WS_URL);
-      wsRef.current = ws;
+/** Connects, and reconnects until the returned function is called. */
+function start(): () => void {
+  let socket: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
-      ws.onopen = () => setState('connected');
+  function connect() {
+    timer = null;
+    const ws = new WebSocket(WS_URL);
+    socket = ws;
 
-      ws.onmessage = (e) => {
-        try {
-          setStats(JSON.parse(e.data) as SysStats);
-        } catch {}
-      };
+    ws.onopen = () => {
+      if (socket === ws) update({ state: 'connected' });
+    };
 
-      const lost = () => {
-        if (!mountedRef.current || wsRef.current !== ws) return;
-        wsRef.current = null;
-        setState('reconnecting');
-        timerRef.current = setTimeout(connect, RECONNECT_MS);
-      };
-      ws.onclose = lost;
-      // Frames come every second, so no ping is needed.
-      watchSocket(ws, null, () => {
-        lost();
-        ws.close();
-        if (timerRef.current) clearTimeout(timerRef.current);
-        connect();
-      });
-    }
+    ws.onmessage = (e) => {
+      // One given up on can still deliver.
+      if (socket !== ws) return;
+      try {
+        const stats = JSON.parse(e.data) as SysStats;
+        update({ stats, live: true, network: addSample(snapshot.network, { rx: stats.net_rx, tx: stats.net_tx }) });
+      } catch {}
+    };
 
-    connect();
-    const offWake = onWake(() => {
-      if (!mountedRef.current || !timerRef.current) return;
-      clearTimeout(timerRef.current);
+    const lost = () => {
+      if (socket !== ws) return;
+      socket = null;
+      update({ state: 'reconnecting', live: false });
+      timer = setTimeout(connect, RECONNECT_MS);
+    };
+    ws.onclose = lost;
+    // Frames come every second, so no ping is needed.
+    watchSocket(ws, null, () => {
+      if (socket !== ws) return;
+      lost();
+      ws.close();
+      if (timer) clearTimeout(timer);
       connect();
     });
+  }
 
-    return () => {
-      mountedRef.current = false;
-      offWake();
-      if (timerRef.current) clearTimeout(timerRef.current);
-      wsRef.current?.close();
-    };
-  }, []);
+  connect();
+  const offWake = onWake(() => {
+    if (!timer) return;
+    clearTimeout(timer);
+    connect();
+  });
 
-  return { stats, state };
+  return () => {
+    offWake();
+    if (timer) clearTimeout(timer);
+    const ws = socket;
+    socket = null;
+    ws?.close();
+    update({ state: 'connecting', live: false });
+  };
+}
+
+function subscribe(listener: () => void): () => void {
+  clearTimeout(lingerTimer);
+  listeners.add(listener);
+  stop ??= start();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size) return;
+    clearTimeout(lingerTimer);
+    lingerTimer = setTimeout(() => {
+      stop?.();
+      stop = null;
+    }, LINGER_MS);
+  };
+}
+
+export function useSysStats(): Snapshot {
+  return useSyncExternalStore(subscribe, () => snapshot);
 }
