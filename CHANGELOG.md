@@ -14,6 +14,10 @@ actions, saved state, and API types can change in any release.
   phone controls. Buttons that act on a task or workspace show a spinner
   while their request runs
   ([#523](https://github.com/oodi-dev/oodi/pull/523)).
+- Confirmations for killing panes and windows, removing a worktree, sandbox
+  actions, and commands name the action in their title and button, such as
+  "Kill pane?" with **Kill pane**, instead of "Confirm action"
+  ([#520](https://github.com/oodi-dev/oodi/pull/520)).
 
 ## [0.0.259] - 2026-12-19
 
