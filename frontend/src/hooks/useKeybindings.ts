@@ -878,7 +878,7 @@ export function runAction(
       });
       break;
     case 'kill-session':
-      send({ type: 'kill_session', id: sessionId });
+      confirmKillSession(sessionId, send);
       break;
     case 'last-window':
       send({ type: 'last_window', session_id: sessionId });
@@ -1173,6 +1173,26 @@ function confirmKill(target: 'pane' | 'window', sessionId: string, send: (msg: C
   } else {
     store.showToast('Cannot kill the last session', 'error');
   }
+}
+
+function confirmKillSession(sessionId: string, send: (msg: ClientMessage) => void) {
+  const store = useStore.getState();
+  const session = store.getSession(sessionId);
+  if (!session) return;
+  if (store.allSessions.length === 1) {
+    store.showToast('Cannot kill the last session', 'error');
+    return;
+  }
+  const count = (n: number, noun: string) => (n === 1 ? noun : `${n} ${noun}s`);
+  const windows = count(session.windows.length, 'window');
+  const panes = count(session.windows.flatMap((win) => win.panes).length, 'pane');
+  store.setOverlay({
+    mode: 'confirm',
+    title: `Kill session "${session.name}"?`,
+    description: `Its ${windows} and ${panes} close, and anything running in them stops.`,
+    actionLabel: 'Kill session',
+    onConfirm: () => send({ type: 'kill_session', id: sessionId }),
+  });
 }
 
 function confirmRemoveWorktree(paneId: string, send: (msg: ClientMessage) => void) {
