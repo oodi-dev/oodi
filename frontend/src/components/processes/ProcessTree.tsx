@@ -13,23 +13,24 @@ import {
 import { useProcessStore } from '@/state/processStore';
 import type { RowScroll } from '@/hooks/useSelectedRowInView';
 
-// Columns by list width, in pixels; the command takes the rest.
+// Columns by list width, in pixels; the command takes the rest. CPU% fits
+// three digits (more than one core) and MEM% two, at any font size.
 const LAYOUTS = [
   {
     minWidth: 880,
-    grid: 'grid gap-x-2 grid-cols-[3.5rem_5rem_4.5rem_4.5rem_5rem_5rem_5.5rem_minmax(0,1fr)]',
+    grid: 'grid gap-x-2 grid-cols-[3.5rem_5rem_max(4.5rem,7ch)_max(4.5rem,6ch)_5rem_5rem_5.5rem_minmax(0,1fr)]',
     labels: new Set(['PID', 'USER', 'CPU%', 'MEM%', 'RES', 'VIRT', 'ELAPSED']),
     compact: false,
   },
   {
     minWidth: 520,
-    grid: 'grid gap-x-2 grid-cols-[3.5rem_5rem_4.5rem_5rem_5.5rem_minmax(0,1fr)]',
+    grid: 'grid gap-x-2 grid-cols-[3.5rem_5rem_max(4.5rem,7ch)_5rem_5.5rem_minmax(0,1fr)]',
     labels: new Set(['PID', 'USER', 'CPU%', 'RES', 'ELAPSED']),
     compact: false,
   },
   {
     minWidth: 0,
-    grid: 'grid gap-x-2 grid-cols-[3.5rem_3.5rem_3.5rem_minmax(0,1fr)]',
+    grid: 'grid gap-x-2 grid-cols-[3.5rem_max(3.5rem,6ch)_max(3.5rem,6ch)_minmax(0,1fr)]',
     labels: new Set(['PID', 'CPU%', 'MEM%']),
     compact: true,
   },

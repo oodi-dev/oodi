@@ -1,0 +1,376 @@
+/** Usage, the process viewer, and Git mode fit phones: labels keep their size and headers cut nothing. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Locator, WebSocketRoute } from 'playwright';
+import { command, launchBrowser, poll, settled, step, waitForAsync } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+const post = async (api: string, data: unknown) => {
+  const response = await fetch(`${url}${api}`, { method: 'POST', headers, body: JSON.stringify(data) });
+  const text = await response.text();
+  assert(response.ok, `${api}: ${response.status} ${text}`);
+  return text;
+};
+
+const PHONES = [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+];
+const DESKTOP = { width: 1440, height: 900 };
+
+const temp = mkdtempSync(path.join(tmpdir(), 'oodi-phone-views-'));
+const DIRECTORY = 'oodi-task-259';
+const repo = path.join(temp, DIRECTORY);
+mkdirSync(repo);
+const git = (...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=oodi', '-c', 'user.email=oodi@example.invalid', ...args], {
+    cwd: repo,
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+git('init', '--initial-branch=main');
+writeFileSync(path.join(repo, 'README'), 'one\n');
+git('add', 'README');
+git('commit', '-m', 'Initial');
+writeFileSync(path.join(repo, 'README'), 'two\n');
+
+const pane = JSON.parse(await post('/api/sessions', { name: 'phone-views' })).pane_id as string;
+const now = Math.floor(Date.now() / 60_000) * 60;
+const attr = (key: string, value: string | number) => ({
+  key,
+  value: typeof value === 'string' ? { stringValue: value } : { doubleValue: value },
+});
+await post(`/api/panes/${pane}/telemetry/v1/logs`, {
+  resourceLogs: [
+    {
+      scopeLogs: [
+        {
+          logRecords: Array.from({ length: 10 }, (_, i) => ({
+            timeUnixNano: String(BigInt(now - (9 - i) * 60) * 1_000_000_000n),
+            body: { stringValue: 'usage' },
+            attributes: [
+              attr('event.name', 'codex.sse_event'),
+              attr('event.kind', 'response.completed'),
+              attr('model', 'codex-test'),
+              attr('input_token_count', 123_456),
+              attr('output_token_count', 1000),
+              attr('cached_token_count', 500),
+            ],
+          })),
+        },
+      ],
+    },
+  ],
+});
+
+let costs = 0;
+const reportCost = (cost: number) =>
+  post(`/api/panes/${pane}/telemetry/v1/metrics`, {
+    resourceMetrics: [
+      {
+        scopeMetrics: [
+          {
+            metrics: [
+              {
+                name: 'claude_code.cost.usage',
+                sum: {
+                  isMonotonic: true,
+                  aggregationTemporality: 1,
+                  dataPoints: [
+                    {
+                      startTimeUnixNano: String(BigInt(now - 600 + costs * 60) * 1_000_000_000n),
+                      timeUnixNano: String(BigInt(now - 600 + ++costs * 60) * 1_000_000_000n),
+                      asDouble: cost,
+                      attributes: [attr('model', 'claude-test')],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+/** Visible text in `root` that a clipping ancestor or the viewport cuts off. */
+const cutText = (root: Locator) =>
+  root.evaluate((root) => {
+    const cut: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect();
+      if (!text.width) continue;
+      let left = 0;
+      let right = innerWidth;
+      for (let el = node.parentElement; el; el = el === root ? null : el.parentElement) {
+        if (getComputedStyle(el).overflowX === 'visible') continue;
+        const box = el.getBoundingClientRect();
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (text.left < left - 0.5 || text.right > right + 0.5)
+        cut.push(`"${node.textContent}" at ${text.left}–${text.right}, shown ${left}–${right}`);
+    }
+    return cut;
+  });
+
+const browser = await launchBrowser();
+try {
+  const context = await browser.newContext({ viewport: PHONES[0] });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  // A process on more than two cores, with a tenth of the memory.
+  const busy = (message: string) => {
+    const data = JSON.parse(message);
+    if (data.type !== 'snapshot') return message;
+    Object.assign(data.processes[0], { cpu: 234.5, memory: data.mem_total * 0.1234 });
+    return JSON.stringify(data);
+  };
+  let held = false;
+  const waiting: (() => void)[] = [];
+  const open = new Map<string, WebSocketRoute>();
+  for (const api of ['processes', 'files']) {
+    await page.routeWebSocket(new RegExp(`/ws/${api}$`), async (socket) => {
+      open.set(api, socket);
+      if (held) await new Promise<void>((resolve) => waiting.push(resolve));
+      const server = socket.connectToServer();
+      if (api === 'processes') server.onMessage((message) => socket.send(busy(String(message))));
+    });
+  }
+  const release = () => {
+    held = false;
+    for (const resolve of waiting.splice(0)) resolve();
+  };
+
+  await page.goto(`${url}/s/phone-views`);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await waitForAsync(
+    page,
+    async (pane) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return !!useStore.getState().config && useStore.getState().terminals.has(pane);
+    },
+    pane,
+  );
+  const openBrowser = (mode: 'process' | 'git', dir: string | null = null) =>
+    page.evaluate(
+      async ({ mode, dir, pane }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setFileBrowserOpen(true, dir, pane, mode);
+      },
+      { mode, dir, pane },
+    );
+  const header = page.locator('[data-loading-header]');
+  const close = async (name: string) => {
+    await page.getByRole('button', { name, exact: true }).click();
+    await header.waitFor({ state: 'detached' });
+  };
+
+  for (const phone of PHONES) {
+    const at = `at ${phone.width}px`;
+    await page.setViewportSize(phone);
+
+    await step(`the process viewer's header cuts nothing ${at}`, async () => {
+      held = true;
+      await openBrowser('process');
+      const summary = page.locator('[data-process-summary]');
+      const uncut = async (state: string) => {
+        await settled(page);
+        assert.deepEqual(await cutText(header), [], `${state} ${at}`);
+        assert.equal(await header.getByText(/^sort:/).count(), 0, 'the column header shows the sort');
+      };
+      await summary.getByText('Connecting…', { exact: true }).waitFor();
+      await uncut('connecting');
+      const connecting = await header.boundingBox();
+      release();
+      await summary.getByText(/^load \d/).waitFor();
+      await uncut('processes');
+      const title = (await header.getByText('Processes', { exact: true }).boundingBox())!;
+      assert((await summary.boundingBox())!.y >= title.y + title.height, 'the summary has its own line');
+      if (phone.width === 390) assert.deepEqual(await header.boundingBox(), connecting, 'the header keeps its height');
+      await page.keyboard.press('/');
+      await page.keyboard.type('oodi');
+      await header.getByText('Filter: oodi', { exact: true }).waitFor();
+      await uncut('filtering');
+      await page.keyboard.press('Escape');
+      await header.getByText(/^Filter:/).waitFor({ state: 'detached' });
+      // The most it holds: ports sorted by a column, with follow on.
+      await page.keyboard.press('F');
+      await header.getByText('follow', { exact: true }).waitFor();
+      await page.keyboard.press('p');
+      await page.locator('[data-port-list]').waitFor();
+      await page.getByRole('button', { name: 'Sort by port', exact: true }).click();
+      await header.getByRole('button', { name: 'Sort by listeners first' }).waitFor();
+      await uncut('ports');
+      await header.getByRole('button', { name: 'Sort by listeners first' }).click();
+      await page.keyboard.press('p');
+      await page.keyboard.press('F');
+      await header.getByText('follow', { exact: true }).waitFor({ state: 'detached' });
+      held = true;
+      await open.get('processes')!.close();
+      await summary.getByText('Reconnecting…', { exact: true }).waitFor();
+      await uncut('reconnecting');
+      release();
+      await summary.getByText(/^load \d/).waitFor();
+      await close('Close process viewer');
+    });
+
+    await step(`Git mode shows the current directory ${at}`, async () => {
+      await openBrowser('git', repo);
+      const branch = header.getByRole('button', { name: 'Branch changes', exact: true });
+      // It appears with Git's status, taking room from the path.
+      await branch.waitFor();
+      const name = header.getByRole('navigation', { name: 'Current directory' }).getByText(DIRECTORY, { exact: true });
+      const shown = () =>
+        name.evaluate((name) => {
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          const text = range.getBoundingClientRect();
+          let scroller = name.parentElement!;
+          while (getComputedStyle(scroller).overflowX !== 'auto') scroller = scroller.parentElement!;
+          const box = scroller.getBoundingClientRect();
+          return text.width > 0 && text.left >= box.left - 0.5 && text.right <= box.right + 0.5;
+        });
+      await settled(page);
+      await poll(shown, { message: `${DIRECTORY} is cut off beside Branch changes ${at}` });
+      held = true;
+      await open.get('files')!.close();
+      await header.getByRole('status').getByText('Reconnecting…', { exact: true }).waitFor({ state: 'attached' });
+      await settled(page);
+      await poll(shown, { message: `${DIRECTORY} is cut off while reconnecting ${at}` });
+      release();
+      await header.getByText('Reconnecting…', { exact: true }).waitFor({ state: 'detached' });
+      await close('Close file browser');
+    });
+
+    await step(`Usage is readable ${at}`, async () => {
+      await page.evaluate(async () => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn('/agents/usage');
+      });
+      await page.locator('[data-agent-chart]').first().waitFor();
+      await settled(page);
+      await expectChartLabels(at);
+      const heading = (await page.getByRole('heading', { name: 'All agents', exact: true }).boundingBox())!;
+      const description = (await page.getByText(/^Running total over/).boundingBox())!;
+      const controls = (await page.getByRole('radiogroup', { name: 'Token type' }).boundingBox())!;
+      assert(description.height < 1.5 * heading.height, `the description wraps ${at}`);
+      assert(controls.y >= description.y + description.height, `the controls are beside the heading ${at}`);
+      await page.goBack();
+      await page.locator('[data-agent-chart]').first().waitFor({ state: 'detached' });
+    });
+  }
+
+  /** Every chart's labels are 11px on screen, inside the chart, and apart. */
+  async function expectChartLabels(at: string, count = 6) {
+    const measure = () =>
+      page.locator('.btm-usage-chart').evaluateAll((charts, count) =>
+        charts.flatMap((chart) => {
+          const svg = chart as SVGSVGElement;
+          const name = svg.querySelector('title')!.textContent;
+          const size = 11 * svg.getScreenCTM()!.a;
+          const problems = Math.abs(size - 11) > 0.1 ? [`${name}: labels are ${size}px`] : [];
+          const box = svg.getBoundingClientRect();
+          const labels = [...svg.querySelectorAll('text')].map((text) => ({
+            text: text.textContent,
+            box: text.getBoundingClientRect(),
+          }));
+          if (labels.length !== count) problems.push(`${name}: ${labels.length} labels`);
+          for (const [i, label] of labels.entries()) {
+            if (label.box.left < box.left - 0.5 || label.box.right > box.right + 0.5)
+              problems.push(`${name}: ${label.text} leaves the chart`);
+            for (const other of labels.slice(i + 1))
+              if (
+                label.box.left < other.box.right + 4 &&
+                other.box.left < label.box.right + 4 &&
+                label.box.top < other.box.bottom &&
+                other.box.top < label.box.bottom
+              )
+                problems.push(`${name}: ${label.text} touches ${other.text}`);
+          }
+          return problems;
+        }), count,
+      );
+    let problems: string[] = [];
+    await poll(async () => (problems = await measure()).length === 0, {
+      message: () => `chart labels ${at}: ${problems.join(', ')}`,
+    });
+  }
+
+  await step('chart labels keep their size when the window is resized', async () => {
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().navigateFn('/agents/usage');
+    });
+    await page.locator('[data-agent-chart]').first().waitFor();
+    for (const width of [390, DESKTOP.width, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await expectChartLabels(`after resizing to ${width}px`);
+    }
+    await page.setViewportSize(PHONES[1]);
+    const cost = page.locator('[data-agent-chart="Reported cost"]');
+    for (const [added, total] of [
+      [0.0123, '$0.0123'],
+      [98.7531, '$98.7654'],
+      [1234.5678, '$1,333.3332'],
+    ] as const) {
+      await reportCost(added);
+      await cost.getByText(total, { exact: true }).last().waitFor();
+      await expectChartLabels(`with a cost of ${total}`);
+    }
+    // Too narrow for three times, the middle one goes.
+    const charts = page.locator('[data-agent-chart]');
+    await charts.evaluateAll((all) => all.forEach((chart) => ((chart as HTMLElement).style.width = '200px')));
+    await expectChartLabels('in a 200px chart', 5);
+    await page.goBack();
+    await page.locator('[data-agent-chart]').first().waitFor({ state: 'detached' });
+  });
+
+  await step('a three-digit CPU% keeps clear of the next column', async () => {
+    // Between them these use each of the list's column layouts.
+    for (const fontSize of [null, 24]) {
+      if (fontSize) await command(page, { type: 'update_config', update: { font_size: fontSize } });
+      for (const width of [320, 390, 800, 1440, 2200]) {
+        await page.setViewportSize({ width, height: 900 });
+        await openBrowser('process');
+        const row = page.locator('[data-process-pid]', { hasText: '234.5%' });
+        await row.waitFor();
+        await settled(page);
+        const gaps = await row.evaluate((row) => {
+          const boxes = [...row.children].map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return { text: cell.textContent, box: range.getBoundingClientRect(), cell: cell.getBoundingClientRect() };
+          });
+          return boxes.flatMap(({ text, box }, i) =>
+            text?.endsWith('%') ? [{ text, gap: boxes[i + 1].cell.left - box.right }] : [],
+          );
+        });
+        assert(gaps.length > 0);
+        for (const { text, gap } of gaps)
+          assert(gap >= 4, `${text} is ${gap}px from the next column at ${width}px, font ${fontSize ?? 'default'}`);
+        await close('Close process viewer');
+      }
+    }
+  });
+
+  assert.deepEqual(errors, []);
+  console.log('PASS Usage, the process viewer, and Git mode fit phones');
+} finally {
+  await browser.close();
+  rmSync(temp, { recursive: true, force: true });
+}

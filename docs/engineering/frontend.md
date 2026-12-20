@@ -145,6 +145,15 @@ still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
 `astryx-browser-test.ts`).
 `mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
 
+Headers on narrow screens cut nothing down to 320px (`phone-views-browser-test.ts`
+measures them). The process viewer's leaves out the sort, which the column
+headers show, wraps, and has a line for the summary or, in its place, the
+connection's state. In Git mode the path scrolls to its end whenever its width
+changes, as **Branch changes** appears with Git's status. That button reads
+"Branch" there, keeping its accessible name, and a connection state shows its
+spinner only. Usage charts set their `viewBox` to their measured width, so
+labels are 11px at any size.
+
 Without pane titles, `PaneCorner` shows the pane's number, agent status, and
 other badges in a strip above the terminal (`PANE_CORNER_INSET`), so they
 cover no output. The strip is always there: badges coming and going mustn't
