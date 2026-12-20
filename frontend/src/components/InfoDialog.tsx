@@ -14,6 +14,7 @@ import { desktopVersionMismatch } from '../lib/desktopApp';
 import { Layout, LayoutContent, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { HealthPanel } from './HealthPanel';
+import { LoadingText } from './LoadingText';
 import { SystemInfoPanel } from './SystemInfoPanel';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 
@@ -122,7 +123,7 @@ export function InfoDialog({ initialTab = 'about', onClose }: { initialTab?: Inf
                     {error ? (
                       <Banner status="error" title={error} />
                     ) : !info ? (
-                      <Text role="status">Loading server information…</Text>
+                      <LoadingText size="base">Loading server information…</LoadingText>
                     ) : (
                       <VStack gap={4}>
                         {desktopVersionMismatch(desktopVersion, info.version) && (
@@ -166,7 +167,7 @@ function VersionIcon({ update }: { update: UpdateStatus | null }) {
 }
 
 function UpdateLine({ update }: { update: UpdateStatus | null }) {
-  if (!update) return <Text color="secondary">Checking for updates…</Text>;
+  if (!update) return <LoadingText size="base">Checking for updates…</LoadingText>;
   switch (update.state) {
     case 'disabled':
       return null;

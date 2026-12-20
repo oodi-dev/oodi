@@ -14,6 +14,10 @@ actions, saved state, and API types can change in any release.
   submit, and show both options side by side for choices such as a task's
   **Outcome**, a session's **Runs on**, and an invite's **Role**
   ([#522](https://github.com/oodi-dev/oodi/pull/522)).
+- Every icon button has a tooltip, with its key where it has one, except the
+  phone controls. Buttons that act on a task or workspace show a spinner
+  while their request runs
+  ([#523](https://github.com/oodi-dev/oodi/pull/523)).
 - Badges mark what needs your attention. Epic and planner states, token
   counts, and agent setup are plain text unless something is wrong, and a
   compaction that's ready to review gets a warning badge
@@ -22,6 +26,9 @@ actions, saved state, and API types can change in any release.
   actions, and commands name the action in their title and button, such as
   "Kill pane?" with **Kill pane**, instead of "Confirm action"
   ([#520](https://github.com/oodi-dev/oodi/pull/520)).
+- Loading and reconnecting show a small spinner beside still text instead of
+  pulsing text. Connection errors show their text alone
+  ([#524](https://github.com/oodi-dev/oodi/pull/524)).
 
 ## [0.0.259] - 2026-12-19
 

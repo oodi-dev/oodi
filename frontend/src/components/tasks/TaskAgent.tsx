@@ -2,12 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefO
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
-import clsx from 'clsx';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { paneIdsInOrder } from '../../state/layout';
 import { STARTUP_THEME } from '../../state/startupTheme';
-import { getAnimations } from '../../state/configDefaults';
+import { LoadingText } from '../LoadingText';
 import type { LayoutRect, PaneState, SessionState } from '../../state/types';
 import { usePaneTerminal } from '../../hooks/usePaneTerminal';
 import { CONNECTION_STATE_LABEL } from '../../lib/connectionState';
@@ -364,17 +363,14 @@ function TaskTerminal({
         style={{ visibility: initialReplayRendered ? 'visible' : 'hidden' }}
       />
       {connection !== 'connected' && (slow || connectionError) && (
-        <div
-          role="status"
+        <LoadingText
+          isLoading={!connectionError}
           // Over the terminal, which shows its last screen while it reconnects.
           style={{ zIndex: 1 }}
-          className={clsx(
-            'absolute inset-0 flex items-center justify-center text-sm text-secondary',
-            getAnimations(config) && 'animate-pulse',
-          )}
+          className="absolute inset-0 justify-center"
         >
           {connectionError ?? CONNECTION_STATE_LABEL[connection]}
-        </div>
+        </LoadingText>
       )}
     </>
   );

@@ -10,7 +10,7 @@ import { useProcessStore } from '@/state/processStore';
 import { formatBytes } from '@/lib/processFormat';
 import { isPortSortDescending, PORT_SORT_LABELS } from '@/lib/portRows';
 import { isProcessSortDescending, PROCESS_SORT_LABELS } from '@/lib/processTree';
-import { clsx } from 'clsx';
+import { LoadingText } from '../LoadingText';
 import { CONNECTION_STATE_LABEL, type ConnectionState } from '@/lib/connectionState';
 
 /** What the list is restricted to, which the list can clear. */
@@ -24,12 +24,10 @@ export function ScopeToken({ label, className }: { label: string; className?: st
 
 export function ProcessModeHeader({
   connectionState,
-  animations,
   count,
   scope,
 }: {
   connectionState: ConnectionState;
-  animations: boolean;
   /** Listed processes or ports, before any filter. */
   count: number;
   /** What the list is restricted to, if the header shows it. */
@@ -86,11 +84,7 @@ export function ProcessModeHeader({
           Filter: <Text size="sm">{filterQuery || '…'}</Text>
         </Text>
       )}
-      {connectionState !== 'connected' && (
-        <Text size="sm" color="secondary" role="status" className={clsx(animations && 'animate-pulse')}>
-          {CONNECTION_STATE_LABEL[connectionState]}
-        </Text>
-      )}
+      {connectionState !== 'connected' && <LoadingText>{CONNECTION_STATE_LABEL[connectionState]}</LoadingText>}
       {snapshot && (
         <Text size="sm" color="secondary" textWrap="nowrap" hasTabularNumbers className="ml-auto min-w-0 truncate">
           {snapshot.cpu_count} cores · {memoryPercent.toFixed(0)}% / {formatBytes(snapshot.mem_total)} · load{' '}

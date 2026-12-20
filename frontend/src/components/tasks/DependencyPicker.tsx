@@ -106,6 +106,7 @@ function DependencyRow({
         onRemove && (
           <IconButton
             label={`Don't wait for ${taskRef(id)}`}
+            tooltip={`Don't wait for ${taskRef(id)}`}
             icon={<X />}
             size="sm"
             variant="ghost"

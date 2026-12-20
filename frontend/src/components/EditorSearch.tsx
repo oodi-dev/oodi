@@ -58,6 +58,7 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
         />
         <ToggleButton
           label="Match case"
+          tooltip="Match case"
           icon={<CaseSensitive />}
           isIconOnly
           size="sm"
@@ -66,6 +67,7 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
         />
         <ToggleButton
           label="Match whole word"
+          tooltip="Match whole word"
           icon={<WholeWord />}
           isIconOnly
           size="sm"
@@ -74,6 +76,7 @@ export function EditorSearch({ handle }: { handle: SearchPanelHandle }) {
         />
         <ToggleButton
           label="Use regular expression"
+          tooltip="Use regular expression"
           icon={<Regex />}
           isIconOnly
           size="sm"

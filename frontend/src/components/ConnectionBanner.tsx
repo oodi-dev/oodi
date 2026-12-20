@@ -1,11 +1,11 @@
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize } from '../lib/dialogSize';
 import type { CSSProperties } from 'react';
-import { Text } from '@astryxdesign/core/Text';
+import { clsx } from 'clsx';
 import { useStore } from '../state/store';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { useControlReconnect } from '../hooks/useControlReconnect';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { LoadingText } from './LoadingText';
 
 export function ConnectionBanner() {
   const state = useStore((state) => state.controlConnectionState);
@@ -38,13 +38,8 @@ export function ReconnectingIndicator({
   const { reconnecting, blocking } = useControlReconnect();
   if (!reconnecting || blocking) return null;
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 ${className ?? ''}`} style={style}>
-      <Spinner size="sm" aria-label={CONNECTION_STATE_LABEL.reconnecting} />
-      {!compact && (
-        <Text size="sm" color="secondary" aria-hidden>
-          {CONNECTION_STATE_LABEL.reconnecting}
-        </Text>
-      )}
-    </span>
+    <LoadingText isCompact={compact} className={clsx('shrink-0', className)} style={style}>
+      {CONNECTION_STATE_LABEL.reconnecting}
+    </LoadingText>
   );
 }

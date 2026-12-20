@@ -5,13 +5,12 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { X } from 'lucide-react';
-import { clsx } from 'clsx';
 import type { PopupSummary } from '../generated/protocol';
 import type { ClientMessage } from '../protocol/messages';
 import { usePaneTerminal } from '../hooks/usePaneTerminal';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
-import { getAnimations } from '../state/configDefaults';
+import { LoadingText } from './LoadingText';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { NARROW_QUERY, TOUCH_QUERY } from '../lib/touch';
 import { dialogSize } from '../lib/dialogSize';
@@ -114,12 +113,13 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
             {popup.title}
           </Text>
           {connection !== 'connected' && (
-            <Text size="sm" color="secondary" role="status" className={clsx(getAnimations(config) && 'animate-pulse')}>
+            <LoadingText isLoading={!connectionError}>
               {connectionError ?? CONNECTION_STATE_LABEL[connection]}
-            </Text>
+            </LoadingText>
           )}
           <IconButton
             label="Close popup"
+            tooltip="Close popup"
             icon={<X />}
             variant="ghost"
             size="sm"

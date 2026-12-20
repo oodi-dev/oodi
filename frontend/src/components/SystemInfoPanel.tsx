@@ -6,6 +6,7 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Text } from '@astryxdesign/core/Text';
 import { useStore } from '../state/store';
+import { LoadingText } from './LoadingText';
 import { CONFIG_DEFAULTS } from '../state/configDefaults';
 import { collectClientInfo, type ClientInfo } from '../lib/clientInfo';
 
@@ -46,7 +47,7 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
       {error ? (
         <Banner status="error" title={error} />
       ) : !host ? (
-        <Text role="status">Collecting host information…</Text>
+        <LoadingText size="base">Collecting host information…</LoadingText>
       ) : (
         <MetadataList title={<Title user={host.user} host={host.host_name} />} label={LABEL}>
           <Item label="OS" value={[host.os, host.arch].filter(Boolean).join(' ')} />
@@ -102,7 +103,8 @@ export function SystemInfoPanel({ desktopVersion }: { desktopVersion: string | n
           <Item label="Input" value={client.input} />
         </MetadataList>
       ) : (
-        <Text role="status">Collecting browser information…</Text>
+        // One spinner at a time: after the host's.
+        (host || error) && <LoadingText size="base">Collecting browser information…</LoadingText>
       )}
       {config && <Palette theme={config.theme} />}
     </VStack>

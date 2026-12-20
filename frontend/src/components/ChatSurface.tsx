@@ -69,6 +69,7 @@ import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatContext } from './ChatContext';
 import { ChatScrollButton } from './ChatScrollButton';
+import { LoadingText } from './LoadingText';
 import { shortCount } from '../lib/chat/context';
 import { loadedRenderTex, loadRenderTex, type RenderTex } from '../lib/katexLoad';
 import {
@@ -696,9 +697,15 @@ function Transcript({
         // Rows above the last context reset: the agent no longer sees them.
         className="[&_[data-chat-row]:has(~[data-chat-row=reset])]:opacity-60"
         emptyState={
-          <Text color="secondary" className="p-4">
-            {loaded ? 'Send a message to start.' : 'Loading…'}
-          </Text>
+          loaded ? (
+            <Text color="secondary" className="p-4">
+              Send a message to start.
+            </Text>
+          ) : (
+            <LoadingText size="base" isStatus={false} className="p-4">
+              Loading…
+            </LoadingText>
+          )
         }
       >
         <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} />
@@ -1043,6 +1050,7 @@ function RequestPanel({
       <HStack gap={1} vAlign="center" className="shrink-0">
         <IconButton
           label={toggle}
+          tooltip={toggle}
           size="sm"
           variant="ghost"
           icon={collapsed ? <ChevronUp /> : <ChevronDown />}
@@ -1053,6 +1061,7 @@ function RequestPanel({
           <>
             <IconButton
               label="Previous request"
+              tooltip="Previous request"
               size="sm"
               variant="ghost"
               icon={<ChevronLeft />}
@@ -1063,6 +1072,7 @@ function RequestPanel({
             </span>
             <IconButton
               label="Next request"
+              tooltip="Next request"
               size="sm"
               variant="ghost"
               icon={<ChevronRight />}

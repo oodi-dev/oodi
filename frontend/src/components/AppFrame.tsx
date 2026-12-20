@@ -495,7 +495,7 @@ function FrameStatus({ className }: { className?: string }) {
   return (
     <VStack gap={2} hAlign={rail ? 'center' : 'stretch'} paddingBlock={1} className={className} data-frame-status>
       <ReconnectingIndicator compact={rail} />
-      <SysStatBar c={chromePalette(config?.theme ?? null)} collapsed={rail} animations={getAnimations(config)} />
+      <SysStatBar c={chromePalette(config?.theme ?? null)} collapsed={rail} />
     </VStack>
   );
 }

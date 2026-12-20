@@ -358,6 +358,8 @@ try {
   const search = page.getByLabel('Search scrollback');
   await search.fill('x'.repeat(1025));
   assert.equal((await search.inputValue()).length, 1024);
+  await page.getByRole('button', { name: 'Older match' }).hover();
+  await page.getByRole('tooltip').filter({ hasText: 'Older match (Enter)' }).waitFor();
   await page.getByRole('button', { name: 'Older match' }).click();
   await page.getByRole('button', { name: 'Newer match' }).click();
   assert(await search.evaluate((input) => input === document.activeElement), 'a match button took focus');
