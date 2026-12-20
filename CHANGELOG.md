@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Every icon button has a tooltip, with its key where it has one, except the
+  phone controls. Buttons that act on a task or workspace show a spinner
+  while their request runs
+  ([#523](https://github.com/oodi-dev/oodi/pull/523)).
 - Badges mark what needs your attention. Epic and planner states, token
   counts, and agent setup are plain text unless something is wrong, and a
   compaction that's ready to review gets a warning badge

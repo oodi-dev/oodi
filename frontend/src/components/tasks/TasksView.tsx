@@ -1853,7 +1853,8 @@ function TaskDetail({
           size="sm"
           variant="primary"
           tooltip={epicClosed ? `E${task.epic} is closed: reopen it first` : undefined}
-          isDisabled={isBusy('start') || can.startBlocked}
+          isLoading={isBusy('start')}
+          isDisabled={can.startBlocked}
           data-agent-action="task-start"
           onClick={() => run('task-start')}
         />
@@ -1890,7 +1891,7 @@ function TaskDetail({
           label="Remind to report"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('nudge')}
+          isLoading={isBusy('nudge')}
           data-agent-action="task-remind"
           onClick={() => run('task-remind')}
         />
@@ -1901,7 +1902,7 @@ function TaskDetail({
           size="sm"
           variant="ghost"
           tooltip="Hides this notice until the agent works again."
-          isDisabled={isBusy('dismiss')}
+          isLoading={isBusy('dismiss')}
           data-agent-action="task-dismiss"
           onClick={() => run('task-dismiss')}
         />
@@ -1911,7 +1912,7 @@ function TaskDetail({
           label="Mark step done"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('mark_done')}
+          isLoading={isBusy('mark_done')}
           data-agent-action="task-mark-done"
           onClick={() => run('task-mark-done')}
         />
@@ -1921,7 +1922,7 @@ function TaskDetail({
           label="Restart step"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('restart_step')}
+          isLoading={isBusy('restart_step')}
           data-agent-action="task-restart-step"
           onClick={() => run('task-restart-step')}
         />
@@ -1931,7 +1932,7 @@ function TaskDetail({
           label="Retry"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('retry')}
+          isLoading={isBusy('retry')}
           data-agent-action="task-retry"
           onClick={() => run('task-retry')}
         />
@@ -1941,7 +1942,7 @@ function TaskDetail({
           label="Fix checks"
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
-          isDisabled={isBusy('fix_checks')}
+          isLoading={isBusy('fix_checks')}
           data-agent-action="task-fix-checks"
           onClick={() => run('task-fix-checks')}
         />
@@ -1951,7 +1952,7 @@ function TaskDetail({
           label="Resolve conflicts"
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
-          isDisabled={isBusy('resolve_conflicts')}
+          isLoading={isBusy('resolve_conflicts')}
           data-agent-action="task-resolve-conflicts"
           onClick={() => run('task-resolve-conflicts')}
         />
@@ -1961,7 +1962,7 @@ function TaskDetail({
           label="Accept"
           size="sm"
           variant="primary"
-          isDisabled={isBusy('accept')}
+          isLoading={isBusy('accept')}
           data-agent-action="task-accept"
           onClick={() => run('task-accept')}
         />
@@ -1980,7 +1981,7 @@ function TaskDetail({
           label="Merge"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('merge')}
+          isLoading={isBusy('merge')}
           data-agent-action="task-merge"
           onClick={() => run('task-merge')}
         />
@@ -2000,7 +2001,7 @@ function TaskDetail({
           label="Back to draft"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('back_to_draft')}
+          isLoading={isBusy('back_to_draft')}
           data-agent-action="task-back-to-draft"
           onClick={() => run('task-back-to-draft')}
         />
@@ -2010,7 +2011,7 @@ function TaskDetail({
           label="Cancel task"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('cancel')}
+          isLoading={isBusy('cancel')}
           data-agent-action="task-cancel"
           onClick={() => run('task-cancel')}
         />
@@ -2021,7 +2022,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           tooltip="Saves a new draft with this task's title, description, and settings as it ran."
-          isDisabled={isBusy('duplicate')}
+          isLoading={isBusy('duplicate')}
           data-agent-action="task-duplicate"
           onClick={() => run('task-duplicate')}
         />
@@ -2031,7 +2032,7 @@ function TaskDetail({
           label="Clean up"
           size="sm"
           variant="secondary"
-          isDisabled={isBusy('clean_up')}
+          isLoading={isBusy('clean_up')}
           data-agent-action="task-clean-up"
           onClick={() => run('task-clean-up')}
         />
@@ -2041,7 +2042,7 @@ function TaskDetail({
           label="Delete"
           size="sm"
           variant="ghost"
-          isDisabled={isBusy('delete')}
+          isLoading={isBusy('delete')}
           data-agent-action="task-delete"
           onClick={() => run('task-delete')}
         />
@@ -2424,7 +2425,9 @@ function TaskFacts({ task, now, act, isBusy }: { task: Task; now: number } & Pic
           variant="ghost"
           options={(['auto', 'manual'] as const).map((value) => ({ value, label: MERGE_LABELS[value] }))}
           value={mergeMode}
+          // Loading alone would still open it.
           isDisabled={isBusy('set_merge')}
+          isLoading={isBusy('set_merge')}
           onChange={(merge) => {
             if (merge && merge !== mergeMode) void act({ type: 'set_merge', merge: merge as MergeMode });
           }}
@@ -2790,6 +2793,7 @@ function TaskSteps({
                         stage != null ? (
                           <IconButton
                             label={`Remove ${view.label.toLowerCase()}`}
+                            tooltip={`Remove ${view.label.toLowerCase()}${stage === task.stages.length - 1 ? ' (D)' : ''}`}
                             data-agent-action="task-remove-stage"
                             icon={<X />}
                             variant="ghost"
