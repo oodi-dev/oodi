@@ -150,7 +150,10 @@ try {
     await page.waitForURL(/\/agents\/epics\/1$/);
     await page1.waitFor();
     assert.equal((await epic(page))?.repo, repo);
-    await page1.locator('[data-epic-progress]').getByText('No tasks yet').waitFor();
+    await page1.locator('[data-epic-progress]').getByText('Idle · No tasks yet').waitFor();
+    await page.locator('[data-epic-row="1"] [data-epic-row-progress]').getByText('Idle · No tasks yet').waitFor();
+    // Ordinary states and counts are plain text.
+    assert.equal(await page.locator('[data-epic-page="1"] .astryx-badge, [data-epic-row="1"] .astryx-badge').count(), 0);
     // The Epics page lists it, selected, and the nav keeps it as recent.
     await page.locator('[data-epic-list] [data-epic-row="1"] [aria-current="true"]').waitFor();
     await page.locator('[data-epic-row="1"]').getByText('Storage').waitFor();
@@ -351,6 +354,22 @@ try {
     const total = (await epic(page))!.tokens;
     const tokens = page1.locator('[data-epic-tokens]').first();
     assert.equal(Number(await tokens.getAttribute('data-epic-tokens')), total);
+    // The count is a badge only past the warning.
+    const warnAt = (tokens: number) =>
+      page.evaluate(async (tokens) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const config = useStore.getState().config;
+        useStore.setState({ config: { ...config, epic_context_warn_tokens: tokens } });
+        return config.epic_context_warn_tokens as number;
+      }, tokens);
+    assert.equal(await tokens.getAttribute('data-epic-token-level'), 'normal');
+    assert.equal(await tokens.locator('.astryx-badge').count(), 0);
+    const warn = await warnAt(total - 1);
+    await tokens.locator('.astryx-badge[data-variant="warning"]').waitFor();
+    await warnAt(1);
+    await tokens.locator('.astryx-badge[data-variant="error"]').waitFor();
+    await warnAt(warn);
+    await tokens.locator('.astryx-badge').waitFor({ state: 'detached' });
     // Included docs come in link order: the index first, then what it links to.
     const included = page1.locator('[data-epic-docs-included] [data-epic-doc]');
     assert.deepEqual(await included.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-epic-doc'))), [
@@ -561,6 +580,7 @@ try {
     // Edited while it compacts.
     writeFileSync(index, readFileSync(index, 'utf8') + MEANWHILE);
     await page1.locator('[data-epic-compaction="1"][data-compaction-phase="review"]').waitFor({ timeout: 60_000 });
+    await card.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Ready to review' }).waitFor();
     assert.deepEqual(await compactionWindows(), ['E1 compact-1']);
     const review = (await epic(page))!.compaction!;
     const counted = review.counts.find((d) => d.path === 'design.md')!;
@@ -890,7 +910,7 @@ try {
     await confirm.getByRole('checkbox', { name: 'Cancel its unfinished tasks' }).click();
     await confirm.getByRole('button', { name: 'Close epic' }).click();
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
-    await page1.locator('[data-epic-progress]').getByText('1 canceled').waitFor();
+    await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
     // The canceled task moves to Finished.
     const canceled = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
     await page1.locator(`[data-epic-tasks] [data-task-group="finished"] [data-task-row="${canceled.id}"]`).waitFor();

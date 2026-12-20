@@ -228,7 +228,11 @@ try {
     await page.waitForURL(/\/agents\/epics\/4$/);
     const section = page.locator('[data-epic-page="4"] [data-epic-planner]');
     await page.locator('[data-epic-page="4"] [data-epic-planner="running"]').waitFor({ timeout: 30_000 });
-    await page.locator('[data-epic-row="4"] [data-epic-row-planner="running"]').waitFor();
+    const row = page.locator('[data-epic-row="4"] [data-epic-row-planner="running"]');
+    for (const planner of [section, row]) {
+      await planner.getByText('Planner running', { exact: true }).waitFor();
+      assert.equal(await planner.locator('.astryx-badge').count(), 0);
+    }
     const ws = (await planner4())!;
     assert.equal(ws.repo_root, repo);
     await section.locator(`[data-epic-planner-workspace="${ws.id}"]`).waitFor();
@@ -335,7 +339,10 @@ try {
     const section = page.locator('[data-epic-page="4"] [data-epic-planner="stopped"]');
     await section.waitFor({ timeout: 30_000 });
     await panel.waitFor({ state: 'detached' });
-    await page.locator('[data-epic-row="4"] [data-epic-row-planner="stopped"]').waitFor();
+    const row = page.locator('[data-epic-row="4"] [data-epic-row-planner="stopped"]');
+    for (const planner of [section, row]) {
+      await planner.locator('.astryx-badge[data-variant="warning"]', { hasText: 'Planner stopped' }).waitFor();
+    }
     // Its pane is still there to go to.
     await section.locator(`[data-epic-planner-pane="${pane}"]`).waitFor();
     await section.getByRole('button', { name: 'Start new agent' }).click();
@@ -550,6 +557,7 @@ try {
     await page.goto(`${url}/agents/epics/${id}`);
     const section = page.locator(`[data-epic-page="${id}"] [data-epic-planner="failed"]`);
     await section.waitFor({ timeout: 30_000 });
+    await section.locator('.astryx-badge[data-variant="error"]', { hasText: 'Planner setup failed' }).waitFor();
     await page.locator('[data-agents-view]').focus();
     await settled(page);
     await expectAgentsHints(page, ['r: retry planner setup'], ['p:']);
