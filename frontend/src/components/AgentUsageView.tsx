@@ -67,6 +67,14 @@ function LineKey({ color, dash }: { color: string; dash?: string }) {
   );
 }
 
+// The chart's proportions, drawn at its width in pixels so its labels keep their size.
+const CHART_WIDTH = 720;
+const CHART_HEIGHT = 210;
+/** Below this the labels would leave too little of a narrow chart. */
+const MIN_CHART_HEIGHT = 160;
+/** Room for a time label and the gap to the next. */
+const TIME_LABEL_WIDTH = 72;
+
 function UsageChart({
   title,
   timestamps,
@@ -79,21 +87,36 @@ function UsageChart({
   money?: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(CHART_WIDTH);
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    // A hidden chart has no width.
+    const measure = () => setWidth((was) => svg.getBoundingClientRect().width || was);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+  const height = Math.max(MIN_CHART_HEIGHT, (width * CHART_HEIGHT) / CHART_WIDTH);
   const last = timestamps.length - 1;
   const max = Math.max(money ? 0.001 : 1, ...lines.map((line) => line.values[last]));
   const left = 54,
-    right = 696,
+    right = width - 28,
     top = 14,
-    bottom = 176;
+    bottom = height - 34;
   const x = (i: number) => left + (i / Math.max(1, last)) * (right - left);
   const y = (value: number) => bottom - (value / max) * (bottom - top);
   const format = (value: number) => (money ? formatCost(value) : formatTokens(value));
+  const times = right - left < 2 * TIME_LABEL_WIDTH ? [0, last] : [0, Math.floor(last / 2), last];
   const index = hover === null ? last : Math.min(hover, last);
   return (
     <VStack gap={3} className="min-w-0" data-agent-chart={title}>
       <Heading level={3}>{title}</Heading>
       <svg
-        viewBox="0 0 720 210"
+        ref={svgRef}
+        viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={`${title}, running total`}
         tabIndex={0}
@@ -105,7 +128,7 @@ function UsageChart({
         }}
         onPointerMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
-          const position = ((event.clientX - rect.left) / rect.width) * 720;
+          const position = ((event.clientX - rect.left) / rect.width) * width;
           setHover(Math.max(0, Math.min(last, Math.round(((position - left) / (right - left)) * last))));
         }}
         onPointerLeave={() => setHover(null)}
@@ -139,8 +162,8 @@ function UsageChart({
         {hover !== null && (
           <line x1={x(index)} x2={x(index)} y1={top} y2={bottom} stroke="var(--color-text-secondary)" />
         )}
-        {[0, Math.floor(last / 2), last].map((i) => (
-          <text key={i} x={x(i)} y={200} textAnchor="middle" fill="currentColor" fontSize={11}>
+        {times.map((i) => (
+          <text key={i} x={x(i)} y={height - 10} textAnchor="middle" fill="currentColor" fontSize={11}>
             {timeLabel(timestamps[i])}
           </text>
         ))}
@@ -510,7 +533,7 @@ export function AgentUsageView() {
     ) : (
       <>
         <HStack gap={3} wrap="wrap" vAlign="center">
-          <VStack gap={1} className="min-w-0 flex-1">
+          <VStack gap={1} className="min-w-0 flex-1 max-md:min-w-[min(100%,16rem)]">
             <Heading level={2}>
               {selectedPane ? labels.get(selectedPane.pane_id) : 'All agents'}
               {selectedModel && ` · ${modelName(selectedModel)}`}

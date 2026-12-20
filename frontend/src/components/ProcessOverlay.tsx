@@ -22,7 +22,7 @@ import { buildProcessRows } from '@/lib/processTree';
 import { KeyHint, type Hint } from './KeyHint';
 import { PaneUsageTable } from './processes/PaneUsageTable';
 import { ProcessDetails } from './processes/ProcessDetails';
-import { ProcessModeHeader, ScopeToken } from './processes/ProcessModeHeader';
+import { ProcessModeHeader, ProcessSummaryLine, ScopeToken } from './processes/ProcessModeHeader';
 import { PortTable } from './processes/PortTable';
 import { ProcessTree } from './processes/ProcessTree';
 import type { ProcessSignal } from '@/protocol/process-messages';
@@ -451,7 +451,8 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
       <HStack
         gap={3}
         vAlign="center"
-        className="min-w-0 flex-none border-b border-border px-3 py-1.5"
+        wrap={narrow ? 'wrap' : 'nowrap'}
+        className={clsx('min-w-0 flex-none border-b border-border px-3 py-1.5', narrow && 'gap-y-0.5')}
         data-loading-header
       >
         <ProcessModeHeader
@@ -465,8 +466,10 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           icon={<X />}
           variant="ghost"
           size="sm"
+          className={narrow ? 'self-start' : undefined}
           onClick={onClose}
         />
+        {narrow && <ProcessSummaryLine connectionState={connectionState} />}
       </HStack>
       {/* The header has no room for it, and usage is hidden behind the list. */}
       {narrow && scope && (
