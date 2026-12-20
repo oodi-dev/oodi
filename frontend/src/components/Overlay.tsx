@@ -387,11 +387,11 @@ export function Overlay({ sessionId, send, config }: Props) {
                 {canSandbox && (
                   <SegmentedField
                     label="Runs on"
-                    labelTooltip="The Multipass sandbox is a shared Ubuntu VM that sees only the directory you mount."
+                    labelTooltip="The sandbox is a shared Ubuntu VM in Multipass that sees only the directory you mount."
                     value={sandbox.enabled ? 'multipass' : 'local'}
                     options={[
                       { value: 'local', label: 'This machine' },
-                      { value: 'multipass', label: 'Multipass sandbox' },
+                      { value: 'multipass', label: 'Sandbox' },
                     ]}
                     onChange={(value) =>
                       setSandbox({

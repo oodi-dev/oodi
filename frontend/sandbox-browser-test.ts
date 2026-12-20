@@ -83,7 +83,7 @@ try {
   await dialog.getByRole('button', { name: 'About Runs on' }).click();
   await page.getByRole('tooltip').getByText(/only the directory you mount/).waitFor();
   await page.keyboard.press('Escape');
-  await runsOn.getByRole('radio', { name: 'Multipass sandbox' }).click();
+  await runsOn.getByRole('radio', { name: 'Sandbox' }).click();
   assert.equal(await dialog.getByLabel('Mount', { exact: true }).inputValue(), feat);
   await dialog.getByText('The sandbox can change files in this directory on the host.', { exact: true }).waitFor();
   await dialog.getByRole('combobox', { name: 'Shell' }).click();
