@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { command, expectActionKeys, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn } from './browser-test-utils';
+import { command, expectActionKeys, expectSegmentsFit, launchBrowser, pickIn, poll, pressKey, settled, step, tabToIn } from './browser-test-utils';
 import type { EpicView, TaskView, Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -201,11 +201,14 @@ try {
     await tabTo(taskForm.getByRole('textbox', { name: 'Repository' }), 'the repository');
     await type(missing('downstream'));
 
-    // Pickers: arrows and Enter, or Space.
-    const runAs = taskForm.getByRole('combobox', { name: 'Agents run as' });
-    await tabTo(runAs, 'Agents run as');
-    await pick(runAs, 'Terminals', ' ');
-    await runAs.getByText('Terminals').waitFor();
+    // Two options: one Tab stop, and arrows choose.
+    const runAs = taskForm.getByRole('radiogroup', { name: 'Agents run as' });
+    await tabTo(runAs.getByRole('radio', { checked: true }), 'Agents run as');
+    await press('ArrowRight');
+    await press('Home');
+    const terminals = runAs.getByRole('radio', { name: 'Terminals', checked: true });
+    await terminals.waitFor();
+    await expectFocus(terminals, 'Terminals');
 
     // The dependency picker filters as you type.
     // A search field's button, else a combobox.
@@ -442,7 +445,7 @@ try {
     if (!(await reviewer.count())) await form.getByRole('button', { name: 'Add stage' }).click();
     await reviewer.first().waitFor();
     const merging = form.getByRole('combobox', { name: 'Merging' });
-    const questions = review.getByRole('combobox', { name: "Reviewers' questions" });
+    await form.getByRole('checkbox', { name: 'Plan first' }).click();
     for (const width of [320, 360, 375]) {
       await small.setViewportSize({ width, height: 610 });
       await settled(small);
@@ -450,7 +453,6 @@ try {
         [form.getByRole('combobox', { name: 'Profile' }), 'Profile'],
         [form.getByRole('combobox', { name: 'Epic' }), 'Epic'],
         [form.locator('[data-dependency-add] [aria-haspopup]'), 'Wait for'],
-        [questions, "Reviewers' questions"],
         [merging, 'Merging'],
       ] as const) {
         const what = `${name} at ${width}px`;
@@ -484,10 +486,16 @@ try {
         assert(box.chevronWidth > 0 && box.chevron >= 0, `${what}: the chevron is in the trigger`);
         assert(!box.clipped, `${what}: the selection isn't cut off`);
       }
-      // Both menus open by their triggers and pick.
+      for (const name of [
+        'Outcome',
+        'Agents run as',
+        "Planner's questions",
+        "Implementer's questions",
+        "Reviewers' questions",
+      ])
+        await expectSegmentsFit(form.getByRole('radiogroup', { name }), `${name} at ${width}px`);
+      // The menu opens by its trigger and picks.
       for (const [picker, option] of [
-        [questions, 'Ask me'],
-        [questions, "Don't ask me"],
         [merging, 'Merge once checks pass'],
         [merging, 'I merge the pull request'],
       ] as const) {
@@ -502,11 +510,28 @@ try {
         await picker.getByText(option, { exact: true }).waitFor();
       }
     }
-    // With room, they keep their usual width.
+    // With room, it keeps its usual width.
     await small.setViewportSize({ width: 1400, height: 1000 });
     await settled(small);
-    for (const picker of [questions, merging])
-      assert.equal(Math.round(await picker.evaluate((el) => el.closest('.astryx-field')!.getBoundingClientRect().width)), 320);
+    assert.equal(
+      Math.round(await merging.evaluate((el) => el.closest('.astryx-field')!.getBoundingClientRect().width)),
+      320,
+    );
+    // Segmented fields line up with the fields beside them, labels and controls.
+    for (const [segmented, beside] of [
+      ['Agents run as', 'Approval mode'],
+      ["Planner's questions", 'Planner agent'],
+      ["Implementer's questions", 'Implementer agent'],
+    ]) {
+      const rows = (role: 'radiogroup' | 'combobox', name: string) =>
+        form.getByRole(role, { name }).evaluate((el) => {
+          const field = el.closest('.astryx-field')!;
+          const label = field.querySelector('.astryx-field-label')!.getBoundingClientRect();
+          const box = field.getBoundingClientRect();
+          return [label.top, label.bottom, box.top, box.bottom].map(Math.round);
+        });
+      assert.deepEqual(await rows('radiogroup', segmented), await rows('combobox', beside), `${segmented} lines up`);
+    }
     await phone.close();
     await command(page, { type: 'delete_task_profile', name: 'Small phone' });
   });

@@ -576,7 +576,7 @@ const scripts: Record<Demo, () => Promise<void>> = {
     await pace(0.8);
     await click(page.getByRole('option', { name: /acme-api/ }).first());
     await pace(0.8);
-    await click(form.getByRole('switch', { name: 'Plan first' }));
+    await click(form.getByRole('checkbox', { name: 'Plan first' }));
     await pace(1.2);
     // Down to the review stage and merging.
     await wheel(form.getByRole('group', { name: 'Content' }), 480);

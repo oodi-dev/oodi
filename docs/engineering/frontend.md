@@ -44,6 +44,7 @@ Other loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
 `index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
+
 `SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
 in the text color alone, at three levels: lit, half lit, and unlit. Load never
 changes the color. Once its socket drops, the last frame stays, a level dimmer
@@ -51,9 +52,25 @@ and without readings. `useSysStats` keeps one socket and the last minute of
 network samples for all its readers outside React, so the history survives the
 nav's remounts. With no reader, as while the mobile drawer is closed, the socket
 closes and the history pauses.
+
+Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
+except the phone controls. A button shows `isLoading` while its own request runs,
+which keeps its width and focus and ignores presses. `isDisabled` is for other
+reasons, including a request another button sent (**Clean up** and **Clean up
+anyway** in `WorkspacesView`). A `Selector` needs both, as loading alone still
+lets it open.
+
 The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.
+
+A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
+(`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
+Two options with short labels are a `SegmentedField`, which puts Astryx's
+`SegmentedControl` under a visible label. Options can't have descriptions, so
+explain them in its `labelTooltip`. Its labels truncate when it lacks room:
+`expectSegmentsFit` checks them in a browser test at phone width. Two long
+labels stay a `Selector`.
 
 Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
 uses the configured terminal font. Identifiers and code-like chrome go in

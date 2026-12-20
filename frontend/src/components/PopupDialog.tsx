@@ -119,6 +119,7 @@ function OpenPopupDialog({ popup, sessionId, send }: Props) {
           )}
           <IconButton
             label="Close popup"
+            tooltip="Close popup"
             icon={<X />}
             variant="ghost"
             size="sm"

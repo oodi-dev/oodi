@@ -217,7 +217,7 @@ a draft's mode, edit the draft.
    window of its own: the task's [workspace](workspaces.md). A task
    [made from a workspace](workspaces.md#making-it-a-task) skips this and
    works there, its first step going to the workspace's idle agent.
-2. **Plan**, if you turned on **Plan first**. The planner starts in a pane
+2. **Plan**, if you checked **Plan first**. The planner starts in a pane
    beside the window's shell, explores the code without changing files, and
    reports its plan, which the task's steps show. With **Review the plan**, a
    plan reviewer starts under it and checks the plan:

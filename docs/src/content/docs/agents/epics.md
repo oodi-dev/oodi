@@ -386,7 +386,7 @@ oodi epic create 'Search' --from-workspace W12
 
 In the Agents view, the New epic form's **Start a planner** and the epic
 page's **Start planner** do the same as `--planner` and `oodi epic planner
-E3 start`. Turn on **Start a planner** to choose its agent, model, and effort.
+E3 start`. Check **Start a planner** to choose its agent, model, and effort.
 The epic page shows your choices and reuses them when you start a new agent.
 
 On the command line, use `--agent`, `--model`, and `--effort` with

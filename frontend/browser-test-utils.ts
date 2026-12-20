@@ -567,3 +567,26 @@ export async function expectEpicScrollClear(page: Page) {
   assert(result.max > 0, 'epic must scroll');
   assert.deepEqual(result.crossed, [], 'epic paints outside the detail');
 }
+
+/** Picks each of a `SegmentedControl`'s options in turn: they stay in the viewport, with no label cut off. */
+export async function expectSegmentsFit(group: Locator, what: string) {
+  const radios = group.getByRole('radio');
+  const chosen = await radios.evaluateAll((all) => all.findIndex((el) => el.getAttribute('aria-checked') === 'true'));
+  const count = await radios.count();
+  // The chosen one is bolder, so each is checked while chosen. Ends on the original choice.
+  for (let i = 1; i <= count; i++) {
+    const radio = radios.nth((chosen + i) % count);
+    await radio.click();
+    await settled(group.page());
+    assert.equal(await radio.getAttribute('aria-checked'), 'true', `${what}: a click picks an option`);
+    const problem = await group.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      if (box.left < 0 || box.right > innerWidth) return `out of the viewport (${box.left}–${box.right})`;
+      const cut = [...el.querySelectorAll<HTMLElement>('[role="radio"], [role="radio"] *')].find(
+        (part) => part.scrollWidth > part.clientWidth,
+      );
+      return cut && `"${cut.textContent}" is cut off (${cut.scrollWidth} > ${cut.clientWidth})`;
+    });
+    assert(!problem, `${what}: ${problem}`);
+  }
+}

@@ -178,7 +178,14 @@ function PanelCard({ panel, grid, onDismiss }: { panel: OutputPanel; grid: NvimG
           <Text size="sm" color="secondary">
             Any key to dismiss
           </Text>
-          <IconButton label="Dismiss output" icon={<X />} variant="ghost" size="sm" onClick={onDismiss} />
+          <IconButton
+            label="Dismiss output"
+            tooltip="Dismiss output"
+            icon={<X />}
+            variant="ghost"
+            size="sm"
+            onClick={onDismiss}
+          />
         </HStack>
         <VStack className="max-h-80 overflow-y-auto">
           {panel.lines.map((line, i) => (

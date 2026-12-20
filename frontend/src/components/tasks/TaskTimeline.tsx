@@ -521,6 +521,7 @@ export function TaskTimeline({
             <HStack gap={1} vAlign="center" data-timeline-day={day}>
               <IconButton
                 label="Previous day"
+                tooltip="Previous day (←)"
                 data-agent-action="timeline-previous-day"
                 icon={<ChevronLeft />}
                 variant="ghost"
@@ -533,6 +534,7 @@ export function TaskTimeline({
               </Text>
               <IconButton
                 label="Next day"
+                tooltip="Next day (→)"
                 data-agent-action="timeline-next-day"
                 icon={<ChevronRight />}
                 variant="ghost"

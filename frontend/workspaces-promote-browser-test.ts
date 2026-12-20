@@ -212,7 +212,7 @@ try {
     await detail.getByRole('button', { name: 'Cancel task' }).click();
     const confirm = page.getByRole('alertdialog', { name: 'Cancel task T1?' });
     await confirm.waitFor();
-    await confirm.getByRole('switch', { name: 'Keep the workspace' }).click();
+    await confirm.getByRole('checkbox', { name: 'Keep the workspace' }).click();
     await confirm.getByRole('button', { name: 'Cancel task' }).click();
     const canceled = await until(async () => {
       const t = await task(page, 1);
