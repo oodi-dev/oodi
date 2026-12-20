@@ -1135,24 +1135,52 @@ function confirmKill(target: 'pane' | 'window', sessionId: string, send: (msg: C
   const session = store.getSession(sessionId);
   const win = session?.windows[session.active_window];
   if (!session || !win) return;
-  const ask = (title: string, onConfirm: () => void) => store.setOverlay({ mode: 'confirm', title, onConfirm });
+  const ask = (title: string, actionLabel: string, description: string, onConfirm: () => void) =>
+    store.setOverlay({ mode: 'confirm', title, description, actionLabel, onConfirm });
 
   if (target === 'pane' && win.panes.length > 1) {
     const paneId = store.getActivePaneId(sessionId);
-    if (paneId) ask('Kill pane?', () => send({ type: 'kill_pane', session_id: sessionId, pane_id: paneId }));
+    if (paneId)
+      ask('Kill pane?', 'Kill pane', 'Anything running in it stops.', () =>
+        send({ type: 'kill_pane', session_id: sessionId, pane_id: paneId }),
+      );
     return;
   }
-  const msg = (): ClientMessage => {
+  const kill = () => {
     const paneId = store.getActivePaneId(sessionId);
-    return target === 'pane' && paneId
-      ? { type: 'kill_pane', session_id: sessionId, pane_id: paneId }
-      : { type: 'close_window', session_id: sessionId };
+    send(
+      target === 'pane' && paneId
+        ? { type: 'kill_pane', session_id: sessionId, pane_id: paneId }
+        : { type: 'close_window', session_id: sessionId },
+    );
   };
+  const count = win.panes.length;
+  const stops =
+    count === 1 ? 'Anything running in it stops.' : `Its ${count} panes close, and anything running in them stops.`;
   if (session.windows.length > 1) {
-    const what = target === 'pane' ? 'last pane and window' : 'window';
-    ask(`Kill ${what} "${win.name}"?`, () => send(msg()));
+    if (target === 'window') ask(`Kill window "${win.name}"?`, 'Kill window', stops, kill);
+    else
+      ask(
+        `Kill pane and window "${win.name}"?`,
+        'Kill pane and window',
+        `This is the window's last pane. ${stops}`,
+        kill,
+      );
   } else if (store.allSessions.length > 1) {
-    ask(`Kill last ${target} and session "${session.name}"?`, () => send(msg()));
+    if (target === 'window')
+      ask(
+        `Kill window "${win.name}" and session "${session.name}"?`,
+        'Kill window and session',
+        `This is the session's last window. ${stops}`,
+        kill,
+      );
+    else
+      ask(
+        `Kill pane, window "${win.name}", and session "${session.name}"?`,
+        'Kill pane, window, and session',
+        `This is the session's last pane. ${stops}`,
+        kill,
+      );
   } else {
     store.showToast('Cannot kill the last session', 'error');
   }
@@ -1173,7 +1201,9 @@ function confirmRemoveWorktree(paneId: string, send: (msg: ClientMessage) => voi
   const count = panes.filter((p) => p.git?.repo_id === git.repo_id && p.git.worktree_root === git.worktree_root).length;
   store.setOverlay({
     mode: 'confirm',
-    title: `Remove worktree "${worktreeLabel(git)}" and close its ${count === 1 ? 'pane' : `${count} panes`}?`,
+    title: `Remove worktree "${worktreeLabel(git)}"?`,
+    description: `Its folder is deleted and its ${count === 1 ? 'pane closes' : `${count} panes close`}.${git.branch ? ' The branch stays.' : ''}`,
+    actionLabel: 'Remove worktree',
     onConfirm: () => send({ type: 'remove_worktree', pane_id: paneId }),
   });
 }
