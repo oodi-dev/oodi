@@ -287,7 +287,7 @@ try {
     const plain = detail.getByRole('button', { name: 'Clean up', exact: true });
     const anyway = detail.getByRole('button', { name: 'Clean up anyway' });
     const cleanups: boolean[] = [];
-    const answer = Promise.withResolvers<void>();
+    let answer = Promise.withResolvers<void>();
     const actionUrl = '**/api/workspaces/1/action';
     await page.route(actionUrl, async (route) => {
       const action = route.request().postDataJSON() as { type: string; force?: boolean };
@@ -319,7 +319,6 @@ try {
     assert(await hasFocus(plain), 'the answer lost the focus');
     assert.equal(await anyway.getAttribute('aria-disabled'), null);
     assert.deepEqual(cleanups, [false]);
-    await page.unroute(actionUrl);
     // Clean up anyway asks; n refuses.
     await press(page, 'X');
     await confirm.waitFor();
@@ -327,10 +326,17 @@ try {
     await press(page, 'n');
     await confirm.waitFor({ state: 'hidden' });
     assert.equal((await workspace(page, 1))!.phase, 'active');
+    answer = Promise.withResolvers<void>();
     await press(page, 'X');
     await confirm.waitFor();
     await press(page, 'y');
+    await detail.locator('[data-agent-action="workspace-clean-up-anyway"][aria-busy="true"]').waitFor();
+    assert.equal(await plain.getAttribute('aria-busy'), null, 'Clean up loads for Clean up anyway');
+    assert.equal(await plain.getAttribute('aria-disabled'), 'true');
+    answer.resolve();
     await untilWorkspace(page, 1, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
+    assert.deepEqual(cleanups, [false, true]);
+    await page.unroute(actionUrl);
     assert(!existsSync(ws.worktree!), 'the worktree stayed');
     // Kept, as the switch said.
     assert(branches().includes('ws-1'), 'the kept branch was deleted');
