@@ -387,3 +387,8 @@ lint` runs `frontend/scripts/lint-browser-tests.ts`, which fails on `waitForTime
 its line or the one above: a sleep may only check that something doesn't
 happen (`// absence: …`) or inject a delay (`// delay: …`). Polling loops
 belong in `browser-test-utils.ts`, which is exempt.
+
+When a resize crosses 768px, wait for the lists and nav rail that leave or appear
+before measuring. Container queries apply at once, the media query's React changes
+follow, and Astryx's `AppShell` defers the rail (`nav.btm-side-nav`) one more
+render, so boxes read in separate calls can come from different layouts.
