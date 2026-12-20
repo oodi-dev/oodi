@@ -819,7 +819,7 @@ try {
       'language-servers = ["noinit"]',
       '',
     ].join('\n');
-    // The pulse test below needs motion.
+    // The busy dot's test below needs motion on.
     writeConfig(`animations = true\n${lspConfig}`);
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -869,22 +869,14 @@ try {
     await page.mouse.move(0, 0);
     console.log('PASS a tab initializes again after its server restarts');
 
-    // A working server's dot pulses, unless animations are off.
+    // A working server's dot stays still, even with animations on.
     const busy = join(dir, 'busy.stall');
     writeFileSync(busy, 'busy\n');
     await api(`/api/panes/${paneId}/open-editor`, 'POST', { path: busy, line: null, editor: 'native' });
     await waitForText(page, paneId, 'busy\n');
     await dot('busy').waitFor();
-    const pulses = () => dot('busy').evaluate((button) => button.getAnimations({ subtree: true }).length);
-    assert.ok((await pulses()) > 0);
-    writeConfig(`animations = false\n${lspConfig}`);
-    await waitForAsync(page, async () => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      return useStore.getState().config?.animations === false;
-    });
-    await poll(async () => (await pulses()) === 0, { interval: 20 }).catch(() => {});
-    assert.equal(await pulses(), 0);
-    console.log('PASS dots pulse only with animations');
+    assert.equal(await dot('busy').evaluate((button) => button.getAnimations({ subtree: true }).length), 0);
+    console.log("PASS a working server's dot stays still");
 
     // The status is reachable by keyboard: focus shows its tooltip.
     await page.keyboard.press('Shift');
