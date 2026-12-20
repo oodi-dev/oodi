@@ -8,7 +8,6 @@ import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
 import { useControlReconnect } from '../hooks/useControlReconnect';
 import {
   COLS,
-  ROWS,
   cpuDots,
   dotPath,
   fmtRate,
@@ -19,6 +18,7 @@ import {
   PITCH,
   RAIL_COLS,
   railDots,
+  ROWS,
   type Dots,
 } from '../lib/sysStats';
 import { LoadingText } from './LoadingText';

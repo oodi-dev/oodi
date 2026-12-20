@@ -31,7 +31,10 @@ export interface NetworkSample {
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
-/** An SVG path of near-zero-length lines, which round caps draw as dots. WebKit draws the caps of zero-length ones twice. */
+/**
+ * An SVG path of tiny lines, which round caps draw as dots. WebKit draws the
+ * caps of zero-length ones twice, which darkens translucent dots.
+ */
 export function dotPath(dots: Dot[]): string {
   return dots.map(([x, y]) => `M${(x + 0.5) * PITCH} ${(y + 0.5) * PITCH}h.001`).join('');
 }

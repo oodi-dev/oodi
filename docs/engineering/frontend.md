@@ -59,8 +59,8 @@ Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
 uses the configured terminal font. Identifiers and code-like chrome go in
 `.btm-mono` (`index.css`), which also remaps `--font-family-body` and
 `--font-weight-normal` so Astryx inputs and menus inside follow the terminal
-font and weight. It covers the status bar, pane titles, file
-browser, process viewer, Neovim surface, command palette labels, and
+font and weight. It covers the status bar, system stats, pane titles,
+file browser, process viewer, Neovim surface, command palette labels, and
 session/window names; prose, labels, and descriptions stay sans.
 
 Terminal geometry, live mirrors, and file previews retain specialized rendering.
