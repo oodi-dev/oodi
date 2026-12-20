@@ -46,6 +46,14 @@ label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
 A `Spinner` is only for loading, fetching, and submitting. The Health tab has
 one for all its checks, whose rows say "Checking…".
+
+Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`),
+except the phone controls. A button shows `isLoading` while its own request runs,
+which keeps its width and focus and ignores presses. `isDisabled` is for other
+reasons, including a request another button sent (**Clean up** and **Clean up
+anyway** in `WorkspacesView`). A `Selector` needs both, as loading alone still
+lets it open.
+
 The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.

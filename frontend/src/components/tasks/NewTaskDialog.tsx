@@ -444,7 +444,15 @@ export function StageFields({
           value={stage.reviewer ? stage.fixer : 'implementer'}
           onChange={(fixer) => onChange({ fixer: fixer as Fixer })}
         />
-        {onRemove && <IconButton label={`Remove stage ${index + 1}`} icon={<X />} variant="ghost" onClick={onRemove} />}
+        {onRemove && (
+          <IconButton
+            label={`Remove stage ${index + 1}`}
+            tooltip={`Remove stage ${index + 1}`}
+            icon={<X />}
+            variant="ghost"
+            onClick={onRemove}
+          />
+        )}
       </HStack>
     </HStack>
   );
@@ -951,6 +959,7 @@ export function NewTaskForm({
                   {pickedProfile && (
                     <IconButton
                       label={`Delete profile ${pickedProfile}`}
+                      tooltip={`Delete profile ${pickedProfile}`}
                       icon={<Trash2 />}
                       variant="ghost"
                       onClick={() => void deleteProfile(pickedProfile)}

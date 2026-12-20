@@ -137,7 +137,8 @@ interface WorkspacesCtx {
   chatHidden: boolean;
   /** Fit to this screen, when its agent's terminal offers it. */
   fit: { fit: () => void } | null;
-  busy: (type: WorkspaceAction['type']) => boolean;
+  /** What sent the selected workspace's request of this type, while it runs. */
+  busy: (type: WorkspaceAction['type']) => string | undefined;
   refusal: Refusal | undefined;
   agentPane: string | null;
   /** The stale workspaces listed, which Clean up stale takes. */
@@ -203,8 +204,9 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const paneExists = (paneId: string | null | undefined) => !!findPane(paneId);
 
   // Actions awaiting their result, so a second click doesn't send another.
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const sent = useRef(new Set<string>());
+  // Each has what sent it: cleanups name their key table action, as only its button shows loading.
+  const sent = useRef(new Map<string, string>());
+  const [busy, setBusy] = useState<ReadonlyMap<string, string>>(sent.current);
   // Refused cleanups by workspace, to clean up anyway or keep.
   const [refusals, setRefusals] = useState<ReadonlyMap<number, Refusal>>(new Map());
   const setRefusal = (id: number, refusal: Refusal | null) =>
@@ -228,26 +230,27 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   // The workspace being made a task.
   const [promoting, setPromoting] = useState<number | null>(null);
 
-  const act = async (id: number, action: WorkspaceAction) => {
+  const act = async (id: number, action: WorkspaceAction, by: string = action.type) => {
     const key = `${id}:${action.type}`;
     if (sent.current.has(key)) return null;
-    sent.current.add(key);
-    setBusy(new Set(sent.current));
+    sent.current.set(key, by);
+    setBusy(new Map(sent.current));
     try {
       return await workspaceAction(id, action);
     } finally {
       sent.current.delete(key);
-      setBusy(new Set(sent.current));
+      setBusy(new Map(sent.current));
     }
   };
 
   /** Cleans up each in turn; refusals are kept on each workspace, to force or keep. */
   const cleanUp = async (ids: number[], force: boolean, keepBranch: boolean, batch = false) => {
+    const by = batch ? 'workspaces-clean-up-stale' : force ? 'workspace-clean-up-anyway' : 'workspace-clean-up';
     let cleaned = 0;
     let failed = 0;
     const refused: number[] = [];
     for (const id of ids) {
-      const result = await act(id, { type: 'clean_up', force, keep_branch: keepBranch });
+      const result = await act(id, { type: 'clean_up', force, keep_branch: keepBranch }, by);
       // Already under way.
       if (!result) continue;
       if (result.ok) {
@@ -363,7 +366,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     chatHidden: !!agentPane && agentChat && chatHidden.has(agentPane),
     fit: agentPane && !(agentChat && !chatHidden.has(agentPane)) ? agentClaim : null,
     can: allowed(selected, epicState(selected)),
-    busy: (type) => !!selected && busy.has(`${selected.id}:${type}`),
+    busy: (type) => (selected ? busy.get(`${selected.id}:${type}`) : undefined),
     // Only while it can still be cleaned up: one cleaned up elsewhere (the CLI) drops it.
     refusal: selected && allowed(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
     agentPane,
@@ -484,7 +487,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'workspace-promote',
       keys: ['t'],
       label: 'make a task',
-      when: (ctx) => ctx.can.promote && !ctx.busy('promote'),
+      when: (ctx) => ctx.can.promote,
       run: (ctx) => setPromoting(ctx.selected!.id),
     },
     {
@@ -799,7 +802,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
               now={now}
               stale={isStale(selected, staleDays, now)}
               can={ctx.can}
-              isBusy={ctx.busy}
+              busy={ctx.busy}
               refusal={ctx.refusal}
               keepBranch={keepsBranch}
               agentPane={agentPane}
@@ -937,7 +940,7 @@ interface DetailProps {
   now: number;
   stale: boolean;
   can: Allowed;
-  isBusy: (type: WorkspaceAction['type']) => boolean;
+  busy: WorkspacesCtx['busy'];
   refusal: Refusal | undefined;
   keepBranch: boolean;
   agentPane: string | null;
@@ -956,7 +959,7 @@ function WorkspaceDetail({
   now,
   stale,
   can,
-  isBusy,
+  busy,
   refusal,
   keepBranch,
   agentPane,
@@ -968,6 +971,7 @@ function WorkspaceDetail({
   send,
   back,
 }: DetailProps) {
+  const cleanUpBy = busy('clean_up');
   const cleanedUp = ws.phase === 'cleaned_up';
   const standalone = ws.owner == null;
   const task = ownerTask(ws);
@@ -1105,7 +1109,8 @@ function WorkspaceDetail({
               label="Clean up anyway"
               size="sm"
               variant="destructive"
-              isDisabled={isBusy('clean_up')}
+              isLoading={cleanUpBy === 'workspace-clean-up-anyway'}
+              isDisabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up-anyway'}
               data-agent-action="workspace-clean-up-anyway"
               onClick={() => run('workspace-clean-up-anyway')}
             />
@@ -1123,7 +1128,7 @@ function WorkspaceDetail({
             label="Open"
             size="sm"
             variant="primary"
-            isDisabled={isBusy('open')}
+            isLoading={!!busy('open')}
             data-agent-action="workspace-go"
             onClick={() => run('workspace-go')}
           />
@@ -1138,7 +1143,6 @@ function WorkspaceDetail({
                 ? 'A task needs a branch: switch the worktree to one first.'
                 : 'Hands the workspace to a new task, which carries on from its branch and ends in a pull request. Its agent takes the first step if it can.'
             }
-            isDisabled={isBusy('promote')}
             data-agent-action="workspace-promote"
             onClick={() => run('workspace-promote')}
           />
@@ -1148,7 +1152,7 @@ function WorkspaceDetail({
             label="Retry"
             size="sm"
             variant="secondary"
-            isDisabled={isBusy('retry')}
+            isLoading={!!busy('retry')}
             data-agent-action="workspace-retry"
             onClick={() => run('workspace-retry')}
           />
@@ -1160,7 +1164,8 @@ function WorkspaceDetail({
               size="sm"
               variant="secondary"
               tooltip="Refused while it has uncommitted changes, commits no other branch has, or programs running."
-              isDisabled={isBusy('clean_up')}
+              isLoading={cleanUpBy === 'workspace-clean-up'}
+              isDisabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up'}
               data-agent-action="workspace-clean-up"
               onClick={() => run('workspace-clean-up')}
             />
@@ -1180,7 +1185,7 @@ function WorkspaceDetail({
             label="Delete"
             size="sm"
             variant="ghost"
-            isDisabled={isBusy('delete')}
+            isLoading={!!busy('delete')}
             data-agent-action="workspace-delete"
             onClick={() => run('workspace-delete')}
           />

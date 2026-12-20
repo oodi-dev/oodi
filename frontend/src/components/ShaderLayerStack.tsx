@@ -76,6 +76,7 @@ function ShaderLayerCard({
           />
           <IconButton
             label={`Move ${name.toLowerCase()} up`}
+            tooltip={`Move ${name.toLowerCase()} up`}
             icon={<ArrowUp />}
             variant="ghost"
             isDisabled={index === 0}
@@ -83,12 +84,19 @@ function ShaderLayerCard({
           />
           <IconButton
             label={`Move ${name.toLowerCase()} down`}
+            tooltip={`Move ${name.toLowerCase()} down`}
             icon={<ArrowDown />}
             variant="ghost"
             isDisabled={index === count - 1}
             onClick={() => onMove(1)}
           />
-          <IconButton label={`Remove ${name.toLowerCase()}`} icon={<Trash2 />} variant="ghost" onClick={onRemove} />
+          <IconButton
+            label={`Remove ${name.toLowerCase()}`}
+            tooltip={`Remove ${name.toLowerCase()}`}
+            icon={<Trash2 />}
+            variant="ghost"
+            onClick={onRemove}
+          />
         </HStack>
         {shader && (
           <Text type="supporting">

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
 import type { Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -281,18 +281,62 @@ try {
     await press(page, 'x');
     await refusal.locator('[data-workspace-reason="changes"]').waitFor();
     assert.equal(await refusal.locator('[data-workspace-reason="commits"]').count(), 0);
-    // Clean up anyway asks; n refuses.
     const confirm = page.getByRole('alertdialog');
+    // Both send a cleanup, but only the pressed button loads, and neither sends another meanwhile.
+    const detail = page.locator('[data-workspace-detail="1"]');
+    const plain = detail.getByRole('button', { name: 'Clean up', exact: true });
+    const anyway = detail.getByRole('button', { name: 'Clean up anyway' });
+    const cleanups: boolean[] = [];
+    let answer = Promise.withResolvers<void>();
+    const actionUrl = '**/api/workspaces/1/action';
+    await page.route(actionUrl, async (route) => {
+      const action = route.request().postDataJSON() as { type: string; force?: boolean };
+      if (action.type === 'clean_up') {
+        cleanups.push(!!action.force);
+        await answer.promise;
+      }
+      await route.continue();
+    });
+    const width = () => plain.evaluate((button) => button.getBoundingClientRect().width);
+    const idleWidth = await width();
+    await plain.focus();
+    await page.keyboard.press('Enter');
+    await detail.locator('[data-agent-action="workspace-clean-up"][aria-busy="true"]').waitFor();
+    assert.equal(await anyway.getAttribute('aria-busy'), null, 'the other button loads too');
+    assert.equal(await anyway.getAttribute('aria-disabled'), 'true');
+    assert.equal(await width(), idleWidth, 'loading changed the width');
+    // Forced, as Playwright waits for a disabled button.
+    await plain.click({ force: true });
+    await anyway.click({ force: true });
+    await plain.focus();
+    for (const key of ['Enter', 'x', 'X']) await press(page, key);
+    assert.equal(await confirm.count(), 0, 'X asked while cleaning up');
+    assert(await hasFocus(plain), 'loading lost the focus');
+    await expectHints(page, ['K: keep it'], ['x:', 'X:']);
+    assert((await expectActionKeys(page)).includes('workspace-clean-up'));
+    answer.resolve();
+    await detail.locator('[data-agent-action="workspace-clean-up"]:not([aria-busy])').waitFor();
+    assert(await hasFocus(plain), 'the answer lost the focus');
+    assert.equal(await anyway.getAttribute('aria-disabled'), null);
+    assert.deepEqual(cleanups, [false]);
+    // Clean up anyway asks; n refuses.
     await press(page, 'X');
     await confirm.waitFor();
     assert.match(await confirm.innerText(), /uncommitted change/);
     await press(page, 'n');
     await confirm.waitFor({ state: 'hidden' });
     assert.equal((await workspace(page, 1))!.phase, 'active');
+    answer = Promise.withResolvers<void>();
     await press(page, 'X');
     await confirm.waitFor();
     await press(page, 'y');
+    await detail.locator('[data-agent-action="workspace-clean-up-anyway"][aria-busy="true"]').waitFor();
+    assert.equal(await plain.getAttribute('aria-busy'), null, 'Clean up loads for Clean up anyway');
+    assert.equal(await plain.getAttribute('aria-disabled'), 'true');
+    answer.resolve();
     await untilWorkspace(page, 1, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
+    assert.deepEqual(cleanups, [false, true]);
+    await page.unroute(actionUrl);
     assert(!existsSync(ws.worktree!), 'the worktree stayed');
     // Kept, as the switch said.
     assert(branches().includes('ws-1'), 'the kept branch was deleted');
