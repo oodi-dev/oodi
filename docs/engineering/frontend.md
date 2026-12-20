@@ -113,6 +113,7 @@ replaces its guesses only while they are before the caret, and stops when
 wterm empties the field. Other keys empty it. An edit deleting a grapheme of
 several code points is undone instead, since shells delete those differently
 (fish a grapheme per Backspace, bash a code point).
+
 Below 768px (`NARROW_QUERY`, `max-md:`), a row whose name shares its line with
 tokens or controls gives them a line of their own below, and a field's picker
 goes below the field: `tokenLine` in `SessionSwitcher`, doc rows in `EpicPage`,
