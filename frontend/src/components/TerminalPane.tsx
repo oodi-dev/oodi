@@ -13,6 +13,7 @@ import { findPaneBorderStyle } from '../lib/paneSwitchBorder';
 import { PaneBorderDraw } from './PaneBorderDraw';
 import { useLatexScan, type PaneLatexMatch } from '../lib/latexScan';
 import { LatexOverlay } from './LatexOverlay';
+import { LoadingText } from './LoadingText';
 import { PaneWidget } from './PaneWidget';
 import { PaneSearch } from './PaneSearch';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
@@ -384,16 +385,9 @@ export function TerminalPane({
       }}
     >
       {connection !== 'connected' && (slowConnection || connectionError) && (
-        <div
-          role="status"
-          className={clsx(
-            'absolute inset-0 flex items-center justify-center text-sm text-secondary',
-            animations && 'animate-pulse',
-          )}
-          style={{ zIndex: 30 }}
-        >
+        <LoadingText isLoading={!connectionError} className="absolute inset-0 justify-center" style={{ zIndex: 30 }}>
           {connectionError ?? CONNECTION_STATE_LABEL[connection]}
-        </div>
+        </LoadingText>
       )}
       {showTitle && (
         <PaneTitleBar

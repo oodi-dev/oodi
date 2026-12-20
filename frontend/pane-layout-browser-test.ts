@@ -378,6 +378,7 @@ try {
   await page.keyboard.press('"');
   const connecting = page.locator('[data-pane-id] > [role="status"]', { hasText: 'Connecting…' });
   await connecting.waitFor();
+  assert.equal(await connecting.locator('.astryx-spinner').count(), 1);
   slowPanes = false;
   await connecting.waitFor({ state: 'detached' });
   await settled();

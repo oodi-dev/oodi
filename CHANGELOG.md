@@ -26,6 +26,9 @@ actions, saved state, and API types can change in any release.
   actions, and commands name the action in their title and button, such as
   "Kill pane?" with **Kill pane**, instead of "Confirm action"
   ([#520](https://github.com/oodi-dev/oodi/pull/520)).
+- Loading and reconnecting show a small spinner beside still text instead of
+  pulsing text. Connection errors show their text alone
+  ([#524](https://github.com/oodi-dev/oodi/pull/524)).
 
 ## [0.0.259] - 2026-12-19
 

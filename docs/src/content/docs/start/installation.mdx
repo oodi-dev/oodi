@@ -133,7 +133,7 @@ systemd) that starts at login and restarts after a crash:
 
 ```sh
 oodi install              # install and start on 127.0.0.1:8004
-oodi --port 8005 install  # bake command-line options into the service
+oodi --port 8014 install  # bake command-line options into the service
 oodi install --print      # print the unit without installing it
 oodi restart              # restart the service, ending its shells
 oodi uninstall            # stop and remove the service
@@ -330,7 +330,7 @@ file that's still missing counts as empty.
    another port first, where browsers and proxies don't look for it:
 
    ```sh
-   oodi --no-browser --port 8014   # with your --profile
+   oodi --no-browser --port 8099   # with your --profile
    ```
 
    It must not print `failed to load config`. In another terminal, `oodi task list`
@@ -340,7 +340,7 @@ file that's still missing counts as empty.
    server with `Ctrl+C`.
 
 8. Start it as before. For the service, run `install` with the options you noted,
-   such as `oodi --profile work --port 8005 install`. Retry the other tasks when
+   such as `oodi --profile work --port 8014 install`. Retry the other tasks when
    you're ready. If a task's pane is gone, restart its step.
 
 With Home Manager, do steps 1 to 5 before you activate the configuration with

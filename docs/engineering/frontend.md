@@ -34,12 +34,18 @@ non-semantic ones (`blue` for an epic's number or the Admin role), and for
 window counts. Other states and metadata are supporting `Text`.
 Confirmations name their action in the title and the button ("Kill pane?",
 "Kill pane"), with the consequences in the description.
-Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
+Loading and reconnecting show a small spinner beside still text, as
+`LoadingText` draws it: the text is the `status` and the spinner is hidden from
+screen readers, so it is announced once. An error in its place has no spinner
+(`isLoading={false}`), and the nav's rail has only the spinner (`isCompact`).
+Show one spinner per view: a `data-loading-header` drops its own while the body
+below it shows one (`index.css`), and `SysStatBar` while the frame reconnects.
+Other loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
 `index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
-A `Spinner` is for loading, fetching, and submitting, at most one per view: the
-Health tab has one for all its checks, whose rows say "Checking…".
+A `Spinner` is only for loading, fetching, and submitting. The Health tab has
+one for all its checks, whose rows say "Checking…".
 The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.

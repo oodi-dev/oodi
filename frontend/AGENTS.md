@@ -13,8 +13,9 @@ and socket connections when changing navigation.
 - Keep essential text visible, including confirmations and empty states.
   Put detailed explanations in a field's `labelTooltip` or an `InfoTip`
   beside other labels.
-- Use the shared sizes in `src/lib/dialogSize.ts` for dialogs and Astryx's
-  `Spinner` with an accessible name for loading indicators.
+- Use the shared sizes in `src/lib/dialogSize.ts` for dialogs,
+  `LoadingText` for loading and connection states in a line of text, and
+  Astryx's `Spinner` with an accessible name for other loading indicators.
 
 ## Styling and rendering
 
