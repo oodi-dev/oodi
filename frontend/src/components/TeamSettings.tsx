@@ -308,7 +308,7 @@ export function MembersSettings({ me }: { me: TeamMe }) {
                 label={
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <Text>{self ? `${member.name} (you)` : member.name}</Text>
-                    {member.role === 'admin' && <Badge label="Admin" variant="info" />}
+                    {member.role === 'admin' && <Badge label="Admin" variant="blue" />}
                     {member.disabled && <Badge label="Disabled" variant="warning" />}
                     {member.suspended && <Badge label="Suspended" variant="warning" />}
                   </HStack>
@@ -485,12 +485,12 @@ function PasskeyRow({
   );
 }
 
-/** One agent's setup, summed up: set up, needs setup, or not found. */
-function agentState(agent: AgentSkill): { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' } {
+/** One agent's setup, summed up: set up, needs setup, or not found. A `variant` marks one to act on. */
+function agentState(agent: AgentSkill): { label: string; variant?: 'warning' | 'error' } {
   const parts = [agent.skill, agent.context_hook, agent.status_hooks].filter((part) => part !== null);
   if (parts.some((part) => part.state === 'error')) return { label: 'Error', variant: 'error' };
-  if (parts.every((part) => part.state === 'current')) return { label: 'Set up', variant: 'success' };
-  if (!agent.found) return { label: 'Not found', variant: 'neutral' };
+  if (parts.every((part) => part.state === 'current')) return { label: 'Set up' };
+  if (!agent.found) return { label: 'Not found' };
   if (parts.some((part) => part.state === 'foreign')) return { label: 'Not oodi’s', variant: 'warning' };
   return { label: 'Needs setup', variant: 'warning' };
 }
@@ -528,7 +528,13 @@ function HomeSection({ home }: { home: string }) {
                 label={
                   <HStack gap={2} vAlign="center">
                     <Text>{cliLabel(agent.agent)}</Text>
-                    <Badge label={state.label} variant={state.variant} />
+                    {state.variant ? (
+                      <Badge label={state.label} variant={state.variant} />
+                    ) : (
+                      <Text type="supporting" color="secondary">
+                        {state.label}
+                      </Text>
+                    )}
                   </HStack>
                 }
               />

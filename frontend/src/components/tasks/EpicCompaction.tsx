@@ -20,8 +20,6 @@ interface CompactionReview {
   meanwhile: GitCommitDiffResult | null;
 }
 
-const PHASE_BADGE = { starting: 'neutral', running: 'info', review: 'success', closing: 'neutral' } as const;
-
 export async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { cache: 'no-store' });
   if (!response.ok) throw new Error((await response.text()) || response.statusText);
@@ -205,7 +203,13 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
         <Text type="supporting" color="secondary" className="btm-mono">
           {branch}
         </Text>
-        <Badge label={COMPACTION_PHASE_LABELS[compaction.phase]} variant={PHASE_BADGE[compaction.phase]} />
+        {review ? (
+          <Badge label={COMPACTION_PHASE_LABELS.review} variant="warning" />
+        ) : (
+          <Text type="supporting" color="secondary">
+            {COMPACTION_PHASE_LABELS[compaction.phase]}
+          </Text>
+        )}
         <InfoTip
           label="About compaction"
           content={`An agent rewrites ${what} shorter in a Git worktree of the folder, keeping decisions, interfaces, and open questions. Nothing reaches a prompt until you accept: Accept merges it as one commit, keeping edits made meanwhile, and Revert in the history undoes it.`}
