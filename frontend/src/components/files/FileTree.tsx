@@ -126,7 +126,7 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
           );
         })}
         {visible.length === 0 && (
-          <Placeholder>{emptyText(entries, isFilterActive ? filterQuery : '', showDotFiles)}</Placeholder>
+          <Placeholder>{emptyText(entries, isFilterActive ? filterQuery : '', showDotFiles, showIgnored)}</Placeholder>
         )}
       </div>
     </ScrollableArea>
@@ -134,7 +134,7 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
 }
 
 /** Why no row shows, and what to do next. */
-function emptyText(entries: FileEntry[], query: string, showDotFiles: boolean): ReactNode {
+function emptyText(entries: FileEntry[], query: string, showDotFiles: boolean, showIgnored: boolean): ReactNode {
   if (query && entries.length) return `No files match “${query}”.`;
   if (!entries.length)
     return (
@@ -143,6 +143,13 @@ function emptyText(entries: FileEntry[], query: string, showDotFiles: boolean): 
       </>
     );
   const dotFiles = !showDotFiles && entries.some((entry) => entry.name.startsWith('.'));
+  const ignored = !showIgnored && entries.some((entry) => entry.is_ignored);
+  if (dotFiles && ignored)
+    return (
+      <>
+        Only dotfiles and ignored files here. Press <KeyCap keys="." /> and <KeyCap keys="i" /> to show them.
+      </>
+    );
   return (
     <>
       {dotFiles ? 'Only dotfiles here. Press ' : 'Only ignored files here. Press '}

@@ -12,6 +12,8 @@ const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oodi-file-filter-')));
 for (const name of ['alpha', 'beta', 'gamma']) writeFileSync(join(dir, `${name}.txt`), `${name} body\n`);
 mkdirSync(join(dir, 'zz-empty'));
+mkdirSync(join(dir, 'zz-hidden'));
+writeFileSync(join(dir, 'zz-hidden', '.env'), 'X=1\n');
 
 const created = await fetch(`${url}/api/sessions`, {
   method: 'POST',
@@ -227,6 +229,17 @@ try {
     await list.getByText('Empty directory. Press a to add a file.').waitFor();
     assert.equal(await list.getByText(/match/).count(), 0);
     await neutral();
+  });
+
+  await step('a folder of dotfiles says how to show them', async () => {
+    await page.keyboard.press('h');
+    await focus('zz-hidden');
+    await page.keyboard.press('l');
+    await list.getByText('Only dotfiles here. Press . to show them.').waitFor();
+    await page.keyboard.press('.');
+    await list.getByText('.env').waitFor();
+    await page.keyboard.press('.');
+    await list.getByText('Only dotfiles here. Press . to show them.').waitFor();
   });
 
   await step('Ctrl+Enter inserts the focused match and Enter opens a matching file', async () => {
