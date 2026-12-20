@@ -834,8 +834,10 @@ function EpicDocs({
       label={<Text className="btm-mono [overflow-wrap:anywhere]">{doc.path}</Text>}
       description={doc.first_line || undefined}
       onClick={() => run('epic-doc-open', scoped(doc.path))}
+      // On narrow screens `endContent` wraps below the name.
+      className="max-md:flex-wrap max-md:gap-y-1 max-md:*:last:basis-full"
       endContent={
-        <HStack gap={3} vAlign="center" className="shrink-0">
+        <HStack gap={3} vAlign="center" className="shrink-0 max-md:shrink max-md:flex-wrap max-md:gap-x-1.5">
           <Text type="supporting" color="secondary" hasTabularNumbers data-epic-doc-tokens={doc.tokens}>
             {formatTokens(doc.tokens)}
           </Text>
@@ -886,7 +888,7 @@ function EpicDocs({
         density="compact"
         data-epic-docs-included
         header={
-          <HStack gap={2} vAlign="center">
+          <HStack gap={2} vAlign="center" wrap="wrap">
             <Text type="label">Included</Text>
             <InfoTip
               label="About included docs"
