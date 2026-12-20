@@ -41,6 +41,20 @@ actions, saved state, and API types can change in any release.
   network has a plot of its last minute, with upload above the line and
   download below it, and cores sharing a CPU bar show the busiest of them
   ([#526](https://github.com/oodi-dev/oodi/pull/526)).
+- A compaction that's ready to review also has a warning badge in the list of
+  epics and beside **Compaction** in the epic's header.
+- **Clean up stale** shows a spinner until every workspace is done, and can't
+  start twice. While a review is removed from a task, its button shows a
+  spinner and the others are disabled instead of all disappearing.
+
+### Fixed
+
+- The keyboard's focus outline shows on all sides of a list's rows, and the
+  headers of task groups use the same outline.
+- Files and Git show one spinner while they connect, the "Connection lost"
+  dialog has one, and a chat's tool call that waits for your permission shows
+  a clock instead.
+- The process viewer no longer says "No processes" while it connects.
 
 ## [0.0.259] - 2026-12-19
 

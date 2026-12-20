@@ -23,6 +23,9 @@ try {
       socket.connectToServer();
     });
     return {
+      hold: () => {
+        held = true;
+      },
       drop: async () => {
         held = true;
         await last!.close();
@@ -92,6 +95,30 @@ try {
   assert.equal(await status.innerText(), '—');
   await setControl(false);
 
+  // The blocking dialog, before and after a connection.
+  const setBlocked = (state: 'connecting' | 'reconnecting', outage: { resumed: boolean; failures: number } | null) =>
+    page.evaluate(
+      async ({ state, outage }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().setControlConnectionState(state, outage && { ...outage, blocking: true });
+      },
+      { state, outage },
+    );
+  for (const [title, text, state, outage] of [
+    ['Connection lost', 'Reconnecting…', 'reconnecting', { resumed: false, failures: 1 }],
+    ['Connecting', 'Connecting…', 'connecting', null],
+    ['Reconnecting…', null, 'reconnecting', { resumed: true, failures: 0 }],
+  ] as const) {
+    await setBlocked(state, outage);
+    const dialog = page.getByRole('alertdialog', { name: title, exact: true });
+    await dialog.waitFor();
+    if (text) await dialog.getByRole('status').getByText(text, { exact: true }).waitFor();
+    assert.equal(await spinners(dialog).count(), 1, `${title} shows one spinner`);
+    await setControl(false);
+    await dialog.waitFor({ state: 'detached' });
+  }
+  console.log('PASS the connection dialog shows a spinner beside its state');
+
   stats.release();
   await nav.locator('[data-sys-stats]').getByRole('img').first().waitFor();
   console.log('PASS the side nav shows one spinner while the app reconnects too');
@@ -125,6 +152,59 @@ try {
   await page.keyboard.press('Escape');
   await header.waitFor({ state: 'detached' });
 
+  // Files and Git while they connect: one spinner, in the list, beside an empty preview.
+  const openFiles = (mode: string) =>
+    page.evaluate(async (mode) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.setFileBrowserOpen(true, null, [...state.terminals.keys()][0], mode);
+    }, mode);
+  /** Without the list, the preview takes the spinner. */
+  const expectInPreview = async (preview: Locator) => {
+    const setFullscreen = (on: boolean) =>
+      page.evaluate(async (on) => {
+        const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+        useFileStore.getState().setPreviewFullscreen(on);
+      }, on);
+    await setFullscreen(true);
+    await poll(async () => (await spinners(preview).count()) === 1);
+    assert.equal(await spinners(overlay).count(), 1);
+    await setFullscreen(false);
+    await poll(async () => (await spinners(preview).count()) === 0);
+  };
+  for (const mode of ['files', 'git']) {
+    files.hold();
+    await openFiles(mode);
+    const loading = overlay.getByRole('status').getByText('Loading…', { exact: true });
+    await loading.waitFor();
+    await settled(page);
+    assert.equal(await spinners(overlay).count(), 1, `${mode} shows one spinner`);
+    assert.equal(await spinners(header).count(), 0);
+    const preview = overlay.locator('.file-preview-content');
+    assert.equal(await preview.innerText(), '', `${mode}'s preview is empty`);
+    await expectInPreview(preview);
+    files.release();
+    await loading.waitFor({ state: 'detached' });
+    if (mode === 'git') {
+      // The log's preview has nothing to select before the log is there. Its own load ends first.
+      await waitForAsync(page, async () => {
+        const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+        return useFileStore.getState().gitLog !== null;
+      });
+      await page.evaluate(async () => {
+        const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+        useFileStore.setState({ gitView: 'log', gitLog: null });
+      });
+      await overlay.getByRole('status').getByText('Loading history…', { exact: true }).waitFor();
+      assert.equal(await spinners(overlay).count(), 1);
+      assert.equal(await preview.innerText(), '');
+      await expectInPreview(preview);
+    }
+    await page.keyboard.press('Escape');
+    await header.waitFor({ state: 'detached' });
+  }
+  console.log('PASS files and Git show one spinner while they connect');
+
   // Process viewer, whose ports have a loading state too.
   const processes = await holdable(/\/ws\/processes$/, true);
   await page.evaluate(async () => {
@@ -134,15 +214,21 @@ try {
   });
   const connecting = header.getByRole('status').getByText('Connecting…', { exact: true });
   await connecting.waitFor();
-  assert.equal(await spinners(overlay).count(), 1);
-  assert.equal(await spinners(header).count(), 1);
-  await page.keyboard.press('p');
-  await overlay.getByText('Loading ports', { exact: true }).waitFor();
-  assert.equal(await spinners(overlay).count(), 1);
-  assert.equal(await spinners(header).count(), 0);
-  assert(await connecting.isVisible());
+  const count = header.locator('[data-process-count]');
+  // Nothing is known yet, so neither an empty list nor a count.
+  for (const text of ['Loading processes', 'Loading ports']) {
+    await overlay.getByRole('status').getByText(text, { exact: true }).waitFor();
+    assert.equal(await spinners(overlay).count(), 1);
+    assert.equal(await spinners(header).count(), 0);
+    assert(await connecting.isVisible());
+    assert.equal(await overlay.getByText(/^No (processes|ports)$/).count(), 0);
+    assert.equal(await count.count(), 0);
+    await page.keyboard.press('p');
+  }
   processes.release();
   await connecting.waitFor({ state: 'detached' });
+  await overlay.locator('[data-process-pid]').first().waitFor();
+  assert(Number(await count.innerText()) > 0);
   await page.keyboard.press('Escape');
   await header.waitFor({ state: 'detached' });
   console.log('PASS the process viewer shows one spinner while it connects');

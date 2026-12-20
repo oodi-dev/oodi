@@ -309,7 +309,8 @@ getting its entry. **Compact all**
 covers `log.md` only while it's included in full.
 
 Once its turn ends, oodi commits what it left, and the Compaction section shows
-the diff with each doc's tokens before and after:
+the diff with each doc's tokens before and after. Until you accept or discard it,
+a badge marks the epic in the list and in its header:
 
 - **Accept** merges the diff shown into the folder as one commit, keeping
   edits made meanwhile, and task entries added to `log.md` meanwhile follow

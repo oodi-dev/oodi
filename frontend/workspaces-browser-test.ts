@@ -434,6 +434,76 @@ try {
     assert((await expectActionKeys(page)).includes('workspace-delete'));
   });
 
+  await step('Clean up stale loads until every workspace is done, and starts once', async () => {
+    const ids: number[] = [];
+    for (const title of ['Gamma', 'Delta', 'Epsilon']) {
+      const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      ids.push(created.body.id as number);
+    }
+    const staleGroup = page.locator('[data-workspace-group="stale"]');
+    for (const id of ids) {
+      await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
+      await poll(async () => (await rest('GET', `/api/workspaces/${id}`)).body.stale === true, {
+        message: 'the server never called it stale',
+      });
+    }
+    // Each cleanup waits to be let through.
+    const cleanups: number[] = [];
+    const held: (() => void)[] = [];
+    const actions = '**/api/workspaces/*/action';
+    await page.route(actions, async (route) => {
+      if (route.request().postDataJSON().type !== 'clean_up') return route.continue();
+      cleanups.push(Number(/workspaces\/(\d+)\//.exec(route.request().url())![1]));
+      await new Promise<void>((resolve) => held.push(resolve));
+      await route.continue();
+    });
+    const button = staleGroup.getByRole('button', { name: 'Clean up stale' });
+    const confirm = page.getByRole('alertdialog');
+    const view = page.locator('[data-agents-view]');
+    await view.focus();
+    await press(page, 'S');
+    await confirm.waitFor();
+    await press(page, 'y');
+    await confirm.waitFor({ state: 'hidden' });
+    /** Neither the button nor its key asks again. */
+    const expectLoading = async (count: number) => {
+      await poll(() => cleanups.length === count, { message: () => `cleanups: ${cleanups}` });
+      await settled(page);
+      assert.equal(await button.getAttribute('aria-busy'), 'true', `loading during cleanup ${count}`);
+      await button.click({ force: true });
+      await view.focus();
+      await press(page, 'S');
+      assert.equal(await confirm.count(), 0, 'it asked again');
+      await expectHints(page, ['v: hide stale'], ['S:']);
+    };
+    await expectLoading(1);
+    held[0]();
+    await expectLoading(2);
+    // Also on coming back to the page.
+    const go = (to: string) =>
+      page.evaluate(async (to) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        useStore.getState().navigateFn(to);
+      }, to);
+    await go('/agents/tasks');
+    await button.waitFor({ state: 'detached' });
+    await go('/agents/workspaces');
+    await button.waitFor();
+    await expectLoading(2);
+    held[1]();
+    await expectLoading(3);
+    held[2]();
+    await staleGroup.waitFor({ state: 'detached' });
+    assert.deepEqual(cleanups.toSorted(), ids.toSorted(), 'each was cleaned up once');
+    for (const id of ids) await untilWorkspace(page, id, (ws) => ws.phase === 'cleaned_up', 'not cleaned up');
+    await waitForAsync(page, async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return !useStore.getState().cleaningUpStale;
+    });
+    await page.unroute(actions);
+  });
+
   await step('a commit or a staged change rechecks it unselected', async () => {
     const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'Watched' });
     const id = created.body.id as number;

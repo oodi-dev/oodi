@@ -231,7 +231,16 @@ export function BranchChanges({ cwd, context, step }: { cwd: string; context: nu
   );
 }
 
-export function GitCommitDiffPreview({ branch, step }: { branch?: GitComparison; step?: StepRange }) {
+export function GitCommitDiffPreview({
+  branch,
+  step,
+  isListShown = false,
+}: {
+  branch?: GitComparison;
+  step?: StepRange;
+  /** Whether the history shows beside it, with the spinner while it loads. */
+  isListShown?: boolean;
+}) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const releasePin = useRef<(() => void) | null>(null);
@@ -259,6 +268,7 @@ export function GitCommitDiffPreview({ branch, step }: { branch?: GitComparison;
     viewport.parentElement?.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
   }, []);
 
+  if (!branch && !gitLog) return isListShown ? null : <Placeholder isLoading>Loading history…</Placeholder>;
   if (!branch && !commit) {
     return <Placeholder>Select a commit</Placeholder>;
   }

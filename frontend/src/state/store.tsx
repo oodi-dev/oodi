@@ -51,6 +51,8 @@ interface AppStore {
   recentWindowsMounted: boolean;
   /** The window the recent windows view zooms into as it closes; the shown one if null. */
   recentWindowsTarget: string | null;
+  /** Clean up stale is working through the workspaces, also while its page is closed. */
+  cleaningUpStale: boolean;
   /** Whether the recent windows view hides the panes, which then can't take focus. */
   panesHidden: boolean;
   /** Panes whose agent hooks report a running session. */
@@ -185,6 +187,7 @@ interface AppStore {
   setOverlay: (overlay: Overlay | null) => void;
   setRecentWindowsOpen: (open: boolean, target?: string) => void;
   setPanesHidden: (hidden: boolean) => void;
+  setCleaningUpStale: (cleaning: boolean) => void;
   setAgentPanes: (paneIds: string[]) => void;
   setWidgets: (widgets: WidgetSummary[]) => void;
   setPopups: (popups: PopupSummary[]) => void;
@@ -351,6 +354,7 @@ export const useStore = create<AppStore>((set, get) => ({
   recentWindowsOpen: false,
   recentWindowsMounted: false,
   recentWindowsTarget: null,
+  cleaningUpStale: false,
   panesHidden: false,
   agentPanes: new Set(),
   keyOverlay: initialKeyOverlay(),
@@ -509,6 +513,7 @@ export const useStore = create<AppStore>((set, get) => ({
           },
     ),
   setPanesHidden: (panesHidden) => set((state) => (state.panesHidden === panesHidden ? state : { panesHidden })),
+  setCleaningUpStale: (cleaningUpStale) => set({ cleaningUpStale }),
   setAgentPanes: (paneIds) => set({ agentPanes: new Set(paneIds) }),
   setWidgets: (widgets) => set({ widgets }),
   setPopups: (popups) => set({ popups }),

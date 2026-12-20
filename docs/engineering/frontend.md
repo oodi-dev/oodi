@@ -40,6 +40,11 @@ screen readers, so it is announced once. An error in its place has no spinner
 (`isLoading={false}`), and the nav's rail has only the spinner (`isCompact`).
 Show one spinner per view: a `data-loading-header` drops its own while the body
 below it shows one (`index.css`), and `SysStatBar` while the frame reconnects.
+While Files or Git loads its list, the preview beside it is empty; it has the
+spinner only where it hides the list. Until the process viewer's first snapshot,
+its list says "Loading processes" and the header has no count. That spinner sits
+below the list's scroll area: inside it, WebKit stopped taking taps in the viewer
+later on (`mobile-browser-test.ts`).
 Other loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
@@ -59,8 +64,14 @@ Icon buttons take a `tooltip`, with the key if one does the same (`Close (Esc)`)
 except the phone controls. A button shows `isLoading` while its own request runs,
 which keeps its width and focus and ignores presses. `isDisabled` is for other
 reasons, including a request another button sent (**Clean up** and **Clean up
-anyway** in `WorkspacesView`). A `Selector` needs both, as loading alone still
-lets it open.
+anyway** in `WorkspacesView`, or a task's other **Remove review** buttons). A
+`Selector` needs both, as loading alone still lets it open. **Clean up stale**
+loads until its whole batch is done, which `cleaningUpStale` in the store keeps
+while the page is closed.
+
+Focus outlines use the theme's `--focus-outline-*`. `List` clips its rows' sides,
+so `index.css` draws a `ListItem`'s outline inside the row. Plain buttons, such as
+the task groups' headers, take `.btm-focus-ring`.
 
 The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app

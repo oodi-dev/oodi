@@ -711,7 +711,7 @@ function Transcript({
         <EarlierEntries hidden={view?.hidden ?? 0} scrollRef={scrollRef} />
         {grouped.map((block) =>
           block.rows[0].kind === 'tool' ? (
-            <ToolGroup key={block.key} rows={block.rows} openPath={openPath} />
+            <ToolGroup key={block.key} rows={block.rows} pending={view!.pending} openPath={openPath} />
           ) : (
             <RowView key={block.key} row={block.rows[0]} rev={block.rows[0].rev} math={math} reveal={reveal} />
           ),
@@ -906,7 +906,20 @@ function ChatMath({ value, display }: { value: string; display: 'inline' | 'bloc
 
 const MATH_COMPONENTS: MarkdownComponents = { ...MARKDOWN_COMPONENTS, math: ChatMath };
 
-function ToolGroup({ rows, openPath }: { rows: Row[]; openPath: (path: string, line: number | null) => void }) {
+function ToolGroup({
+  rows,
+  pending,
+  openPath,
+}: {
+  rows: Row[];
+  pending: RequestRow[];
+  openPath: (path: string, line: number | null) => void;
+}) {
+  // Only the user can continue these.
+  const waits = (row: Row | undefined) =>
+    row?.kind === 'tool' &&
+    (row.status === 'running' || row.status === 'pending') &&
+    pending.some((request) => request.kind === 'permission' && request.toolCallId === row.id);
   const calls: ChatToolCallItem[] = rows.flatMap((row) => {
     if (row.kind !== 'tool') return [];
     const stats = editStats(row.edits);
@@ -916,12 +929,18 @@ function ToolGroup({ rows, openPath }: { rows: Row[]; openPath: (path: string, l
         key: row.id,
         name: row.title,
         target: target === row.title ? undefined : target,
-        status: row.status === 'completed' ? 'complete' : row.status === 'failed' ? 'error' : row.status,
+        status: waits(row)
+          ? 'pending'
+          : row.status === 'completed'
+            ? 'complete'
+            : row.status === 'failed'
+              ? 'error'
+              : row.status,
         additions: stats.additions || undefined,
         deletions: stats.deletions || undefined,
         errorMessage: row.status === 'failed' ? (row.output ?? undefined) : undefined,
-        stats: (row.locations.length > 0 || row.edits.length > 0) && (
-          <HStack gap={1} className="inline-flex">
+        stats: (waits(row) || row.locations.length > 0 || row.edits.length > 0) && (
+          <HStack gap={1} className="inline-flex" data-chat-call-waits={waits(row) || undefined}>
             {[...new Set([...row.edits.map((e) => e.path), ...row.locations.map((l) => l.path)])]
               .slice(0, 3)
               .map((path) => {
@@ -951,7 +970,11 @@ function ToolGroup({ rows, openPath }: { rows: Row[]; openPath: (path: string, l
   return (
     <ChatMessage sender="assistant" data-chat-row="tools">
       {/* Each call's detail stays collapsed. */}
-      <ChatToolCalls calls={calls} defaultIsExpanded />
+      <ChatToolCalls
+        calls={calls}
+        defaultIsExpanded
+        data-chat-calls-wait={waits(rows[rows.length - 1]) ? 'last' : rows.some(waits) ? 'some' : undefined}
+      />
     </ChatMessage>
   );
 }

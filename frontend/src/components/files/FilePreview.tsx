@@ -128,9 +128,11 @@ function previewTypeOf(path: string, mimeType: string): PreviewType {
 
 interface FilePreviewProps {
   fileSend: (type: string, payload: Record<string, unknown>) => Promise<ServerFileMessage>;
+  /** Whether the list shows beside it, with the spinner while it loads. */
+  isListShown: boolean;
 }
 
-export function FilePreview({ fileSend }: FilePreviewProps) {
+export function FilePreview({ fileSend, isListShown }: FilePreviewProps) {
   const fileContent = useFileStore((s) => s.fileContent);
   const selectedFile = useFileStore((s) => s.selectedFile);
   const isLoading = useFileStore((s) => s.isLoading);
@@ -143,11 +145,13 @@ export function FilePreview({ fileSend }: FilePreviewProps) {
   const wrapLines = useFileStore((s) => s.wrapLines);
   const previewSource = useFileStore((s) => s.previewSource);
 
+  const listLoading = isListShown ? null : <Placeholder isLoading>Loading…</Placeholder>;
   if (isGitMode) {
     if (gitDiff) return <DiffPreview />;
+    if (!gitStatus) return listLoading;
     // Nothing to select outside a repo or in a clean tree.
     const hasChanges =
-      !!gitStatus?.is_repo && gitStatus.staged.length + gitStatus.unstaged.length + gitStatus.untracked.length > 0;
+      gitStatus.is_repo && gitStatus.staged.length + gitStatus.unstaged.length + gitStatus.untracked.length > 0;
     return hasChanges ? <Placeholder>Select a file to view diff</Placeholder> : null;
   }
 
@@ -156,7 +160,7 @@ export function FilePreview({ fileSend }: FilePreviewProps) {
   }
 
   if (isLoading) {
-    return <Placeholder isLoading>Loading…</Placeholder>;
+    return listLoading;
   }
 
   if (selectedDirectory) {

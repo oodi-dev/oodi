@@ -102,6 +102,7 @@ export function ProcessTree({
   const sortMode = useProcessStore((s) => s.sortMode);
   const treeMode = useProcessStore((s) => s.treeMode);
   const memTotal = useProcessStore((s) => s.snapshot?.mem_total ?? 0);
+  const loaded = useProcessStore((s) => s.snapshot !== null);
   const setFocusedPid = useProcessStore((s) => s.setFocusedPid);
   const toggleCollapsed = useProcessStore((s) => s.toggleCollapsed);
   const focusIndexRef = useRef(0);
@@ -127,7 +128,7 @@ export function ProcessTree({
         label="Process list"
         // Wide screens scroll to long commands; phones truncate them.
         axis={compact ? 'block' : 'both'}
-        className="min-h-0 flex-1 overflow-auto"
+        className={clsx('min-h-0 overflow-auto', loaded && 'flex-1')}
       >
         <div className={clsx(grid, 'sticky top-0 z-10 border-b border-border bg-surface px-2 py-1 text-secondary')}>
           {columns.map((column) => (
@@ -228,9 +229,10 @@ export function ProcessTree({
               </div>
             );
           })}
-          {rows.length === 0 && <Placeholder>No processes</Placeholder>}
+          {loaded && rows.length === 0 && <Placeholder>No processes</Placeholder>}
         </div>
       </ScrollableArea>
+      {!loaded && <Placeholder isLoading>Loading processes</Placeholder>}
     </div>
   );
 }

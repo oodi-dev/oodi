@@ -222,6 +222,7 @@ export function EpicPage({
     </HStack>
   );
 
+  const toReview = compaction?.phase === 'review';
   if (editor.pane) {
     const pane = editor.pane;
     return (
@@ -300,14 +301,21 @@ export function EpicPage({
           </Text>
           <EpicTokens tokens={epic.tokens} />
           {compaction && (
-            <Button
-              label={`Compaction: ${COMPACTION_PHASE_LABELS[compaction.phase].toLowerCase()}`}
-              size="sm"
-              variant="ghost"
-              data-epic-compaction-link
-              data-agent-action="epic-section-compaction"
-              onClick={() => run('epic-section-compaction')}
-            />
+            <HStack gap={1} vAlign="center">
+              <Button
+                label={
+                  toReview ? 'Compaction' : `Compaction: ${COMPACTION_PHASE_LABELS[compaction.phase].toLowerCase()}`
+                }
+                size="sm"
+                variant="ghost"
+                data-epic-compaction-link
+                data-agent-action="epic-section-compaction"
+                onClick={() => run('epic-section-compaction')}
+              />
+              {toReview && (
+                <Badge label={COMPACTION_PHASE_LABELS.review} variant="warning" data-epic-compaction-badge />
+              )}
+            </HStack>
           )}
         </HStack>
         <Text type="supporting" color="secondary" data-epic-progress>

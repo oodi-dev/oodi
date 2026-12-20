@@ -190,6 +190,7 @@ a detached checkout, that it has no new commits or they are on a remote
 branch. Stale ones sort after the
 others, and **Clean up stale** cleans them all up; any that would lose
 something keep their refusal for you to decide, and the first is selected.
+The button shows a spinner until all of them are done.
 **Hide** folds the group away until you show it again; a filter shows it.
 
 ```toml

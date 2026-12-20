@@ -143,6 +143,8 @@ interface WorkspacesCtx {
   agentPane: string | null;
   /** The stale workspaces listed, which Clean up stale takes. */
   stale: Workspace[];
+  /** Clean up stale is under way. */
+  cleaningUpStale: boolean;
   /** The section with focus. */
   section: string | null;
   /** The filter field has focus. */
@@ -159,6 +161,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const workspaces = useStore((s) => s.workspaces);
   const allSessions = useStore((s) => s.allSessions);
   const epics = useStore((s) => s.epics);
+  const cleaningUpStale = useStore((s) => s.cleaningUpStale);
   const staleDays = useStore((s) => s.config?.workspace_stale_after_days ?? 3);
   const now = useNow((now) => nextStale(workspaces, staleDays, now));
   const [filter, setFilter] = useState('');
@@ -281,6 +284,17 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     else if (cleaned > 0) toast(`Cleaned up ${cleaned} of ${total} workspaces; ${failed} failed`, 'error');
   };
 
+  const cleanUpStale = async (ids: number[]) => {
+    const { cleaningUpStale, setCleaningUpStale } = useStore.getState();
+    if (cleaningUpStale) return;
+    setCleaningUpStale(true);
+    try {
+      await cleanUp(ids, false, false, true);
+    } finally {
+      setCleaningUpStale(false);
+    }
+  };
+
   const open = async (ws: Workspace) => {
     const pane = ws.shell_pane ?? null;
     if (paneExists(pane)) {
@@ -371,6 +385,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
     refusal: selected && allowed(selected, epicState(selected)).cleanUp ? refusals.get(selected.id) : undefined,
     agentPane,
     stale: staleMembers,
+    cleaningUpStale,
     section,
     inFilter,
     filtering,
@@ -574,7 +589,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
       action: 'workspaces-clean-up-stale',
       keys: ['S'],
       label: 'clean up stale',
-      when: (ctx) => ctx.showList && ctx.stale.length > 0,
+      when: (ctx) => ctx.showList && ctx.stale.length > 0 && !ctx.cleaningUpStale,
       confirm: (ctx) => ({
         title: `Clean up ${ctx.stale.length} stale ${ctx.stale.length === 1 ? 'workspace' : 'workspaces'}?`,
         description:
@@ -583,13 +598,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         // Its workspaces: another joining or leaving closes it.
         subject: `stale:${ctx.stale.map((ws) => ws.id).join(',')}`,
       }),
-      run: (ctx) =>
-        void cleanUp(
-          ctx.stale.map((ws) => ws.id),
-          false,
-          false,
-          true,
-        ),
+      run: (ctx) => void cleanUpStale(ctx.stale.map((ws) => ws.id)),
     },
     {
       action: 'workspace-delete',
@@ -732,6 +741,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
                       size="sm"
                       variant="ghost"
                       tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are left for you to decide.`}
+                      isLoading={cleaningUpStale}
                       data-agent-action="workspaces-clean-up-stale"
                       onClick={() => keys.run('workspaces-clean-up-stale')}
                     />

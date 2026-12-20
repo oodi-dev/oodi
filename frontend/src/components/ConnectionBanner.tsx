@@ -1,4 +1,5 @@
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { dialogSize } from '../lib/dialogSize';
 import type { CSSProperties } from 'react';
 import { clsx } from 'clsx';
@@ -14,11 +15,14 @@ export function ConnectionBanner() {
   return (
     <Dialog isOpen purpose="required" onOpenChange={() => {}} {...dialogSize('S')}>
       {state === 'connecting' ? (
-        <DialogHeader title="Connecting" subtitle={CONNECTION_STATE_LABEL.connecting} />
+        <DialogHeader title="Connecting" subtitle={<LoadingText>{CONNECTION_STATE_LABEL.connecting}</LoadingText>} />
       ) : lost ? (
-        <DialogHeader title="Connection lost" subtitle={CONNECTION_STATE_LABEL.reconnecting} />
+        <DialogHeader
+          title="Connection lost"
+          subtitle={<LoadingText>{CONNECTION_STATE_LABEL.reconnecting}</LoadingText>}
+        />
       ) : (
-        <DialogHeader title={CONNECTION_STATE_LABEL.reconnecting} />
+        <DialogHeader title={CONNECTION_STATE_LABEL.reconnecting} startContent={<Spinner size="sm" aria-hidden />} />
       )}
     </Dialog>
   );

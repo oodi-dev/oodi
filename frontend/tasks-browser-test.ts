@@ -674,8 +674,36 @@ try {
   await addForm.getByRole('button', { name: 'Add stage' }).click();
   await addForm.waitFor({ state: 'hidden' });
   await detail.getByText('Review 4', { exact: true }).waitFor();
-  await detail.getByRole('button', { name: 'Remove review 3' }).click();
+  // While one is removed, all the buttons stay: the pressed one loads and the others are disabled.
+  await page.evaluate(() => {
+    const { send } = WebSocket.prototype;
+    const held: (() => void)[] = [];
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"remove_stage"')) held.push(() => send.call(this, data));
+      else send.call(this, data);
+    };
+    const release = () => {
+      WebSocket.prototype.send = send;
+      for (const go of held) go();
+      return held.length;
+    };
+    Object.assign(window, { release });
+  });
+  const removeReview = (n: number) => detail.getByRole('button', { name: `Remove review ${n}` });
+  await removeReview(3).click();
+  await detail.locator('[data-agent-action="task-remove-stage"][aria-busy="true"]').waitFor();
+  assert.equal(await removeReview(3).getAttribute('aria-busy'), 'true', 'the pressed button loads');
+  for (const n of [2, 4]) {
+    assert.equal(await removeReview(n).getAttribute('aria-busy'), null, 'only the pressed button loads');
+    assert.equal(await removeReview(n).getAttribute('aria-disabled'), 'true', 'the others are disabled');
+  }
+  for (const n of [2, 3, 4]) await removeReview(n).click({ force: true });
+  const sent = await page.evaluate(() => (window as unknown as { release(): number }).release());
+  assert.equal(sent, 1, 'another press sent another');
   await detail.getByText('Review 4', { exact: true }).waitFor({ state: 'detached' });
+  await settled(page);
+  assert.equal(await detail.locator('[data-agent-action="task-remove-stage"][aria-busy]').count(), 0);
+  assert.equal(await removeReview(3).getAttribute('aria-disabled'), null);
   assert.deepEqual(await stagesOf(), stagesBefore, 'the added stage took the removed one’s place');
   // Also from the CLI, which counts stages from 1.
   const addedByCli = cli(['add-review', '1', 'agy,model=m,fixer=implementer', 'self']);

@@ -28,8 +28,8 @@ export function ProcessModeHeader({
   scope,
 }: {
   connectionState: ConnectionState;
-  /** Listed processes or ports, before any filter. */
-  count: number;
+  /** Listed processes or ports, before any filter; null until known. */
+  count: number | null;
   /** What the list is restricted to, if the header shows it. */
   scope?: string;
 }) {
@@ -53,9 +53,11 @@ export function ProcessModeHeader({
       <Text weight="medium" textWrap="nowrap">
         {viewMode === 'ports' ? 'Ports' : 'Processes'}
       </Text>
-      <Text size="sm" color="secondary" textWrap="nowrap">
-        {count}
-      </Text>
+      {count !== null && (
+        <Text size="sm" color="secondary" textWrap="nowrap" data-process-count>
+          {count}
+        </Text>
+      )}
       <Token
         size="sm"
         label={

@@ -1031,6 +1031,9 @@ function EpicRow({
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center" wrap="wrap">
             {waiting > 0 && <Badge label={`${waiting} need${waiting === 1 ? 's' : ''} you`} variant="warning" />}
+            {epic.compaction?.phase === 'review' && (
+              <Badge label="Compaction ready to review" variant="warning" data-epic-row-compaction />
+            )}
             <Text type="supporting" maxLines={1} data-epic-row-progress>
               {status !== 'open' && `${EPIC_STATUS_LABELS[status]} · `}
               {progressText(epicProgress(tasks))}
