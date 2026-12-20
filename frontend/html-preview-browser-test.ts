@@ -55,6 +55,19 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await launchBrowser(engine);
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    // Takes focus back late, as on a busy machine, so a key sent without waiting for it is always lost.
+    await page.addInitScript(() => {
+      const { setTimeout } = window;
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) =>
+        setTimeout(run, ms || 20, ...args)) as typeof window.setTimeout;
+    });
+    const frame = page.frameLocator('[data-html-preview]');
+    const focusReturned = () => page.waitForFunction(() => document.activeElement?.tagName !== 'IFRAME');
+    const clickTitle = async () => {
+      await frame.locator('#title').click();
+      // WebKit loses keys pressed before the preview gives up focus. Chromium forwards them.
+      if (engine === webkit) await focusReturned();
+    };
     try {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -81,7 +94,6 @@ try {
         .getByRole('button', { name: 'Close file browser' })
         .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
 
-      const frame = page.frameLocator('[data-html-preview]');
       // Renders UTF-8 and relative assets; scripts don't run and remote assets don't load.
       await frame.locator('#title').filter({ hasText: 'Grüße' }).waitFor();
       assert.equal(await frame.locator('#title').evaluate((el) => getComputedStyle(el).color), 'rgb(1, 2, 3)');
@@ -102,7 +114,7 @@ try {
       assert.equal(rooted.status(), 200);
 
       // Keys reach the file browser from inside the frame.
-      await frame.locator('#title').click();
+      await clickTitle();
       const scrollTop = () =>
         page.evaluate(
           () =>
@@ -132,6 +144,7 @@ try {
 
       // Links navigate the frame.
       await frame.locator('#link').click();
+      await focusReturned();
       await frame.locator('#second').waitFor();
       await page.keyboard.press('v');
       await page.locator('[data-preview-viewport]').getByText('rel="stylesheet"').first().waitFor();
@@ -139,7 +152,7 @@ try {
       await page.locator('[data-html-preview]').waitFor();
 
       // Other files keep their previews, and keys survive losing the focused frame.
-      await frame.locator('#title').click();
+      await clickTitle();
       for (let i = 0; i < 4; i++) await page.keyboard.press('j');
       await page.locator('[data-preview-viewport]').getByText('plain').first().waitFor();
       assert.equal(await page.locator('[data-html-preview]').count(), 0);
@@ -164,7 +177,7 @@ try {
       // Nested frames can't keep keys, whichever frame had focus.
       const clickChild = async () => {
         await child.locator('#child').click();
-        await page.waitForFunction(() => document.activeElement?.tagName !== 'IFRAME');
+        await focusReturned();
       };
       await frame.locator('#outer').click();
       await clickChild();

@@ -64,6 +64,8 @@ export function HtmlPreview() {
   const onBlur = () => {
     // Now rather than on load, which a click into the frame can precede.
     const forwarding = forwardKeys();
+    // Focus can't move back during its own change. WebKit loses keys pressed before this
+    // runs, and has no earlier callback.
     window.setTimeout(() => {
       // Keys in a nested frame, which may be cross-origin, never reach the listener above.
       const nested = frameRef.current?.contentDocument?.activeElement?.matches('iframe, frame');
