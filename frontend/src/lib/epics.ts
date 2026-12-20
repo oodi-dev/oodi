@@ -105,7 +105,7 @@ export const COMPACTION_PHASE_LABELS: Record<CompactionPhase, string> = {
 };
 
 export const TOKENS_TIP =
-  'Estimated tokens of the docs included in full, a token per four bytes. Every prompt of every agent of every task in the epic quotes them, so each agent pays for them. Past [epics] context-warn-tokens the count turns to the warning color, past twice that to the critical color. List long docs by reference to keep it down.';
+  'Estimated tokens of the docs included in full, a token per four bytes. Every prompt of every agent of every task in the epic quotes them, so each agent pays for them. Past [epics] context-warn-tokens the count gets a warning badge, past twice that a red one. List long docs by reference to keep it down.';
 
 /** Whether the filter names the epic: its title, or E3. */
 export function matchesEpicFilter(epic: Pick<EpicView, 'id' | 'title'>, query: string): boolean {
