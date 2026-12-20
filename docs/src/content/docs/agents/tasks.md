@@ -662,7 +662,7 @@ allows:
 | `o` | Open the agent's pane in the Panes view |
 | `h` | Show the chat, or the terminal instead |
 | `=` | Fit the agent's terminal to this screen |
-| `v` | Show the whole description, or only its first line |
+| `v` | Show the whole description, or only its first three lines |
 | `V` | Show every step's report whole, or only their first lines |
 | `+`/`-` | Wall clock or active time on the task's timeline |
 

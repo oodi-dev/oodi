@@ -49,7 +49,19 @@ and run hints only when a command matches. Escape always closes the palette.
 `Badge` is for what the user should notice or act on, in semantic colors
 (warnings, errors, "needs you", ready to review), for category tags in
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
-window counts. Other states and metadata are supporting `Text`.
+window counts. Other states and metadata are supporting `Text`. A badge
+that says what its group heading or page already says is left out: no Draft
+under Drafts, no Blocked under Blocked, and no epic number on that epic's
+page. A task's details keep them.
+Dialog titles say what the dialog does in words ("Rename session"), not the
+action's name (`rename-session`): `PROMPT_TITLES` titles prompts by action.
+Empty states say what is empty and why, name the query that found nothing,
+and say what to do next where there is something to do (`KeyCap` for its key).
+A list row with its own controls (an epic's doc rows) isn't clickable as a
+whole: its name is a `Link` that opens it, so no control nests in another.
+**New task** stays a primary button beside a page's own primary action
+(**Start**, **Accept**, **Start all**): oodi's convention, though Astryx asks
+for one primary button per view.
 Every action that destroys something asks first, from the palette and bound
 keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.

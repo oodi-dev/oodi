@@ -324,7 +324,6 @@ export function SessionSwitcher({ send }: Props) {
       send({ type: 'switch_window', session_id: sess.id, index: row.windowIndex });
       setOverlay({
         mode: 'prompt',
-        title: 'rename-window',
         value: win.name,
         action: 'rename-window',
         targetSessionId: sess.id,
@@ -337,7 +336,6 @@ export function SessionSwitcher({ send }: Props) {
     }
     setOverlay({
       mode: 'prompt',
-      title: 'rename-session',
       value: sess.name,
       action: 'rename-session',
       targetSessionId: sess.id,
@@ -412,7 +410,6 @@ export function SessionSwitcher({ send }: Props) {
       }
       setOverlay({
         mode: 'prompt',
-        title: 'new-session',
         value: '',
         action: 'new-session',
       });
@@ -423,7 +420,6 @@ export function SessionSwitcher({ send }: Props) {
       e.preventDefault();
       setOverlay({
         mode: 'prompt',
-        title: 'new-session',
         value: '',
         action: 'new-session',
       });

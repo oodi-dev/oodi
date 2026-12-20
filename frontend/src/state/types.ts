@@ -70,7 +70,6 @@ export type Overlay =
   | { mode: 'config-error'; title: string }
   | {
       mode: 'prompt';
-      title: string;
       value: string;
       action: PromptAction;
       targetSessionId?: string;
@@ -109,6 +108,14 @@ export interface NewSessionSandbox {
 }
 
 export type PromptAction = 'rename-window' | 'rename-session' | 'new-session' | 'new-worktree';
+
+/** A prompt's dialog title. */
+export const PROMPT_TITLES: Record<PromptAction, string> = {
+  'rename-window': 'Rename window',
+  'rename-session': 'Rename session',
+  'new-session': 'New session',
+  'new-worktree': 'New worktree',
+};
 
 export interface LayoutRect {
   paneId: string;

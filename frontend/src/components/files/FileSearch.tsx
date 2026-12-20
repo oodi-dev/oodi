@@ -36,6 +36,9 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
   const searchGenerationRef = useRef(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The search the results are for: the list is empty while the next one waits to run.
+  const key = `${currentPath}\n${searchMode}\n${searchQuery}`;
+  const [searched, setSearched] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -86,14 +89,17 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
           console.error('search failed:', err);
         }
       } finally {
-        if (generation === searchGenerationRef.current) setIsLoading(false);
+        if (generation === searchGenerationRef.current) {
+          setIsLoading(false);
+          setSearched(key);
+        }
       }
     }, 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       searchGenerationRef.current += 1;
     };
-  }, [searchQuery, searchMode, currentPath, fileSend, store]);
+  }, [key, searchQuery, searchMode, currentPath, fileSend, store]);
 
   const resultCount = searchMode === 'files' ? searchResults.length : contentSearchResults.length;
 
@@ -113,6 +119,7 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
   const isEmpty =
     !!searchQuery.trim() &&
     !isLoading &&
+    searched === key &&
     (searchMode === 'files' ? searchResults.length === 0 : contentSearchResults.length === 0);
 
   return (
@@ -178,7 +185,11 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
               />
             ))}
           {error && <Placeholder isError>{error}</Placeholder>}
-          {!error && isEmpty && <Placeholder>No results</Placeholder>}
+          {!error && isEmpty && (
+            <Placeholder>
+              {searchMode === 'files' ? 'No files match' : 'No file contains'} “{searchQuery.trim()}”.
+            </Placeholder>
+          )}
           {!searchQuery.trim() && <Placeholder>Type to search</Placeholder>}
         </div>
       </ScrollableArea>

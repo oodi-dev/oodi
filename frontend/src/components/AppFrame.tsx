@@ -175,7 +175,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const updateLabel = update?.state === 'available' ? `oodi ${update.latest} is available` : null;
   const newSession = () => {
     closeSurfaces();
-    setOverlay({ mode: 'prompt', title: 'New session', value: '', action: 'new-session' });
+    setOverlay({ mode: 'prompt', value: '', action: 'new-session' });
   };
   const agentsRoute = parseAgentsPath(location.pathname);
   const agentsTab = agentsRoute?.tab;

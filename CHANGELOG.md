@@ -49,6 +49,14 @@ actions, saved state, and API types can change in any release.
 - The Git footer names the state of its diff options, as in "ignore
   whitespace: off" and "context: 3", and a Git popup's arguments say whether
   they are on or off.
+- Prompts are titled "Rename session", "New session", "New worktree", and
+  "Rename window". The command palette and file searches name the query that
+  found nothing, and the file browser says why a folder shows nothing and
+  what to do next. Tasks under **Drafts** and **Blocked**, and on their epic's
+  page, leave out the badge their heading or page already shows. A task's
+  description shows three lines before **Show more**, which appears only when
+  more is hidden. On an epic's **Docs** tab, a doc opens from its name instead
+  of anywhere in its row.
 
 ### Fixed
 

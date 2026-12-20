@@ -91,7 +91,7 @@ Select an epic to show its page (`/agents/epics/3`):
   apart from those by reference, each with its tokens and an **Included**
   switch. **New doc** creates one and commits it, refused for a path Git
   ignores. **Compact** on a doc, or **Compact all** for the included ones,
-  starts a [compaction](#compacting-docs). Click a doc to edit it right
+  starts a [compaction](#compacting-docs). Click a doc's name to edit it right
   there, in the [native editor](../features/native-editor.md). Quick open
   (`Cmd+P`, `Ctrl+P` elsewhere, or from the command palette) finds the
   epic's other docs. **Close**, `:q`

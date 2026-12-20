@@ -80,6 +80,7 @@ import {
   taskIsActive,
   taskRows,
   taskRefs,
+  taskGroup,
   taskStatus,
   taskTime,
   waitingSummary,
@@ -1711,6 +1712,7 @@ export function TaskListRow({
   now,
   isSelected,
   onSelect,
+  pageEpic,
   ...data
 }: {
   task: Task;
@@ -1718,6 +1720,8 @@ export function TaskListRow({
   now: number;
   isSelected: boolean;
   onSelect: () => void;
+  /** The epic whose page lists the row, which needs no badge for it. */
+  pageEpic?: number;
   /** Attributes for the row, such as its key table action. */
   [key: `data-${string}`]: string | boolean | undefined;
 }) {
@@ -1726,6 +1730,8 @@ export function TaskListRow({
   const stage = currentStage(task);
   const waiting = waitingSummary(task, tasks);
   const blocks = dependents(task, tasks);
+  // The group's heading already says it.
+  const group = taskGroup(task);
   return (
     <ListItem
       data-task-row={task.id}
@@ -1745,8 +1751,8 @@ export function TaskListRow({
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center">
             {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
-            {task.phase === 'draft' && <Badge label="Draft" variant="purple" />}
-            {task.phase === 'blocked' && <Badge label="Blocked" variant="neutral" />}
+            {task.phase === 'draft' && group !== 'draft' && <Badge label="Draft" variant="purple" />}
+            {task.phase === 'blocked' && group !== 'blocked' && <Badge label="Blocked" variant="neutral" />}
             {stage && !task.attention && (
               <Icon
                 icon={STAGE_ICONS[stage]}
@@ -1781,7 +1787,7 @@ export function TaskListRow({
           <Text type="supporting" color="secondary" hasTabularNumbers>
             {formatSince(task.attention?.since ?? task.created_at, now)}
           </Text>
-          {task.epic != null && <EpicBadge epic={task.epic} />}
+          {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}
         </VStack>
       }
       onClick={onSelect}
@@ -2107,6 +2113,7 @@ function TaskDetail({
         // TaskDetail is keyed by task, so another task starts collapsed.
         <CollapsibleText
           text={task.body}
+          lines={3}
           open={descriptionOpen}
           onOpenChange={() => run('task-description')}
           onToggleShown={onDescriptionToggleShown}
@@ -2628,10 +2635,11 @@ function StepReport({
   );
 }
 
-/** Text showing its first line until expanded, then `details` below it. */
+/** Text showing its first `lines` lines until expanded, then `details` below it. */
 export function CollapsibleText({
   text,
   type,
+  lines = 1,
   name,
   details,
   open: given,
@@ -2642,6 +2650,8 @@ export function CollapsibleText({
 }: {
   text: string;
   type?: 'supporting';
+  /** Lines shown before Show more. One shows the first line of the text alone. */
+  lines?: 1 | 3;
   /** What the toggle's label names, e.g. "Show more for Review 1". */
   name?: string;
   details?: React.ReactNode;
@@ -2657,10 +2667,10 @@ export function CollapsibleText({
   const [own, setOwn] = useState(false);
   const open = given ?? own;
   const setOpen = onOpenChange ?? setOwn;
-  const { ref, isTruncated } = useTruncation({ maxLines: 1, isExpanded: open });
+  const { ref, isTruncated } = useTruncation({ maxLines: lines, isExpanded: open });
   const id = useId();
   const label = open ? 'Show less' : 'Show more';
-  const toggleShown = open || isTruncated || !!details || text.includes('\n');
+  const toggleShown = open || isTruncated || !!details || (lines === 1 && text.includes('\n'));
   const onToggleShownRef = useRef(onToggleShown);
   onToggleShownRef.current = onToggleShown;
   useEffect(() => {
@@ -2673,9 +2683,13 @@ export function CollapsibleText({
           {...dataProps}
           ref={ref}
           type={type}
-          className={open ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'block truncate'}
+          className={
+            open || lines > 1
+              ? clsx('whitespace-pre-wrap [overflow-wrap:anywhere]', !open && 'line-clamp-3')
+              : 'block truncate'
+          }
         >
-          {open ? text : text.split('\n', 1)[0]}
+          {open || lines > 1 ? text : text.split('\n', 1)[0]}
         </Text>
         {open && details}
       </VStack>

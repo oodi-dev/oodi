@@ -836,41 +836,51 @@ function EpicDocs({
     <ListItem
       key={doc.path}
       data-epic-doc={doc.path}
-      data-agent-action="epic-doc-open"
       data-agent-section-focus={doc === docs.doc || undefined}
       isSelected={focused && doc === docs.doc}
-      label={<Text className="btm-mono [overflow-wrap:anywhere]">{doc.path}</Text>}
+      // Only the name opens the doc: the row holds its own controls.
+      label={
+        <Link
+          type="inherit"
+          color="inherit"
+          className="btm-mono text-start [overflow-wrap:anywhere]"
+          data-agent-action="epic-doc-open"
+          onClick={() => run('epic-doc-open', scoped(doc.path))}
+        >
+          {doc.path}
+        </Link>
+      }
       description={doc.first_line || undefined}
-      onClick={() => run('epic-doc-open', scoped(doc.path))}
       // On narrow screens `endContent` wraps below the name.
       className="max-md:flex-wrap max-md:gap-y-1 max-md:*:last:basis-full"
       endContent={
-        <HStack gap={3} vAlign="center" className="shrink-0 max-md:shrink max-md:flex-wrap max-md:gap-x-1.5">
+        // Enter on these isn't the page's Enter, which opens the doc.
+        <HStack
+          gap={3}
+          vAlign="center"
+          className="shrink-0 max-md:shrink max-md:flex-wrap max-md:gap-x-1.5"
+          onKeyDown={stopActivation}
+        >
           <Text type="supporting" color="secondary" hasTabularNumbers data-epic-doc-tokens={doc.tokens}>
             {formatTokens(doc.tokens)}
           </Text>
-          {/* A click on these isn't one on the row. */}
-          <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
-            <Button
-              label="Compact"
-              size="sm"
-              variant="ghost"
-              isDisabled={!docs.canCompact}
-              tooltip={compacting ?? `An agent rewrites ${doc.path} shorter, for you to review`}
-              data-agent-action="epic-doc-compact"
-              onClick={() => run('epic-doc-compact', scoped(doc.path))}
-            />
-          </span>
-          <span onClick={(e) => e.stopPropagation()} onKeyDown={stopActivation}>
-            <Switch
-              label="Included"
-              size="sm"
-              value={doc.included}
-              isLoading={docs.pending.includes(doc.path)}
-              data-agent-action="epic-doc-include"
-              onChange={() => run('epic-doc-include', scoped(doc.path))}
-            />
-          </span>
+          <Button
+            label="Compact"
+            size="sm"
+            variant="ghost"
+            isDisabled={!docs.canCompact}
+            tooltip={compacting ?? `An agent rewrites ${doc.path} shorter, for you to review`}
+            data-agent-action="epic-doc-compact"
+            onClick={() => run('epic-doc-compact', scoped(doc.path))}
+          />
+          <Switch
+            label="Included"
+            size="sm"
+            value={doc.included}
+            isLoading={docs.pending.includes(doc.path)}
+            data-agent-action="epic-doc-include"
+            onChange={() => run('epic-doc-include', scoped(doc.path))}
+          />
         </HStack>
       }
     />
@@ -880,8 +890,8 @@ function EpicDocs({
       <NewDocDialog isOpen={docs.creating} onClose={() => docs.setCreating(false)} create={docs.create} />
       <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
         <Text type="supporting" color="secondary" className="min-w-0 flex-1">
-          Click a doc to edit it here, in the native editor of the epic's docs window. oodi commits edits once the
-          folder is quiet for 10 seconds.
+          Click a doc's name to edit it here, in the native editor of the epic's docs window. oodi commits edits once
+          the folder is quiet for 10 seconds.
         </Text>
         <Button
           label="New doc"

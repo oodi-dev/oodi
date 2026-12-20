@@ -211,9 +211,8 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
   const filterQuery = useFileStore((s) => s.filterQuery);
 
   const expandedSections = isFilterActive ? ALL_GIT_SECTIONS : gitExpandedSections;
-  const items = gitStatus
-    ? filterGitItems(computeGitItems(gitStatus, expandedSections), isFilterActive ? filterQuery : '')
-    : [];
+  const all = gitStatus ? computeGitItems(gitStatus, expandedSections) : [];
+  const items = filterGitItems(all, isFilterActive ? filterQuery : '');
 
   const { viewportRef, select, reveal } = useSelectedRowInView(ROW_IN_VIEW);
   // Every render can replace or move the row. Unchanged, it stays put unless it was in view.
@@ -227,13 +226,13 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
   }
 
   if (!gitStatus.is_repo) {
-    return <Placeholder>Not a git repo</Placeholder>;
+    return <Placeholder>Not a Git repository. Open Git mode from a pane inside one.</Placeholder>;
   }
 
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       {items.length === 0 ? (
-        <Placeholder>{isFilterActive && filterQuery ? 'No matches' : 'Clean working tree'}</Placeholder>
+        <Placeholder>{all.length ? `No changes match “${filterQuery}”.` : 'Clean working tree'}</Placeholder>
       ) : (
         <ScrollableArea
           ref={viewportRef}
