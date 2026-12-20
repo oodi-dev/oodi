@@ -943,6 +943,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
                   tasks={tasks}
                   now={now}
                   isSelected={section === 'tasks' && task === epicPage.task}
+                  pageEpic={selected.id}
                   onSelect={() => navigate(taskPath(task.id))}
                   data-agent-action="epic-task-open"
                   data-agent-section-focus={task === epicPage.task || undefined}

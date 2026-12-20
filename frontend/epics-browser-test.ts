@@ -489,7 +489,11 @@ try {
     assert.equal(task.epic, 1);
     // The epic's row counts it; its page's row opens it in the Tasks tab.
     await page.locator('[data-epic-row="1"] [data-epic-row-progress]').getByText('1 running').waitFor();
-    await page1.locator(`[data-task-row="${task.id}"]`).getByText('Write the schema').click();
+    const pageRow = page1.locator(`[data-task-row="${task.id}"]`);
+    await pageRow.getByText('Write the schema').waitFor();
+    // The page already names its epic.
+    assert.equal(await pageRow.locator('[data-task-epic-badge]').count(), 0, 'the epic page badges its own epic');
+    await pageRow.getByText('Write the schema').click();
     await page.waitForURL(new RegExp(`/agents/tasks/${task.id}$`));
     // The Tasks tab lists it in its group, with its epic's badge.
     const row = page.locator(`[data-task-group] [data-task-row="${task.id}"]`);

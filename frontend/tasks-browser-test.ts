@@ -1180,7 +1180,7 @@ try {
   await phone.getByRole('heading', { name: 'No tasks yet' }).waitFor();
   await page.getByRole('heading', { name: 'No tasks yet' }).waitFor();
 
-  const body = 'Description from stdin.\nIts second line.';
+  const body = 'Description from stdin.\nIts second line.\nIts third line.\nIts fourth line.';
   const created = cli(['create', 'Try a missing repo', '--repo', './missing'], body);
   assert.equal(created.status, 0, created.stderr);
   const id = created.stdout.trim();
@@ -1221,19 +1221,21 @@ try {
   await page.waitForURL(/\/agents\/needs-you$/, { timeout: 15_000 });
   await page.goto(`${url}/agents/tasks/2`);
   await page.locator('[data-task-detail="2"]').waitFor({ timeout: 15_000 });
-  // A long description starts collapsed to its first line.
+  // A long description starts clamped to three lines.
   const canceledDetail = page.locator('[data-task-detail="2"]');
   const longDescription = canceledDetail.locator('[data-task-description]');
-  assert.equal(await longDescription.innerText(), 'Description from stdin.');
-  const lineHeight = (await longDescription.boundingBox())!.height;
+  const descriptionLines = () =>
+    longDescription.evaluate((el) =>
+      Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+    );
+  const showsLines = (lines: number, what: string) => until(async () => (await descriptionLines()) === lines, what);
+  await showsLines(3, 'the description is not clamped to three lines');
   const moreDescription = canceledDetail.getByRole('button', { name: 'Show more', exact: true });
   assert.equal(await moreDescription.getAttribute('aria-expanded'), 'false');
   await moreDescription.click();
-  await until(async () => (await longDescription.innerText()) === body, 'the description did not expand');
-  assert((await longDescription.boundingBox())!.height > lineHeight, 'the description expands');
+  await showsLines(4, 'the description did not expand');
   await canceledDetail.getByRole('button', { name: 'Show less', exact: true }).click();
-  const collapsed = (what: string) =>
-    until(async () => (await longDescription.innerText()) === 'Description from stdin.', what);
+  const collapsed = (what: string) => showsLines(3, what);
   await collapsed('the description did not collapse');
 
   // Planning first: the plan is reviewed, revised by the planner, and implemented in its session.
@@ -1344,7 +1346,7 @@ try {
   await waitForAsync(page, async () => !!document.activeElement?.closest('[data-task-row="2"]'));
   // Left expanded, the description collapses again once another task is shown.
   await moreDescription.click();
-  await until(async () => (await longDescription.innerText()) === body, 'the description did not expand');
+  await showsLines(4, 'the description did not expand');
   // From the view's background too.
   await page.locator('[data-agents-view]').focus();
   await page.keyboard.press('k');
@@ -1448,7 +1450,7 @@ try {
   assert.match(missing.stderr, /No task profile/);
 
   // Drafts: saved and listed, but nothing runs until started; amended from the CLI and the form.
-  const drafted = cli(['create', 'Draft hello', 'Draft body.', '--profile', ' Quick ', '--draft']);
+  const drafted = cli(['create', 'Draft hello', 'Draft body.\nIts second line.', '--profile', ' Quick ', '--draft']);
   assert.equal(drafted.status, 0, drafted.stderr);
   const draftId = drafted.stdout.trim();
   const draftOf = () => JSON.parse(cli(['show', draftId]).stdout);
@@ -1461,7 +1463,9 @@ try {
   const resaved = cli(['profile', 'save', 'Quick', '--repo', repo, '--review=self']);
   assert.equal(resaved.status, 0, resaved.stderr);
   const draftRow = page.locator(`[data-task-row="${draftId}"]`);
-  await page.locator('[data-task-group="draft"]').getByText('Draft', { exact: true }).first().waitFor();
+  // Under Drafts, the row needs no Draft badge; its details have one.
+  await page.locator(`[data-task-group="draft"] [data-task-row="${draftId}"]`).waitFor();
+  assert.equal(await draftRow.getByText('Draft', { exact: true }).count(), 0, 'a draft repeats its heading');
   // A click selects the draft, like any task; its details open the form.
   const editDraft = async (id: number | string) => {
     await page.locator(`[data-task-row="${id}"]`).click();
@@ -1470,6 +1474,12 @@ try {
   await draftRow.click();
   const editButton = page.locator(`[data-task-detail="${draftId}"]`).getByRole('button', { name: 'Edit draft' });
   await editButton.waitFor();
+  const draftDetail = page.locator(`[data-task-detail="${draftId}"]`);
+  await draftDetail.getByText('Draft', { exact: true }).waitFor();
+  // Two lines fit under the clamp: nothing to show more of.
+  await settled(page);
+  await draftDetail.locator('[data-task-description]').getByText('Its second line.').waitFor();
+  assert.equal(await draftDetail.getByRole('button', { name: 'Show more', exact: true }).count(), 0, 'Show more hides nothing');
   assert.equal(await page.getByRole('dialog').count(), 0, 'selecting a draft opens no dialog');
   await editButton.click();
   const draftForm = page.getByRole('dialog', { name: `Draft T${draftId}` });
@@ -1605,6 +1615,7 @@ try {
   assert.deepEqual(downstreamOf().dependencies, [{ task: upstream, on_cancel: 'cancel' }]);
   const blockedRow = page.locator(`[data-task-group="blocked"] [data-task-row="${downstream}"]`);
   await blockedRow.getByText(`Blocked by T${upstream} (T${upstream} not started)`).waitFor();
+  assert.equal(await blockedRow.getByText('Blocked', { exact: true }).count(), 0, 'a blocked task repeats its heading');
   await page.locator(`[data-task-row="${upstream}"]`).getByText(`Blocks T${downstream}`).waitFor();
   // On the day's timeline, waiting on the task it runs after, which its tooltip names.
   await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
@@ -1636,6 +1647,7 @@ try {
   // The detail: a count while waiting, the same rows, linked titles, and the status of a live upstream.
   await blockedRow.click();
   const waitingDetail = page.locator(`[data-task-detail="${downstream}"]`);
+  await waitingDetail.getByText('Blocked', { exact: true }).waitFor();
   const deps = waitingDetail.locator(`[data-task-deps="${downstream}"]`);
   await deps.locator('[data-task-waiting-count]').getByText('· waiting for 1').waitFor();
   assert.equal(await deps.locator('[data-task-waiting]').count(), 0, 'no line repeats the rows');
