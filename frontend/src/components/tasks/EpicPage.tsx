@@ -40,7 +40,6 @@ import {
   formatTokens,
   progressText,
   tokenLevel,
-  type EpicStatus,
   type PlannerState,
 } from '../../lib/epics';
 import { CompactionCard, DiffFiles, fetchJson, useCompactionReview } from './EpicCompaction';
@@ -64,21 +63,10 @@ const TAB_LABELS: Record<EpicTab, string> = {
   compaction: 'Compaction',
 };
 
-const STATUS_BADGE: Record<EpicStatus, 'info' | 'neutral' | 'success'> = {
-  open: 'info',
-  idle: 'success',
-  closed: 'neutral',
-};
+const LEVEL_BADGE = { warning: 'warning', critical: 'error' } as const;
 
-const LEVEL_BADGE = { normal: 'neutral', warning: 'warning', critical: 'error' } as const;
-
-export const PLANNER_BADGE: Record<PlannerState, 'neutral' | 'info' | 'success' | 'warning' | 'error'> = {
-  none: 'neutral',
-  setup: 'info',
-  failed: 'error',
-  running: 'success',
-  stopped: 'warning',
-};
+/** The planner states that need the user. */
+const PLANNER_BADGE: Partial<Record<PlannerState, 'warning' | 'error'>> = { failed: 'error', stopped: 'warning' };
 
 export const PLANNER_TIP =
   'An agent in a workspace of the primary repository that splits the goal into tasks, keeps the docs current, and hears when the tasks finish. It runs as [epics] interface and agent say.';
@@ -118,14 +106,34 @@ const stopActivation = (e: React.KeyboardEvent) => {
   if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
 };
 
-/** The estimated included tokens, in the warning or critical color past `[epics] context-warn-tokens`. */
+/** Where a planner stands: a badge if it failed or stopped, else plain text. */
+export function PlannerStatus({ state }: { state: PlannerState }) {
+  const variant = PLANNER_BADGE[state];
+  const label = PLANNER_STATE_LABELS[state];
+  return variant ? (
+    <Badge label={label} variant={variant} />
+  ) : (
+    <Text type="supporting" color="secondary">
+      {label}
+    </Text>
+  );
+}
+
+/** The estimated included tokens: plain text, or a warning or critical badge past `[epics] context-warn-tokens`. */
 export function EpicTokens({ tokens, label }: { tokens: number; label?: string }) {
   const warn = useStore((s) => s.config?.epic_context_warn_tokens ?? 40000);
   const level = tokenLevel(tokens, warn);
+  const text = label ?? formatTokens(tokens);
   return (
     <Tooltip content={TOKENS_TIP}>
       <span className="inline-flex" data-epic-tokens={tokens} data-epic-token-level={level}>
-        <Badge variant={LEVEL_BADGE[level]} label={label ?? formatTokens(tokens)} />
+        {level === 'normal' ? (
+          <Text type="supporting" color="secondary" hasTabularNumbers>
+            {text}
+          </Text>
+        ) : (
+          <Badge variant={LEVEL_BADGE[level]} label={text} />
+        )}
       </span>
     </Tooltip>
   );
@@ -290,7 +298,6 @@ export function EpicPage({
           <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
             E{epic.id} {epic.title}
           </Text>
-          <Badge label={EPIC_STATUS_LABELS[status]} variant={STATUS_BADGE[status]} />
           <EpicTokens tokens={epic.tokens} />
           {compaction && (
             <Button
@@ -304,7 +311,7 @@ export function EpicPage({
           )}
         </HStack>
         <Text type="supporting" color="secondary" data-epic-progress>
-          {progressText(progress)} · created {formatSince(epic.created_at, now)} ago
+          {EPIC_STATUS_LABELS[status]} · {progressText(progress)} · created {formatSince(epic.created_at, now)} ago
           {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
         </Text>
       </VStack>
@@ -466,7 +473,7 @@ function PlannerSection({
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Text type="label">Planner</Text>
         <InfoTip label="About the planner" content={PLANNER_TIP} />
-        <Badge label={PLANNER_STATE_LABELS[state]} variant={PLANNER_BADGE[state]} />
+        <PlannerStatus state={state} />
       </HStack>
       {facts.map(
         ([label, value]) =>

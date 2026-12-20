@@ -153,6 +153,7 @@ try {
     await dialog.locator('[data-home-path]', { hasText: /homes\/bob$/ }).waitFor();
     const claude = dialog.locator('[data-agent="claude"]');
     await claude.getByText('Set up', { exact: true }).waitFor();
+    assert.equal(await claude.locator('.astryx-badge').count(), 0);
     // Setting up again restores a removed hook.
     const settings = path.join(process.env.OODI_TEST_CONFIG_HOME!, '..', 'homes', 'bob', '.claude', 'settings.json');
     rmSync(settings);

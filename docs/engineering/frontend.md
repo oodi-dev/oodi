@@ -28,6 +28,10 @@ height, capped by the visual viewport (`--btm-viewport-height`) less 2rem and
 centered in it, so its input stays put and the results scroll.
 The footer uses the palette's selectable items to show navigation, cycling,
 and run hints only when a command matches. Escape always closes the palette.
+`Badge` is for what the user should notice or act on, in semantic colors
+(warnings, errors, "needs you", ready to review), for category tags in
+non-semantic ones (`blue` for an epic's number or the Admin role), and for
+window counts. Other states and metadata are supporting `Text`.
 Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and

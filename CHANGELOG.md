@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Badges mark what needs your attention. Epic and planner states, token
+  counts, and agent setup are plain text unless something is wrong, and a
+  compaction that's ready to review gets a warning badge.
+
 ## [0.0.259] - 2026-12-19
 
 ### Changed

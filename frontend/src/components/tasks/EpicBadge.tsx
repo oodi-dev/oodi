@@ -17,7 +17,7 @@ export function EpicBadge({ epic }: { epic: number }) {
           data-task-epic-badge={epic}
           className="flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1"
         >
-          <Badge label={`E${epic}`} variant="info" />
+          <Badge label={`E${epic}`} variant="blue" />
         </RouterLink>
       </Tooltip>
     </span>
