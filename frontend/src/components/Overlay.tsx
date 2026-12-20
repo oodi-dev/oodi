@@ -145,6 +145,12 @@ function TopHighlightedInput() {
   );
 }
 
+/** Names the query that found nothing. */
+function NoCommandsFound() {
+  const search = useCommandPaletteContext()?.search.trim();
+  return search ? <>No commands match “{search}”.</> : <>No commands</>;
+}
+
 function CommandHints({ pressHint }: { pressHint: (keys: string) => void }) {
   const palette = useCommandPaletteContext();
   return (
@@ -264,6 +270,7 @@ export function Overlay({ sessionId, send, config }: Props) {
         style={{ height: PALETTE_HEIGHT, insetBlock: '0 calc(100% - var(--btm-viewport-height, 100%))' }}
         searchSource={source}
         input={<TopHighlightedInput />}
+        emptySearchText={<NoCommandsFound />}
         footer={
           <CommandPaletteFooter>
             <CommandHints pressHint={pressHint} />

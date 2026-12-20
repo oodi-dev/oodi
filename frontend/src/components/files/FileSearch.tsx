@@ -178,7 +178,11 @@ export function FileSearch({ fileSend, currentPath, focusedIndex, onPreview }: F
               />
             ))}
           {error && <Placeholder isError>{error}</Placeholder>}
-          {!error && isEmpty && <Placeholder>No results</Placeholder>}
+          {!error && isEmpty && (
+            <Placeholder>
+              {searchMode === 'files' ? 'No files match' : 'No file contains'} “{searchQuery.trim()}”.
+            </Placeholder>
+          )}
           {!searchQuery.trim() && <Placeholder>Type to search</Placeholder>}
         </div>
       </ScrollableArea>

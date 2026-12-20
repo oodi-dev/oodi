@@ -189,7 +189,7 @@ try {
     await page.setViewportSize(viewport);
     await openFromTerminal();
     await input.fill('settingsz');
-    await dialog.getByText('No results', { exact: true }).waitFor();
+    await dialog.getByText('No commands match “settingsz”.', { exact: true }).waitFor();
     assert.deepEqual(await hints(), ['esc: close']);
 
     await page.keyboard.press('Backspace');
@@ -204,7 +204,7 @@ try {
     ]);
 
     await input.fill('zzznonexistent');
-    await dialog.getByText('No results', { exact: true }).waitFor();
+    await dialog.getByText('No commands match “zzznonexistent”.', { exact: true }).waitFor();
     assert.deepEqual(await hints(), ['esc: close']);
     await dialog.getByRole('button', { name: 'esc: close' }).waitFor();
     await page.keyboard.press('Escape');

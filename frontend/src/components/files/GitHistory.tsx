@@ -135,11 +135,11 @@ export function GitHistory({ onPreview }: { onPreview?: () => void } = {}) {
       {!gitLog ? (
         <Placeholder isLoading>Loading history…</Placeholder>
       ) : gitStatus && !gitStatus.is_repo ? (
-        <Placeholder>Not a git repo</Placeholder>
+        <Placeholder>Not a Git repository. Open Git mode from a pane inside one.</Placeholder>
       ) : gitLog.commits.length === 0 ? (
         <Placeholder>No commits yet</Placeholder>
       ) : commits.length === 0 ? (
-        <Placeholder>No matches</Placeholder>
+        <Placeholder>No commits match “{query.trim()}”.</Placeholder>
       ) : (
         <ScrollableArea
           ref={viewportRef}

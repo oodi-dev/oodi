@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Folder, File, ChevronRight } from 'lucide-react';
 import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { clsx } from 'clsx';
@@ -8,6 +8,7 @@ import { useSelectedRowInView } from '@/hooks/useSelectedRowInView';
 import type { FileEntry, GitStatusResult, ServerFileMessage } from '@/protocol/file-messages';
 import { gitCounts } from '@/lib/gitStatus';
 import { GitIndicators } from '../GitIndicators';
+import { KeyCap } from '../KeyHint';
 import { Placeholder } from './Placeholder';
 import { smartCase } from '@/lib/smartCase';
 
@@ -125,12 +126,28 @@ export function FileTree({ fileSend, onNavigate, onPreview }: FileTreeProps) {
           );
         })}
         {visible.length === 0 && (
-          <Placeholder>
-            {isFilterActive && filterQuery && entries.length > 0 ? 'No matches' : 'Empty directory'}
-          </Placeholder>
+          <Placeholder>{emptyText(entries, isFilterActive ? filterQuery : '', showDotFiles)}</Placeholder>
         )}
       </div>
     </ScrollableArea>
+  );
+}
+
+/** Why no row shows, and what to do next. */
+function emptyText(entries: FileEntry[], query: string, showDotFiles: boolean): ReactNode {
+  if (query && entries.length) return `No files match “${query}”.`;
+  if (!entries.length)
+    return (
+      <>
+        Empty directory. Press <KeyCap keys="a" /> to add a file.
+      </>
+    );
+  const dotFiles = !showDotFiles && entries.some((entry) => entry.name.startsWith('.'));
+  return (
+    <>
+      {dotFiles ? 'Only dotfiles here. Press ' : 'Only ignored files here. Press '}
+      <KeyCap keys={dotFiles ? '.' : 'i'} /> to show them.
+    </>
   );
 }
 

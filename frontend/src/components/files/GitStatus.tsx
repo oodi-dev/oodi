@@ -227,13 +227,15 @@ export function GitStatus({ onPreview }: { onPreview?: () => void } = {}) {
   }
 
   if (!gitStatus.is_repo) {
-    return <Placeholder>Not a git repo</Placeholder>;
+    return <Placeholder>Not a Git repository. Open Git mode from a pane inside one.</Placeholder>;
   }
 
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       {items.length === 0 ? (
-        <Placeholder>{isFilterActive && filterQuery ? 'No matches' : 'Clean working tree'}</Placeholder>
+        <Placeholder>
+          {isFilterActive && filterQuery ? `No changes match “${filterQuery}”.` : 'Clean working tree'}
+        </Placeholder>
       ) : (
         <ScrollableArea
           ref={viewportRef}

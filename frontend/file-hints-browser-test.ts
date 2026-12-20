@@ -293,11 +293,11 @@ try {
     await page.keyboard.press('G');
     await page.keyboard.press('/');
     await page.keyboard.type('qqq');
-    await page.getByText('No matches').waitFor();
+    await page.getByText('No files match “qqq”.').waitFor();
     await page.setViewportSize({ width: 320, height: 540 });
     await settled(page);
     await page.keyboard.press('Escape');
-    await page.getByText('No matches').waitFor({ state: 'detached' });
+    await page.getByText('No files match “qqq”.').waitFor({ state: 'detached' });
     await settled(page);
     await expectRowInView('files after empty filter', '[data-index]', `zz-${LONG}`);
   });
