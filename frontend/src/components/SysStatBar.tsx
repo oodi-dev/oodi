@@ -7,12 +7,13 @@ import type { ChromePalette } from '../lib/chrome-colors';
 import { mix, withAlpha } from '../lib/chrome-colors';
 import { readableColor } from '../lib/astryx-theme';
 import { CONNECTION_STATE_LABEL } from '../lib/connectionState';
+import { useControlReconnect } from '../hooks/useControlReconnect';
+import { LoadingText } from './LoadingText';
 
 interface Props {
   c: ChromePalette;
   /** The rail: each stat's icon over a small bar. */
   collapsed: boolean;
-  animations: boolean;
 }
 
 // base03 (fgMuted) is a comment color and too faint for live values.
@@ -242,18 +243,21 @@ function Arrow({ children, color, saturation }: { children: ReactNode; color: st
 }
 
 /** The server's CPU, memory, disk, and network, in the side nav above its footer icons. */
-export function SysStatBar({ c, collapsed, animations }: Props) {
+export function SysStatBar({ c, collapsed }: Props) {
   const { stats, state } = useSysStats();
+  // The frame then shows its own spinner or dialog.
+  const { reconnecting } = useControlReconnect();
 
   if (!stats) {
     return (
-      <div
-        role="status"
-        data-sys-stats
-        className={state !== 'connected' && animations ? 'animate-pulse' : undefined}
-        style={{ color: c.fgDim, textAlign: collapsed ? 'center' : undefined }}
-      >
-        {state === 'connected' || collapsed ? '—' : CONNECTION_STATE_LABEL[state]}
+      <div role="status" data-sys-stats style={{ color: c.fgDim, textAlign: collapsed ? 'center' : undefined }}>
+        {state === 'connected' || reconnecting ? (
+          '—'
+        ) : (
+          <LoadingText isStatus={false} isCompact={collapsed}>
+            {CONNECTION_STATE_LABEL[state]}
+          </LoadingText>
+        )}
       </div>
     );
   }

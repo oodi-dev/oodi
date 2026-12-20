@@ -23,11 +23,12 @@ import { CreateEntryModal } from './files/CreateEntryModal';
 import { GitStatus, computeGitItems, filterGitItems, ALL_GIT_SECTIONS, type GitItem } from './files/GitStatus';
 import { FileSearch } from './files/FileSearch';
 import { KeyHint, type Hint } from './KeyHint';
+import { LoadingText } from './LoadingText';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { NARROW_QUERY, SHORT_QUERY, TOUCH_QUERY, plainTextInput } from '@/lib/touch';
 import { clsx } from 'clsx';
 import { getParent, joinPath, stepIndex } from '@/lib/utils';
-import { getAnimations, getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
+import { getSmoothScrollDuration, getTerminalFontSize } from '@/state/configDefaults';
 import { usePressHint } from '@/hooks/usePressHint';
 import { smoothScrollBy } from '@/lib/smoothScroll';
 import { DEFAULT_TYPE_SCALE, terminalTypeScale } from '@/lib/astryx-theme';
@@ -123,7 +124,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const fileBrowserInitialMode = useStore((s) => s.fileBrowserInitialMode);
   const fileBrowserFocusFile = useStore((s) => s.fileBrowserFocusFile);
   const fontSize = getTerminalFontSize(config);
-  const animations = getAnimations(config);
   const currentPath = useFileStore((s) => s.currentPath);
   const entries = useFileStore((s) => s.entries);
   const focusedIndex = useFileStore((s) => s.focusedIndex);
@@ -1716,14 +1716,17 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         rootRef.current?.focus();
       }}
     >
-      <HStack gap={3} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
+      <HStack
+        gap={3}
+        vAlign="center"
+        className="min-w-0 flex-none border-b border-border px-3 py-1.5"
+        data-loading-header
+      >
         <HStack className="min-w-0 flex-1 overflow-hidden">
           <Breadcrumb onNavigate={navigate} singleLine={narrow} />
         </HStack>
         {fileConnectionState !== 'connected' && (
-          <Text size="sm" color="secondary" role="status" className={clsx(animations && 'animate-pulse')}>
-            {CONNECTION_STATE_LABEL[fileConnectionState]}
-          </Text>
+          <LoadingText>{CONNECTION_STATE_LABEL[fileConnectionState]}</LoadingText>
         )}
         {isFilterActive && !touch && (
           <Text size="sm" color="secondary">

@@ -8,6 +8,11 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Loading and reconnecting show a small spinner beside still text instead of
+  pulsing text. Connection errors show their text alone.
+
 ## [0.0.259] - 2026-12-19
 
 ### Changed

@@ -1,0 +1,127 @@
+/** Loading and reconnecting show one spinner beside still text. */
+// browser-test-stack: animations
+import assert from 'node:assert/strict';
+import type { Locator, WebSocketRoute } from 'playwright';
+import { command, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
+const token = process.env.OODI_AUTH_TOKEN;
+assert(token, 'OODI_AUTH_TOKEN is required');
+
+const browser = await launchBrowser();
+try {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const page = await context.newPage();
+
+  /** Holds new connections to `path` as connecting until released. */
+  const holdable = async (path: RegExp, held: boolean) => {
+    const waiting: (() => void)[] = [];
+    let last: WebSocketRoute | undefined;
+    await page.routeWebSocket(path, async (socket) => {
+      last = socket;
+      if (held) await new Promise<void>((resolve) => waiting.push(resolve));
+      socket.connectToServer();
+    });
+    return {
+      drop: async () => {
+        held = true;
+        await last!.close();
+      },
+      release: () => {
+        held = false;
+        for (const resolve of waiting.splice(0)) resolve();
+      },
+    };
+  };
+  const stats = await holdable(/\/ws\/sysstat$/, true);
+  const files = await holdable(/\/ws\/files$/, false);
+
+  await page.goto(url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().terminals.size > 0;
+  });
+
+  const spinners = (within: Locator) => within.locator('.astryx-spinner').filter({ visible: true });
+  /** Running animations in `within`, inside its spinner and elsewhere. */
+  const motion = (within: Locator) =>
+    within.evaluate((el) => {
+      const targets = el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).target!);
+      const turning = targets.filter((target) => target.closest('.astryx-spinner')).length;
+      return { turning, other: targets.length - turning };
+    });
+
+  // The nav starts as a rail, with room for the spinner only.
+  const nav = page.locator('.btm-side-nav:visible');
+  const status = nav.locator('[data-sys-stats][role="status"]');
+  await status.getByText('Connecting…', { exact: true }).waitFor();
+  await settled(page);
+  assert.equal(await spinners(status).count(), 1);
+  assert((await status.getByText('Connecting…').boundingBox())!.width <= 1, 'the rail draws no text');
+  console.log('PASS the rail shows only the spinner, and names the state for screen readers');
+
+  await nav.getByRole('button', { name: 'Expand sidebar' }).click();
+  await settled(page);
+  await poll(async () => (await status.getByText('Connecting…').boundingBox())!.width > 1);
+  await settled(page);
+  assert.equal(await spinners(status).count(), 1);
+  assert.deepEqual(await motion(status), { turning: 1, other: 0 }, 'only the spinner moves');
+  assert.equal(await status.getByRole('progressbar').count(), 0, 'the text alone names the state');
+
+  await command(page, { type: 'update_config', update: { animations: false } });
+  await page.locator(':root[data-no-animations]').waitFor();
+  assert.deepEqual(await motion(status), { turning: 0, other: 0 });
+  assert.equal(await spinners(status).count(), 1, 'the spinner stays without turning');
+  console.log('PASS connecting shows a spinner beside still text, which stops with animations off');
+
+  // The frame's own reconnect indicator takes the spinner.
+  const frame = nav.locator('[data-frame-status]');
+  const setControl = (reconnecting: boolean) =>
+    page.evaluate(async (reconnecting) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { setControlConnectionState } = useStore.getState();
+      if (reconnecting)
+        setControlConnectionState('reconnecting', { resumed: false, failures: 0, blocking: false });
+      else setControlConnectionState('connected', null);
+    }, reconnecting);
+  await setControl(true);
+  await frame.getByText('Reconnecting…', { exact: true }).waitFor();
+  assert.equal(await spinners(frame).count(), 1);
+  assert.equal(await status.innerText(), '—');
+  await setControl(false);
+
+  stats.release();
+  await nav.locator('[data-sys-stats]').getByRole('img').first().waitFor();
+  console.log('PASS the side nav shows one spinner while the app reconnects too');
+
+  // File browser.
+  await page.locator('[data-pane-terminal]').first().click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('f');
+  const overlay = page.locator('[data-loading-header]').locator('..');
+  const header = overlay.locator('[data-loading-header]');
+  const reconnecting = header.getByRole('status').getByText('Reconnecting…', { exact: true });
+  await header.waitFor();
+  await poll(async () => (await spinners(overlay).count()) === 0);
+  await files.drop();
+  await reconnecting.waitFor();
+  assert.equal(await spinners(header).count(), 1);
+  // Its list, loading too, takes the spinner from the header.
+  const setLoading = (loading: boolean) =>
+    page.evaluate(async (loading) => {
+      const { useFileStore } = await import('/src/state/fileStore.ts' as string);
+      useFileStore.getState().setIsLoading(loading);
+    }, loading);
+  await setLoading(true);
+  await poll(async () => (await spinners(overlay).count()) > 0 && (await spinners(header).count()) === 0);
+  assert(await reconnecting.isVisible());
+  await setLoading(false);
+  await poll(async () => (await spinners(header).count()) === 1);
+  files.release();
+  await reconnecting.waitFor({ state: 'detached' });
+  console.log('PASS the file browser shows one spinner while it reconnects');
+} finally {
+  await browser.close();
+}
