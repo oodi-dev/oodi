@@ -1288,7 +1288,7 @@ try {
   await page.locator('dialog[open]').getByText(confirmationLabel, { exact: true }).waitFor();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Confirm', exact: true }).waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: confirmationLabel }).waitFor();
   await toastIsOnTop('Toast before settings');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.locator('dialog[open]').waitFor({ state: 'hidden' });

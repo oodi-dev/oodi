@@ -230,10 +230,18 @@ try {
   await page.getByRole('button', { name: 'Multipass sandbox' }).click();
   const popover = page.getByRole('dialog', { name: 'Multipass sandbox' });
   await popover.getByText('Ubuntu 26.04 LTS · 4 CPUs · memory 1.0G of 8.0G · disk 5.0G of 40.0G').waitFor();
-  await popover.getByRole('button', { name: 'Delete' }).click();
+  await popover.getByRole('button', { name: 'Stop', exact: true }).click();
   const confirm = page.getByRole('alertdialog');
+  await confirm.getByRole('heading', { name: 'Stop sandbox "oodi-sandbox"?', exact: true }).waitFor();
+  await confirm.getByText(/^Programs running in it stop\. Its 3 sandboxed panes offer to start it again/).waitFor();
+  await confirm.getByRole('button', { name: 'Stop sandbox', exact: true }).waitFor();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await confirm.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Multipass sandbox' }).click();
+  await popover.getByRole('button', { name: 'Delete' }).click();
+  await confirm.getByRole('heading', { name: 'Delete sandbox "oodi-sandbox"?', exact: true }).waitFor();
   await confirm.getByText(/3 sandboxed panes offer to create it again/).waitFor();
-  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  await confirm.getByRole('button', { name: 'Delete sandbox' }).click();
   const paneScreen = async () => (await api(`/api/panes/${paneId}/capture`)).text();
   await until('the offer to create it again', async () =>
     /oodi-sandbox was deleted\. Press Enter to create it again/.test(await paneScreen()),
@@ -306,8 +314,9 @@ try {
   assert.equal(await popover.getByRole('button', { name: 'Restart' }).count(), 0);
   assert.equal(await popover.getByRole('button', { name: 'Stop', exact: true }).count(), 0);
   await popover.getByRole('button', { name: 'Force stop' }).click();
+  await confirm.getByRole('heading', { name: 'Force stop sandbox "oodi-sandbox"?', exact: true }).waitFor();
   await confirm.getByText(/killed without shutting down/).waitFor();
-  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  await confirm.getByRole('button', { name: 'Force stop sandbox' }).click();
   await until('the force stop', async () => calls().some((args) => args.join(' ') === 'stop --force oodi-sandbox'));
   await until('the gray dot', async () => /: stopped$/.test(await sandboxLabel()));
   console.log("PASS a sandbox that doesn't answer shows a red dot and can be force stopped");
