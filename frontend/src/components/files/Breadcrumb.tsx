@@ -19,7 +19,16 @@ export function Breadcrumb({ onNavigate, singleLine = false }: BreadcrumbProps) 
 
   useEffect(() => {
     const element = scrollRef.current;
-    if (singleLine && element) element.scrollLeft = element.scrollWidth;
+    if (!singleLine || !element) return;
+    const showEnd = () => {
+      element.scrollLeft = element.scrollWidth;
+    };
+    showEnd();
+    // The header's other controls come and go, and the font size can change.
+    const observer = new ResizeObserver(showEnd);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
   }, [singleLine, currentPath]);
 
   const crumbs = (
@@ -46,7 +55,7 @@ export function Breadcrumb({ onNavigate, singleLine = false }: BreadcrumbProps) 
   return (
     <div
       ref={scrollRef}
-      className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&_li]:shrink-0 [&_ol]:flex-nowrap!"
+      className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&>nav]:w-max [&_li]:shrink-0 [&_ol]:flex-nowrap!"
     >
       {crumbs}
     </div>

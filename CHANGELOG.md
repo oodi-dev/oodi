@@ -58,6 +58,12 @@ actions, saved state, and API types can change in any release.
 - **Kill session** in the command palette, and a key bound to `kill-session`,
   ask before ending the session with its windows and panes
   ([#530](https://github.com/oodi-dev/oodi/pull/530)).
+- On phones, the Usage charts' labels are readable and the heading no longer
+  shares its line with the controls. The process viewer's header shows its
+  summary on its own line instead of cutting everything short, and Git mode
+  keeps the current directory's name in view. CPU usage of 100% or more no
+  longer touches the next column at any screen size
+  ([#531](https://github.com/oodi-dev/oodi/pull/531)).
 
 ## [0.0.259] - 2026-12-19
 
