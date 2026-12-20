@@ -72,7 +72,7 @@ try {
 
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().setOverlay({ mode: 'prompt', title: 'new-session', value: '', action: 'new-session' });
+    useStore.getState().setOverlay({ mode: 'prompt', value: '', action: 'new-session' });
   });
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill('sandboxed');

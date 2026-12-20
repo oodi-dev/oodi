@@ -786,7 +786,6 @@ export function runAction(
       const win = session?.windows[session.active_window];
       openOverlay({
         mode: 'prompt',
-        title: 'rename-window',
         value: win?.name ?? '',
         action: 'rename-window',
       });
@@ -797,7 +796,7 @@ export function runAction(
       break;
     case 'new-worktree':
       if (paneId) {
-        openOverlay({ mode: 'prompt', title: 'new-worktree', value: '', action: 'new-worktree', targetPaneId: paneId });
+        openOverlay({ mode: 'prompt', value: '', action: 'new-worktree', targetPaneId: paneId });
       }
       break;
     case 'remove-worktree':
@@ -806,7 +805,6 @@ export function runAction(
     case 'new-session':
       openOverlay({
         mode: 'prompt',
-        title: 'new-session',
         value: '',
         action: 'new-session',
       });
@@ -872,7 +870,6 @@ export function runAction(
       }
       openOverlay({
         mode: 'prompt',
-        title: 'rename-session',
         value: session?.name ?? '',
         action: 'rename-session',
       });

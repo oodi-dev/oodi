@@ -23,6 +23,7 @@ import { InfoDialog } from './InfoDialog';
 import { ConfigErrorDialog } from './ConfigErrorBanner';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
+import { PROMPT_TITLES } from '../state/types';
 import type { ClientConfig, Command, KeyView, NewSessionSandbox, Runtime } from '../state/types';
 import { getPrefix, getVscodeKeys } from '../state/configDefaults';
 import { KeyHint } from './KeyHint';
@@ -198,6 +199,7 @@ export function Overlay({ sessionId, send, config }: Props) {
       },
     };
   }, [commands]);
+  const pickerTitle = overlay?.mode === 'picker' ? overlay.title : null;
   useEffect(() => {
     if (overlay?.mode !== 'picker') return;
     setPickerIndex(
@@ -207,7 +209,7 @@ export function Overlay({ sessionId, send, config }: Props) {
       ),
     );
     setApplied(null);
-  }, [overlay?.mode, overlay?.title]);
+  }, [overlay?.mode, pickerTitle]);
   useEffect(() => {
     if (overlay?.mode === 'picker') {
       const selected = overlay.pickLabel ? 'button[aria-current="true"]' : '[aria-selected="true"] button';
@@ -382,7 +384,7 @@ export function Overlay({ sessionId, send, config }: Props) {
     return (
       <Dialog isOpen onOpenChange={changeOpen} purpose="form" {...dialogSize('S')}>
         <Layout
-          header={<DialogHeader title={overlay.title} onOpenChange={changeOpen} />}
+          header={<DialogHeader title={PROMPT_TITLES[overlay.action]} onOpenChange={changeOpen} />}
           content={
             <LayoutContent padding={4}>
               <VStack gap={3}>
