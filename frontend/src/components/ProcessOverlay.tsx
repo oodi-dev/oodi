@@ -456,7 +456,14 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
           count={viewMode === 'ports' ? new Set(listPorts.map(portKey)).size : listProcesses.length}
           scope={narrow ? undefined : scope?.label}
         />
-        <IconButton label="Close process viewer" icon={<X />} variant="ghost" size="sm" onClick={onClose} />
+        <IconButton
+          label="Close process viewer"
+          tooltip="Close process viewer (q)"
+          icon={<X />}
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+        />
       </HStack>
       {/* The header has no room for it, and usage is hidden behind the list. */}
       {narrow && scope && (

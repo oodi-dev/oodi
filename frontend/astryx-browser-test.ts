@@ -1530,6 +1530,8 @@ try {
   await page.getByText('1 selected', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Close file browser' }).click();
   await page.getByRole('button', { name: 'Close file browser' }).waitFor({ state: 'hidden' });
+  // Off the close button, whose tooltip would cover the toast once the browser reopens.
+  await page.mouse.move(0, 0);
   const selected = await page.evaluate(async () => {
     const { useFileStore } = await import('/src/state/fileStore.ts' as string);
     return useFileStore.getState().selectedPaths.size;

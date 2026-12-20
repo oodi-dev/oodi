@@ -1043,6 +1043,7 @@ function RequestPanel({
       <HStack gap={1} vAlign="center" className="shrink-0">
         <IconButton
           label={toggle}
+          tooltip={toggle}
           size="sm"
           variant="ghost"
           icon={collapsed ? <ChevronUp /> : <ChevronDown />}
@@ -1053,6 +1054,7 @@ function RequestPanel({
           <>
             <IconButton
               label="Previous request"
+              tooltip="Previous request"
               size="sm"
               variant="ghost"
               icon={<ChevronLeft />}
@@ -1063,6 +1065,7 @@ function RequestPanel({
             </span>
             <IconButton
               label="Next request"
+              tooltip="Next request"
               size="sm"
               variant="ghost"
               icon={<ChevronRight />}

@@ -1749,7 +1749,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             }
           />
         )}
-        <IconButton label="Close file browser" icon={<X />} variant="ghost" size="sm" onClick={onClose} />
+        <IconButton
+          label="Close file browser"
+          tooltip={isGitMode ? 'Close file browser' : 'Close file browser (q)'}
+          icon={<X />}
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+        />
       </HStack>
 
       <HStack className="min-h-0 min-w-0 flex-1 items-stretch overflow-hidden">

@@ -87,6 +87,7 @@ export function PaneSearch({ term, theme, onClose }: Props) {
         </Text>
         <IconButton
           label="Older match"
+          tooltip="Older match (Enter)"
           icon={<ChevronUp />}
           variant="ghost"
           size="sm"
@@ -95,13 +96,21 @@ export function PaneSearch({ term, theme, onClose }: Props) {
         />
         <IconButton
           label="Newer match"
+          tooltip="Newer match (Shift+Enter)"
           icon={<ChevronDown />}
           variant="ghost"
           size="sm"
           onMouseDown={keepFocus}
           onClick={() => step(1)}
         />
-        <IconButton label="Close search" icon={<X />} variant="ghost" size="sm" onClick={close} />
+        <IconButton
+          label="Close search"
+          tooltip="Close search (Esc)"
+          icon={<X />}
+          variant="ghost"
+          size="sm"
+          onClick={close}
+        />
       </HStack>
     </Card>
   );

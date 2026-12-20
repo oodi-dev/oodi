@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Every icon button has a tooltip, with its key where it has one, except the
+  phone controls. Buttons that act on a task or workspace show a spinner
+  while their request runs
+  ([#519](https://github.com/oodi-dev/oodi/pull/519)).
+
 ## [0.0.259] - 2026-12-19
 
 ### Changed

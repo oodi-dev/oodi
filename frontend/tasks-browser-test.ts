@@ -869,6 +869,10 @@ try {
     return shown.every((t) => day(t.created_at) === day(Date.now() / 1000));
   });
   assert(await timelineAll.getByRole('button', { name: 'Next day', exact: true }).isDisabled());
+  // Its tooltip names its key, also while disabled.
+  await timelineAll.getByRole('button', { name: 'Next day', exact: true }).hover();
+  await page.getByRole('tooltip').filter({ hasText: 'Next day (→)' }).waitFor();
+  await page.mouse.move(0, 0);
   assert.equal(await timelineAll.getByRole('button', { name: 'Latest', exact: true }).count(), 0);
   if (oneDay) {
     assert.equal(await timelineRow.locator('[data-timeline-segment="waiting"]').count(), 1);
