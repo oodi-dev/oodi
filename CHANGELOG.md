@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Forms and confirmations use checkboxes for choices that apply when you
+  submit, and show both options side by side for choices such as a task's
+  **Outcome**, a session's **Runs on**, and an invite's **Role**
+  ([#522](https://github.com/oodi-dev/oodi/pull/522)).
 - Every icon button has a tooltip, with its key where it has one, except the
   phone controls. Buttons that act on a task or workspace show a spinner
   while their request runs

@@ -56,6 +56,14 @@ The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.
 
+A choice that a button applies later is a `CheckboxInput`, or `CheckboxField`
+(`FormFields.tsx`) with a `labelTooltip`. `Switch` is for what applies at once.
+Two options with short labels are a `SegmentedField`, which puts Astryx's
+`SegmentedControl` under a visible label. Options can't have descriptions, so
+explain them in its `labelTooltip`. Its labels truncate when it lacks room:
+`expectSegmentsFit` checks them in a browser test at phone width. Two long
+labels stay a `Selector`.
+
 Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
 uses the configured terminal font. Identifiers and code-like chrome go in
 `.btm-mono` (`index.css`), which also remaps `--font-family-body` and

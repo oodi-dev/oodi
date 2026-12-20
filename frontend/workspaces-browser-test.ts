@@ -247,7 +247,7 @@ try {
     await page.locator('[data-workspace-detail="1"]').waitFor();
     await page.locator('[data-agents-view]').focus();
     await settled(page);
-    const keepBranch = page.getByRole('switch', { name: 'Keep the branch' });
+    const keepBranch = page.getByRole('checkbox', { name: 'Keep the branch' });
     await press(page, 'B');
     assert(await keepBranch.isChecked(), 'B keeps the branch');
     await expectHints(page, ['B: delete the branch']);
@@ -338,7 +338,7 @@ try {
     assert.deepEqual(cleanups, [false, true]);
     await page.unroute(actionUrl);
     assert(!existsSync(ws.worktree!), 'the worktree stayed');
-    // Kept, as the switch said.
+    // Kept, as the checkbox said.
     assert(branches().includes('ws-1'), 'the kept branch was deleted');
     assert.equal(git('rev-parse', 'ws-1'), kept);
     await refusal.waitFor({ state: 'detached' });
