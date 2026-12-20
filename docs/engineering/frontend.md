@@ -44,6 +44,13 @@ Other loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and
 `index.css` removes the rotor's animation (also in `Button`'s `isLoading`).
+`SysStatBar` draws the server's stats as dots on a 3px grid (`lib/sysStats.ts`)
+in the text color alone, at three levels: lit, half lit, and unlit. Load never
+changes the color. Once its socket drops, the last frame stays, a level dimmer
+and without readings. `useSysStats` keeps one socket and the last minute of
+network samples for all its readers outside React, so the history survives the
+nav's remounts. With no reader, as while the mobile drawer is closed, the socket
+closes and the history pauses.
 The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Page, WebSocketRoute } from 'playwright';
 import { expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -1680,53 +1680,134 @@ try {
     ws.onClose(() => clearInterval(id));
   });
   await cores.goto(`${url}/agents/live`);
-  await cores.locator('[data-cpu-plot]').waitFor();
+  await cores.locator('[data-dot-plot="cpu"]').waitFor();
   const plot = await cores.evaluate(() => {
-    const plot = document.querySelector('[data-cpu-plot]')!;
-    const bars = [...plot.children].map((bar) => bar.getBoundingClientRect());
+    const plot = document.querySelector('[data-dot-plot="cpu"]')!;
+    const dots = [...plot.querySelectorAll('path')].flatMap((path) =>
+      [...path.getAttribute('d')!.matchAll(/M([\d.]+) /g)].map((match) => Number(match[1])),
+    );
+    const columns = [...new Set(dots)].sort((a, b) => a - b);
+    const value = document.createRange();
+    value.selectNodeContents(plot.nextElementSibling!);
     return {
-      bars: bars.length,
-      right: Math.max(...bars.map((bar) => bar.right)),
-      narrowest: Math.min(...bars.map((bar) => bar.width)),
-      tightest: Math.min(...bars.slice(1).map((bar, i) => bar.left - bars[i].right)),
-      average: document.querySelector('[data-cpu-average]')!.getBoundingClientRect().left,
+      columns: columns.length,
+      first: columns[0],
+      last: columns[columns.length - 1],
+      width: plot.clientWidth,
+      right: plot.getBoundingClientRect().right,
+      average: value.getBoundingClientRect().left,
+      averageRight: value.getBoundingClientRect().right,
       nav: document.querySelector('nav.btm-side-nav')!.getBoundingClientRect().right,
     };
   });
-  assert(plot.bars > 0 && plot.bars <= 48, `the CPU plot draws ${plot.bars} bars`);
-  assert(plot.narrowest >= 1, `a CPU bar is ${plot.narrowest}px wide`);
-  // Equal loads stay separate bars rather than one strip.
-  assert(plot.tightest >= 0.9, `CPU bars ${plot.tightest}px apart`);
-  assert(plot.right <= plot.average && plot.right <= plot.nav, `CPU bars overflow: ${JSON.stringify(plot)}`);
+  // 128 cores share 43 one-dot bars, in groups across the 53 columns.
+  assert.equal(plot.columns, 43);
+  assert(plot.first === 1.5 && plot.last === plot.width - 1.5, `CPU bars span the plot: ${JSON.stringify(plot)}`);
+  assert(plot.right < plot.average && plot.averageRight <= plot.nav, `CPU bars overflow: ${JSON.stringify(plot)}`);
   await cores.close();
 
   // Few cores: the plot still spans its row, ending where the memory meter does.
   const few = await context.newPage();
+  let sockets = 0;
+  let statSocket!: WebSocketRoute;
+  // Frames come only when the test sends one.
+  const sendStats = () =>
+    statSocket.send(
+      JSON.stringify({
+        cpu: [5, 80, 0, 40, 100, 20, 60, 10],
+        mem_used: 8e9,
+        mem_total: 16e9,
+        net_rx: 1e7,
+        net_tx: 0,
+        disk: null,
+      }),
+    );
   await few.routeWebSocket(/\/ws\/sysstat/, (ws) => {
-    const frame = JSON.stringify({
-      cpu: [5, 80, 0, 40, 100, 20, 60, 10],
-      mem_used: 8e9,
-      mem_total: 16e9,
-      net_rx: 1000,
-      net_tx: 1000,
-      disk: null,
-    });
-    ws.send(frame);
-    const id = setInterval(() => ws.send(frame), 1000);
-    ws.onClose(() => clearInterval(id));
+    sockets++;
+    statSocket = ws;
+    sendStats();
   });
   await few.goto(`${url}/agents/live`);
-  await few.locator('[data-cpu-plot]').waitFor();
+  await few.locator('[data-dot-plot="cpu"]').waitFor();
   const fewPlot = await few.evaluate(() => {
-    const bars = [...document.querySelector('[data-cpu-plot]')!.children].map((bar) => bar.getBoundingClientRect());
+    // The right edge of what is drawn, not of the SVG.
+    const right = (plot: Element) => {
+      const dots = [...plot.querySelectorAll('path')].flatMap((path) =>
+        [...path.getAttribute('d')!.matchAll(/M([\d.]+) /g)].map((match) => Number(match[1])),
+      );
+      return plot.getBoundingClientRect().left + Math.max(...dots);
+    };
     return {
-      bars: bars.length,
-      right: Math.max(...bars.map((bar) => bar.right)),
-      memory: document.querySelector('[role="meter"][aria-label="Memory"] div[aria-hidden]')!.getBoundingClientRect().right,
+      cpu: right(document.querySelector('[data-dot-plot="cpu"]')!),
+      memory: right(document.querySelector('[role="meter"][aria-label="Memory"] [data-dot-plot]')!),
     };
   });
-  assert.equal(fewPlot.bars, 8);
-  assert(Math.abs(fewPlot.right - fewPlot.memory) <= 2, `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`);
+  assert(Math.abs(fewPlot.cpu - fewPlot.memory) < 0.5, `the CPU plot ends short of the memory meter: ${JSON.stringify(fewPlot)}`);
+
+  // Each frame is one sample of the network plot, whose history outlives the nav's remounts.
+  // Upload is idle, so the baseline's half-lit dots count the samples.
+  const fewNav = few.locator('.btm-side-nav:visible');
+  const networkPlot = fewNav.locator('[data-dot-plot="network"]');
+  const expectSamples = async (count: number) => {
+    await fewNav.locator('[data-dot-plot="cpu"][width="159"]').waitFor();
+    await poll(
+      async () => ((await networkPlot.locator('[data-level="half"]').getAttribute('d')) ?? '').split('M').length - 1 === count,
+      { message: `the network plot doesn't show ${count} samples` },
+    );
+  };
+  await expectSamples(1);
+  for (let i = 0; i < 4; i++) sendStats();
+  await expectSamples(5);
+  await fewNav.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await fewNav.locator('[data-dot-plot="network"][width="24"]').waitFor();
+  sendStats();
+  await fewNav.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expectSamples(6);
+  await fewNav.getByRole('link', { name: 'Panes', exact: true }).click();
+  await fewNav.getByRole('button', { name: 'New session', exact: true }).waitFor();
+  sendStats();
+  await expectSamples(7);
+  // Short windows scroll the status with the nav body, which remounts it.
+  await few.setViewportSize({ width: 1440, height: 400 });
+  await fewNav.locator('.btm-nav-body ~ [data-frame-status]').waitFor();
+  sendStats();
+  await expectSamples(8);
+  await few.setViewportSize({ width: 1440, height: 900 });
+  await fewNav.locator('.btm-nav-body ~ [data-frame-status]').waitFor({ state: 'detached' });
+  await expectSamples(8);
+  assert.equal(sockets, 1, 'remounts keep the stats socket');
+  // The drawer's status stops listening while it is closed, and keeps the history.
+  const setDrawer = (open: boolean) =>
+    few.evaluate(async (open) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setMobileNavOpen(open);
+    }, open);
+  const disconnected = () => new Promise<void>((resolve) => statSocket.onClose(() => resolve()));
+  let idle = disconnected();
+  await few.setViewportSize({ width: 700, height: 900 });
+  await idle;
+  for (const samples of [9, 10]) {
+    await setDrawer(true);
+    await expectSamples(samples);
+    idle = disconnected();
+    await setDrawer(false);
+    await idle;
+  }
+  await few.setViewportSize({ width: 1440, height: 900 });
+  await expectSamples(11);
+
+  // A drop freezes the last frame a level dimmer, without readings.
+  const litOpacity = () => networkPlot.locator('[data-level="lit"]').getAttribute('stroke-opacity');
+  await poll(async () => (await litOpacity()) === '1');
+  const readings = () =>
+    fewNav.locator('[data-dot-plot] + span').evaluateAll((values) => values.map((value) => value.textContent));
+  assert.deepEqual(await readings(), ['39%', '50%', '↑   0B↓  10M']);
+  await statSocket.close();
+  await poll(async () => (await litOpacity()) === '0.35');
+  assert.deepEqual(await readings(), ['–', '–', '↑    –↓    –']);
+  await fewNav.getByRole('img', { name: 'CPU: Reconnecting…' }).waitFor();
+  // It reconnects by itself.
+  await poll(async () => (await litOpacity()) === '1');
   await few.close();
 
   // On narrow screens the nav is a drawer: a page picked there takes the keyboard
