@@ -24,7 +24,13 @@ export function SegmentedField<T extends string>({
     <Field label={label} labelTooltip={labelTooltip} inputID={id} isGroupLabel>
       <SegmentedControl id={id} label={label} value={value} onChange={(next) => onChange(next as T)}>
         {options.map((option) => (
-          <SegmentedControlItem key={option.value} value={option.value} label={option.label} />
+          <SegmentedControlItem
+            key={option.value}
+            value={option.value}
+            label={option.label}
+            // The control ignores the selected segment, but picking a default that's shown sets it, as in a `Selector`.
+            onClick={option.value === value ? () => onChange(value) : undefined}
+          />
         ))}
       </SegmentedControl>
     </Field>

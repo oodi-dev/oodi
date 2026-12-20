@@ -1392,6 +1392,9 @@ try {
   await form.getByRole('combobox', { name: 'Stage 1 reviewer agent' }).getByText('Implementer').waitFor();
   assert.equal(await form.getByRole('button', { name: /^Remove stage/ }).count(), 1);
   await form.getByRole('button', { name: 'Add stage' }).click();
+  // Picking the choice that's shown by default keeps it, whatever [tasks] interface says later.
+  assert.equal(JSON.parse(cli(['profile', 'show', 'Quick']).stdout).interface, null);
+  await agentInterface.getByRole('radio', { name: 'Terminals', checked: true }).click();
   // With a title and repository, Ctrl+Enter in the profile's name saves only the profile.
   await form.getByRole('textbox', { name: 'Title' }).fill('Not a task');
   const tasksBefore = (await tasks(page)).length;
@@ -1410,6 +1413,7 @@ try {
   const twice = JSON.parse(cli(['profile', 'show', 'Twice']).stdout);
   assert.equal(twice.repo, null);
   assert.equal(twice.outcome.merge, 'auto');
+  assert.equal(twice.interface, 'tui');
   assert.deepEqual(
     twice.stages.map((stage: Stage) => stage.reviewer),
     [null, null],
