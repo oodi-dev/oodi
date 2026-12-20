@@ -68,6 +68,36 @@ await post(`/api/panes/${pane}/telemetry/v1/logs`, {
   ],
 });
 
+let costs = 0;
+const reportCost = (cost: number) =>
+  post(`/api/panes/${pane}/telemetry/v1/metrics`, {
+    resourceMetrics: [
+      {
+        scopeMetrics: [
+          {
+            metrics: [
+              {
+                name: 'claude_code.cost.usage',
+                sum: {
+                  isMonotonic: true,
+                  aggregationTemporality: 1,
+                  dataPoints: [
+                    {
+                      startTimeUnixNano: String(BigInt(now - 600 + costs * 60) * 1_000_000_000n),
+                      timeUnixNano: String(BigInt(now - 600 + ++costs * 60) * 1_000_000_000n),
+                      asDouble: cost,
+                      attributes: [attr('model', 'claude-test')],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
 /** Visible text in `root` that a clipping ancestor or the viewport cuts off. */
 const cutText = (root: Locator) =>
   root.evaluate((root) => {
@@ -171,6 +201,12 @@ try {
       const title = (await header.getByText('Processes', { exact: true }).boundingBox())!;
       assert((await summary.boundingBox())!.y >= title.y + title.height, 'the summary has its own line');
       if (phone.width === 390) assert.deepEqual(await header.boundingBox(), connecting, 'the header keeps its height');
+      await page.keyboard.press('/');
+      await page.keyboard.type('oodi');
+      await header.getByText('Filter: oodi', { exact: true }).waitFor();
+      await uncut('filtering');
+      await page.keyboard.press('Escape');
+      await header.getByText(/^Filter:/).waitFor({ state: 'detached' });
       // The most it holds: ports sorted by a column, with follow on.
       await page.keyboard.press('F');
       await header.getByText('follow', { exact: true }).waitFor();
@@ -239,9 +275,9 @@ try {
   }
 
   /** Every chart's labels are 11px on screen, inside the chart, and apart. */
-  async function expectChartLabels(at: string) {
+  async function expectChartLabels(at: string, count = 6) {
     const measure = () =>
-      page.locator('.btm-usage-chart').evaluateAll((charts) =>
+      page.locator('.btm-usage-chart').evaluateAll((charts, count) =>
         charts.flatMap((chart) => {
           const svg = chart as SVGSVGElement;
           const name = svg.querySelector('title')!.textContent;
@@ -252,7 +288,7 @@ try {
             text: text.textContent,
             box: text.getBoundingClientRect(),
           }));
-          if (labels.length < 5) problems.push(`${name}: ${labels.length} labels`);
+          if (labels.length !== count) problems.push(`${name}: ${labels.length} labels`);
           for (const [i, label] of labels.entries()) {
             if (label.box.left < box.left - 0.5 || label.box.right > box.right + 0.5)
               problems.push(`${name}: ${label.text} leaves the chart`);
@@ -266,7 +302,7 @@ try {
                 problems.push(`${name}: ${label.text} touches ${other.text}`);
           }
           return problems;
-        }),
+        }), count,
       );
     let problems: string[] = [];
     await poll(async () => (problems = await measure()).length === 0, {
@@ -285,6 +321,21 @@ try {
       await settled(page);
       await expectChartLabels(`after resizing to ${width}px`);
     }
+    await page.setViewportSize(PHONES[1]);
+    const cost = page.locator('[data-agent-chart="Reported cost"]');
+    for (const [added, total] of [
+      [0.0123, '$0.0123'],
+      [98.7531, '$98.7654'],
+      [1234.5678, '$1,333.3332'],
+    ] as const) {
+      await reportCost(added);
+      await cost.getByText(total, { exact: true }).last().waitFor();
+      await expectChartLabels(`with a cost of ${total}`);
+    }
+    // Too narrow for three times, the middle one goes.
+    const charts = page.locator('[data-agent-chart]');
+    await charts.evaluateAll((all) => all.forEach((chart) => ((chart as HTMLElement).style.width = '200px')));
+    await expectChartLabels('in a 200px chart', 5);
     await page.goBack();
     await page.locator('[data-agent-chart]').first().waitFor({ state: 'detached' });
   });

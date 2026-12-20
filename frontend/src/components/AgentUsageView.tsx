@@ -93,7 +93,7 @@ function UsageChart({
     const svg = svgRef.current;
     if (!svg) return;
     // A hidden chart has no width.
-    const measure = () => setWidth((was) => svg.getBoundingClientRect().width || was);
+    const measure = () => setWidth((was) => svg.clientWidth || was);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(svg);
@@ -109,6 +109,9 @@ function UsageChart({
   const x = (i: number) => left + (i / Math.max(1, last)) * (right - left);
   const y = (value: number) => bottom - (value / max) * (bottom - top);
   const format = (value: number) => (money ? formatCost(value) : formatTokens(value));
+  // Short enough for the left margin; the key below has costs in full.
+  const axisLabel = (value: number) =>
+    money ? formatCost(value, max >= 1000 ? 0 : max >= 1 ? 2 : 4) : formatTokens(value);
   const times = right - left < 2 * TIME_LABEL_WIDTH ? [0, last] : [0, Math.floor(last / 2), last];
   const index = hover === null ? last : Math.min(hover, last);
   return (
@@ -142,7 +145,7 @@ function UsageChart({
           <g key={fraction}>
             <line x1={left} x2={right} y1={y(max * fraction)} y2={y(max * fraction)} stroke="var(--color-border)" />
             <text x={left - 8} y={y(max * fraction) + 4} textAnchor="end" fill="currentColor" fontSize={11}>
-              {format(max * fraction)}
+              {axisLabel(max * fraction)}
             </text>
           </g>
         ))}
