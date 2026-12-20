@@ -9,7 +9,7 @@ import { useProcessSocket } from '@/hooks/useProcessSocket';
 import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize';
 import { useProcessStore } from '@/state/processStore';
 import { useStore } from '@/state/store';
-import { getAnimations, getTerminalFontSize } from '@/state/configDefaults';
+import { getTerminalFontSize } from '@/state/configDefaults';
 import { terminalTypeScale } from '@/lib/astryx-theme';
 import { clsx } from 'clsx';
 import { stepIndex } from '@/lib/utils';
@@ -65,7 +65,6 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
   const { sendKill, state: connectionState } = useProcessSocket(true);
   const config = useStore((s) => s.config);
   const fontSize = getTerminalFontSize(config);
-  const animations = getAnimations(config);
   const viewMode = useProcessStore((s) => s.viewMode);
   const panel = useProcessStore((s) => s.panel);
   const usageFoldToggles = useProcessStore((s) => s.usageFoldToggles);
@@ -449,10 +448,14 @@ export function ProcessOverlay({ sessionId, paneId, send, onClose }: ProcessOver
         rootRef.current?.focus();
       }}
     >
-      <HStack gap={3} vAlign="center" className="min-w-0 flex-none border-b border-border px-3 py-1.5">
+      <HStack
+        gap={3}
+        vAlign="center"
+        className="min-w-0 flex-none border-b border-border px-3 py-1.5"
+        data-loading-header
+      >
         <ProcessModeHeader
           connectionState={connectionState}
-          animations={animations}
           count={viewMode === 'ports' ? new Set(listPorts.map(portKey)).size : listProcesses.length}
           scope={narrow ? undefined : scope?.label}
         />
