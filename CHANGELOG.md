@@ -18,6 +18,10 @@ actions, saved state, and API types can change in any release.
   ([#521](https://github.com/oodi-dev/oodi/pull/521)).
 - The Health tab shows one spinner while its checks run instead of one per
   check ([#521](https://github.com/oodi-dev/oodi/pull/521)).
+- Confirmations for killing panes and windows, removing a worktree, sandbox
+  actions, and commands name the action in their title and button, such as
+  "Kill pane?" with **Kill pane**, instead of "Confirm action"
+  ([#520](https://github.com/oodi-dev/oodi/pull/520)).
 
 ## [0.0.259] - 2026-12-19
 
