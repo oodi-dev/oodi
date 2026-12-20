@@ -32,6 +32,8 @@ and run hints only when a command matches. Escape always closes the palette.
 (warnings, errors, "needs you", ready to review), for category tags in
 non-semantic ones (`blue` for an epic's number or the Admin role), and for
 window counts. Other states and metadata are supporting `Text`.
+Confirmations name their action in the title and the button ("Kill pane?",
+"Kill pane"), with the consequences in the description.
 Loading indicators use Astryx's `Spinner` (a `progressbar`, named by its
 label or `aria-label`). Astryx's theme motion doesn't stop its rotor, so with
 `animations = false` `OodiTheme` sets `data-no-animations` on the root and

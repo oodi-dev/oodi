@@ -16,6 +16,8 @@ const AGENTS_PAGE_LABELS: Record<string, string> = {
   'agents-usage': 'Usage page',
 };
 
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** The `[[popup]]` binding a `popup-<index>` action runs. */
 export function popupIndex(action: string): number | null {
   const match = /^popup-(\d+)$/.exec(action);
@@ -31,9 +33,10 @@ export function actionLabel(action: string, popups?: PopupBinding[]): string {
   }
   const page = AGENTS_PAGE_LABELS[action];
   if (page) return page;
-  const text = action
-    .split('-')
-    .map((word) => WORDS[word] ?? word)
-    .join(' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capitalize(
+    action
+      .split('-')
+      .map((word) => WORDS[word] ?? word)
+      .join(' '),
+  );
 }

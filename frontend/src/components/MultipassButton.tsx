@@ -7,6 +7,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import type { HealthLevel, InstanceStatus, Usage } from '../generated/protocol';
+import { capitalize } from '../lib/actionLabel';
 import { formatBytes } from '../lib/processFormat';
 import { useStore } from '../state/store';
 
@@ -16,8 +17,6 @@ const DOT = { ok: 'success', busy: 'warning', down: 'neutral', failing: 'error' 
   HealthLevel,
   string
 >;
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const usage = (value: Usage | null) => value && `${formatBytes(value.used)} of ${formatBytes(value.total)}`;
 
@@ -72,9 +71,16 @@ export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
       setBusy(null);
     }
   };
-  const confirm = (action: Action, title: string) => {
+  const confirm = (action: Action, description: string) => {
     setOpen(false);
-    useStore.getState().setOverlay({ mode: 'confirm', title, onConfirm: () => void run(action) });
+    const actionLabel = `${capitalize(action.replace('-', ' '))} sandbox`;
+    useStore.getState().setOverlay({
+      mode: 'confirm',
+      title: `${actionLabel} "${name}"?`,
+      description,
+      actionLabel,
+      onConfirm: () => void run(action),
+    });
   };
 
   const state = status?.state ?? null;
@@ -136,7 +142,7 @@ export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
               onClick={() =>
                 confirm(
                   'force-stop',
-                  `Force stop ${name}? It is killed without shutting down, so programs running in it are lost.${panesNote(status.panes, 'start')}`,
+                  `It is killed without shutting down, so programs running in it are lost.${panesNote(status.panes, 'start')}`,
                 )
               }
             />
@@ -158,7 +164,7 @@ export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
                 isDisabled={!!busy}
                 onClick={() =>
                   status.panes > 0
-                    ? confirm('stop', `Stop ${name}?${panesNote(status.panes, 'start')}`)
+                    ? confirm('stop', `Programs running in it stop.${panesNote(status.panes, 'start')}`)
                     : void run('stop')
                 }
               />
@@ -182,7 +188,7 @@ export function MultipassButton({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
             onClick={() =>
               confirm(
                 'delete',
-                `Delete and purge ${name}? Logins and anything installed in it are lost; the next sandboxed pane creates it again.${panesNote(status.panes, 'create')}`,
+                `Logins and anything installed in it are lost for good. The next sandboxed pane creates it again.${panesNote(status.panes, 'create')}`,
               )
             }
           />
