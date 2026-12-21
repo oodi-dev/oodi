@@ -94,7 +94,7 @@ actions, saved state, and API types can change in any release.
   last push, but never someone else's. If someone else pushed to the task's
   branch, the task asks you to merge their commits and retry. Agents are also
   told to merge the base rather than rebase pushed commits
-  ([#TBD](https://github.com/oodi-dev/oodi/pull/TBD)).
+  ([#546](https://github.com/oodi-dev/oodi/pull/546)).
 - Text and controls are easier to read, also while hovered or pressed: key
   caps, secondary text, unselected tabs, filled menus such as **Open
   repositories**, details on the focused file row, and the `+` and `-` signs

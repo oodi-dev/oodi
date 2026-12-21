@@ -2298,7 +2298,9 @@ retry, or cancel the task.";
         }
         // Not the pull request's head, which may be someone else's push.
         let lease = task.pushed.as_ref().filter(|p| p.branch == branch);
-        git::push(&worktree, &branch, lease.map(|p| p.commit.as_str())).await?;
+        let lease = lease.map(|p| p.commit.as_str());
+        let dialect = crate::shell::Dialect::of(&shell);
+        git::push(&worktree, &branch, &head, lease, dialect).await?;
         let pushed = Pushed {
             branch: branch.clone(),
             commit: head.clone(),
@@ -6103,8 +6105,11 @@ mod tests {
         amend().await;
         let error = step(&state).await.unwrap_err();
         assert!(
-            error.contains(&format!("{branch} changed on the remote"))
-                && error.contains(&format!("git pull --no-rebase origin {branch}")),
+            error.contains(&format!(
+                "The remote's {branch} has commits that oodi didn't push"
+            )) && error.contains(&format!(
+                "git pull --no-rebase origin 'refs/heads/{branch}'"
+            )),
             "{error}"
         );
         assert!(

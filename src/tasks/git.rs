@@ -8,6 +8,7 @@ use tokio::process::Command;
 
 use super::{PrStatus, TaskPr};
 use crate::forge::{gitea, github, gitlab, Cli, Forge, Hosts, Repo, Viewed};
+use crate::shell::Dialect;
 pub use crate::workspaces::git::{branch, clone_name, git, has_origin, holds_branch, is_url};
 
 /// `origin`'s repository on a forge, from its configured URL, before any
@@ -105,31 +106,99 @@ pushed. Finish it with `git rebase --continue`, or undo it with `git rebase --ab
     Ok(())
 }
 
-/// Pushes HEAD to `branch`: as a fast-forward, else over `lease`, the commit
-/// oodi last pushed there, but never over anyone else's push.
-pub async fn push(worktree: &Path, branch: &str, lease: Option<&str>) -> Result<(), String> {
-    let dest = format!("HEAD:refs/heads/{branch}");
-    let plain = git(worktree, &["push", "--set-upstream", "origin", &dest]).await;
-    let error = match (plain, lease) {
-        (Ok(_), _) => return Ok(()),
-        (Err(e), Some(lease)) if rejected(&e) => {
-            let lease = format!("--force-with-lease=refs/heads/{branch}:{lease}");
-            let leased = ["push", "--set-upstream", &lease, "origin", &dest];
-            match git(worktree, &leased).await {
-                Ok(_) => return Ok(()),
-                Err(e) => e,
-            }
-        }
-        (Err(e), _) => e,
+/// Pushes `commit` to `branch`. Without `lease`, as on the first push, only
+/// as a fast-forward. With it, the commit oodi last pushed there, only over
+/// that, or as a fast-forward from a tip someone else pushed and the worktree
+/// merged since: never over anyone else's push, nor bringing back commits
+/// they dropped.
+pub async fn push(
+    worktree: &Path,
+    branch: &str,
+    commit: &str,
+    lease: Option<&str>,
+    dialect: Dialect,
+) -> Result<(), String> {
+    let refname = format!("refs/heads/{branch}");
+    let changed = || {
+        let quoted = dialect.quote(&refname);
+        format!(
+            "The remote's {branch} has commits that oodi didn't push, as when someone else \
+pushes to it, so oodi didn't overwrite them. Fetch and merge them in the worktree with \
+`git pull --no-rebase origin {quoted}`, then retry."
+        )
     };
-    if rejected(&error) {
+    match (push_over(worktree, &refname, commit, lease).await, lease) {
+        (Ok(()), _) => return track(worktree, branch).await,
+        (Err(e), _) if !rejected(&e) => return Err(e),
+        (Err(_), None) => return Err(changed()),
+        (Err(_), Some(_)) => {}
+    }
+    let lease = lease.unwrap_or_default();
+    let listed = git(worktree, &["ls-remote", "origin", &refname]).await?;
+    let tip = listed.lines().find_map(|line| {
+        let (sha, name) = line.split_once('\t')?;
+        (name == refname).then_some(sha)
+    });
+    let Some(tip) = tip else {
         return Err(format!(
-            "{branch} changed on the remote since oodi last pushed it, as when someone else \
-pushes to it, so oodi didn't overwrite it. Fetch and merge it in the worktree with \
-`git pull --no-rebase origin {branch}`, then retry."
+            "The remote's {branch} was deleted since oodi pushed it, so oodi didn't push it \
+again. Push the branch yourself to go on, then retry, or cancel the task."
+        ));
+    };
+    if tip == commit {
+        return track(worktree, branch).await;
+    }
+    if is_ancestor(worktree, tip, lease).await {
+        return Err(format!(
+            "The remote's {branch} was moved back to an older commit since oodi pushed it, so \
+oodi didn't push the dropped commits again. To go on from there, reset the worktree with \
+`git reset --keep {tip}`, or push the branch yourself, then retry."
         ));
     }
-    Err(error)
+    if !is_ancestor(worktree, tip, commit).await {
+        return Err(changed());
+    }
+    // Merged here: a fast-forward, leased in case the tip moves again.
+    match push_over(worktree, &refname, commit, Some(tip)).await {
+        Ok(()) => track(worktree, branch).await,
+        Err(e) if rejected(&e) => Err(changed()),
+        Err(e) => Err(e),
+    }
+}
+
+/// The exact commit, as HEAD may have moved since it was recorded.
+async fn push_over(
+    worktree: &Path,
+    refname: &str,
+    commit: &str,
+    lease: Option<&str>,
+) -> Result<(), String> {
+    let lease = lease.map(|lease| format!("--force-with-lease={refname}:{lease}"));
+    let dest = format!("{commit}:{refname}");
+    let mut args = vec!["push"];
+    args.extend(lease.as_deref());
+    args.extend(["origin", dest.as_str()]);
+    git(worktree, &args).await.map(|_| ())
+}
+
+/// Sets the branch's upstream, which pushing a commit rather than HEAD can't.
+async fn track(worktree: &Path, branch: &str) -> Result<(), String> {
+    let remote = format!("branch.{branch}.remote");
+    let merge = format!("branch.{branch}.merge");
+    git(worktree, &["config", &remote, "origin"]).await?;
+    git(
+        worktree,
+        &["config", &merge, &format!("refs/heads/{branch}")],
+    )
+    .await?;
+    Ok(())
+}
+
+async fn is_ancestor(worktree: &Path, commit: &str, of: &str) -> bool {
+    !of.is_empty()
+        && git(worktree, &["merge-base", "--is-ancestor", commit, of])
+            .await
+            .is_ok()
 }
 
 /// The remote has commits the push would drop: not a fast-forward, or not
@@ -372,5 +441,184 @@ mod tests {
         assert!(error.contains("unresolved conflicts (a.txt)"), "{error}");
         assert_eq!(head(&dir).await.unwrap(), before, "nothing committed");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A clone of a bare remote on `branch`, holding one pushed commit.
+    async fn pushed(branch: &str) -> (crate::epics::Scratch, std::path::PathBuf, String) {
+        let dir = crate::epics::Scratch::new();
+        let (remote, work) = (dir.join("remote.git"), dir.join("work"));
+        git(&dir, &["init", "-q", "--bare", remote.to_str().unwrap()])
+            .await
+            .unwrap();
+        git(
+            &dir,
+            &[
+                "clone",
+                "-q",
+                remote.to_str().unwrap(),
+                work.to_str().unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+        for args in [
+            &["config", "user.name", "t"][..],
+            &["config", "user.email", "t@t"],
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+            &["switch", "-q", "-c", branch],
+            &["commit", "-q", "--allow-empty", "-m", "a"],
+        ] {
+            git(&work, args).await.unwrap();
+        }
+        let a = head(&work).await.unwrap();
+        push(&work, branch, &a, None, Dialect::Posix).await.unwrap();
+        (dir, work, a)
+    }
+
+    async fn tip(work: &Path, branch: &str) -> String {
+        git(
+            work,
+            &["ls-remote", "origin", &format!("refs/heads/{branch}")],
+        )
+        .await
+        .unwrap()
+        .split('\t')
+        .next()
+        .unwrap()
+        .to_owned()
+    }
+
+    async fn commit(work: &Path, message: &str) -> String {
+        git(work, &["commit", "-q", "--allow-empty", "-m", message])
+            .await
+            .unwrap();
+        head(work).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn pushes_the_recorded_commit_and_tracks_the_branch() {
+        let (_dir, work, a) = pushed("292-x").await;
+        // HEAD moves after oodi recorded the commit to push.
+        let b = commit(&work, "b").await;
+        let c = commit(&work, "c").await;
+        git(&work, &["reset", "-q", "--hard", &b]).await.unwrap();
+        push(&work, "292-x", &b, Some(&a), Dialect::Posix)
+            .await
+            .unwrap();
+        git(&work, &["reset", "-q", "--hard", &c]).await.unwrap();
+        push(&work, "292-x", &b, Some(&b), Dialect::Posix)
+            .await
+            .unwrap();
+        assert_eq!(tip(&work, "292-x").await, b);
+        let upstream = ["rev-parse", "--symbolic-full-name", "@{upstream}"];
+        assert_eq!(
+            git(&work, &upstream).await.unwrap(),
+            "refs/remotes/origin/292-x"
+        );
+    }
+
+    #[tokio::test]
+    async fn never_undoes_a_deletion_or_rewind() {
+        // Deleted on the remote.
+        let (_dir, work, a) = pushed("292-x").await;
+        let b = commit(&work, "b").await;
+        git(&work, &["push", "-q", "origin", "--delete", "292-x"])
+            .await
+            .unwrap();
+        let error = push(&work, "292-x", &b, Some(&a), Dialect::Posix)
+            .await
+            .unwrap_err();
+        assert!(error.contains("was deleted"), "{error}");
+        assert_eq!(tip(&work, "292-x").await, "");
+        // Moved back to an ancestor of oodi's push.
+        git(
+            &work,
+            &["push", "-q", "origin", &format!("{a}:refs/heads/292-x")],
+        )
+        .await
+        .unwrap();
+        let error = push(&work, "292-x", &b, Some(&b), Dialect::Posix)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("moved back") && error.contains(&format!("git reset --keep {a}")),
+            "{error}"
+        );
+        assert_eq!(tip(&work, "292-x").await, a);
+        // Reset to it, as the message says, and on from there.
+        git(&work, &["reset", "-q", "--keep", &a]).await.unwrap();
+        push(&work, "292-x", &a, Some(&b), Dialect::Posix)
+            .await
+            .unwrap();
+        let c = commit(&work, "c").await;
+        push(&work, "292-x", &c, Some(&a), Dialect::Posix)
+            .await
+            .unwrap();
+        assert_eq!(tip(&work, "292-x").await, c);
+    }
+
+    #[tokio::test]
+    async fn the_recovery_command_quotes_the_branch() {
+        let branch = "292-fix-$HOME'x";
+        let (dir, work, a) = pushed(branch).await;
+        let other = dir.join("other");
+        git(
+            &dir,
+            &[
+                "clone",
+                "-q",
+                "-b",
+                branch,
+                dir.join("remote.git").to_str().unwrap(),
+                other.to_str().unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+        let theirs = [
+            "-c",
+            "user.name=u",
+            "-c",
+            "user.email=u@u",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "theirs",
+        ];
+        git(&other, &theirs).await.unwrap();
+        git(&other, &["push", "-q", "origin", "HEAD"])
+            .await
+            .unwrap();
+        let theirs = head(&other).await.unwrap();
+        git(
+            &work,
+            &["commit", "-q", "--amend", "--allow-empty", "-m", "a2"],
+        )
+        .await
+        .unwrap();
+        let rewritten = head(&work).await.unwrap();
+        let error = push(&work, branch, &rewritten, Some(&a), Dialect::Posix)
+            .await
+            .unwrap_err();
+        assert_eq!(tip(&work, branch).await, theirs);
+        let command = error.split('`').nth(1).unwrap();
+        assert_eq!(
+            command,
+            "git pull --no-rebase origin 'refs/heads/292-fix-$HOME'\\''x'"
+        );
+        let run = tokio::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("{command} -q --no-edit"))
+            .current_dir(&work)
+            .status()
+            .await
+            .unwrap();
+        assert!(run.success());
+        let merged = head(&work).await.unwrap();
+        push(&work, branch, &merged, Some(&a), Dialect::Posix)
+            .await
+            .unwrap();
+        assert_eq!(tip(&work, branch).await, merged);
     }
 }
