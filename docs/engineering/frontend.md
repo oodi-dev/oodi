@@ -186,8 +186,9 @@ several code points is undone instead, since shells delete those differently
 Below 768px (`NARROW_QUERY`, `max-md:`), a row whose name shares its line with
 tokens or controls gives them a line of their own below, and a field's picker
 goes below the field: `tokenLine` in `SessionSwitcher`, doc rows in `EpicPage`,
-task rows' chips on the epic page (`TaskListRow`'s `chips`), and `RepoField`,
-whose example is also shorter there. Browser tests measure
+task rows' chips on the epic page (`TaskListRow`'s `chips`, which also wrap
+in a row narrower than 42rem, a container query, as beside a planner), and
+`RepoField`, whose example is also shorter there. Browser tests measure
 these at 390 and 320px (`session-switcher-browser-test.ts`,
 `agents-forms-browser-test.ts`).
 
@@ -394,7 +395,9 @@ The epic page shows what runs under each task as chips (`EpicTaskRow` in
 `TaskChips.tsx`, from `taskChips` in `lib/taskChips.ts`, which reads the
 ladder's children). Each live workspace the task owns gets a mono chip (`W281 oodi:task-264`) that
 opens its window, or its Workspaces page while it has no window. The selected
-task and each running one also list that window's panes in layout order: the
+task (whether or not its section has focus, so a click never moves a chip
+under the pointer) and each running one also list the window's panes in
+layout order: the
 number, the task's role for the pane (else its title), and an agent's state
 (`AGENT_SHAPE`). A pane chip selects the pane
 (`onGoToPane`). A task that never had a workspace and isn't finished says

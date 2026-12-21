@@ -992,8 +992,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
                   now={now}
                   isSelected={section === 'tasks' && task === epicPage.task}
                   pageEpic={selected.id}
-                  // The selected task's panes, and each working one's.
-                  withPanes={(section === 'tasks' && task === epicPage.task) || taskGroup(task) === 'running'}
+                  // The selected task's panes, and each working one's; not by focus, so a click never moves its chip.
+                  withPanes={task === epicPage.task || taskGroup(task) === 'running'}
                   onGoToPane={onGoToPane}
                   onSelect={() => navigate(taskPath(task.id))}
                   data-agent-action="epic-task-open"

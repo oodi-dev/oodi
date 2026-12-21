@@ -41,27 +41,44 @@ function TaskChips({ chips, onGoToPane }: { chips: TaskChipsData; onGoToPane: (p
       </Text>
     );
   return (
-    <VStack gap={1} hAlign="end" className="max-w-80 max-md:max-w-none max-md:items-start" data-epic-chips>
+    // Beside the name, at most 20rem; on a line of their own (TaskListRow's container), the row's width, from
+    // its start. Buttons truncate within either.
+    <VStack
+      gap={1}
+      hAlign="end"
+      className="max-w-80 min-w-0 max-md:max-w-full max-md:items-start @max-2xl:max-w-full @max-2xl:items-start"
+      data-epic-chips
+    >
       {chips.workspaces.map(({ step, panes }) => (
-        <VStack key={step.label} gap={1} hAlign="end" className="max-md:items-start">
+        <VStack
+          key={step.label}
+          gap={1}
+          hAlign="end"
+          className="max-w-full min-w-0 max-md:items-start @max-2xl:items-start"
+        >
           <Button
             label={`Open ${step.label}${step.mono ? ` ${step.title}` : ''}`}
             size="sm"
             variant="secondary"
             href={step.route}
             as={RouterLink}
+            className="max-w-full"
             data-epic-chip={step.label}
             data-agent-action="epic-task-chip"
           >
             <span className="btm-mono">
-              <Text type="inherit" color="secondary">
-                {step.label}
-              </Text>
+              {step.label}
               {step.mono && ` ${step.title}`}
             </span>
           </Button>
           {panes.length > 0 && (
-            <HStack gap={1} wrap="wrap" hAlign="end" className="max-md:justify-start" data-epic-panes={step.label}>
+            <HStack
+              gap={1}
+              wrap="wrap"
+              hAlign="end"
+              className="max-w-full min-w-0 max-md:justify-start @max-2xl:justify-start"
+              data-epic-panes={step.label}
+            >
               {panes.map((pane) => (
                 <PaneButton key={pane.step.place.id} pane={pane} onGoToPane={onGoToPane} />
               ))}
@@ -82,18 +99,14 @@ function PaneButton({ pane, onGoToPane }: { pane: PaneChip; onGoToPane: (paneId:
       variant="secondary"
       // Gray shapes; amber only while it needs you.
       icon={pane.agent && <StatusDot {...shapeDot(AGENT_SHAPE[pane.agent])} label={state || ''} aria-hidden />}
+      className="max-w-full"
       data-epic-chip={pane.step.label}
       data-epic-chip-agent={pane.agent ?? undefined}
       data-agent-action="epic-task-chip"
       onClick={() => onGoToPane(pane.step.place.id as string)}
     >
       <span className="btm-mono">{pane.index}</span> {pane.name}
-      {state && (
-        <Text type="inherit" color="secondary">
-          {' '}
-          · {state.toLowerCase()}
-        </Text>
-      )}
+      {state && ` · ${state.toLowerCase()}`}
     </Button>
   );
 }
