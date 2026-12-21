@@ -125,13 +125,7 @@ export function LocationBar({
             crumb.kind === 'step' && crumb.tabs && session ? (
               // A plain session's windows, as tabs, as tmux's status line shows them.
               <BreadcrumbItem key="tabs" isCurrent={false} data-location-tabs>
-                <WindowTabs
-                  session={session}
-                  send={send}
-                  only={plain ?? undefined}
-                  role="group"
-                  maxWidth={fit.tabs ?? undefined}
-                />
+                <WindowTabs session={session} send={send} only={plain ?? undefined} maxWidth={fit.tabs ?? undefined} />
               </BreadcrumbItem>
             ) : (
               <BreadcrumbItem

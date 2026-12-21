@@ -47,15 +47,12 @@ export function WindowTabs({
   session,
   send,
   only,
-  role,
   className,
   maxWidth,
 }: {
   session: SessionSnapshot;
   send: (message: ClientMessage) => void;
   only?: ReadonlySet<string>;
-  /** Unset, a nav landmark; the location bar's, a group inside its own. */
-  role?: 'group';
   className?: string;
   /** Narrower, the tabs scroll. */
   maxWidth?: number;
@@ -84,7 +81,8 @@ export function WindowTabs({
         navigate(`/s/${encodeURIComponent(session.name)}/w/${encodeURIComponent(session.windows[index].name)}`);
       }}
       size="sm"
-      role={role}
+      // A named group, not a nav landmark: it sits in the Location landmark or the status bar's toolbar.
+      role="group"
       aria-label="Windows"
       className={className}
       style={maxWidth != null ? { maxWidth } : undefined}
