@@ -390,16 +390,20 @@ try {
   // Zoom grows the box to fill the window over the other panes, which show
   // until it settles, and unzooming shrinks it back; the terminal resizes once
   // each way, dividers stay hidden, and the zoom line shows throughout.
-  const setAnimations = (on: boolean) =>
-    page.evaluate(async (on) => {
+  const setAnimations = async (on: boolean) => {
+    await page.evaluate(async (on) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().controlSendFn({ type: 'update_config', update: { animations: on } });
-      await new Promise<void>((resolve) => {
-        const check = () =>
-          (useStore.getState().config.animations !== false) === on ? resolve() : setTimeout(check, 20);
-        check();
-      });
     }, on);
+    await waitForAsync(
+      page,
+      async (on) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return (useStore.getState().config.animations !== false) === on;
+      },
+      on,
+    );
+  };
   const zoomedPane = () =>
     page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -462,11 +466,23 @@ try {
   const shrinking = await width(zoomPane);
   assert(shrinking > zoomHalf + 50 && shrinking < zoomFull - 50, `unzooming shrinks the box: ${shrinking}`);
   assert(await shows(zoomOther), 'the other pane shows around the shrinking box');
+  // The box is opaque over the pane it still covers, as hit testing has it.
+  const otherTerminal = (await box(zoomOther).locator('[data-pane-terminal]').boundingBox())!;
+  const underBox = { x: otherTerminal.x, y: otherTerminal.y, width: 80, height: 16 };
+  const covered = await page.screenshot({ clip: underBox });
+  assert.equal(
+    await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('[data-pane-id]')?.getAttribute('data-pane-id'),
+      [underBox.x + 4, underBox.y + 4],
+    ),
+    zoomPane,
+  );
   assert.equal(await dividers(), 0, 'no divider until unzooming settles');
   assert.equal(await line(zoomPane), zoomLine, 'the zoom line shows until the end');
   await resumeMotion();
   await settled();
   assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
+  assert(!covered.equals(await page.screenshot({ clip: underBox })), 'the shrinking box covers the other pane');
   assert.equal(await resizes(zoomPane), 1, 'unzooming resizes the terminal once');
   assert.equal(await dividers(), 1, 'the divider returns once settled');
   assert.equal(await line(zoomPane), activeLine);
@@ -495,6 +511,34 @@ try {
   assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
   assert(await shows(zoomOther));
   console.log('PASS zooming mid-motion reverses from where the box shows');
+
+  // Crossing into the one-pane view mid-zoom drops the motion.
+  await pauseNext('pane-motion', 0.1);
+  await toggleZoom(true);
+  await motionPaused('pane-motion', `[data-pane-id="${zoomPane}"][style]`);
+  await page.evaluate(() => ((window as any).__pauseMotion = null));
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.waitForFunction(
+    (id) => !!document.querySelector(`[data-pane-id="${id}"][style*="display: none"]`),
+    zoomOther,
+  );
+  assert.equal(
+    await page.evaluate(
+      () => document.getAnimations().filter((a) => a.id === 'pane-motion' && a.playState !== 'finished').length,
+    ),
+    0,
+    'no motion runs in the one-pane view',
+  );
+  const stageWidth = await page.evaluate(
+    (id) => document.querySelector(`[data-pane-id="${id}"][style]`)!.parentElement!.getBoundingClientRect().width,
+    zoomPane,
+  );
+  assert(Math.abs((await width(zoomPane)) - stageWidth) < 2, 'the zoomed pane fills the window at once');
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await toggleZoom(false);
+  await settled();
+  assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
+  console.log('PASS the one-pane view drops a running zoom motion');
 
   // animations = false zooms at once.
   await setAnimations(false);

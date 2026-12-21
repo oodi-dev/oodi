@@ -420,6 +420,135 @@ try {
   await page.waitForFunction(() => document.activeElement?.hasAttribute('data-nvim-input'));
   console.log('PASS Neovim covers only its pane, yields focus to other panes, and fills the window when zoomed');
 
+  // Zooming a lower Neovim pane draws its zoom line on the moving box, not
+  // only on the clipped surface, and showing the window again replays nothing.
+  {
+    const setAnimations = async (on: boolean) => {
+      await control({ type: 'update_config', update: { animations: on } });
+      await page.waitForFunction((on) => ((window as any).nvimStore.getState().config.animations !== false) === on, on);
+    };
+    const before: string[] = await page.evaluate(() => [...(window as any).nvimStore.getState().terminals.keys()]);
+    await control({ type: 'split', session_id: sessions[0].id, pane_id: nvimPaneId, direction: 'h' });
+    const other: string = await page
+      .waitForFunction(
+        (before) => [...(window as any).nvimStore.getState().terminals.keys()].find((id) => !before.includes(id)),
+        before,
+      )
+      .then((handle) => handle.jsonValue() as Promise<string>);
+    await control({ type: 'select_pane', session_id: sessions[0].id, pane_id: nvimPaneId });
+    // Below the new pane.
+    await control({ type: 'swap_pane', session_id: sessions[0].id, delta: 1 });
+    await page.waitForFunction(() => (window as any).nvimStore.getState().nvimRect?.top > 0);
+    await settled(page);
+    await setAnimations(true);
+    // Pauses pane motions as they start, a tenth of the way.
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      (window as any).restoreAnimate = () => (Element.prototype.animate = animate);
+      Element.prototype.animate = function (keyframes, options) {
+        const animation = animate.call(this, keyframes, options);
+        if ((window as any).pauseMotion && options && typeof options === 'object' && options.id === 'pane-motion') {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getComputedTiming().duration) * 0.1;
+        }
+        return animation;
+      };
+      (window as any).pauseMotion = true;
+    });
+    const stage = await page.evaluate(
+      () => document.querySelector('[data-zoom-frame]')?.parentElement?.getBoundingClientRect().toJSON() ?? null,
+    );
+    assert.equal(stage, null, 'no zoom frame before zooming');
+    const surfaceTop = () =>
+      page.evaluate(() => document.querySelector('[data-nvim-input]')!.parentElement!.getBoundingClientRect().top);
+    const layoutTop = await surfaceTop();
+    const framePaused = () =>
+      page.waitForFunction(() =>
+        document
+          .querySelector('[data-zoom-frame]')
+          ?.getAnimations()
+          .some((a) => a.id === 'pane-motion' && a.playState === 'paused'),
+      );
+    const frame = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-zoom-frame]')!;
+        return { box: el.getBoundingClientRect().toJSON(), stage: el.parentElement!.getBoundingClientRect().toJSON() };
+      });
+    const pixel = async (x: number, y: number) =>
+      (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString('base64');
+    await control({ type: 'zoom_pane', session_id: sessions[0].id, pane_id: nvimPaneId });
+    await framePaused();
+    const growing = await frame();
+    const top = growing.stage.top;
+    assert(
+      growing.box.top > top + 20 && growing.box.top < layoutTop - 20,
+      `the line moves up: ${JSON.stringify(growing)}`,
+    );
+    const x = Math.round(growing.box.left + growing.box.width / 2);
+    const movingLine = await pixel(x, Math.floor(growing.box.top) + 1);
+    await page.evaluate(() => {
+      (window as any).pauseMotion = false;
+      document.getAnimations().forEach((a) => a.playState === 'paused' && a.play());
+    });
+    await settled(page);
+    const restingLine = await pixel(x, Math.floor(top) + 1);
+    assert.equal(movingLine, restingLine, 'the moving box paints the zoom line');
+    // Away to a page and back: the surface shows at once.
+    await page.evaluate(() => (window as any).nvimStore.getState().navigateFn('/tasks'));
+    await page.waitForFunction(() => location.pathname === '/tasks');
+    await settled(page);
+    await page.evaluate(() => {
+      (window as any).replayed = 0;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (keyframes, options) {
+        if (options && typeof options === 'object' && options.id === 'pane-motion') (window as any).replayed++;
+        return animate.call(this, keyframes, options);
+      };
+    });
+    await showSession(sessions[0].name);
+    await page.waitForFunction(() => !!document.querySelector('[data-nvim-input]')?.checkVisibility());
+    assert.equal(await page.evaluate(() => (window as any).replayed), 0, 'returning to the window replays no motion');
+    // Unzooming shrinks the line back down.
+    await page.evaluate(() => (window as any).restoreAnimate());
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (keyframes, options) {
+        const animation = animate.call(this, keyframes, options);
+        if ((window as any).pauseMotion && options && typeof options === 'object' && options.id === 'pane-motion') {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getComputedTiming().duration) * 0.1;
+        }
+        return animation;
+      };
+      (window as any).pauseMotion = true;
+    });
+    await control({ type: 'zoom_pane', session_id: sessions[0].id, pane_id: nvimPaneId });
+    await framePaused();
+    const shrinking = await frame();
+    assert(
+      shrinking.box.top > top + 20 && shrinking.box.top < layoutTop - 20,
+      `the line moves down: ${JSON.stringify(shrinking)}`,
+    );
+    assert.equal(
+      await pixel(x, Math.floor(shrinking.box.top) + 1),
+      restingLine,
+      'the shrinking box paints the zoom line',
+    );
+    await page.evaluate(() => {
+      (window as any).pauseMotion = false;
+      (window as any).restoreAnimate();
+      document.getAnimations().forEach((a) => a.playState === 'paused' && a.play());
+    });
+    await settled(page);
+    await page.waitForFunction(() => !document.querySelector('[data-zoom-frame]'));
+    await control({ type: 'kill_pane', session_id: sessions[0].id, pane_id: other });
+    await page.waitForFunction((other) => !(window as any).nvimStore.getState().terminals.has(other), other);
+    await setAnimations(false);
+    await settled(page);
+    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-nvim-input'));
+    console.log('PASS a lower Neovim pane zooms with its line on the moving box, and returning replays nothing');
+  }
+
   await page.evaluate(() => {
     (window as any).savedNvimInput = document.querySelector('[data-nvim-input]');
     (window as any).savedNvimSocket = (window as any).nvimSockets.findLast((s: WebSocket) =>
@@ -539,7 +668,11 @@ try {
   }
   console.log('PASS delayed italic and bold italic fonts are loaded before measuring the editor');
 
-  await rpc('nvim_set_option_value', ['guifont', await rpc('nvim_get_option_info2', ['guifont', {}]).then((i) => i.default), {}]);
+  await rpc('nvim_set_option_value', [
+    'guifont',
+    await rpc('nvim_get_option_info2', ['guifont', {}]).then((i) => i.default),
+    {},
+  ]);
   await waitForAsync(page, async () => {
     const { getTerminalFontFamily } = await import('/src/state/configDefaults.ts' as string);
     const grid = (window as any).nvimGrid;
@@ -1153,7 +1286,10 @@ try {
     [],
   ]);
   await shutDown();
-  await page.getByText(/Neovim has unsaved changes/).first().waitFor();
+  await page
+    .getByText(/Neovim has unsaved changes/)
+    .first()
+    .waitFor();
   assert(await page.evaluate(() => (window as any).nvimStore.getState().nvimOpen), 'Neovim stays open');
   await rpc('nvim_exec_lua', ['vim.api.nvim_buf_delete(..., { force = true })', [unsaved]]);
   await shutDown();

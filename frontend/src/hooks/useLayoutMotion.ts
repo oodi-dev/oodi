@@ -62,7 +62,8 @@ export function useLayoutMotion({ windowId, layout, filled, onePane, rects, cont
   const layoutMoved = same && !filled && !prev.filled && prev.layoutKey !== layoutKey;
   const zoomMoved = same && !onePane && !prev.onePane && prev.filled !== filled;
   const moved = layoutMoved || zoomMoved;
-  const last = motionState?.windowId === windowId ? motionState : null;
+  // The one-pane view drops any motion still running.
+  const last = !onePane && motionState?.windowId === windowId ? motionState : null;
   // Raised over the other panes, with the zoom line, until it settles.
   const unzooming = zoomMoved ? (filled ? null : prev.filled) : (last?.moving && !filled && last.unzooming) || null;
   const targets = rects.map((rect) =>
@@ -83,6 +84,13 @@ export function useLayoutMotion({ windowId, layout, filled, onePane, rects, cont
   const rectByPane = new Map(moving.map((r) => [r.paneId, r]));
 
   useLayoutEffect(() => {
+    if (onePane && prev && !prev.onePane) {
+      // Their targets may not change (a zoomed pane fills the window either way).
+      for (const animation of document.getAnimations()) {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        if (animation.id === PANE_MOTION && !target?.hasAttribute('data-pane-ghost')) animation.cancel();
+      }
+    }
     if (moved && prev && windowId !== null) {
       const closed = [...prev.rects.values()].flatMap((rect) => {
         if (rectByPane.has(rect.paneId)) return [];

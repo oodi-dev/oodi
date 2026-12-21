@@ -89,15 +89,20 @@ function animateBox(el: HTMLElement, content: HTMLElement | null, start: Start, 
   }
   const animation = el.animate([from, paneRectStyle(to)], { ...m, id: PANE_MOTION });
   animation.onfinish = () => release();
+  // Also when canceled from outside (`useLayoutMotion` entering the one-pane view).
+  animation.oncancel = () => release();
   return {
     cancel: () => {
       animation.cancel();
       release();
     },
     // Once finished, the box reads the rect the next motion moves to.
-    box: () => (animation.playState === 'finished' ? null : el.getBoundingClientRect()),
+    box: () => (settledState(animation) ? null : el.getBoundingClientRect()),
   };
 }
+
+/** Finished or canceled: the box shows its rect. */
+const settledState = (animation: Animation) => animation.playState === 'finished' || animation.playState === 'idle';
 
 /**
  * Reveal `el`, already at its final rect, through a clip that follows the box
@@ -131,7 +136,7 @@ function revealBox(el: HTMLElement, start: Start): Running | null {
     cancel: () => animation.cancel(),
     // `progress` is eased, as the clip is.
     box: () => {
-      if (animation.playState === 'finished') return null;
+      if (settledState(animation)) return null;
       const t = animation.effect?.getComputedTiming().progress ?? 1;
       return {
         top: lerp(from.top, to.top, t),

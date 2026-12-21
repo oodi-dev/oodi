@@ -25,6 +25,7 @@ import type {
 } from '../generated/protocol';
 import { mergeTelemetry } from '../lib/agentUsage';
 import { cacheThemes } from './startupTheme';
+import { sameBounds } from './layout';
 import { taskPath } from '../lib/views';
 import type { NewRequest } from '../lib/newItem';
 
@@ -260,7 +261,9 @@ const sameRect = (a: LayoutRect | null, b: LayoutRect | null) =>
     a.left === b.left &&
     a.width === b.width &&
     a.height === b.height &&
-    a.zoomed === b.zoomed);
+    a.zoomed === b.zoomed &&
+    // A consumed `from` must not start a motion when the surface shows again.
+    (a.from === b.from || (!!a.from && !!b.from && sameBounds(a.from, b.from))));
 
 /**
  * Team mode turns the browser, Neovim, and VS Code off, and relayed tabs get no

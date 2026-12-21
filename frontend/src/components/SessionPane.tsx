@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PaneTerminal as Terminal } from '../lib/paneTerminal';
 import { Dialog } from '@astryxdesign/core/Dialog';
-import { TerminalPane } from './TerminalPane';
+import { TerminalPane, terminalTransparency } from './TerminalPane';
 import { NativeEditor } from './NativeEditor';
 import { ChatSurface } from './ChatSurface';
 import { workspaceFolder } from '../lib/vscodeFolder';
@@ -17,9 +17,10 @@ import {
   PANE_GAP,
   paneIdsInOrder,
   paneRectStyle,
+  ZOOMED_Z,
   type Bounds,
 } from '../state/layout';
-import { animateGhost } from '../lib/paneMotion';
+import { animateGhost, usePaneMotion } from '../lib/paneMotion';
 import { ClientMessage } from '../protocol/messages';
 import { forgeKey, recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
@@ -239,8 +240,11 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const showPaneNumbers = isActiveSession && paneNumbersVisible;
   // A zoomed pane (or the one narrow screens show) fills the window.
   const numberRects = zoomedPaneId ? rects.filter((rect) => rect.paneId === zoomedPaneId) : rects;
-  // A zoom's motion shows the other panes until it settles.
-  const othersShown = !zoomedPaneId || settling;
+  // A zoom's motion shows the other panes under the opaque moving box until it
+  // settles. A transparent one would show them through, so they hide meanwhile.
+  const opaque = !terminalTransparency(config);
+  const unzooming = rects.some((rect) => rect.zoomed && rect.paneId !== zoomedPaneId);
+  const othersShown = opaque ? !zoomedPaneId || settling : !zoomedPaneId && !unzooming;
 
   // Phones show it in PhoneDock, below the panes.
   const minimap =
@@ -265,42 +269,22 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // Place the Neovim and VS Code surfaces over their panes while this session is shown.
   const pinnedRect = (paneId: string | null): LayoutRect | null =>
     paneId === null || (!othersShown && paneId !== zoomedPaneId) ? null : (rectByPane.get(paneId) ?? null);
+  // Keyed on the whole rect: a `from` must also go once consumed, or showing
+  // the surface again would replay its motion.
   const nvimRect = pinnedRect(nvimPaneId);
   useLayoutEffect(() => {
     if (isActiveSession) useStore.getState().setNvimRect(nvimRect);
-  }, [
-    isActiveSession,
-    nvimRect?.paneId,
-    nvimRect?.top,
-    nvimRect?.left,
-    nvimRect?.width,
-    nvimRect?.height,
-    nvimRect?.zoomed,
-  ]);
+  }, [isActiveSession, JSON.stringify(nvimRect)]);
   const vscodeRect = pinnedRect(vscodePaneId);
   useLayoutEffect(() => {
     if (isActiveSession) useStore.getState().setVscodeRect(vscodeRect);
-  }, [
-    isActiveSession,
-    vscodeRect?.paneId,
-    vscodeRect?.top,
-    vscodeRect?.left,
-    vscodeRect?.width,
-    vscodeRect?.height,
-    vscodeRect?.zoomed,
-  ]);
+  }, [isActiveSession, JSON.stringify(vscodeRect)]);
   const browserRect = pinnedRect(browserPaneId);
   useLayoutEffect(() => {
     if (isActiveSession) useStore.getState().setBrowserRect(browserRect);
-  }, [
-    isActiveSession,
-    browserRect?.paneId,
-    browserRect?.top,
-    browserRect?.left,
-    browserRect?.width,
-    browserRect?.height,
-    browserRect?.zoomed,
-  ]);
+  }, [isActiveSession, JSON.stringify(browserRect)]);
+  // Surfaces over panes are revealed by a clip, which can't draw the moving box.
+  const zoomFrames = isActiveSession ? [nvimRect, vscodeRect, browserRect].filter((rect) => rect?.zoomed) : [];
 
   // The keep-alive pool: one TerminalPane per pane across *every* window of the
   // session, keyed by paneId so the instance survives window switches (same key
@@ -418,6 +402,14 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             ];
           }),
         )}
+      {zoomFrames.map((rect) => (
+        <ZoomFrame
+          key={`zoom-${rect!.paneId}`}
+          rect={rect!}
+          line={config?.theme?.magenta ?? STARTUP_THEME.magenta}
+          background={opaque ? (config?.theme?.background ?? STARTUP_THEME.background) : undefined}
+        />
+      ))}
       {ghosts.map((ghost) => (
         <PaneGhost
           key={ghost.key}
@@ -531,6 +523,31 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           );
         })}
     </div>
+  );
+}
+
+/**
+ * A zoomed surface's moving box: its background under the surface, which
+ * shows at its final rect, and its zoom line above it.
+ */
+function ZoomFrame({ rect, line, background }: { rect: LayoutRect; line: string; background: string | undefined }) {
+  const backRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
+  // No contents to hold: the boxes themselves move.
+  const none = useRef<HTMLElement>(null);
+  usePaneMotion(backRef, rect, none);
+  usePaneMotion(lineRef, rect, none);
+  const style = { position: 'absolute', ...paneRectStyle(rect), pointerEvents: 'none' } as const;
+  return (
+    <>
+      {background && <div ref={backRef} aria-hidden style={{ ...style, background, zIndex: ZOOMED_Z }} />}
+      <div
+        ref={lineRef}
+        aria-hidden
+        data-zoom-frame
+        style={{ ...style, borderTop: `2px solid ${line}`, zIndex: ZOOMED_Z + 2 }}
+      />
+    </>
   );
 }
 

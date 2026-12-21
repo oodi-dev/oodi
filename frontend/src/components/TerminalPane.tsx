@@ -383,6 +383,8 @@ export function TerminalPane({
         // A zoomed pane fills the grid and must paint over the panes it covers
         // (which stay mounted).
         zIndex: isZoomed ? ZOOMED_Z : undefined,
+        // Opaque over the panes it moves across; transparent terminals hide them instead (`SessionPane`).
+        background: isZoomed && !allowTransparency ? (config?.theme ?? STARTUP_THEME).background : undefined,
       }}
     >
       {connection !== 'connected' && (slowConnection || connectionError) && (
