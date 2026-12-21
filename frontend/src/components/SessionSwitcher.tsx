@@ -17,7 +17,6 @@ import { ClientMessage } from '../protocol/messages';
 import { chromePalette } from '../lib/chrome-colors';
 import { PaneGit, SessionState } from '../state/types';
 import { WindowThumbnail } from './WindowThumbnail';
-import { SessionIcon } from './SessionIcon';
 import { OwnerToken } from './PaneTitleBar';
 import { windowOwners } from '../lib/paneOwners';
 import { sortSessions } from '../state/sessionMru';
@@ -504,12 +503,7 @@ export function SessionSwitcher({ send }: Props) {
           label={<RowLabel name={sess.name} stacked={isNarrow} {...git} />}
           description={isNarrow ? tokenLine(git, tokens) : undefined}
           isSelected={isSelected}
-          startContent={
-            <HStack gap={2} vAlign="center">
-              <Icon icon={row.expanded ? ChevronDown : ChevronRight} size="sm" color="secondary" />
-              <SessionIcon session={sess} />
-            </HStack>
-          }
+          startContent={<Icon icon={row.expanded ? ChevronDown : ChevronRight} size="sm" color="secondary" />}
           endContent={
             <HStack gap={1} vAlign="center">
               {!isNarrow && tokens}

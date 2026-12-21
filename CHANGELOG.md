@@ -18,6 +18,14 @@ actions, saved state, and API types can change in any release.
   `x` rename and kill. The unbound `agents-sessions` action opens it
   ([#542](https://github.com/oodi-dev/oodi/pull/542)).
 
+### Changed
+
+- Sessions no longer have colored gradient icons: the side nav shows a plain
+  terminal glyph and the session switcher just the name. The active pane's top
+  line and the current window tab's underline are a quiet gray from the
+  theme's text color instead of blue; a zoomed pane keeps its magenta line
+  ([#540](https://github.com/oodi-dev/oodi/pull/540)).
+
 ## [0.0.260] - 2026-12-21
 
 ### Changed

@@ -122,6 +122,8 @@ const NEUTRAL = 0.12;
 const TINT = 0.18;
 /** The text's own color behind a diff row (`DiffRows`). */
 const DIFF_TINT = 0.15;
+/** The bars' shift toward the text (`--btm-frame-shift` in `index.css`). */
+const FRAME_SHIFT = 0.03;
 
 /** The neutral theme's `light-dark()` color for `mode`. */
 function neutralColor(value: unknown, mode: 'light' | 'dark'): string {
@@ -129,8 +131,8 @@ function neutralColor(value: unknown, mode: 'light' | 'dark'): string {
   return mode === 'light' ? colors[0] : colors[colors.length - 1];
 }
 
-export function createOodiTheme(palette: Theme, fontFamily: string, animations: boolean, scheme?: BaseTheme | null) {
-  const mode = terminalColorMode(palette);
+/** The surfaces, their tint, and the text color, which the rest is checked against. */
+function baseColors(palette: Theme) {
   const background = palette.background;
   const surface = mix(background, palette.foreground, 0.05);
   const popover = mix(background, palette.foreground, 0.08);
@@ -150,6 +152,59 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
   const rows = [...states(surfaces), selected];
 
   const foreground = readableColor(veil, [...rows, ...states(neutral)]);
+  return {
+    background,
+    surface,
+    popover,
+    mutedSurface,
+    veil,
+    surfaces,
+    over,
+    states,
+    neutral,
+    selected,
+    rows,
+    foreground,
+  };
+}
+
+/** The bars' fill (`.btm-toolbar-glass`) at toolbar opacity 0 and 1, at rest, hovered, and pressed. */
+function frameFills({ background, surface, foreground, states }: ReturnType<typeof baseColors>): string[] {
+  return states([background, surface].map((fill) => mix(fill, foreground, FRAME_SHIFT)));
+}
+
+const activeLines = new WeakMap<Theme, string>();
+
+/**
+ * The active pane's top line and the current window tab's underline: the text
+ * color, quieter, at 3:1 on the panes and on the bars, hovered and pressed.
+ */
+export function activeLineColor(palette: Theme): string {
+  let line = activeLines.get(palette);
+  if (line === undefined) {
+    const base = baseColors(palette);
+    line = readableColor(mix(base.foreground, base.background, 0.35), [base.background, ...frameFills(base)], 3);
+    activeLines.set(palette, line);
+  }
+  return line;
+}
+
+export function createOodiTheme(palette: Theme, fontFamily: string, animations: boolean, scheme?: BaseTheme | null) {
+  const mode = terminalColorMode(palette);
+  const {
+    background,
+    surface,
+    popover,
+    mutedSurface,
+    veil,
+    surfaces,
+    over,
+    states,
+    neutral,
+    selected,
+    rows,
+    foreground,
+  } = baseColors(palette);
   // Passes on a neutral fill only at rest. Passing hovered and pressed would make it
   // almost the primary color, which controls with that fill use instead.
   const secondary = readableColor(mix(foreground, background, 0.25), states(surfaces));
@@ -267,6 +322,8 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
     tokens,
     components: {
       kbd: { base: { fontFamily: 'var(--font-family-code)' } },
+      // `--btm-tab-line` grays the window tabs' underline (`StatusBar`).
+      'tab-indicator': { selected: { backgroundColor: 'var(--btm-tab-line, var(--color-accent))' } },
       // Its placeholder and descriptions are on a neutral fill.
       selector: { 'variant:secondary': { '--color-text-secondary': 'var(--color-text-primary)' } },
       item: { selected: selectedRow },

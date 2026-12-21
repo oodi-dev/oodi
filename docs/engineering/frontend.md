@@ -30,7 +30,13 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
-surfaces over a pane repeat as their top border. Surfaces also draw the hairline
+surfaces over a pane repeat as their top border. It is gray, the text color
+toward the background at 3:1 on panes and on the bars at either toolbar
+opacity, hovered and pressed (`activeLineColor` in `astryx-theme.ts`), not the
+accent; the status bar's current window tab
+underlines in it too (`--btm-tab-line`). Sessions have no color or icon of
+their own: their mono name identifies them, beside a neutral `Terminal` glyph
+in the side nav. Surfaces also draw the hairline
 (`surfaceRectStyle`), as the terminal under an editor or browser is transparent.
 The rest fade their text and shift their background toward it
 (`--btm-inactive-*` in `index.css`): terminals by CSS on `[data-pane-inactive]`,
@@ -342,9 +348,30 @@ in it. The Agents view has its own footer of the page's key hints
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
+`lib/ladder.ts` models the navigation ladder, Epic › Task › Workspace ›
+Window › Pane, as pure functions over the store's epics, tasks, workspaces,
+sessions, and agent panes, for the location bar, Go to, Recent, and the epic
+page. `ladderOf(state)` builds one index per change of those slices. A place
+(`{ kind, id }`) gives its `path` from its highest step (no root step), each
+step's `siblings`, its `children`, and its `parent`. A step has a mono `label`
+(`E38`, `T264`, `W280`, `:dev`, `:dev.1`, or a session's name), a `title`, and
+a `route`. A workspace is one window, so a window a live workspace holds
+resolves to the workspace (`W281 oodi:task-264`), which sits under its task or
+its epic (a planner). Other windows are plain, under their session, even in a
+repo session with task windows. A pane sits under its window's step and is
+numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.
+Children come from the workspace's owner, the same link `path` follows, so
+slices that arrive apart never disagree. A step's menu always includes it. A
+first step's siblings are places of its kind with nothing above them (all
+epics, tasks without an epic, live workspaces without a task or epic, all
+sessions); its parent is its kind's list page with it selected. A pane's route
+is its window's; selecting the pane is up to the caller.
+
 The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
 sessions go once the nav stops listing them (E38). `/agents/sessions/<name>`
-selects that session's card, by name as `/s/<name>`. A `ClickableCard` per
+selects that session's card, by name as `/s/<name>` (the ladder's "up"
+from a session); the nav's item still opens on the session shown last, as
+`rememberAgentsRoute` keeps only `/agents/sessions`. A `ClickableCard` per
 session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
 up to four windows (the active one always), whose `mirror=1` sockets connect
 once the card first scrolls into view and close with the page, which mounts

@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BaseTheme, Theme } from './src/generated/protocol';
-import { createOodiTheme, readableColor, contrastRatio, terminalColorMode } from './src/lib/astryx-theme';
+import {
+  activeLineColor,
+  createOodiTheme,
+  readableColor,
+  contrastRatio,
+  terminalColorMode,
+} from './src/lib/astryx-theme';
 import { mix } from './src/lib/chrome-colors';
 import { FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME } from './src/state/startupTheme';
 
@@ -171,6 +177,14 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('accent control', token('accent'), surfaces, 3);
   check('control border', token('border-emphasized'), surfaces, 3);
   check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
+  // The bars shift 3% toward the text over the body (toolbar opacity 0) or a surface (1); tabs are hovered and pressed.
+  const frame = (fill: string) => mix(token(fill), token('text-primary'), 0.03);
+  check(
+    'active line',
+    activeLineColor(palette),
+    { pane: token('background-body'), ...states({ bar: frame('background-body'), 'opaque bar': frame('background-surface') }) },
+    3,
+  );
   check('slider thumb', (components!.slider!.base as Fills)['--color-accent'], { track: token('track') }, 3);
   return list;
 }
@@ -209,6 +223,18 @@ describe('contrast on every fill', () => {
       expect(theme.tokens['--color-accent']).toBe(blue);
       expect(theme.components!.slider!.base).toEqual({ '--color-accent': blue });
     }
+  });
+
+  test('draws the active line and tab underline gray, from the text color', () => {
+    for (const palette of [FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME]) {
+      const line = activeLineColor(palette);
+      expect(contrastRatio(line, palette.foreground)).toBeGreaterThan(1.5);
+      expect(line).not.toBe(palette.blue);
+    }
+    const { components } = createOodiTheme(FALLBACK_DARK_THEME, 'Fira Code', true);
+    expect(components!['tab-indicator']!.selected).toEqual({
+      backgroundColor: 'var(--btm-tab-line, var(--color-accent))',
+    });
   });
 
   test('keeps secondary text apart from primary', () => {
