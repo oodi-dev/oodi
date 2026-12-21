@@ -6,7 +6,7 @@ import {
   cardBelow,
   formatAgo,
   groupSessions,
-  thumbnailWindows,
+  cardWindows,
   windowCount,
   workspaceWindows,
 } from './src/lib/sessionsPage';
@@ -55,11 +55,14 @@ test('up and down keep the column, across groups', () => {
   expect(cardBelow([2, 2], 1, { group: 0, index: 1 }, true)).toEqual({ group: 1, index: 0 });
 });
 
-test('thumbnails keep the active window', () => {
-  const ordered = ['0', '1', '2', '3', '4', '5'].map((id) => ({ id }));
-  expect(thumbnailWindows(ordered, '1', 4).map((w) => w.id)).toEqual(['0', '1', '2', '3']);
-  expect(thumbnailWindows(ordered, '5', 4).map((w) => w.id)).toEqual(['0', '1', '2', '5']);
-  expect(thumbnailWindows(ordered.slice(0, 2), null, 4).map((w) => w.id)).toEqual(['0', '1']);
+test('buttons keep the selection and active window in display order without changing previews', () => {
+  const ordered = ['a', 'b', 'c', 'd', 'e', 'f'].map(win);
+  const [a, b, c, d, e, f] = ordered;
+  const thumbnails = [a, b, c, f];
+  expect(cardWindows(ordered, 'f', 'f')).toEqual({ thumbnails, buttons: [a, b, f], overflow: [c, d, e] });
+  expect(cardWindows(ordered, 'f', 'd')).toEqual({ thumbnails, buttons: [a, d, f], overflow: [b, c, e] });
+  expect(cardWindows(ordered, 'b', 'e')).toEqual({ thumbnails: [a, b, c, d], buttons: [a, b, e], overflow: [c, d, f] });
+  expect(cardWindows(thumbnails, 'f', null)).toEqual({ thumbnails, buttons: thumbnails, overflow: [] });
 });
 
 test('counts and times read briefly', () => {

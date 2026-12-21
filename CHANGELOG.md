@@ -15,6 +15,11 @@ actions, saved state, and API types can change in any release.
   Files to find names and contents. Keyboard navigation resumes when you
   finish or cancel a rename
   ([#559](https://github.com/oodi-dev/oodi/pull/559)).
+- **Sessions** cards keep names and live previews aligned even with many
+  windows. Click **+N** or press `+` to choose from the remaining windows.
+  Arrow keys bring the selected window into the row. After you kill a
+  session, the next selection scrolls into view
+  ([#554](https://github.com/oodi-dev/oodi/pull/554)).
 
 ### Fixed
 

@@ -527,8 +527,17 @@ from a session); the nav's item still opens on the session shown last, as
 `rememberPageRoute` keeps only `/sessions`. A `ClickableCard` per
 session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
 up to four windows (the active one always), whose `mirror=1` sockets connect
-once the card first scrolls into view and close with the page, which mounts
-only while shown. Groups: owned sessions are System, sessions holding a
+once the previews first scroll into view and close with the page, which mounts
+only while shown. Cards stretch to their row's height. The 2:1 preview area
+holds a single tile, a centered pair or a two-by-two grid with a lone
+third tile centered. Above four windows, `cardWindows` keeps three buttons,
+including the active and selected windows, and puts the rest in the `+N`
+menu (`+`). Arrow keys can reveal a button without replacing mirrors.
+Window buttons keep focus where it is on mouse-down so the row and
+footer hints stay put through the click. If the selection disappears,
+the replacement card scrolls into view even while a confirmation owns focus.
+
+Groups: owned sessions are System, sessions holding a
 workspace's window (`Workspace.window_id`, not cleaned up) Tasks and
 workspaces, the rest Yours, each in `sortSessions` order. The selection is
 a window, shown by focus on its button: arrows move it (`cardBelow` keeps

@@ -79,18 +79,27 @@ export function formatAgo(ms: number, nowMs: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-/**
- * The windows whose thumbnails a card shows, at most `max`, in the row's
- * order: the first ones, with the active window in the last slot if it
- * isn't among them.
- */
-export function thumbnailWindows<W extends { id: string }>(
-  ordered: readonly W[],
+export const CARD_WINDOW_LIMIT = 4;
+
+/** Keep the active preview stable as focus moves through overflow windows. */
+export function cardWindows<W extends { id: string }>(
+  ordered: W[],
   activeId: string | null,
-  max: number,
-): W[] {
-  const first = ordered.slice(0, max);
-  if (activeId === null || first.some((win) => win.id === activeId)) return first;
-  const active = ordered.find((win) => win.id === activeId);
-  return active ? [...first.slice(0, max - 1), active] : first;
+  selectedId: string | null,
+) {
+  if (ordered.length <= CARD_WINDOW_LIMIT) return { thumbnails: ordered, buttons: ordered, overflow: [] };
+  const first = (limit: number, ...keep: (string | null)[]) => {
+    const shown = new Set(ordered.filter((win) => keep.includes(win.id)));
+    for (const win of ordered) {
+      if (shown.size === limit) break;
+      shown.add(win);
+    }
+    return ordered.filter((win) => shown.has(win));
+  };
+  const buttons = first(CARD_WINDOW_LIMIT - 1, activeId, selectedId);
+  return {
+    thumbnails: first(CARD_WINDOW_LIMIT, activeId),
+    buttons,
+    overflow: ordered.filter((win) => !buttons.includes(win)),
+  };
 }
