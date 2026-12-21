@@ -1,105 +1,143 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { createPortal } from 'react-dom';
-import { LayerProvider } from '@astryxdesign/core/Layer';
-import { VStack } from '@astryxdesign/core/Layout';
+import { useLayoutEffect, useState } from 'react';
 import { MAX_VISIBLE_TOASTS } from '../lib/notifications';
-import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 
-// Whether a modal dialog is open, as `ToastLayer` tracks it.
-let modalOpen = false;
-const modalListeners = new Set<() => void>();
-const setModalOpen = (open: boolean) => {
-  if (open === modalOpen) return;
-  modalOpen = open;
-  for (const listener of modalListeners) listener();
-};
-const subscribeModal = (listener: () => void) => {
-  modalListeners.add(listener);
-  return () => void modalListeners.delete(listener);
-};
-
-/**
- * Where toasts stack: bottom right where nothing is at the bottom (desktop, whose location bar and its menus are
- * on top), else top right, clear of the footer (status bar, key bar, phone dock), and of a modal dialog's
- * footer (its Save and Close), while one is open.
- */
-export function useToastPosition(): 'topEnd' | 'bottomEnd' {
-  const narrow = useMediaQuery(NARROW_QUERY);
-  const phone = useMediaQuery(PHONE_QUERY);
-  const touch = useMediaQuery(TOUCH_QUERY);
-  const modal = useSyncExternalStore(subscribeModal, () => modalOpen);
-  return narrow || phone || touch || modal ? 'topEnd' : 'bottomEnd';
+// A toast must not change a live terminal's grid or break a chat's scroll anchoring.
+// Look for a strip between controls, normally at the top of the transcript.
+function freeTop(area: HTMLElement, controls: Element[], height: number, reserved: number) {
+  const frame = area.getBoundingClientRect();
+  const boxes = controls
+    .filter((el) => el.checkVisibility())
+    .map((el) => el.getBoundingClientRect())
+    .filter((box) => box.height && box.width)
+    .sort((a, b) => a.top - b.top);
+  // Don't count the space we made ourselves on the previous measurement.
+  const start = frame.top + reserved;
+  let top = start;
+  for (const box of boxes) {
+    if (top + height <= box.top) break;
+    top = Math.max(top, box.bottom);
+  }
+  return top + height <= frame.bottom ? top - start : null;
 }
 
-export function ToastLayer({ children }: { children: ReactNode }) {
-  const [appHost, setAppHost] = useState<HTMLElement | null>(null);
-  const [toastHost] = useState(() => document.createElement('div'));
-  const position = useToastPosition();
-  const toastOptions = useMemo(() => ({ position, maxVisible: MAX_VISIBLE_TOASTS }), [position]);
+/** Keep one host (and running timers) as the active modal changes. */
+export function useToastLayer() {
+  const [host] = useState(() => {
+    const node = document.createElement('div');
+    node.className = 'btm-toasts';
+    node.setAttribute('role', 'region');
+    node.setAttribute('aria-label', 'Notifications');
+    return node;
+  });
+  const [capacity, setCapacity] = useState(1);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
     let modals: HTMLDialogElement[] = [];
+    let compact = false;
+    let live = false;
+    let protectedControls: Element[] = [];
+    let reserved = 0;
+    const layout = () => {
+      const modal = modals[modals.length - 1];
+      const parent = modal ?? area;
+      if (host.parentElement !== parent) parent.appendChild(host);
 
-    const promote = () => {
-      const viewport = toastHost.querySelector<HTMLElement>('[popover="manual"]');
-      if (!viewport || typeof viewport.showPopover !== 'function') return;
-      if (viewport.matches(':popover-open')) viewport.hidePopover();
-      viewport.showPopover();
+      host.toggleAttribute('data-compact', compact);
+      const height = host.offsetHeight;
+      const top = live && height ? freeTop(area, protectedControls, height, reserved) : null;
+      host.style.top = top == null ? '' : top + 'px';
+      // Reserve a row for pages and when controls leave no clear strip.
+      reserved = compact && !modal && top == null ? height : 0;
+      area.style.setProperty('--toast-space', reserved + 'px');
+      if (compact || !height) {
+        setCapacity(1);
+        return;
+      }
+
+      // Budget 16px outside the stack and at least one line of controls.
+      const controls = host.querySelector<HTMLElement>('[data-toast-controls]');
+      const available = area.clientHeight - 16 - Math.max(28, controls?.offsetHeight ?? 0);
+      const limit = area.clientWidth < 768 ? 2 : MAX_VISIBLE_TOASTS;
+      // Allow about four lines of text before adding another card.
+      const capacity = Math.max(1, Math.min(limit, Math.floor(available / 132)));
+      setCapacity(capacity);
+      // Each card adds 32px padding, two borders and an 8px gap.
+      const count = Math.max(1, Math.min(capacity, host.querySelectorAll('[data-toast-id]').length));
+      const body = Math.max(22, Math.min(180, Math.floor(available / count) - 42));
+      host.style.setProperty('--toast-body', body + 'px');
     };
 
+    const resize = new ResizeObserver(layout);
+    resize.observe(area);
+    resize.observe(host);
     const sync = (records: MutationRecord[] = []) => {
       const open = [...document.querySelectorAll<HTMLDialogElement>('dialog:modal')];
-      let opened = false;
       modals = modals.filter((dialog) => open.includes(dialog));
-      for (const { type, target } of records) {
-        if (type === 'attributes' && target instanceof HTMLDialogElement && open.includes(target)) {
-          opened = true;
+      for (const { attributeName, target } of records) {
+        if (attributeName === 'open' && target instanceof HTMLDialogElement && open.includes(target)) {
           modals = modals.filter((dialog) => dialog !== target);
           modals.push(target);
         }
       }
-      for (const dialog of open) {
-        if (!modals.includes(dialog)) modals.push(dialog);
+      for (const dialog of open) if (!modals.includes(dialog)) modals.push(dialog);
+      const active = host.childElementCount > 0;
+      const page = active ? area.querySelector('[data-pages-view]') : null;
+      const scope = page ?? area;
+      const chat = active && scope.querySelector('[data-chat-pane]:not([inert])');
+      const next = !!(modals.length || page || chat);
+      const hasLivePane = !modals.length && !!(chat || page?.querySelector('[data-task-agent], [data-page-editor]'));
+      const controls = hasLivePane
+        ? [
+            ...scope.querySelectorAll(
+              '[data-chat-header], [data-chat-dock], [data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
+            ),
+          ]
+        : [];
+      const changed =
+        controls.length !== protectedControls.length || controls.some((el, i) => protectedControls[i] !== el);
+      if (changed) {
+        for (const el of protectedControls) resize.unobserve(el);
+        for (const el of controls) resize.observe(el);
+        protectedControls = controls;
       }
-      setModalOpen(modals.length > 0);
-
-      // Modal descendants remain interactive; the stable portal host keeps toast state.
-      const parent = modals[modals.length - 1] ?? document.body;
-      if (toastHost.parentElement !== parent) {
-        parent.appendChild(toastHost);
-        promote();
-      } else if (opened) {
-        promote();
-      }
-    };
-
-    const onToggle = (event: Event) => {
-      if (!(event.target instanceof HTMLElement) || toastHost.contains(event.target)) return;
-      if ((event as ToggleEvent).newState === 'open') {
-        sync();
-        promote();
+      if (
+        changed ||
+        compact !== next ||
+        live !== hasLivePane ||
+        host.parentElement !== (modals[modals.length - 1] ?? area)
+      ) {
+        compact = next;
+        live = hasLivePane;
+        layout();
       }
     };
 
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
-    document.addEventListener('toggle', onToggle, true);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener('toggle', onToggle, true);
-      toastHost.remove();
-      setModalOpen(false);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open', 'data-pages-view', 'inert'],
+    });
+    const scroll = (event: Event) => {
+      if (
+        live &&
+        host.childElementCount &&
+        event.target instanceof Element &&
+        event.target.closest('[data-pages-view]')
+      )
+        layout();
     };
-  }, [toastHost]);
-
-  return (
-    <>
-      <VStack ref={setAppHost} className="contents" />
-      {/* Keep the app mounted in place while its shared toast host follows the modal. */}
-      {appHost &&
-        createPortal(<LayerProvider toast={toastOptions}>{createPortal(children, appHost)}</LayerProvider>, toastHost)}
-    </>
-  );
+    area.addEventListener('scroll', scroll, true);
+    return () => {
+      area.removeEventListener('scroll', scroll, true);
+      resize.disconnect();
+      observer.disconnect();
+      area.style.removeProperty('--toast-space');
+      host.remove();
+    };
+  }, [host]);
+  return { host, capacity };
 }

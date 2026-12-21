@@ -302,7 +302,7 @@ function AppInner({
           ) : undefined
         }
         content={
-          <LayoutContent isScrollable={false} padding={0} className="relative min-h-0 overflow-hidden">
+          <LayoutContent data-toast-area isScrollable={false} padding={0} className="relative min-h-0 overflow-hidden">
             {/* The window view, with its recent windows view (prefix + w). */}
             <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
               <SessionPool send={send} request={request} />

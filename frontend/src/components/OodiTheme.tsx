@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { Theme } from '@astryxdesign/core/theme';
 import type { Theme as TerminalTheme } from '../state/types';
-import { ToastLayer } from './ToastLayer';
+import { LayerProvider } from '@astryxdesign/core/Layer';
 import { useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { getAnimations, getTerminalFontFamily } from '../state/configDefaults';
@@ -36,7 +36,7 @@ export function OodiTheme({ children }: { children: ReactNode }) {
   }, [animations]);
   return (
     <Theme theme={theme} mode={terminalColorMode(palette)}>
-      <ToastLayer>{children}</ToastLayer>
+      <LayerProvider>{children}</LayerProvider>
     </Theme>
   );
 }

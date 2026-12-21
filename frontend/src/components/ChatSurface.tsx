@@ -269,7 +269,11 @@ export function ChatSurface({
       }}
     >
       {/* Held at its final size while the box moves; the container the header's @max-* classes measure. */}
-      <div ref={contentRef} className="@container absolute inset-0 flex flex-col">
+      <div
+        ref={contentRef}
+        className="@container absolute inset-0 flex flex-col"
+        style={{ paddingTop: rect.top === 0 ? 'var(--toast-space)' : undefined }}
+      >
         <HStack gap={2} vAlign="start" wrap="wrap" className="shrink-0 gap-y-1 px-2 py-1" data-chat-header>
           {/* Normally the logo wraps with the menus. In narrow panes it shares the actions row. */}
           <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 @max-3xs:contents">

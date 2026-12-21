@@ -239,15 +239,23 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 
 ## Notification toasts
 
-`ToastLayer` and `NotificationToasts` share the five-row limit. Astryx pauses
-timers on blur and starts a fresh timer when a queued row mounts. Dismiss
-overflow only when the unread alert matches the notification or the task is
-in Needs you. A pane can retain an earlier, more severe alert, and a task
-ID alone can also point to a completed merge. Errors,
-persistent toasts and actions always keep their place. Toasts sit at the
-bottom right under the location bar, and at the top right over a footer or
-while a modal dialog is open, clear of its Save and Close (`useToastPosition`,
-fed by `ToastLayer`'s modal tracking).
+`NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
+the visible slice. Astryx pauses timers on blur, hover and focus. A queued
+card starts its timer when shown. Keep errors, persistent messages, actions
+and one-off notifications until dismissed or acknowledged. Only an alert
+also recorded by a matching unread dot or in Needs you can leave the queue
+when pushed past the newest five. A pane can retain an earlier, more severe
+alert, and a task ID alone can point to a completed merge.
+
+`useToastLayer` moves a stable host into the top modal. Its row takes space
+in the dialog's flex layout. Otherwise the frame's content box excludes the
+bars and phone dock. On pages and in chats show one compact card. Look for a
+clear strip between controls if a chat, task agent or page editor is visible.
+Resizing these on each notification can break chat scroll anchoring or change
+a PTY's grid. Reserve a row on other pages or when no strip fits. Terminal
+windows allow up to five cards (two on narrow screens), depending on height. Long messages scroll separately from their actions.
+F6 enters the stack. **+N more** cycles through hidden cards and counts
+hidden errors. **Dismiss all** includes the queue.
 
 ## Branch changes
 
