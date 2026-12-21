@@ -495,7 +495,7 @@ export function TasksView({
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
   // Deleting the last character keeps the empty list editable until blur.
-  const keepToolbar = narrow && (filtering || (section === 'list' && inFilter));
+  const keepToolbar = (narrow || toolbarInPage) && (filtering || (section === 'list' && inFilter));
   const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
