@@ -51,7 +51,7 @@ and `--kind native|neovim|vscode|pane` overrides it. Outside oodi it runs `$EDIT
 
 ## Using both
 
-The status bar shows a button for the configured editor.
+The location bar shows a button for the configured editor.
 Use `editor-native`, `editor-neovim`, or `editor-vscode` to toggle one from
 the command palette or a [`[keys]`](../configuration/keybindings.md) binding.
 

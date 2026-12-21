@@ -34,7 +34,7 @@ const AGENTS_PAGES = [
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   {
     title: 'Navigation',
-    actions: ['agents', 'panes', ...AGENTS_PAGES],
+    actions: ['agents', 'panes', 'parent', 'location-menu', ...AGENTS_PAGES],
   },
   {
     title: 'Create',

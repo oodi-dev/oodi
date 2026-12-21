@@ -10,6 +10,7 @@ import { MAX_VISIBLE_TOASTS, dotVariant, dismissAllNotifications, subscribeNotif
 import { notificationParts } from '../lib/notificationText';
 import { windowAttended } from '../lib/windowAttention';
 import { useStore } from '../state/store';
+import { useToastPosition } from './ToastLayer';
 
 function linkify(text: string, literal = false): ReactNode {
   return notificationParts(text, literal).map(({ text, url }, index) =>
@@ -165,11 +166,12 @@ export function NotificationToasts() {
 
 /**
  * Astryx has no control for all toasts, so this goes into its viewport,
- * which keeps it above modals and inside the safe area. Above the stack,
- * it stays on screen however tall the stack grows.
+ * which keeps it above modals and inside the safe area. At the stack's
+ * anchored edge, it stays on screen however tall the stack grows.
  */
 function DismissAll({ count }: { count: number }) {
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  const position = useToastPosition();
   useLayoutEffect(() => {
     if (viewport?.isConnected) return;
     const found = toastViewport();
@@ -183,8 +185,12 @@ function DismissAll({ count }: { count: number }) {
   }, [viewport, count]);
   if (!viewport) return null;
   return createPortal(
-    // The viewport stacks top toasts in reverse; order 1 puts this first.
-    <HStack justify="end" className="order-1 mb-2 w-full max-w-[400px]" data-btm-dismiss-all>
+    // At the anchored edge: last in a bottom stack, first in a top one (stacked in reverse).
+    <HStack
+      justify="end"
+      className={`order-1 ${position === 'topEnd' ? 'mb-2' : 'mt-2'} w-full max-w-[400px]`}
+      data-btm-dismiss-all
+    >
       {/* The secondary fill is a translucent tint; sit on the toasts' surface instead. */}
       <Button
         label={`Dismiss all (${count})`}

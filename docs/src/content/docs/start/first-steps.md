@@ -18,8 +18,8 @@ oodi opens with one session, one window, and one pane running your shell.
 `Ctrl+A` is the default **prefix**. In the shortcuts below, `<prefix> + %`
 means the sequence you used in step 1.
 
-![An oodi window split into three panes, with the sidebar on the left and the status bar below](../../../assets/screenshots/panes-dark.png)
-![An oodi window split into three panes, with the sidebar on the left and the status bar below](../../../assets/screenshots/panes-light.png)
+![An oodi window split into three panes, with the sidebar on the left and the location bar on top](../../../assets/screenshots/panes-dark.png)
+![An oodi window split into three panes, with the sidebar on the left and the location bar on top](../../../assets/screenshots/panes-light.png)
 
 The [side nav](../agents/index.md#side-nav-and-pages) on the left has **Go
 to**, which finds any place by name, and oodi's pages: **Needs you**,
@@ -28,8 +28,10 @@ to**, which finds any place by name, and oodi's pages: **Needs you**,
 network use (hover one for its numbers), a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
 for appearance, settings, key bindings, and About. Its arrow button collapses
-it to icons. The status bar below the panes holds the session button, the
-window tabs, and the pane tools.
+it to icons. The [location bar](../agents/index.md#location-bar) above the
+panes shows where you are, such as the session, its window tabs, and the
+pane, with the pane tools on its right. On narrow screens a status bar below
+the panes holds them instead.
 
 - `<prefix> + ?` lists every key binding.
 - `<prefix> + :` or `Cmd+Shift+P` (`Ctrl+Shift+P` on Windows and Linux)
@@ -56,7 +58,7 @@ Press the [prefix](../configuration/keybindings.md) twice to send it to the shel
 
 ## Windows
 
-Switch windows from the status bar or with these keys.
+Switch windows from the window tabs or with these keys.
 
 | Key                    | Action                               |
 | ---------------------- | ------------------------------------ |

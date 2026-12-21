@@ -467,8 +467,8 @@ try {
     // The Epics nav item returns to the epic it showed last.
     await page.locator('a[data-agents-page="epics"]').click();
     await page.waitForURL(/\/epics\/1$/);
-    await page1.getByRole('tab', { name: /Tasks/ }).click();
-    await page1.getByRole('button', { name: 'New task' }).click();
+    // Wide, the epic's New task is in the location bar.
+    await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).click();
     form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
     // A new opening starts over, in the page's epic.
@@ -479,7 +479,7 @@ try {
   });
 
   await step('a task in the epic quotes the edited doc', async () => {
-    await page1.getByRole('button', { name: 'New task' }).click();
+    await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).click();
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
     await form.getByRole('combobox', { name: 'Epic' }).getByText('E1 Storage').waitFor();
@@ -913,11 +913,10 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('(');
     await at(users[(start - 1 + users.length) % users.length]);
-    // Navigating to it works as for any session, and the status bar marks it.
+    // Navigating to it works as for any session, and the location bar marks it.
     await go(page, `/s/${encodeURIComponent(system.name)}`);
-    const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-    await toolbar.getByText('system', { exact: true }).waitFor();
-    // Narrow, it stays, as an icon.
+    await page.locator('[data-location-bar]').getByText('system', { exact: true }).waitFor();
+    // Narrow, the status bar marks it, as an icon.
     await page.setViewportSize({ width: 700, height: 900 });
     await waitForAsync(page, async () => {
       const token = document.querySelector('[role="toolbar"] .astryx-token[aria-label="system"]');
@@ -1298,10 +1297,10 @@ try {
     ])
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.some((key) => key?.startsWith('d:')), `no delete with drafts: ${keys}`);
+    // New task is in the location bar, outside the page.
     assert.deepEqual((await expectActionKeys(page)).sort(), [
       'epic-cancel-all',
       'epic-close',
-      'epic-new-task',
       'epic-open',
       'epic-section-docs',
       'epic-section-history',
@@ -1565,10 +1564,10 @@ try {
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.includes('up: select epic') && !keys.includes('n: new epic'), `${keys}`);
     assert(!keys.includes('4: sections'), `no compaction: ${keys}`);
+    // New task is in the location bar, outside the page.
     assert.deepEqual((await expectActionKeys(page)).sort(), [
       'epic-cancel-all',
       'epic-close',
-      'epic-new-task',
       'epic-open',
       'epic-section-docs',
       'epic-section-history',
@@ -1600,8 +1599,8 @@ try {
     await press('j');
     assert(await focused(row(ids[1])), 'j still selects tasks');
     await press('k');
-    // Enter on New task presses it rather than opening the selected task.
-    await shown.getByRole('button', { name: 'New task' }).focus();
+    // Enter on New task, in the location bar, presses it rather than opening the selected task.
+    await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).focus();
     await press('Enter');
     await form.waitFor();
     await press('Escape');

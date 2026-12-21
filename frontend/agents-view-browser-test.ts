@@ -925,17 +925,28 @@ try {
   await eye(victim.id).click();
   await replaysShown(page, 9);
   const victimTile = page.locator('[data-agent-tiles] > div', { hasText: 'agent-kill' });
-  // Nine tiles are narrow, so their actions are in a menu; the card's role makes its buttons presentational.
+  // A narrow tile puts its actions in a menu, a wider one inline: how wide this one packs depends on the
+  // terminals' sizes. The card's role makes its buttons presentational.
+  const tileMenu = victimTile.locator('button[aria-label="Agent actions"]');
+  const inlineKill = victimTile.locator('button[data-agent-action="agent-kill"]');
+  await poll(async () => (await tileMenu.count()) + (await inlineKill.count()) > 0, {
+    message: "the victim's tile never showed its actions",
+  });
+  const inMenu = (await tileMenu.count()) > 0;
   const killButton = {
     click: async () => {
-      await victimTile.locator('button[aria-label="Agent actions"]').click();
+      if (!inMenu) return inlineKill.click();
+      await tileMenu.click();
       await page.getByRole('menuitem', { name: /^Kill agent session/ }).click();
     },
   };
-  await victimTile.locator('button[aria-label="Agent actions"]').click();
-  await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
-  await page.keyboard.press('Escape');
-  await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
+  // The menu shows its key.
+  if (inMenu) {
+    await tileMenu.click();
+    await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
+  }
   const interrupts = async () => {
     const output = await (await fetch(`${url}/api/panes/${victim.id}/output`, { headers })).text();
     // The echoed command has `int-$n`.
@@ -1291,10 +1302,10 @@ try {
   await liveLink.click();
   await page.waitForURL(/\/live$/);
 
-  // Pages and windows share one frame: only a window has a status bar, and switching
+  // Pages and windows share one frame: only a window has its tools, and switching
   // between them keeps the shown pane's terminal and its socket.
   const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-  assert.equal(await toolbar.count(), 0, 'a page has a status bar');
+  assert.equal(await toolbar.count(), 0, 'a page has window tools');
   await toWindow();
   await page.waitForURL(/\/s\//);
   await toolbar.waitFor();
@@ -1375,8 +1386,9 @@ try {
     assert.deepEqual(footers, { own: 1, hints: true, atBottom: true, app: 0 }, `${name}: ${JSON.stringify(footers)}`);
     assert.equal(await nav.locator(`a[data-agents-page="${name}"]`).getAttribute('aria-current'), 'page');
   }
-  // A page's New button opens the New dialog on what the page creates.
-  const pagesView = page.locator('[data-agents-view]');
+  // A page's New button, in the location bar, opens the New dialog on what
+  // the page creates.
+  const pagesView = page.locator('[data-location-actions]');
   for (const [name, kind] of [
     ['needs-you', 'Task'],
     ['epics', 'Epic'],
@@ -1911,7 +1923,8 @@ try {
   });
   assert(draft.ok, await draft.text());
   const agentsView = page.locator('[data-agents-view]');
-  const filterInput = agentsView.locator('[data-agent-filter] input');
+  // Wide, the filter sits in the location bar.
+  const filterInput = page.locator(':is([data-agents-view], [data-location-actions]) [data-agent-filter] input');
   // Focus matches `selector`; else, where it is.
   const focusOn = (selector: string, step: string) =>
     waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), selector, 5000).catch(async () => {
@@ -1976,7 +1989,7 @@ try {
     await agentsView.focus();
     await prefixKey('e');
     await page.waitForURL(/\/epics/);
-    await agentsView.locator('[data-agent-filter] input').waitFor();
+    await filterInput.waitFor();
     await agentsView.focus();
     await filterThenSwitch('t', 'abc', /\/tasks/);
     await newOpensAndCloses('task');

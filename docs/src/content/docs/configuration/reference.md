@@ -83,7 +83,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # popup-opacity = 0.85
 # popup-blur = 2.0
 
-# The side bar, status bar, and pages: background opacity (0.0-1.0),
+# The side bar, location and status bars, and pages: background opacity (0.0-1.0),
 # blur radius in pixels (0-80), and saturation of what shows through
 # (0.0-3.0).
 # toolbar-opacity = 0.00
@@ -104,7 +104,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # "alphabetical" = sorted by name.
 # session-sort = "mru"
 
-# Sort order for the window list (status bar and nav). Windows
+# Sort order for the window tabs (location and status bars). Windows
 # are renumbered to match the displayed order, so the prefix+0-9 hotkeys and
 # next/prev-window follow what you see.
 # "created" = creation order (default), "mru" = most recently visited first,
@@ -159,6 +159,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # last-pane = ";"
 # last-session = "L"
 # list-keys = "?"
+# location-menu = ">"
 # navigate-down = "ArrowDown"
 # navigate-left = "ArrowLeft"
 # navigate-right = "ArrowRight"
@@ -172,6 +173,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # next-pane = "o"
 # next-session = ")"
 # next-window = "n"
+# parent = "Backspace"
 # paste-clipboard = "]"
 # prev-session = "("
 # prev-window = "p"
@@ -381,7 +383,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # command = "basedpyright-langserver"
 # args = ["--stdio"]
 
-# The pressed keys shown on screen, for recording demos; the status bar's
+# The pressed keys shown on screen, for recording demos; the location bar's
 # "Show pressed keys" button turns it on for one client.
 # [key-overlay]
 # mode = "all"   # or "chords": key bindings and Ctrl, Alt, or Cmd chords only

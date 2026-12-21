@@ -119,6 +119,7 @@ These are set in `[keys]` and work in windows and on pages.
 | ----------------------- | -------------------------------------- |
 | `a`                     | `agents` (the last page, and back)     |
 | `C` `s`                 | `new-session`, `go-to`                 |
+| `Backspace` `>`         | `parent` (up a level), `location-menu` (the [location bar](../agents/index.md#location-bar)'s last step menu, where the bar shows) |
 | `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 

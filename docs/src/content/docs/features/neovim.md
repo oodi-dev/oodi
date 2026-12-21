@@ -20,7 +20,7 @@ Floating windows appear as cards.
 ![Neovim's command line and its completion list as native UI](../../../assets/screenshots/neovim-cmdline-light.png)
 
 The GUI requires `nvim` 0.12 or newer on the server's `PATH`. With Neovim
-configured as your editor, open it from the status bar. You can also use
+configured as your editor, open it from the location bar. You can also use
 `editor-neovim` from the command palette. Use `:q` to quit Neovim.
 
 In [team mode](../configuration/access.md#team-mode) the Neovim GUI is off,

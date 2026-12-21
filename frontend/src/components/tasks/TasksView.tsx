@@ -48,6 +48,7 @@ import type {
 } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
+import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
 import {
   taskRef,
@@ -129,6 +130,9 @@ import { RouterLink } from '../RouterLink';
 import { agentsTabPath, epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
+
+/** The page's filter: in the view, or in the location bar on wider screens. */
+const PAGE_FILTERS = '[data-agents-view] [data-agent-filter], [data-location-actions] [data-agent-filter]';
 
 interface Props {
   send: (msg: ClientMessage) => void;
@@ -258,7 +262,9 @@ export function useNow(intervalMs: number | null) {
 
 /** Focuses the first section of the shown page (the list or timeline), else the Agents view. */
 function focusPageSection(from: Element) {
-  const view = from.closest<HTMLElement>('[data-agents-view]');
+  // The location bar's filter is outside the view (`data-agents-view` is set only while it's shown).
+  const view =
+    from.closest<HTMLElement>('[data-agents-view]') ?? document.querySelector<HTMLElement>('[data-agents-view]');
   const panel = [...(view?.querySelectorAll<HTMLElement>('[data-tab-panel]') ?? [])].find((el) => el.checkVisibility());
   const section = [...(panel?.querySelectorAll<HTMLElement>('[data-agent-section]') ?? [])].find((el) =>
     el.checkVisibility(),
@@ -272,13 +278,17 @@ export function TasksFilter({
   filter,
   onChange,
   onDismiss,
+  className,
 }: {
   filter: string;
   onChange: (filter: string) => void;
   onDismiss?: () => void;
+  /** Its width where it shows. */
+  className?: string;
 }) {
   return (
     <div
+      className={className}
       data-agent-filter
       onClick={(e) => {
         // Astryx refocuses the input after its clear button runs.
@@ -474,6 +484,7 @@ export function TasksView({
   const [rowTimeMode, setRowTimeMode] = useTimeMode('task', 'wall');
   // Narrow screens show the list or one task, full width.
   const narrow = useMediaQuery(NARROW_QUERY);
+  const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
   const selected = tasks.find((task) => task.id === selectedId) ?? fallback;
@@ -484,7 +495,7 @@ export function TasksView({
   const [section, setSection] = useState<string | null>(null);
   const [inFilter, setInFilter] = useState(false);
   // Deleting the last character keeps the empty list editable until blur.
-  const keepToolbar = narrow && (filtering || (section === 'list' && inFilter));
+  const keepToolbar = (narrow || toolbarInPage) && (filtering || (section === 'list' && inFilter));
   const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
@@ -517,7 +528,7 @@ export function TasksView({
       if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
       setSection(inside ? (el.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null) : null);
       setInAgent(inside && !!el.closest('[data-task-agent]'));
-      setInFilter(!!el?.closest('[data-agents-view] [data-agent-filter]'));
+      setInFilter(!!el?.closest(PAGE_FILTERS));
       const row = inside ? el.closest('[data-task-row]') : null;
       rowFocus.current = row ? Number(row.getAttribute('data-task-row')) : null;
       const timelineRow = inside ? el.closest('[data-timeline-row]') : null;
@@ -1015,8 +1026,7 @@ export function TasksView({
       // Narrow screens filter above the list or timeline.
       when: (ctx) => !ctx.narrow || ctx.showList || ctx.showTimeline,
       run: () => {
-        const view = rootRef.current?.closest('[data-agents-view]');
-        const input = [...(view?.querySelectorAll<HTMLElement>('[data-agent-filter] input') ?? [])].find((el) =>
+        const input = [...document.querySelectorAll<HTMLElement>(`:is(${PAGE_FILTERS}) input`)].find((el) =>
           el.checkVisibility(),
         );
         if (!input) return false;
@@ -1432,24 +1442,25 @@ export function TasksView({
       No tasks match the filter.
     </Text>
   );
-  // Wider screens filter and switch the layout in the Agents view's header.
-  const toolbar = narrow ? (
-    <VStack gap={2} className={timeline ? 'shrink-0' : undefined}>
-      <HStack gap={2} vAlign="center">
-        <div className="min-w-0 flex-1">
-          <TasksFilter
-            filter={filter}
-            onChange={setFilter}
-            onDismiss={nothing && !timeline ? host?.focusView : undefined}
-          />
-        </div>
-        <TasksLayoutSwitch layout={layout} onChange={onLayoutChange} />
-      </HStack>
-      {noMatch}
-    </VStack>
-  ) : (
-    noMatch
-  );
+  // Wider screens filter and switch the layout in the location bar, unless it's tight.
+  const toolbar =
+    narrow || toolbarInPage ? (
+      <VStack gap={2} className={timeline ? 'shrink-0' : undefined}>
+        <HStack gap={2} vAlign="center">
+          <div className="min-w-0 flex-1">
+            <TasksFilter
+              filter={filter}
+              onChange={setFilter}
+              onDismiss={nothing && !timeline ? host?.focusView : undefined}
+            />
+          </div>
+          <TasksLayoutSwitch layout={layout} onChange={onLayoutChange} />
+        </HStack>
+        {noMatch}
+      </VStack>
+    ) : (
+      noMatch
+    );
 
   const empty = (
     <VStack hAlign="center" vAlign="center" className="h-full">

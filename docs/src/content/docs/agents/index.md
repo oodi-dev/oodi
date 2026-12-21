@@ -154,7 +154,7 @@ the command again to update it.
 | **idle**    | Waiting for a prompt                                          |
 | **unknown** | An agent is running, but oodi can't tell what it is doing    |
 
-The state appears as a badge on the pane, and the status bar marks windows
+The state appears as a badge on the pane, and the window tabs mark windows
 with a working agent. `done` becomes `idle` once you view the pane. Work an
 agent leaves running between turns, such as Claude Code's background shells,
 is shown beside the state. An agent at its prompt with such work is
@@ -180,8 +180,8 @@ page, in **Go to**, and in **Recent**. A window keeps its address,
 you showed last and back, to the same session and window. Terminals keep
 running while a page is shown.
 
-A page has no status bar: it takes the whole height, but for a bar at its
-bottom listing the page's keys; clicking or tapping one presses it. On a
+A page takes the whole height, but for the location bar on top and a bar at
+its bottom listing the page's keys; clicking or tapping one presses it. On a
 phone or narrow screen, the **Menu** button at the top left of a page opens
 the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
 nav shows the same items as icons, with **Needs you**'s count on its icon
@@ -219,6 +219,29 @@ Each page but Usage has a count of what it holds that's still open:
 | [Sessions](#sessions)      | Every session, with live thumbnails of its windows       | Sessions                    |
 | [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |
+
+### Location bar
+
+The location bar, on top of every window and page, shows where you are on
+the ladder Epic › Task › Workspace › Window › Pane, and holds the window's
+tools or the page's actions on its right:
+
+- In a task's window: `E38 Revamp UI navigation › T264 Unified navigation
+  frame › W281 oodi:task-264 › .0 claude`, down to the pane.
+- In a plain session's window: the session, its window tabs (only its own
+  windows, not task windows), then the pane.
+- On a page: the page, then the item it shows, such as `Tasks › E38 › T264`.
+  An epic's page holds **Docs**, **Planner**, and **New task** on the right.
+  A page with nothing selected, such as Usage, shows just its name, with a
+  menu of the pages.
+
+Each step opens a menu of the places beside it, with their states: the
+epic's other tasks, the window's panes, the other sessions. Pick one to go
+there. A menu ends with **Up a level**: the step above, or its kind's page,
+such as all sessions. `<prefix> + Backspace` goes up a level and
+`<prefix> + >` opens the last step's menu, where the location bar shows. On
+narrow screens, the status bar below the panes has the window tabs and tools
+instead; on phones, the dock below the panes.
 
 ### Creating tasks, epics, and workspaces
 

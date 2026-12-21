@@ -5,6 +5,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { shapeDot } from '../../lib/stateShapes';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -52,6 +53,8 @@ import type { ConfirmSpec } from '../../lib/agentKeys';
 import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
 import { TaskGroups } from './TaskGroups';
+import { LocationActions } from '../LocationBar';
+import { FIT } from '../../lib/location';
 import { agentLabel, groupTasks } from '../../lib/tasks';
 
 /** The page's sections, in key and Tab order; `compaction` shows while one is under way. */
@@ -99,6 +102,8 @@ interface Props {
   onGoToPane: (paneId: string) => void;
   /** Reports the planner terminal's Fit to this screen while it offers it. */
   onPlannerClaim: (claim: { fit: () => void } | null) => void;
+  /** The URL names it, so the location bar shows it and takes its page actions. */
+  inBar: boolean;
 }
 
 /** Runs an action of the Epics page's key table, as a button does. */
@@ -156,8 +161,66 @@ export function EpicPage({
   back,
   onGoToPane,
   onPlannerClaim,
+  inBar,
 }: Props) {
   const { mine, status, closed, planner, error } = epicActions;
+  const barShown = useStore((s) => s.locationActionsSlot !== null) && inBar;
+  const barCompact = useStore((s) => s.locationFit >= FIT.compact);
+  const plannerTarget = planner.pane ?? planner.shell;
+  const showPlanner = () => {
+    if (plannerTarget) return run('epic-planner-pane');
+    const section = document.querySelector<HTMLElement>(`[data-epic-page="${epic.id}"] [data-epic-planner]`);
+    section?.scrollIntoView({ block: 'nearest' });
+    section?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus();
+  };
+  // Frame B: the epic's docs, its planner, and a task in it, in the location bar.
+  const barActions = inBar && (
+    <LocationActions>
+      {/* Not over its docs editor, whose page has no sections. */}
+      {!page.editor.pane && (
+        <Button
+          label="Docs"
+          size="sm"
+          variant="secondary"
+          data-epic-bar="docs"
+          onClick={() => run('epic-section-docs')}
+        />
+      )}
+      <Button
+        label="Planner"
+        size="sm"
+        variant="secondary"
+        tooltip={
+          planner.pane ? "Goes to the planner's pane" : plannerTarget ? "Goes to the planner's window" : undefined
+        }
+        data-epic-bar="planner"
+        onClick={showPlanner}
+      />
+      {!closed &&
+        (barCompact ? (
+          <IconButton
+            label="New task"
+            tooltip="New task"
+            icon={<Plus />}
+            variant="primary"
+            size="sm"
+            data-epic-bar="new-task"
+            data-agent-action="epic-new-task"
+            onClick={onNewTask}
+          />
+        ) : (
+          <Button
+            label="New task"
+            icon={<Plus />}
+            size="sm"
+            variant="primary"
+            data-epic-bar="new-task"
+            data-agent-action="epic-new-task"
+            onClick={onNewTask}
+          />
+        ))}
+    </LocationActions>
+  );
   const { groups, tab } = page;
   const progress = epicProgress(mine);
   const panel = useId();
@@ -230,6 +293,7 @@ export function EpicPage({
     const pane = editor.pane;
     return (
       <VStack gap={0} className="min-h-0 min-w-0 flex-1" data-epic-page={epic.id} data-epic-editor>
+        {barActions}
         {back && <div className="px-4 pt-2">{back}</div>}
         <HStack gap={2} vAlign="center" className="border-b border-border px-4 py-2">
           <Text type="large" hasTabularNumbers maxLines={1} className="min-w-0 flex-1">
@@ -296,12 +360,16 @@ export function EpicPage({
         )
       }
     >
+      {barActions}
       {back}
       <VStack gap={1}>
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
-            E{epic.id} {epic.title}
-          </Text>
+          {/* The location bar names it where it shows. */}
+          {!barShown && (
+            <Text type="large" hasTabularNumbers className="min-w-0 [overflow-wrap:anywhere]">
+              E{epic.id} {epic.title}
+            </Text>
+          )}
           <EpicTokens tokens={epic.tokens} />
           {compaction && (
             <HStack gap={1} vAlign="center">
@@ -370,7 +438,7 @@ export function EpicPage({
           {tab === 'tasks' && (
             <VStack gap={2} data-epic-tasks>
               <HStack hAlign="end">
-                {!closed && (
+                {!closed && !barShown && (
                   <Button
                     label="New task"
                     icon={<Plus />}

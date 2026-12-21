@@ -113,6 +113,10 @@ interface AppStore {
   newRequested: NewRequest | null;
   // The phone-width sidebar drawer, opened from the status bar.
   mobileNavOpen: boolean;
+  // Where pages portal their actions: the location bar's end, while it shows.
+  locationActionsSlot: HTMLElement | null;
+  /** What the location bar gives up to fit (`FIT`), which the page's actions follow; 0 without one. */
+  locationFit: number;
   // Neovim surface (prefix + e with editor = neovim), pinned over nvimPaneId.
   nvimOpen: boolean;
   nvimPaneId: string | null;
@@ -199,6 +203,8 @@ interface AppStore {
   setGoToOpen: (open: boolean) => void;
   setNewRequested: (requested: NewRequest | null) => void;
   setMobileNavOpen: (open: boolean) => void;
+  setLocationActionsSlot: (slot: HTMLElement | null) => void;
+  setLocationFit: (fit: number) => void;
   showToast: (
     message: string,
     level?: NotificationLevel,
@@ -411,6 +417,8 @@ export const useStore = create<AppStore>((set, get) => ({
   goToOpen: false,
   newRequested: null,
   mobileNavOpen: false,
+  locationActionsSlot: null,
+  locationFit: 0,
   nvimOpen: false,
   nvimPaneId: null,
   nvimRect: null,
@@ -525,6 +533,8 @@ export const useStore = create<AppStore>((set, get) => ({
   setGoToOpen: (open) => set({ goToOpen: open }),
   setNewRequested: (newRequested) => set({ newRequested }),
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
+  setLocationActionsSlot: (locationActionsSlot) => set({ locationActionsSlot }),
+  setLocationFit: (locationFit) => set((state) => (state.locationFit === locationFit ? state : { locationFit })),
   // One surface per pane: opening one over another's pane closes the other.
   setNvimOpen: (open, paneId) => {
     if (open && surfaceOff(get().config, 'neovim', 'Neovim')) return;

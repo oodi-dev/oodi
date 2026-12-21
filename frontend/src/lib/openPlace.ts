@@ -5,13 +5,15 @@ import { openedSession } from './recent';
 
 /**
  * Opens a ladder step: a page, or a window (and pane) through the control socket first, since a
- * window's URL alone doesn't switch a session already shown.
+ * window's URL alone doesn't switch a session already shown. `route` overrides the step's; one that
+ * isn't a window's (a workspace's page) leaves the session's windows alone.
  */
 export function openPlace(
   ladder: Ladder,
   step: Pick<Step, 'place' | 'route'>,
   send: (msg: ClientMessage) => void,
   navigate: (path: string) => void,
+  route = step.route,
 ) {
   const { allSessions, workspaces } = useStore.getState();
   const showWindow = (windowId: string, paneId?: string) => {
@@ -21,10 +23,13 @@ export function openPlace(
       // select_pane acts on the session's active window, so switch first.
       send({ type: 'switch_window', session_id: session.id, index });
       if (paneId) send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
+      // The recent windows view would cover it.
+      useStore.getState().setRecentWindowsOpen(false, windowId);
       return;
     }
   };
   const place = step.place;
+  if (!route.startsWith('/s/')) return navigate(route);
   switch (place.kind) {
     case 'workspace': {
       const ws = workspaces.find((w) => w.id === place.id);
@@ -38,9 +43,11 @@ export function openPlace(
       const session = allSessions.find((s) => s.id === place.id);
       const plain = ladder.plainWindows(place.id);
       const active = session?.windows[session.active_window]?.id;
+      // A session of task windows only opens its active one.
       const win = plain.find((w) => w.place.id === active) ?? plain[0];
-      if (win) showWindow(String(win.place.id));
-      openedSession(place.id, win ? String(win.place.id) : null);
+      const id = win ? String(win.place.id) : active;
+      if (id) showWindow(id);
+      openedSession(place.id, id ?? null);
       break;
     }
     case 'pane': {
@@ -50,5 +57,5 @@ export function openPlace(
       break;
     }
   }
-  navigate(step.route);
+  navigate(route);
 }

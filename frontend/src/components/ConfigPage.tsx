@@ -345,7 +345,7 @@ const isEntry = (entry: Entry | false): entry is Entry => entry !== false;
 const withTerms = (entry: Entry, terms: string): Entry => ({ ...entry, terms: `${entry.terms} ${terms}` });
 const LOG_LEVEL_TIP =
   'Log levels include off, error, warn, info, debug, and trace. Tracing directives such as oodi=debug,tower_http=info also work. Changes apply after restart.';
-const TOOLBAR_TERMS = 'side bar sidebar status bar glass transparency';
+const TOOLBAR_TERMS = 'side bar sidebar location bar status bar glass transparency';
 const WINDOW_GRID_TIP = 'How many live thumbnails of recently viewed windows Recent windows (prefix + w) shows.';
 
 /** Config file names of the draft's fields, so a key pasted from config.toml or the docs finds its setting. */
@@ -1156,11 +1156,11 @@ export function ConfigPage({ config, send, request }: Props) {
         "Completions, hovers, and pickers in the editors, and Neovim floats made translucent by 'winblend'.",
       ),
       withTerms(
-        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, status bar, and pages.'),
+        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, location and status bars, and pages.'),
         TOOLBAR_TERMS,
       ),
       withTerms(
-        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, status bar, and pages.'),
+        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, location and status bars, and pages.'),
         TOOLBAR_TERMS,
       ),
       withTerms(
@@ -1170,7 +1170,7 @@ export function ConfigPage({ config, send, request }: Props) {
           0,
           3,
           0.05,
-          'Of what shows through the side bar, status bar, and pages.',
+          'Of what shows through the side bar, location and status bars, and pages.',
         ),
         TOOLBAR_TERMS,
       ),

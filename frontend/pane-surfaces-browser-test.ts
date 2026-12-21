@@ -61,7 +61,7 @@ try {
         expected: css(activeLineColor(theme)),
         blue: css(theme.blue),
         line: background('[data-pane-line]'),
-        tab: background('[aria-label="Terminal controls"] .astryx-tab-indicator[data-selected]'),
+        tab: background('[data-location-bar] .astryx-tab-indicator[data-selected]'),
       };
     });
     assert.notEqual(colors.expected, colors.blue);

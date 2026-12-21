@@ -28,6 +28,15 @@ actions, saved state, and API types can change in any release.
   the running-task dots, and the collapsed rail shows the same items as icons.
   Pages drop the `/agents` prefix: `/tasks/12`, `/epics/3`, `/sessions`,
   `/live` ([#547](https://github.com/oodi-dev/oodi/pull/547)).
+- A location bar on top of every window and page replaces the status bar on
+  desktop. It shows where you are, such as `E38 › T264 › W281 oodi:task-264 ›
+  .0`, a plain session's window tabs, or a page and its item, with the
+  window's tools or the page's actions on its right. Each step opens a menu
+  of the places beside it, with their states, and **Up a level**.
+  `prefix + Backspace` goes up a level and `prefix + >` opens the last step's
+  menu. Toasts move to the bottom right below it, or the top right over a
+  dialog. Phones and narrow screens keep their footers
+  ([#549](https://github.com/oodi-dev/oodi/pull/549)).
 - Task, epic, and agent states show as gray shapes instead of colors: filled
   while working, half filled when ready to merge or accept, a ring when done,
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs
