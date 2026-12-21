@@ -4,7 +4,7 @@ import { placeOfPath } from '../lib/goTo';
 import { ladderOf, type Place } from '../lib/ladder';
 import {
   recordRecent,
-  takeOpenedSession,
+  openedSessionShows,
   visitedPlace,
   visitRecorder,
   windowOfPath,
@@ -48,17 +48,11 @@ export function useRecordVisits(pathname: string) {
 const paneExists = (id: string) =>
   useStore.getState().allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === id)));
 
-function record(place: Place) {
+function record(place: Place, window: string | null) {
   const s = useStore.getState();
   const ladder = ladderOf(s);
-  // A session opened as such already stands for the window it shows.
-  const opened = takeOpenedSession();
-  if (
-    opened &&
-    place.kind === 'window' &&
-    s.allSessions.find((x) => x.id === opened)?.windows.some((w) => w.id === place.id)
-  )
-    return;
+  // A session opened as such already stands for the window it opened.
+  if (openedSessionShows(window)) return;
   // Only slices the server has sent prove an item gone; a workspace may still be on its way.
   const gone = (item: RecentItem) => {
     switch (item.kind) {

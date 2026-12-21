@@ -40,7 +40,7 @@ export function openPlace(
       const active = session?.windows[session.active_window]?.id;
       const win = plain.find((w) => w.place.id === active) ?? plain[0];
       if (win) showWindow(String(win.place.id));
-      openedSession(place.id);
+      openedSession(place.id, win ? String(win.place.id) : null);
       break;
     }
     case 'pane': {

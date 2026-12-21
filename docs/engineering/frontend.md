@@ -399,11 +399,12 @@ shown, unless the pane it left is gone. Only a visible tab records: hiding
 cancels what's pending, and showing it again records its place. Opening a
 session as such (Go to's or Recent's session row, a Sessions page card, not
 its window buttons) records the session at once (`openedSession`), and the
-window visit that follows within 3s counts as the session's. Recording
+visit of the window it opened, within 3s, counts as the session's (another
+window picked meanwhile is itself). Recording
 drops items a loaded slice no longer has; `recentPlaces` also drops gone and
 cleaned-up places on reading and maps windows recorded before their
 workspace was known. `withCurrent` adds the current place (`currentPlaces`:
-the URL's place, its window's active pane, and a plain window's session,
+the URL's place, its window's active pane, and its window's session,
 whichever is most recent, else the URL's place, listed first until
 recorded); the nav lists 7 of that (`navPlaces`) with the current one
 selected, and Go to's empty query all of it, opening on the same one. A row

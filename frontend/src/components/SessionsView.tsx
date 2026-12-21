@@ -406,7 +406,7 @@ export function SessionsView({ send, selectedName }: Props) {
                     padding={3}
                     onClick={() => {
                       // The card opens the session; its windows' buttons, a window.
-                      openedSession(session.id);
+                      openedSession(session.id, active);
                       openWindow(session, active);
                     }}
                   >

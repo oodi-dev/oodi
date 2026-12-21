@@ -110,7 +110,7 @@ export function windowOfPath(pathname: string, sessions: SessionSnapshot[]) {
 
 /** Where a URL is: the place it records (`here`), and what may stand for it in Recent, most specific first. */
 export interface Current {
-  /** Its window's active pane, its place, and for a plain window its session. */
+  /** Its window's active pane, its place, and for a window its session. */
   candidates: Place[];
   here: Place | null;
 }
@@ -124,8 +124,8 @@ export function currentPlaces(ladder: Ladder, pathname: string, sessions: Sessio
   const candidates: Place[] = [];
   if (shown?.pane) candidates.push({ kind: 'pane', id: shown.pane.id });
   candidates.push(here);
-  // A session opened as such stands for its plain window.
-  if (here.kind === 'window' && shown) candidates.push({ kind: 'session', id: shown.session.id });
+  // A session opened as such stands for the window it opened.
+  if (shown) candidates.push({ kind: 'session', id: shown.session.id });
   return { candidates, here };
 }
 
@@ -153,22 +153,22 @@ export const SETTLE_MS = 300;
 /** How long after opening a session its window's visit counts as the session's. */
 const SESSION_INTENT_MS = 3000;
 
-let sessionIntent: { id: string; at: number } | null = null;
+let sessionIntent: { window: string | null; at: number } | null = null;
 
 /**
- * Records a session the user opened as such (Go to, Recent, a Sessions card), which shows its
- * window: that window's visit then counts as the session's, not the window's.
+ * Records a session the user opened as such (Go to, Recent, a Sessions card): the visit of the
+ * window it opens then counts as the session's, not the window's (or its task's).
  */
-export function openedSession(id: string) {
-  sessionIntent = { id, at: Date.now() };
+export function openedSession(id: string, windowId: string | null) {
+  sessionIntent = { window: windowId, at: Date.now() };
   recordRecent({ kind: 'session', id });
 }
 
-/** The session just opened, once: what a window visit in it stands for. */
-export function takeOpenedSession(): string | null {
+/** Whether a visit to this window stands for a session just opened; asking clears it. */
+export function openedSessionShows(windowId: string | null): boolean {
   const intent = sessionIntent;
   sessionIntent = null;
-  return intent && Date.now() - intent.at < SESSION_INTENT_MS ? intent.id : null;
+  return !!intent && !!windowId && intent.window === windowId && Date.now() - intent.at < SESSION_INTENT_MS;
 }
 
 /** What a tab shows, as the visit recorder sees it. */
@@ -195,7 +195,8 @@ const realTimers: Timers = { set: (run, ms) => setTimeout(run, ms), clear: (t) =
  * cancels what's pending, and showing it again records its place.
  */
 export function visitRecorder(
-  record: (place: Place) => void,
+  /** `window`: the window shown, for a visit (not a pane's). */
+  record: (place: Place, window: string | null) => void,
   paneExists: (id: string) => boolean,
   timers: Timers = realTimers,
 ) {
@@ -217,15 +218,15 @@ export function visitRecorder(
       const returned = !prev?.visible;
       if (returned || key(prev!.visit) !== key(next.visit)) {
         cancel(visitTimer);
-        const visit = next.visit;
-        visitTimer = visit ? timers.set(() => record(visit), SETTLE_MS) : null;
+        const { visit, window } = next;
+        visitTimer = visit ? timers.set(() => record(visit, window), SETTLE_MS) : null;
       }
       if (returned || prev!.window !== next.window || prev!.pane !== next.pane) {
         cancel(paneTimer);
         paneTimer = null;
         const pane = next.pane;
         if (!returned && pane && prev!.window === next.window && prev!.pane && paneExists(prev!.pane))
-          paneTimer = timers.set(() => record({ kind: 'pane', id: pane }), SETTLE_MS);
+          paneTimer = timers.set(() => record({ kind: 'pane', id: pane }, null), SETTLE_MS);
       }
     },
     dispose() {

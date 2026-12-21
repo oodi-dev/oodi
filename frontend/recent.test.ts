@@ -3,6 +3,8 @@ import { createLadder, type LadderState, type Place } from './src/lib/ladder';
 import {
   currentPlaces,
   navPlaces,
+  openedSession,
+  openedSessionShows,
   recentPlaces,
   recentRows,
   visitedPlace,
@@ -105,10 +107,11 @@ describe('visits', () => {
       here: { kind: 'task', id: 264 },
     });
     expect(currentPlaces(ladder, '/sessions/acme-api', state.allSessions).here).toEqual({ kind: 'session', id: 's-api' });
-    // A task's window: the task, not its session.
+    // A task's window: the task, or its session if opened as such.
     expect(currentPlaces(ladder, '/s/oodi/w/task-264', state.allSessions).candidates).toEqual([
       { kind: 'pane', id: 'p-264' },
       { kind: 'task', id: 264 },
+      { kind: 'session', id: 's-oodi' },
     ]);
     expect(currentPlaces(ladder, '/s/acme-api/w/dev', state.allSessions).candidates).toEqual([
       { kind: 'pane', id: 'p-dev1' },
@@ -171,6 +174,20 @@ describe('list', () => {
     expect(late.places).toHaveLength(RECENT_SHOWN);
     expect(late.places[RECENT_SHOWN - 1]).toEqual(task264);
     expect(navPlaces(fillers, { candidates: [], here: null }).selected).toBeNull();
+  });
+});
+
+describe('opened sessions', () => {
+  test('only the window a session opened stands for it, once', () => {
+    openedSession('s-api', 'w-dev');
+    // Another window of it, picked directly, is itself.
+    expect(openedSessionShows('w-long')).toBe(false);
+    expect(openedSessionShows('w-dev')).toBe(false);
+    openedSession('s-api', 'w-dev');
+    expect(openedSessionShows('w-dev')).toBe(true);
+    expect(openedSessionShows('w-dev')).toBe(false);
+    openedSession('s-api', null);
+    expect(openedSessionShows(null)).toBe(false);
   });
 });
 
