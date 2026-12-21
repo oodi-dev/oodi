@@ -481,6 +481,33 @@ try {
     await checkActions('Filter', 'Search', 'Browse');
   });
 
+  await step('touch buttons keep native keyboard activation and tab order', async () => {
+    await openBrowser(touch, 'files');
+    await touch.keyboard.press('j');
+    await action('More').focus();
+    await touch.keyboard.press('Enter');
+    await action('Copy path').focus();
+    await touch.keyboard.press('Tab');
+    assert(await action('Insert path').evaluate((el) => document.activeElement === el));
+    await touch.keyboard.press('Shift+Tab');
+    assert(await action('Copy path').evaluate((el) => document.activeElement === el));
+    await touch.keyboard.press('Escape');
+    await action('Trash').focus();
+    await touch.keyboard.press('Space');
+    await dialog.getByText('Move to trash file-00.txt?', { exact: true }).waitFor();
+    await action('Move to trash').focus();
+    await touch.keyboard.press('Shift+Tab');
+    assert(await action('Cancel').evaluate((el) => document.activeElement === el));
+    await touch.keyboard.press('Enter');
+    await touch.keyboard.press('j');
+    await selected('[data-index]').filter({ hasText: 'file-01.txt' }).waitFor();
+    await action('More').focus();
+    await touch.keyboard.press('d');
+    await action('Cancel').waitFor();
+    await touch.keyboard.press('n');
+    await action('Cancel').waitFor({ state: 'detached' });
+  });
+
   const back = action('Back to list');
   await step('discarding a change from its preview returns to the list', async () => {
     await openBrowser(touch, 'git');

@@ -201,9 +201,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const editing = prompting || isFilterActive || searchMode !== 'off';
   const wasEditing = useRef(false);
   useLayoutEffect(() => {
-    if (wasEditing.current && !editing) rootRef.current?.focus({ preventScroll: true });
+    // A shortcut can replace the focused button with a confirmation.
+    if (pendingDelete || pendingDiscard || (wasEditing.current && !editing)) {
+      rootRef.current?.focus({ preventScroll: true });
+    }
     wasEditing.current = editing;
-  }, [editing]);
+  }, [editing, pendingDelete, pendingDiscard]);
 
   useLayoutEffect(() => {
     if (touch && isFilterActive) filterInputRef.current?.focus();
@@ -919,6 +922,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (!isActive) send({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
   }, [isActive, send, sessionId, paneId]);
   const pressHint = usePressHint(rootRef, selectPane);
+
+  const expandActions = useCallback((open: boolean) => {
+    // Run action shortcuts from the list, even when a button had keyboard focus.
+    if (!open) rootRef.current?.focus({ preventScroll: true });
+    setMoreActions(open);
+  }, []);
   const prevIsActive = useRef(false);
   useEffect(() => {
     const wasActive = prevIsActive.current;
@@ -959,8 +968,15 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
 
+      if (touch) {
+        const button = document.activeElement instanceof HTMLButtonElement;
+        if (button && (e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+        if (e.key === 'Tab' && (button || moreActions || pendingDiscard || pendingDelete)) return;
+      }
+
       if (moreActions) {
-        setMoreActions(false);
+        if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+        expandActions(false);
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
@@ -1603,7 +1619,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     onClose,
     enterGitMode,
     exitGitMode,
+    touch,
     moreActions,
+    expandActions,
     closeQuery,
     applyFilterQuery,
     openFileFilter,
@@ -1923,7 +1941,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           diffContext={diffContext}
           narrow={narrow}
           expanded={moreActions}
-          onExpand={setMoreActions}
+          onExpand={expandActions}
           press={pressHint}
           closeQuery={closeQuery}
           onBrowse={browseFolder}
