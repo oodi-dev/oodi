@@ -230,6 +230,20 @@ try {
     await poll(async () => isPagePath(await path()));
     await prefixKey('t');
     assert.equal(await path(), '/tasks');
+    const filter = page.locator('[data-page-filter] input');
+    await filter.focus();
+    const noMenu = page.locator('[data-btm-toast]', { hasText: 'No location menu here' });
+    await prefixKey('Backspace');
+    assert.equal(await path(), '/tasks');
+    assert.equal(await noMenu.count(), 0);
+    for (let i = 0; i < 2; i++) {
+      await prefixKey('>');
+      await noMenu.getByRole('img', { name: 'info' }).waitFor();
+      assert.equal(await noMenu.count(), 1);
+      assert.equal(await page.getByRole('menu').count(), 0);
+      assert(await filter.evaluate((el) => el === document.activeElement));
+      assert.equal(await path(), '/tasks');
+    }
     await prefixKey('Shift+T');
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
@@ -273,6 +287,7 @@ try {
     await pageKeys.locator('[data-key-group="shared"] li', { hasText: 'Command palette' }).waitFor();
     // The page and window toggle is under Navigation, not Other.
     const sharedNavigation = pageKeys.locator('[data-key-group="shared"] [data-key-section="Navigation"]');
+    await sharedNavigation.getByText('Location menu for last step', { exact: true }).waitFor();
     await sharedNavigation
       .locator('li', { hasText: 'Toggle last page and window' })
       .locator('kbd', { hasText: /^a$/ })

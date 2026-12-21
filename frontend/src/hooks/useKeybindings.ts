@@ -824,7 +824,7 @@ export function runAction(
       break;
     }
     case 'location-menu':
-      if (!openLastStepMenu()) store.showToast('No location bar on this screen', 'info');
+      if (!openLastStepMenu()) store.showToast('No location menu here', 'info', { id: 'no-location-menu' });
       break;
     case 'recent-windows':
       // The recent windows view owns the keyboard while open (the hook early-returns below).
