@@ -614,7 +614,13 @@ dialog::backdrop {
 
 /* Below the breakpoint the side nav is a drawer dialog, 320px wide; on
    phones that left a strip of backdrop beside it. */
+dialog.btm-side-nav {
+  flex-direction: column;
+}
 dialog.btm-side-nav > .astryx-mobile-nav-drawer {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: none;
   border-inline-width: 0;
@@ -799,6 +805,8 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   padding-block: 6px;
 }
 dialog > .btm-toasts {
+  /* A press in a gap must not reach the dialog's backdrop handler. */
+  pointer-events: auto;
   position: relative;
   order: -1;
   flex: none;

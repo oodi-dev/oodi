@@ -224,6 +224,8 @@ try {
   };
 
   await step('Dismiss all clears shown and queued toasts', async () => {
+    // Move off the previous View pane action before testing an unattended stack.
+    await active.mouse.move(0, 0);
     await notifyAll(1, 'Lone');
     // absence: one toast has no Dismiss all.
     assert.equal(await dismissAll(active).count(), 0);
@@ -256,6 +258,7 @@ try {
   });
 
   await step('the dismiss-notifications action clears every toast', async () => {
+    await active.mouse.move(0, 0);
     await notifyAll(3, 'Action');
     await active.locator('[data-pane-terminal]').first().click();
     await active.keyboard.press('Control+a');
@@ -286,14 +289,16 @@ try {
     );
   });
 
-  const checkLayout = async (page: Page, view: 'settings' | 'chat' | 'tasks' | 'terminal') => {
+  type View = 'settings' | 'chat' | 'tasks' | 'terminal' | 'drawer' | 'keys' | 'popup';
+  const checkLayout = async (page: Page, view: View) => {
     await settled(page);
     const geometry = await page.evaluate((view) => {
       const boxes = [...document.querySelectorAll('.astryx-toast, [data-btm-dismiss-all] button, [data-more-toasts]')];
       const protectedAreas = [
         '[data-location-bar]',
         '[data-phone-dock]',
-        ...(view === 'settings'
+        ...(view === 'drawer' ? ['.astryx-mobile-nav-drawer'] : []),
+        ...(['settings', 'drawer', 'keys', 'popup'].includes(view)
           ? ['dialog:modal :is(button, input, [role=tab], [role=switch])']
           : view === 'chat'
             ? ['[data-chat-header]', '[data-chat-dock]']
@@ -327,11 +332,23 @@ try {
         if (box.matches('button')) hit(box);
         else for (const control of box.querySelectorAll('button')) hit(control);
       }
+      if (view === 'drawer') {
+        const drawer = document.querySelector('.astryx-mobile-nav-drawer')!;
+        for (const control of drawer.querySelectorAll(
+          'button[aria-label="Close navigation"], button[aria-label="Settings"], button[aria-label="Key bindings"]',
+        ))
+          hit(control);
+        if (innerHeight > innerWidth) {
+          for (const name of ['epics', 'tasks', 'workspaces']) hit(drawer.querySelector(`[data-nav-page="${name}"]`)!);
+        }
+      }
+      if (view === 'popup') hit(document.querySelector('[aria-label="Close popup"]')!);
+      if (view === 'keys') hit(document.querySelector('dialog:modal [aria-label="Close"]')!);
       return { problems, cards: boxes.map((el) => el.getBoundingClientRect().toJSON()) };
     }, view);
     assert(geometry.cards.length > 0);
     assert.deepEqual(geometry.problems, [], view + ' ' + JSON.stringify(geometry));
-    if (view === 'terminal') return;
+    if (!['settings', 'chat', 'tasks'].includes(view)) return;
     const target =
       view === 'settings'
         ? page.getByRole('textbox', { name: 'Search settings' })
@@ -470,6 +487,147 @@ try {
 
   // Leave only the clients taking part in the next burst.
   await Promise.all(browser.contexts().flatMap((context) => context.pages().map((page) => page.close())));
+  await step('the phone drawer and its footer stay reachable during a burst and rotation', async () => {
+    const page = await open(true);
+    await page.locator('[data-phone-dock]').getByRole('button', { name: 'Menu', exact: true }).tap();
+    await page.getByRole('button', { name: 'Close navigation' }).waitFor();
+    await notifyAll(4, 'Drawer', page);
+    await checkLayout(page, 'drawer');
+    await page.setViewportSize({ width: 664, height: 390 });
+    // Landscape puts the drawer footer below the scroll fold.
+    await page.locator('dialog:modal button[aria-label="Settings"]').scrollIntoViewIfNeeded();
+    await checkLayout(page, 'drawer');
+    await page.getByRole('button', { name: 'Close navigation' }).tap();
+    await page.locator('dialog:modal').waitFor({ state: 'detached' });
+    await page.close();
+  });
+
+  await step('pressing beside a toast leaves Key bindings open', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: 'Key bindings', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Key bindings' });
+    await dialog.waitFor();
+    await notifyAll(1, 'Gap', page);
+    await checkLayout(page, 'keys');
+    const row = await dialog.locator('.btm-toasts').boundingBox();
+    const card = await dialog.locator('.astryx-toast').boundingBox();
+    assert(row && card && row.x + 60 < card.x);
+    await page.mouse.click(row.x + 60, row.y + row.height / 2);
+    await settled(page);
+    assert(await dialog.isVisible());
+    await page.close();
+  });
+
+  await step('popup notifications leave the live grid and Close popup alone', async () => {
+    const page = await open();
+    await page.locator('[data-pane-terminal]:visible').first().click();
+    await page.keyboard.type('"$OODI_BIN" popup sh');
+    await page.keyboard.press('Enter');
+    await page.locator('[data-popup] textarea:focus').waitFor({ timeout: 15000 });
+    await settled(page);
+    const grid = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const term = useStore
+        .getState()
+        .terminals.get(document.querySelector('[data-popup]')!.getAttribute('data-popup'));
+      (window as any).popupResizes = 0;
+      term.onResize(() => (window as any).popupResizes++);
+      return [term.rows, term.cols];
+    });
+    await notifyAll(1, 'Popup', page);
+    await checkLayout(page, 'popup');
+    await notifyAll(4, 'More', page);
+    await checkLayout(page, 'popup');
+    await dismissAll(page).click();
+    await settled(page);
+    assert.equal(await page.evaluate(() => (window as any).popupResizes), 0, 'popup resized from ' + grid);
+    await page.getByRole('button', { name: 'Close popup' }).click();
+    await page.locator('[data-popup]').waitFor({ state: 'detached' });
+    await page.close();
+  });
+
+  const show = (page: Page, message: string, id?: string) =>
+    page.evaluate(
+      async ({ message, id }) => {
+        const { showNotification } = await import('/src/lib/notifications.ts' as string);
+        showNotification({ level: 'error', message, id });
+      },
+      { message, id },
+    );
+
+  await step('a repeat keeps the same focused button and View pane returns to the terminal', async () => {
+    const page = await open();
+    await page.locator('[data-pane-terminal]:visible').first().click();
+    await show(page, 'Other');
+    await page.locator('body > [aria-live="assertive"]').filter({ hasText: 'Other' }).waitFor({ state: 'attached' });
+    await show(page, 'First version', 'up');
+    await show(page, 'Last');
+    const row = page.locator('[data-toast-id]').filter({ hasText: 'First version' });
+    const key = await row.getAttribute('data-toast-id');
+    await row.getByRole('button', { name: 'Dismiss notification' }).focus();
+    await show(page, 'Updated', 'up');
+    await toasts(page).getByText('Updated').waitFor();
+    assert.deepEqual(await toasts(page).allTextContents(), ['Other', 'Updated', 'Last']);
+    assert.equal(await page.locator('[data-toast-id]:focus-within').getAttribute('data-toast-id'), key);
+    await page.keyboard.press('Enter');
+    await page.locator('[data-pane-terminal] textarea:focus').waitFor({ timeout: 3000 });
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const state = useStore.getState();
+      state.showToast('Three', 'error', { paneId: state.getActivePaneId(state.allSessions[0].id) });
+    });
+    await viewPane(page, 'Three');
+    await page.locator('[data-pane-terminal] textarea:focus').waitFor({ timeout: 3000 });
+    assert.equal(await toasts(page).count(), 2);
+    await page.close();
+  });
+
+  await step('Settings preserves the focused card and browsing position and announces only arrivals', async () => {
+    const page = await open();
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().setSettingsOpen(true);
+    });
+    await page.getByRole('textbox', { name: 'Search settings' }).waitFor();
+    await show(page, 'Alpha');
+    const live = page.locator('dialog:modal [aria-live="assertive"]').filter({ hasText: 'Alpha' });
+    await live.waitFor({ state: 'attached', timeout: 3000 });
+    await page.keyboard.press('F6');
+    await show(page, 'Beta');
+    await dismissAll(page).waitFor();
+    assert.equal(await page.locator('[data-toast-id]:focus-within').innerText(), 'Alpha');
+    await page.keyboard.press('Enter');
+    await toasts(page).getByText('Beta').waitFor({ timeout: 3000 });
+    assert.equal(await page.locator('[data-toast-id]:focus-within').count(), 0);
+    const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
+    await dismiss.hover();
+    await show(page, 'Gamma');
+    await dismissAll(page).waitFor();
+    assert.deepEqual(await toasts(page).allTextContents(), ['Beta']);
+    await dismissAll(page).click();
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => {
+      const arrivals: string[] = ((window as any).arrivals = []);
+      const region = document.querySelector('dialog:modal [data-toast-live="assertive"]')!;
+      new MutationObserver((records) => {
+        for (const record of records) for (const node of record.addedNodes) arrivals.push(node.textContent ?? '');
+      }).observe(region, { childList: true });
+    });
+    await notifyAll(6, 'Browse', page);
+    const more = page.locator('[data-more-toasts]');
+    for (let i = 0; i < 3; i++) await more.click();
+    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 2']);
+    await dismiss.click();
+    await settled(page);
+    assert.deepEqual(await toasts(page).allTextContents(), ['Browse 1']);
+    assert.equal(await page.locator('.btm-toasts :is([aria-live]:not(:empty), [role=alert])').count(), 0);
+    assert.deepEqual(
+      await page.evaluate(() => (window as any).arrivals),
+      Array.from({ length: 6 }, (_, i) => 'Browse ' + i),
+    );
+    await page.close();
+  });
+
   for (const phone of [false, true]) {
     await step(`bursts clear Settings, chat and page actions on ${phone ? 'phone' : 'desktop'}`, async () => {
       const page = await open(phone);

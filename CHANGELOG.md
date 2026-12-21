@@ -13,7 +13,7 @@ actions, saved state, and API types can change in any release.
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any
-  ([T330](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A330-toast-layout)).
+  ([#557](https://github.com/oodi-dev/oodi/pull/557)).
 
 ## [0.0.261] - 2026-12-21
 

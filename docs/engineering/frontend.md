@@ -247,15 +247,26 @@ also recorded by a matching unread dot or in Needs you can leave the queue
 when pushed past the newest five. A pane can retain an earlier, more severe
 alert, and a task ID alone can point to a completed merge.
 
-`useToastLayer` moves a stable host into the top modal. Its row takes space
-in the dialog's flex layout. Otherwise the frame's content box excludes the
-bars and phone dock. On pages and in chats show one compact card. Look for a
-clear strip between controls if a chat, task agent or page editor is visible.
-Resizing these on each notification can break chat scroll anchoring or change
-a PTY's grid. Reserve a row on other pages or when no strip fits. Terminal
-windows allow up to five cards (two on narrow screens), depending on height. Long messages scroll separately from their actions.
-F6 enters the stack. **+N more** cycles through hidden cards and counts
-hidden errors. **Dismiss all** includes the queue.
+`useToastLayer` moves a stable host into the top modal. Dialogs, including
+the phone drawer, lay out a row above their controls. Gaps in that row
+absorb presses so they can't dismiss the dialog. A terminal popup instead
+overlays the card inside `data-popup-body`, below the header and above the
+key bar, so the program keeps its grid.
+
+Outside a modal the frame's content box excludes the bars and phone dock.
+On pages and in chats show one compact card. Look for a clear strip between
+controls if a chat, task agent or page editor is visible. Resizing these on
+each notification can break chat scroll anchoring or change a PTY's grid.
+Reserve a row on other pages or when no strip fits. Terminal windows allow
+up to five cards (two on narrow screens), depending on height. Long messages
+scroll separately from their actions.
+
+F6 enters the stack. Focus and hover keep incoming cards from displacing
+the current ones. **+N more** cycles through hidden cards and counts hidden
+errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
+includes the queue. Announce arrivals once, assertively for errors. Use
+Astryx's page announcer outside dialogs and a live region inside the active
+modal, where the page is inert.
 
 ## Branch changes
 

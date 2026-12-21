@@ -34,18 +34,19 @@ export function useToastLayer() {
   useLayoutEffect(() => {
     const area = document.querySelector<HTMLElement>('[data-toast-area]')!;
     let modals: HTMLDialogElement[] = [];
+    let popup: HTMLElement | null = null;
     let compact = false;
     let live = false;
     let protectedControls: Element[] = [];
     let reserved = 0;
     const layout = () => {
       const modal = modals[modals.length - 1];
-      const parent = modal ?? area;
+      const parent = popup ?? modal ?? area;
       if (host.parentElement !== parent) parent.appendChild(host);
 
       host.toggleAttribute('data-compact', compact);
       const height = host.offsetHeight;
-      const top = live && height ? freeTop(area, protectedControls, height, reserved) : null;
+      const top = live && height ? freeTop(popup ?? area, protectedControls, height, reserved) : null;
       host.style.top = top == null ? '' : top + 'px';
       // Reserve a row for pages and when controls leave no clear strip.
       reserved = compact && !modal && top == null ? height : 0;
@@ -81,19 +82,29 @@ export function useToastLayer() {
         }
       }
       for (const dialog of open) if (!modals.includes(dialog)) modals.push(dialog);
+      const modal = modals[modals.length - 1];
+      const body = modal?.querySelector<HTMLElement>('[data-popup-body]') ?? null;
+      if (popup !== body) {
+        if (popup) resize.unobserve(popup);
+        popup = body;
+        if (popup) resize.observe(popup);
+      }
       const active = host.childElementCount > 0;
       const page = active ? area.querySelector('[data-pages-view]') : null;
       const scope = page ?? area;
       const chat = active && scope.querySelector('[data-chat-pane]:not([inert])');
       const next = !!(modals.length || page || chat);
-      const hasLivePane = !modals.length && !!(chat || page?.querySelector('[data-task-agent], [data-page-editor]'));
-      const controls = hasLivePane
-        ? [
-            ...scope.querySelectorAll(
-              '[data-chat-header], [data-chat-dock], [data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
-            ),
-          ]
-        : [];
+      const hasLivePane =
+        !!popup || (!modal && !!(chat || page?.querySelector('[data-task-agent], [data-page-editor]')));
+      const controls = popup
+        ? [...popup.querySelectorAll('[data-pane-search], [data-pane-widget]')]
+        : hasLivePane
+          ? [
+              ...scope.querySelectorAll(
+                '[data-chat-header], [data-chat-dock], [data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
+              ),
+            ]
+          : [];
       const changed =
         controls.length !== protectedControls.length || controls.some((el, i) => protectedControls[i] !== el);
       if (changed) {
@@ -101,12 +112,7 @@ export function useToastLayer() {
         for (const el of controls) resize.observe(el);
         protectedControls = controls;
       }
-      if (
-        changed ||
-        compact !== next ||
-        live !== hasLivePane ||
-        host.parentElement !== (modals[modals.length - 1] ?? area)
-      ) {
+      if (changed || compact !== next || live !== hasLivePane || host.parentElement !== (popup ?? modal ?? area)) {
         compact = next;
         live = hasLivePane;
         layout();

@@ -1147,11 +1147,9 @@ try {
     await actions.getByRole('button', { name: 'Reopen' }).waitFor();
     // No toast left to cover the view's controls.
     await settled(page);
-    await page.evaluate(() => {
-      for (const button of document.querySelectorAll<HTMLButtonElement>(
-        '.astryx-toast button[aria-label="Dismiss notification"]',
-      ))
-        button.click();
+    await page.evaluate(async () => {
+      const { dismissAllNotifications } = await import('/src/lib/notifications.ts' as string);
+      dismissAllNotifications();
     });
     await page.waitForFunction(() => !document.querySelector('.astryx-toast'));
   });
