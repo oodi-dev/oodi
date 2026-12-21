@@ -34,6 +34,8 @@ try {
     await page.goto(url);
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    // After a resize the pointer left by Connect can pin the first card.
+    if (!phone) await page.mouse.move(0, 0);
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       return useStore.getState().terminals.size > 0;
