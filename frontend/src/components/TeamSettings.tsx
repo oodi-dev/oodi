@@ -558,43 +558,36 @@ function HomeSection({ home }: { home: string }) {
   );
 }
 
-/** Settings → Account (members): name, email, home, passkeys, access tokens, and signing out. */
-export function AccountSettings() {
-  const alertWidth = useAlertWidth();
-  const { busy, error, run } = useActions();
+/** Keep profile edits while another section or search result is showing. */
+export function useAccountForm() {
+  const actions = useActions();
   const [account, setAccount] = useState<Account | null>(null);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [draft, setDraft] = useState<{ name: string; email: string } | null>(null);
+  const name = draft?.name ?? account?.name ?? '';
+  const email = draft?.email ?? account?.email ?? '';
+  const changed = !!account && (name.trim() !== account.name || email.trim() !== (account.email ?? ''));
+  const save = () =>
+    actions.run('save', async () => {
+      const saved = await call<Account>('/api/team/account', 'POST', { name: name.trim(), email: email.trim() });
+      setAccount(saved);
+      setDraft((current) => (current === draft ? null : current));
+    });
+  return { ...actions, account, setAccount, name, email, setDraft, changed, save };
+}
+
+/** Settings → Account (members): name, email, home, passkeys, access tokens, and signing out. */
+export function AccountSettings({ form }: { form: ReturnType<typeof useAccountForm> }) {
+  const { busy, error, run, account, setAccount, name, email, setDraft, changed, save } = form;
+  const alertWidth = useAlertWidth();
   const [removing, setRemoving] = useState<AccountPasskey | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [linking, setLinking] = useState(false);
 
-  // Replies update the account; the name and email draft is set only on
-  // load and by a save it still matches.
   useEffect(() => {
-    void run('load', async () => {
-      const loaded = await call<Account>('/api/team/account');
-      setAccount(loaded);
-      setName(loaded.name);
-      setEmail(loaded.email ?? '');
-    });
-  }, [run]);
-  const draft = useRef({ name, email });
-  draft.current = { name, email };
+    void run('load', async () => setAccount(await call<Account>('/api/team/account')));
+  }, [run, setAccount]);
 
   if (!account) return error ? <Banner status="error" title={error} /> : null;
-
-  const changed = name.trim() !== account.name || email.trim() !== (account.email ?? '');
-  const save = () =>
-    run('save', async () => {
-      const sent = { name, email };
-      const saved = await call<Account>('/api/team/account', 'POST', { name: name.trim(), email: email.trim() });
-      setAccount(saved);
-      if (draft.current.name === sent.name && draft.current.email === sent.email) {
-        setName(saved.name);
-        setEmail(saved.email ?? '');
-      }
-    });
   const add = () =>
     run('add', async () => {
       const started = await call<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>(
@@ -646,8 +639,15 @@ export function AccountSettings() {
       {error && <Banner status="error" title={error} />}
       <VStack gap={3}>
         <Heading level={3}>You</Heading>
-        <TextInput label="Name" value={name} onChange={setName} autoComplete="name" />
-        <TextInput label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" isOptional />
+        <TextInput label="Name" value={name} onChange={(name) => setDraft({ name, email })} autoComplete="name" />
+        <TextInput
+          label="Email"
+          type="email"
+          value={email}
+          onChange={(email) => setDraft({ name, email })}
+          autoComplete="email"
+          isOptional
+        />
         <HStack>
           <Button
             label="Save"

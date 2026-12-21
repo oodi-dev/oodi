@@ -999,6 +999,7 @@ try {
   await page.keyboard.type('Z');
   await bindButton.filter({ hasText: 'Z' }).waitFor();
   await settings.getByRole('button', { name: 'Close', exact: true }).last().tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
   await settings.waitFor({ state: 'hidden' });
 
   // The navigation drawer fills the screen.

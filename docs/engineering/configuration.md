@@ -186,6 +186,17 @@ bindings for display and send only those edits to preview, Apply and Save.
 Personal-only edits never send a config command. Restoring defaults clears
 only browser preferences and display drafts. Shared reset lives on Config file.
 
+**Settings actions:** Keep config drafts in `ConfigPage` and profile edits
+in `useAccountForm` across tabs, search and incoming config updates. Only
+show the config footer for config sections or matching search results.
+The profile has its own Save. Close and Escape ask before discarding either
+draft, after open layers and search have handled Escape. Apply and Save wait
+for the command result. A failed Save opens Config file with both browser
+and server edits intact. Only Config file offers server reset, enabled by
+`has_overrides`. Confirm before clearing the temporary layer and keep drafts
+and browser choices. Notification delivery uses the applied server preference
+and local permission, even when the switch previews a pending change.
+
 **Session-only overrides:** outside team mode the command-palette pickers and settings appearance
 overlay send `update_config` and don't touch config.toml. They can override
 the appearance, color schemes, fonts, animations, wallpapers, and shader/border settings.

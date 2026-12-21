@@ -1062,7 +1062,7 @@ try {
   await page.mouse.move(0, 0);
   await dialog.getByLabel('File level', { exact: true }).focus();
   const footer: (string | undefined)[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     await page.keyboard.press('Tab');
     footer.push(
       await page.evaluate(() => {
@@ -1071,7 +1071,7 @@ try {
       }),
     );
   }
-  assert.deepEqual(footer, ['Reset', 'Close', 'Apply', 'Save']);
+  assert.deepEqual(footer, ['Close', 'Apply', 'Save to config.toml']);
   assert.equal(await settingsTab(), 'Logging', 'Tab in the footer keeps the tab');
   // Typing outside a field searches every tab.
   const search = dialog.getByRole('textbox', { name: 'Search settings', exact: true });
@@ -1173,7 +1173,7 @@ try {
   await dialog.getByRole('radio', { name: 'config.toml', exact: true }).click();
   assert.deepEqual(await dialog.boundingBox(), settingsBox, 'the config file tab keeps the size');
   await page.keyboard.press('Escape');
-  if (await dialog.count()) await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(
     () => document.activeElement !== document.body && !document.activeElement?.closest('dialog'),
@@ -1200,6 +1200,7 @@ try {
   writeFileSync(path.join(repo, 'bg.png'), 'PNG!');
   await wallpaperStatus(path.join(repo, 'bg.png'), 'success');
   await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
   await dialog.waitFor({ state: 'hidden' });
   console.log('PASS debounced wallpaper validation');
 
@@ -1230,7 +1231,7 @@ try {
   assert.equal(await shellCommand.inputValue(), shells[0].command);
   await shellCommand.fill('/bin/sh -l');
   await page.keyboard.press('Escape');
-  if (await dialog.count()) await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
   await dialog.waitFor({ state: 'hidden' });
   await setCliShell('/bin/sh');
   console.log('PASS shell selection');

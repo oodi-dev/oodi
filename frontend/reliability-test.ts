@@ -284,7 +284,7 @@ try {
       await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
       await dialog.getByRole('tab', { name: 'Logging', exact: true }).click();
       await dialog.getByLabel('Console level', { exact: true }).fill(level);
-      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Save to config.toml', exact: true }).click();
     };
     await saveLevel('debug');
     await page.getByText(`Saved to ${configFile}`).first().waitFor();
@@ -304,6 +304,7 @@ try {
       chmodSync(configFile, 0o644);
     }
     await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
     await dialog.waitFor({ state: 'hidden' });
     writeFileSync(configFile, original);
     console.log('PASS settings save to config.toml and fail on a read-only file');

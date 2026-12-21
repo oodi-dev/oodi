@@ -103,6 +103,38 @@ try {
     await settings.waitFor({ state: 'hidden' });
   });
 
+  await step('profile and config edits survive switching sections and search with separate actions', async () => {
+    await ada.getByRole('button', { name: 'Settings', exact: true }).click();
+    const dialog = ada.getByRole('dialog', { name: 'Settings' });
+    const view = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    const actions = dialog.getByRole('button', { name: /^(Apply|Save|Reset)/ });
+    await dialog.getByLabel('Prefix key', { exact: true }).fill('C-g');
+    await view('Account');
+    await name.fill('Ada with a long unsaved profile name');
+    assert.deepEqual(await actions.allInnerTexts(), ['Save']);
+    for (const tab of ['Members', 'Connect']) {
+      await view(tab);
+      assert.equal(await actions.count(), 0);
+    }
+    const search = dialog.getByLabel('Search settings');
+    await search.fill('account');
+    assert.deepEqual(await actions.allInnerTexts(), ['Save']);
+    assert.equal(await name.inputValue(), 'Ada with a long unsaved profile name');
+    await ada.keyboard.press('Escape');
+    await ada.keyboard.press('Escape');
+    const alert = ada.getByRole('alertdialog');
+    await alert.getByRole('button', { name: 'Keep editing' }).click();
+    await view('General');
+    const prefix = dialog.getByLabel('Prefix key', { exact: true });
+    assert.equal(await prefix.inputValue(), 'C-g');
+    await prefix.fill('C-a');
+    await ada.keyboard.press('Escape');
+    await alert.getByText('Your unsaved profile edits will be lost.').waitFor();
+    await alert.getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
   await step('a member gets Account settings but not Members', async () => {
     await trigger(bob).click();
     await details(bob).getByText('Member', { exact: true }).waitFor();

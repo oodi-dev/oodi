@@ -73,6 +73,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const animations = getAnimations(config);
   const updateDisplay = useStore((state) => state.updateDisplay);
   const scope = config?.team_url ? ' · This browser' : '';
+  const displayHint = scope || ' · Until restart or config reload';
   const update = useStore((state) => state.updateStatus);
   const updateLabel = update?.state === 'available' ? `oodi ${update.latest} is available` : null;
   const shownPage = parsePagePath(location.pathname);
@@ -192,14 +193,14 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             <>
               <IconButton
                 label={`Appearance: ${appearance.label}${scope}`}
-                tooltip={`Appearance: ${appearance.label}${scope}`}
+                tooltip={`Appearance: ${appearance.label}${displayHint}`}
                 variant="ghost"
                 icon={<appearance.icon />}
                 onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
               />
               <IconButton
                 label={(animations ? 'Pause animations' : 'Resume animations') + scope}
-                tooltip={(animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope}
+                tooltip={(animations ? 'Pause animations (saves battery)' : 'Resume animations') + displayHint}
                 variant="ghost"
                 icon={animations ? <Zap /> : <ZapOff />}
                 onClick={() => updateDisplay({ animations: !animations }, send)}
@@ -207,7 +208,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               <TailscaleButton />
               <IconButton
                 label="Settings"
-                tooltip="Settings"
+                tooltip={config?.has_overrides ? 'Settings · Temporary server changes' : 'Settings'}
                 variant="ghost"
                 icon={<Settings2 />}
                 onClick={() => {

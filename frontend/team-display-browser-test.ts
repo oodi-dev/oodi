@@ -1,6 +1,6 @@
 // browser-test-stack: team
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, type Page } from 'playwright';
 import { command, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
@@ -126,7 +126,7 @@ try {
     await view('Config file');
     await poll(async () => previews.length > 0);
     assert.deepEqual(previews.at(-1), {});
-    assert(await button('Save to config.toml').isDisabled());
+    assert.equal(await button('Save to config.toml').count(), 0);
     await button('Apply to browser').click();
     await dialog.waitFor({ state: 'hidden' });
     await poll(async () => (await state(tab)).config.terminal.fontSize === 21);
@@ -187,6 +187,20 @@ try {
     await view('Config file');
     await poll(async () => previews.at(-1)?.prefix === 'C-x');
     assert.deepEqual(previews.at(-1), { prefix: 'C-x' });
+    await view('General');
+    chmodSync(path, 0o444);
+    try {
+      await button('Save to browser and config.toml').click();
+      await dialog.getByRole('tabpanel', { name: 'Config file' }).waitFor();
+      await bob.locator('.astryx-toast').filter({ hasText: `${path} is read-only` }).waitFor();
+      await dialog.getByText('2 pending changes').waitFor();
+      assert.equal((await state(bob)).configPreview.terminal.fontSize, 19);
+      assert.equal((await state(bob)).config.terminal.fontSize, 18);
+      assert.equal((await state(ada)).config.prefix, 'C-a');
+      assert.doesNotMatch(file(), /C-x/);
+    } finally {
+      chmodSync(path, 0o644);
+    }
     await button('Save to browser and config.toml').click();
     await dialog.waitFor({ state: 'hidden' });
     await settled(ada);
@@ -225,7 +239,18 @@ try {
     await poll(async () => (await state(bob)).serverConfig.terminal.fontSize === 25);
     await settings();
     await view('Config file');
-    await button('Reset shared settings').click();
+    const reset = button('Reset shared settings');
+    const alert = bob.getByRole('alertdialog');
+    await reset.click();
+    await alert.getByText(/everyone on this server/).waitFor();
+    await bob.keyboard.press('Escape');
+    await alert.waitFor({ state: 'hidden' });
+    assert.equal((await state(ada)).config.terminal.fontSize, 25);
+    await reset.click();
+    await alert.getByRole('button', { name: 'Reset shared settings' }).click();
+    await alert.waitFor({ state: 'hidden' });
+    assert(await reset.isDisabled());
+    assert.equal(mutations.filter((m) => m.type === 'reset_config').length, 1);
     await poll(async () => !(await state(ada)).config.has_overrides);
     assert.equal((await state(ada)).config.terminal.fontSize, 18);
     assert.equal((await state(bob)).config.terminal.fontSize, 19);
@@ -280,18 +305,28 @@ try {
     },
   );
 
-  await step('notification permission belongs to this browser without a display reset', async () => {
+  await step('blocked permission is separate from the shared preference, also in search', async () => {
+    await bob.evaluate(() => Object.defineProperty(Notification, 'permission', { configurable: true, value: 'denied' }));
     await settings();
     await view('Notifications');
     const panel = dialog.getByRole('tabpanel', { name: 'Notifications' });
-    const text = await panel.innerText();
-    assert.match(
-      text,
-      /This browser[\s\S]*(not allowed notifications|Blocked)[\s\S]*Shared with everyone[\s\S]*OS notifications[\s\S]*Minimum level/,
+    assert.match(await panel.innerText(),
+      /This browser[\s\S]*OS notifications are off in this browser[\s\S]*site settings[\s\S]*Shared with everyone[\s\S]*OS notifications preference[\s\S]*Minimum level/,
     );
     assert.equal(await button('Use server defaults').count(), 0);
+    const preference = dialog.getByRole('switch', { name: 'OS notifications preference' });
+    assert(await preference.isChecked());
+    await dialog.getByLabel('Search settings').fill('OS notifications');
+    await dialog.getByText('OS notifications are off in this browser').waitFor();
+    await preference.click();
+    assert(!(await preference.isChecked()));
+    await preference.click();
+    assert.equal(await button('Apply to team').count(), 0);
+    await bob.keyboard.press('Escape');
     await bob.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    await bob.reload();
+    await settled(bob);
   });
 
   await step('a quota failure keeps only the unsaved field local until the next successful write', async () => {
@@ -353,6 +388,51 @@ try {
     assert.equal((await state(ada)).config.appearance, 'light');
     assert.equal((await state(ada)).config.has_overrides, false);
     console.log('Touch reset button', box);
+
+    const form = phone.getByRole('dialog', { name: 'Settings', exact: true });
+    await form.getByRole('switch', { name: 'Animations' }).tap();
+    await form.getByRole('switch', { name: 'VS Code keys' }).tap();
+    await form.getByText('2 pending changes').waitFor();
+    await settled(phone);
+    for (const name of ['Apply to browser and team', 'Save to browser and config.toml']) {
+      const action = form.getByRole('button', { name, exact: true });
+      const bounds = await action.boundingBox();
+      assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 664);
+      assert(await action.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }));
+      console.log(name, bounds);
+    }
+    await form.getByRole('button', { name: 'Close', exact: true }).last().tap();
+    await phone.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).tap();
+    await form.waitFor({ state: 'hidden' });
+    assert.equal((await state(phone)).configPreview, null);
+  });
+
+  await step('personal Apply returns to a pending profile and profile Save leaves config edits alone', async () => {
+    await settings();
+    await view('Account');
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Bobby');
+    await view('General');
+    await dialog.getByRole('switch', { name: 'Animations' }).click();
+    await button('Apply to browser').click();
+    assert.equal(await name.inputValue(), 'Bobby');
+    await view('General');
+    await dialog.getByLabel('Prefix key', { exact: true }).fill('C-g');
+    await view('Account');
+    await button('Save').click();
+    await dialog.getByText('1 pending change', { exact: true }).waitFor();
+    await view('General');
+    assert.equal(await dialog.getByLabel('Prefix key', { exact: true }).inputValue(), 'C-g');
+    assert.equal((await state(ada)).config.prefix, 'C-x');
+    await bob.keyboard.press('Escape');
+    await bob.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await settings();
+    await view('Account');
+    assert.equal(await name.inputValue(), 'Bobby');
   });
 } finally {
   await browser.close();
