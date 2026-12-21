@@ -38,7 +38,7 @@ const closeSurfaces = () => {
   const state = useStore.getState();
   state.setOverlay(null);
   state.setSettingsOpen(false);
-  state.setSwitcherOpen(false);
+  state.setGoToOpen(false);
   state.setRecentWindowsOpen(false);
   state.setFileBrowserOpen(false);
   state.setMobileNavOpen(false);
@@ -48,7 +48,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const config = useStore((state) => state.config);
   const setOverlay = useStore((state) => state.setOverlay);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
-  const setSwitcherOpen = useStore((state) => state.setSwitcherOpen);
+  const setGoToOpen = useStore((state) => state.setGoToOpen);
   const mobileNavOpen = useStore((state) => state.mobileNavOpen);
   const phone = useMediaQuery(PHONE_QUERY);
   const shortRail = useMediaQuery(SHORT_RAIL_QUERY);
@@ -259,7 +259,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
               closeSurfaces={closeSurfaces}
               onGoTo={() => {
                 closeSurfaces();
-                setSwitcherOpen(true);
+                setGoToOpen(true);
               }}
               onCommands={() => {
                 closeSurfaces();

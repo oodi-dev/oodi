@@ -72,7 +72,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # wallpaper-shader-follows-mouse-cursor = true
 # wallpaper-shader-follows-keyboard-input = false
 
-# Backdrop behind every modal (session switcher, file/git browser, overlays).
+# Backdrop behind every modal (Go to, file/git browser, overlays).
 # Blur radius in pixels (0-50) and dimming opacity (0.0-1.0).
 # backdrop-blur = 2.0
 # backdrop-dim = 0.50
@@ -104,7 +104,7 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # "alphabetical" = sorted by name.
 # session-sort = "mru"
 
-# Sort order for the window list (status bar, choose-tree, switcher). Windows
+# Sort order for the window list (status bar and nav). Windows
 # are renumbered to match the displayed order, so the prefix+0-9 hotkeys and
 # next/prev-window follow what you see.
 # "created" = creation order (default), "mru" = most recently visited first,
@@ -148,12 +148,12 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # agents = "a"
 # browser = "b"
 # capture-pane = "["
-# choose-session = "s"
 # command-palette = ":"
 # display-panes = "q"
 # editor = "e"
 # file-browser = "f"
 # git-view = "g"
+# go-to = "s"
 # kill-pane = "x"
 # kill-window = "&"
 # last-pane = ";"

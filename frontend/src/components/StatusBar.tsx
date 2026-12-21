@@ -62,7 +62,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
   const closeModals = () => {
     state().setOverlay(null);
     state().setSettingsOpen(false);
-    state().setSwitcherOpen(false);
+    state().setGoToOpen(false);
     state().setRecentWindowsOpen(false);
   };
   const openFiles = (mode: FileBrowserMode) => {
@@ -110,7 +110,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
     >
       <Button
         label={session.name}
-        // Phones have no top bar: this opens the sessions drawer instead of the switcher.
+        // Phones have no top bar: this opens the sessions drawer instead of Go to.
         icon={narrow ? <Menu /> : session.runtime.type === 'multipass' ? <Box /> : undefined}
         tooltip={
           narrow ? undefined : session.runtime.type === 'multipass' ? 'Runs in the Multipass sandbox' : undefined
@@ -120,7 +120,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
         onClick={() => {
           closeModals();
           if (narrow) state().setMobileNavOpen(true);
-          else state().setSwitcherOpen(true);
+          else state().setGoToOpen(true);
         }}
       />
       {session.owner && (

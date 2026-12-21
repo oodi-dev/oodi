@@ -253,7 +253,7 @@ const SHARED_ACTIONS: &[&str] = &[
     "toggle-key-overlay",
     "dismiss-notifications",
     "sign-out",
-    "choose-session",
+    "go-to",
     "choose-tree",
     "choose-colors",
     "choose-appearance",
@@ -874,7 +874,7 @@ pub enum StartView {
     Agents,
 }
 
-/// Sort order for a session's window list (status bar, choose-tree, switcher).
+/// Sort order for a session's window list (status bar and nav).
 /// Purely a display order: the backend still stores windows in creation order,
 /// but the frontend renders — and renumbers — them per this setting.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -1706,7 +1706,7 @@ pub struct FileConfig {
     /// Sort order for the session list.
     #[serde(rename = "session-sort", default)]
     pub session_sort: SessionSort,
-    /// Sort order for the window list (status bar, choose-tree, switcher).
+    /// Sort order for the window list (status bar and nav).
     #[serde(rename = "window-sort", default)]
     pub window_sort: WindowSort,
     /// The view `/` opens.
@@ -2734,7 +2734,7 @@ pub struct ClientConfig {
     pub pane_switch_border_speed: f32,
     /// Sort order for the session list.
     pub session_sort: SessionSort,
-    /// Sort order for the window list (status bar, choose-tree, switcher).
+    /// Sort order for the window list (status bar and nav).
     pub window_sort: WindowSort,
     /// The view `/` opens.
     pub start_view: StartView,
@@ -2869,7 +2869,7 @@ const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("W", "new-worktree"),
     ("X", "remove-worktree"),
     ("C", "new-session"),
-    ("s", "choose-session"),
+    ("s", "go-to"),
     ("w", "recent-windows"),
     ("a", "agents"),
     ("T", "new-task"),
@@ -3285,7 +3285,7 @@ pub fn generate_config_toml() -> String {
 # wallpaper-shader-follows-mouse-cursor = {DEFAULT_WALLPAPER_FOLLOWS_MOUSE}
 # wallpaper-shader-follows-keyboard-input = {DEFAULT_WALLPAPER_FOLLOWS_KEYBOARD}
 
-# Backdrop behind every modal (session switcher, file/git browser, overlays).
+# Backdrop behind every modal (Go to, file/git browser, overlays).
 # Blur radius in pixels (0-50) and dimming opacity (0.0-1.0).
 # backdrop-blur = {DEFAULT_BACKDROP_BLUR:.1}
 # backdrop-dim = {DEFAULT_BACKDROP_DIM:.2}
@@ -3317,7 +3317,7 @@ pub fn generate_config_toml() -> String {
 # "alphabetical" = sorted by name.
 # session-sort = "mru"
 
-# Sort order for the window list (status bar, choose-tree, switcher). Windows
+# Sort order for the window list (status bar and nav). Windows
 # are renumbered to match the displayed order, so the prefix+0-9 hotkeys and
 # next/prev-window follow what you see.
 # "created" = creation order (default), "mru" = most recently visited first,

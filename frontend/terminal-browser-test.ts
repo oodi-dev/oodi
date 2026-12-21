@@ -437,7 +437,7 @@ try {
     await page.waitForFunction((open) => !document.querySelector(open), open);
     await paneFocused();
   }
-  console.log('PASS session switcher and recent windows return focus to the active pane');
+  console.log('PASS Go to and recent windows return focus to the active pane');
 
   // prefix + a toggles the Agents view, which takes the keys, and back to the same pane.
   const panesUrl = new URL(page.url()).pathname;

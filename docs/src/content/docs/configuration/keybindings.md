@@ -118,7 +118,7 @@ These are set in `[keys]` and work in windows and on pages.
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
 | `a`                     | `agents` (the last page, and back)     |
-| `C` `s`                 | `new-session`, `choose-session`        |
+| `C` `s`                 | `new-session`, `go-to`                 |
 | `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 

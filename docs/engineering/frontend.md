@@ -187,10 +187,12 @@ several code points is undone instead, since shells delete those differently
 
 Below 768px (`NARROW_QUERY`, `max-md:`), a row whose name shares its line with
 tokens or controls gives them a line of their own below, and a field's picker
-goes below the field: `tokenLine` in `SessionSwitcher`, doc rows in `EpicPage`,
-and `RepoField`, whose example is also shorter there. Browser tests measure
-these at 390 and 320px (`session-switcher-browser-test.ts`,
-`agents-forms-browser-test.ts`).
+goes below the field: Go to's paths, doc rows in `EpicPage`,
+task rows' chips on the epic page (`TaskListRow`'s `chips`, which also wrap
+in a row narrower than 42rem, a container query, as beside a planner), and
+`RepoField`, whose example is also shorter there. Browser tests measure
+these at 390 and 320px (`go-to-browser-test.ts`,
+`agents-forms-browser-test.ts`, `epics-browser-test.ts`).
 
 Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
 only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
@@ -209,7 +211,7 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-session switcher window switches to it. The file browser's
+Go to result opens it. The file browser's
 (`data-file-hints`) and process viewer's (`data-process-hints`) hints wrap,
 but on touch, below 768px wide, or at most 500px tall (`SHORT_QUERY`), they
 scroll in one row so the list keeps its height; confirmations and rename
@@ -335,21 +337,37 @@ that window shows (`recentWindowsTarget`). `proposeDimensions` divides out the
 transform, so terminals that fit meanwhile keep their size. Until then the
 stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
 popups, modal prompts inside the stage, which would make it inert) checks
-`recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
-switcher, and file browser) and Recent windows own keyboard input while open.
+`recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, Go to,
+and file browser) and Recent windows own keyboard input while open.
 Recent windows follows the selected window ID across live changes. If that
 window goes, the tile now in its slot (or the last) takes it. On open and
 when the selected ID or slot changes, the whole card scrolls into view
 before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 
-The session switcher resets during the render that opens it (no filter,
-collapsed, the URL's session selected and previewed) so focus never sits on
-an input that unmounts; an effect then focuses the dialog.
-While Sessions is open, track the selected session or window by ID and
-remember its position in the visible tree. If the row disappears, select
-the row in that position or the last remaining row. With no rows, clear
-the selection. Filter edits start at the first match. Preview and Enter
-use the current row's backend window index, even when the sort changes.
+Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
+`CommandPalette` over every level of the ladder: epics, tasks, live
+workspaces, sessions and their plain windows, and agent panes. A result shows
+its step's mono label (a session gets lucide `Terminal`), its title with
+fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
+up the ladder and details (a window's branch and, in team mode, its panes'
+owners) in secondary text, and its state shape (`shapeDot`: `taskState`,
+`EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recentAgents.ts`). `e`, `t`,
+`w`, `s`, or `p` and a space narrow to epics, tasks, workspaces, sessions
+with their windows, or every pane; the input's end names the kind and level.
+Tab lists the selected result's `children`, Shift+Tab its parent's level with
+the parent selected (a first step: its kind's first steps; a level without
+text lists every place, a search at most 50), and Backspace in
+the empty field goes back to every level. Enter opens the step's route,
+switching to its window and pane first. It has no window previews or row
+actions: the palette is 720px wide, and the field takes typing.
+
+Go to mounts on each opening, so it starts over: no query, every level, and
+the URL's place selected if listed. It keeps the query and level itself and
+hands the palette a new `SearchSource` for each, so it knows when results are
+the current ones (`TrackedInput`): a new query or level selects its first row
+(or the place Shift+Tab went to); a live change keeps the selected result by
+ID, or the row in its position, or the last; with no rows, nothing is
+selected.
 
 Pages and windows share one frame (`AppFrame.tsx`); there is no Panes or
 Agents view to switch. `/needs-you`, `/epics[/<id>]`, `/tasks[/<id>]`,
@@ -426,6 +444,19 @@ window). The tab's remembered sessions (`oodi-last-session`,
 `oodi-prev-session`) keep their IDs (`-id`), and `followRenames`
 (`lib/views.ts`) renames them as each session list arrives, before it
 renders, so `prefix + a` and `last-session` follow a rename made elsewhere.
+
+The epic page shows what runs under each task as chips (`EpicTaskRow` in
+`TaskChips.tsx`, from `taskChips` in `lib/taskChips.ts`, which reads the
+ladder's children). Each live workspace the task owns gets a mono chip
+(`W281 oodi:task-264`) that opens its window, or its Workspaces page while it
+has no window. The selected task (whether or not its section has focus, so a
+click never moves a chip under the pointer) and each running one also list
+the window's panes in layout order: the number, the task's role for the pane
+(else its title), and an agent's state (`AGENT_SHAPE`). A pane chip selects
+the pane (`onGoToPane`). A task that never had a workspace and isn't finished
+says "no workspace yet"; a cleaned-up or released workspace shows nothing. In
+the tasks section, Left and Right move focus along the selected row (its own
+button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the

@@ -373,7 +373,7 @@ isn't disabled or [suspended](sso.md#losing-access); connections it opened, such
 machine, never through oodi connect.
 
 The pane's title bar (or its corner, with `show-pane-titles` off) names its
-owner, and the session switcher names the owners of each window's panes.
+owner, and Go to names the owners of each window's panes.
 
 Panes nobody created as a member, such as the session oodi starts with,
 those created with the access token, and those of tasks and epics without an

@@ -353,9 +353,9 @@ holds the editor its page shows, so the files you open there show over that
 window too, and the other browser tabs see the same ones. It is a system
 session: oodi creates it
 when something needs it and kills it, with every window in it, when you
-delete the epic. The session switcher and the Sessions page list system sessions
-in a group after yours, with a **system** token, and `<prefix> + (` / `)`
-skip them; open one from the switcher or with **Open window**.
+delete the epic. The Sessions page lists system sessions in a group after yours,
+Go to lists them last as **system**, and `<prefix> + (` / `)` skip them;
+open one from Go to or with **Open window**.
 
 Use it like any session: add, split, close, and rearrange windows and panes,
 or kill it, and oodi makes it again next time; the same goes for the docs

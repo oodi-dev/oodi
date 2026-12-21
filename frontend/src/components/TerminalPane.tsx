@@ -148,7 +148,7 @@ export function TerminalPane({
   const config = previewConfig ?? storeConfig;
   const overlay = useStore((s) => s.overlay);
   const recentWindowsCovered = useStore(recentWindowsCover);
-  const switcherOpen = useStore((s) => s.switcherOpen);
+  const goToOpen = useStore((s) => s.goToOpen);
   const settingsOpen = useStore((s) => s.settingsOpen);
   // A popup over this pane's window owns the keyboard.
   const popupShown = useStore((s) => s.popupShown !== null);
@@ -288,7 +288,7 @@ export function TerminalPane({
       settingsOpen ||
       overlay ||
       recentWindowsCovered ||
-      switcherOpen ||
+      goToOpen ||
       fileBrowserOpen ||
       popupShown ||
       nvimOpen ||
@@ -317,7 +317,7 @@ export function TerminalPane({
     settingsOpen,
     overlay,
     recentWindowsCovered,
-    switcherOpen,
+    goToOpen,
     fileBrowserOpen,
     popupShown,
     nvimOpen,

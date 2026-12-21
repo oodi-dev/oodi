@@ -106,10 +106,9 @@ interface AppStore {
   // window. While true the keybinding hook captures digit presses to select a
   // pane by number (and any other key dismisses it); it auto-hides on a timer.
   paneNumbersVisible: boolean;
-  // Session/window switcher modal (prefix + s / choose-tree). A centered modal
-  // with a session→window tree and a live pane preview. Like the recent windows view it
-  // takes over the keyboard while open (the keybinding hook early-returns).
-  switcherOpen: boolean;
+  // Go to (prefix + s / choose-tree): one search over every level of the ladder. Like the
+  // recent windows view it takes over the keyboard while open (the keybinding hook early-returns).
+  goToOpen: boolean;
   // The New dialog, asked for by the new-* actions and the nav's "+", which the Agents view opens once it shows.
   newRequested: NewRequest | null;
   // The phone-width sidebar drawer, opened from the status bar.
@@ -197,7 +196,7 @@ interface AppStore {
   setSandboxHealth: (health: SandboxHealth | null) => void;
   setConnect: (status: ConnectStatus | null) => void;
   setPaneNumbersVisible: (visible: boolean) => void;
-  setSwitcherOpen: (open: boolean) => void;
+  setGoToOpen: (open: boolean) => void;
   setNewRequested: (requested: NewRequest | null) => void;
   setMobileNavOpen: (open: boolean) => void;
   showToast: (
@@ -409,7 +408,7 @@ export const useStore = create<AppStore>((set, get) => ({
   sandboxHealth: null,
   connect: null,
   paneNumbersVisible: false,
-  switcherOpen: false,
+  goToOpen: false,
   newRequested: null,
   mobileNavOpen: false,
   nvimOpen: false,
@@ -523,7 +522,7 @@ export const useStore = create<AppStore>((set, get) => ({
   setSandboxHealth: (sandboxHealth) => set({ sandboxHealth }),
   setConnect: (connect) => set({ connect }),
   setPaneNumbersVisible: (visible) => set({ paneNumbersVisible: visible }),
-  setSwitcherOpen: (open) => set({ switcherOpen: open }),
+  setGoToOpen: (open) => set({ goToOpen: open }),
   setNewRequested: (newRequested) => set({ newRequested }),
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
   // One surface per pane: opening one over another's pane closes the other.
@@ -602,7 +601,7 @@ export const useStore = create<AppStore>((set, get) => ({
       overlay: null,
       settingsOpen: false,
       recentWindowsOpen: false,
-      switcherOpen: false,
+      goToOpen: false,
       mobileNavOpen: false,
       fileBrowserOpen: false,
       fileBrowserPaneId: null,

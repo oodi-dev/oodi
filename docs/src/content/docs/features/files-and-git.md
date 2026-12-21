@@ -127,9 +127,8 @@ with `worktree-path`:
 worktree-path = "~/worktrees/{repo}/{branch}"
 ```
 
-The [session switcher](../start/first-steps.md#sessions) colors sessions by
-repository, shows each window's branch, and marks branches that are ahead,
-behind, or have changes.
+[Go to](../start/first-steps.md#sessions) shows each window's branch and
+finds windows by branch or repository.
 
 ## Pull request status
 

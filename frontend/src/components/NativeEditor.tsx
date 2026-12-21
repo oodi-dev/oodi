@@ -169,7 +169,7 @@ export function NativeEditor({
   // Unsaved files this pane doesn't show, as when their pane closed.
   const unsaved = buffers.filter((b) => b.dirty && !state.files.includes(b.path));
   const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.switcherOpen || recentWindowsCover(s),
+    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
   );
   const theme = config?.theme ?? STARTUP_THEME;
   const appearance: EditorAppearance = useMemo(

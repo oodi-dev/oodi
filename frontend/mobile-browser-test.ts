@@ -912,7 +912,7 @@ try {
   await page.setViewportSize(portrait);
   await settled(page);
 
-  // Switcher hints type their keys, and tapping a window switches to it.
+  // Go to's hints type their keys, and tapping a window switches to it.
   const [firstSession] = await (await api('/api/sessions')).json();
   assert(
     (
@@ -933,16 +933,16 @@ try {
   await checkChatSheet(44);
   // Phones open it from the quick actions, opposite the minimap.
   await page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Go to' }).tap();
-  const switcher = page.getByRole('dialog', { name: 'Sessions', exact: true });
-  await switcher.waitFor();
-  await page.getByRole('button', { name: '/: filter', exact: true }).tap();
-  const switcherFilter = page.getByRole('textbox', { name: 'Filter sessions' });
-  assert(await switcherFilter.evaluate((input) => input === document.activeElement));
-  await page.getByRole('button', { name: 'esc: close filter', exact: true }).tap();
-  await switcherFilter.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'right: fold', exact: true }).tap();
-  await switcher.getByText('tapme', { exact: true }).tap();
-  await switcher.waitFor({ state: 'hidden' });
+  const goTo = page.getByRole('dialog', { name: 'Go to', exact: true });
+  await goTo.waitFor();
+  const goToInput = goTo.getByRole('combobox', { name: 'Go to' });
+  await goToInput.fill('s tapme');
+  // Tab's hint lists the window's panes, Shift+Tab's goes back up to it.
+  await page.getByRole('button', { name: 'tab: children', exact: true }).tap();
+  await goTo.locator('[data-go-to-row^="pane:"]').first().waitFor();
+  await page.getByRole('button', { name: 'shift+tab: parent', exact: true }).tap();
+  await goTo.locator('[data-go-to-title]', { hasText: /:tapme$/ }).tap();
+  await goTo.waitFor({ state: 'hidden' });
   await page.waitForURL(/\/w\/tapme$/);
 
   // Pane search opened before the replay keeps focus when the pane shows it,
@@ -1883,7 +1883,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'PASS mobile key bar, sticky modifiers, kitty encoding, swipes, prefix, narrow layout, viewport, process viewer, switcher, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
+    'PASS mobile key bar, sticky modifiers, kitty encoding, swipes, prefix, narrow layout, viewport, process viewer, Go to, pane search, settings, nav drawer, task agents, pane widgets, popups, pairing, manifest, and quiet reconnects after a resume',
   );
 } finally {
   await browser.close();

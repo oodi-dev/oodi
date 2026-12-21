@@ -59,7 +59,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const overlay = useStore((s) => s.overlay);
   // The recent windows view owns the keyboard from opening until the panes show again.
   const recentWindowsCovered = useStore(recentWindowsCover);
-  const switcherOpen = useStore((s) => s.switcherOpen);
+  const goToOpen = useStore((s) => s.goToOpen);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const paneNumbersVisible = useStore((s) => s.paneNumbersVisible);
   const fileBrowserOpen = useStore((s) => s.fileBrowserOpen);
@@ -145,10 +145,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // effect), so re-run for it even when activePaneId is unchanged.
   // While a modal or the recent windows view is open it owns the keyboard, so don't focus
   // a pane or mark it seen; the recent windows view hides the panes until the picked
-  // window shows. The switcher dialog stays mounted and closes in its own
-  // effect, which restores focus to <body> (TerminalPane blurred before it
-  // opened), so focus after it.
-  const dialogOpen = recentWindowsCovered || switcherOpen;
+  // window shows. Go to's dialog restores focus to <body> as it closes
+  // (TerminalPane blurred before it opened), so focus after it.
+  const dialogOpen = recentWindowsCovered || goToOpen;
   const prevDialogOpen = useRef(dialogOpen);
   useEffect(() => {
     const dialogClosed = prevDialogOpen.current && !dialogOpen;
@@ -163,7 +162,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
       settingsOpen ||
       overlay ||
       recentWindowsCovered ||
-      switcherOpen ||
+      goToOpen ||
       browserOwnsActivePane ||
       nvimOwnsActivePane ||
       popupOpen ||
@@ -188,7 +187,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     zoomedPaneId,
     overlay,
     recentWindowsCovered,
-    switcherOpen,
+    goToOpen,
     fileBrowserOpen,
     fileBrowserPaneId,
     nvimPaneId,

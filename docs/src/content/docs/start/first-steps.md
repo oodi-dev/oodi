@@ -85,22 +85,31 @@ when starting its server.
 | Key                  | Action                                         |
 | -------------------- | ---------------------------------------------- |
 | `<prefix> + C`       | New session                                    |
-| `<prefix> + s`       | Session switcher                               |
+| `<prefix> + s`       | Go to                                          |
 | `<prefix> + (` / `)` | Previous / next session                        |
 | `<prefix> + L`       | Back to the last session                       |
 | `<prefix> + $`       | Rename the session                             |
 
-In the switcher, press `/` to filter by session, window, repository, or branch.
-Enter switches to the selected row. Use `c` to create, `m` to rename, or `x`
-to close.
+**Go to** finds any place by name: epics, tasks, workspaces, sessions,
+windows, and panes running an agent. Type a few letters of a name, branch, or
+repository; each result shows where it sits, such as the task above a
+workspace, and its state. With nothing typed, it lists what you opened
+recently.
 
-Sessions with a **system** token are oodi's own, such as
-[an epic's](../agents/epics.md#the-epics-session). The switcher and the
-Sessions page list them after yours, and `<prefix> + (` / `)` skip them. Use them like
-any session, but they can't be renamed.
+- Start with `e`, `t`, `w`, `s`, or `p` and a space for only epics, tasks,
+  workspaces, sessions and their windows, or panes (all of them).
+- Tab lists what's in the selected result: an epic's tasks, a session's
+  windows, a window's panes. Shift+Tab goes up a level, and Backspace in the
+  empty field back to everything.
+- Enter opens it.
 
-![The session switcher: a tree of sessions and windows with branch tokens, and a preview of the selected window](../../../assets/screenshots/session-switcher-dark.png)
-![The session switcher: a tree of sessions and windows with branch tokens, and a preview of the selected window](../../../assets/screenshots/session-switcher-light.png)
+Sessions oodi creates, such as [an epic's](../agents/epics.md#the-epics-session),
+are **system** sessions. The Sessions page and Go to list them after yours, and
+`<prefix> + (` / `)` skip them. Use them like any session, but they can't be
+renamed.
+
+![Go to: a search for api listing sessions, windows, and agent panes, each with its path and state](../../../assets/screenshots/go-to-dark.png)
+![Go to: a search for api listing sessions, windows, and agent panes, each with its path and state](../../../assets/screenshots/go-to-light.png)
 
 ## Scrolling, searching, copying
 

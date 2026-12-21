@@ -258,7 +258,7 @@ export function useKeybindings(
   const setPrefixActive = useStore((s) => s.setPrefixActive);
   const overlay = useStore((s) => s.overlay);
   const recentWindowsOpen = useStore((s) => s.recentWindowsOpen);
-  const switcherOpen = useStore((s) => s.switcherOpen);
+  const goToOpen = useStore((s) => s.goToOpen);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const searchOpen = useStore((s) => s.searchPaneId !== null);
   const paneNumbersVisible = useStore((s) => s.paneNumbersVisible);
@@ -295,7 +295,7 @@ export function useKeybindings(
   const prefixActiveRef = useRef(prefixActive);
   const overlayRef = useRef(overlay);
   const recentWindowsOpenRef = useRef(recentWindowsOpen);
-  const switcherOpenRef = useRef(switcherOpen);
+  const goToOpenRef = useRef(goToOpen);
   const settingsOpenRef = useRef(settingsOpen);
   const searchOpenRef = useRef(searchOpen);
   const paneNumbersVisibleRef = useRef(paneNumbersVisible);
@@ -312,7 +312,7 @@ export function useKeybindings(
   prefixActiveRef.current = prefixActive;
   overlayRef.current = overlay;
   recentWindowsOpenRef.current = recentWindowsOpen;
-  switcherOpenRef.current = switcherOpen;
+  goToOpenRef.current = goToOpen;
   settingsOpenRef.current = settingsOpen;
   searchOpenRef.current = searchOpen;
   paneNumbersVisibleRef.current = paneNumbersVisible;
@@ -374,7 +374,7 @@ export function useKeybindings(
           settingsOpenRef.current ||
           searchOpenRef.current ||
           recentWindowsOpenRef.current ||
-          switcherOpenRef.current ||
+          goToOpenRef.current ||
           paneNumbersVisibleRef.current ||
           useStore.getState().fileBrowserOpen ||
           inModalDialog(e)
@@ -410,7 +410,7 @@ export function useKeybindings(
           settingsOpenRef.current ||
           searchOpenRef.current ||
           recentWindowsOpenRef.current ||
-          switcherOpenRef.current ||
+          goToOpenRef.current ||
           inAgentsDialog(e);
         if (!modal) {
           hidePaneNumbers();
@@ -443,9 +443,8 @@ export function useKeybindings(
       if (inAgentsDialog(e)) return;
       // The search bar owns the keyboard while open.
       if (searchOpenRef.current) return;
-      // While the session switcher is open it owns the keyboard (arrows/enter/
-      // esc/digits navigate it); don't let pane binds fire.
-      if (switcherOpenRef.current) return;
+      // Go to owns the keyboard while open; don't let pane binds fire.
+      if (goToOpenRef.current) return;
       // So does the recent windows view, but the side nav and status bar stay usable: from
       // them, Esc closes it, and the prefix runs only its binding, as from it.
       if (recentWindowsOpenRef.current) {
@@ -810,11 +809,10 @@ export function runAction(
         action: 'new-session',
       });
       break;
-    case 'choose-session':
+    case 'go-to':
     case 'choose-tree':
-      // Open the centered session/window switcher modal. It takes over the
-      // keyboard while open (the hook early-returns on switcherOpen below).
-      store.setSwitcherOpen(true);
+      // Go to takes over the keyboard while open (the hook early-returns on goToOpen below).
+      store.setGoToOpen(true);
       break;
     case 'recent-windows':
       // The recent windows view owns the keyboard while open (the hook early-returns below).
