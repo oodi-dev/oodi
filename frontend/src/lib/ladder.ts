@@ -162,15 +162,17 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     return null;
   };
   // Children by the same resolved owners `above` uses, so slices that arrive apart never disagree.
+  const group = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
+    const members = map.get(key);
+    if (members) members.push(value);
+    else map.set(key, [value]);
+  };
   const tasksByEpic = new Map<number, Task[]>();
-  for (const task of [...tasks].sort((a, b) => a.id - b.id))
-    if (taskEpic(task)) tasksByEpic.set(task.epic!, [...(tasksByEpic.get(task.epic!) ?? []), task]);
+  for (const task of [...tasks].sort((a, b) => a.id - b.id)) if (taskEpic(task)) group(tasksByEpic, task.epic!, task);
   const liveWsByOwner = new Map<string, Workspace[]>();
   for (const ws of [...workspaces].sort((a, b) => a.id - b.id)) {
     const owner = wsOwner(ws);
-    if (!owner || !live(ws)) continue;
-    const key = `${owner.kind}:${owner.id}`;
-    liveWsByOwner.set(key, [...(liveWsByOwner.get(key) ?? []), ws]);
+    if (owner && live(ws)) group(liveWsByOwner, `${owner.kind}:${owner.id}`, ws);
   }
 
   const epicStep = (epic: EpicView): Step => ({

@@ -355,11 +355,11 @@ its epic (a planner). Other windows are plain, under their session, even in a
 repo session with task windows. A pane sits under its window's step and is
 numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.
 Children come from the workspace's owner, the same link `path` follows, so
-slices that arrive apart never disagree. A first
-step's siblings are places of its kind with nothing above them (all epics,
-tasks without an epic, live workspaces without a task or epic, all sessions);
-its parent is its kind's list page with it selected. A pane's route is its
-window's; selecting the pane is up to the caller.
+slices that arrive apart never disagree. A step's menu always includes it. A
+first step's siblings are places of its kind with nothing above them (all
+epics, tasks without an epic, live workspaces without a task or epic, all
+sessions); its parent is its kind's list page with it selected. A pane's route
+is its window's; selecting the pane is up to the caller.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the
