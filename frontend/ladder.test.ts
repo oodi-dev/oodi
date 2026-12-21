@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createLadder, ladderOf, type LadderState, type Place, type Step } from './src/lib/ladder';
-import type { EpicView, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
+import type { EpicView, Layout, SessionSnapshot, TaskView, Workspace } from './src/generated/protocol';
 
 const epic = (id: number, title: string) => ({ id, title, state: 'open', closed_at: null }) as unknown as EpicView;
 
@@ -30,7 +30,17 @@ const workspace = (id: number, title: string, owner: Workspace['owner'], session
 
 const pane = (id: string, title: string | null = null, cwd: string | null = null) => ({ id, title, cwd });
 
-const win = (id: string, name: string, panes: ReturnType<typeof pane>[]) => ({ id, name, panes, active_pane: 0 });
+const leaf = (pane_id: string): Layout => ({ type: 'leaf', pane_id });
+const vsplit = (left: Layout, right: Layout): Layout => ({ type: 'v_split', id: 'split', ratio: 0.5, left, right });
+
+/** Panes laid out left to right in storage order, unless `layout` says otherwise. */
+const win = (id: string, name: string, panes: ReturnType<typeof pane>[], layout?: Layout) => ({
+  id,
+  name,
+  panes,
+  active_pane: 0,
+  layout: layout ?? panes.map((p) => leaf(p.id)).reduceRight((right, left) => vsplit(left, right)),
+});
 
 const session = (id: string, name: string, windows: ReturnType<typeof win>[], active_window = 0) =>
   ({ id, name, windows, active_window, owner: null }) as unknown as SessionSnapshot;
@@ -67,7 +77,8 @@ const state: LadderState = {
     ),
     session('s-api', 'acme-api', [
       win('w-dev', 'dev', [pane('p-dev0', 'zsh'), pane('p-dev1', 'claude')]),
-      win('w-logs', 'logs', [pane('p-logs')]),
+      // A left split: stored last, laid out first.
+      win('w-logs', 'logs', [pane('p-logs'), pane('p-left')], vsplit(leaf('p-left'), leaf('p-logs'))),
     ]),
   ],
   agentPanes: new Set(['p-264', 'p-dev1']),
@@ -116,6 +127,31 @@ describe('ladder paths', () => {
     expect(labels(orphans.path({ kind: 'pane', id: 'p-plan' }))).toEqual(['W280', ':epic-38-planner.0']);
   });
 
+  test('a missing epic has no children; its tasks start their paths', () => {
+    const noEpics = createLadder({ ...state, epics: [] });
+    expect(noEpics.children({ kind: 'epic', id: 38 })).toEqual([]);
+    expect(labels(noEpics.siblings({ kind: 'task', id: 264 }).steps)).toContain('T264');
+    expect(noEpics.siblings({ kind: 'task', id: 264 }).all?.page).toBe('tasks');
+  });
+
+  test('children follow the workspace owner while slices arrive apart', () => {
+    // Released: the workspace lost its owner before the task update dropped `workspace`.
+    const released = createLadder({
+      ...state,
+      workspaces: state.workspaces.map((ws) => (ws.id === 281 ? { ...ws, owner: null } : ws)),
+    });
+    expect(labels(released.path({ kind: 'pane', id: 'p-264' }))).toEqual(['W281', ':task-264.0']);
+    expect(released.children({ kind: 'task', id: 264 })).toEqual([]);
+    expect(labels(released.siblings({ kind: 'workspace', id: 281 }).steps)).toEqual(['W290', 'W281']);
+    // Adopted: the workspace names its task before the task names it.
+    const adopted = createLadder({
+      ...state,
+      tasks: state.tasks.map((t) => (t.id === 264 ? { ...t, workspace: null } : t)),
+    });
+    expect(labels(adopted.path({ kind: 'window', id: 'w-264' }))).toEqual(['E38', 'T264', 'W281']);
+    expect(labels(adopted.children({ kind: 'task', id: 264 }))).toEqual(['W281']);
+  });
+
   test('a place that is gone has no path, siblings, or parent', () => {
     expect(ladder.path({ kind: 'pane', id: 'nope' })).toEqual([]);
     expect(ladder.siblings({ kind: 'task', id: 1 })).toEqual({ steps: [], all: null });
@@ -137,6 +173,12 @@ describe('ladder labels', () => {
     expect(pick({ kind: 'pane', id: 'p-dev1' })).toEqual([':dev.1', 'claude', true]);
     expect(pick({ kind: 'pane', id: 'p-264-split' })).toEqual([':task-264.1', 'oodi-task-264', true]);
     expect(pick({ kind: 'session', id: 's-api' })).toEqual(['acme-api', '', true]);
+  });
+
+  test('panes are numbered in layout order, not storage order', () => {
+    expect(path({ kind: 'pane', id: 'p-left' })).toEqual(['acme-api', ':logs', ':logs.0']);
+    expect(labels(ladder.siblings({ kind: 'pane', id: 'p-logs' }).steps)).toEqual([':logs.0', ':logs.1']);
+    expect(ladder.siblings({ kind: 'pane', id: 'p-logs' }).steps.map((s) => s.place.id)).toEqual(['p-left', 'p-logs']);
   });
 
   test('tasks carry their state, panes whether an agent runs', () => {
@@ -175,6 +217,12 @@ describe('ladder siblings', () => {
   test("a pane's siblings are its window's panes", () => {
     expect(labels(ladder.siblings({ kind: 'pane', id: 'p-264' }).steps)).toEqual([':task-264.0', ':task-264.1']);
     expect(labels(ladder.siblings({ kind: 'pane', id: 'p-dev0' }).steps)).toEqual([':dev.0', ':dev.1']);
+  });
+
+  test('the current step is in its menu, even a cleaned-up workspace', () => {
+    expect(ladder.siblings({ kind: 'workspace', id: 283 })).toMatchObject({ all: null });
+    expect(labels(ladder.siblings({ kind: 'workspace', id: 283 }).steps)).toEqual(['W283']);
+    expect(ladder.children({ kind: 'task', id: 259 })).toEqual([]);
   });
 
   test("a task's children are its live workspace", () => {

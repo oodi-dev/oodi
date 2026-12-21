@@ -352,7 +352,10 @@ step's `siblings`, its `children`, and its `parent`. A step has a mono `label`
 a `route`. A workspace is one window, so a window a live workspace holds
 resolves to the workspace (`W281 oodi:task-264`), which sits under its task or
 its epic (a planner). Other windows are plain, under their session, even in a
-repo session with task windows. A pane sits under its window's step. A first
+repo session with task windows. A pane sits under its window's step and is
+numbered in layout order (`paneIdsInOrder`), as display-panes numbers it.
+Children come from the workspace's owner, the same link `path` follows, so
+slices that arrive apart never disagree. A first
 step's siblings are places of its kind with nothing above them (all epics,
 tasks without an epic, live workspaces without a task or epic, all sessions);
 its parent is its kind's list page with it selected. A pane's route is its

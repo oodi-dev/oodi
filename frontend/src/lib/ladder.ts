@@ -6,6 +6,7 @@ import type {
   WindowSnapshot,
   Workspace,
 } from '../generated/protocol';
+import { paneIdsInOrder } from '../state/layout';
 import { sortEpics } from './epics';
 import { groupTasks, taskGroup, taskRef, type TaskGroup } from './tasks';
 import { AGENTS_PATH, epicPath, sessionPath, taskPath, workspacePath } from './views';
@@ -130,10 +131,20 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
   const sessionById = new Map(allSessions.map((s) => [s.id, s]));
   const windowById = new Map<string, WindowAt>();
   const paneById = new Map<string, PaneAt>();
+  // Panes in layout order, as display-panes numbers them; storage order differs after a left split or swap.
+  const panesByWindow = new Map<string, PaneSnapshot[]>();
   for (const session of allSessions)
     for (const win of session.windows) {
       windowById.set(win.id, { session, win });
-      win.panes.forEach((pane, index) => paneById.set(pane.id, { session, win, pane, index }));
+      const byId = new Map(win.panes.map((pane) => [pane.id, pane]));
+      const ordered = paneIdsInOrder(win.layout).flatMap((id) => {
+        const pane = byId.get(id);
+        byId.delete(id);
+        return pane ? [pane] : [];
+      });
+      ordered.push(...byId.values());
+      panesByWindow.set(win.id, ordered);
+      ordered.forEach((pane, index) => paneById.set(pane.id, { session, win, pane, index }));
     }
   // A cleaned-up workspace's window, if it's still there, is the user's.
   const wsByWindow = new Map<string, Workspace>();
@@ -150,6 +161,17 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     if (owner && 'epic' in owner && epicById.has(owner.epic)) return { kind: 'epic', id: owner.epic };
     return null;
   };
+  // Children by the same resolved owners `above` uses, so slices that arrive apart never disagree.
+  const tasksByEpic = new Map<number, Task[]>();
+  for (const task of [...tasks].sort((a, b) => a.id - b.id))
+    if (taskEpic(task)) tasksByEpic.set(task.epic!, [...(tasksByEpic.get(task.epic!) ?? []), task]);
+  const liveWsByOwner = new Map<string, Workspace[]>();
+  for (const ws of [...workspaces].sort((a, b) => a.id - b.id)) {
+    const owner = wsOwner(ws);
+    if (!owner || !live(ws)) continue;
+    const key = `${owner.kind}:${owner.id}`;
+    liveWsByOwner.set(key, [...(liveWsByOwner.get(key) ?? []), ws]);
+  }
 
   const epicStep = (epic: EpicView): Step => ({
     place: { kind: 'epic', id: epic.id },
@@ -203,7 +225,8 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     route: windowRoute(session, win),
     agent: agentPanes.has(pane.id),
   });
-  const panesOf = (at: WindowAt) => at.win.panes.map((pane, index) => paneStep({ ...at, pane, index }));
+  const panesOf = (at: WindowAt) =>
+    (panesByWindow.get(at.win.id) ?? []).map((pane, index) => paneStep({ ...at, pane, index }));
 
   function step(place: Place): Step | null {
     switch (place.kind) {
@@ -286,20 +309,11 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     switch (place.kind) {
       case 'epic':
         return [
-          ...tasks
-            .filter((t) => t.epic === place.id)
-            .sort((a, b) => a.id - b.id)
-            .map(taskStep),
-          ...workspaces
-            .filter((ws) => live(ws) && ws.owner && 'epic' in ws.owner && ws.owner.epic === place.id)
-            .sort((a, b) => a.id - b.id)
-            .map(wsStep),
+          ...(tasksByEpic.get(place.id) ?? []).map(taskStep),
+          ...(liveWsByOwner.get(`epic:${place.id}`) ?? []).map(wsStep),
         ];
-      case 'task': {
-        const id = taskById.get(place.id)?.workspace;
-        const ws = id != null ? wsById.get(id) : undefined;
-        return ws && live(ws) ? [wsStep(ws)] : [];
-      }
+      case 'task':
+        return (liveWsByOwner.get(`task:${place.id}`) ?? []).map(wsStep);
       case 'workspace': {
         const ws = wsById.get(place.id);
         const at = ws && wsWindow(ws);
@@ -341,12 +355,14 @@ export function createLadder({ epics, tasks, workspaces, allSessions, agentPanes
     const own = step(place);
     if (!own) return { steps: [], all: null };
     const up = above(own.place);
-    if (up) return { steps: children(up), all: null };
     const page = PAGE_OF[own.place.kind]!;
-    const steps = firstSteps(own.place.kind);
+    const steps = up ? children(up) : firstSteps(own.place.kind);
     // A cleaned-up workspace isn't listed, but is where you are.
-    if (!steps.some((s) => samePlace(s.place, own.place))) steps.unshift(own);
-    return { steps, all: { page, route: pageRoute(page) } };
+    if (!steps.some((s) => samePlace(s.place, own.place))) {
+      if (up) steps.push(own);
+      else steps.unshift(own);
+    }
+    return { steps, all: up ? null : { page, route: pageRoute(page) } };
   }
 
   function parent(place: Place): Parent | null {
