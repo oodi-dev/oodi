@@ -402,8 +402,9 @@ header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 Go to (`setGoToOpen`), each page with its
 count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
 Commands, and Recent. The rail shows the same items as icons, with Needs
-you's count in a badge on its icon, and Recent's labels as small mono tags
-under them (a pane too long for one is `.1`), named in the rail's tooltip. A
+you's count in a badge on its icon. When there are recent places, the rail's
+Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
+touch drawer list the same links inline. A
 window selects no page; sessions are on the Sessions page, not in the nav.
 
 Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
@@ -427,11 +428,10 @@ workspace was known. `withCurrent` adds the current place (`currentPlaces`:
 the URL's place, its window's active pane, and its window's session,
 whichever is most recent, else the URL's place, listed first until
 recorded); the nav lists 7 of that (`navPlaces`) with the current one
-selected, and Go to's empty query all of it, opening on the same one. A row
-is the step's mono label in a column as wide as the longest (4–9ch, labels
-cut past it, a pane's keeping its `.N`, whole in a `Tooltip`; a session gets
-lucide `Terminal`), then its title: a workspace's title, a window's session,
-a pane's session and title, mono for sessions, windows, and panes. Rows have
+selected, and Go to's empty query all of it, opening on the same one. Windows and
+panes lead with the mono window name. Only the name shrinks, keeping the
+pane's `.N` visible before the session context. Session rows say “session”.
+Epics, tasks, and workspaces keep their aligned IDs and titles. Rows have
 no state dot; names end with the state (Go to's `entryBuilder`). A row opens
 through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch
 a shown session's window. Pages keep their own key table

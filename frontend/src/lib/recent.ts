@@ -236,13 +236,16 @@ export function visitRecorder(
   };
 }
 
-/** A Recent row: its mono kind label (null for a session, which shows a glyph) and title. */
+/** A Recent row, shared by the sidebar, drawer and rail menu. */
 export interface RecentRow {
   place: Place;
   /** `task:264`. */
   key: string;
+  /** Epic, task or workspace ID. */
   label: string | null;
   title: string;
+  /** A window's session, plus the pane title when available. */
+  context?: string;
   /** Sessions, windows, and panes: their titles are identifiers. */
   mono: boolean;
   route: string;
@@ -263,18 +266,22 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
     if (!entry) return [];
     const { step } = entry;
     let title = entry.title;
-    // A window's session; a pane's session and its title.
-    if (place.kind === 'window') title = step.title;
-    else if (place.kind === 'pane') title = [sessionOfPane.get(place.id), step.title].filter(Boolean).join(' · ');
-    else if (place.kind === 'workspace') title = wsTitle.get(place.id) || step.title;
-    const label = entry.kindLabel;
-    const named = [label, title].filter(Boolean).join(' ');
+    let label = entry.kindLabel;
+    let context: string | undefined;
+    if (place.kind === 'window' || place.kind === 'pane') {
+      title = step.label;
+      label = null;
+      context =
+        place.kind === 'window' ? step.title : [sessionOfPane.get(place.id), step.title].filter(Boolean).join(' · ');
+    } else if (place.kind === 'workspace') title = wsTitle.get(place.id) || step.title;
+    const named = [label, title, context, place.kind === 'session' && 'session'].filter(Boolean).join(' ');
     return [
       {
         place,
         key: entry.id,
         label,
         title,
+        context,
         mono: place.kind === 'session' || place.kind === 'window' || place.kind === 'pane',
         route: step.route,
         state: entry.state,

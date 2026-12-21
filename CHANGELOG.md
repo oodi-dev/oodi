@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- Open **Recent** on the collapsed sidebar to see the same seven places
+  as in the expanded sidebar and phone drawer. Window names come first,
+  pane numbers stay visible, and whole sessions are labeled
+  ([T309](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A309-readable-recent)).
+
 ## [0.0.261] - 2026-12-21
 
 ### Added

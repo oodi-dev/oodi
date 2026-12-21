@@ -273,7 +273,7 @@ describe('recorder', () => {
 });
 
 describe('rows', () => {
-  test('a mono kind label and title per kind; sessions, windows, and panes in mono', () => {
+  test('window and pane names lead their session context', () => {
     const rows = recentRows(
       [
         { kind: 'epic', id: 38 },
@@ -292,13 +292,15 @@ describe('rows', () => {
       ['T264', 'Unified navigation frame', false],
       ['W280', 'epic-38-planner', false],
       [null, 'acme-api', true],
-      [':dev', 'acme-api', true],
-      [':dev.1', 'acme-api · claude', true],
-      [':task-264.0', 'oodi · claude', true],
+      [null, ':dev', true],
+      [null, ':dev.1', true],
+      [null, ':task-264.0', true],
     ]);
     // Names end with the state, if any: amber's needs you included, though no dot shows it.
     expect(rows[0].name).toBe('E38 Revamp UI navigation, Needs you');
     expect(rows[1].name).toMatch(/^T264 Unified navigation frame, \S/);
+    expect(rows[3].name).toBe('acme-api session');
+    expect(rows.slice(4).map((row) => row.context)).toEqual(['acme-api', 'acme-api · claude', 'oodi · claude']);
     expect(rows[4].name).toBe(':dev acme-api');
     expect(rows[6].state?.shape).toBe('working');
     expect(recentRows([{ kind: 'task', id: 266 }], ladder, data)[0].name).toBe('T266 Go to, Needs you');

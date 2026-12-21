@@ -1468,8 +1468,8 @@ try {
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
     ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
   );
-  // Recent stays, as tags under the page icons.
-  assert((await nav.locator('[data-recent-item] [data-recent-column]').count()) > 0, 'the rail drops Recent');
+  await nav.getByRole('button', { name: 'Recent', exact: true }).waitFor();
+  assert.equal(await nav.locator('[data-recent-item]:visible').count(), 0, 'the rail shows individual places');
   // Of the counts, the rail shows only Needs you's, and that only when nonzero.
   assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
   for (const name of ['Memory', 'Server home volume'])
