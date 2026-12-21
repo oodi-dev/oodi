@@ -747,6 +747,10 @@ it's the first, or once you type, paste, or click in it. While another
 client has the size, **Fit to this screen** takes it. A task whose agents
 run as chats shows the chat instead.
 
+A report can be ready while an agent still needs your input. The task row
+shows **Pending request**. Choose **Go to agent** to answer. **Accept** (`m`)
+asks for confirmation while a request is open because accepting stops the agents.
+
 Other actions:
 
 | Action             | Does                                                                      |

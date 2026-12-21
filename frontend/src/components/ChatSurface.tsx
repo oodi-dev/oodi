@@ -3,6 +3,7 @@ import {
   PureComponent,
   useImperativeHandle,
   type Ref,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -138,6 +139,8 @@ function useChat(paneId: string): ChatConnectionState {
   return state;
 }
 
+type RevealRequest = (key: string, from: 'marker' | 'task') => void;
+
 /** An agent shown as a chat over its pane. */
 export function ChatSurface({
   paneId,
@@ -151,6 +154,7 @@ export function ChatSurface({
   config,
   send,
   onActivate,
+  onReady,
   onOpenFile,
   minimap,
 }: {
@@ -167,6 +171,8 @@ export function ChatSurface({
   config: ClientConfig | null;
   send: (msg: ClientMessage) => void;
   onActivate: () => void;
+  /** Run a pending task focus action once the initial requests are mounted. */
+  onReady?: (focus: () => void) => void;
   /** After a file link opened its file in the pane's editor, which the chat no longer covers. */
   onOpenFile?: () => void;
   /** The window's pane map, docked beside the composer rather than over it. */
@@ -192,6 +198,15 @@ export function ChatSurface({
   useMathLoad(paneId, math);
 
   const active = visible && focused && !modalOpen;
+  const panel = useRef<RevealRequest>(null);
+  useLayoutEffect(() => {
+    if (!loaded || !onReady) return;
+    onReady(() => {
+      const first = view?.pending[0];
+      if (first) panel.current?.(first.key, 'task');
+      else (phone ? mobileInput.current : inputRef.current)?.focus();
+    });
+  }, [loaded, onReady, view, phone]);
   useEffect(() => {
     if (!active) return;
     const id = window.setTimeout(() => {
@@ -429,6 +444,7 @@ export function ChatSurface({
           />
         )}
         <Transcript
+          panel={panel}
           paneId={paneId}
           view={view}
           loaded={loaded}
@@ -660,6 +676,7 @@ class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollS
 }
 
 function Transcript({
+  panel,
   paneId,
   view,
   loaded,
@@ -668,6 +685,7 @@ function Transcript({
   openPath,
   composer,
 }: {
+  panel: RefObject<RevealRequest | null>;
   paneId: string;
   view: ChatView | null;
   loaded: boolean;
@@ -678,8 +696,7 @@ function Transcript({
 }) {
   const connection = chatConnection(paneId);
   const grouped = useMemo(() => (view ? blocks(view.rows) : []), [view, view?.version]);
-  const panel = useRef<(id: string) => void>(null);
-  const reveal = useCallback((key: string) => panel.current?.(key), []);
+  const reveal = useCallback((key: string) => panel.current?.(key, 'marker'), [panel]);
   // Stable, so rows that didn't change aren't rendered again.
   const answer = useCallback(
     (requestId: string, fields: Answer) => connection.send({ type: 'answer', request_id: requestId, ...fields }),
@@ -1038,7 +1055,7 @@ function RequestPanel({
   canExplainDenial,
   answer,
 }: {
-  ref: Ref<(key: string) => void>;
+  ref: Ref<RevealRequest>;
   pending: RequestRow[];
   live: boolean;
   canExplainDenial: boolean;
@@ -1067,20 +1084,21 @@ function RequestPanel({
   );
   const current = pending[index];
   const body = useRef<HTMLDivElement>(null);
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<FocusOptions | null>(null);
   useImperativeHandle(
     ref,
-    () => (key) => {
+    () => (key, from) => {
       select(key);
       collapse(false);
-      setTarget(key);
+      // A marker preserves the reader's position. A task may need to scroll to its chat.
+      setTarget({ preventScroll: from === 'marker' });
     },
     [],
   );
   useLayoutEffect(() => {
     if (target) {
       body.current?.parentElement?.scrollTo(0, 0);
-      body.current?.focus({ preventScroll: true });
+      body.current?.focus(target);
       setTarget(null);
     }
   }, [target]);

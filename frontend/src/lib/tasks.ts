@@ -6,10 +6,12 @@ import type {
   ChecksRound,
   Dependency,
   Forge,
+  PaneSnapshot,
   Permissions,
   ProfileTaskSpec,
   Readiness,
   ReviewStage,
+  SessionSnapshot,
   Step,
   StepKind,
   TaskView as Task,
@@ -884,13 +886,26 @@ export const dependencyCandidates = (tasks: Task[], self: number | null) =>
 
 /** Whether an unfinished task's agent runs in the pane, which stays a chat until the task ends. */
 export function taskAgentPane(tasks: Task[], paneId: string): boolean {
-  return tasks.some(
-    (task) =>
-      (task.phase === 'setup' || task.phase === 'running' || task.phase === 'ready') &&
-      (task.steps.some((step) => step.pane_id === paneId) ||
-        task.planner_pane === paneId ||
-        task.implementer_pane === paneId),
+  return tasks.some((task) => ownsAgentPane(task, paneId));
+}
+
+function ownsAgentPane(task: Task, paneId: string): boolean {
+  return (
+    (task.phase === 'setup' || task.phase === 'running' || task.phase === 'ready') &&
+    (task.steps.some((step) => step.pane_id === paneId) ||
+      task.planner_pane === paneId ||
+      task.implementer_pane === paneId)
   );
+}
+
+/** Requests survive a step report. Background work ('waiting') needs no answer. */
+export function pendingTaskAgents(task: Task, sessions: SessionSnapshot[]): PaneSnapshot[] {
+  const pending: PaneSnapshot[] = [];
+  for (const session of sessions)
+    for (const window of session.windows)
+      for (const pane of window.panes)
+        if (pane.agent_status.state === 'blocked' && ownsAgentPane(task, pane.id)) pending.push(pane);
+  return pending;
 }
 
 /** The workspace the task owns: its repository, branch, worktree, and window. */
