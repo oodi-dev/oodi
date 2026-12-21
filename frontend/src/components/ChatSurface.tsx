@@ -151,6 +151,7 @@ export function ChatSurface({
   config,
   send,
   onActivate,
+  onReady,
   onOpenFile,
   minimap,
 }: {
@@ -167,6 +168,8 @@ export function ChatSurface({
   config: ClientConfig | null;
   send: (msg: ClientMessage) => void;
   onActivate: () => void;
+  /** Run a pending task focus action once the initial requests are mounted. */
+  onReady?: () => void;
   /** After a file link opened its file in the pane's editor, which the chat no longer covers. */
   onOpenFile?: () => void;
   /** The window's pane map, docked beside the composer rather than over it. */
@@ -192,6 +195,9 @@ export function ChatSurface({
   useMathLoad(paneId, math);
 
   const active = visible && focused && !modalOpen;
+  useLayoutEffect(() => {
+    if (loaded) onReady?.();
+  }, [loaded, onReady]);
   useEffect(() => {
     if (!active) return;
     const id = window.setTimeout(() => {

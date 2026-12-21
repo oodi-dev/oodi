@@ -190,6 +190,19 @@ try {
   const go = pending.getByRole('button', { name: 'Go to agent' });
   await go.click();
   await waitForAsync(page, () => !!document.activeElement?.closest('[data-chat-request]'));
+  // Restoring the hidden chat must wait for the snapshot before choosing where to focus.
+  for (const via of ['click', 'key']) {
+    await pending.getByRole('button', { name: 'Show the terminal' }).click();
+    await pending.locator('[data-pane-terminal]').waitFor();
+    if (via === 'click') await go.click();
+    else {
+      await page.locator('[data-page-section="detail"]').focus();
+      await page.keyboard.press('i');
+    }
+    await card.getByText('Which color?').waitFor();
+    await settled(page);
+    await card.locator('[data-chat-request]:focus').waitFor();
+  }
   await deliver.click();
   await dialog.getByText(/Which color/).waitFor();
   await dialog.getByRole('button', { name: 'Back' }).click();
@@ -222,6 +235,18 @@ try {
   await phone.goto(`${OODI_TEST_URL}/needs-you/${id}`);
   const small = phone.locator(`[data-task-detail="${id}"]`);
   await small.locator('[data-chat-requests]').getByText('Which color?').waitFor();
+  // A refusal for a request that has since resolved must still be reported.
+  const held = Promise.withResolvers<void>();
+  await phone.route(endpoint, async route => {
+    await held.promise;
+    await route.fulfill({
+      status: 409, json: { error: 'Uncommitted work remains', reasons: [{ kind: 'changes', count: 1, files: ['work.txt'] }] },
+    });
+  }, { times: 1 });
+  await small.getByRole('button', { name: 'Accept', exact: true }).tap();
+  const sent = phone.waitForRequest(endpoint);
+  await phone.getByRole('alertdialog').getByRole('button', { name: 'Accept anyway' }).tap();
+  await sent;
   await small.getByRole('button', { name: 'Go to agent' }).tap();
   const blue = small.getByRole('button', { name: 'Blue', exact: true });
   await waitForAsync(phone, () => !!document.activeElement?.closest('[data-chat-request]'));
@@ -235,6 +260,10 @@ try {
   await row.getByText('Pending request').waitFor({ state: 'detached' });
   await go.waitFor({ state: 'detached' });
   await row.getByText('Ready to accept').waitFor();
+  await small.getByRole('button', { name: 'Go to agent' }).waitFor({ state: 'detached' });
+  held.resolve();
+  await phone.getByText(/Uncommitted work remains/).first().waitFor();
+  assert.equal(await phone.getByRole('alertdialog').count(), 0);
   await phone.close();
   await deliver.click();
   await waitForAsync(page, async (id) => {

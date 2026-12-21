@@ -1846,7 +1846,18 @@ try {
   await dismiss.waitFor({ timeout: 30_000 });
   assert.equal(stallTask().attention?.reason, 'question');
   const recovery = stallDetail.locator('[data-task-details]');
+  const stopped = recovery.getByText('The agent stopped without reporting (Review 1)', { exact: true });
+  await stopped.waitFor();
   assert.equal((await recovery.innerText()).match(/stopped without reporting/g)?.length, 1);
+  const message = 'I compared both parsers.\nThe first is faster on small inputs.';
+  await page.evaluate(async ({ id, message }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { tasks } = useStore.getState();
+    useStore.setState({ tasks: tasks.map((task: Task) => task.id === id
+      ? { ...task, attention: { ...task.attention, message } } : task) });
+  }, { id: Number(stallId), message });
+  await recovery.getByText(/I compared both parsers/).waitFor();
+  assert(await stopped.isVisible());
   assert.equal(await page.locator(`[data-task-row="${stallId}"]`).getByText('Pending request').count(), 0);
   await recovery.locator('[data-task-destructive]').getByRole('button', { name: 'Cancel task' }).waitFor();
   await recovery.getByRole('button', { name: 'Go to agent' }).click();

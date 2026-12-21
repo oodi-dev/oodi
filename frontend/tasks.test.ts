@@ -1,6 +1,6 @@
 // Run with `just test-frontend` (bun test).
 import { expect, test } from 'bun:test';
-import { confirmCleanUp, confirmRestart, taskAbilities } from './src/components/tasks/taskActions';
+import { additionalRequests, attentionDescription, confirmAccept, confirmCleanUp, confirmRestart, showsAttention, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
 import { AGENT_CLIS, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
@@ -217,10 +217,24 @@ test('only live blocked task agents need an answer, even after review', () => {
     id, agent_status: { state: id === 'researcher' ? 'waiting' : 'blocked', message: 'Which color?' },
   }));
   const sessions = [{ windows: [{ panes }] }] as SessionSnapshot[];
-  expect(pendingTaskAgents(ready, sessions).map((pane) => pane.id)).toEqual(['reviewer', 'planner']);
+  const requests = pendingTaskAgents(ready, sessions);
+  expect(requests.map((pane) => pane.id)).toEqual(['reviewer', 'planner']);
+  expect(additionalRequests(requests)).toContain('1 more agent');
+  expect(confirmAccept(ready, requests).description).toContain('1 more agent');
+  expect(additionalRequests(requests.slice(0, 1))).toBe('');
+  for (const reason of ['question', 'blocked'] as const) {
+    expect(showsAttention({ ...attention, reason, pane_id: 'reviewer' }, requests[0])).toBe(false);
+    expect(showsAttention({ ...attention, reason, pane_id: 'planner' }, requests[0])).toBe(true);
+  }
   expect(pendingTaskAgents({ ...ready, phase: 'done' }, sessions)).toEqual([]);
   expect(pendingTaskAgents(ready, [])).toEqual([]);
   expect(taskGroup(ready)).toBe('accept');
+});
+
+test('stopped agent details preserve failures without duplicating the heading', () => {
+  const error = { ...attention, reason: 'agent_error' as const };
+  expect(attentionDescription({ ...error, message: 'The turn failed' })).toBe('The turn failed');
+  expect(attentionDescription({ ...error, message: 'The agent stopped on an error: Timeout.' })).toBe('Timeout.');
 });
 
 test('goes to the pane the task waits in, else the current agent, else the shell', () => {

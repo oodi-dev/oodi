@@ -1,4 +1,11 @@
-import type { PaneSnapshot, RunningProgram, Step, TaskView as Task, Workspace } from '../../generated/protocol';
+import type {
+  Attention,
+  PaneSnapshot,
+  RunningProgram,
+  Step,
+  TaskView as Task,
+  Workspace,
+} from '../../generated/protocol';
 import type { ConfirmSpec } from '../../lib/pageKeys';
 import {
   taskRef,
@@ -134,11 +141,30 @@ export function requestKey(panes: PaneSnapshot[]): string {
   return JSON.stringify(panes.map((p) => [p.id, p.agent_id, p.agent_since, p.agent_status.message]));
 }
 
+export function additionalRequests(panes: PaneSnapshot[]): string {
+  const more = panes.length - 1;
+  return more > 0 ? ` · ${more} more ${more === 1 ? 'agent needs' : 'agents need'} input` : '';
+}
+
+export function showsAttention(attention: Attention, pending?: PaneSnapshot): boolean {
+  return (
+    !pending || attention.pane_id !== pending.id || (attention.reason !== 'blocked' && attention.reason !== 'question')
+  );
+}
+
+export function attentionDescription({ reason, message }: Attention): string | undefined {
+  if (reason === 'question' && message === 'The agent stopped without reporting; it may be asking something.')
+    return undefined;
+  if (reason === 'agent_error') return message?.replace(/^The agent stopped on an error: /, '');
+  return message ?? undefined;
+}
+
 export function confirmAccept(task: Task, panes: PaneSnapshot[]): ConfirmSpec {
   const message = panes[0].agent_status.message?.trim();
+  const request = `${message ? `“${message}”` : 'Pending request'}${additionalRequests(panes)}`;
   return {
     title: `Accept report ${taskRef(task.id)} anyway?`,
-    description: `${message ? `“${message}” ` : ''}Accepting stops the task’s agents and removes the worktree. You won’t be able to answer pending requests.`,
+    description: `Accepting stops the task’s agents and removes the worktree. You won’t be able to answer pending requests. ${request}`,
     actionLabel: 'Accept anyway',
     subject: `${subject(task)}-${task.steps.length}-${requestKey(panes)}`,
   };
@@ -192,7 +218,7 @@ export interface StepAbilities {
   current: Step | undefined;
   /** The pane the detail shows its agent of, if it does. */
   agentPane: string | null;
-  pending: PaneSnapshot | undefined;
+  requests: PaneSnapshot[];
   /** The pane Go to pane shows, while the detail shows no agent. */
   goToPane: string | null;
   changes: Workspace | null;
@@ -210,11 +236,11 @@ export function stepAbilities(
   task: Task,
   workspace: Workspace | null,
   paneExists: (paneId: string | null) => boolean,
-  pending: PaneSnapshot | undefined,
+  requests: PaneSnapshot[],
 ): StepAbilities {
   const draft = task.phase === 'draft';
   const current = currentStep(task);
-  const pane = pending?.id ?? focusPane(task, workspace);
+  const pane = requests[0]?.id ?? focusPane(task, workspace);
   // A finished task's agents are done; the pane may stay until cleanup.
   const agentPane = !isFinished(task) && paneExists(pane) ? pane : null;
   const asking = task.attention?.reason === 'question' || task.attention?.reason === 'agent_error';
@@ -224,7 +250,7 @@ export function stepAbilities(
   return {
     current,
     agentPane,
-    pending,
+    requests,
     changes:
       task.outcome.type === 'pull_request' &&
       task.attention?.reason !== 'missing' &&

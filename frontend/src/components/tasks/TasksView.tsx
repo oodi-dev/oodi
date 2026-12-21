@@ -110,6 +110,8 @@ import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type Tim
 import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
 import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/pageKeys';
 import {
+  additionalRequests,
+  attentionDescription,
   confirmAccept,
   confirmCancel,
   confirmCleanUp,
@@ -118,6 +120,7 @@ import {
   confirmMerge,
   confirmRestart,
   requestKey,
+  showsAttention,
   stepAbilities,
   taskAbilities,
   type StepAbilities,
@@ -743,16 +746,18 @@ export function TasksView({
         return;
       }
       // Both Accept and Discard and accept need the report and requests the user saw.
-      const live = useStore.getState();
-      const task = live.tasks.find((t) => t.id === id);
-      if (!current || current.id !== id || !task) return;
+      if (!current || current.id !== id) return;
       const target = { id, steps: current.steps.length, source: reportText(current), requests };
-      if (!stillReady(task, target) || requestKey(pendingTaskAgents(task, live.allSessions)) !== requests) return;
+      if (!liveReportMatches(target)) return;
       const result = await acceptReport(id, action.force);
       if (result.ok) return;
       if (!action.force && result.reasons.length) {
         const refusal = { ...target, reasons: result.reasons };
-        if (rootRef.current?.checkVisibility() && stillReady(currentSelection.current, refusal)) {
+        if (
+          rootRef.current?.checkVisibility() &&
+          stillReady(currentSelection.current, refusal) &&
+          liveReportMatches(target)
+        ) {
           setLoss(refusal);
           return;
         }
@@ -778,7 +783,7 @@ export function TasksView({
     !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
   const detailTask = showDetail ? selected : undefined;
   const detailStep =
-    detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists, pending[0]);
+    detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists, pending);
   const agentPane = detailStep?.agentPane ?? null;
   const agentChat =
     agentPane && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === agentPane && p.chat)))
@@ -1232,14 +1237,15 @@ export function TasksView({
       action: 'task-agent-focus',
       keys: ['i'],
       label: (ctx) =>
-        ctx.detail?.step.pending ? 'go to agent' : ctx.detail?.chat === 'shown' ? 'focus chat' : 'focus terminal',
+        ctx.detail?.step.requests.length
+          ? 'go to agent'
+          : ctx.detail?.chat === 'shown'
+            ? 'focus chat'
+            : 'focus terminal',
       when: inDetail((detail) => !!detail.step.agentPane),
-      run: (ctx) => {
+      run: () => {
         if (!agentInput.current) return false;
-        if (ctx.detail?.step.pending && ctx.detail.chat === 'hidden') {
-          useStore.getState().toggleChat(ctx.detail.step.pending.id, true);
-          requestAnimationFrame(() => agentInput.current?.());
-        } else agentInput.current();
+        agentInput.current();
       },
     },
     {
@@ -1671,9 +1677,7 @@ export function TasksView({
               // Its buttons act as its keys do from the detail, wherever focus is.
               // WebKit doesn't focus a clicked button, so focus may still be in the agent.
               run={(action, overrides) => keys.run(action, { section: 'detail', inAgent: false, ...overrides })}
-              step={
-                detail?.step ?? stepAbilities(selected, taskWorkspace(selected, workspaces), paneExists, pending[0])
-              }
+              step={detail?.step ?? stepAbilities(selected, taskWorkspace(selected, workspaces), paneExists, pending)}
               onClaim={setAgentClaim}
               agentInput={agentInput}
               onAgentEscape={focusDetail}
@@ -1919,7 +1923,8 @@ function TaskDetail({
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
   const workspace = useTaskWorkspace(task);
-  const { agentPane, pending } = step;
+  const { agentPane, requests } = step;
+  const [pending] = requests;
   const attention = task.attention;
   const stopped = attention?.reason === 'question' || attention?.reason === 'agent_error';
   const helpAgent = agentPane && (pending || stopped || attention?.reason === 'blocked');
@@ -2181,17 +2186,18 @@ function TaskDetail({
         <Banner
           status="warning"
           className="[overflow-wrap:anywhere]"
-          title={`${paneRole(task, workspace, pending.id).role} needs your input`}
+          title={`${paneRole(task, workspace, pending.id).role} needs your input${additionalRequests(requests)}`}
           description={pending.agent_status.message ?? undefined}
         />
       )}
-      {attention && !(pending && (attention.reason === 'blocked' || attention.reason === 'question')) && (
+      {attention && showsAttention(attention, pending) && (
         <Banner
           status={
             ['error', 'agent_error', 'checks_failed', 'conflicts'].includes(attention.reason) ? 'error' : 'warning'
           }
           title={attentionTitle(task)}
-          description={stopped ? undefined : (attention.message ?? undefined)}
+          description={attentionDescription(attention)}
+          className="[overflow-wrap:anywhere]"
         />
       )}
       {actions}
@@ -2260,6 +2266,12 @@ interface ReportTarget {
 
 interface ReportLoss extends ReportTarget {
   reasons: CleanupReason[];
+}
+
+function liveReportMatches(target: ReportTarget) {
+  const { tasks, allSessions } = useStore.getState();
+  const task = tasks.find((t) => t.id === target.id);
+  return task && stillReady(task, target) && requestKey(pendingTaskAgents(task, allSessions)) === target.requests;
 }
 
 function stillReady(task: Task | undefined, loss: ReportTarget) {
@@ -2390,9 +2402,9 @@ function attentionTitle(task: Task): string {
   const where = step ? ` (${stepLabel(step, task.outcome.type === 'report')})` : '';
   switch (task.attention?.reason) {
     case 'question':
-      return task.attention.message || `The agent stopped without reporting${where}.`;
+      return `The agent stopped without reporting${where}`;
     case 'agent_error':
-      return task.attention.message || `The agent stopped on an error${where}.`;
+      return `The agent stopped on an error${where}`;
     case 'blocked':
       return `The agent is waiting for a decision${where}`;
     case 'agent_exited':
