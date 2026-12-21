@@ -460,8 +460,15 @@ try {
   await page.getByRole('heading', { name: 'No workspaces yet' }).waitFor();
   assert.equal(await selectedView(), 'workspaces');
   await page.keyboard.press('Tab');
+  await page.locator('[data-session-card]').first().waitFor();
+  assert.equal(await selectedView(), 'sessions');
+  // Its selected window takes the keyboard; Tab still goes on.
+  await waitForAsync(page, () => !!document.activeElement?.matches('[data-session-window]'));
+  await page.keyboard.press('Tab');
   await replaysShown(page, 4);
   assert.equal(await selectedView(), 'live');
+  await page.keyboard.press('Shift+Tab');
+  await page.locator('[data-session-card]').first().waitFor();
   await page.keyboard.press('Shift+Tab');
   await page.getByRole('heading', { name: 'No workspaces yet' }).waitFor();
   await page.keyboard.press('Shift+Tab');
@@ -1324,6 +1331,7 @@ try {
     ['epics', '/agents/epics', 'Epics'],
     ['tasks', '/agents/tasks', 'Tasks'],
     ['workspaces', '/agents/workspaces', 'Workspaces'],
+    ['sessions', '/agents/sessions', 'Sessions'],
     ['usage', '/agents/usage', 'Usage'],
     ['live', '/agents/live', 'Live panes'],
   ] as const) {
@@ -1354,6 +1362,7 @@ try {
     ['epics', 'Epic'],
     ['tasks', 'Task'],
     ['workspaces', 'Workspace'],
+    ['sessions', 'Task'],
     ['live', 'Task'],
     ['usage', 'Task'],
   ] as const) {

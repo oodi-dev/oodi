@@ -379,7 +379,9 @@ export function Overlay({ sessionId, send, config }: Props) {
       } else if (name && overlay.action === 'rename-window') send({ type: 'rename_window', session_id: target, name });
       else if (name) {
         send({ type: 'rename_session', session_id: target, name });
-        if (target === sessionId) navigate(`/s/${encodeURIComponent(name)}`, { replace: true });
+        // Only the shown session's route follows; a page (Sessions) stays.
+        if (target === sessionId && !isAgentsPath(window.location.pathname))
+          navigate(`/s/${encodeURIComponent(name)}`, { replace: true });
       }
       close();
     };

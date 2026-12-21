@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../state/store';
-import { taskPath } from '../lib/views';
+import { followRenames, taskPath } from '../lib/views';
 import { taskGroup, waitsOnUser } from '../lib/tasks';
 import { ClientMessage, NotificationLevel, ServerMessage } from '../protocol/messages';
 import type { PaneAlert, PaneSnapshot, SessionSnapshot, TaskView as Task } from '../generated/protocol';
@@ -219,6 +219,8 @@ export function useControlSocket() {
           reportFocus();
         } else if (msg.type === 'state') {
           setSessions(msg.sessions);
+          // Before anything renders the new names.
+          followRenames(msg.all_sessions);
           setAllSessions(msg.all_sessions);
           setAgentPanes(msg.agent_panes);
           clearPaneToasts(msg.all_sessions, !established);

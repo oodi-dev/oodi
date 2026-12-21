@@ -122,8 +122,9 @@ These are set in `[keys]` and work in both views.
 | `?` `:`                 | `list-keys`, `command-palette`         |
 
 The pages (`agents-needs-you`, `agents-epics`, `agents-tasks`,
-`agents-workspaces`, `agents-live`, `agents-usage`) are unbound in the Panes
-view. `panes` (back to the Panes view), `choose-tree`, `choose-colors`, `choose-appearance`,
+`agents-workspaces`, `agents-sessions`, `agents-live`, `agents-usage`) are
+unbound in the Panes view, and `agents-sessions` in both. `panes` (back to
+the Panes view), `choose-tree`, `choose-colors`, `choose-appearance`,
 `choose-font`, `choose-font-weight`, `dismiss-notifications`,
 `toggle-key-overlay` (the [key overlay](../features/key-overlay.md)),
 `shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode) are

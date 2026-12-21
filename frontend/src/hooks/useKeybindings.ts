@@ -830,6 +830,7 @@ export function runAction(
     case 'agents-epics':
     case 'agents-tasks':
     case 'agents-workspaces':
+    case 'agents-sessions':
     case 'agents-live':
     case 'agents-usage': {
       // A page's own key goes back to its list; another page's restores what that page showed.

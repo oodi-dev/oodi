@@ -367,7 +367,7 @@ the current ones (`TrackedInput`): a new query or level selects its first row
 ID, or the row in its position, or the last; with no rows, nothing is
 selected.
 
-`/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
+`/agents/{needs-you,epics,tasks,workspaces,sessions,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
 session pool, which stays mounted with every pane hidden and suspended; the
 view stays mounted once shown. Panes and Agents are peers in one frame
@@ -406,6 +406,34 @@ first step's siblings are places of its kind with nothing above them (all
 epics, tasks without an epic, live workspaces without a task or epic, all
 sessions); its parent is its kind's list page with it selected. A pane's route
 is its window's; selecting the pane is up to the caller.
+
+The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
+sessions go once the nav stops listing them (E38). `/agents/sessions/<name>`
+selects that session's card, by name as `/s/<name>` (the ladder's "up"
+from a session); the nav's item still opens on the session shown last, as
+`rememberAgentsRoute` keeps only `/agents/sessions`. A `ClickableCard` per
+session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
+up to four windows (the active one always), whose `mirror=1` sockets connect
+once the card first scrolls into view and close with the page, which mounts
+only while shown. Groups: owned sessions are System, sessions holding a
+workspace's window (`Workspace.window_id`, not cleaned up) Tasks and
+workspaces, the rest Yours, each in `sortSessions` order. The selection is
+a window, shown by focus on its button: arrows move it (`cardBelow` keeps
+the column across the groups' grids, read from the grid's computed
+columns), the view taking focus back hands it to the selection, and the
+page opens on the last shown session's active window. A card's menu selects
+its card, and closing it, or a confirmation it opened, gives focus back to
+that window unless a dialog took it. Its actions get the session's ID, and
+read the session as it is now, so a confirmation follows its windows and
+closes once it's gone (`usePageKeys` refocuses then as on a refusal). "Last used" is
+per browser: `recordSessionUse` in `sessionMru.ts` stamps a session when it
+shows and when it stops showing. Monochrome: no gradient tiles, and the
+active window is the `secondary` button among `ghost` ones. Renaming from
+the page keeps the route (`Overlay` follows the shown session only outside
+the Agents view). The tab's remembered sessions (`oodi-last-session`,
+`oodi-prev-session`) keep their IDs (`-id`), and `followRenames`
+(`lib/views.ts`) renames them as each session list arrives, before it
+renders, so Panes and `last-session` follow a rename made elsewhere.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the
