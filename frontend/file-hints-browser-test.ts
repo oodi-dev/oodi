@@ -467,6 +467,20 @@ try {
   }
 
   await touch.setViewportSize({ width: 390, height: 844 });
+  await step('closing a query leaves the next browser ready for actions', async () => {
+    await openBrowser(touch, 'files');
+    await action('Search').tap();
+    await dialog.getByRole('textbox', { name: 'Search files' }).fill('file');
+    await action('Close file browser').tap();
+    await openBrowser(touch, 'git');
+    await checkActions('Filter', 'Stage section', 'Log', 'More');
+    await action('Filter').tap();
+    await dialog.getByRole('textbox', { name: 'Filter' }).fill('file-03');
+    await action('Close file browser').tap();
+    await openBrowser(touch, 'files');
+    await checkActions('Filter', 'Search', 'Browse');
+  });
+
   const back = action('Back to list');
   await step('discarding a change from its preview returns to the list', async () => {
     await openBrowser(touch, 'git');

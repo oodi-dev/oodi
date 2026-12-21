@@ -215,8 +215,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     store.getState().setPreviewFullscreen(false);
   }, [store, currentPath, isGitMode, gitView, searchMode, isFilterActive]);
 
-  useEffect(() => () => store.getState().setPreviewFullscreen(false), [store]);
-
   // Narrow screens hide the preview unless it's shown, and already fill the screen.
   useEffect(() => {
     if (narrow) store.getState().setPreviewFullscreen(false);
@@ -228,10 +226,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     if (rootRef.current?.contains(active) && !active?.checkVisibility()) rootRef.current.focus();
   }, [narrow, previewShown, previewFullscreen]);
 
-  // A selection doesn't outlive the browser; the yank register does.
-  useEffect(() => () => store.getState().clearSelection(), [store]);
-
-  // Nor does Git data: a reopen would show it, and take keys, until it reloads.
+  // A reopen must not show old Git data or take keys until it reloads.
   useEffect(
     () => () => {
       gitGenRef.current += 1;
@@ -820,6 +815,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     store.getState().setContentSearchResults([]);
     store.getState().setFocusedIndex(0);
   }, [store]);
+
+  // Files and Git share a store. Clear transient controls but keep the yank register.
+  useEffect(
+    () => () => {
+      const state = store.getState();
+      state.setPreviewFullscreen(false);
+      state.clearSelection();
+      state.setPendingRename(null);
+      state.setIsFilterActive(false);
+      exitSearch();
+    },
+    [store, exitSearch],
+  );
 
   const closeQuery = useCallback(() => {
     if (searchMode !== 'off') exitSearch();
