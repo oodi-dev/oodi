@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { defineTheme, type TokenName, type TokenValue } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral';
 import type { BaseTheme, Theme } from '../state/types';
-import { mix, withAlpha } from './chrome-colors';
+import { lift, mix, withAlpha } from './chrome-colors';
 
 function luminance(color: string): number {
   const channels = color
@@ -107,6 +107,15 @@ export function chartColor(color: string, background: string, shade: number): st
 
 export function terminalColorMode(palette: Theme): 'light' | 'dark' {
   return luminance(palette.background) > luminance(palette.foreground) ? 'light' : 'dark';
+}
+
+/**
+ * The active pane's top line and the current window tab's underline: the text
+ * color, quieter, at 3:1 on the panes and bars.
+ */
+export function activeLineColor(palette: Theme): string {
+  const { background, foreground } = palette;
+  return readableColor(mix(foreground, background, 0.35), [background, lift(background, 10)], 3);
 }
 
 /** The bundled Nerd Font covers icons (e.g. from Neovim) the configured font lacks. */
@@ -267,6 +276,8 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
     tokens,
     components: {
       kbd: { base: { fontFamily: 'var(--font-family-code)' } },
+      // `--btm-tab-line` grays the window tabs' underline (`StatusBar`).
+      'tab-indicator': { selected: { backgroundColor: 'var(--btm-tab-line, var(--color-accent))' } },
       // Its placeholder and descriptions are on a neutral fill.
       selector: { 'variant:secondary': { '--color-text-secondary': 'var(--color-text-primary)' } },
       item: { selected: selectedRow },

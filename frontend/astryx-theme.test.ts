@@ -2,8 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BaseTheme, Theme } from './src/generated/protocol';
-import { createOodiTheme, readableColor, contrastRatio, terminalColorMode } from './src/lib/astryx-theme';
-import { mix } from './src/lib/chrome-colors';
+import {
+  activeLineColor,
+  createOodiTheme,
+  readableColor,
+  contrastRatio,
+  terminalColorMode,
+} from './src/lib/astryx-theme';
+import { lift, mix } from './src/lib/chrome-colors';
 import { FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME } from './src/state/startupTheme';
 
 describe('terminal-derived Astryx theme', () => {
@@ -171,6 +177,7 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('accent control', token('accent'), surfaces, 3);
   check('control border', token('border-emphasized'), surfaces, 3);
   check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
+  check('active line', activeLineColor(palette), { pane: palette.background, bar: lift(palette.background, 10) }, 3);
   check('slider thumb', (components!.slider!.base as Fills)['--color-accent'], { track: token('track') }, 3);
   return list;
 }
@@ -209,6 +216,16 @@ describe('contrast on every fill', () => {
       expect(theme.tokens['--color-accent']).toBe(blue);
       expect(theme.components!.slider!.base).toEqual({ '--color-accent': blue });
     }
+  });
+
+  test('draws the active line and tab underline gray, from the text color', () => {
+    for (const palette of [FALLBACK_DARK_THEME, FALLBACK_LIGHT_THEME]) {
+      expect(activeLineColor(palette)).toBe(mix(palette.foreground, palette.background, 0.35));
+    }
+    const { components } = createOodiTheme(FALLBACK_DARK_THEME, 'Fira Code', true);
+    expect(components!['tab-indicator']!.selected).toEqual({
+      backgroundColor: 'var(--btm-tab-line, var(--color-accent))',
+    });
   });
 
   test('keeps secondary text apart from primary', () => {

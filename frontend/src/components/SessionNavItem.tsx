@@ -3,9 +3,9 @@ import { SideNavItem, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Token } from '@astryxdesign/core/Token';
 import { HStack } from '@astryxdesign/core/Layout';
+import { Terminal } from 'lucide-react';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import type { SessionState } from '../state/types';
-import { SessionIcon } from './SessionIcon';
 
 export function SessionNavItem({
   session,
@@ -27,7 +27,8 @@ export function SessionNavItem({
   return (
     <SideNavItem
       label={session.name}
-      icon={<SessionIcon session={session} size={collapsed ? 'lg' : 'md'} />}
+      // Neutral: the mono name identifies the session.
+      icon={Terminal}
       collapsible={{ isCollapsed: folded, onCollapsedChange: setFolded }}
       // One current item: the active window while it's visible, else the session.
       isSelected={isSelected && (collapsed || folded)}

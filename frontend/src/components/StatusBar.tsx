@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -20,6 +20,8 @@ import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { confirmShutDownVscode } from '../lib/shutDownVscode';
 import type { ClientMessage } from '../protocol/messages';
 import { editorButton } from './EditorIcon';
+import { useTerminalPalette } from './OodiTheme';
+import { activeLineColor } from '../lib/astryx-theme';
 import { runAction } from '../hooks/useKeybindings';
 import { MultipassButton } from './MultipassButton';
 import { EditorMenu } from './EditorMenu';
@@ -41,6 +43,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
   const keyOverlay = useStore((state) => state.keyOverlay);
   const navigate = useNavigate();
   const narrow = useMediaQuery(NARROW_QUERY);
+  const palette = useTerminalPalette();
   useSyncExternalStore(
     (callback) => {
       window.addEventListener(WINDOW_MRU_EVENT, callback);
@@ -98,6 +101,8 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
       paddingInline={2}
       vAlign="center"
       className="btm-mono min-w-0"
+      // The current window's underline matches the active pane's line.
+      style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
       role="toolbar"
       aria-label="Terminal controls"
     >

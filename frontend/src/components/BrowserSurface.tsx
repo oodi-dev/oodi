@@ -25,6 +25,7 @@ import { IS_MAC, RESERVED_CMD_KEYS } from '../lib/nvimKeys';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { activeLineColor } from '../lib/astryx-theme';
 import { surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { DOUBLE_ESC_MS } from './NvimSurface';
@@ -435,7 +436,7 @@ export function BrowserSurface({
       style={{
         ...surfaceRectStyle(rect),
         // Mirrors TerminalPane's focus line.
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
+        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 30,
         visibility: visible ? undefined : 'hidden',
         background: theme.background,
