@@ -203,11 +203,14 @@ export function NotificationToasts() {
 
 function NotificationCard({ row, dismiss, onNavigate }: { row: Row; dismiss: () => void; onNavigate: () => void }) {
   const { key, level, persistent, message, neutral, body, literalBody, paneId, taskId, action } = row;
+  // Re-arm Astryx's timer on replacement without remounting the focused card.
+  const [timedRow, setTimedRow] = useState(row);
+  useLayoutEffect(() => setTimedRow(row), [row]);
   return (
     <div data-toast-id={key}>
       <Toast
         type={level === 'error' ? 'error' : 'info'}
-        isAutoHide={level !== 'error' && !persistent}
+        isAutoHide={timedRow === row && level !== 'error' && !persistent}
         autoHideDuration={5000}
         onDismiss={dismiss}
         body={

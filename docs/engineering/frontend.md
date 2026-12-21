@@ -240,8 +240,9 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 ## Notification toasts
 
 `NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
-the visible slice. Astryx pauses timers on blur, hover and focus. A queued
-card starts its timer when shown. Keep errors, persistent messages, actions
+the visible slice. Astryx pauses timers on blur, hover and focus. Queued
+cards start their timers when shown. A repeat restarts its own timer and
+keeps focus on the same card. Keep errors, persistent messages, actions
 and one-off notifications until dismissed or acknowledged. Only an alert
 also recorded by a matching unread dot or in Needs you can leave the queue
 when pushed past the newest five. A pane can retain an earlier, more severe

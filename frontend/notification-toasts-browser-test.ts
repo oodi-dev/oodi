@@ -11,7 +11,7 @@ const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application
 const browser = await launchBrowser();
 try {
   const errors: string[] = [];
-  const open = async (phone = false) => {
+  const open = async (phone = false, clock = false) => {
     const context = await browser.newContext(
       phone
         ? { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }
@@ -29,6 +29,7 @@ try {
       };
     });
     const page = await context.newPage();
+    if (clock) await page.clock.install();
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(url);
     await page.getByLabel('Access token').fill(token);
@@ -683,6 +684,31 @@ try {
       await page.close();
     });
   }
+
+  await step('a visible replacement gets a fresh timer without resetting its neighbor', async () => {
+    const page = await open(false, true);
+    await page.bringToFront();
+    assert(await page.evaluate(() => document.hasFocus() && !document.hidden));
+    const update = (message: string) =>
+      page.evaluate(async (message) => {
+        const { showNotification } = await import('/src/lib/notifications.ts' as string);
+        if (message === 'Original') showNotification({ level: 'info', message: 'Neighbor' });
+        showNotification({ level: 'info', id: 'progress', message });
+      }, message);
+    await update('Original');
+    await toasts(page).getByText('Neighbor').waitFor();
+    await settled(page);
+    await page.clock.fastForward(3000);
+    await update('Replacement');
+    await toasts(page).getByText('Replacement').waitFor();
+    await settled(page);
+    await page.clock.fastForward(2500);
+    await toasts(page).getByText('Neighbor').waitFor({ state: 'detached', timeout: 2000 });
+    assert.deepEqual(await toasts(page).allTextContents(), ['Replacement']);
+    await page.clock.fastForward(3000);
+    await toasts(page).first().waitFor({ state: 'detached', timeout: 2000 });
+    await page.close();
+  });
 
   await step('only visible, attended info toasts expire', async () => {
     const away = await open(true);
