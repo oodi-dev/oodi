@@ -11,9 +11,10 @@ actions, saved state, and API types can change in any release.
 ### Changed
 
 - **Sessions** cards keep names and live previews aligned even with many
-  windows. Click **+N** or press `+` to open the remaining windows' menu.
-  Arrow keys bring the selected window into the row
-  ([T310 pull request](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A310-balance-session-cards)).
+  windows. Click **+N** or press `+` to choose from the remaining windows.
+  Arrow keys bring the selected window into the row. After you kill a
+  session, the next selection scrolls into view
+  ([#554](https://github.com/oodi-dev/oodi/pull/554)).
 
 ## [0.0.261] - 2026-12-21
 

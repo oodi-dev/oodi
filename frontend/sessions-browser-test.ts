@@ -487,7 +487,12 @@ try {
         await command(page, {
           type: 'rename_window',
           session_id: session.id,
-          name: i === 1 ? 'storybook-and-visual-regression' : `worker-${i}`,
+          name:
+            i === 1
+              ? 'storybook-and-visual-regression'
+              : i === 2
+                ? 'another-long-window-for-comparison'
+                : `worker-${i}`,
         });
       }
       assert.equal(await card(page, session.id).locator('[data-session-thumbnail]').count(), Math.min(count, 4));
@@ -582,6 +587,61 @@ try {
     const updated = (await named(page, 'many'))!.windows[11];
     assert.equal(updated.panes[updated.active_pane].id, pane.id);
     await openSessions(page);
+  });
+
+  await step('a long button stays under the pointer when an overflow window had focus', async () => {
+    const panel = card(page, many.id);
+    await command(page, { type: 'switch_window', session_id: many.id, index: 0 });
+    await pressKey(page, 'ArrowRight');
+    assert.equal(await focusedWindow(page), many.windows[12].id);
+    const button = panel.locator(`[data-session-window="${many.windows[1].id}"]`);
+    // The pressed style scales the button, so compare its layout box.
+    const box = () =>
+      button.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
+    const before = await box();
+    const { x, y, width, height } = (await button.boundingBox())!;
+    await page.mouse.move(x + width - 5, y + height / 2);
+    await page.mouse.down();
+    await settled(page);
+    const during = await box();
+    await page.mouse.up();
+    await settled(page);
+    assert.deepEqual(during, before);
+    await page.waitForURL(/\/s\/many\/w\/storybook-and-visual-regression$/);
+    await openSessions(page);
+  });
+
+  await step('keyboard focus reveals only cut labels', async () => {
+    const tooltip = page.getByRole('tooltip');
+    await pressKey(page, 'ArrowLeft');
+    assert.equal(await focusedWindow(page), many.windows[0].id);
+    assert.equal(await tooltip.count(), 0);
+    await pressKey(page, 'ArrowRight');
+    await tooltip.filter({ hasText: '1 storybook-and-visual-regression' }).waitFor();
+  });
+
+  await step('killing a card far down the page shows the replacement selection', async () => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await command(page, { type: 'create_session', name: 'zz-last' });
+    await go(page, '/sessions/zz-last');
+    const last = card(page, (await named(page, 'zz-last'))!.id);
+    await last.locator('[data-session-window]:focus').waitFor();
+    await pressKey(page, 'x');
+    await page.getByRole('alertdialog', { name: 'Kill session "zz-last"?' }).waitFor();
+    await pressKey(page, 'y');
+    await last.waitFor({ state: 'detached' });
+    await page.locator('[data-session-window]:focus').waitFor();
+    await settled(page);
+    const first = page.locator('[data-session-card]').first();
+    assert(await first.locator('[data-session-window]:focus').count());
+    assert(
+      await first.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const scroller = el.closest('[data-page-section]')!.getBoundingClientRect();
+        return box.top >= scroller.top && box.bottom <= scroller.bottom;
+      }),
+      'replacement selection clipped',
+    );
   });
 
   await step('narrow screens stack the cards in one column', async () => {

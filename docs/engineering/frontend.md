@@ -522,8 +522,10 @@ only while shown. Cards stretch to their row's height. The 2:1 preview area
 holds a single tile, a centered pair or a two-by-two grid with a lone
 third tile centered. Above four windows, `cardWindows` keeps three buttons,
 including the active and selected windows, and puts the rest in the `+N`
-menu (`+`). Moving the selection changes the buttons without replacing
-mirrors. Focus follows after the button renders.
+menu (`+`). Arrow keys can reveal a button without replacing mirrors.
+Focusing a visible button keeps the previously revealed window in the row
+so pointer-down can't move the click target. If the selection disappears,
+the replacement card scrolls into view even while a confirmation owns focus.
 
 Groups: owned sessions are System, sessions holding a
 workspace's window (`Workspace.window_id`, not cleaned up) Tasks and

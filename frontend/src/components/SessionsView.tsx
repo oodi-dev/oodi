@@ -43,6 +43,7 @@ interface Props {
 interface Selection {
   sessionId: string;
   windowId: string;
+  retainedId?: string;
 }
 
 interface SessionsCtx {
@@ -134,10 +135,12 @@ export function SessionsView({ send, selectedName }: Props) {
 
   const windowButton = (windowId: string | null) =>
     windowId ? rootRef.current?.querySelector<HTMLElement>(`[data-session-window="${CSS.escape(windowId)}"]`) : null;
+  const revealCard = (button: HTMLElement | null | undefined) =>
+    button?.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
   const focusWindow = (id: string | null) => {
     const button = windowButton(id);
     button?.focus({ preventScroll: true });
-    button?.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
+    revealCard(button);
   };
   // An overflow window gets a button only after the selection renders.
   const pendingFocus = useRef(false);
@@ -147,10 +150,14 @@ export function SessionsView({ send, selectedName }: Props) {
     setSelection({ sessionId: session.id, windowId });
   };
   useLayoutEffect(() => {
-    if (!pendingFocus.current) return;
-    pendingFocus.current = false;
-    focusWindow(selectedWindowId);
-  }, [selection]);
+    if (pendingFocus.current) {
+      pendingFocus.current = false;
+      focusWindow(selectedWindowId);
+    } else if (selection && selection.windowId !== selectedWindowId) {
+      // The selection disappeared. A confirmation may still own focus.
+      revealCard(windowButton(selectedWindowId));
+    }
+  }, [selection, selectedWindowId]);
   // A route naming another session (the ladder's "up" from it) selects it, once it's listed.
   const routed = useRef(initial.named ? selectedName : null);
   useEffect(() => {
@@ -177,8 +184,7 @@ export function SessionsView({ send, selectedName }: Props) {
     // The sidebar and hint footer can settle after the initial focus.
     const resize = new ResizeObserver(() => {
       const button = windowButton(selectedRef.current);
-      if (button && button === document.activeElement)
-        button.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
+      if (button === document.activeElement) revealCard(button);
     });
     resize.observe(root);
     return () => {
@@ -376,8 +382,12 @@ export function SessionsView({ send, selectedName }: Props) {
         if (!session) return;
         if (!button) return selectCard(session);
         const windowId = button.getAttribute('data-session-window');
-        if (windowId && (selection?.sessionId !== session.id || selection.windowId !== windowId))
-          setSelection({ sessionId: session.id, windowId });
+        if (windowId && (selection?.sessionId !== session.id || selection.windowId !== windowId)) {
+          // Pointer-down focuses a visible button. Keep its row intact through the click.
+          const retainedId =
+            selection?.sessionId === session.id ? (selection.retainedId ?? selection.windowId) : undefined;
+          setSelection({ sessionId: session.id, windowId, retainedId });
+        }
       }}
     >
       {keys.confirm}
@@ -393,7 +403,12 @@ export function SessionsView({ send, selectedName }: Props) {
             {members.map((session) => {
               const ordered = orderedWindows(session).map(({ win, index }) => ({ ...win, index }));
               const active = activeWindowId(session);
-              const { buttons, overflow, thumbnails } = cardWindows(ordered, active, selectedWindowId);
+              const { buttons, overflow, thumbnails } = cardWindows(
+                ordered,
+                active,
+                selectedWindowId,
+                selection?.retainedId,
+              );
               const numbers = ordered.flatMap((win) => {
                 const ws = workspaceOf.get(win.id);
                 return ws === undefined ? [] : [`W${ws}`];
@@ -488,7 +503,6 @@ export function SessionsView({ send, selectedName }: Props) {
                             variant={win.id === active ? 'secondary' : 'ghost'}
                             size="sm"
                             className="btm-mono min-w-[min(5rem,23%)]"
-                            tooltip={win.name}
                             data-session-window={win.id}
                             data-active-window={win.id === active || undefined}
                             onClick={() => openWindow(session, win.id)}

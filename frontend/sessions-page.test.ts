@@ -62,6 +62,8 @@ test('buttons keep the selection and active window in display order without chan
   expect(cardWindows(ordered, 'f', 'f')).toEqual({ thumbnails, buttons: [a, b, f], overflow: [c, d, e] });
   expect(cardWindows(ordered, 'f', 'd')).toEqual({ thumbnails, buttons: [a, d, f], overflow: [b, c, e] });
   expect(cardWindows(ordered, 'b', 'e')).toEqual({ thumbnails: [a, b, c, d], buttons: [a, b, e], overflow: [c, d, f] });
+  expect(cardWindows(ordered, 'a', 'b', 'f')).toEqual(cardWindows(ordered, 'a', 'f'));
+  expect(cardWindows(ordered, 'c', 'c', 'f')).toEqual(cardWindows(ordered, 'c', 'f'));
   expect(cardWindows(thumbnails, 'f', null)).toEqual({ thumbnails, buttons: thumbnails, overflow: [] });
 });
 
