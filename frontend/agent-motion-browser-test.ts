@@ -61,7 +61,8 @@ try {
     await setAnimations(page, true);
   };
 
-  const controls = page.locator('[aria-label="Terminal controls"]');
+  // The location bar: a plain session's window tabs, and the window's tools.
+  const controls = page.locator('[data-location-bar]');
   const tabDot = (name: string | RegExp) => controls.getByRole('img', { name });
 
   await step('a working agent has a steady gray dot on its window tab', async () => {

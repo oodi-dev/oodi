@@ -22,7 +22,7 @@ terminal interface and you can switch to that at any time.
 
 `<prefix> + A` and the command palette's **New chat** list the installed
 agents with your default first when available. Pick one with the arrow
-keys and Enter. The status bar's chat button lists them too, and shows or
+keys and Enter. The location bar's chat button lists them too, and shows or
 hides the chat over the active pane when it has one, as **Toggle chat** in
 the palette does. On narrow windows, use the Tools menu. On a phone, use
 the chat button in the dock. In a [sandboxed session](../features/sandbox.md),

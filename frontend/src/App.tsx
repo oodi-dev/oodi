@@ -1,4 +1,4 @@
-import { Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/Layout';
+import { Layout, LayoutContent, LayoutFooter, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { AppFrame } from './components/AppFrame';
 import { useCallback, useEffect, useState } from 'react';
@@ -12,6 +12,7 @@ import { NvimSurface } from './components/NvimSurface';
 import { VscodeSurface } from './components/VscodeSurface';
 import { BrowserSurface } from './components/BrowserSurface';
 import { StatusBar } from './components/StatusBar';
+import { LocationBar } from './components/LocationBar';
 import { ConfigErrorBanner } from './components/ConfigErrorBanner';
 import { AutomationPausedBanner } from './components/AutomationPausedBanner';
 import { StateErrorBanner } from './components/StateErrorBanner';
@@ -65,7 +66,7 @@ import { useDesktopVersion } from './hooks/useDesktopVersion';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { MobileKeyBar } from './components/MobileKeyBar';
 import { PhoneDock } from './components/PhoneDock';
-import { PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
+import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from './lib/touch';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
 function AppInner({
@@ -78,6 +79,8 @@ function AppInner({
   const touch = useMediaQuery(TOUCH_QUERY);
   // Phones use PhoneDock instead of the key bar and status bar.
   const phone = useMediaQuery(PHONE_QUERY);
+  // Wider screens have the location bar on top instead of the status bar.
+  const desktop = !useMediaQuery(NARROW_QUERY) && !phone;
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
   const configPreview = useStore((s) => s.configPreview);
@@ -235,7 +238,7 @@ function AppInner({
     return () => recordSessionUse(activeSessionId);
   }, [activeSessionId]);
 
-  // Only the Panes view has a status bar or dock; the Agents view has no footer.
+  // Only windows have a footer (status bar, key bar, or dock); pages have none.
   const footerSessionId = agentsRoute ? null : activeSessionId;
 
   const effectiveConfig = settingsOpen ? (configPreview ?? config) : config;
@@ -253,8 +256,8 @@ function AppInner({
 
   // Layout: a flex column owning the viewport. The pane region (flex:1) holds the
   // persistent SessionPool underneath, the Agents view or an in-place settings
-  // overlay on top, and the other modal surfaces. In the Panes view, StatusBar sits below.
-  // Flexbox gives the region exactly "viewport minus status bar" — the same shape
+  // overlay on top, and the other modal surfaces. The location bar sits above on desktop; in a window on
+  // narrow screens, StatusBar sits below. Flexbox gives the region exactly "viewport minus bars" — the same shape
   // SessionView used to own, hoisted up one level so it survives navigation and
   // the keep-alive pool persists across session switches.
   return (
@@ -282,11 +285,17 @@ function AppInner({
       ) : null}
       <Layout
         header={
-          config?.config_error || config?.state_errors.length || config?.automation_pause ? (
+          desktop || config?.config_error || config?.state_errors.length || config?.automation_pause ? (
             <>
-              {config.config_error && <ConfigErrorBanner />}
-              {config.state_errors.length > 0 && <StateErrorBanner errors={config.state_errors} />}
-              {config.automation_pause && (
+              {desktop && (
+                // Where you are, on top of every page and window; it replaces the status bar here.
+                <LayoutHeader padding={0} hasDivider className="btm-toolbar-glass">
+                  <LocationBar route={agentsRoute} sessionId={activeSessionId} paneId={focusPaneId} send={send} />
+                </LayoutHeader>
+              )}
+              {config?.config_error && <ConfigErrorBanner />}
+              {!!config?.state_errors.length && <StateErrorBanner errors={config.state_errors} />}
+              {config?.automation_pause && (
                 <AutomationPausedBanner pause={config.automation_pause} team={config.team_url !== null} />
               )}
             </>
@@ -363,7 +372,7 @@ function AppInner({
           </LayoutContent>
         }
         footer={
-          footerSessionId ? (
+          footerSessionId && (!desktop || touch) ? (
             <LayoutFooter
               padding={0}
               // Phones' dock is cards over the wallpaper, not a bar.
@@ -377,7 +386,7 @@ function AppInner({
               ) : (
                 <>
                   {touch && <MobileKeyBar sessionId={footerSessionId} send={send} />}
-                  <StatusBar sessionId={footerSessionId} send={send} />
+                  {!desktop && <StatusBar sessionId={footerSessionId} send={send} />}
                 </>
               )}
             </LayoutFooter>

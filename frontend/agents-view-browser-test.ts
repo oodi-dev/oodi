@@ -1283,10 +1283,10 @@ try {
   await liveLink.click();
   await page.waitForURL(/\/live$/);
 
-  // Pages and windows share one frame: only a window has a status bar, and switching
+  // Pages and windows share one frame: only a window has its tools, and switching
   // between them keeps the shown pane's terminal and its socket.
   const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-  assert.equal(await toolbar.count(), 0, 'a page has a status bar');
+  assert.equal(await toolbar.count(), 0, 'a page has window tools');
   await toWindow();
   await page.waitForURL(/\/s\//);
   await toolbar.waitFor();

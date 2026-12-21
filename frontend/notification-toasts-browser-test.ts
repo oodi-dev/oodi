@@ -144,14 +144,14 @@ try {
     const finished = toasts(active).filter({ hasText: 'Claude finished' });
     assert.equal(await finished.getByRole('img', { name: 'attention' }).getAttribute('data-variant'), 'accent');
     assert.equal(await finished.getByRole('link', { name: 'PR #77' }).getAttribute('href'), link);
-    const unread = active.locator('[aria-label="Terminal controls"] [role="img"][aria-label^="Merged"]');
+    const unread = active.locator('[data-location-bar] [role="img"][aria-label^="Merged"]');
     assert.equal(await unread.getAttribute('data-variant'), 'success');
     const status = `${url}/api/panes/${otherPaneId}/agent-status`;
     assert.equal((await active.request.post(status, { headers, data: { state: 'blocked' } })).status(), 204);
     await settled(active);
     assert.equal(
       await active
-        .locator('[aria-label="Terminal controls"] [aria-label="Agent blocked"]')
+        .locator('[data-location-bar] [aria-label="Agent blocked"]')
         .getAttribute('data-variant'),
       'warning',
     );

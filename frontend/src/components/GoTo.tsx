@@ -30,6 +30,7 @@ import {
   type GoToState,
 } from '../lib/goTo';
 import { useRecentItems } from '../lib/recentAgents';
+import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
 import { sortSessions } from '../state/sessionMru';
 import { getSessionSort } from '../state/configDefaults';
@@ -413,45 +414,4 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
       {entry.state && <StateDot state={entry.state} narrow={narrow} />}
     </HStack>
   );
-}
-
-/** Opens a result: a page, or a window (and pane) through the control socket first. */
-function openPlace(ladder: Ladder, step: Step, send: (msg: ClientMessage) => void, navigate: (path: string) => void) {
-  const { allSessions, workspaces } = useStore.getState();
-  const showWindow = (windowId: string, paneId?: string) => {
-    for (const session of allSessions) {
-      const index = session.windows.findIndex((w) => w.id === windowId);
-      if (index < 0) continue;
-      // select_pane acts on the session's active window, so switch first.
-      send({ type: 'switch_window', session_id: session.id, index });
-      if (paneId) send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
-      return;
-    }
-  };
-  const place = step.place;
-  switch (place.kind) {
-    case 'workspace': {
-      const ws = workspaces.find((w) => w.id === place.id);
-      if (ws?.window_id && ws.phase !== 'cleaned_up') showWindow(ws.window_id);
-      break;
-    }
-    case 'window':
-      showWindow(place.id);
-      break;
-    case 'session': {
-      const session = allSessions.find((s) => s.id === place.id);
-      const plain = ladder.plainWindows(place.id);
-      const active = session?.windows[session.active_window]?.id;
-      const win = plain.find((w) => w.place.id === active) ?? plain[0];
-      if (win) showWindow(String(win.place.id));
-      break;
-    }
-    case 'pane': {
-      const id = place.id;
-      const win = allSessions.flatMap((s) => s.windows).find((w) => w.panes.some((p) => p.id === id));
-      if (win) showWindow(win.id, id);
-      break;
-    }
-  }
-  navigate(step.route);
 }

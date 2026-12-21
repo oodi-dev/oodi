@@ -899,15 +899,15 @@ popup_opacity: number,
  */
 popup_blur: number,
 /**
- * Background opacity of the side bar, status bar, and Agents view (0–1).
+ * Background opacity of the side bar, location and status bars, and pages (0–1).
  */
 toolbar_opacity: number,
 /**
- * Blur radius in pixels behind the side bar, status bar, and Agents view (0–80).
+ * Blur radius in pixels behind the side bar, location and status bars, and pages (0–80).
  */
 toolbar_blur: number,
 /**
- * Saturation multiplier behind the side bar, status bar, and Agents view (0–3).
+ * Saturation multiplier behind the side bar, location and status bars, and pages (0–3).
  */
 toolbar_saturate: number,
 /**
@@ -925,7 +925,7 @@ pane_switch_border_speed: number,
  */
 session_sort: SessionSort,
 /**
- * Sort order for the window list (status bar and nav).
+ * Sort order for the window tabs.
  */
 window_sort: WindowSort,
 /**

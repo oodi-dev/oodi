@@ -5,7 +5,7 @@ sidebar:
 ---
 
 Show key presses and oodi actions when recording a tutorial or demo.
-The overlay is off by default. Enable it per client with the status bar's
+The overlay is off by default. Enable it per client with the location bar's
 "Show pressed keys" button or `toggle-key-overlay` in the command palette. For scripted
 recordings, add `?keys` to the URL. The browser remembers the setting.
 

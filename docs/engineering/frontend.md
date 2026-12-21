@@ -33,7 +33,7 @@ bars. The active pane has a 2px line along its top, magenta while zoomed, which
 surfaces over a pane repeat as their top border. It is gray, the text color
 toward the background at 3:1 on panes and on the bars at either toolbar
 opacity, hovered and pressed (`activeLineColor` in `astryx-theme.ts`), not the
-accent; the status bar's current window tab
+accent; the current window tab (location bar or status bar)
 underlines in it too (`--btm-tab-line`), and `WindowThumbnail` frames the
 active pane in it (3:1 on dialogs too); with `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
@@ -160,7 +160,7 @@ Fonts: body text and headings use Geist Sans; the Astryx code role (and `Kbd`)
 uses the configured terminal font. Identifiers and code-like chrome go in
 `.btm-mono` (`index.css`), which also remaps `--font-family-body` and
 `--font-weight-normal` so Astryx inputs and menus inside follow the terminal
-font and weight. It covers the status bar, system stats, pane titles,
+font and weight. It covers the narrow status bar, system stats, pane titles,
 file browser, process viewer, Neovim surface, command palette labels, and
 session/window names; prose, labels, and descriptions stay sans.
 
@@ -168,7 +168,7 @@ Terminal geometry, live mirrors, and file previews retain specialized rendering.
 UI navigation must preserve terminal and socket lifetimes.
 
 Touch devices (`(pointer: coarse)`, `lib/touch.ts`, as wterm decides) get
-`MobileKeyBar` above the status bar. Its keys go through
+`MobileKeyBar` in the footer, above the status bar on narrow screens. Its keys go through
 `PaneTerminal.pressKey`, a synthetic keydown on wterm's textarea, so
 keybindings and wterm's encoding (kitty protocol, cursor modes) apply, or to
 Neovim's input when it has focus; taps
@@ -206,7 +206,7 @@ compacts to one scrolling row (`layout="row"`), Hide keyboard first.
 `useVisualViewport` sizes `#root` to the visual
 viewport, since iOS doesn't resize the layout for the keyboard. Swipes in
 alternate-screen or mouse-tracking programs become wheel events. Below 768px,
-the status bar's session button opens the side nav drawer (no top bar), its
+the status bar's session button opens the side nav drawer (no location bar), its
 tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
@@ -391,9 +391,10 @@ the pages' New buttons and the `new-*` actions set `newRequested`
 (`lib/newItem.ts`), which `AgentsView` opens once shown. Its three forms stay
 mounted behind a `TabList` while it's open, start over on each opening, and
 a submitting form keeps the dialog on it and open. Only windows have the app footer
-(status bar, key bar, `PhoneDock`); on narrow screens a page's header has a
-Menu button for the nav drawer, which hands the keyboard to the page picked
-in it. Pages have their own footer of the page's key hints
+(status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
+screens a page's header has its title, actions, and a Menu button for the nav
+drawer, which hands the keyboard to the page picked in it. Wider, the location
+bar shows them. Pages have their own footer of the page's key hints
 (`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
@@ -416,6 +417,33 @@ first step's siblings are places of its kind with nothing above them (all
 epics, tasks without an epic, live workspaces without a task or epic, all
 sessions); its parent is its kind's list page with it selected. A pane's route
 is its window's; selecting the pane is up to the caller.
+
+The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
+main area on desktop (not `NARROW_QUERY` or `PHONE_QUERY`), on every page and
+window, in `App`'s `LayoutHeader`. It replaces the status bar there: narrow
+screens keep `StatusBar` and phones `PhoneDock`. It is Astryx `Breadcrumbs`
+(the `Location` nav landmark, `›` separators); each crumb is a `BreadcrumbItem`
+whose `menu` lists its siblings as `DropdownMenuRadioItem`s (the crumb
+checked; state shapes as Go to's `entryBuilder` gives them, a session's
+window count), its kind's list page for a first step, and "Up a level". In a
+window the trail is the ladder path of the shown pane (`E38 › T264 › W281 ›
+.0 claude`, a pane by its number); a plain window's step is its session's
+window tabs (`WindowTabs` in `WindowControls.tsx`, a `role="group"` inside the
+landmark) listing only plain windows, numbered as `prefix 0`–`9` select them,
+so numbers may skip task windows. The bar's end holds the window's tools
+(`WindowTools`, the `Terminal controls` toolbar). On a page the trail is the
+page (its menu: the pages), then the ladder path of the item the URL selects
+(`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
+you, Workspaces). Pages portal their header's actions (filter, layout, New
+button) into the bar's end through `LocationActions`
+(`locationActionsSlot` in the store); `AgentsView`'s key handler takes keys
+from there as its own. Up a level (`upOf`): on a page, the crumb before; in a
+window, the nearest step above that isn't this window (a task, an epic, a
+windowless workspace), else the first step's list page with it selected
+(`ladder.parent`). Titles of steps above the last go to screen readers only
+below a 56rem bar (`@container`). Shared actions `parent` (`prefix
+Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
+tmux's pane menu key) go up a level and open the last step's menu.
 
 The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
 sessions went when the nav stopped listing them (E38). `/sessions/<name>`

@@ -21,6 +21,8 @@ const AGENTS_PAGE_LABELS: Record<string, string> = {
 const NAVIGATION_LABELS: Record<string, string> = {
   agents: 'Toggle last page and window',
   panes: 'Return to window',
+  parent: 'Up a level',
+  'location-menu': 'Location menu',
 };
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

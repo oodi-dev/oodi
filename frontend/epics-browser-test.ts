@@ -913,11 +913,10 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.press('(');
     await at(users[(start - 1 + users.length) % users.length]);
-    // Navigating to it works as for any session, and the status bar marks it.
+    // Navigating to it works as for any session, and the location bar marks it.
     await go(page, `/s/${encodeURIComponent(system.name)}`);
-    const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-    await toolbar.getByText('system', { exact: true }).waitFor();
-    // Narrow, it stays, as an icon.
+    await page.locator('[data-location-bar]').getByText('system', { exact: true }).waitFor();
+    // Narrow, the status bar marks it, as an icon.
     await page.setViewportSize({ width: 700, height: 900 });
     await waitForAsync(page, async () => {
       const token = document.querySelector('[role="toolbar"] .astryx-token[aria-label="system"]');

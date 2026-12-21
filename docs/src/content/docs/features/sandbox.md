@@ -60,7 +60,7 @@ inside the VM to install its hooks and skill. Automatic setup runs once per
 oodi version. Log in to each agent once in the VM. Sandboxed sessions share
 that login.
 
-The status bar's box button shows the instance's state, CPUs, memory, and
+The location bar's box button shows the instance's state, CPUs, memory, and
 disk, and starts, stops, restarts, or deletes it (`multipass delete --purge`),
 which you'd do to start over or apply new `[multipass]` settings. When the
 instance stops or is deleted, sandboxed panes stay open and offer to start or
@@ -132,7 +132,7 @@ copy = ["~/.config/fish"]   # into the instance's home when a pane starts
 ```
 
 All but `shell` and `copy` apply when oodi creates the instance. To change
-them later, delete it from the status bar (or run `multipass delete --purge
+them later, delete it from the location bar (or run `multipass delete --purge
 oodi-sandbox`); the next sandboxed pane creates it again.
 
 A `cloud-init` of your own replaces oodi's, which runs

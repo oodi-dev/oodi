@@ -26,6 +26,8 @@ import type { Appearance } from '../state/types';
 import type { AgentCli } from '../generated/protocol';
 import { Overlay, PickerItem } from '../state/types';
 import { paneIdsInOrder } from '../state/layout';
+import { ladderOf } from '../lib/ladder';
+import { openLastStepMenu, parentRoute } from '../lib/location';
 import { adjacentSession, SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
 import { sortWindows } from '../state/windowMru';
 import {
@@ -813,6 +815,16 @@ export function runAction(
     case 'choose-tree':
       // Go to takes over the keyboard while open (the hook early-returns on goToOpen below).
       store.setGoToOpen(true);
+      break;
+    case 'parent': {
+      // Up a level from the location bar's last step.
+      const route = parseAgentsPath(window.location.pathname);
+      const up = parentRoute(ladderOf(store), route, route ? null : paneId);
+      if (up) store.navigateFn?.(up);
+      break;
+    }
+    case 'location-menu':
+      if (!openLastStepMenu()) store.showToast('No location bar on this screen', 'info');
       break;
     case 'recent-windows':
       // The recent windows view owns the keyboard while open (the hook early-returns below).
