@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { command, focusName, launchBrowser, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, focusName, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -151,26 +151,34 @@ try {
     );
 
   await step('an empty query lists Recent; the place shown is selected', async () => {
+    // The window shown is recorded.
+    const shown = await session('alpha');
+    const alphaWindow = `window:${shown.windows[shown.active_window].id}`;
     await openGoTo();
-    assert.deepEqual(await rows(), []);
-    await dialog.getByText('Nothing recent', { exact: false }).waitFor();
+    await poll(async () => (await rows())[0] === alphaWindow, { message: 'the window shown is not recent' });
+    await expectSelected(alphaWindow);
     assert.equal(await context(), 'all kinds');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
 
-    // Opening pages makes them recent.
-    for (const id of [loose, frame]) {
-      await page.goto(`${url}/tasks/${id}`);
-      await page.locator(`[data-task-page="${id}"], [data-agents-view]`).first().waitFor();
+    // Opening pages makes them recent, once they have stayed a moment.
+    for (const [route, key] of [
+      [`/tasks/${loose}`, `task:${loose}`],
+      [`/tasks/${frame}`, `task:${frame}`],
+      [`/epics/${epic}`, `epic:${epic}`],
+      [`/tasks/${frame}`, `task:${frame}`],
+    ]) {
+      await page.goto(`${url}${route}`);
+      await page.locator('[data-agents-view]').waitFor();
+      await page.waitForFunction((key) => {
+        const first = JSON.parse(localStorage.getItem('oodi-recent') ?? '[]')[0];
+        return first && `${first.kind}:${first.id}` === key;
+      }, key);
     }
-    await page.goto(`${url}/epics/${epic}`);
-    await page.locator('[data-agents-view]').waitFor();
-    await page.goto(`${url}/tasks/${frame}`);
-    await page.locator('[data-agents-view]').waitFor();
     await settled(page);
     await openGoTo();
     assert.deepEqual(await heading(), ['Recent']);
-    assert.deepEqual(await rows(), [`task:${frame}`, `epic:${epic}`, `task:${loose}`]);
+    assert.deepEqual(await rows(), [`task:${frame}`, `epic:${epic}`, `task:${loose}`, alphaWindow]);
     await expectSelected(`task:${frame}`);
     // Its state is a gray shape with its label.
     const state = dialog.locator(`[data-go-to-row="task:${frame}"] [data-go-to-state]`);

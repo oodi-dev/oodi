@@ -1,14 +1,16 @@
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { Ladder, Step } from './ladder';
+import { openedSession } from './recent';
 
 /**
- * Opens a step: a page, or a window (and pane) through the control socket first; `route` overrides its route,
- * and a route that isn't a window's (a workspace's page) leaves the session's windows alone.
+ * Opens a ladder step: a page, or a window (and pane) through the control socket first, since a
+ * window's URL alone doesn't switch a session already shown. `route` overrides the step's; one that
+ * isn't a window's (a workspace's page) leaves the session's windows alone.
  */
 export function openPlace(
   ladder: Ladder,
-  step: Step,
+  step: Pick<Step, 'place' | 'route'>,
   send: (msg: ClientMessage) => void,
   navigate: (path: string) => void,
   route = step.route,
@@ -45,6 +47,7 @@ export function openPlace(
       const win = plain.find((w) => w.place.id === active) ?? plain[0];
       const id = win ? String(win.place.id) : active;
       if (id) showWindow(id);
+      openedSession(place.id, id ?? null);
       break;
     }
     case 'pane': {

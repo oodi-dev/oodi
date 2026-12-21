@@ -30,7 +30,7 @@ import {
   rememberAgentsRoute,
   sessionPath,
 } from './lib/views';
-import { recordRecent } from './lib/recentAgents';
+import { useRecordVisits } from './hooks/useRecordVisits';
 import { GoTo } from './components/GoTo';
 import { ConnectionBanner } from './components/ConnectionBanner';
 import { ShaderWallpaper, WallpaperImage } from './components/ShaderWallpaper';
@@ -146,8 +146,8 @@ function AppInner({
     const route = parseAgentsPath(location.pathname);
     if (!route) return;
     rememberAgentsRoute(location.pathname, route);
-    recordRecent(route);
   }, [location.pathname]);
+  useRecordVisits(location.pathname);
   // Mounted on first show and kept, hidden, like the session pool.
   const [agentsMounted, setAgentsMounted] = useState(agentsRoute !== null);
   if (agentsRoute && !agentsMounted) setAgentsMounted(true);

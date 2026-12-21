@@ -171,12 +171,12 @@ page. It lists:
   (`<prefix> + s`).
 - The pages below, each but Usage with a count. **Needs you**'s is amber.
 - **Commands**, your [commands](../configuration/commands.md).
-- **Recent**: the tasks and epics you opened last, only while the nav is
-  expanded.
+- **Recent**: the seven places you were last, at every level, with the
+  one you're at selected.
 
 Sessions aren't listed in the nav: they're on the [Sessions](#sessions)
-page, and in **Go to**. A window keeps its address, `/s/<session>/w/<window>`,
-and selects no item in the nav. `<prefix> + a` goes from a window to the page
+page, in **Go to**, and in **Recent**. A window keeps its address,
+`/s/<session>/w/<window>`, and selects no page in the nav. `<prefix> + a` goes from a window to the page
 you showed last and back, to the same session and window. Terminals keep
 running while a page is shown.
 
@@ -184,8 +184,9 @@ A page takes the whole height, but for the location bar on top and a bar at
 its bottom listing the page's keys; clicking or tapping one presses it. On a
 phone or narrow screen, the **Menu** button at the top left of a page opens
 the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
-nav shows the same items as icons, but not Recent, with **Needs you**'s
-count on its icon and the others' in each item's tooltip.
+nav shows the same items as icons, with **Needs you**'s count on its icon
+and the others' in each item's tooltip, and Recent as small tags under them;
+hover one for its name.
 
 Dots on **Tasks**, under its icon on the collapsed nav and before its count
 when it's expanded, show your running tasks at a glance: one dot per started
@@ -272,9 +273,14 @@ searches the tasks it lists. On a blocked task's details, where **Wait for**
 isn't in a form, `Cmd+Enter` in its open menu adds the highlighted task, as
 `Enter` does.
 
-Below, **Recent** lists the last tasks and epics you opened in this
-browser, with a dot for their state and their number, such as `T12` or
-`E3`.
+Below, **Recent** lists the places you were last in this browser: epics,
+tasks, workspaces, sessions, windows, and panes. Each row starts with its tag:
+`E3`, `T12`, `W7`, `:dev` for a window, `:dev.1` for a pane, or a terminal
+glyph for a session. A task's window counts as the task, and a workspace's
+as the workspace, so a place isn't listed twice; a pane counts once you move
+to it from the pane its window opened on. A session counts when you open it
+as a whole: its card on the Sessions page, or its row in **Go to** or
+Recent. Places that are gone drop out.
 
 Each page has its own address, so back, forward, and reload work, and you
 can bookmark one:

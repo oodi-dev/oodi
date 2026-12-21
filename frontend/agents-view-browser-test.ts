@@ -1257,7 +1257,10 @@ try {
   );
   for (const name of ['Panes', 'Agents', 'Switch session', 'Recent windows', 'New session'])
     assert.equal(await nav.getByRole('link', { name, exact: true }).or(nav.getByRole('button', { name, exact: true })).count(), 0, name);
-  assert.equal(await nav.locator('a[href^="/s/"]').count(), 0, 'the nav lists sessions');
+  // Windows show only as Recent places.
+  assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 0, 'the nav lists sessions');
+  const recentShown = await nav.locator('[data-recent-item]').count();
+  assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
   // Needs you lists tasks only, so a blocked agent outside a task doesn't count there.
   const blocked = agents.at(-1)!.id;
   const hook = await fetch(`${url}/api/panes/${blocked}/notify`, {
@@ -1268,7 +1271,7 @@ try {
   assert(hook.ok);
   await settled(page);
   assert.equal(await nav.locator('[data-page-count="needs-you"]').count(), 0, 'Needs you counts a standalone agent');
-  // A window is a place in the frame: no item is selected there.
+  // A window is a place in the frame: no page is selected there, only its Recent row.
   const toWindow = () =>
     page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1279,7 +1282,12 @@ try {
   await toWindow();
   await page.waitForURL(/\/s\//);
   await page.locator('[data-agents-view]').waitFor({ state: 'detached' });
-  assert.equal(await nav.locator('[aria-current="page"]').count(), 0, 'an item is selected in a window');
+  assert.equal(
+    await nav.locator('[aria-current="page"]:not([data-recent-item])').count(),
+    0,
+    'a page is selected in a window',
+  );
+  await nav.locator('[data-recent-item][aria-current="page"]').waitFor();
   await liveLink.click();
   await page.waitForURL(/\/live$/);
 
@@ -1449,7 +1457,8 @@ try {
     (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
     ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
   );
-  assert.equal(await nav.locator('[data-recent-item]').count(), 0, 'the rail lists Recent');
+  // Recent stays, as tags under the page icons.
+  assert((await nav.locator('[data-recent-item] [data-recent-column]').count()) > 0, 'the rail drops Recent');
   // Of the counts, the rail shows only Needs you's, and that only when nonzero.
   assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
   for (const name of ['Memory', 'Server home volume'])
