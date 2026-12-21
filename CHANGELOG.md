@@ -14,6 +14,14 @@ actions, saved state, and API types can change in any release.
   directly. It also lists tasks with pending agent requests during review
   and checks ([#561](https://github.com/oodi-dev/oodi/pull/561)).
 
+### Changed
+
+- **Sessions** cards keep names and live previews aligned even with many
+  windows. Click **+N** or press `+` to choose from the remaining windows.
+  Arrow keys bring the selected window into the row. After you kill a
+  session, the next selection scrolls into view
+  ([#554](https://github.com/oodi-dev/oodi/pull/554)).
+
 ### Fixed
 
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
