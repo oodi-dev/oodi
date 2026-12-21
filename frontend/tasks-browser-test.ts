@@ -342,6 +342,9 @@ try {
   const reviewer = readFileSync(path.join(agents, 'reviewer-pane'), 'utf8').trim();
   const detail = page.locator('[data-task-detail="1"]');
   await detail.getByText('Which greeting?').first().waitFor();
+  const requestBadge = page.locator('[data-task-row="1"]').getByText('Pending request');
+  await requestBadge.waitFor();
+  await detail.getByRole('button', { name: 'Go to agent' }).waitFor();
   // The waiting reviewer's terminal, under the actions, at the detail's full width inside its padding.
   const panel = detail.locator(`[data-task-agent-panel="${reviewer}"]`);
   const agentBox = detail.locator(`[data-task-agent="${reviewer}"]`);
@@ -739,6 +742,8 @@ try {
     30_000,
   );
   await detail.getByText('Done; no pull request').first().waitFor();
+  await requestBadge.waitFor({ state: 'detached' });
+  assert.equal(await detail.getByRole('button', { name: 'Go to agent' }).count(), 0);
   // The terminal followed the steps to the implementer's pane.
   const implementerPane = ((await tasks(page))[0] as unknown as { implementer_pane: string }).implementer_pane;
   await detail.locator(`[data-task-agent="${implementerPane}"] [data-pane-terminal]`).waitFor();
@@ -1840,6 +1845,23 @@ try {
   const dismiss = stallDetail.getByRole('button', { name: 'Dismiss', exact: true });
   await dismiss.waitFor({ timeout: 30_000 });
   assert.equal(stallTask().attention?.reason, 'question');
+  const recovery = stallDetail.locator('[data-task-details]');
+  const stopped = recovery.getByText('The agent stopped without reporting (Review 1)', { exact: true });
+  await stopped.waitFor();
+  assert.equal((await recovery.innerText()).match(/stopped without reporting/g)?.length, 1);
+  const message = 'I compared both parsers.\nThe first is faster on small inputs.';
+  await page.evaluate(async ({ id, message }) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { tasks } = useStore.getState();
+    useStore.setState({ tasks: tasks.map((task: Task) => task.id === id
+      ? { ...task, attention: { ...task.attention, message } } : task) });
+  }, { id: Number(stallId), message });
+  await recovery.getByText(/I compared both parsers/).waitFor();
+  assert(await stopped.isVisible());
+  assert.equal(await page.locator(`[data-task-row="${stallId}"]`).getByText('Pending request').count(), 0);
+  await recovery.locator('[data-task-destructive]').getByRole('button', { name: 'Cancel task' }).waitFor();
+  await recovery.getByRole('button', { name: 'Go to agent' }).click();
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-task-agent]'));
   await dismiss.click();
   await dismiss.waitFor({ state: 'detached' });
   await stallDetail.getByRole('button', { name: 'Remind to report', exact: true }).waitFor({ state: 'detached' });
