@@ -87,14 +87,14 @@ pushed. Resolve and commit them, then retry."
     Ok(true)
 }
 
-/// Refuses a worktree left mid-rebase, whose HEAD isn't the branch's.
+/// Refuses a worktree left mid-rebase, whose HEAD isn't the branch's. One
+/// Git can't read is left to `branch` to refuse.
 pub async fn not_rebasing(worktree: &Path) -> Result<(), String> {
     for dir in ["rebase-merge", "rebase-apply"] {
-        let path = git(
-            worktree,
-            &["rev-parse", "--path-format=absolute", "--git-path", dir],
-        )
-        .await?;
+        let path = ["rev-parse", "--path-format=absolute", "--git-path", dir];
+        let Ok(path) = git(worktree, &path).await else {
+            return Ok(());
+        };
         if Path::new(&path).exists() {
             return Err(
                 "The worktree is in the middle of a rebase, so nothing was committed or \
@@ -127,13 +127,12 @@ pushes to it, so oodi didn't overwrite them. Fetch and merge them in the worktre
 `git pull --no-rebase origin {quoted}`, then retry."
         )
     };
-    match (push_over(worktree, &refname, commit, lease).await, lease) {
+    let lease = match (push_over(worktree, &refname, commit, lease).await, lease) {
         (Ok(()), _) => return track(worktree, branch).await,
         (Err(e), _) if !rejected(&e) => return Err(e),
         (Err(_), None) => return Err(changed()),
-        (Err(_), Some(_)) => {}
-    }
-    let lease = lease.unwrap_or_default();
+        (Err(_), Some(lease)) => lease,
+    };
     let listed = git(worktree, &["ls-remote", "origin", &refname]).await?;
     let tip = listed.lines().find_map(|line| {
         let (sha, name) = line.split_once('\t')?;
@@ -195,10 +194,9 @@ async fn track(worktree: &Path, branch: &str) -> Result<(), String> {
 }
 
 async fn is_ancestor(worktree: &Path, commit: &str, of: &str) -> bool {
-    !of.is_empty()
-        && git(worktree, &["merge-base", "--is-ancestor", commit, of])
-            .await
-            .is_ok()
+    git(worktree, &["merge-base", "--is-ancestor", commit, of])
+        .await
+        .is_ok()
 }
 
 /// The remote has commits the push would drop: not a fast-forward, or not
@@ -557,6 +555,8 @@ mod tests {
         assert_eq!(tip(&work, "292-x").await, c);
     }
 
+    /// POSIX quoting, run through `sh`.
+    #[cfg(unix)]
     #[tokio::test]
     async fn the_recovery_command_quotes_the_branch() {
         let branch = "292-fix-$HOME'x";

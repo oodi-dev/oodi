@@ -288,26 +288,8 @@ count: the implementer merges the PR's current base (`baseRefName`), up to 3
 times in a row. Failed polls are retried. `finish` refuses a worktree on a branch that isn't
 the task's (`owns_branch`: its own, or, before its PR, that renamed by its
 reflog), and cleanup deletes no other. `finish` also refuses a worktree mid-rebase
-(`not_rebasing`) or with unresolved conflicts (`commit_leftovers`).
-
-Pushes (`git::push`) send the exact commit `finish` recorded, not HEAD,
-which may have moved, and set the branch's upstream in its config. The
-first push is a plain fast-forward. Later ones use
-`--force-with-lease=refs/heads/<branch>:<commit>` against what oodi last
-pushed to that branch (`Task::pushed`, branch and commit, saved with the task
-and set on every successful push), so an agent's rebase, amend, or reset of
-pushed commits goes through. The lease is never the PR's head, which may be
-someone else's push. If the lease fails, oodi reads the remote's tip: if the
-worktree has merged it (and it isn't an ancestor of oodi's last push), oodi
-pushes a fast-forward leased on that tip. Otherwise it refuses, without git's
-hints: new commits ask the user to run `git pull --no-rebase origin
-'refs/heads/<branch>'` (shell-quoted) and retry; a branch moved back to an
-older commit asks for `git reset --keep <tip>`; a deleted branch asks the
-user to push it. oodi never brings back commits someone dropped.
-Every prompt for a step that commits (implement, fix, a reviewer's fixes,
-self-review, fix checks, resolve conflicts) still tells agents not to
-rebase, amend, or reset pushed commits and to merge the base instead
-(`PUSHED`), as rewrites lose review history. The runner works on snapshots, so what
+(`not_rebasing`) or with unresolved conflicts (`commit_leftovers`). The runner
+works on snapshots, so what
 it writes back checks the task is still where it was (`finishing`, `attend`,
 `mark_launched`). A merge passes `--match-head-commit` and only
 sets `merge_requested_at`, as GitHub may queue it; the task is merged once a
@@ -327,6 +309,26 @@ exempt (`TaskCaller::runs_in`), never by name, so the runner exempts nothing.
 live. Errors, which are logged, saved and sent, use `safe`
 (`PopupCommand::summary`: the program or script, no arguments). An upgrade
 doesn't hand commands over: the process's name stands in.
+
+Pushes (`git::push`) send the exact commit `finish` recorded, not HEAD,
+which may have moved, and set the branch's upstream in its config. The
+first push is a plain fast-forward. Later ones use
+`--force-with-lease=refs/heads/<branch>:<commit>` against what oodi last
+pushed to that branch (`Task::pushed`, branch and commit, saved with the task
+and set on every successful push), so an agent's rebase, amend, or reset of
+pushed commits goes through. The lease is never the PR's head, which may be
+someone else's push. If the lease fails, oodi reads the remote's tip: if the
+worktree has merged it (and it isn't an ancestor of oodi's last push), oodi
+pushes a fast-forward leased on that tip. Otherwise it refuses, without git's
+hints: new commits ask the user to run `git pull --no-rebase origin
+'refs/heads/<branch>'` (shell-quoted) and retry; a branch moved back to an
+older commit asks for `git reset --keep <tip>`; a deleted branch asks the
+user to push it. oodi never brings back commits someone dropped.
+
+Every prompt for a step that commits (implement, fix, a reviewer's fixes,
+self-review, fix checks, resolve conflicts) still tells agents not to
+rebase, amend, or reset pushed commits and to merge the base instead
+(`PUSHED`), as rewrites lose review history.
 
 A request the queue dropped (`pr_queued`) is cleared. The auto-merge it may
 turn on (`merge_armed`) is turned off before a fix and on cancel (`disarm`).
