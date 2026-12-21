@@ -44,6 +44,17 @@ Code's `navigator.clipboard` reads, so in the macOS desktop app Cmd+V in its ter
 skips VS Code and takes the Edit menu's paste. Don't grant the webview clipboard access:
 WebKit's preferences and WebView2's permission let any frame read it without a gesture.
 
+`shut_down_editor` (`vscode::stop`) kills the server's process group, and
+`editor_shut_down` closes the surface in every client. VS Code's integrated
+terminals and what runs in them stop; the next start opens a fresh shell
+without their history. Hot exit keeps unsaved edits in the browser, so they
+come back at the next start only in the browser that made them; VS Code for
+the web auto-saves after a delay by default (`files.autoSave`). The UI's two
+routes, `shut-down-vscode` and the status bar's **Shut down**, ask first and
+say this (`lib/shutDownVscode.ts`). The action asks only if `/api/editors`
+says VS Code runs; otherwise the server's "VS Code isn't running" error
+stands. The CLI, REST API, and MCP don't ask.
+
 The extension in `extras/vscode` is embedded and installed into the profile's
 extensions on each start, registered in VS Code's `extensions.json` (the
 server ignores `--builtin-extensions-dir`) under a folder named with a hash of

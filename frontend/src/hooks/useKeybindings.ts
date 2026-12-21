@@ -69,6 +69,7 @@ import {
 } from '../lib/views';
 import { agentsViewBinds, currentKeyView, runsInAgents } from '../lib/viewKeys';
 import { routeEpic } from '../lib/newItem';
+import { shutDownVscode } from '../lib/shutDownVscode';
 
 /** How long the display-panes (prefix + q) number overlay stays up, in ms. */
 const DISPLAY_PANES_MS = 1500;
@@ -1051,8 +1052,10 @@ export function runAction(
       break;
     }
     case 'shut-down-neovim':
+      send({ type: 'shut_down_editor', editor: 'neovim' });
+      break;
     case 'shut-down-vscode':
-      send({ type: 'shut_down_editor', editor: action === 'shut-down-neovim' ? 'neovim' : 'vscode' });
+      void shutDownVscode(send);
       break;
     case 'toggle-chat': {
       const win = session?.windows[session.active_window];
