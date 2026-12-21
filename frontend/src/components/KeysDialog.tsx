@@ -25,6 +25,7 @@ const AGENTS_PAGES = [
   'agents-epics',
   'agents-tasks',
   'agents-workspaces',
+  'agents-sessions',
   'agents-live',
   'agents-usage',
 ];
