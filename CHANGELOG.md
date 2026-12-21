@@ -20,8 +20,7 @@ actions, saved state, and API types can change in any release.
 
 - Draft image names appear beside the preview so they stay clear of chat
   permission buttons
-  ([T343](https://github.com/oodi-dev/oodi/pulls?q=head%3A343-chat-attachment-names)).
-
+  ([#563](https://github.com/oodi-dev/oodi/pull/563)).
 - Small chat panes keep permission and question actions in view. Use **Inspect
   request** to read the full command and reason, and **Chat settings** to
   change the model, effort or mode. Plans start folded in small panes.

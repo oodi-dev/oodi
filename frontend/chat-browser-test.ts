@@ -450,14 +450,15 @@ async function checkRequestFocus(page: Page) {
       const remove = chat.getByRole('button', { name: `Remove ${filename}`, exact: true });
       if (permission) {
         await page.keyboard.type('unsent ');
-        await input.evaluate(async (el, name) => {
+        const paste = (files: string[]) => input.evaluate(async (el, names) => {
           const clipboardData = new DataTransfer();
           const canvas = new OffscreenCanvas(1, 1);
           canvas.getContext('2d');
           const png = await canvas.convertToBlob();
-          clipboardData.items.add(new File([png], name, { type: 'image/png' }));
+          for (const name of names) clipboardData.items.add(new File([png], name, { type: 'image/png' }));
           el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-        }, filename);
+        }, files);
+        await paste([filename]);
         await image.waitFor();
         const deny = card.getByRole('button', { name: 'Deny', exact: true });
         const tip = page.getByRole('tooltip').filter({ hasText: filename });
@@ -486,11 +487,35 @@ async function checkRequestFocus(page: Page) {
           assert.deepEqual(await hit(deny), point);
           if (decide) await page.mouse.click(point.x, point.y);
         };
+        const compact = [[243, 335], [360, 200], [173, 335]];
         await inspect();
-        for (const [width, height] of [[243, 335], [360, 200], [173, 335]]) {
+        for (const [width, height] of compact) {
           await atChatSize(chat, width, height, () => inspect(answer === 'Deny' && width === 173));
         }
         await page.mouse.move(0, 0);
+        if (answer === 'Allow once') {
+          const extra = ['Screenshot 2026-12-21 at 10.15.23.png', 'Screenshot 2026-12-21 at 10.15.24.png', 'c.png'];
+          await paste(extra);
+          await chat.getByAltText('c.png').waitFor();
+          const drawer = chat.locator('.astryx-chat-composer-drawer');
+          const row = drawer.locator('[data-chat-images]');
+          for (const [width, height] of compact) {
+            await atChatSize(chat, width, height, async () => {
+              await checkChatLayout(chat, buttons, 12);
+              assert.equal((await drawer.boundingBox())!.height, 36);
+              assert(await row.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth),
+                `Draft images overflow at ${width}×${height}`);
+              for (const name of [filename, ...extra]) {
+                const box = (await chat.getByAltText(name).boundingBox())!;
+                await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+                await settled(page);
+                await hit(chat.getByRole('button', { name: `Remove ${name}`, exact: true }));
+                await hit(deny);
+              }
+              await page.mouse.move(0, 0);
+            });
+          }
+        }
       }
       if (answer !== 'Deny') {
         if (answer === 'Amber') {
@@ -516,6 +541,14 @@ async function checkRequestFocus(page: Page) {
           await hit(remove);
           await page.keyboard.press('Enter');
         } else {
+          // Without a request the 64px thumbnails can require horizontal scrolling.
+          await atChatSize(chat, 243, 335, async () => {
+            await settled(page);
+            const row = chat.locator('[data-chat-images]');
+            assert(await row.evaluate(el => el.scrollWidth > el.clientWidth && el.offsetHeight === 64 &&
+              getComputedStyle(el).scrollbarWidth === 'none'));
+          });
+          await settled(page);
           const box = (await image.boundingBox())!;
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await settled(page);

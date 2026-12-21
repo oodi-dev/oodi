@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   PureComponent,
   useImperativeHandle,
@@ -1839,18 +1840,23 @@ function Composer({
         drawer={
           images.length > 0 ? (
             <ChatComposerDrawer label="Images">
-              <HStack gap={2} className="w-full overflow-x-auto [contain:inline-size]">
+              <HStack
+                data-chat-images
+                gap={1}
+                vAlign="center"
+                className="w-full overflow-x-auto [contain:inline-size] [scrollbar-width:none]"
+              >
                 {images.map((image, i) => (
-                  <HStack key={i} gap={1} vAlign="center" className="max-w-full shrink-0">
+                  <Fragment key={i}>
                     <Thumbnail
                       src={image.url}
                       alt={image.name}
                       onRemove={() => setImages((prev) => prev.filter((_, j) => j !== i))}
                     />
-                    <Text size="sm" className="overflow-x-auto whitespace-nowrap [scrollbar-width:thin]">
+                    <Text size="sm" className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap [scrollbar-width:thin]">
                       {image.name}
                     </Text>
-                  </HStack>
+                  </Fragment>
                 ))}
               </HStack>
             </ChatComposerDrawer>
