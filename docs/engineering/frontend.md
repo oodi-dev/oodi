@@ -123,7 +123,8 @@ you count), and errors stay red. Each is Astryx's `StatusDot` with
 dot's ink, the surface color (`shapeDot`); `astryx-theme.test.ts` checks the
 gray against it. Its `label` names the state; beside text that says it, the
 dot is `aria-hidden`, and the nav's Recent rows end their names with it. Agent
-status tokens are gray, yellow while blocked, with the shape as `endContent`;
+status tokens and chat surfaces' state tokens are gray, yellow while they
+need the user, with the shape as `endContent`;
 Draft and Blocked badges take the dashed ring as their `icon`; epics show
 theirs beside their status. The phone minimap draws agents' shapes in its
 number's color, cut with its fill, by setting the two tokens on the dot's

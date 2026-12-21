@@ -50,6 +50,9 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { Token } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { shapeDot, type StateShape } from '../lib/stateShapes';
+import { getAnimations } from '../state/configDefaults';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import {
   ChevronLeft,
@@ -525,23 +528,33 @@ function effortItems(effort: string | null, efforts: string[], onPick: (effort: 
   }));
 }
 
+/** A state token's shape: the label names the state, so the dot is hidden. */
+function shaped(shape: StateShape, label: string, pulse = false) {
+  return <StatusDot {...shapeDot(shape)} label={label} aria-hidden isPulsing={pulse} />;
+}
+
 function StateToken({ view, connected }: { view: ChatView | null; connected: boolean }) {
+  const animate = useStore((s) => getAnimations(s.config));
   if (!connected) return <Token size="sm" color="gray" label="Reconnecting…" />;
   if (!view) return null;
   if (!view.live) return <Token size="sm" color="gray" label="Ended" />;
-  if (view.pending.length) return <Token size="sm" color="yellow" label="Needs you" />;
-  if (view.running) return <Token size="sm" color="blue" label="Working" />;
+  if (view.pending.length)
+    return <Token size="sm" color="yellow" label="Needs you" endContent={shaped('attention', 'Needs you', animate)} />;
+  if (view.running) return <Token size="sm" color="gray" label="Working" endContent={shaped('working', 'Working')} />;
   const background = backgroundSummary(view.background);
   if (background) {
     const tasks = view.background.map((task) => task.description).filter(Boolean);
-    const token = <Token size="sm" color="blue" label={`Waiting on ${background}`} data-chat-waiting />;
+    const label = `Waiting on ${background}`;
+    const token = (
+      <Token size="sm" color="gray" label={label} endContent={shaped('pending', label)} data-chat-waiting />
+    );
     return tasks.length ? <Tooltip content={tasks.join(' · ')}>{token}</Tooltip> : token;
   }
   const last = view.lastTurn?.reason;
   if (view.pause) return <Token size="sm" color="yellow" label="Paused" />;
   if (last === 'usage_limit') return <Token size="sm" color="yellow" label="Usage limit" />;
   if (last === 'error' || last === 'limit') return <Token size="sm" color="red" label="Failed" />;
-  return <Token size="sm" color="gray" label="Ready" />;
+  return <Token size="sm" color="gray" label="Ready" endContent={shaped('done', 'Ready')} />;
 }
 
 /** Long words (paths, URLs) break rather than widen the row past the chat. */

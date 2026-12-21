@@ -172,7 +172,9 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('control border', token('border-emphasized'), surfaces, 3);
   check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
   // State shapes cut a neutral StatusDot's plate with its ink.
-  check('state shape', token('icon-secondary'), { ink: token('background-surface') }, 3);
+  check('state shape', token('icon-secondary'), { ink: token('background-surface'), 'gray token': token('background-gray') }, 3);
+  // Amber in a blocked agent's yellow token.
+  check('needs you shape', token('text-warning'), { 'yellow token': token('background-yellow') }, 3);
   check('slider thumb', (components!.slider!.base as Fills)['--color-accent'], { track: token('track') }, 3);
   return list;
 }
