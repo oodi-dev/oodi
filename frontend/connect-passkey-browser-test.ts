@@ -260,6 +260,12 @@ try {
   );
   assert(reuse === 401, `a used enrollment code answered ${reuse}`);
 
+  // A second enrollment with the same authenticator cannot succeed by retrying.
+  await page.goto(cli('connect-enroll'));
+  await page.getByRole('button', { name: 'Create a passkey' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Sign in with it instead.' }).waitFor();
+  assert(await page.locator('#enroll').isHidden(), 'duplicate enrollment still actionable');
+
   // The sign-in page's own address, signed in: home, not a reload loop.
   await page.goto(`${origin}/connect/login`);
   await page.waitForURL(`${origin}/`);
@@ -271,11 +277,28 @@ try {
   // Booted first: an app still starting when cookies clear reloads itself.
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
 
+  // A failed session check must leave the sign-in button working.
+  await context.clearCookies();
+  await page.route('**/connect/session', (route) => route.abort(), { times: 1 });
+  await page.goto(`${origin}/connect/login`);
+  await page.getByRole('alert').filter({ hasText: 'Check your connection' }).waitFor();
+  await signIn(page).click();
+  await page.waitForURL(`${origin}/`);
+  await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
+
   // Signed out, a deep link shows the sign-in page, then opens what it asked for.
   await context.clearCookies();
   const deep = `${origin}/s/0`;
   await page.setViewportSize({ width: 320, height: 568 });
+  // Hold the automatic check until a keyboard press starts manual sign-in.
+  const release = Promise.withResolvers<void>();
+  await page.route('**/connect/session', async (route) => {
+    await release.promise;
+    await route.fulfill({ status: 204 });
+  }, { times: 1 });
+  const checking = page.waitForRequest('**/connect/session');
   await page.goto(deep);
+  await checking;
   await page.getByRole('heading', { name: 'Sign in to oodi on localhost' }).waitFor();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
@@ -285,7 +308,10 @@ try {
   }
   await page.keyboard.press('Tab');
   assert(await signIn(page).evaluate((button) => button.matches(':focus-visible')), 'sign-in lacks keyboard focus');
+  const start = page.waitForRequest('**/connect/passkeys/login/start');
   await page.keyboard.press('Enter');
+  await start;
+  release.resolve();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
   // The app then adds the active window to the address.

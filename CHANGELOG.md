@@ -12,8 +12,7 @@ actions, saved state, and API types can change in any release.
 
 - Sign-in and pairing pages fit narrow screens and explain how to replace unusable
   links. Spent team invites are caught before you enter your name and email
-  ([T332](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A332-entry-pages)).
-
+  ([#560](https://github.com/oodi-dev/oodi/pull/560)).
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).

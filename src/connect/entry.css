@@ -68,5 +68,5 @@ button, .button {
 button.secondary { background: transparent; color: inherit; border-color: var(--edge) }
 button:disabled { opacity: .6; cursor: default }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
-[role=alert], .error { color: var(--error); border-left: 3px solid; padding-left: .75rem }
+[role=alert] { color: var(--error); border-left: 3px solid; padding-left: .75rem }
 #status:empty { margin: 0 }

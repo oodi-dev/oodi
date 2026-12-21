@@ -11,7 +11,7 @@ const endpoints = () => ({
 
 const showStatus = (text, error = false) => {
   const status = document.getElementById('status');
-  status.classList.toggle('error', error);
+  status.setAttribute('role', error ? 'alert' : 'status');
   status.textContent = text;
 };
 
@@ -78,12 +78,17 @@ function credentialJSON(credential) {
 }
 
 function failed(error) {
-  const message = error.name === 'NotAllowedError'
-    ? 'The passkey prompt was dismissed. Try again.'
-    : error.status && error.status < 500
-      ? error.message
-      : 'Could not complete sign-in. Check your connection and try again.';
-  showStatus(message, true);
+  if (error.name === 'NotAllowedError') {
+    showStatus('The passkey prompt was dismissed. Try again.', true);
+  } else if (error.name === 'InvalidStateError') {
+    showStatus('This device already has a passkey for this server. Sign in with it instead.', true);
+  } else if (error instanceof DOMException) {
+    showStatus('Could not use this passkey. Try another passkey or device.', true);
+  } else if (error.status && error.status < 500) {
+    showStatus(error.message, true);
+  } else {
+    showStatus('Could not complete sign-in. Check your connection and try again.', true);
+  }
 }
 
 async function enroll(button, fragment) {
@@ -107,7 +112,7 @@ async function enroll(button, fragment) {
       location.replace('/');
     } catch (error) {
       failed(error);
-      if (error.status === 401) button.hidden = true;
+      if (error.status === 401 || error.name === 'InvalidStateError') button.hidden = true;
       else button.disabled = false;
     }
   });
@@ -145,16 +150,10 @@ async function login(button) {
   // `?reauth` asks for a fresh sign-in even with a session, as changes over
   // the relay require.
   const reauth = new URLSearchParams(location.search).has('reauth');
-  // A Strict cookie stays home on cross-site navigations (a link from chat):
-  // if this browser is signed in after all, a same-site reload sends it.
   const api = endpoints();
-  if (!reauth && (await fetch(api.session, { cache: 'no-store' })).status === 204) {
-    const note = document.getElementById('signed-in');
-    if (note && new URLSearchParams(location.search).has('link')) stillSignedIn(note);
-    else proceed();
-    return;
-  }
+  let signingIn = false;
   button.addEventListener('click', async () => {
+    signingIn = true;
     button.disabled = true;
     showStatus('');
     try {
@@ -176,6 +175,19 @@ async function login(button) {
       button.disabled = false;
     }
   });
+
+  // A same-site reload sends a Strict cookie omitted on cross-site navigation.
+  // Once a user starts signing in, ignore even a late success or network error.
+  if (reauth) return;
+  try {
+    const response = await fetch(api.session, { cache: 'no-store' });
+    if (signingIn || response.status !== 204) return;
+    const note = document.getElementById('signed-in');
+    if (note && new URLSearchParams(location.search).has('link')) stillSignedIn(note);
+    else proceed();
+  } catch (error) {
+    if (!signingIn) failed(error);
+  }
 }
 
 // Where this page was headed, if anywhere, for the provider to return to.
@@ -201,7 +213,10 @@ function linkAccount(link) {
       const { url } = await post(endpoints().link, { link, then: headedTo() });
       location.assign(url);
     } catch (error) {
-      failed(error);
+      // Use the fixed SSO guidance even when a proxy supplied the body.
+      if (error.status === 503) showStatus("The identity provider can't be reached. Try again later.", true);
+      else if (error.status === 500) showStatus("oodi couldn't finish signing you in. Ask an admin to check its log.", true);
+      else failed(error);
       // The passkey sign-in expired: only another gets further.
       if (error.status === 401) show(false);
     }
@@ -276,7 +291,10 @@ async function join(form, fragment) {
     form.hidden = true;
     showStatus('This invite was used, revoked, or has expired. Ask an admin for a new one.', true);
   };
-  if (!code) return unavailable();
+  if (!code) {
+    showStatus('This page has no invite code. Open the original invite link again, or ask an admin for a new one.', true);
+    return;
+  }
 
   // join_start checks the invite before rejecting the empty profile (400).
   // No ceremony starts. Only a definitive refusal rules out submitting.

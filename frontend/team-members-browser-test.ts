@@ -109,6 +109,12 @@ try {
     await addAuthenticator(again);
     await again.goto(link);
     await again.getByLabel('Your name').waitFor();
+    await again.reload();
+    await again.getByRole('alert').filter({ hasText: 'Open the original invite link again' }).waitFor();
+    assert(await again.locator('#join').isHidden());
+    await again.goto('about:blank');
+    await again.goto(link);
+    await again.getByLabel('Your name').waitFor();
     await cy.setViewportSize({ width: 320, height: 568 });
     await cy.goto(link);
     assert(!new URL(cy.url()).hash, 'the code stayed in the address');
@@ -138,7 +144,7 @@ try {
     await again.getByLabel('Your name').fill('Mallory');
     await again.getByLabel('Email').fill('m@example.com');
     await again.getByRole('button', { name: 'Create your passkey' }).click();
-    const spent = again.getByText('This invite was used, revoked, or has expired.', { exact: false });
+    const spent = again.getByRole('alert').filter({ hasText: 'This invite was used, revoked, or has expired.' });
     await spent.waitFor();
     assert(await again.locator('#join').isHidden());
     // A fresh visit needs no profile entry.

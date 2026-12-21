@@ -1211,6 +1211,7 @@ impl Team {
     ) -> Result<(String, serde_json::Value), Refusal> {
         self.admit(client)?;
         self.takes_invites()?;
+        // The join page sends a blank profile first. Check the invite before profile validation.
         let invite = self
             .store()
             .pending_invite(&request.code, session::now())
@@ -2117,6 +2118,31 @@ mod tests {
             "extensions": {},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn blank_profile_checks_the_invite_without_spending_it() {
+        let dir = temp();
+        let team = team(&dir);
+        let code = team
+            .store()
+            .invite(Role::Member, None, session::now())
+            .unwrap();
+        let check = |code: &str| {
+            team.join_start(
+                JoinStart {
+                    code: code.into(),
+                    name: String::new(),
+                    email: String::new(),
+                },
+                Client::Unknown,
+            )
+            .unwrap_err()
+            .0
+        };
+        assert_eq!(check(&code), StatusCode::BAD_REQUEST);
+        assert!(team.store().pending_invite(&code, session::now()).is_some());
+        assert_eq!(check("bogus"), StatusCode::UNAUTHORIZED);
     }
 
     /// An invite's enrollment can't finish as the first admin's, which
