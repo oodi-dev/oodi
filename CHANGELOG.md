@@ -14,7 +14,7 @@ actions, saved state, and API types can change in any release.
   for the selected item. Tap **Filter** to narrow the list or **Search** in
   Files to find names and contents. Keyboard navigation resumes when you
   finish or cancel a rename
-  ([T335](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A335-touch-file-actions)).
+  ([#559](https://github.com/oodi-dev/oodi/pull/559)).
 
 ## [0.0.261] - 2026-12-21
 

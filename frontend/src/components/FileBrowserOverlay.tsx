@@ -185,6 +185,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   // Touch screens type filters into an input, which opens the keyboard.
   const filterInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const pressStartedInPrompt = useRef(false);
   const { sidebarRatio, onDividerPointerDown } = useSidebarResize(rootRef, DEFAULT_SIDEBAR_RATIO);
 
   const handleCommitModalOpenChange = useCallback((open: boolean) => {
@@ -444,6 +445,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     st.setFocusedIndex(Math.max(index, 0));
   }, [store]);
 
+  function browseFolder(path: string) {
+    if (isFilterActive) closeFileFilter();
+    void navigate(path);
+  }
+
   // Close the log filter, keeping the focused commit selected in the full list.
   const closeLogFilter = useCallback(() => {
     const st = store.getState();
@@ -554,6 +560,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         if (gen !== gitGenRef.current) return;
         const payload = resp.payload as { status: GitStatusResult };
         store.getState().setGitStatus(payload.status);
+        setPreviewShown(false);
         if (deleted !== null && store.getState().gitDiff?.path === deleted) store.getState().setGitDiff(null);
       } catch (e) {
         console.error(`${type} failed:`, e);
@@ -626,30 +633,20 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [fileSend, currentPath, sessionId, applyGitChange],
   );
 
-  const trashFile = useCallback(
-    async (paths: string[]) => {
+  const removeFiles = useCallback(
+    async (paths: string[], permanent: boolean) => {
+      const type = permanent ? 'delete_file' : 'trash_file';
+      let removed = false;
       for (const path of paths) {
         try {
-          await fileSend('trash_file', { root: currentPath, path });
+          await fileSend(type, { root: currentPath, path });
+          removed = true;
         } catch (e) {
-          console.error('trash_file failed:', e);
+          useStore.getState().showToast(e instanceof Error ? e.message : String(e), 'error');
         }
       }
-      store.getState().clearSelection();
-      await navigate(currentPath);
-    },
-    [fileSend, currentPath, navigate, store],
-  );
-
-  const deleteFile = useCallback(
-    async (paths: string[]) => {
-      for (const path of paths) {
-        try {
-          await fileSend('delete_file', { root: currentPath, path });
-        } catch (e) {
-          console.error('delete_file failed:', e);
-        }
-      }
+      if (!removed) return;
+      setPreviewShown(false);
       store.getState().clearSelection();
       await navigate(currentPath);
     },
@@ -964,11 +961,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       }
 
       if (pendingRename) {
-        if (e.key === 'Escape' || e.key === 'Enter') e.stopPropagation();
         if (e.key === 'Escape') {
+          e.stopPropagation();
           e.preventDefault();
           store.getState().setPendingRename(null);
-        } else if (e.key === 'Enter') {
+        } else if (e.key === 'Enter' && document.activeElement === renameInputRef.current) {
+          e.stopPropagation();
           e.preventDefault();
           commitRename(renameValue);
         }
@@ -1021,11 +1019,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         if (e.key === 'y' || e.key === 'Y') {
           const { paths, permanent } = pendingDelete;
           setPendingDelete(null);
-          if (permanent) {
-            deleteFile(paths);
-          } else {
-            trashFile(paths);
-          }
+          removeFiles(paths, permanent);
         } else if (e.key === 'n' || e.key === 'N') {
           setPendingDelete(null);
         }
@@ -1611,8 +1605,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     gitRunAll,
     gitDiscard,
     gitCommit,
-    trashFile,
-    deleteFile,
+    removeFiles,
     pendingDiscard,
     pendingDelete,
     narrow,
@@ -1720,10 +1713,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         selectPane();
         if (!(event.target instanceof HTMLInputElement)) rootRef.current?.focus();
       }}
+      onPointerDownCapture={(event) => {
+        // Dragging out of an input sends the click to a common ancestor.
+        pressStartedInPrompt.current = !!(event.target as Element).closest('[data-file-hints]');
+      }}
       onClickCapture={(event) => {
         const target = event.target as Element;
         if (moreActions && !target.closest('[data-file-actions]')) setMoreActions(false);
-        if (prompting && !target.closest('[data-file-hints]')) {
+        if (prompting && !(event.detail && pressStartedInPrompt.current) && !target.closest('[data-file-hints]')) {
           store.getState().setPendingRename(null);
           setPendingDelete(null);
           setPendingDiscard(null);
@@ -1830,7 +1827,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
                 <FileTree
                   onActions={touch && !editing ? () => setMoreActions(true) : undefined}
                   fileSend={fileSend}
-                  onNavigate={navigate}
+                  onNavigate={browseFolder}
                   onPreview={narrow ? showPreview : undefined}
                 />
               </VStack>
@@ -1921,6 +1918,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           onExpand={setMoreActions}
           press={pressHint}
           closeQuery={closeQuery}
+          onBrowse={browseFolder}
         />
       ) : (
         <HStack
@@ -1951,12 +1949,17 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
               />
               {touch ? (
                 <HStack gap={2} className="btm-sans ml-auto" style={DEFAULT_TYPE_SCALE}>
-                  <Button className="min-h-11" label="Cancel" onClick={() => pressHint('esc')} />
-                  <Button className="min-h-11" variant="primary" label="Rename" onClick={() => pressHint('enter')} />
+                  <Button className="min-h-11" label="Cancel" onClick={() => store.getState().setPendingRename(null)} />
+                  <Button
+                    className="min-h-11"
+                    variant="primary"
+                    label="Rename"
+                    onClick={() => commitRename(renameValue)}
+                  />
                 </HStack>
               ) : (
                 <>
-                  <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
+                  <KeyHint keys={['enter']} label="confirm" onPress={() => commitRename(renameValue)} />
                   <KeyHint keys={['esc']} label="cancel" onPress={pressHint} />
                 </>
               )}

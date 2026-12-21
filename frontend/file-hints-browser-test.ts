@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts file-hints-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -310,12 +310,20 @@ try {
     await expectRowInView('files after empty filter', '[data-index]', `zz-${LONG}`);
   });
 
-  await step('clicking outside rename cancels and restores navigation', async () => {
+  await step('dragging out of rename keeps the draft, clicking outside cancels', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open('files');
     await page.keyboard.press('r');
     const rename = page.getByRole('textbox', { name: 'Rename' });
     await rename.fill('cancel-me');
+    const { x, y, height } = (await rename.boundingBox())!;
+    await page.mouse.move(x + 12, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + 100, y - 60, { steps: 5 });
+    await page.mouse.up();
+    await settled(page);
+    assert(await rename.isVisible(), 'dragging to select text keeps rename open');
+    assert.equal(await rename.inputValue(), 'cancel-me');
     await page.locator('[data-index="1"]').click();
     await rename.waitFor({ state: 'detached' });
     await page.keyboard.press('j');
@@ -375,6 +383,18 @@ try {
     await touch.setViewportSize(viewport);
     await touch.emulateMedia({ colorScheme: viewport.width === 390 ? 'dark' : 'light' });
 
+    await step(`${size} Browse enters the filtered folder in Files`, async () => {
+      await openBrowser(touch, 'files');
+      await action('Filter').tap();
+      const filter = dialog.getByRole('textbox', { name: 'Filter' });
+      await filter.fill('nested');
+      await dialog.locator('[data-index]').filter({ hasText: 'file-01' }).waitFor({ state: 'detached' });
+      await checkActions('Browse', 'Insert path', 'Close filter');
+      await action('Browse').tap();
+      await filter.waitFor({ state: 'detached' });
+      await selected('[data-index]').filter({ hasText: 'directory' }).waitFor();
+    });
+
     await step(`${size} touch file actions and keyboard recovery`, async () => {
       await openBrowser(touch, 'files');
       await touch.keyboard.press('G');
@@ -391,6 +411,14 @@ try {
       assert.equal(await input.inputValue(), `zz-${LONG}`);
       await checkActions('Cancel', 'Rename');
       await action('Cancel').tap();
+      await action('Rename').tap();
+      await input.fill('zz-should-not-exist.txt');
+      await touch.keyboard.press('Tab');
+      assert(await action('Cancel').evaluate((el) => document.activeElement === el));
+      await touch.keyboard.press('Enter');
+      await input.waitFor({ state: 'detached' });
+      assert(!existsSync(path.join(repo, 'zz-should-not-exist.txt')));
+      assert(existsSync(path.join(repo, `zz-${LONG}`)));
       await touch.keyboard.press('j');
       await files.filter({ hasText: 'nested' }).waitFor();
       await action('Actions for nested').tap();
@@ -438,6 +466,37 @@ try {
     });
   }
 
+  await touch.setViewportSize({ width: 390, height: 844 });
+  const back = action('Back to list');
+  await step('discarding a change from its preview returns to the list', async () => {
+    await openBrowser(touch, 'git');
+    const change = dialog.locator('[data-git-index]', { hasText: 'file-07.txt' });
+    await change.tap();
+    await back.waitFor();
+    await action('Discard').tap();
+    await dialog.getByText('Discard changes to file-07.txt?', { exact: true }).waitFor();
+    await action('Discard').tap();
+    await change.waitFor({ state: 'detached' });
+    await dialog.locator('[data-git-index]', { hasText: 'file-08.txt' }).waitFor();
+    assert(!(await back.isVisible()));
+    assert.equal(readFileSync(path.join(repo, 'file-07.txt'), 'utf8'), 'one\n');
+  });
+
+  await step('deleting a file from its preview returns to the list', async () => {
+    await openBrowser(touch, 'files');
+    const file = dialog.locator('[data-index]', { hasText: 'file-05.txt' });
+    await file.tap();
+    await back.waitFor();
+    await action('More').tap();
+    await action('Delete').tap();
+    await dialog.getByText('Permanently delete file-05.txt?', { exact: true }).waitFor();
+    await action('Delete').tap();
+    await file.waitFor({ state: 'detached' });
+    await selected('[data-index]').filter({ hasText: 'nested' }).waitFor();
+    assert(!(await back.isVisible()));
+    assert(!existsSync(path.join(repo, 'file-05.txt')));
+  });
+
   await step('touch rename keeps the new name selected and restores navigation', async () => {
     await openBrowser(touch, 'files');
     await touch.keyboard.press('G');
@@ -448,6 +507,29 @@ try {
     await files.filter({ hasText: 'zz-renamed.txt' }).waitFor();
     await touch.keyboard.press('j');
     await files.filter({ hasText: 'nested' }).waitFor();
+  });
+  await step('a failed trash operation keeps the same preview', async () => {
+    // Never send a test file to the host's Trash.
+    await touch.routeWebSocket(/\/ws\/files/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { type, id } = JSON.parse(message.toString());
+        if (type === 'trash_file') {
+          socket.send(JSON.stringify({ type: 'error', id, payload: { message: 'Trash unavailable' } }));
+        } else server.send(message);
+      });
+    });
+    await openBrowser(touch, 'files');
+    await dialog.locator('[data-index]', { hasText: 'file-06.txt' }).tap();
+    await back.waitFor();
+    await action('Trash').tap();
+    await action('Move to trash').tap();
+    await touch.getByText('Trash unavailable', { exact: true }).first().waitFor();
+    await settled(touch);
+    assert(await back.isVisible());
+    await action('Trash').tap();
+    await dialog.getByText('Move to trash file-06.txt?', { exact: true }).waitFor();
+    await action('Cancel').tap();
   });
   assert.deepEqual(errors, []);
   console.log('PASS file and Git actions fit small windows and restore keyboard navigation');

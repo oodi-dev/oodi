@@ -29,6 +29,7 @@ interface TouchActionsProps {
   onExpand: (open: boolean) => void;
   press: (key: string) => void;
   closeQuery: () => void;
+  onBrowse: (path: string) => void;
 }
 
 /** Commands share the keyboard handler, including its confirmations. */
@@ -44,6 +45,7 @@ export function TouchActions({
   onExpand,
   press,
   closeQuery,
+  onBrowse,
 }: TouchActionsProps) {
   const currentPath = useFileStore((s) => s.currentPath);
   const isFilterActive = useFileStore((s) => s.isFilterActive);
@@ -63,8 +65,12 @@ export function TouchActions({
   const more: Action[] = [];
   const maximize: Action = [previewFullscreen ? 'Show list' : 'Maximize', 'm'];
 
+  const path = entry && joinPath(currentPath, entry.name);
+  const open: Action =
+    searchMode === 'off' && entry?.is_dir && path ? ['Browse', () => onBrowse(path)] : ['Open', 'enter'];
+
   if (isFilterActive || searchMode !== 'off') {
-    if (!isGitMode && hasResult) primary.push(['Open', 'enter'], ['Insert path', 'ctrl+enter']);
+    if (!isGitMode && hasResult) primary.push(open, ['Insert path', 'ctrl+enter']);
     primary.push([isFilterActive ? 'Close filter' : 'Exit search', closeQuery]);
   } else if (isGitMode) {
     if (gitView === 'status' && gitStatus?.is_repo) {
@@ -96,12 +102,11 @@ export function TouchActions({
       more.push(['Less context', '-'], ['More context', '+'], [`Reset (${diffContext})`, '0']);
     }
   } else {
-    const path = entry && joinPath(currentPath, entry.name);
     if (selectedPaths.size) {
       primary.push(['Copy', 'y'], ['Cut', 'x'], ['Trash', 'd']);
       more.push(['Clear selection', useFileStore.getState().clearSelection]);
     } else if (entry) {
-      primary.push([entry.is_dir ? 'Browse' : 'Open', entry.is_dir ? 'l' : 'enter'], ['Rename', 'r'], ['Trash', 'd']);
+      primary.push(open, ['Rename', 'r'], ['Trash', 'd']);
       more.push(['Copy', 'y'], ['Cut', 'x']);
     } else {
       primary.push(['Add', 'a'], ['Up', 'h']);

@@ -222,7 +222,10 @@ vertically. Keep actions synchronized with the focused entry, Git section
 and selection. Use `usePressHint` to run the same keyboard commands during
 the tap so text fields can open the iOS keyboard. Inline prompts restore
 focus to the overlay when they close. Destructive actions name the target
-and require confirmation. See `file-hints-browser-test.ts` for Chromium
+and require confirmation. A successful removal or discard returns a phone
+preview to the list. Browse clears the file filter and enters a directory
+in Files. Enter on a directory changes the shell's working directory.
+See `file-hints-browser-test.ts` for Chromium
 in both orientations and `mobile-browser-test.ts` for WebKit on iPhone.
 
 Headers on narrow screens cut nothing down to 320px (`phone-views-browser-test.ts`
