@@ -9,7 +9,6 @@ import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
 import { windowOwners } from './paneOwners';
 import type { PaneGit } from '../state/types';
-import type { RecentItem } from './recentAgents';
 import { parseAgentsPath } from './views';
 
 /** What a kind prefix narrows Go to to; `session` includes sessions' plain windows. */
@@ -356,7 +355,8 @@ export interface GoToList {
 export function goToList(
   ladder: Ladder,
   data: GoToData,
-  recent: RecentItem[],
+  /** Recent places (`recentPlaces`). */
+  recent: Place[],
   scope: GoToScope,
   raw: string,
 ): GoToList {
@@ -388,8 +388,7 @@ export function goToList(
     };
   }
   if (!kind && !text) {
-    const places = recent.map((item): Place => ({ kind: item.kind, id: item.id }));
-    return { heading: 'Recent', results: rank(narrow(places), ''), context: 'all kinds' };
+    return { heading: 'Recent', results: rank(narrow(recent), ''), context: 'all kinds' };
   }
   const results = rank(narrow(candidates(ladder, data, kind)), text);
   return {
@@ -425,6 +424,15 @@ export const sameScope = (a: GoToScope, b: GoToScope) => {
   return false;
 };
 
+/** A URL path segment decoded, or null if its escapes are malformed. */
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
 /** The place a URL shows: a task, epic, or workspace page, or a window. */
 export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Place | null {
   const route = parseAgentsPath(pathname);
@@ -437,10 +445,15 @@ export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Plac
   }
   const match = /^\/s\/([^/]+)(?:\/w\/([^/]+))?/.exec(pathname);
   if (!match) return null;
-  const session = sessions.find((s) => s.name === decodeURIComponent(match[1]));
+  // A malformed escape names nothing; the router sends it elsewhere.
+  const sessionName = decodeSegment(match[1]);
+  const windowName = match[2] === undefined ? undefined : decodeSegment(match[2]);
+  if (sessionName === null || windowName === null) return null;
+  const session = sessions.find((s) => s.name === sessionName);
   if (!session) return null;
-  const win = match[2]
-    ? session.windows.find((w) => w.name === decodeURIComponent(match[2]))
-    : session.windows[session.active_window];
+  const win =
+    windowName !== undefined
+      ? session.windows.find((w) => w.name === windowName)
+      : session.windows[session.active_window];
   return win ? { kind: 'window', id: win.id } : { kind: 'session', id: session.id };
 }

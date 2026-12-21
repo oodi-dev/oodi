@@ -43,7 +43,8 @@ import {
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
-import { recentRows } from './src/lib/recentAgents';
+import { recentRows } from './src/lib/recent';
+import { createLadder } from './src/lib/ladder';
 import type { EpicView } from './src/generated/protocol';
 
 test('agent choices follow the protocol capabilities in order', () => {
@@ -840,6 +841,13 @@ test("a task's state: merged is a ring, merging still works, and needs you comes
 test('recent rows name their state, also where two share a shape', () => {
   const epic = (id: number, state: 'open' | 'closed') => ({ id, title: `Epic ${id}`, state }) as EpicView;
   const tasks = [task(1, { phase: 'draft' }), task(2, { phase: 'blocked' }), task(3, { epic: 1 })];
+  const state = {
+    epics: [epic(1, 'open'), epic(2, 'open'), epic(3, 'closed')],
+    tasks,
+    workspaces: [],
+    allSessions: [],
+    agentPanes: new Set<string>(),
+  };
   const rows = recentRows(
     [
       { kind: 'task', id: 1 },
@@ -849,10 +857,10 @@ test('recent rows name their state, also where two share a shape', () => {
       { kind: 'epic', id: 2 },
       { kind: 'epic', id: 3 },
     ],
-    tasks,
-    [epic(1, 'open'), epic(2, 'open'), epic(3, 'closed')],
+    createLadder(state),
+    { ...state, sessions: [], memberNames: new Map() },
   );
-  expect(rows.map(({ ref, shape, state }) => [ref, shape, state])).toEqual([
+  expect(rows.map(({ label, state }) => [label, state?.shape, state?.label])).toEqual([
     ['T1', 'pending', 'Draft'],
     ['T2', 'pending', 'Blocked'],
     ['E1', 'working', 'Open'],

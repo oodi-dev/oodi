@@ -23,13 +23,13 @@ import {
   parseQuery,
   childScope,
   KIND_NAMES,
-  placeOfPath,
   type GoToData,
   type GoToResult,
   type GoToScope,
   type GoToState,
 } from '../lib/goTo';
-import { useRecentItems } from '../lib/recentAgents';
+import { currentPlaces, recentPlaces, useRecentItems, withCurrent } from '../lib/recent';
+import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
 import { sortSessions } from '../state/sessionMru';
 import { getSessionSort } from '../state/configDefaults';
@@ -75,7 +75,7 @@ function GoToPalette({ send }: Props) {
   const agentPanes = useStore((s) => s.agentPanes);
   const memberNames = useStore((s) => s.memberNames);
   const sessionSort = getSessionSort(useStore((s) => s.config));
-  const recent = useRecentItems();
+  const recentItems = useRecentItems();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const narrow = useMediaQuery(NARROW_QUERY);
@@ -83,6 +83,12 @@ function GoToPalette({ send }: Props) {
   const pressHint = usePressHint(dialogRef);
 
   const ladder = ladderOf({ epics, tasks, workspaces, allSessions, agentPanes });
+  // The nav's Recent, current place included, unabridged.
+  const current = useMemo(
+    () => withCurrent(recentPlaces(recentItems, ladder, workspaces), currentPlaces(ladder, pathname, allSessions)),
+    [recentItems, ladder, workspaces, pathname, allSessions],
+  );
+  const recent = current.places;
   // Sorted once per opening and change: MRU order lives outside the store.
   const sessions = useMemo(() => sortSessions(allSessions, sessionSort), [allSessions, sessionSort]);
   const data = useMemo<GoToData>(
@@ -92,11 +98,9 @@ function GoToPalette({ send }: Props) {
 
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<GoToScope>(null);
-  // What to select once the list for the next query or scope shows: the URL's place on opening.
+  // What to select once the list for the next query or scope shows: the current place on opening, as Recent has it.
   const [select] = useState<{ current: string | null }>(() => {
-    const here = placeOfPath(pathname, allSessions);
-    const step = here && ladder.step(here);
-    return { current: step ? entryId(step.place) : null };
+    return { current: current.selected ? entryId(current.selected) : null };
   });
 
   const list = useMemo(() => goToList(ladder, data, recent, scope, query), [ladder, data, recent, scope, query]);
@@ -413,45 +417,4 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
       {entry.state && <StateDot state={entry.state} narrow={narrow} />}
     </HStack>
   );
-}
-
-/** Opens a result: a page, or a window (and pane) through the control socket first. */
-function openPlace(ladder: Ladder, step: Step, send: (msg: ClientMessage) => void, navigate: (path: string) => void) {
-  const { allSessions, workspaces } = useStore.getState();
-  const showWindow = (windowId: string, paneId?: string) => {
-    for (const session of allSessions) {
-      const index = session.windows.findIndex((w) => w.id === windowId);
-      if (index < 0) continue;
-      // select_pane acts on the session's active window, so switch first.
-      send({ type: 'switch_window', session_id: session.id, index });
-      if (paneId) send({ type: 'select_pane', session_id: session.id, pane_id: paneId });
-      return;
-    }
-  };
-  const place = step.place;
-  switch (place.kind) {
-    case 'workspace': {
-      const ws = workspaces.find((w) => w.id === place.id);
-      if (ws?.window_id && ws.phase !== 'cleaned_up') showWindow(ws.window_id);
-      break;
-    }
-    case 'window':
-      showWindow(place.id);
-      break;
-    case 'session': {
-      const session = allSessions.find((s) => s.id === place.id);
-      const plain = ladder.plainWindows(place.id);
-      const active = session?.windows[session.active_window]?.id;
-      const win = plain.find((w) => w.place.id === active) ?? plain[0];
-      if (win) showWindow(String(win.place.id));
-      break;
-    }
-    case 'pane': {
-      const id = place.id;
-      const win = allSessions.flatMap((s) => s.windows).find((w) => w.panes.some((p) => p.id === id));
-      if (win) showWindow(win.id, id);
-      break;
-    }
-  }
-  navigate(step.route);
 }
