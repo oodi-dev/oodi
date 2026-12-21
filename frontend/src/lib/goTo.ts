@@ -432,7 +432,8 @@ export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Plac
     if (route.taskId != null) return { kind: 'task', id: route.taskId };
     if (route.epicId != null) return { kind: 'epic', id: route.epicId };
     if (route.workspaceId != null) return { kind: 'workspace', id: route.workspaceId };
-    return null;
+    const session = route.sessionName != null && sessions.find((s) => s.name === route.sessionName);
+    return session ? { kind: 'session', id: session.id } : null;
   }
   const match = /^\/s\/([^/]+)(?:\/w\/([^/]+))?/.exec(pathname);
   if (!match) return null;
