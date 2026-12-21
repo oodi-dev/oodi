@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- **Sessions** cards keep names and live previews aligned even with many
+  windows. Click **+N** or press `+` to choose from the remaining windows.
+  Arrow keys bring the selected window into the row. After you kill a
+  session, the next selection scrolls into view
+  ([#554](https://github.com/oodi-dev/oodi/pull/554)).
 - In team mode, appearance, animations, dark and light schemes, and terminal
   fonts now stay in your browser. Choose **Use server defaults** in Settings
   to follow the team’s choices again

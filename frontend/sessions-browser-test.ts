@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import { webkit, type Page } from 'playwright';
 import {
   command,
   expectActionKeys,
@@ -88,8 +88,52 @@ const openSessions = async (page: Page) => {
   await settled(page);
 };
 
+function insideScroller(el: Element) {
+  const box = el.getBoundingClientRect();
+  const scroller = el.closest('[data-page-section]')!.getBoundingClientRect();
+  return box.top >= scroller.top && box.bottom <= scroller.bottom;
+}
+
+async function checkCards(page: Page, columns: number) {
+  await settled(page);
+  const boxes = await page.locator('[data-session-card]').evaluateAll((cards) =>
+    cards.map((card) => {
+      const { left, width, height } = card.firstElementChild!.getBoundingClientRect();
+      const preview = card.querySelector('[data-session-previews]')!.getBoundingClientRect();
+      const controls = card.querySelector('[data-session-windows]')!;
+      const tiles = [...card.querySelectorAll('[data-session-thumbnail]')];
+      return {
+        left,
+        width,
+        height,
+        preview: preview.height,
+        ratios: tiles.map((tile) => {
+          const rect = tile.getBoundingClientRect();
+          return rect.width / rect.height;
+        }),
+        rows: new Set([...controls.querySelectorAll('button')].map((b) => b.getBoundingClientRect().top)).size,
+        fits: controls.scrollWidth <= controls.clientWidth,
+        active: tiles.some(
+          (tile) =>
+            tile.getAttribute('data-session-thumbnail') ===
+            controls.querySelector('[data-active-window]')?.getAttribute('data-session-window'),
+        ),
+      };
+    }),
+  );
+  assert.equal(new Set(boxes.map((box) => box.left)).size, columns);
+  for (const box of boxes) {
+    const details = JSON.stringify(box);
+    assert(box.width >= 319 && box.width <= 421, details);
+    assert(Math.abs(box.height - boxes[0].height) <= 1, details);
+    assert(Math.abs(box.preview - boxes[0].preview) <= 1, details);
+    assert(box.active && box.ratios.every((r) => r >= 1.6 && r <= 2.4), details);
+    assert(box.fits && box.rows === 1, details);
+  }
+}
+
 const browser = await launchBrowser();
-const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
 try {
   const errors: string[] = [];
@@ -101,6 +145,13 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const { config, allSessions } = useStore.getState();
     return config?.session_sort === 'alphabetical' && allSessions.length > 0;
+  });
+
+  await step('a single session keeps a compact column', async () => {
+    await openSessions(page);
+    await checkCards(page, 1);
+    await go(page, '/s/0');
+    await page.waitForURL(/\/s\/0\//);
   });
 
   let alpha!: SessionSnapshot;
@@ -161,6 +212,7 @@ try {
       .locator('[data-session-meta]')
       .filter({ hasText: /^2 windows/ })
       .waitFor();
+    await checkCards(page, 3);
     // Monochrome: no gradient tiles.
     const gradients = await page
       .locator('#page-sessions *')
@@ -388,6 +440,14 @@ try {
       proj.windows[proj.active_window].id,
     );
     assert.equal(await page.locator('[data-page-title]').textContent(), 'Sessions');
+    // Returning through the list must allow the same deep link again.
+    await go(page, '/sessions');
+    await settled(page);
+    await pressKey(page, 'ArrowLeft');
+    assert.notEqual(await focusedWindow(page), proj.windows[proj.active_window].id);
+    await go(page, '/sessions/proj');
+    await settled(page);
+    assert.equal(await focusedWindow(page), proj.windows[proj.active_window].id);
     // From a window too, by an encoded name.
     await command(page, { type: 'create_session', name: 'two words' });
     const two = (await named(page, 'two words'))!;
@@ -424,13 +484,221 @@ try {
     );
   });
 
+  let many!: SessionSnapshot;
+  await step('one to four previews and overflow share the same card geometry', async () => {
+    const long = 'customer-onboarding-dashboard-experiments';
+    for (const [name, count] of [
+      [long, 2],
+      ['four', 4],
+      ['many', 13],
+      ['three', 3],
+      ['web', 1],
+    ] as const) {
+      await command(page, { type: 'create_session', name });
+      const session = (await named(page, name))!;
+      for (let i = 1; i < count; i++) {
+        await command(page, { type: 'create_window', session_id: session.id });
+        await command(page, {
+          type: 'rename_window',
+          session_id: session.id,
+          name:
+            i === 1
+              ? 'storybook-and-visual-regression'
+              : i === 2
+                ? 'another-long-window-for-comparison'
+                : `worker-${i}`,
+        });
+      }
+      assert.equal(await card(page, session.id).locator('[data-session-thumbnail]').count(), Math.min(count, 4));
+    }
+    many = (await named(page, 'many'))!;
+    assert.equal(await page.locator('[data-session-group="yours"] [data-session-card]').count(), 9);
+    await checkCards(page, 4);
+    const header = card(page, (await named(page, long))!.id);
+    assert(
+      await header
+        .locator('[data-session-name]')
+        .evaluate((el) => el.clientWidth >= (el.scrollWidth * 29) / el.textContent!.length),
+    );
+    assert(await header.locator('[data-session-meta]').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await checkCards(page, 3);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await checkCards(page, 2);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  });
+
+  await step('the initial selection clears the hints across groups', async () => {
+    const proj = (await named(page, 'proj'))!;
+    await go(page, '/s/proj');
+    await page.waitForURL(/\/s\/proj\//);
+    await openSessions(page);
+    assert.equal(await focusedWindow(page), proj.windows[proj.active_window].id);
+    assert(
+      await card(page, proj.id).evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return (
+          box.top >= el.closest('[data-page-section]')!.getBoundingClientRect().top &&
+          box.bottom <= document.querySelector('[data-page-hints]')!.parentElement!.getBoundingClientRect().top
+        );
+      }),
+      'initial selection clipped',
+    );
+  });
+
+  await step('arrows reveal every window, Escape restores the selection and Enter opens it', async () => {
+    await go(page, '/sessions/many');
+    const panel = card(page, many.id);
+    const active = many.windows[12].id;
+    await panel.locator(`[data-session-window="${active}"]:focus`).waitFor();
+    for (let i = 11; i >= 0; i--) {
+      await pressKey(page, 'ArrowLeft');
+      const button = panel.locator('[data-session-window]:focus');
+      assert.equal(await focusedWindow(page), many.windows[i].id);
+      assert(await button.isVisible());
+      assert(await panel.locator(`[data-session-thumbnail="${active}"]`).isVisible());
+    }
+    for (let i = 1; i <= 7; i++) await pressKey(page, 'ArrowRight');
+    const more = panel.getByRole('button', { name: '10 more windows in many' });
+    assert.equal(await more.textContent(), '+10');
+    assert.equal(await focusedWindow(page), many.windows[7].id);
+    await expectPageHints(page, ['+: more windows']);
+    for (const open of [() => pressKey(page, 'Shift+Equal'), () => more.click()]) {
+      await open();
+      await page.getByRole('menuitem', { name: '6 worker-6' }).waitFor();
+      await pressKey(page, 'Escape');
+      await panel.locator(`[data-session-window="${many.windows[7].id}"]:focus`).waitFor();
+    }
+    await pressKey(page, 'Enter');
+    await page.waitForURL(/\/s\/many\/w\/worker-7$/);
+  });
+
+  await step('the overflow menu opens windows outside the button row', async () => {
+    await openSessions(page);
+    const panel = card(page, many.id);
+    await panel.locator('[data-session-overflow]').click();
+    await page.getByRole('menuitem', { name: '11 worker-11' }).waitFor();
+    const items = page.getByRole('menuitem');
+    assert.deepEqual(
+      await items.allTextContents(),
+      many.windows.flatMap((w, i) => ([0, 1, 7].includes(i) ? [] : [`${i} ${w.name}`])),
+    );
+    await page.getByRole('menuitem', { name: '11 worker-11' }).click();
+    await page.waitForURL(/\/s\/many\/w\/worker-11$/);
+    await openSessions(page);
+    assert.equal(await focusedWindow(page), many.windows[11].id);
+  });
+
+  await step('clicking an inactive pane in a preview selects that pane', async () => {
+    const win = many.windows[11];
+    const pane = win.panes[0];
+    await command(page, { type: 'split', session_id: many.id, pane_id: pane.id, direction: 'v' });
+    const preview = card(page, many.id).locator(`[data-session-thumbnail="${win.id}"]`);
+    await preview.click({ position: { x: 20, y: 20 } });
+    await page.waitForURL(/\/s\/many\/w\/worker-11$/);
+    await settled(page);
+    const updated = (await named(page, 'many'))!.windows[11];
+    assert.equal(updated.panes[updated.active_pane].id, pane.id);
+    await openSessions(page);
+  });
+
+  await step('a long button stays under the pointer when an overflow window had focus', async () => {
+    const panel = card(page, many.id);
+    await command(page, { type: 'switch_window', session_id: many.id, index: 0 });
+    await pressKey(page, 'ArrowRight');
+    assert.equal(await focusedWindow(page), many.windows[12].id);
+    const button = panel.locator(`[data-session-window="${many.windows[1].id}"]`);
+    // The pressed style scales the button, so compare its layout box.
+    const box = () =>
+      button.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
+    const before = await box();
+    const { x, y, width, height } = (await button.boundingBox())!;
+    await page.mouse.move(x + width - 5, y + height / 2);
+    await page.mouse.down();
+    await settled(page);
+    const during = await box();
+    await page.mouse.up();
+    await settled(page);
+    assert.deepEqual(during, before);
+    await page.waitForURL(/\/s\/many\/w\/storybook-and-visual-regression$/);
+    await openSessions(page);
+  });
+
+  await step('keyboard focus reveals only cut labels', async () => {
+    const tooltip = page.getByRole('tooltip');
+    await pressKey(page, 'ArrowLeft');
+    assert.equal(await focusedWindow(page), many.windows[0].id);
+    assert.equal(await tooltip.count(), 0);
+    await pressKey(page, 'ArrowRight');
+    await tooltip.filter({ hasText: '1 storybook-and-visual-regression' }).waitFor();
+  });
+
+  await step('pressing a different card keeps the target still when its extra hint would wrap', async () => {
+    await page.setViewportSize({ width: 768, height: 510 });
+    await go(page, '/sessions/0');
+    await settled(page);
+    const button = card(page, many.id).locator(`[data-session-window="${many.windows[0].id}"]`);
+    await button.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    await settled(page);
+    const { x, y, width, height } = (await button.boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await settled(page);
+    const during = (await button.boundingBox())!;
+    await page.mouse.up();
+    assert(Math.abs(during.y - y) < 1, `button moved from ${y} to ${during.y}`);
+    await page.waitForURL(`${url}/s/many/w/${encodeURIComponent(many.windows[0].name)}`);
+    await openSessions(page);
+  });
+
+  await step('a rename that reorders the cards keeps the selected overflow window visible', async () => {
+    await page.setViewportSize({ width: 1440, height: 510 });
+    await settled(page);
+    for (let i = 0; i < 5; i++) await pressKey(page, 'ArrowRight');
+    const selected = card(page, many.id).locator(`[data-session-window="${many.windows[5].id}"]:focus`);
+    await selected.waitFor();
+    await pressKey(page, 'm');
+    const prompt = page.getByRole('dialog', { name: 'Rename session' });
+    await prompt.getByRole('textbox', { name: 'Name' }).fill('zzz');
+    await page.keyboard.press('Enter');
+    await prompt.waitFor({ state: 'hidden' });
+    await selected.waitFor();
+    await settled(page);
+    assert(await selected.evaluate(insideScroller), 'renamed selection clipped');
+    await command(page, { type: 'rename_session', session_id: many.id, name: many.name });
+  });
+
+  await step('killing a card far down the page shows the replacement selection', async () => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await command(page, { type: 'create_session', name: 'zz-last' });
+    await go(page, '/sessions/zz-last');
+    const last = card(page, (await named(page, 'zz-last'))!.id);
+    await last.locator('[data-session-window]:focus').waitFor();
+    await pressKey(page, 'x');
+    await page.getByRole('alertdialog', { name: 'Kill session "zz-last"?' }).waitFor();
+    await pressKey(page, 'y');
+    await last.waitFor({ state: 'detached' });
+    await page.locator('[data-session-window]:focus').waitFor();
+    await settled(page);
+    const first = page.locator('[data-session-card]').first();
+    assert(await first.locator('[data-session-window]:focus').count());
+    assert(await first.evaluate(insideScroller), 'replacement selection clipped');
+  });
+
+  await step('the focused window stays visible when a card is taller than the scroller', async () => {
+    await page.setViewportSize({ width: 844, height: 280 });
+    await go(page, '/sessions/zulu');
+    await settled(page);
+    await pressKey(page, 'ArrowUp');
+    const visible = await page.locator('[data-session-window]:focus').evaluate(insideScroller);
+    assert(visible, 'focused window clipped');
+  });
+
   await step('narrow screens stack the cards in one column', async () => {
     await page.setViewportSize({ width: 390, height: 800 });
-    await settled(page);
-    const boxes = await page
-      .locator('[data-session-card]')
-      .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().left));
-    assert.equal(new Set(boxes).size, 1, `cards at ${boxes}`);
+    await page.locator('nav.btm-side-nav').waitFor({ state: 'hidden' });
+    await checkCards(page, 1);
     const panel = page.locator('#page-sessions [data-page-section]');
     assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the page scrolls sideways');
     // Here too, a closed menu gives the keyboard back.
@@ -446,6 +714,31 @@ try {
     const from = await focusedWindow(page);
     await pressKey(page, 'ArrowLeft');
     assert.notEqual(await focusedWindow(page), from);
+  });
+
+  await step('a tap on a scrolled card opens overflow without jumping to the focused card', async () => {
+    const touch = await launchBrowser(webkit);
+    try {
+      const phone = await touch.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      await phone.goto(`${url}/sessions`);
+      await phone.getByLabel('Access token').fill(token);
+      await phone.getByRole('button', { name: 'Connect', exact: true }).click();
+      const panel = card(phone, many.id);
+      await panel.waitFor();
+      await checkCards(phone, 1);
+      const first = phone.locator('[data-session-thumbnail] textarea').first();
+      await first.waitFor({ state: 'attached' });
+      assert.equal(await panel.locator('[data-session-thumbnail] textarea').count(), 0);
+      const more = panel.locator('[data-session-overflow]');
+      await more.scrollIntoViewIfNeeded();
+      await panel.locator('[data-session-thumbnail] textarea').first().waitFor({ state: 'attached' });
+      await more.tap();
+      await phone.getByRole('menuitem', { name: '6 worker-6' }).tap();
+      await phone.waitForURL(/\/s\/many\/w\/worker-6$/);
+      await first.waitFor({ state: 'detached' });
+    } finally {
+      await touch.close();
+    }
   });
 
   assert.deepEqual(errors, []);
