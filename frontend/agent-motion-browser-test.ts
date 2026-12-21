@@ -64,20 +64,28 @@ try {
   const controls = page.locator('[aria-label="Terminal controls"]');
   const tabDot = (name: string | RegExp) => controls.getByRole('img', { name });
 
-  await step('a working agent has a steady accent dot on its window tab', async () => {
+  await step('a working agent has a steady gray dot on its window tab', async () => {
     await setState('working');
     const working = tabDot('Agent working');
     await working.waitFor();
-    assert.equal(await working.getAttribute('data-variant'), 'accent');
+    assert.equal(await working.getAttribute('data-variant'), 'neutral');
     assert(!(await pulses(working)));
     assert.equal(await controls.getByRole('progressbar').count(), 0);
-    // Solid, where a waiting agent's is hollow.
-    const fill = (dot: Locator) => dot.evaluate((el) => getComputedStyle(el).backgroundColor);
-    assert.notEqual(await fill(working), 'rgba(0, 0, 0, 0)');
-    await setState('waiting');
-    await tabDot('Agent waiting').waitFor();
-    assert.equal(await fill(tabDot('Agent waiting')), 'rgba(0, 0, 0, 0)');
-    assert(!(await pulses(tabDot('Agent waiting'))));
+    // Filled, where a waiting agent's is a dashed ring and a finished one's a ring.
+    const shape = (dot: Locator) =>
+      dot.evaluate((el) => [el.dataset.stateShape, el.querySelectorAll('circle').length]);
+    assert.deepEqual(await shape(working), ['working', 0]);
+    for (const [state, expected] of [
+      ['waiting', ['pending', 2]],
+      ['done', ['done', 1]],
+    ] as const) {
+      await setState(state);
+      const dot = tabDot(`Agent ${state}`);
+      await dot.waitFor();
+      assert.equal(await dot.getAttribute('data-variant'), 'neutral');
+      assert.deepEqual(await shape(dot), expected);
+      assert(!(await pulses(dot)));
+    }
   });
 
   await step('a blocked agent pulses on its window tab, in the Agents view, and in the phone dock', async () => {

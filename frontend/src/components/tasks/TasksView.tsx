@@ -1751,7 +1751,7 @@ export function TaskListRow({
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center">
             {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
-            {task.phase === 'draft' && group !== 'draft' && <Badge label="Draft" variant="purple" />}
+            {task.phase === 'draft' && group !== 'draft' && <Badge label="Draft" variant="neutral" />}
             {task.phase === 'blocked' && group !== 'blocked' && <Badge label="Blocked" variant="neutral" />}
             {stage && !task.attention && (
               <Icon
@@ -2099,7 +2099,7 @@ function TaskDetail({
             {taskRef(task.id)} {task.title}
           </Text>
           {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
-          {isDraft && <Badge label="Draft" variant="purple" />}
+          {isDraft && <Badge label="Draft" variant="neutral" />}
           {task.phase === 'blocked' && <Badge label="Blocked" variant="neutral" />}
         </HStack>
         <Text type="supporting" color="secondary">

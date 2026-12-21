@@ -60,10 +60,10 @@ const PULSE = 'btm-task-dot-pulse';
 type Dot = {
   id: number;
   stage: string;
-  attention: boolean;
-  blocked: boolean;
+  shape: string;
   color: string;
   ring: string;
+  border: string;
   animations: string[];
 };
 const dots = (page: Page) =>
@@ -72,27 +72,27 @@ const dots = (page: Page) =>
       [...grid.querySelectorAll<HTMLElement>('[data-task-dot]')].map((dot) => ({
         id: Number(dot.dataset.taskDot),
         stage: dot.dataset.taskStage!,
-        attention: dot.dataset.taskAttention != null,
-        blocked: dot.dataset.taskBlocked != null,
+        shape: dot.dataset.taskShape!,
         color: getComputedStyle(dot).backgroundColor,
         ring: getComputedStyle(dot).boxShadow,
+        border: `${getComputedStyle(dot).borderTopStyle} ${getComputedStyle(dot).borderTopColor}`,
         animations: dot.getAnimations().map((a) => (a as CSSAnimation).animationName),
       })),
     ),
   ) as Promise<Dot[]>;
-/** The color each stage's dot should be, resolved like a dot's. */
-const stageColors = (page: Page) =>
+/** The gray of the dots' shapes and the amber of those that need the user, resolved like a dot's. */
+const dotColors = (page: Page) =>
   page.evaluate(() => {
     const probe = document.createElement('span');
     document.body.append(probe);
     const colors = Object.fromEntries(
-      ['purple', 'blue', 'orange', 'teal'].map((hue) => {
-        probe.style.background = `var(--color-icon-${hue})`;
-        return [hue, getComputedStyle(probe).backgroundColor];
+      ['secondary', 'warning'].map((role) => {
+        probe.style.background = `var(--color-icon-${role})`;
+        return [role, getComputedStyle(probe).backgroundColor];
       }),
     );
     probe.remove();
-    return colors;
+    return colors as { secondary: string; warning: string };
   });
 const setAnimations = (on: boolean) =>
   page.evaluate(async (animations) => {
@@ -125,7 +125,7 @@ try {
   // A draft gets no dot.
   await api('/api/tasks', { title: 'Draft', body: '', repo, implementer: claude, draft: true });
 
-  const colors = await stageColors(page);
+  const colors = await dotColors(page);
   const planners = [first.id, ...blocked.filter((_, i) => i % 4 === 3)];
   await waitForAsync(
     page,
@@ -145,19 +145,18 @@ try {
     [...planners, ...blocked.filter((_, i) => i % 4 !== 3)].slice(0, 16),
   );
   for (const dot of shown) {
-    const color = dot.stage === 'plan' ? colors.purple : colors.blue;
     assert.equal(dot.stage, planners.includes(dot.id) ? 'plan' : 'implement', `T${dot.id}'s stage`);
-    assert.equal(dot.blocked, dot.id !== first.id, `T${dot.id} blocked`);
-    if (dot.blocked) {
-      // A hollow ring in the color of the stage it starts in.
+    if (dot.id !== first.id) {
+      // A hollow dotted ring, in gray whatever stage it starts in.
+      assert.equal(dot.shape, 'pending', `T${dot.id}'s shape`);
       assert.equal(dot.color, 'rgba(0, 0, 0, 0)', `T${dot.id} is hollow`);
-      assert(dot.ring.startsWith(color) && dot.ring.endsWith('0px 0px 0px 1px inset'), `T${dot.id}'s ring`);
+      assert.equal(dot.border, `dotted ${colors.secondary}`, `T${dot.id}'s ring`);
     } else {
-      assert.equal(dot.color, color, `T${dot.id}'s color`);
+      assert.equal(dot.shape, 'working', `T${dot.id}'s shape`);
+      assert.equal(dot.color, colors.secondary, `T${dot.id}'s color`);
       assert.equal(dot.ring, 'none', `T${dot.id} has no ring`);
     }
     // Nothing needs the user: the working planner and the blocked tasks are steady.
-    assert(!dot.attention, `T${dot.id} needs the user`);
     assert(!dot.animations.includes(PULSE), `T${dot.id} pulses`);
   }
   // At 4px, a blocked dot's ring still shows against the nav.
@@ -200,7 +199,7 @@ try {
   await api(`/api/tasks/${blocked[0]}/action`, { type: 'cancel' });
   await waitForAsync(page, (id) => !document.querySelector(`[data-task-dot="${id}"]`), blocked[0]);
 
-  // The planner reports; the reviewer then asks the user: orange, pulsing, and it needs you.
+  // The planner reports; the reviewer then asks the user: amber, pulsing, and it needs you.
   rmSync(path.join(agents, 'hold-plan'));
   await waitForAsync(
     page,
@@ -210,13 +209,13 @@ try {
   );
   await waitForAsync(
     page,
-    (id) => document.querySelector(`[data-task-dot="${id}"]`)?.hasAttribute('data-task-attention'),
+    (id) => document.querySelector(`[data-task-dot="${id}"]`)?.getAttribute('data-task-shape') === 'attention',
     first.id,
     60_000,
   );
   shown = await dots(page);
   const lead = shown.find((d) => d.id === first.id)!;
-  assert.equal(lead.color, colors.orange);
+  assert.equal(lead.color, colors.warning);
   assert.deepEqual(
     shown.filter((d) => d.animations.includes(PULSE)).map((d) => d.id),
     [first.id],
@@ -302,7 +301,7 @@ try {
   );
   await phoneContext.close();
 
-  // Answered, the review's fix ends the steps: with no remote, it waits on the user to clean up, teal and steady.
+  // Answered, the review's fix ends the steps: with no remote, it waits on the user to clean up, a steady ring.
   rmSync(path.join(agents, 'ask'));
   await waitForAsync(
     page,
@@ -310,9 +309,11 @@ try {
     first.id,
     60_000,
   );
-  const ready = (await dots(page)).find((d) => d.id === first.id)!;
-  assert.equal(ready.color, colors.teal);
-  assert(!ready.attention && !ready.animations.includes(PULSE), 'a task past its steps is steady');
+  const cleanup = (await dots(page)).find((d) => d.id === first.id)!;
+  assert.equal(cleanup.shape, 'done');
+  assert.equal(cleanup.color, 'rgba(0, 0, 0, 0)');
+  assert(cleanup.ring.startsWith(colors.secondary) && cleanup.ring.endsWith('0px 0px 0px 1px inset'), 'a ring');
+  assert(!cleanup.animations.includes(PULSE), 'a task past its steps is steady');
   await page.locator('[data-needs-you]').waitFor({ state: 'detached' });
   assert.equal(await agentsLabel(page), 'Agents, 16 tasks: 1 at the pull request, 15 blocked');
 

@@ -7,7 +7,8 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { TaskView as Task } from '../../generated/protocol';
 import { getAnimations } from '../../state/configDefaults';
 import { useStore } from '../../state/store';
-import { GROUP_DOT, TASK_GROUP_LABELS, type TaskGroup } from '../../lib/tasks';
+import { GROUP_SHAPE, TASK_GROUP_LABELS, type TaskGroup } from '../../lib/tasks';
+import { shapeDot } from '../../lib/stateShapes';
 
 interface Props {
   /** From `groupTasks`, maybe capped. */
@@ -30,7 +31,7 @@ export function TaskGroups({ groups, row, hiddenFinished = 0, folded, onFold, fo
     const heading = (
       <HStack gap={2} vAlign="center">
         <StatusDot
-          variant={GROUP_DOT[group]}
+          {...shapeDot(GROUP_SHAPE[group])}
           label={TASK_GROUP_LABELS[group]}
           isPulsing={animations && group === 'attention'}
         />

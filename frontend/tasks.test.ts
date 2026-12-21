@@ -345,7 +345,7 @@ test('the Agents nav dots: a stage for started, unfinished tasks, moving while a
   expect(taskStage(task(1, { steps: [step('plan', false)], attention }))).toBe('plan');
 });
 
-test('the Agents nav dots: running tasks in pipeline order, then blocked ones, hollow', () => {
+test('the Agents nav dots: running tasks in pipeline order, then blocked ones, in their state shapes', () => {
   const plan = { planner: agy, review: null };
   const { dots, summary } = taskDots([
     task(1, { phase: 'blocked' }),
@@ -358,12 +358,12 @@ test('the Agents nav dots: running tasks in pipeline order, then blocked ones, h
     task(8, { phase: 'ready', readiness: 'mergeable' }),
   ]);
   expect(dots).toEqual([
-    { id: 5, stage: 'implement', attention: false, blocked: false },
-    { id: 2, stage: 'review', attention: false, blocked: false },
-    { id: 7, stage: 'review', attention: true, blocked: false },
-    { id: 8, stage: 'merge', attention: false, blocked: false },
-    { id: 4, stage: 'plan', attention: false, blocked: true },
-    { id: 1, stage: 'implement', attention: false, blocked: true },
+    { id: 5, stage: 'implement', shape: 'working', blocked: false },
+    { id: 2, stage: 'review', shape: 'working', blocked: false },
+    { id: 7, stage: 'review', shape: 'attention', blocked: false },
+    { id: 8, stage: 'merge', shape: 'ready', blocked: false },
+    { id: 4, stage: 'plan', shape: 'pending', blocked: true },
+    { id: 1, stage: 'implement', shape: 'pending', blocked: true },
   ]);
   expect(summary).toBe('6 tasks: 1 implementing, 2 in review, 1 at the pull request, 2 blocked');
   expect(taskDots([task(1, { phase: 'blocked' })]).summary).toBe('1 task: 1 blocked');
@@ -751,16 +751,16 @@ test("a dependency's status is its upstream's group while live, else how it ende
       after(9, 'unblock'),
     ]),
   ).toEqual([
-    { label: 'Merged', dot: 'success' },
-    { label: 'Merged', dot: 'success' },
-    { label: 'Ended without a merge', dot: 'error' },
-    { label: 'Ended without a merge', dot: 'success' },
-    { label: 'Canceled', dot: 'error' },
-    { label: 'Canceled', dot: 'success' },
-    { label: 'Draft', dot: 'neutral' },
-    { label: 'Running', dot: 'accent' },
-    { label: 'Deleted', dot: 'error' },
-    { label: 'Deleted', dot: 'error' },
+    { label: 'Merged', shape: 'done' },
+    { label: 'Merged', shape: 'done' },
+    { label: 'Ended without a merge', shape: 'error' },
+    { label: 'Ended without a merge', shape: 'done' },
+    { label: 'Canceled', shape: 'error' },
+    { label: 'Canceled', shape: 'done' },
+    { label: 'Draft', shape: 'pending' },
+    { label: 'Running', shape: 'working' },
+    { label: 'Deleted', shape: 'error' },
+    { label: 'Deleted', shape: 'error' },
   ]);
   // The warning names each dead link's outcome as its row does.
   const mixed = task(6, { phase: 'draft', dependencies: [after(3), after(9), after(2), after(8)] });

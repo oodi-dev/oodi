@@ -12,6 +12,7 @@ import type { Dependency, OnCancel, TaskView as Task } from '../../generated/pro
 import { useLayoutEffect, useRef, useState } from 'react';
 import { taskRef, dependencyCandidates, dependencyLinks, dependencyStatus, type DependencyLink } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
+import { shapeDot } from '../../lib/stateShapes';
 import { isDesktopApp } from '../../lib/desktopApp';
 import { RouterLink } from '../RouterLink';
 import { SubmitHint } from './newForm';
@@ -48,7 +49,7 @@ function DependencyRow({
     <ListItem
       data-task-dependency={id}
       align="first-line"
-      startContent={<StatusDot variant={status.dot} label={status.label} />}
+      startContent={<StatusDot {...shapeDot(status.shape)} label={status.label} />}
       label={
         <Text maxLines={1}>
           {/* The desktop app opens new tabs in the default browser, which may not be signed in. */}

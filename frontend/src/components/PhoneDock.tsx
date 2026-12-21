@@ -13,7 +13,8 @@ import {
   Search,
 } from 'lucide-react';
 import { useStore, type FileBrowserMode } from '../state/store';
-import { AGENT_DOT_VARIANT, agentGroup } from '../lib/agentGroups';
+import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
+import { shapeDot } from '../lib/stateShapes';
 import { getAnimations } from '../state/configDefaults';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { newChat } from '../lib/chat/agents';
@@ -214,12 +215,12 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
           <Bot />
           {alert && (
             <StatusDot
-              variant={AGENT_DOT_VARIANT[alert]}
+              {...shapeDot(AGENT_SHAPE[alert])}
               // The button's label says it.
               label=""
               aria-hidden
               isPulsing={animations && alert === 'blocked'}
-              className="btm-agent-dot absolute -top-0.5 -right-0.5"
+              className="absolute -top-0.5 -right-0.5"
               data-agent-state={alert}
             />
           )}

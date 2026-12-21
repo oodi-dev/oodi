@@ -1,4 +1,5 @@
 import type { AgentState } from '../state/types';
+import type { StateShape } from './stateShapes';
 
 export type AgentGroup = 'blocked' | 'done' | 'working' | 'waiting' | 'idle';
 
@@ -51,11 +52,11 @@ export function formatSince(since: number, nowSeconds: number): string {
   return `${days}d ${hours % 24}h`;
 }
 
-/** The StatusDot variant of each group. */
-export const AGENT_DOT_VARIANT = {
-  blocked: 'warning',
-  working: 'accent',
-  waiting: 'accent',
-  done: 'success',
-  idle: 'neutral',
-} as const satisfies Record<AgentGroup, string>;
+/** Each group's state shape: waiting resumes by itself, as a blocked task does. */
+export const AGENT_SHAPE: Record<AgentGroup, StateShape> = {
+  blocked: 'attention',
+  working: 'working',
+  waiting: 'pending',
+  done: 'done',
+  idle: 'done',
+};

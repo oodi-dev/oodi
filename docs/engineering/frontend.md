@@ -110,6 +110,20 @@ The mark's SVG masters are in `extras/brand` (`favicon.svg`, `app-icon.svg`,
 `mark.svg` in `currentColor`); `just icons` renders the favicons, web app
 icons, and desktop icons from them.
 
+States of tasks, epics, and agents are gray shapes, not hues
+(`lib/stateShapes.tsx`): filled while working, half filled when ready to merge
+or accept, a ring when done (merged, finished, an idle or closed epic, a
+finished or idle agent), and a dashed ring for drafts and what waits on
+something else (blocked on a dependency, an agent waiting on background work).
+Amber is only for what needs the user (Needs you, a blocked agent, the Needs
+you count), and errors stay red. Each is Astryx's `StatusDot` with
+`variant="neutral"` and an `icon` that cuts its plate into the shape with the
+dot's ink, the surface color (`shapeDot`); `astryx-theme.test.ts` checks the
+gray against it. Its `label` names the state. An agent's status token is gray
+but amber while blocked; its label says the state. Notification dots keep their
+levels. `TaskDots`' 4px dots draw the same shapes in `index.css`, the dashed
+ring as a dotted border, which reads as dashed at that size.
+
 Motion: only what needs the user now pulses: a blocked agent, a task in the
 Needs you group, an error alert. Ongoing work is a steady dot, without a
 spinner; the text shimmer on agents' "working" labels and tasks' statuses is its

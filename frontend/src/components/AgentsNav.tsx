@@ -16,8 +16,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../state/store';
-import { taskRef, GROUP_DOT, needsYouCount, taskGroup } from '../lib/tasks';
-import { epicStatus, epicTasks, unfinished, type EpicStatus } from '../lib/epics';
+import { taskRef, GROUP_SHAPE, needsYouCount, taskGroup } from '../lib/tasks';
+import { EPIC_SHAPE, epicStatus, epicTasks, unfinished } from '../lib/epics';
+import { shapeDot } from '../lib/stateShapes';
 import { useRecentItems } from '../lib/recentAgents';
 import { AGENTS_PAGE_TITLES, agentsPagePath, epicPath, taskPath, type AgentsRoute, type AgentsTab } from '../lib/views';
 import { NEW_LABELS, newRequestFor } from '../lib/newItem';
@@ -31,12 +32,6 @@ const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
   workspaces: FolderGit2,
   live: MonitorPlay,
   usage: ChartColumn,
-};
-
-const EPIC_DOT: Record<EpicStatus, 'accent' | 'success' | 'neutral'> = {
-  open: 'accent',
-  idle: 'success',
-  closed: 'neutral',
 };
 
 /** How many recent tasks and epics the nav lists. */
@@ -149,7 +144,7 @@ function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
                 ref: taskRef(task.id),
                 title: task.title,
                 href: taskPath(task.id),
-                dot: GROUP_DOT[taskGroup(task)],
+                shape: GROUP_SHAPE[taskGroup(task)],
               },
             ]
           : [];
@@ -162,7 +157,7 @@ function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
               ref: `E${epic.id}`,
               title: epic.title,
               href: epicPath(epic.id),
-              dot: EPIC_DOT[epicStatus(epic, epicTasks(epic.id, tasks))],
+              shape: EPIC_SHAPE[epicStatus(epic, epicTasks(epic.id, tasks))],
             },
           ]
         : [];
@@ -179,7 +174,7 @@ function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
           data-recent-item={row.key}
           icon={
             <HStack gap={1.5} vAlign="center" className="shrink-0">
-              <StatusDot variant={row.dot} label="" aria-hidden />
+              <StatusDot {...shapeDot(row.shape)} label="" aria-hidden />
               <Text type="supporting" color="secondary" hasTabularNumbers className="btm-mono">
                 {row.ref}
               </Text>
