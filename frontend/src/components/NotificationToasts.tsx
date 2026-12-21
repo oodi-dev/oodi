@@ -2,6 +2,9 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Reac
 import { createPortal } from 'react-dom';
 import { useAnnounce, type AnnouncePoliteness } from '@astryxdesign/core/hooks';
 import { Toast } from '@astryxdesign/core/Toast';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Bell } from 'lucide-react';
+import { dialogSize } from '../lib/dialogSize';
 import { Button } from '@astryxdesign/core/Button';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
@@ -83,8 +86,10 @@ function enqueue(rows: Row[], next: Row, visible: Set<number>, pinned: boolean, 
 export function NotificationToasts() {
   const [rows, setRows] = useState<Row[]>([]);
   const { host, capacity } = useToastLayer();
-  const visible = rows.slice(-capacity);
-  const hidden = rows.slice(0, -capacity);
+  const [review, setReview] = useState(false);
+  const split = Math.max(0, rows.length - capacity);
+  const visible = rows.slice(split);
+  const hidden = rows.slice(0, split);
   const errors = hidden.filter((row) => row.level === 'error').length;
   const back = useRef<HTMLElement | null>(null);
   const focused = useRef<HTMLElement | null>(null);
@@ -129,7 +134,7 @@ export function NotificationToasts() {
     };
     const jump = (event: KeyboardEvent) => {
       if (event.key !== 'F6' || host.contains(document.activeElement)) return;
-      const newest = host.querySelector<HTMLElement>('[data-toast-id]:last-of-type button');
+      const newest = host.querySelector<HTMLElement>('[data-toast-id]:last-of-type button, [data-toast-summary]');
       if (!newest) return;
       event.preventDefault();
       event.stopPropagation();
@@ -151,34 +156,61 @@ export function NotificationToasts() {
     if (!host.contains(document.activeElement)) focused.current = null;
   });
 
+  useEffect(() => {
+    if (!rows.length) setReview(false);
+  }, [rows.length]);
+
   if (!rows.length) return null;
   const buttonStyle = 'pointer-events-auto border border-border bg-popover';
-  return createPortal(
+  const errorCount = errors ? ` · ${errors} error${errors === 1 ? '' : 's'}` : '';
+  const changeReview = (open: boolean) => {
+    setReview(open);
+    // The opener remounts only after the stack leaves the dialog.
+    if (!open)
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) host.querySelector<HTMLElement>('[data-toast-summary]')?.focus();
+      });
+  };
+  const stack = createPortal(
     <>
-      <div className="btm-toast-cards">
-        {visible.map((row) => (
-          <NotificationCard
-            key={row.key}
-            row={row}
-            dismiss={() => setRows((rows) => rows.filter((item) => item !== row))}
-            onNavigate={() => {
-              // A different pane or page owns focus after navigation.
-              if (
-                row.taskId != null ||
-                !row.paneId ||
-                back.current?.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId !== row.paneId
-              )
-                focused.current = null;
-            }}
-          />
-        ))}
-      </div>
+      {capacity === 0 ? (
+        <Button
+          data-toast-summary
+          icon={<Bell />}
+          size="sm"
+          className={buttonStyle}
+          label={`${rows.length}${errorCount}`}
+          aria-label={`Review notifications (${rows.length})${errorCount}`}
+          aria-haspopup="dialog"
+          onClick={() => setReview(true)}
+        />
+      ) : (
+        <div className="btm-toast-cards">
+          {visible.map((row) => (
+            <NotificationCard
+              key={row.key}
+              row={row}
+              dismiss={() => setRows((rows) => rows.filter((item) => item !== row))}
+              onNavigate={() => {
+                // A different pane or page owns focus after navigation.
+                setReview(false);
+                if (
+                  row.taskId != null ||
+                  !row.paneId ||
+                  back.current?.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId !== row.paneId
+                )
+                  focused.current = null;
+              }}
+            />
+          ))}
+        </div>
+      )}
       {rows.length > 1 && (
         <HStack data-toast-controls gap={2} wrap="wrap" hAlign="center" className="max-w-full shrink-0">
-          {hidden.length > 0 && (
+          {capacity > 0 && hidden.length > 0 && (
             <Button
               data-more-toasts
-              label={`+${hidden.length} more${errors ? ` · ${errors} error${errors === 1 ? '' : 's'}` : ''}`}
+              label={`+${hidden.length} more${errorCount}`}
               size="sm"
               className={buttonStyle}
               elevation="med"
@@ -198,6 +230,16 @@ export function NotificationToasts() {
       )}
     </>,
     host,
+  );
+  return (
+    <>
+      {stack}
+      {review && (
+        <Dialog isOpen onOpenChange={changeReview} className="btm-toast-dialog" {...dialogSize('S')}>
+          <DialogHeader title="Notifications" onOpenChange={changeReview} />
+        </Dialog>
+      )}
+    </>
   );
 }
 

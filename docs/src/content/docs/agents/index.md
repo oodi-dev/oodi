@@ -464,7 +464,8 @@ the task.
   **Needs you** entry remains. Errors, persistent messages, and notifications
   with no other record wait for space. **+N more** shows how many are
   waiting and how many are errors. Select it to cycle through them.
-  Press F6 to focus a notification, then Tab to reach **+N more** or
+  When space is tight in a chat, select the bell to review notifications.
+  Press F6 to focus the bell or a notification, then Tab to reach **+N more** or
   **Dismiss all**. **Dismiss all** and the `dismiss-notifications` command
   clear the whole queue.
 - **An OS notification** while the oodi window is hidden or unfocused. The

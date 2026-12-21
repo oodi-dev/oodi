@@ -290,16 +290,20 @@ try {
     );
   });
 
-  type View = 'settings' | 'chat' | 'tasks' | 'terminal' | 'drawer' | 'keys' | 'popup';
+  type View = 'settings' | 'chat' | 'tasks' | 'terminal' | 'drawer' | 'keys' | 'popup' | 'review';
   const checkLayout = async (page: Page, view: View) => {
     await settled(page);
     const geometry = await page.evaluate((view) => {
-      const boxes = [...document.querySelectorAll('.astryx-toast, [data-btm-dismiss-all] button, [data-more-toasts]')];
+      const boxes = [
+        ...document.querySelectorAll(
+          '.astryx-toast, [data-btm-dismiss-all] button, [data-more-toasts], [data-toast-summary]',
+        ),
+      ];
       const protectedAreas = [
         '[data-location-bar]',
         '[data-phone-dock]',
         ...(view === 'drawer' ? ['.astryx-mobile-nav-drawer'] : []),
-        ...(['settings', 'drawer', 'keys', 'popup'].includes(view)
+        ...(['settings', 'drawer', 'keys', 'popup', 'review'].includes(view)
           ? ['dialog:modal :is(button, input, [role=tab], [role=switch])']
           : view === 'chat'
             ? ['[data-chat-header]', '[data-chat-dock]']
@@ -344,7 +348,12 @@ try {
         }
       }
       if (view === 'popup') hit(document.querySelector('[aria-label="Close popup"]')!);
-      if (view === 'keys') hit(document.querySelector('dialog:modal [aria-label="Close"]')!);
+      if (view === 'chat') {
+        const send = document.querySelector('[data-chat-pane]:not([inert]) [data-chat-dock] button[aria-label="Send"]');
+        if (send) hit(send);
+        else problems.push('missing Send');
+      }
+      if (view === 'keys' || view === 'review') hit(document.querySelector('dialog:modal [aria-label="Close"]')!);
       return { problems, cards: boxes.map((el) => el.getBoundingClientRect().toJSON()) };
     }, view);
     assert(geometry.cards.length > 0);
@@ -673,6 +682,31 @@ try {
         await checkLayout(page, 'chat');
       }
       assert.deepEqual(await transcript.boundingBox(), before, 'toasts resized the transcript');
+      if (phone) {
+        const keys = page.locator('[data-phone-dock]').getByRole('button', { name: 'Keys', exact: true });
+        await keys.tap();
+        await page.setViewportSize({ width: 664, height: 390 });
+        await checkLayout(page, 'chat');
+        await page.setViewportSize({ width: 390, height: 310 });
+        await checkLayout(page, 'chat');
+        const summary = page.getByRole('button', { name: /Review notifications .*13 errors/ });
+        await summary.waitFor({ timeout: 3000 });
+        await page.keyboard.press('F6');
+        assert(await summary.evaluate((el) => el === document.activeElement));
+        await page.keyboard.press('Enter');
+        const review = page.getByRole('dialog', { name: 'Notifications' });
+        await review.waitFor({ timeout: 3000 });
+        await checkLayout(page, 'review');
+        await review.locator('[data-more-toasts]').tap();
+        await toasts(page).getByText('Burst 9', { exact: true }).waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await review.waitFor({ state: 'detached', timeout: 3000 });
+        await page.locator('[data-toast-summary]:focus').waitFor({ timeout: 3000 });
+        await page.setViewportSize({ width: 390, height: 664 });
+        await keys.tap();
+        await toasts(page).getByText('Burst 9', { exact: true }).waitFor({ timeout: 3000 });
+        await checkLayout(page, 'chat');
+      }
       await page.evaluate(async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().navigateFn('/tasks');

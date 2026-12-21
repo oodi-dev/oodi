@@ -413,6 +413,7 @@ export function ChatSurface({
           <Banner
             status="info"
             container="section"
+            data-chat-resume
             title="The agent isn't running"
             description={view.sessionId ? 'Resume continues its session.' : undefined}
             endContent={

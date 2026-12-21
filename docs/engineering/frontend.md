@@ -258,9 +258,11 @@ Outside a modal the frame's content box excludes the bars and phone dock.
 On pages and in chats show one compact card. Look for a clear strip between
 controls if a chat, task agent or page editor is visible. Resizing these on
 each notification can break chat scroll anchoring or change a PTY's grid.
-Reserve a row on other pages or when no strip fits. Terminal windows allow
-up to five cards (two on narrow screens), depending on height. Long messages
-scroll separately from their actions.
+Reserve a row on other pages. If a chat has no room for a card, show a bell
+with the counts and let the user review the queue in a dialog. Measure for
+the full card again when space returns. Terminal windows allow up to five
+cards (two on narrow screens), depending on height. Long messages scroll
+separately from their actions.
 
 F6 enters the stack. Focus and hover keep incoming cards from displacing
 the current ones. **+N more** cycles through hidden cards and counts hidden

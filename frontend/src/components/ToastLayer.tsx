@@ -37,6 +37,8 @@ export function useToastLayer() {
     let popup: HTMLElement | null = null;
     let compact = false;
     let live = false;
+    let hasChat = false;
+    let cardHeight = 0;
     let protectedControls: Element[] = [];
     let reserved = 0;
     const layout = () => {
@@ -46,13 +48,20 @@ export function useToastLayer() {
 
       host.toggleAttribute('data-compact', compact);
       const height = host.offsetHeight;
+      // Reserving a card above a short chat can push Send behind the key panel.
+      // Keep its measured height so the smaller summary doesn't immediately
+      // make the card look like it would fit again.
       const top = live && height ? freeTop(popup ?? area, protectedControls, height, reserved) : null;
+      const summary = hasChat && !!host.querySelector('[data-toast-summary]');
+      const single = hasChat && !!host.querySelector('[data-toast-id]:only-child');
+      if (single) cardHeight = height;
+      const collapse = summary ? freeTop(area, protectedControls, cardHeight, reserved) == null : single && top == null;
       host.style.top = top == null ? '' : top + 'px';
       // Reserve a row for pages and when controls leave no clear strip.
-      reserved = compact && !modal && top == null ? height : 0;
+      reserved = compact && !modal && top == null && (!collapse || summary) ? height : 0;
       area.style.setProperty('--toast-space', reserved + 'px');
       if (compact || !height) {
-        setCapacity(1);
+        setCapacity(collapse ? 0 : 1);
         return;
       }
 
@@ -93,7 +102,8 @@ export function useToastLayer() {
       const page = active ? area.querySelector('[data-pages-view]') : null;
       const scope = page ?? area;
       const chat = active && scope.querySelector('[data-chat-pane]:not([inert])');
-      const next = !!(modals.length || page || chat);
+      const next = !!(modal || page || chat);
+      const chatVisible = !modal && !!chat;
       const hasLivePane =
         !!popup || (!modal && !!(chat || page?.querySelector('[data-task-agent], [data-page-editor]')));
       const controls = popup
@@ -101,7 +111,8 @@ export function useToastLayer() {
         : hasLivePane
           ? [
               ...scope.querySelectorAll(
-                '[data-chat-header], [data-chat-dock], [data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
+                '[data-chat-pane]:not([inert]) :is([data-chat-header], [data-chat-plan], [data-chat-pause], [data-chat-resume], [data-chat-dock]), ' +
+                  '[data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
               ),
             ]
           : [];
@@ -112,9 +123,16 @@ export function useToastLayer() {
         for (const el of controls) resize.observe(el);
         protectedControls = controls;
       }
-      if (changed || compact !== next || live !== hasLivePane || host.parentElement !== (popup ?? modal ?? area)) {
+      if (
+        changed ||
+        compact !== next ||
+        live !== hasLivePane ||
+        hasChat !== chatVisible ||
+        host.parentElement !== (popup ?? modal ?? area)
+      ) {
         compact = next;
         live = hasLivePane;
+        hasChat = chatVisible;
         layout();
       }
     };

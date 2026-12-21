@@ -829,3 +829,10 @@ dialog > .btm-toasts {
 [data-pages-view] [data-chat-pane] {
   --toast-space: 0px;
 }
+.btm-toasts[data-compact]:has([data-toast-summary]) {
+  padding-block: 0;
+  flex-wrap: nowrap;
+}
+dialog.btm-toast-dialog > .btm-toasts {
+  order: 1;
+}
