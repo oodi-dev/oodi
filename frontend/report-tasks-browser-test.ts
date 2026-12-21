@@ -167,6 +167,114 @@ try {
   await report.getByRole('heading', { name: 'Final report' }).waitFor();
   await detail.getByRole('button', { name: 'Delete', exact: true }).click();
   await dialog.getByText(/deletes the task and its report/i).waitFor();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+
+  // After reporting, the fake chat matches “resolve questions” in the researcher's follow-up.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const id = execFileSync(path.join(import.meta.dir, '..', 'target', 'debug', 'oodi'),
+    ['task', 'create', 'Compare ' + 'long-title-'.repeat(10), 'Check evidence.', '--repo', repo, '--report', '--interface=chat',
+      '--implementer=claude', '--review=claude,fixer=implementer'],
+    { encoding: 'utf8', env: { ...process.env, OODI_API_URL: process.env.OODI_TEST_BACKEND_URL } }).trim();
+  await page.goto(`${OODI_TEST_URL}/needs-you/${id}`);
+  const pending = page.locator(`[data-task-detail="${id}"]`);
+  const row = page.locator(`[data-task-row="${id}"]`);
+  const card = pending.locator('[data-chat-requests]');
+  await pending.getByRole('button', { name: 'Accept', exact: true }).waitFor({ timeout: 60_000 });
+  await card.getByText('Which color?').waitFor({ timeout: 10_000 });
+  await row.getByText('Pending request').waitFor();
+  await row.getByText('Which color?', { exact: true }).waitFor();
+  await row.getByText('Ready to accept').waitFor();
+  await pending.locator('[data-task-details]').getByText('Which color?', { exact: true }).waitFor();
+  await pending.getByText(/Ready to accept/).first().waitFor();
+  const deliver = pending.getByRole('button', { name: 'Accept', exact: true });
+  const go = pending.getByRole('button', { name: 'Go to agent' });
+  await go.click();
+  await waitForAsync(page, () => !!document.activeElement?.closest('[data-chat-request]'));
+  await card.getByRole('button', { name: 'Collapse request' }).click();
+  await card.getByRole('button', { name: 'Expand request' }).waitFor();
+  await go.click();
+  await card.locator('[data-chat-request]:focus').waitFor();
+  await card.getByRole('button', { name: 'Blue', exact: true }).waitFor();
+  // Restoring the hidden chat must wait for the snapshot before choosing where to focus.
+  for (const via of ['click', 'key']) {
+    await pending.getByRole('button', { name: 'Show the terminal' }).click();
+    await pending.locator('[data-pane-terminal]').waitFor();
+    if (via === 'click') await go.click();
+    else {
+      await page.locator('[data-page-section="detail"]').focus();
+      await page.keyboard.press('i');
+    }
+    await card.getByText('Which color?').waitFor();
+    await settled(page);
+    await card.locator('[data-chat-request]:focus').waitFor();
+  }
+  await deliver.click();
+  await dialog.getByText(/Which color/).waitFor();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await settled(page);
+  assert(await card.isVisible());
+  await page.locator('[data-page-section="detail"]').focus();
+  await page.keyboard.press('m');
+  await dialog.getByRole('button', { name: 'Accept anyway' }).waitFor();
+  await page.keyboard.press('n');
+  await dialog.waitFor({ state: 'hidden' });
+  // Confirming the question still runs the ordinary, non-forced cleanup check.
+  const endpoint = `**/api/tasks/${id}/action`;
+  await page.route(endpoint, route => route.fulfill({
+    status: 409, json: { error: 'Changes', reasons: [{ kind: 'changes', count: 1, files: ['work.txt'] }] },
+  }), { times: 1 });
+  await deliver.click();
+  const accepting = page.waitForRequest(endpoint);
+  await dialog.getByRole('button', { name: 'Accept anyway' }).click();
+  assert.deepEqual((await accepting).postDataJSON(), { type: 'accept', force: false });
+  await dialog.getByText('work.txt').waitFor();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await row.locator('button').first().focus();
+  await page.keyboard.press('m');
+  await dialog.getByText(/Which color/).waitFor();
+
+  // Answer on a phone while the desktop confirmation is still open.
+  const phone = await browser.newPage({ viewport: { width: 375, height: 720 }, hasTouch: true,
+    storageState: await page.context().storageState() });
+  await phone.goto(`${OODI_TEST_URL}/needs-you/${id}`);
+  const small = phone.locator(`[data-task-detail="${id}"]`);
+  await small.locator('[data-chat-requests]').getByText('Which color?').waitFor();
+  // A refusal for a request that has since resolved must still be reported.
+  const held = Promise.withResolvers<void>();
+  await phone.route(endpoint, async route => {
+    await held.promise;
+    await route.fulfill({
+      status: 409, json: { error: 'Uncommitted work remains', reasons: [{ kind: 'changes', count: 1, files: ['work.txt'] }] },
+    });
+  }, { times: 1 });
+  await small.getByRole('button', { name: 'Accept', exact: true }).tap();
+  const sent = phone.waitForRequest(endpoint);
+  await phone.getByRole('alertdialog').getByRole('button', { name: 'Accept anyway' }).tap();
+  await sent;
+  await small.getByRole('button', { name: 'Go to agent' }).tap();
+  const blue = small.getByRole('button', { name: 'Blue', exact: true });
+  await waitForAsync(phone, () => !!document.activeElement?.closest('[data-chat-request]'));
+  assert(await blue.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+  }));
+  await blue.tap();
+  await small.getByText('You picked Blue.').first().waitFor();
+  await dialog.waitFor({ state: 'hidden' });
+  await row.getByText('Pending request').waitFor({ state: 'detached' });
+  await go.waitFor({ state: 'detached' });
+  await row.getByText('Ready to accept').waitFor();
+  await small.getByRole('button', { name: 'Go to agent' }).waitFor({ state: 'detached' });
+  held.resolve();
+  await phone.getByText(/Uncommitted work remains/).first().waitFor();
+  assert.equal(await phone.getByRole('alertdialog').count(), 0);
+  await phone.close();
+  await deliver.click();
+  await waitForAsync(page, async (id) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().tasks.find((task: { id: number }) => task.id === id)?.accepted;
+  }, Number(id));
 } finally {
   await browser.close();
   rmSync(repo, { recursive: true, force: true });
