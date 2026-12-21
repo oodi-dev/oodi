@@ -20,6 +20,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Zooming a pane (`prefix + z`) animates like a split: its box grows to fill
+  the window over the other panes and shrinks back on unzoom, and pressing it
+  again mid-motion reverses. A pane's second layout motion now animates too
+  ([#551](https://github.com/oodi-dev/oodi/pull/551)).
 - One frame instead of the Panes and Agents views. The side nav is one list
   everywhere: **Go to**, **Needs you**, **Epics**,
   **Tasks**, **Workspaces**, **Sessions**, **Live agents** (was Live panes),

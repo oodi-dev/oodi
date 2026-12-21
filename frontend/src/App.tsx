@@ -313,7 +313,7 @@ function AppInner({
                   paneId={nvimPaneId}
                   rect={nvimOpen ? nvimShownRect : null}
                   focused={nvimOpen && nvimShownRect !== null && focusPaneId === nvimPaneId}
-                  zoomed={zoomedPaneId !== null && zoomedPaneId === nvimPaneId}
+                  zoomed={!!nvimShownRect?.zoomed}
                   onActivate={() => {
                     if (activeSessionId && nvimPaneId)
                       send({ type: 'select_pane', session_id: activeSessionId, pane_id: nvimPaneId });
@@ -330,7 +330,7 @@ function AppInner({
                   paneId={vscodePaneId}
                   rect={vscodeOpen ? vscodeShownRect : null}
                   focused={vscodeOpen && vscodeShownRect !== null && focusPaneId === vscodePaneId}
-                  zoomed={zoomedPaneId !== null && zoomedPaneId === vscodePaneId}
+                  zoomed={!!vscodeShownRect?.zoomed}
                   onActivate={() => {
                     if (activeSessionId && vscodePaneId)
                       send({ type: 'select_pane', session_id: activeSessionId, pane_id: vscodePaneId });
@@ -343,7 +343,7 @@ function AppInner({
                   open={browserOpen}
                   rect={browserOpen ? browserShownRect : null}
                   focused={browserOpen && browserShownRect !== null && focusPaneId === browserPaneId}
-                  zoomed={zoomedPaneId !== null && zoomedPaneId === browserPaneId}
+                  zoomed={!!browserShownRect?.zoomed}
                   onActivate={() => {
                     if (activeSessionId && browserPaneId)
                       send({ type: 'select_pane', session_id: activeSessionId, pane_id: browserPaneId });

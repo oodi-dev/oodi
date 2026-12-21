@@ -348,6 +348,17 @@ window goes, the tile now in its slot (or the last) takes it. On open and
 when the selected ID or slot changes, the whole card scrolls into view
 before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 
+Pane motion (`useLayoutMotion`, `lib/paneMotion.ts`) animates splits,
+closes, layout cycles, and zoom with the theme's `--duration-medium-min` and
+`--ease-standard`, and not at all with reduced motion or `animations = false`.
+Any change of the shown window's `zoomed_pane` (any tab, the CLI) grows the
+pane's box from its layout rect to the whole window (`rect.zoomed`, raised to
+`ZOOMED_Z`) while the other panes show until it settles; unzooming shrinks
+it back with them shown, keeping the magenta line and hiding dividers until
+it settles (`settling`). Window and session switches, drags, and the one-pane
+view (`useOnePane`) don't animate. A motion's `box()` is null once it
+finishes, so the next one starts from layout, not from the new rect.
+
 Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
 `CommandPalette` over every level of the ladder: epics, tasks, live
 workspaces, sessions and their plain windows, and agent panes. A result shows

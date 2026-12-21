@@ -259,7 +259,8 @@ const sameRect = (a: LayoutRect | null, b: LayoutRect | null) =>
     a.top === b.top &&
     a.left === b.left &&
     a.width === b.width &&
-    a.height === b.height);
+    a.height === b.height &&
+    a.zoomed === b.zoomed);
 
 /**
  * Team mode turns the browser, Neovim, and VS Code off, and relayed tabs get no

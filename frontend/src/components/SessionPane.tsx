@@ -224,7 +224,8 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   const { rects, rectByPane, ghosts, removeGhost, settling } = useLayoutMotion({
     windowId: shownWindowId,
     layout: activeWindow?.layout,
-    zoomed: !!zoomedPaneId,
+    filled: zoomedPaneId,
+    onePane,
     rects: layoutRects.rects,
     containerRef,
   });
@@ -237,7 +238,9 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   );
   const showPaneNumbers = isActiveSession && paneNumbersVisible;
   // A zoomed pane (or the one narrow screens show) fills the window.
-  const numberRects = zoomedPaneId ? [{ ...HIDDEN, paneId: zoomedPaneId }] : rects;
+  const numberRects = zoomedPaneId ? rects.filter((rect) => rect.paneId === zoomedPaneId) : rects;
+  // A zoom's motion shows the other panes until it settles.
+  const othersShown = !zoomedPaneId || settling;
 
   // Phones show it in PhoneDock, below the panes.
   const minimap =
@@ -261,21 +264,31 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
 
   // Place the Neovim and VS Code surfaces over their panes while this session is shown.
   const pinnedRect = (paneId: string | null): LayoutRect | null =>
-    paneId === null
-      ? null
-      : zoomedPaneId
-        ? zoomedPaneId === paneId
-          ? { ...HIDDEN, paneId }
-          : null
-        : (rectByPane.get(paneId) ?? null);
+    paneId === null || (!othersShown && paneId !== zoomedPaneId) ? null : (rectByPane.get(paneId) ?? null);
   const nvimRect = pinnedRect(nvimPaneId);
   useLayoutEffect(() => {
     if (isActiveSession) useStore.getState().setNvimRect(nvimRect);
-  }, [isActiveSession, nvimRect?.paneId, nvimRect?.top, nvimRect?.left, nvimRect?.width, nvimRect?.height]);
+  }, [
+    isActiveSession,
+    nvimRect?.paneId,
+    nvimRect?.top,
+    nvimRect?.left,
+    nvimRect?.width,
+    nvimRect?.height,
+    nvimRect?.zoomed,
+  ]);
   const vscodeRect = pinnedRect(vscodePaneId);
   useLayoutEffect(() => {
     if (isActiveSession) useStore.getState().setVscodeRect(vscodeRect);
-  }, [isActiveSession, vscodeRect?.paneId, vscodeRect?.top, vscodeRect?.left, vscodeRect?.width, vscodeRect?.height]);
+  }, [
+    isActiveSession,
+    vscodeRect?.paneId,
+    vscodeRect?.top,
+    vscodeRect?.left,
+    vscodeRect?.width,
+    vscodeRect?.height,
+    vscodeRect?.zoomed,
+  ]);
   const browserRect = pinnedRect(browserPaneId);
   useLayoutEffect(() => {
     if (isActiveSession) useStore.getState().setBrowserRect(browserRect);
@@ -286,6 +299,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
     browserRect?.left,
     browserRect?.width,
     browserRect?.height,
+    browserRect?.zoomed,
   ]);
 
   // The keep-alive pool: one TerminalPane per pane across *every* window of the
@@ -300,8 +314,10 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
   // mounted makes zoom toggle instant: no Terminal teardown, no pane-socket
   // reconnect, no scrollback replay. The zoomed pane's container grows to fill
   // the grid, so its ResizeObserver resizes the PTY exactly as a
-  // mounted-from-scratch zoomed pane would. Dividers are dropped while zoomed —
-  // they'd sit under the overlay and resizing a hidden split makes no sense.
+  // mounted-from-scratch zoomed pane would. Its box grows from its layout rect
+  // over the other panes, hidden once it settles. Dividers are dropped while
+  // zoomed and unzooming: they'd sit under the overlay and resizing a hidden
+  // split makes no sense.
 
   return (
     <div
@@ -326,12 +342,13 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
             // active window. A background session keeps all panes hidden +
             // paused (sockets still streaming), so switch-back is instant.
             const inActiveWindow = rect !== undefined;
-            const isZoomed = isActiveSession && inActiveWindow && pane.id === zoomedPaneId;
+            // Filling the window, or shrinking back from it.
+            const isZoomed = isActiveSession && !!rect?.zoomed;
             // When a pane is zoomed, hide all other active-window panes so their
             // borders don't show behind the zoomed overlay.
-            const visible = isActiveSession && inActiveWindow && (!zoomedPaneId || isZoomed);
-            const paneRect = isZoomed ? { ...HIDDEN, paneId: pane.id } : (rect ?? { ...HIDDEN, paneId: pane.id });
-            const isActive = visible && (zoomedPaneId ? isZoomed : pane.id === activePaneId);
+            const visible = isActiveSession && inActiveWindow && (othersShown || pane.id === zoomedPaneId);
+            const paneRect = rect ?? { ...HIDDEN, paneId: pane.id };
+            const isActive = visible && pane.id === (zoomedPaneId ?? activePaneId);
             // This tab's Neovim, VS Code, or browser over the pane hides its editor here.
             const coveredLocally = pane.id === nvimPaneId || pane.id === vscodePaneId || pane.id === browserPaneId;
             // A chat covers its pane unless this tab shows its terminal.
@@ -410,7 +427,7 @@ export function SessionPane({ sessionId, isActiveSession, previewConfig, send, r
           onDone={() => removeGhost(ghost)}
         />
       ))}
-      {!zoomedPaneId &&
+      {!rects.some((rect) => rect.zoomed) &&
         dividers.map((divider) => (
           <div
             key={divider.id}

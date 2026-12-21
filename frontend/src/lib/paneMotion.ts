@@ -43,8 +43,8 @@ type Start = { bounds: Bounds } | { box: Box };
 
 interface Running {
   cancel(): void;
-  /** Where the box shows now. */
-  box(): Box;
+  /** Where the box shows now, or null once it got there. */
+  box(): Box | null;
 }
 
 /** `el`'s box were it at `bounds`, measured without a frame showing it. */
@@ -94,7 +94,8 @@ function animateBox(el: HTMLElement, content: HTMLElement | null, start: Start, 
       animation.cancel();
       release();
     },
-    box: () => el.getBoundingClientRect(),
+    // Once finished, the box reads the rect the next motion moves to.
+    box: () => (animation.playState === 'finished' ? null : el.getBoundingClientRect()),
   };
 }
 
@@ -130,6 +131,7 @@ function revealBox(el: HTMLElement, start: Start): Running | null {
     cancel: () => animation.cancel(),
     // `progress` is eased, as the clip is.
     box: () => {
+      if (animation.playState === 'finished') return null;
       const t = animation.effect?.getComputedTiming().progress ?? 1;
       return {
         top: lerp(from.top, to.top, t),

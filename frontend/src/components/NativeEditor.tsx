@@ -31,7 +31,7 @@ import { runAction } from '../hooks/useKeybindings';
 import { WhichKey } from './WhichKey';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { activeLineColor } from '../lib/astryx-theme';
-import { surfaceRectStyle } from '../state/layout';
+import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { getTerminalFontFamily, getTerminalFontSize, getTerminalFontWeight } from '../state/configDefaults';
 import { buildFontFamily, terminalTransparency } from './TerminalPane';
@@ -138,7 +138,8 @@ export function NativeEditor({
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  usePaneMotion(rootRef, rect ?? null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  usePaneMotion(rootRef, rect ?? null, contentRef);
   const [editor, setEditor] = useState<PaneEditor | null>(null);
   const [, changed] = useReducer((n: number) => n + 1, 0);
   const [closing, setClosing] = useState<string | null>(null);
@@ -352,312 +353,316 @@ export function NativeEditor({
         ...surfaceRectStyle(rect),
         // Mirrors TerminalPane's focus line.
         borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
-        zIndex: 30,
-        display: 'flex',
-        flexDirection: 'column',
+        zIndex: zoomed ? ZOOMED_Z + 1 : 30,
         overflow: 'hidden',
         visibility: visible ? undefined : 'hidden',
         background: appearance.transparent ? 'transparent' : theme.background,
       }}
     >
-      {/* The tab menu's wrapper shrinks, so the tabs scroll in it. */}
-      <HStack gap={1} vAlign="center" className="btm-sans shrink-0 pr-1 [&>:first-child]:min-w-0">
-        <ContextMenu
-          label="File"
-          size="sm"
-          menuWidth="180px"
-          isDisabled={!state.files.length}
-          // Not on a tab: the active file's. Tabs set their own first.
-          onContextMenu={(event) => {
-            if (!(event.target as Element).closest('[role="tab"]')) setMenuPath(active);
-          }}
-          onTouchStart={(event) => {
-            if (!(event.target as Element).closest('[role="tab"]')) setMenuPath(active);
-          }}
-          items={(() => {
-            const path = menuPath && state.files.includes(menuPath) ? menuPath : active;
-            if (!path) return [];
-            const at = state.files.indexOf(path);
-            return [
-              { label: 'Close', onClick: () => close(path) },
-              { label: 'Close others', isDisabled: state.files.length < 2, onClick: () => closeOthers(path) },
-              {
-                label: 'Close to the right',
-                isDisabled: at === state.files.length - 1,
-                onClick: () => closeOthers(path, 'right'),
-              },
-            ];
-          })()}
-        >
-          <TabList size="sm" role="tablist" value={active ?? ''} onChange={(path) => op({ kind: 'activate', path })}>
-            {state.files.map((path) => {
-              const dirty = !!editor?.status(path)?.dirty;
-              return (
-                <Tab
-                  key={path}
-                  value={path}
-                  label={basename(path)}
-                  panelId={panelId}
-                  className="group"
-                  // Middle click closes, as in browsers.
-                  onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-                  onAuxClick={(event) => event.button === 1 && close(path)}
-                  // Long presses open the menu without a contextmenu event.
-                  onContextMenu={() => setMenuPath(path)}
-                  onTouchStart={() => setMenuPath(path)}
-                  // The X can't be a button inside the tab, so Delete closes the focused tab.
-                  aria-keyshortcuts="Delete"
-                  aria-description="Delete closes the file"
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
-                      return;
-                    event.preventDefault();
-                    const tab = event.currentTarget;
-                    const tabs = [
-                      ...(tab.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []),
-                    ];
-                    const at = tabs.indexOf(tab);
-                    // Focus stays in the strip once this tab goes; asking to save keeps it.
-                    if (close(path)) (tabs[at + 1] ?? tabs[at - 1])?.focus();
-                  }}
-                  endContent={
-                    <TabClose
-                      name={basename(path)}
-                      dirty={dirty}
-                      selected={path === active}
-                      onClose={() => close(path)}
-                    />
-                  }
-                />
-              );
-            })}
-          </TabList>
-        </ContextMenu>
-        <HStack gap={0} className="ml-auto">
-          {unsaved.length > 0 && (
-            <DropdownMenu
-              alignment="end"
-              hasChevron={false}
-              renderTrigger={(props) => (
-                <IconButton
-                  label="Other unsaved files"
-                  tooltip="Other unsaved files"
-                  size="sm"
-                  variant="ghost"
-                  icon={<FileWarning />}
-                  {...props}
-                />
-              )}
-              items={unsaved.map((b) => ({
-                id: b.id,
-                label: basename(b.path),
-                description: b.path,
-                onClick: () => op({ kind: 'open', path: b.path, line: null }),
-              }))}
-            />
-          )}
+      {/* Held at its final size while the box moves. */}
+      <div ref={contentRef} className="absolute inset-0 flex flex-col">
+        {/* The tab menu's wrapper shrinks, so the tabs scroll in it. */}
+        <HStack gap={1} vAlign="center" className="btm-sans shrink-0 pr-1 [&>:first-child]:min-w-0">
+          <ContextMenu
+            label="File"
+            size="sm"
+            menuWidth="180px"
+            isDisabled={!state.files.length}
+            // Not on a tab: the active file's. Tabs set their own first.
+            onContextMenu={(event) => {
+              if (!(event.target as Element).closest('[role="tab"]')) setMenuPath(active);
+            }}
+            onTouchStart={(event) => {
+              if (!(event.target as Element).closest('[role="tab"]')) setMenuPath(active);
+            }}
+            items={(() => {
+              const path = menuPath && state.files.includes(menuPath) ? menuPath : active;
+              if (!path) return [];
+              const at = state.files.indexOf(path);
+              return [
+                { label: 'Close', onClick: () => close(path) },
+                { label: 'Close others', isDisabled: state.files.length < 2, onClick: () => closeOthers(path) },
+                {
+                  label: 'Close to the right',
+                  isDisabled: at === state.files.length - 1,
+                  onClick: () => closeOthers(path, 'right'),
+                },
+              ];
+            })()}
+          >
+            <TabList size="sm" role="tablist" value={active ?? ''} onChange={(path) => op({ kind: 'activate', path })}>
+              {state.files.map((path) => {
+                const dirty = !!editor?.status(path)?.dirty;
+                return (
+                  <Tab
+                    key={path}
+                    value={path}
+                    label={basename(path)}
+                    panelId={panelId}
+                    className="group"
+                    // Middle click closes, as in browsers.
+                    onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+                    onAuxClick={(event) => event.button === 1 && close(path)}
+                    // Long presses open the menu without a contextmenu event.
+                    onContextMenu={() => setMenuPath(path)}
+                    onTouchStart={() => setMenuPath(path)}
+                    // The X can't be a button inside the tab, so Delete closes the focused tab.
+                    aria-keyshortcuts="Delete"
+                    aria-description="Delete closes the file"
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
+                        return;
+                      event.preventDefault();
+                      const tab = event.currentTarget;
+                      const tabs = [
+                        ...(tab.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []),
+                      ];
+                      const at = tabs.indexOf(tab);
+                      // Focus stays in the strip once this tab goes; asking to save keeps it.
+                      if (close(path)) (tabs[at + 1] ?? tabs[at - 1])?.focus();
+                    }}
+                    endContent={
+                      <TabClose
+                        name={basename(path)}
+                        dirty={dirty}
+                        selected={path === active}
+                        onClose={() => close(path)}
+                      />
+                    }
+                  />
+                );
+              })}
+            </TabList>
+          </ContextMenu>
+          <HStack gap={0} className="ml-auto">
+            {unsaved.length > 0 && (
+              <DropdownMenu
+                alignment="end"
+                hasChevron={false}
+                renderTrigger={(props) => (
+                  <IconButton
+                    label="Other unsaved files"
+                    tooltip="Other unsaved files"
+                    size="sm"
+                    variant="ghost"
+                    icon={<FileWarning />}
+                    {...props}
+                  />
+                )}
+                items={unsaved.map((b) => ({
+                  id: b.id,
+                  label: basename(b.path),
+                  description: b.path,
+                  onClick: () => op({ kind: 'open', path: b.path, line: null }),
+                }))}
+              />
+            )}
+          </HStack>
         </HStack>
-      </HStack>
-      {status && status.disk !== 'same' && (
-        <Banner
-          status="warning"
-          container="section"
-          title={status.disk === 'deleted' ? 'Deleted on disk' : 'Changed on disk'}
-          description={
-            status.disk === 'deleted'
-              ? 'Saving creates the file again.'
-              : 'This file has unsaved changes and was also changed outside the editor.'
-          }
-          endContent={
-            status.disk === 'changed' && (
+        {status && status.disk !== 'same' && (
+          <Banner
+            status="warning"
+            container="section"
+            title={status.disk === 'deleted' ? 'Deleted on disk' : 'Changed on disk'}
+            description={
+              status.disk === 'deleted'
+                ? 'Saving creates the file again.'
+                : 'This file has unsaved changes and was also changed outside the editor.'
+            }
+            endContent={
+              status.disk === 'changed' && (
+                <HStack gap={2}>
+                  <Button label="Reload" size="sm" onClick={() => void refocused(editor?.revert())} />
+                  <Button
+                    label="Keep mine"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void refocused(editor?.save(true))}
+                  />
+                </HStack>
+              )
+            }
+          />
+        )}
+        {status?.conflict && status.disk === 'same' && (
+          <Banner
+            status="warning"
+            container="section"
+            title="Not saved"
+            description="The file changed on disk since it was opened."
+            endContent={
               <HStack gap={2}>
                 <Button label="Reload" size="sm" onClick={() => void refocused(editor?.revert())} />
                 <Button
-                  label="Keep mine"
+                  label="Overwrite"
                   size="sm"
                   variant="secondary"
                   onClick={() => void refocused(editor?.save(true))}
                 />
               </HStack>
-            )
-          }
-        />
-      )}
-      {status?.conflict && status.disk === 'same' && (
-        <Banner
-          status="warning"
-          container="section"
-          title="Not saved"
-          description="The file changed on disk since it was opened."
-          endContent={
-            <HStack gap={2}>
-              <Button label="Reload" size="sm" onClick={() => void refocused(editor?.revert())} />
-              <Button
-                label="Overwrite"
-                size="sm"
-                variant="secondary"
-                onClick={() => void refocused(editor?.save(true))}
-              />
+            }
+          />
+        )}
+        {status?.error && <Banner status="error" container="section" title="Cannot open" description={status.error} />}
+        <div id={panelId} role="tabpanel" style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+          {/* CodeMirror's own DOM, apart from React's. */}
+          <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
+          {(!editor || (active && status && !status.ready && !status.error)) && (
+            <VStack hAlign="center" vAlign="center" className="absolute inset-0">
+              <Spinner size="lg" label="Opening…" />
+            </VStack>
+          )}
+          {work.length > 0 && (
+            <VStack
+              gap={1}
+              hAlign="end"
+              className="pointer-events-none absolute inset-x-2 top-2 z-10"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              {work.map((p) => (
+                <div key={p.id} data-lsp-progress={p.id} className="flex w-full justify-end">
+                  <ProgressCard progress={p} />
+                </div>
+              ))}
+            </VStack>
+          )}
+          {editor?.keys.popup && (
+            <div
+              className="pointer-events-none absolute inset-x-2 bottom-2 z-10"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <WhichKey pending={editor.keys.popup} />
+            </div>
+          )}
+          {editor && !active && (
+            <VStack hAlign="center" vAlign="center" gap={1} className="btm-sans absolute inset-0">
+              <Text color="secondary">No open files</Text>
+              <Text size="sm" color="secondary">
+                Open one with quick open ({IS_MAC ? '⌘P' : 'Ctrl+P'}) or the file browser (prefix + f).
+              </Text>
+            </VStack>
+          )}
+        </div>
+        {active && (
+          // A container, so narrow panes drop the least useful items.
+          <HStack gap={3} vAlign="center" className="@container shrink-0 px-2 py-0.5" data-editor-status>
+            {editor?.vimMode && (
+              <Text size="sm" weight="semibold" maxLines={1} className="shrink-0" aria-label="Vim mode">
+                {editor.vimMode}
+              </Text>
+            )}
+            {editor?.keys.showcmd && (
+              <Text size="sm" maxLines={1} className="btm-mono shrink-0" aria-label="Pending keys">
+                {editor.keys.showcmd}
+              </Text>
+            )}
+            {/* The path gives up its room before the items after it. */}
+            <Text size="sm" color="secondary" maxLines={1} className="min-w-0 shrink-[1000]">
+              {active}
+            </Text>
+            {/* Items stay on one line; only server names shrink, and past that it clips. */}
+            <HStack gap={3} className="ml-auto min-w-0 overflow-hidden whitespace-nowrap">
+              {editor?.git && (editor.git.added > 0 || editor.git.changed > 0 || editor.git.removed > 0) && (
+                <Text size="sm" color="secondary" hasTabularNumbers aria-label="Changes from the Git index">
+                  {[
+                    editor.git.added && `+${editor.git.added}`,
+                    editor.git.changed && `~${editor.git.changed}`,
+                    editor.git.removed && `-${editor.git.removed}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                </Text>
+              )}
+              {editor && (
+                <Text size="sm" color="secondary" hasTabularNumbers>
+                  Ln {editor.cursor.line}, Col {editor.cursor.column}
+                  {editor.cursor.selected > 0 && ` (${editor.cursor.selected} selected)`}
+                </Text>
+              )}
+              {editor && (editor.problems.errors > 0 || editor.problems.warnings > 0) && (
+                <Text size="sm" color="secondary" hasTabularNumbers>
+                  {plural(editor.problems.errors, 'error')}, {plural(editor.problems.warnings, 'warning')}
+                </Text>
+              )}
+              {lsp.map((server) => {
+                const dot = serverDot(server);
+                const summary = `${server.name}: ${dot.text}`;
+                return (
+                  // Narrow panes keep the dot; focus, hover, or a tap shows its tooltip.
+                  <Tooltip key={server.id} content={summary} touchTrigger="tap">
+                    <button
+                      type="button"
+                      aria-label={`Language server ${summary}`}
+                      data-lsp-state={dot.state}
+                      className="flex min-w-0 items-center gap-1 rounded-sm"
+                      // A click keeps the editor's focus.
+                      onMouseDown={(event) => event.preventDefault()}
+                    >
+                      <StatusDot variant={dot.variant} label={summary} />
+                      <Text size="sm" color="secondary" maxLines={1} className="min-w-0 @max-md:hidden" data-lsp-name>
+                        {server.state === 'failed'
+                          ? `${server.name}: ${server.message ?? 'failed'}`
+                          : server.state === 'starting'
+                            ? `${server.name}…`
+                            : server.unresponsive
+                              ? `${server.name}: not responding`
+                              : server.name}
+                      </Text>
+                    </button>
+                  </Tooltip>
+                );
+              })}
+              {status?.language && (
+                <Text size="sm" color="secondary" className="@max-md:hidden">
+                  {status.language}
+                </Text>
+              )}
+              {status && (
+                <Text size="sm" color="secondary" className="@max-md:hidden">
+                  {status.lineEnding.toUpperCase()}
+                </Text>
+              )}
             </HStack>
-          }
-        />
-      )}
-      {status?.error && <Banner status="error" container="section" title="Cannot open" description={status.error} />}
-      <div id={panelId} role="tabpanel" style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-        {/* CodeMirror's own DOM, apart from React's. */}
-        <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
-        {(!editor || (active && status && !status.ready && !status.error)) && (
-          <VStack hAlign="center" vAlign="center" className="absolute inset-0">
-            <Spinner size="lg" label="Opening…" />
-          </VStack>
-        )}
-        {work.length > 0 && (
-          <VStack
-            gap={1}
-            hAlign="end"
-            className="pointer-events-none absolute inset-x-2 top-2 z-10"
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            {work.map((p) => (
-              <div key={p.id} data-lsp-progress={p.id} className="flex w-full justify-end">
-                <ProgressCard progress={p} />
-              </div>
-            ))}
-          </VStack>
-        )}
-        {editor?.keys.popup && (
-          <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10" onMouseDown={(e) => e.preventDefault()}>
-            <WhichKey pending={editor.keys.popup} />
-          </div>
-        )}
-        {editor && !active && (
-          <VStack hAlign="center" vAlign="center" gap={1} className="btm-sans absolute inset-0">
-            <Text color="secondary">No open files</Text>
-            <Text size="sm" color="secondary">
-              Open one with quick open ({IS_MAC ? '⌘P' : 'Ctrl+P'}) or the file browser (prefix + f).
-            </Text>
-          </VStack>
-        )}
-      </div>
-      {active && (
-        // A container, so narrow panes drop the least useful items.
-        <HStack gap={3} vAlign="center" className="@container shrink-0 px-2 py-0.5" data-editor-status>
-          {editor?.vimMode && (
-            <Text size="sm" weight="semibold" maxLines={1} className="shrink-0" aria-label="Vim mode">
-              {editor.vimMode}
-            </Text>
-          )}
-          {editor?.keys.showcmd && (
-            <Text size="sm" maxLines={1} className="btm-mono shrink-0" aria-label="Pending keys">
-              {editor.keys.showcmd}
-            </Text>
-          )}
-          {/* The path gives up its room before the items after it. */}
-          <Text size="sm" color="secondary" maxLines={1} className="min-w-0 shrink-[1000]">
-            {active}
-          </Text>
-          {/* Items stay on one line; only server names shrink, and past that it clips. */}
-          <HStack gap={3} className="ml-auto min-w-0 overflow-hidden whitespace-nowrap">
-            {editor?.git && (editor.git.added > 0 || editor.git.changed > 0 || editor.git.removed > 0) && (
-              <Text size="sm" color="secondary" hasTabularNumbers aria-label="Changes from the Git index">
-                {[
-                  editor.git.added && `+${editor.git.added}`,
-                  editor.git.changed && `~${editor.git.changed}`,
-                  editor.git.removed && `-${editor.git.removed}`,
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              </Text>
-            )}
-            {editor && (
-              <Text size="sm" color="secondary" hasTabularNumbers>
-                Ln {editor.cursor.line}, Col {editor.cursor.column}
-                {editor.cursor.selected > 0 && ` (${editor.cursor.selected} selected)`}
-              </Text>
-            )}
-            {editor && (editor.problems.errors > 0 || editor.problems.warnings > 0) && (
-              <Text size="sm" color="secondary" hasTabularNumbers>
-                {plural(editor.problems.errors, 'error')}, {plural(editor.problems.warnings, 'warning')}
-              </Text>
-            )}
-            {lsp.map((server) => {
-              const dot = serverDot(server);
-              const summary = `${server.name}: ${dot.text}`;
-              return (
-                // Narrow panes keep the dot; focus, hover, or a tap shows its tooltip.
-                <Tooltip key={server.id} content={summary} touchTrigger="tap">
-                  <button
-                    type="button"
-                    aria-label={`Language server ${summary}`}
-                    data-lsp-state={dot.state}
-                    className="flex min-w-0 items-center gap-1 rounded-sm"
-                    // A click keeps the editor's focus.
-                    onMouseDown={(event) => event.preventDefault()}
-                  >
-                    <StatusDot variant={dot.variant} label={summary} />
-                    <Text size="sm" color="secondary" maxLines={1} className="min-w-0 @max-md:hidden" data-lsp-name>
-                      {server.state === 'failed'
-                        ? `${server.name}: ${server.message ?? 'failed'}`
-                        : server.state === 'starting'
-                          ? `${server.name}…`
-                          : server.unresponsive
-                            ? `${server.name}: not responding`
-                            : server.name}
-                    </Text>
-                  </button>
-                </Tooltip>
-              );
-            })}
-            {status?.language && (
-              <Text size="sm" color="secondary" className="@max-md:hidden">
-                {status.language}
-              </Text>
-            )}
-            {status && (
-              <Text size="sm" color="secondary" className="@max-md:hidden">
-                {status.lineEnding.toUpperCase()}
-              </Text>
-            )}
           </HStack>
-        </HStack>
-      )}
-      {search && createPortal(<EditorSearch handle={search} />, search.dom)}
-      <Dialog
-        // Modal, it would make the recent windows view inert.
-        isOpen={closing !== null && !recentWindowsCovered}
-        onOpenChange={(open) => !open && setClosing(null)}
-        {...dialogSize('S')}
-        padding={4}
-      >
-        <DialogHeader
-          title={`Save changes to ${closing ? basename(closing) : ''}?`}
-          subtitle="Your changes are lost if you don't save them."
-          hasDivider={false}
-        />
-        <HStack gap={2} hAlign="end" className="pt-4">
-          <Button label="Cancel" variant="secondary" onClick={() => setClosing(null)} />
-          <Button
-            label="Don't save"
-            variant="destructive"
-            onClick={() => {
-              const path = closing!;
-              setClosing(null);
-              void editor?.revert(path).then(() => op({ kind: 'close', path }));
-            }}
+        )}
+        {search && createPortal(<EditorSearch handle={search} />, search.dom)}
+        <Dialog
+          // Modal, it would make the recent windows view inert.
+          isOpen={closing !== null && !recentWindowsCovered}
+          onOpenChange={(open) => !open && setClosing(null)}
+          {...dialogSize('S')}
+          padding={4}
+        >
+          <DialogHeader
+            title={`Save changes to ${closing ? basename(closing) : ''}?`}
+            subtitle="Your changes are lost if you don't save them."
+            hasDivider={false}
           />
-          <Button
-            label="Save"
-            variant="primary"
-            onClick={() => {
-              const path = closing!;
-              setClosing(null);
-              void editor?.save(false, path).then((saved) => {
-                if (saved) op({ kind: 'close', path });
-              });
-            }}
-          />
-        </HStack>
-      </Dialog>
+          <HStack gap={2} hAlign="end" className="pt-4">
+            <Button label="Cancel" variant="secondary" onClick={() => setClosing(null)} />
+            <Button
+              label="Don't save"
+              variant="destructive"
+              onClick={() => {
+                const path = closing!;
+                setClosing(null);
+                void editor?.revert(path).then(() => op({ kind: 'close', path }));
+              }}
+            />
+            <Button
+              label="Save"
+              variant="primary"
+              onClick={() => {
+                const path = closing!;
+                setClosing(null);
+                void editor?.save(false, path).then((saved) => {
+                  if (saved) op({ kind: 'close', path });
+                });
+              }}
+            />
+          </HStack>
+        </Dialog>
+      </div>
     </div>
   );
 }
