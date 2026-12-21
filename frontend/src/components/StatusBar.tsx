@@ -17,6 +17,7 @@ import { useStore, type FileBrowserMode } from '../state/store';
 import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
 import { getAnimations, getWindowSort } from '../state/configDefaults';
 import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
+import { confirmShutDownVscode } from '../lib/shutDownVscode';
 import type { ClientMessage } from '../protocol/messages';
 import { editorButton } from './EditorIcon';
 import { runAction } from '../hooks/useKeybindings';
@@ -228,7 +229,9 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
               editor={editor}
               paneId={activeWindow?.zoomed_pane ?? pane?.id}
               onToggle={toggleEditor}
-              onShutDown={() => send({ type: 'shut_down_editor', editor })}
+              onShutDown={() =>
+                editor === 'vscode' ? confirmShutDownVscode(send) : send({ type: 'shut_down_editor', editor })
+              }
             />
           )}
           {config?.browser && (

@@ -80,6 +80,10 @@ actions, saved state, and API types can change in any release.
 - **Kill session** in the command palette, and a key bound to `kill-session`,
   ask before ending the session with its windows and panes
   ([#530](https://github.com/oodi-dev/oodi/pull/530)).
+- **Shut down VS Code** in the command palette, a key bound to
+  `shut-down-vscode`, and **Shut down** in the status bar's VS Code menu ask
+  first while VS Code runs, as it closes for everyone connected and stops its
+  terminals ([#538](https://github.com/oodi-dev/oodi/pull/538)).
 - On phones, the Usage charts' labels are readable and the heading no longer
   shares its line with the controls. The process viewer's header shows its
   summary on its own line instead of cutting everything short, and Git mode

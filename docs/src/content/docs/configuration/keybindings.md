@@ -84,7 +84,8 @@ prefix itself can't follow the prefix, and its row says so.
 [native editor](../features/native-editor.md#actions)'s `editor-*` actions
 are unbound.
 
-`kill-pane`, `kill-window`, `kill-session`, and `remove-worktree` ask first.
+`kill-pane`, `kill-window`, `kill-session`, `remove-worktree`, and
+`shut-down-vscode` (while VS Code runs) ask first.
 
 ## Agents
 

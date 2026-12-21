@@ -1,7 +1,8 @@
 /** Confirmations name their action in the title and the button. Run through browser-test-stack.ts. */
+// browser-test-stack: surface-stubs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launchBrowser, poll, waitForAsync } from './browser-test-utils';
@@ -9,6 +10,8 @@ import { launchBrowser, poll, waitForAsync } from './browser-test-utils';
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'run through browser-test-stack.ts');
+const surfaces = process.env.OODI_TEST_SURFACES;
+assert(surfaces, 'run through browser-test-stack.ts');
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 const api = async (route: string, method = 'GET', body?: unknown) => {
   const response = await fetch(`${url}${route}`, { headers, method, body: body ? JSON.stringify(body) : undefined });
@@ -37,6 +40,16 @@ const sessionNames = async () => ((await api('/api/sessions')) as Session[]).map
 const browser = await launchBrowser();
 try {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  // Records shutdowns sent.
+  await context.addInitScript(() => {
+    const shutDowns: string[] = [];
+    (window as unknown as { shutDowns: string[] }).shutDowns = shutDowns;
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"shut_down_editor"')) shutDowns.push(data);
+      send.call(this, data);
+    };
+  });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -291,6 +304,78 @@ try {
   assert.equal(await dialog.count(), 0, 'no confirmation for the last session');
   assert.deepEqual(await sessionNames(), ['0']);
   console.log('PASS the last session is refused without asking');
+
+  // The stack's `code` is a stub, so `/api/editors` says VS Code runs while `running` is set.
+  let running = false;
+  await page.route('**/api/editors', (route) =>
+    route.fulfill({ json: { running: running ? ['vscode'] : [] } }),
+  );
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().controlSendFn({
+      type: 'update_config',
+      update: { editor: 'vscode', keys: { 'shut-down-vscode': 'V' } },
+    });
+  });
+  await waitForAsync(page, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const config = useStore.getState().config;
+    return (
+      config?.editor === 'vscode' &&
+      config.editors.includes('vscode') &&
+      config.binds.some((bind: { key: string; action: string }) => bind.key === 'V' && bind.action === 'shut-down-vscode')
+    );
+  });
+  const shutDowns = () =>
+    page.evaluate(() => (window as unknown as { shutDowns: string[] }).shutDowns.filter((m) => m.includes('"vscode"')));
+  const notRunning = page
+    .getByRole('region', { name: 'Notifications' })
+    .getByText("VS Code isn't running", { exact: true });
+  const vscodeTitle = 'Shut down VS Code?';
+  const vscodeDescription =
+    'It closes for everyone connected. Its terminals close, and anything running in them stops. ' +
+    'Unsaved edits come back at its next start, only in the browser where they were made.';
+  const fromMenu = async () => {
+    await page.getByRole('button', { name: 'VS Code', exact: true }).click();
+    const item = page.getByRole('menu', { name: 'VS Code' }).getByRole('menuitem', { name: /^Shut down/ });
+    await poll(() => item.isEnabled(), { message: 'VS Code is running' });
+    await item.click();
+    const named = page.getByRole('alertdialog', { name: vscodeTitle, exact: true });
+    await named.getByText(vscodeDescription, { exact: true }).waitFor();
+    await named.getByRole('button', { name: 'Shut down VS Code', exact: true }).waitFor();
+  };
+
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('V');
+  await notRunning.waitFor();
+  assert.equal(await dialog.count(), 0, 'no confirmation while VS Code is stopped');
+  assert.equal((await shutDowns()).length, 1, 'sent at once');
+  running = true;
+  await ask('V', vscodeTitle, 'Shut down VS Code', vscodeDescription);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await closed();
+  await palette('Shut down VS Code');
+  await page.getByRole('alertdialog', { name: vscodeTitle, exact: true }).waitFor();
+  await page.keyboard.press('n');
+  await closed();
+  assert.equal((await shutDowns()).length, 1, 'Cancel and n send nothing');
+  await ask('V', vscodeTitle, 'Shut down VS Code', vscodeDescription);
+  await dialog.getByRole('button', { name: 'Shut down VS Code' }).click();
+  await closed();
+  await poll(async () => (await shutDowns()).length === 2, { message: 'no shutdown was sent' });
+  console.log('PASS shut-down-vscode asks while VS Code runs, and only then');
+
+  await fromMenu();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await closed();
+  assert.equal((await shutDowns()).length, 2, 'Cancel sends nothing');
+  await fromMenu();
+  await page.keyboard.press('y');
+  await closed();
+  await poll(async () => (await shutDowns()).length === 3, { message: 'no shutdown was sent' });
+  const ran = existsSync(surfaces) ? readFileSync(surfaces, 'utf8') : '';
+  assert.doesNotMatch(ran, /^(code|openvscode-server) /m, 'nothing ran VS Code');
+  console.log("PASS the status bar's Shut down asks first");
 
   assert.deepEqual(errors, []);
 } finally {
