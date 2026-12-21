@@ -186,7 +186,13 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
   check(
     'active line',
     activeLineColor(palette),
-    { pane: token('background-body'), ...states({ bar: frame('background-body'), 'opaque bar': frame('background-surface') }) },
+    {
+      pane: token('background-body'),
+      ...states({ bar: frame('background-body'), 'opaque bar': frame('background-surface') }),
+      // Window thumbnails frame the active pane on a dialog and on the frame's 60% body fill.
+      dialog: token('background-surface'),
+      thumbnail: mix(token('background-surface'), token('background-body'), 0.6),
+    },
     3,
   );
   check('slider thumb', (components!.slider!.base as Fills)['--color-accent'], { track: token('track') }, 3);

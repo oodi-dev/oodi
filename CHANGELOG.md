@@ -8,6 +8,16 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- A **Sessions** page in the Agents view (`/agents/sessions`) shows a card per
+  session with its windows and their live thumbnails, grouped into your
+  sessions, those holding task and workspace windows, and system sessions.
+  Click a window or thumbnail to open it, or the card for its active window.
+  Arrow keys move between windows and cards, and the card's menu or `m` and
+  `x` rename and kill. The unbound `agents-sessions` action opens it
+  ([#542](https://github.com/oodi-dev/oodi/pull/542)).
+
 ### Changed
 
 - Task, epic, and agent states show as gray shapes instead of colors: filled
@@ -20,6 +30,8 @@ actions, saved state, and API types can change in any release.
   line and the current window tab's underline are a quiet gray from the
   theme's text color instead of blue; a zoomed pane keeps its magenta line
   ([#540](https://github.com/oodi-dev/oodi/pull/540)).
+- The session switcher's preview frames the active pane in that same gray
+  instead of blue ([#543](https://github.com/oodi-dev/oodi/pull/543)).
 - The epic page shows what runs under each task: a chip with its workspace's
   session and window that opens the window, and for the selected task and
   running ones a chip per pane, with its agent's state, that selects the pane.

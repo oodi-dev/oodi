@@ -44,6 +44,7 @@ import { AgentUsageView } from './AgentUsageView';
 import { TasksFilter, TasksLayoutSwitch, TasksView, useTasksLayout, type TasksLayout } from './tasks/TasksView';
 import { WorkspacesView } from './tasks/WorkspacesView';
 import { EpicsView } from './tasks/EpicsView';
+import { newSession, SessionsView } from './SessionsView';
 import { useSelectedRowInView } from '../hooks/useSelectedRowInView';
 import { PageKeysContext, usePageKeys, type PageKeysHost, type ShownPageKeys } from '../hooks/usePageKeys';
 import clsx from 'clsx';
@@ -358,12 +359,14 @@ export function AgentsView({ route, send, request }: Props) {
     (route.tab !== lastRoute.tab ||
       route.taskId !== lastRoute.taskId ||
       (route.workspaceId ?? null) !== (lastRoute.workspaceId ?? null) ||
-      (route.epicId ?? null) !== (lastRoute.epicId ?? null))
+      (route.epicId ?? null) !== (lastRoute.epicId ?? null) ||
+      (route.sessionName ?? null) !== (lastRoute.sessionName ?? null))
   )
     setLastRoute(route);
   const { tab: view, taskId } = route ?? lastRoute;
   const workspaceId = (route ?? lastRoute).workspaceId ?? null;
   const epicId = (route ?? lastRoute).epicId ?? null;
+  const sessionName = (route ?? lastRoute).sessionName ?? null;
   const allSessions = useStore((s) => s.allSessions);
   const agentPanes = useStore((s) => s.agentPanes);
   const telemetry = useStore((s) => s.agentTelemetry);
@@ -1515,6 +1518,7 @@ export function AgentsView({ route, send, request }: Props) {
                   {isTasksTab(view) && <NewButton kind="task" iconOnly={isNarrow} onClick={create} />}
                   {view === 'epics' && <NewButton kind="epic" iconOnly={isNarrow} onClick={create} />}
                   {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow} onClick={create} />}
+                  {view === 'sessions' && <NewSessionButton iconOnly={isNarrow} />}
                 </HStack>
               </HStack>
             </LayoutHeader>
@@ -1618,6 +1622,11 @@ export function AgentsView({ route, send, request }: Props) {
                   />
                 </VStack>
               )}
+              {view === 'sessions' && open && (
+                <VStack id="agents-sessions" data-tab-panel role="region" aria-label="Sessions" className="h-full">
+                  <SessionsView send={send} selectedName={sessionName} />
+                </VStack>
+              )}
               {view === 'usage' && open && (
                 <VStack id="agents-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
                   <AgentUsageView />
@@ -1690,6 +1699,16 @@ function NewButton({
     />
   ) : (
     <Button label={label} icon={<Plus />} variant="primary" size="sm" onClick={() => onClick({ kind })} />
+  );
+}
+
+/** The Sessions page's primary button: the new-session prompt. */
+function NewSessionButton({ iconOnly }: { iconOnly: boolean }) {
+  const label = 'New session';
+  return iconOnly ? (
+    <IconButton label={label} tooltip={label} icon={<Plus />} variant="primary" size="sm" onClick={newSession} />
+  ) : (
+    <Button label={label} icon={<Plus />} variant="primary" size="sm" onClick={newSession} />
   );
 }
 
