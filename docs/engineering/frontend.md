@@ -436,9 +436,11 @@ header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 Go to (`setGoToOpen`), each page with its
 count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
 Commands, and Recent. The rail shows the same items as icons, with Needs
-you's count in a badge on its icon, and Recent's labels as small mono tags
-under them (a pane too long for one is `.1`), named in the rail's tooltip. A
-window selects no page; sessions are on the Sessions page, not in the nav.
+you's count in a badge on its icon. When there are recent places, the rail's
+Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
+touch drawer list the same links inline. If a focused place disappears from
+the menu, focus moves to the row in its slot or the last remaining row.
+A window selects no page. Sessions are on the Sessions page.
 
 Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
 places by stable ID (`{ kind, id }`; window and pane IDs, not names) in
@@ -461,11 +463,15 @@ workspace was known. `withCurrent` adds the current place (`currentPlaces`:
 the URL's place, its window's active pane, and its window's session,
 whichever is most recent, else the URL's place, listed first until
 recorded); the nav lists 7 of that (`navPlaces`) with the current one
-selected, and Go to's empty query all of it, opening on the same one. A row
-is the step's mono label in a column as wide as the longest (4–9ch, labels
-cut past it, a pane's keeping its `.N`, whole in a `Tooltip`; a session gets
-lucide `Terminal`), then its title: a workspace's title, a window's session,
-a pane's session and title, mono for sessions, windows, and panes. Rows have
+selected, and Go to's empty query all of it, opening on the same one. Windows and
+panes lead with the mono window name. The pane's `.N` stays visible when
+the name truncates. When window names share a long prefix, Recent truncates
+that part first so the differing text stays visible. Inline, the window
+label takes up to 65% of the row
+and its `Tooltip` shows the full label. The session context beside it can
+also truncate. In the rail menu, the context sits below the label. If either
+line truncates, one `Tooltip` shows both in full. Session rows say “session”.
+Epics, tasks, and workspaces keep their aligned IDs and titles. Rows have
 no state dot; names end with the state (Go to's `entryBuilder`). A row opens
 through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch
 a shown session's window. Pages keep their own key table

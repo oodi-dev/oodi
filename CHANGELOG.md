@@ -25,6 +25,10 @@ actions, saved state, and API types can change in any release.
   return to the filtered list. Only the last step's menu shows the shortcut
   for **Up a level**. Desktop page controls have more room above and below
   ([#553](https://github.com/oodi-dev/oodi/pull/553)).
+- Open **Recent** on the collapsed sidebar to see the same seven places
+  as in the expanded sidebar and phone drawer. Window names come first,
+  pane numbers stay visible, and whole sessions are labeled
+  ([#555](https://github.com/oodi-dev/oodi/pull/555)).
 - **Sessions** cards keep names and live previews aligned even with many
   windows. Click **+N** or press `+` to choose from the remaining windows.
   Arrow keys bring the selected window into the row. After you kill a
