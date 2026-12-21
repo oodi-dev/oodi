@@ -395,8 +395,8 @@ The epic page shows what runs under each task as chips (`EpicTaskRow` in
 ladder's children). Each live workspace the task owns gets a mono chip (`W281 oodi:task-264`) that
 opens its window, or its Workspaces page while it has no window. The selected
 task and each running one also list that window's panes in layout order: the
-number, the task's role for the pane (else its title), and an agent's state,
-gray with amber only while blocked. A pane chip selects the pane
+number, the task's role for the pane (else its title), and an agent's state
+(`AGENT_SHAPE`). A pane chip selects the pane
 (`onGoToPane`). A task that never had a workspace and isn't finished says
 "no workspace yet"; a cleaned-up or released workspace shows nothing. In the
 tasks section, Left and Right move focus along the selected row (its own
