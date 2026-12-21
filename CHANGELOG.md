@@ -13,7 +13,7 @@ actions, saved state, and API types can change in any release.
 - Page titles are now headings. On a detail page, click the page name to
   return to the filtered list. Only the last step's menu shows the shortcut
   for **Up a level**. Desktop page controls have more room above and below
-  ([T311](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A311-page-navigation)).
+  ([#553](https://github.com/oodi-dev/oodi/pull/553)).
 
 ## [0.0.261] - 2026-12-21
 
