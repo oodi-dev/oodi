@@ -96,6 +96,7 @@ try {
   const dev = alpha.windows[0];
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const expanded = async (expand: boolean) => {
+    await nav.getByRole('button', { name: /^(Expand|Collapse) sidebar$/ }).waitFor();
     const toggle = nav.getByRole('button', { name: expand ? 'Expand sidebar' : 'Collapse sidebar' });
     if (await toggle.count()) await toggle.click();
     await nav.getByRole('button', { name: expand ? 'Collapse sidebar' : 'Expand sidebar' }).waitFor();
@@ -160,7 +161,8 @@ try {
   const index = dev.panes.findIndex((p) => p.id === otherPane);
 
   await step('a window is recorded by ID: its label and session in mono, selected', async () => {
-    // Setting up visited some.
+    // Retire the setup page and its pending pane visit on a route that records nothing.
+    await page.goto(url + '/tasks');
     await page.evaluate(() => localStorage.removeItem('oodi-recent'));
     await page.goto(`${url}/s/alpha/w/dev`);
     await terminalShows('/s/alpha/w/dev');
@@ -410,6 +412,7 @@ try {
     { kind: 'session', id: alpha.id },
   ];
   const want = places.map(({ kind, id }) => `${kind}:${id}`);
+  assert.equal(new URL(page.url()).pathname, '/tasks');
   await page.evaluate((places) => localStorage.setItem('oodi-recent', JSON.stringify(places)), places);
   await page.goto(`${url}/tasks/${task}`);
   await expanded(true);
