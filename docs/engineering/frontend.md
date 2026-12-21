@@ -351,7 +351,7 @@ its step's mono label (a session gets lucide `Terminal`), its title with
 fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
 up the ladder and details (a window's branch and, in team mode, its panes'
 owners) in secondary text, and its state shape (`shapeDot`: `taskState`,
-`EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recentAgents.ts`). `e`, `t`,
+`EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recent.ts`). `e`, `t`,
 `w`, `s`, or `p` and a space narrow to epics, tasks, workspaces, sessions
 with their windows, or every pane; the input's end names the kind and level.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
@@ -362,7 +362,7 @@ switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.
 
 Go to mounts on each opening, so it starts over: no query, every level, and
-the URL's place selected if listed. It keeps the query and level itself and
+the current place selected as Recent has it. It keeps the query and level itself and
 hands the palette a new `SearchSource` for each, so it knows when results are
 the current ones (`TrackedInput`): a new query or level selects its first row
 (or the place Shift+Tab went to); a live change keeps the selected result by
@@ -380,10 +380,33 @@ header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AgentsNav.tsx`) are the same everywhere:
 Go to (`setGoToOpen`), each page with its
 count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
-Commands, and Recent (from `lib/recentAgents.ts` in `localStorage`, hidden
-on the rail). The rail shows the same items as icons, with Needs you's count
-in a badge on its icon. A window selects no item; sessions are on the
-Sessions page, not in the nav. Pages keep their own key table
+Commands, and Recent. The rail shows the same items as icons, with Needs
+you's count in a badge on its icon, and Recent's labels as small mono tags
+under them (a pane too long for one is `.1`), named in the rail's tooltip. A
+window selects no page; sessions are on the Sessions page, not in the nav.
+
+Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
+places by stable ID (`{ kind, id }`; window and pane IDs, not names) in
+`localStorage` (`oodi-recent`, up to 30), most recent first, read across
+tabs. `useRecordVisits` (in `App`) records the URL's place once it has stayed
+300ms, since opening a window passes through its session's active one:
+an epic, task, or workspace page, `/sessions/<name>`, or a window, which
+`visitedPlace` maps to its task (a task's workspace) or its workspace, so one
+place isn't listed twice. A pane counts when the active pane of the shown
+window changes while it stays shown, unless the pane it left is gone or the
+tab is hidden. Recording drops items a loaded slice no longer has;
+`recentPlaces` also drops gone and cleaned-up places on reading and maps
+windows recorded before their workspace was known. The nav lists 7
+(`navPlaces`), the current place (`currentPlaces`: the URL's place and its
+window's active pane, whichever is more recent) included and selected, even
+before it is recorded. A row is the step's mono label in a column as wide as
+the longest (4–9ch; a session gets lucide `Terminal`), then its title: a
+workspace's title, a window's session, a pane's session and title, mono for
+sessions, windows, and panes. Tasks, epics, and agent panes end with Go to's
+state shape (`entryBuilder`), which their names end with. A row opens through
+`lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch a
+shown session's window. Go to's empty query lists the same places, all of
+them. Pages keep their own key table
 (`agents_binds`) and windows theirs; `prefix + a` toggles between the last
 page and the last window (`lastAgentsPath`, `panesPath`).
 Tasks, epics, and workspaces are created in one dialog (`tasks/NewDialog.tsx`):

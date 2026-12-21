@@ -164,9 +164,9 @@ try {
       await page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page'),
       'epics',
     );
-    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-recent-agents') ?? '[]')[0]), {
-      kind: 'epic',
-      id: 1,
+    await page.waitForFunction(() => {
+      const first = JSON.parse(localStorage.getItem('oodi-recent') ?? '[]')[0];
+      return first?.kind === 'epic' && first.id === 1;
     });
   });
 

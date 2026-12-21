@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -20,7 +22,9 @@ import { useStore } from '../state/store';
 import { needsYouCount } from '../lib/tasks';
 import { unfinished } from '../lib/epics';
 import { shapeDot } from '../lib/stateShapes';
-import { recentRows, useRecentItems } from '../lib/recentAgents';
+import { currentPlaces, navPlaces, recentPlaces, recentRows, useRecentItems, type RecentRow } from '../lib/recent';
+import { ladderOf, samePlace } from '../lib/ladder';
+import { openPlace } from '../lib/openPlace';
 import { AGENTS_PAGE_TITLES, agentsPagePath, type AgentsRoute, type AgentsTab } from '../lib/views';
 import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
@@ -35,9 +39,6 @@ const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
   live: MonitorPlay,
   usage: ChartColumn,
 };
-
-/** How many recent tasks and epics the nav lists. */
-const RECENT_SHOWN = 5;
 
 /** Each page's count: what it lists that is still open; Usage has none. Needs you counts tasks, as it lists. */
 function usePageCounts(): Partial<Record<AgentsTab, number>> {
@@ -56,9 +57,9 @@ function usePageCounts(): Partial<Record<AgentsTab, number>> {
 }
 
 /**
- * The side nav's list: Go to, each page with its count, Commands, and the tasks
- * and epics this browser opened last. The selected page follows the route; a
- * window selects none.
+ * The side nav's list: Go to, each page with its count, Commands, and the places
+ * this browser visited last. The selected page follows the route; a
+ * window selects no page.
  */
 export function AgentsNav({
   route,
@@ -138,38 +139,90 @@ export function AgentsNav({
         })}
         <SideNavItem label="Commands" icon={Command} onClick={onCommands} />
       </SideNavSection>
-      {!rail && <RecentSection closeSurfaces={closeSurfaces} />}
+      <RecentSection rail={rail} closeSurfaces={closeSurfaces} />
     </>
   );
 }
 
-/** The tasks and epics this browser opened last, without those that are gone. */
-function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
-  const recent = useRecentItems();
-  const tasks = useStore((s) => s.tasks);
+/** The label column's width in `ch`, the font being mono; longer labels are cut, their rows' names whole. */
+const LABEL_MIN = 4;
+const LABEL_MAX = 9;
+/** Characters a rail tag fits. */
+const RAIL_TAG = 5;
+
+/** A row's rail tag: its label, or for a pane too long for the rail, its number alone (`.1`), as the location bar shows it. */
+function railTag(row: RecentRow) {
+  const label = row.label ?? '';
+  return row.place.kind === 'pane' && label.length > RAIL_TAG ? label.slice(label.lastIndexOf('.')) : label;
+}
+
+/**
+ * The places this browser visited last, at every level, without those that are gone: the current
+ * one included and selected. Rows are a mono kind label and title; on the rail, the labels alone,
+ * as small tags under the page icons, named on hover.
+ */
+function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: () => void }) {
+  const items = useRecentItems();
   const epics = useStore((s) => s.epics);
-  const rows = recentRows(recent, tasks, epics).slice(0, RECENT_SHOWN);
+  const tasks = useStore((s) => s.tasks);
+  const workspaces = useStore((s) => s.workspaces);
+  const allSessions = useStore((s) => s.allSessions);
+  const agentPanes = useStore((s) => s.agentPanes);
+  const memberNames = useStore((s) => s.memberNames);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const ladder = ladderOf({ epics, tasks, workspaces, allSessions, agentPanes });
+  const { rows, selected } = useMemo(() => {
+    const nav = navPlaces(recentPlaces(items, ladder, workspaces), currentPlaces(ladder, pathname, allSessions));
+    const data = { epics, tasks, workspaces, sessions: allSessions, agentPanes, memberNames };
+    return { rows: recentRows(nav.places, ladder, data), selected: nav.selected };
+  }, [items, ladder, pathname, epics, tasks, workspaces, allSessions, agentPanes, memberNames]);
   if (rows.length === 0) return null;
+  const column = Math.min(LABEL_MAX, Math.max(LABEL_MIN, ...rows.map((row) => row.label?.length ?? 0)));
   return (
     <SideNavSection title="Recent">
       {rows.map((row) => (
         <SideNavItem
           key={row.key}
-          label={row.title}
-          aria-label={`${row.ref} ${row.title}, ${row.state}`}
+          // The rail's tooltip names it.
+          label={rail ? [row.label, row.title].filter(Boolean).join(' ') : row.title}
+          aria-label={row.name}
           data-recent-item={row.key}
+          className={row.mono && !rail ? 'btm-mono' : undefined}
           icon={
-            <HStack gap={1.5} vAlign="center" className="shrink-0">
-              {/* The row's name ends with its state. */}
-              <StatusDot {...shapeDot(row.shape)} label={row.state} aria-hidden />
-              <Text type="supporting" color="secondary" hasTabularNumbers className="btm-mono">
-                {row.ref}
-              </Text>
-            </HStack>
+            // Mono, so on the nav one column as wide as the longest label lines titles up.
+            <Text
+              type="supporting"
+              size={rail ? 'xsm' : undefined}
+              color={rail ? 'inherit' : 'secondary'}
+              maxLines={1}
+              hasTruncateTooltip={false}
+              className="btm-mono max-w-full shrink-0"
+              style={rail ? undefined : { width: `${column}ch` }}
+              data-recent-column
+            >
+              {row.label ? (
+                <span data-recent-tag>{rail ? railTag(row) : row.label}</span>
+              ) : (
+                <Icon icon={Terminal} size="sm" color={rail ? 'inherit' : 'secondary'} />
+              )}
+            </Text>
           }
-          href={row.href}
+          endContent={
+            // The row's name ends with its state.
+            row.state ? <StatusDot {...shapeDot(row.state.shape)} label={row.state.label} aria-hidden /> : undefined
+          }
+          href={row.route}
           as={RouterLink}
-          onClick={closeSurfaces}
+          isSelected={!!selected && samePlace(selected, row.place)}
+          onClick={(e) => {
+            closeSurfaces();
+            const send = useStore.getState().controlSendFn;
+            if (!send || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            // A window's URL doesn't switch a shown session's window, nor select a pane.
+            e.preventDefault();
+            openPlace(ladder, row, send, navigate);
+          }}
         />
       ))}
     </SideNavSection>

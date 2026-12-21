@@ -93,8 +93,8 @@ when starting its server.
 **Go to** finds any place by name: epics, tasks, workspaces, sessions,
 windows, and panes running an agent. Type a few letters of a name, branch, or
 repository; each result shows where it sits, such as the task above a
-workspace, and its state. With nothing typed, it lists what you opened
-recently.
+workspace, and its state. With nothing typed, it lists the places you were
+recently, as the nav's **Recent** does.
 
 - Start with `e`, `t`, `w`, `s`, or `p` and a space for only epics, tasks,
   workspaces, sessions and their windows, or panes (all of them).

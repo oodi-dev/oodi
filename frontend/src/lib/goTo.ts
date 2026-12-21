@@ -9,7 +9,6 @@ import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
 import { windowOwners } from './paneOwners';
 import type { PaneGit } from '../state/types';
-import type { RecentItem } from './recentAgents';
 import { parseAgentsPath } from './views';
 
 /** What a kind prefix narrows Go to to; `session` includes sessions' plain windows. */
@@ -356,7 +355,8 @@ export interface GoToList {
 export function goToList(
   ladder: Ladder,
   data: GoToData,
-  recent: RecentItem[],
+  /** Recent places (`recentPlaces`). */
+  recent: Place[],
   scope: GoToScope,
   raw: string,
 ): GoToList {
@@ -388,8 +388,7 @@ export function goToList(
     };
   }
   if (!kind && !text) {
-    const places = recent.map((item): Place => ({ kind: item.kind, id: item.id }));
-    return { heading: 'Recent', results: rank(narrow(places), ''), context: 'all kinds' };
+    return { heading: 'Recent', results: rank(narrow(recent), ''), context: 'all kinds' };
   }
   const results = rank(narrow(candidates(ladder, data, kind)), text);
   return {

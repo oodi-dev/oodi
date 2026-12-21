@@ -52,6 +52,12 @@ actions, saved state, and API types can change in any release.
   running ones a chip per pane, with its agent's state, that selects the pane.
   Left and Right reach a selected task's chips. A task without a workspace
   says so ([#544](https://github.com/oodi-dev/oodi/pull/544)).
+- **Recent** lists the places you were last at every level: epics, tasks,
+  workspaces, sessions, windows, and panes, each with a mono tag such as
+  `E38`, `T264`, `W280`, `:dev`, or `:dev.1`. A task's window counts as the
+  task, and a pane once you move to it. The nav shows seven, with the place
+  you're at selected, and the collapsed rail shows them as small tags. Go to
+  lists the same places with nothing typed.
 
 ## [0.0.260] - 2026-12-21
 

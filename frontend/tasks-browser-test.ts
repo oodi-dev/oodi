@@ -455,16 +455,16 @@ try {
       { kind: 'task', id: 999 },
       { kind: 'task', id: 1 },
     ];
-    localStorage.setItem('oodi-recent-agents', JSON.stringify(recent));
-    window.dispatchEvent(new Event('oodi-recent-agents'));
+    localStorage.setItem('oodi-recent', JSON.stringify(recent));
+    window.dispatchEvent(new Event('oodi-recent'));
   });
-  const recentTask = nav.locator('[data-recent-item="task-1"]');
+  const recentTask = nav.locator('[data-recent-item="task:1"]');
   await recentTask.getByText('T1', { exact: true }).waitFor();
   // Its name ends with the state its shape shows.
   const recentState = await recentTask.locator('[data-state-shape]').getAttribute('aria-label');
   assert(recentState, 'the shape names a state');
   assert.match((await recentTask.getAttribute('aria-label'))!, new RegExp(`^T1 .+, ${recentState}$`));
-  assert.equal(await nav.locator('[data-recent-item="task-999"]').count(), 0, 'a gone task stays recent');
+  assert.equal(await nav.locator('[data-recent-item="task:999"]').count(), 0, 'a gone task stays recent');
   await page.setViewportSize({ width: 1470, height: 900 });
   await until(isSplit, 'the details never split');
   assert(await page.locator('[data-task-list]').isVisible(), 'the list is shown');
