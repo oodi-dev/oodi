@@ -556,6 +556,20 @@ try {
   await setAnimations(true);
   console.log('PASS animations = false zooms at once');
 
+  // Closing the zoomed pane unzooms and leaves the other shown, filling the window.
+  await box(zoomPane).locator('[data-pane-terminal]').click();
+  await toggleZoom(true);
+  await settled();
+  await page.keyboard.type('exit');
+  await page.keyboard.press('Enter');
+  await waitForAsync(page, (id) => !document.querySelector(`[data-pane-id="${id}"]`), zoomPane);
+  await settled();
+  await page.locator('[data-pane-ghost]').waitFor({ state: 'detached' });
+  assert(await shows(zoomOther), 'the other pane shows');
+  assert.equal(Math.round(await width(zoomOther)), Math.round(zoomFull));
+  assert.equal(await zoomedPane(), null);
+  console.log('PASS closing a zoomed pane leaves the other filling the window');
+
   // The recent windows view shrinks the shown window into its tile and grows the picked
   // one out of its own, keeping terminals: no new connection, replay, or resize.
   await settled();

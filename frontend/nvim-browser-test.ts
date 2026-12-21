@@ -455,10 +455,7 @@ try {
       };
       (window as any).pauseMotion = true;
     });
-    const stage = await page.evaluate(
-      () => document.querySelector('[data-zoom-frame]')?.parentElement?.getBoundingClientRect().toJSON() ?? null,
-    );
-    assert.equal(stage, null, 'no zoom frame before zooming');
+    assert.equal(await page.locator('[data-zoom-frame]').count(), 0, 'no zoom frame before zooming');
     const surfaceTop = () =>
       page.evaluate(() => document.querySelector('[data-nvim-input]')!.parentElement!.getBoundingClientRect().top);
     const layoutTop = await surfaceTop();
