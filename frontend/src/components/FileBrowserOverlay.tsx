@@ -10,6 +10,7 @@ import { useFileSocket } from '@/hooks/useFileSocket';
 import { DIVIDER_TOUCH_TARGET, useSidebarResize } from '@/hooks/useSidebarResize';
 import { useFileStore, type GitView } from '@/state/fileStore';
 import { useStore } from '@/state/store';
+import { TouchActions } from './files/TouchActions';
 import { FileTree } from './files/FileTree';
 import { FilePreview, renderedKind } from './files/FilePreview';
 import { Breadcrumb } from './files/Breadcrumb';
@@ -171,6 +172,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const [commitModalOpen, setCommitModalOpen] = useState(false);
   const [gitPopup, setGitPopup] = useState<GitPopupKind | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [moreActions, setMoreActions] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(TOUCH_QUERY);
@@ -194,11 +196,16 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
   const closeGitPopup = useCallback(() => setGitPopup(null), []);
 
-  useEffect(() => {
-    if (!touch) return;
-    if (isFilterActive) filterInputRef.current?.focus();
-    // The input's removal drops focus, which the browser's keys need.
-    else if (document.activeElement === document.body) rootRef.current?.focus();
+  const prompting = !!(pendingRename || pendingDiscard || pendingDelete);
+  const editing = prompting || isFilterActive || searchMode !== 'off';
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing) rootRef.current?.focus({ preventScroll: true });
+    wasEditing.current = editing;
+  }, [editing]);
+
+  useLayoutEffect(() => {
+    if (touch && isFilterActive) filterInputRef.current?.focus();
   }, [touch, isFilterActive]);
 
   // Moving elsewhere returns to the list.
@@ -472,6 +479,22 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     onClose();
   }, [onClose, store]);
 
+  // Staging can replace the tapped row with a different file or a whole section.
+  const updateIndexStatus = useCallback(
+    (status: GitStatusResult, path?: string) => {
+      const st = store.getState();
+      st.setGitStatus(status);
+      if (!touch || !path || !st.gitStatus || st.isFilterActive || st.gitView !== 'status') return;
+      const focused = computeGitItems(st.gitStatus, st.gitExpandedSections)[st.gitFocusedIndex];
+      if (focused?.path !== path) return;
+      const items = computeGitItems(status, st.gitExpandedSections);
+      const index = items.findIndex((item) => item.path === path);
+      if (index !== -1) st.setGitFocusedIndex(index);
+      else setPreviewShown(false);
+    },
+    [touch, store],
+  );
+
   const gitStage = useCallback(
     async (paths: string | string[]) => {
       const gen = gitGenRef.current;
@@ -480,13 +503,13 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           const resp = await fileSend('git_stage', { path, cwd: currentPath });
           if (gen !== gitGenRef.current) return;
           const payload = resp.payload as { status: GitStatusResult };
-          store.getState().setGitStatus(payload.status);
+          updateIndexStatus(payload.status, typeof paths === 'string' ? path : undefined);
         }
       } catch (e) {
         console.error('git_stage failed:', e);
       }
     },
-    [fileSend, currentPath, store],
+    [fileSend, currentPath, updateIndexStatus],
   );
 
   const gitUnstage = useCallback(
@@ -496,12 +519,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         const resp = await fileSend('git_unstage', { path, cwd: currentPath });
         if (gen !== gitGenRef.current) return;
         const payload = resp.payload as { status: GitStatusResult };
-        store.getState().setGitStatus(payload.status);
+        updateIndexStatus(payload.status, path);
       } catch (e) {
         console.error('git_unstage failed:', e);
       }
     },
-    [fileSend, currentPath, store],
+    [fileSend, currentPath, updateIndexStatus],
   );
 
   const gitRunAll = useCallback(
@@ -685,21 +708,19 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     [fileSend, currentPath, navigate, store],
   );
 
-  // Focus rename input when it appears
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pendingRename) {
       setRenameValue(pendingRename.name);
-      window.setTimeout(() => renameInputRef.current?.focus(), 0);
+      renameInputRef.current?.focus();
     }
   }, [pendingRename]);
 
-  const gitPreviewItem = useMemo(() => {
-    if (!isGitMode || gitView !== 'status' || !gitStatus) return null;
-    const item = visibleGitItems(gitStatus, gitExpandedSections, isFilterActive, filterQuery)[gitFocusedIndex];
-    return item && item.kind !== 'section-header' && item.path ? item : null;
+  const gitItem = useMemo(() => {
+    if (!isGitMode || gitView !== 'status' || !gitStatus) return undefined;
+    return visibleGitItems(gitStatus, gitExpandedSections, isFilterActive, filterQuery)[gitFocusedIndex];
   }, [isGitMode, gitView, gitStatus, gitExpandedSections, isFilterActive, filterQuery, gitFocusedIndex]);
-  const gitPreviewPath = gitPreviewItem?.path;
-  const gitPreviewStaged = gitPreviewItem?.section === 'staged';
+  const gitPreviewPath = gitItem?.path;
+  const gitPreviewStaged = gitItem?.section === 'staged';
 
   // Auto-preview the focused item's diff. A new status may change it; a filter alone doesn't.
   useEffect(() => {
@@ -801,11 +822,14 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     store.getState().setSearchResults([]);
     store.getState().setContentSearchResults([]);
     store.getState().setFocusedIndex(0);
-
-    // The search input owns focus while open. Restore keyboard focus after it
-    // unmounts so the overlay can continue handling navigation keys.
-    window.setTimeout(() => rootRef.current?.focus(), 0);
   }, [store]);
+
+  const closeQuery = useCallback(() => {
+    if (searchMode !== 'off') exitSearch();
+    else if (!isGitMode) closeFileFilter();
+    else if (gitView === 'log') closeLogFilter();
+    else closeStatusFilter();
+  }, [searchMode, isGitMode, gitView, exitSearch, closeFileFilter, closeLogFilter, closeStatusFilter]);
 
   const openPath = useCallback(
     async (path: string, isDir: boolean, line?: number) => {
@@ -930,8 +954,17 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       const step = (index: number, delta: number, count: number) => stepIndex(index, delta, count, !e.repeat);
       if (commitModalOpen || createModalOpen || gitPopup || !rootRef.current?.contains(document.activeElement)) return;
 
-      // Rename input eats its own keys — let it handle Escape/Enter only
-      if (pendingRename && document.activeElement === renameInputRef.current) {
+      if (moreActions) {
+        setMoreActions(false);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+
+      if (pendingRename) {
+        if (e.key === 'Escape' || e.key === 'Enter') e.stopPropagation();
         if (e.key === 'Escape') {
           e.preventDefault();
           store.getState().setPendingRename(null);
@@ -958,12 +991,8 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           store.getState().setPreviewFullscreen(false);
         } else if (selectedPaths.size > 0) {
           store.getState().clearSelection();
-        } else if (searchMode !== 'off') {
-          exitSearch();
-        } else if (isFilterActive) {
-          if (isGitMode && gitView === 'log') closeLogFilter();
-          else if (isGitMode) closeStatusFilter();
-          else closeFileFilter();
+        } else if (searchMode !== 'off' || isFilterActive) {
+          closeQuery();
         } else if (isGitMode) {
           exitGitMode();
         } else if (store.getState().yankRegister) {
@@ -1572,9 +1601,9 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     onClose,
     enterGitMode,
     exitGitMode,
-    closeLogFilter,
+    moreActions,
+    closeQuery,
     applyFilterQuery,
-    closeStatusFilter,
     openFileFilter,
     closeFileFilter,
     gitStage,
@@ -1603,7 +1632,6 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     searchMode,
     searchResults,
     contentSearchResults,
-    exitSearch,
     store,
   ]);
 
@@ -1611,11 +1639,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
 
   const diffContextHint: Hint = { keys: ['+', '-', '0'], label: `context: ${diffContext}` };
 
+  const queryRows = searchMode === 'off' ? visible : searchMode === 'files' ? searchResults : contentSearchResults;
   function queryHints(): Hint[] {
-    const rows = searchMode === 'off' ? visible : searchMode === 'files' ? searchResults : contentSearchResults;
     const hints: Hint[] = [];
-    if (rows.length) hints.push({ keys: ['up', 'down'], label: 'navigate' });
-    if (rows[focusedIndex]) {
+    if (queryRows.length) hints.push({ keys: ['up', 'down'], label: 'navigate' });
+    if (queryRows[focusedIndex]) {
       const open = searchMode === 'off' ? 'open/cd' : searchMode === 'content' ? 'open at line' : 'open';
       hints.push({ keys: ['enter'], label: open }, { keys: ['ctrl+enter'], label: 'insert path' });
       if (searchMode === 'off') hints.push({ keys: ['ctrl+d', 'ctrl+u'], label: 'scroll' });
@@ -1624,7 +1652,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       hints.push({ keys: ['esc'], label: 'close filter' });
     } else {
       const targets =
-        narrow && !rows.length
+        narrow && !queryRows.length
           ? { files: 'content', content: 'files' }
           : { files: 'content search', content: 'file search' };
       hints.push({ keys: ['tab'], label: targets[searchMode] }, { keys: ['esc'], label: 'exit search' });
@@ -1676,8 +1704,10 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
   const repoHints = gitStatus?.is_repo ? allHints : allHints.filter((hint) => !GIT_POPUP_HINTS.includes(hint));
   // Narrow screens already fill the screen.
   const hints = narrow ? repoHints.filter((hint) => hint !== MAXIMIZE_HINT) : repoHints;
-  const prompting = !!(pendingRename || pendingDiscard || pendingDelete);
-  const oneRow = (touch || narrow || short) && !prompting;
+  const oneRow = (narrow || short) && !prompting;
+  const permanent =
+    pendingDelete?.permanent || (pendingDiscard && 'untracked' in pendingDiscard && pendingDiscard.untracked);
+  const confirmLabel = permanent ? 'Delete' : pendingDiscard ? 'Discard' : 'Move to trash';
   const listBeside = !narrow && !previewFullscreen;
 
   return (
@@ -1686,23 +1716,34 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
       tabIndex={-1}
       className="btm-mono h-full min-h-0 overflow-hidden outline-none"
       style={terminalTypeScale(fontSize)}
-      onMouseDown={() => {
-        if (!isActive) send({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
-        rootRef.current?.focus();
+      onMouseDown={(event) => {
+        selectPane();
+        if (!(event.target instanceof HTMLInputElement)) rootRef.current?.focus();
+      }}
+      onClickCapture={(event) => {
+        const target = event.target as Element;
+        if (moreActions && !target.closest('[data-file-actions]')) setMoreActions(false);
+        if (prompting && !target.closest('[data-file-hints]')) {
+          store.getState().setPendingRename(null);
+          setPendingDelete(null);
+          setPendingDiscard(null);
+        }
       }}
     >
       <HStack
-        gap={3}
+        gap={touch ? 1 : 3}
         vAlign="center"
-        className="min-w-0 flex-none border-b border-border px-3 py-1.5"
+        className="min-w-0 flex-none border-b border-border px-3 py-1.5 pointer-coarse:px-1 pointer-coarse:py-1"
         data-loading-header
       >
         <HStack className="min-w-0 flex-1 overflow-hidden">
-          <Breadcrumb onNavigate={navigate} singleLine={narrow} />
+          <Breadcrumb onNavigate={navigate} singleLine={narrow || touch} />
         </HStack>
         {fileConnectionState !== 'connected' && (
           // Beside Branch changes, the text would leave no room for the path.
-          <LoadingText isCompact={narrow && isGitMode}>{CONNECTION_STATE_LABEL[fileConnectionState]}</LoadingText>
+          <LoadingText isCompact={touch || (narrow && isGitMode)}>
+            {CONNECTION_STATE_LABEL[fileConnectionState]}
+          </LoadingText>
         )}
         {isFilterActive && !touch && (
           <Text size="sm" color="secondary">
@@ -1718,10 +1759,32 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             label={`${yankRegister.paths.length} ${yankRegister.mode === 'cut' ? 'to move' : 'to copy'}`}
           />
         )}
-        {isGitMode && (branchChanges || gitStatus?.is_repo) && !isFilterActive && (
+        {touch && !editing && !branchChanges && (!isGitMode || gitStatus?.is_repo) && (
+          <>
+            <Button
+              size="sm"
+              className="btm-sans min-h-11"
+              style={DEFAULT_TYPE_SCALE}
+              label="Filter"
+              onClick={() => pressHint('/')}
+            />
+            {!isGitMode && (
+              <Button
+                size="sm"
+                className="btm-sans min-h-11"
+                style={DEFAULT_TYPE_SCALE}
+                label="Search"
+                onClick={() => pressHint('f')}
+              />
+            )}
+          </>
+        )}
+        {isGitMode && !prompting && (branchChanges || gitStatus?.is_repo) && !isFilterActive && (
           <Button
             size="sm"
             variant="secondary"
+            className={touch ? 'btm-sans min-h-11' : undefined}
+            style={touch ? DEFAULT_TYPE_SCALE : undefined}
             label={gitView === 'branch' ? 'Status' : 'Branch changes'}
             onClick={() =>
               gitView === 'branch' ? void enterGitMode(currentPath) : store.getState().setGitView('branch')
@@ -1732,6 +1795,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           </Button>
         )}
         <IconButton
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           label="Close file browser"
           tooltip={isGitMode ? 'Close file browser' : 'Close file browser (q)'}
           icon={<X />}
@@ -1763,7 +1827,12 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           ) : (
             <>
               <VStack className={searchMode === 'off' ? 'min-h-0 flex-1' : 'hidden'}>
-                <FileTree fileSend={fileSend} onNavigate={navigate} onPreview={narrow ? showPreview : undefined} />
+                <FileTree
+                  onActions={touch && !editing ? () => setMoreActions(true) : undefined}
+                  fileSend={fileSend}
+                  onNavigate={navigate}
+                  onPreview={narrow ? showPreview : undefined}
+                />
               </VStack>
               {searchMode !== 'off' && (
                 <FileSearch
@@ -1797,6 +1866,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           {narrow && !branchChanges && (
             <HStack vAlign="center" className="flex-none border-b border-border px-1">
               <IconButton
+                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 label="Back to list"
                 icon={<ChevronLeft />}
                 variant="ghost"
@@ -1838,75 +1908,106 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
           />
         </HStack>
       )}
-      {/* Hints wrap; on touch, narrow or short screens, one row scrolls, its scrollbar thin for mice. Prompts wrap. */}
-      <HStack
-        gap={4}
-        vAlign="center"
-        wrap={oneRow ? 'nowrap' : 'wrap'}
-        isScrollable={oneRow && touch}
-        className={clsx(
-          'flex-none gap-y-1 border-t border-border px-3 py-1',
-          oneRow && !touch && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
-        )}
-        data-file-hints
-      >
-        {pendingRename ? (
-          // Keys wrap below a narrow screen's input.
-          <HStack gap={3} vAlign="center" wrap="wrap" className="w-full gap-y-1">
-            <TextInput
-              ref={renameInputRef}
-              label="Rename"
-              isLabelHidden
-              size="sm"
-              value={renameValue}
-              onChange={setRenameValue}
-              controlClassName="min-w-48 flex-1"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  commitRename(renameValue);
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  store.getState().setPendingRename(null);
-                }
-                e.stopPropagation();
-              }}
-            />
-            <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
-            <KeyHint keys={['esc']} label="cancel" onPress={pressHint} />
-          </HStack>
-        ) : pendingDiscard || pendingDelete ? (
-          <>
-            <Text size="sm">
-              {pendingDiscard
-                ? 'paths' in pendingDiscard
-                  ? 'Discard all unstaged changes to '
-                  : pendingDiscard.untracked
-                    ? 'Permanently delete untracked file '
-                    : 'Discard changes to '
-                : pendingDelete!.permanent
-                  ? 'Permanently delete '
-                  : 'Move to trash '}
-              <Text size="sm" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
+      {touch && !prompting ? (
+        <TouchActions
+          entry={visible[focusedIndex]}
+          gitItem={gitItem}
+          hasResult={!!queryRows[focusedIndex]}
+          canShowSource={!!renderedKind(selectedFile, fileContent)}
+          ignoreAllSpace={ignoreAllSpace}
+          diffContext={diffContext}
+          narrow={narrow}
+          expanded={moreActions}
+          onExpand={setMoreActions}
+          press={pressHint}
+          closeQuery={closeQuery}
+        />
+      ) : (
+        <HStack
+          gap={4}
+          vAlign="center"
+          wrap={oneRow ? 'nowrap' : 'wrap'}
+          className={clsx(
+            'flex-none gap-y-1 border-t border-border px-3 py-1',
+            prompting && 'max-h-[70%] overflow-y-auto',
+            oneRow && 'overflow-x-auto overscroll-x-contain [scrollbar-width:thin]',
+          )}
+          data-file-hints
+        >
+          {pendingRename ? (
+            // Keys wrap below a narrow screen's input.
+            <HStack gap={3} vAlign="center" wrap="wrap" className="w-full gap-y-1">
+              <TextInput
+                ref={(input) => {
+                  renameInputRef.current = input;
+                  plainTextInput(input);
+                }}
+                label="Rename"
+                isLabelHidden
+                size="sm"
+                value={renameValue}
+                onChange={setRenameValue}
+                controlClassName="min-w-48 flex-1"
+              />
+              {touch ? (
+                <HStack gap={2} className="btm-sans ml-auto" style={DEFAULT_TYPE_SCALE}>
+                  <Button className="min-h-11" label="Cancel" onClick={() => pressHint('esc')} />
+                  <Button className="min-h-11" variant="primary" label="Rename" onClick={() => pressHint('enter')} />
+                </HStack>
+              ) : (
+                <>
+                  <KeyHint keys={['enter']} label="confirm" onPress={pressHint} />
+                  <KeyHint keys={['esc']} label="cancel" onPress={pressHint} />
+                </>
+              )}
+            </HStack>
+          ) : pendingDiscard || pendingDelete ? (
+            <>
+              <Text size="sm">
                 {pendingDiscard
                   ? 'paths' in pendingDiscard
-                    ? `${pendingDiscard.paths.length} ${pendingDiscard.paths.length === 1 ? 'file' : 'files'}`
-                    : pendingDiscard.path
-                  : pendingDelete!.names.length === 1
-                    ? pendingDelete!.names[0]
-                    : `${pendingDelete!.names.length} items`}
+                    ? 'Discard all unstaged changes to '
+                    : pendingDiscard.untracked
+                      ? 'Permanently delete untracked file '
+                      : 'Discard changes to '
+                  : pendingDelete!.permanent
+                    ? 'Permanently delete '
+                    : 'Move to trash '}
+                <Text size="sm" color="inherit" className="text-yellow-vivid [overflow-wrap:anywhere]">
+                  {pendingDiscard
+                    ? 'paths' in pendingDiscard
+                      ? `${pendingDiscard.paths.length} ${pendingDiscard.paths.length === 1 ? 'file' : 'files'}`
+                      : pendingDiscard.path
+                    : pendingDelete!.names.length === 1
+                      ? pendingDelete!.names[0]
+                      : `${pendingDelete!.names.length} items`}
+                </Text>
+                ?
               </Text>
-              ?
-            </Text>
-            <KeyHint keys={['y']} label="confirm" onPress={pressHint} />
-            <KeyHint keys={['n']} label="cancel" onPress={pressHint} />
-          </>
-        ) : (
-          hints.map((hint) => (
-            <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
-          ))
-        )}
-      </HStack>
+              {touch ? (
+                <HStack gap={2} className="btm-sans ml-auto" style={DEFAULT_TYPE_SCALE}>
+                  <Button className="min-h-11" label="Cancel" onClick={() => pressHint('n')} />
+                  <Button
+                    className="min-h-11"
+                    variant="destructive"
+                    label={confirmLabel}
+                    onClick={() => pressHint('y')}
+                  />
+                </HStack>
+              ) : (
+                <>
+                  <KeyHint keys={['y']} label="confirm" onPress={pressHint} />
+                  <KeyHint keys={['n']} label="cancel" onPress={pressHint} />
+                </>
+              )}
+            </>
+          ) : (
+            hints.map((hint) => (
+              <KeyHint key={hint.keys.join()} keys={hint.keys} label={hint.label} onPress={pressHint} />
+            ))
+          )}
+        </HStack>
+      )}
 
       {/* Modals keep the regular UI scale, not the terminal-sized one. */}
       <div className="contents" style={DEFAULT_TYPE_SCALE}>

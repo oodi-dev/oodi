@@ -42,8 +42,9 @@ const pane = (await (await fetch(`${url}/api/sessions/${session.id}`, { headers 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
+const open = (mode: 'files' | 'git') => openBrowser(page, mode);
 
-const open = async (mode: 'files' | 'git') => {
+async function openBrowser(page: Page, mode: 'files' | 'git') {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const { useFileStore } = await import('/src/state/fileStore.ts' as string);
@@ -69,7 +70,7 @@ const open = async (mode: 'files' | 'git') => {
     .getByRole('button', { name: 'Close file browser' })
     .evaluate((button) => (button.closest('[tabindex="-1"]') as HTMLElement).focus());
   await settled(page);
-};
+}
 
 /** The visible list's viewport and the selected row in it, and the hints footer. */
 const layout = (page: Page, row: string) =>
@@ -168,6 +169,7 @@ try {
   await step('desktop hints wrap', async () => {
     await open('git');
     const l = await layout(page, '[data-git-index]');
+    assert(l.row && l.row.height < 40, 'desktop rows stay compact');
     assert.equal(l.wrap, 'wrap');
     assert.notEqual(l.overflowX, 'auto');
   });
@@ -214,9 +216,15 @@ try {
       const input = page.getByRole('textbox', { name: 'Rename' });
       await input.waitFor();
       const box = (await input.boundingBox())!;
-      assert(box.width >= 180 && box.y + box.height <= viewport.height, `${size} rename input visible: ${JSON.stringify(box)}`);
+      assert(
+        box.width >= 180 && box.y + box.height <= viewport.height,
+        `${size} rename input visible: ${JSON.stringify(box)}`,
+      );
       await input.press('Escape');
       await input.waitFor({ state: 'detached' });
+      await page.keyboard.press('j');
+      await settled(page);
+      await expectRowInView('after Escape', '[data-index]', 'nested');
     });
   }
   for (const list of LISTS) {
@@ -302,8 +310,147 @@ try {
     await expectRowInView('files after empty filter', '[data-index]', `zz-${LONG}`);
   });
 
+  await step('clicking outside rename cancels and restores navigation', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open('files');
+    await page.keyboard.press('r');
+    const rename = page.getByRole('textbox', { name: 'Rename' });
+    await rename.fill('cancel-me');
+    await page.locator('[data-index="1"]').click();
+    await rename.waitFor({ state: 'detached' });
+    await page.keyboard.press('j');
+    await settled(page);
+    await expectRowInView('after clicking outside', '[data-index]', 'file-01.txt');
+  });
+
+  const touch = await browser.newPage({
+    hasTouch: true,
+    storageState: await context.storageState(),
+  });
+  touch.on('pageerror', (error) => errors.push(error.message));
+  await touch.goto(page.url());
+  await waitForAsync(touch, async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return !!useStore.getState().config;
+  });
+  const dialog = touch.locator('dialog[open]');
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const selected = (row: string) => dialog.locator(`${row}.bg-accent-bg`);
+  const checkActions = async (...names: string[]) => {
+    await settled(touch);
+    for (const name of names) {
+      const button = action(name);
+      await button.waitFor();
+      const box = await button.evaluate((el) => {
+        const { x, y, height, width } = el.getBoundingClientRect();
+        return {
+          x,
+          y,
+          height,
+          width,
+          hit: el.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+          fits:
+            x >= 0 &&
+            x + width <= innerWidth &&
+            y >= 0 &&
+            y + height <= innerHeight &&
+            el.scrollWidth <= el.clientWidth &&
+            [...el.querySelectorAll('*')].every(
+              (child) => !child.clientWidth || child.scrollWidth <= child.clientWidth + 1,
+            ),
+        };
+      });
+      assert(box.hit && box.fits && box.height >= 40, `${name}: ${JSON.stringify(box)}`);
+    }
+    assert(
+      await dialog.locator('[data-file-actions], [data-file-hints]').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+  };
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    await touch.setViewportSize(viewport);
+    await touch.emulateMedia({ colorScheme: viewport.width === 390 ? 'dark' : 'light' });
+
+    await step(`${size} touch file actions and keyboard recovery`, async () => {
+      await openBrowser(touch, 'files');
+      await touch.keyboard.press('G');
+      const files = selected('[data-index]');
+      await files.filter({ hasText: LONG }).waitFor();
+      assert((await files.boundingBox())!.height >= 40);
+      await checkActions('Filter', 'Search', 'Open', 'Rename', 'Trash', 'More');
+      await action('Filter').tap();
+      await checkActions('Close filter', 'Insert path');
+      await action('Close filter').tap();
+      await action('Rename').tap();
+      const input = dialog.getByRole('textbox', { name: 'Rename' });
+      await input.waitFor();
+      assert.equal(await input.inputValue(), `zz-${LONG}`);
+      await checkActions('Cancel', 'Rename');
+      await action('Cancel').tap();
+      await touch.keyboard.press('j');
+      await files.filter({ hasText: 'nested' }).waitFor();
+      await action('Actions for nested').tap();
+      await checkActions('Rename', 'Trash', 'Insert path');
+      await touch.keyboard.press('Escape');
+      await touch.keyboard.press('k');
+      await action('Trash').tap();
+      await dialog.getByText(`Move to trash zz-${LONG}?`, { exact: true }).waitFor();
+      await checkActions('Cancel', 'Move to trash');
+      await action('Cancel').tap();
+      await touch.keyboard.press('k');
+      await files.filter({ hasText: 'file-11' }).waitFor();
+      await action('More').tap();
+      await checkActions('Insert path', 'Copy path', 'Delete');
+      await action('Delete').tap();
+      await dialog.getByText('Permanently delete file-11.txt?', { exact: true }).waitFor();
+      await checkActions('Cancel', 'Delete');
+      await touch.keyboard.press('Escape');
+      await touch.keyboard.press('j');
+      await files.filter({ hasText: LONG }).waitFor();
+    });
+
+    await step(`${size} Git actions match the selected change`, async () => {
+      await openBrowser(touch, 'git');
+      await checkActions('Filter', 'Stage section', 'Log', 'More');
+      assert.equal(await action('Discard').count(), 0);
+      await touch.keyboard.press('G');
+      const changes = selected('[data-git-index]');
+      await changes.filter({ hasText: LONG }).waitFor();
+      await checkActions('Stage', 'Discard', 'Open', 'More');
+      await action('Discard').tap();
+      await dialog.getByText(`Discard changes to nested/directory/path/${LONG}?`, { exact: true }).waitFor();
+      await checkActions('Cancel', 'Discard');
+      await action('Cancel').tap();
+      await touch.keyboard.press('k');
+      await changes.filter({ hasText: 'file-11' }).waitFor();
+      assert((await changes.boundingBox())!.height >= 40);
+      await action('More').tap();
+      await action('Discard all').tap();
+      await dialog.getByText('Discard all unstaged changes to 13 files?', { exact: true }).waitFor();
+      await checkActions('Cancel', 'Discard');
+      await touch.keyboard.press('Escape');
+      await touch.keyboard.press('j');
+      await changes.filter({ hasText: LONG }).waitFor();
+    });
+  }
+
+  await step('touch rename keeps the new name selected and restores navigation', async () => {
+    await openBrowser(touch, 'files');
+    await touch.keyboard.press('G');
+    await action('Rename').tap();
+    await dialog.getByRole('textbox', { name: 'Rename' }).fill('zz-renamed.txt');
+    await action('Rename').tap();
+    const files = selected('[data-index]');
+    await files.filter({ hasText: 'zz-renamed.txt' }).waitFor();
+    await touch.keyboard.press('j');
+    await files.filter({ hasText: 'nested' }).waitFor();
+  });
   assert.deepEqual(errors, []);
-  console.log('PASS file and Git lists stay visible above one row of hints in small windows');
+  console.log('PASS file and Git actions fit small windows and restore keyboard navigation');
 } finally {
   await browser.close();
   await fetch(`${url}/api/sessions/${session.id}`, { method: 'DELETE', headers }).catch(() => {});

@@ -212,13 +212,18 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-Go to result opens it. The file browser's
-(`data-file-hints`) and process viewer's (`data-process-hints`) hints wrap,
-but on touch, below 768px wide, or at most 500px tall (`SHORT_QUERY`), they
-scroll in one row so the list keeps its height; confirmations and rename
-still wrap, breaking long names anywhere (`file-hints-browser-test.ts`,
-`astryx-browser-test.ts`).
-`mobile-browser-test.ts` covers these in WebKit with iPhone emulation.
+Go to result opens it. The process viewer's hints and the file browser's
+desktop hints wrap. Below 768px wide or at most 500px tall (`SHORT_QUERY`)
+they scroll in one row. The process viewer also scrolls its hints on touch.
+
+On touch, Files and Git use 44px rows and a short action bar
+(`TouchActions`). Filter and file search stay in the header. More expands
+vertically. Keep actions synchronized with the focused entry, Git section
+and selection. Use `usePressHint` to run the same keyboard commands during
+the tap so text fields can open the iOS keyboard. Inline prompts restore
+focus to the overlay when they close. Destructive actions name the target
+and require confirmation. See `file-hints-browser-test.ts` for Chromium
+in both orientations and `mobile-browser-test.ts` for WebKit on iPhone.
 
 Headers on narrow screens cut nothing down to 320px (`phone-views-browser-test.ts`
 measures them). The process viewer's leaves out the sort, which the column
