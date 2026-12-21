@@ -13,7 +13,13 @@ actions, saved state, and API types can change in any release.
 - Open **Recent** on the collapsed sidebar to see the same seven places
   as in the expanded sidebar and phone drawer. Window names come first,
   pane numbers stay visible, and whole sessions are labeled
-  ([T309](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A309-readable-recent)).
+  ([#555](https://github.com/oodi-dev/oodi/pull/555)).
+
+### Fixed
+
+- Tasks show pending agent requests alongside report readiness. **Go to agent**
+  takes you to the request, and **Accept** asks before closing it unanswered
+  ([#552](https://github.com/oodi-dev/oodi/pull/552)).
 
 ## [0.0.261] - 2026-12-21
 
