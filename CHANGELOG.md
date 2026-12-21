@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.261] - 2026-12-21
+
 ### Added
 
 - A **Sessions** page (`/sessions`) shows a card per
