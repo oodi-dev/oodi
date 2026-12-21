@@ -15110,6 +15110,22 @@
         ],
         "description": "With `wait`, the turn's outcome; without, `{\"submitted\": true}`."
       },
+      "Pushed": {
+        "type": "object",
+        "description": "A commit oodi pushed to a task's branch.",
+        "required": [
+          "branch",
+          "commit"
+        ],
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          }
+        }
+      },
       "Question": {
         "type": "object",
         "required": [
@@ -16467,6 +16483,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TaskPr"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pushed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pushed",
+                "description": "What oodi last pushed, which its next push may overwrite."
               },
               {
                 "type": "null"

@@ -14,7 +14,8 @@ use super::control::TaskCaller;
 use super::{
     git, now, now_millis, prompts, task_ref, AgentCli, Attention, AttentionReason, ChecksRound,
     ChecksState, ChecksStatus, Interface, LimitWait, ModelWindow, NotifiedTurn, Outcome, Phase,
-    Placed, PrStatus, Questions, Readiness, ReportKind, Step, StepKind, Task, TaskId, TaskPr,
+    Placed, PrStatus, Pushed, Questions, Readiness, ReportKind, Step, StepKind, Task, TaskId,
+    TaskPr,
 };
 use crate::saved_state::Unsaved;
 use crate::session::manager::SessionManager;
@@ -2218,6 +2219,7 @@ fn finishing(task: &Task, index: usize) -> bool {
 /// the workspace and window then follow.
 async fn on_branch(state: &AppState, task: &Placed) -> Result<(PathBuf, String), String> {
     let worktree = PathBuf::from(task.worktree().ok_or("The task has no worktree")?);
+    git::not_rebasing(&worktree).await?;
     let branch = git::branch(&worktree).await?;
     // A workspace's branch is its task's, as promotion keeps one it checked out.
     let owned = match &task.workspace {
@@ -2294,7 +2296,20 @@ retry, or cancel the task.";
             }
             _ => {}
         }
-        git::push(&worktree, &branch).await?;
+        // Not the pull request's head, which may be someone else's push.
+        let lease = task.pushed.as_ref().filter(|p| p.branch == branch);
+        let lease = lease.map(|p| p.commit.as_str());
+        let dialect = crate::shell::Dialect::of(&shell);
+        git::push(&worktree, &branch, &head, lease, dialect).await?;
+        let pushed = Pushed {
+            branch: branch.clone(),
+            commit: head.clone(),
+        };
+        state
+            .read()
+            .await
+            .tasks
+            .update(task.id, |t| t.pushed = Some(pushed));
         let repo = match pr {
             None => forge_repo(state, &worktree).await,
             Some(_) => None,
@@ -2818,6 +2833,7 @@ mod tests {
             planner_pane: None,
             implementer_pane: None,
             pr: None,
+            pushed: None,
             merge_requested_at: None,
             merge_duration: None,
             merge_armed: false,
@@ -5974,6 +5990,156 @@ mod tests {
         let ws = task.workspace.as_ref().unwrap();
         assert!(workspaces::owns_branch(&worktree, ws, "1-other", true).await);
         assert!(!workspaces::owns_branch(&worktree, ws, "1-other", false).await);
+    }
+
+    #[tokio::test]
+    async fn pushes_over_its_own_push_only() {
+        let dir = crate::epics::Scratch::new();
+        let (repo, remote) = (dir.join("repo"), dir.join("remote.git"));
+        std::fs::create_dir(&repo).unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        ] {
+            git::git(&repo, args).await.unwrap();
+        }
+        let load = || {
+            Arc::new(tokio::sync::RwLock::new(crate::tasks::tests::loaded_from(
+                dir.path(),
+            )))
+        };
+        let state = load();
+        let mut spec = crate::tasks::tests::spec();
+        spec.repo = repo.display().to_string();
+        spec.stages.clear();
+        let id = create(&*state.read().await, spec).unwrap();
+        setup(&state, &get(&state, id).await).await.unwrap();
+        let worktree = PathBuf::from(get(&state, id).await.worktree().unwrap());
+        let branch = git::branch(&worktree).await.unwrap();
+        let remote_head = async || {
+            git::git(&remote, &["rev-parse", &format!("refs/heads/{branch}")])
+                .await
+                .unwrap()
+        };
+        // Finishes the next step, as if reported.
+        let step = async |state: &AppState| {
+            let index = {
+                let mgr = state.read().await;
+                mgr.tasks.update(id, |t| {
+                    if !t.steps.is_empty() {
+                        t.steps
+                            .push(Step::new(StepKind::Fix, Some(0), t.implementer.clone()));
+                    }
+                    t.phase = Phase::Running;
+                    let last = t.steps.last_mut().unwrap();
+                    *last = reported(last.clone(), ReportKind::Done);
+                    t.steps.len() - 1
+                })
+            };
+            finish(state, &get(state, id).await, index.unwrap()).await
+        };
+        let amend = async || {
+            std::fs::write(worktree.join(uuid::Uuid::new_v4().to_string()), "x").unwrap();
+            git::git(&worktree, &["add", "-A"]).await.unwrap();
+            git::git(&worktree, &["commit", "-q", "--amend", "-m", "rewritten"])
+                .await
+                .unwrap();
+            git::head(&worktree).await.unwrap()
+        };
+        std::fs::write(worktree.join("a.txt"), "a").unwrap();
+        step(&state).await.unwrap();
+        let first = git::head(&worktree).await.unwrap();
+        assert_eq!(remote_head().await, first);
+        let pushed = get(&state, id).await.pushed.clone().unwrap();
+        assert_eq!(
+            (pushed.branch.as_str(), pushed.commit.as_str()),
+            (branch.as_str(), first.as_str())
+        );
+        // Saved with the task.
+        drop(state);
+        let state = load();
+        assert_eq!(get(&state, id).await.pushed, Some(pushed));
+        // Rewritten: the push overwrites oodi's own.
+        let rewritten = amend().await;
+        step(&state).await.unwrap();
+        assert_eq!(remote_head().await, rewritten);
+        assert_eq!(
+            get(&state, id).await.pushed.clone().unwrap().commit,
+            rewritten
+        );
+        // Someone else pushes, then the agent rewrites: refused.
+        let other = dir.join("other");
+        git::git(
+            &repo,
+            &[
+                "clone",
+                "-q",
+                "-b",
+                &branch,
+                remote.to_str().unwrap(),
+                other.to_str().unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+        let theirs = [
+            "-c",
+            "user.name=u",
+            "-c",
+            "user.email=u@u",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "theirs",
+        ];
+        git::git(&other, &theirs).await.unwrap();
+        git::git(&other, &["push", "-q", "origin", "HEAD"])
+            .await
+            .unwrap();
+        let theirs = git::head(&other).await.unwrap();
+        amend().await;
+        let error = step(&state).await.unwrap_err();
+        assert!(
+            error.contains(&format!(
+                "The remote's {branch} has commits that oodi didn't push"
+            )) && error.contains(&format!(
+                "git pull --no-rebase origin 'refs/heads/{branch}'"
+            )),
+            "{error}"
+        );
+        assert!(
+            !error.contains("hint:") && !error.contains("[rejected]"),
+            "{error}"
+        );
+        assert_eq!(remote_head().await, theirs);
+        assert_eq!(
+            get(&state, id).await.pushed.clone().unwrap().commit,
+            rewritten
+        );
+        // Merged, as the message says: a fast-forward.
+        git::git(
+            &worktree,
+            &["pull", "-q", "--no-rebase", "--no-edit", "origin", &branch],
+        )
+        .await
+        .unwrap();
+        let index = get(&state, id).await.steps.len() - 1;
+        finish(&state, &get(&state, id).await, index).await.unwrap();
+        let merged = git::head(&worktree).await.unwrap();
+        assert_eq!(remote_head().await, merged);
+        // Mid-rebase, nothing is committed or pushed.
+        amend().await;
+        git::git(&worktree, &["rebase", "-q", "--exec", "false", "HEAD~1"])
+            .await
+            .unwrap_err();
+        let error = step(&state).await.unwrap_err();
+        assert!(error.contains("middle of a rebase"), "{error}");
+        assert_eq!(remote_head().await, merged);
     }
 
     #[tokio::test]

@@ -174,6 +174,10 @@ const VERIFY: &str = "If you change code, batch the fixes for this step and run 
 local checks, lint, tests, and relevant browser tests before reporting. oodi pushes the \
 commits together after your report.";
 
+/// For every step that can commit.
+const PUSHED: &str = "Don't rebase, amend, or reset commits already pushed: to update from the \
+base, merge it.";
+
 const TAIL: &str = "Stay on the task's branch: don't create or switch to another. Use the T prefix for task numbers in commits and reports (for example, T12). Run `oodi` as `\"$OODI_BIN\"` if \
 it isn't on PATH. The report is how oodi knows you're finished, so always end with it, then \
 stop.";
@@ -382,9 +386,9 @@ jobs, and `glab ci trace <job id> --repo {repo}` prints a job's log"
         "Checks failed on {change} for task {}:\n\n{list}\n\
 Find out why: {how}. Reproduce the failure locally where you can.\n\n\
 If the change caused it, fix it, commit with clear messages, and leave the working tree clean. \
-Don't push: oodi does, and the checks run again. If the failure isn't caused by the change, \
-such as a flaky test, an outage, or missing secrets, don't change anything, and say so in \
-your summary. {ask}\n\n\
+Don't push: oodi does, and the checks run again. {PUSHED} If the failure isn't caused by the \
+change, such as a flaky test, an outage, or missing secrets, don't change anything, and say so \
+in your summary. {ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n",
         task_ref(task.id),
@@ -416,9 +420,8 @@ fn resolve_conflicts(task: &Placed, step: &Step) -> String {
 can't merge it.\n\n\
 Run `git fetch origin refs/heads/{base}` and `git merge FETCH_HEAD`, then resolve each conflict \
 so that both the task's changes and those made on `{base}` keep working. Run the tests where the \
-project has them, commit the merge, and leave the working tree clean. Don't rebase or amend \
-commits already pushed: oodi pushes without force. Don't push either: oodi does, and the \
-checks run again. {ask}\n\n\
+project has them, commit the merge, and leave the working tree clean. {PUSHED} Don't push: \
+oodi does, and the checks run again. {ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report how you resolved the conflicts:\n\n{done}\n\n{TAIL}\n",
         task_ref(task.id),
@@ -537,7 +540,7 @@ number, for example `git branch -m {}-fix-login-timeout`.",
         "{branch}\n\n\
 Implement the task completely, with tests where the project has them. Commit your work with \
 clear messages and leave the working tree clean. Don't push or open a pull request: oodi \
-does that, using your summary as the pull request's description.\n\n{ask}\n\n\
+does that, using your summary as the pull request's description. {PUSHED}\n\n{ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report a summary of what you changed and why, written as a pull \
 request description:\n\n{done}\n\n{TAIL}{next}\n"
@@ -688,7 +691,7 @@ If you found nothing worth fixing, report done instead, saying what you checked:
     } else {
         text.push_str(&format!(
             "Then fix what you found. Commit each fix with a clear message and leave the \
-working tree clean. Don't push.\n\n{ask}\n\n\
+working tree clean. Don't push. {PUSHED}\n\n{ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n"
         ));
@@ -704,7 +707,7 @@ fn self_review(task: &Placed, step: &Step) -> String {
         "As its implementer, review the work on task {} (review stage {} of {}). {}\n\n\
 Look at it afresh, carefully and critically: {CRITERIA}\n\n\
 Then fix what you found. Commit each fix with a clear message and leave the working tree \
-clean. Don't push.\n\n{ask}\n\n\
+clean. Don't push. {PUSHED}\n\n{ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report what you found and fixed:\n\n{done}\n\n{TAIL}\n",
         task_ref(task.id),
@@ -735,7 +738,8 @@ pub fn fix(task: &Placed, step: &Step) -> String {
         "The reviewer of stage {} found these problems in your work on task {}:\n\n\
 {findings}\n\n\
 Fix the ones you agree with, commit with clear messages, and leave the working tree clean. \
-Don't push. If you disagree with a finding, don't change it, and say why in your summary.\
+Don't push. {PUSHED} If you disagree with a finding, don't change it, and say why in your \
+summary.\
 {settle} {ask}\n\n\
 {VERIFY}\n\n\
 When you're finished, report what you fixed and what you declined:\n\n{done}\n\n{TAIL}\n",
@@ -850,6 +854,7 @@ mod tests {
             planner_pane: None,
             implementer_pane: None,
             pr: None,
+            pushed: None,
             merge_requested_at: None,
             merge_duration: None,
             merge_armed: false,
@@ -1004,6 +1009,7 @@ mod tests {
         assert!(text.contains(VERIFY));
         assert!(text.contains("git branch -m 12-"));
         assert!(text.contains("oodi task report done"));
+        assert!(text.contains("Don't rebase, amend, or reset"));
     }
 
     #[test]
@@ -1070,11 +1076,12 @@ mod tests {
         );
         let own = start(&task(Fixer::Reviewer), &step);
         assert!(own.contains("fix what you found") && !own.contains("report findings"));
-        assert!(own.contains(VERIFY));
+        assert!(own.contains(VERIFY) && own.contains(PUSHED));
         assert!(own.contains("git diff 0123456789ab...HEAD"));
         let theirs = start(&task(Fixer::Implementer), &step);
         assert!(!theirs.contains(VERIFY));
         assert!(theirs.contains("Don't change any files") && theirs.contains("report findings"));
+        assert!(!theirs.contains(PUSHED));
     }
 
     #[test]
@@ -1085,6 +1092,7 @@ mod tests {
         assert!(text.contains("review the work on task T12 (review stage 1 of 1)"));
         assert!(text.contains("git diff 0123456789ab...HEAD"));
         assert!(text.contains("fix what you found") && !text.contains("report findings"));
+        assert!(text.contains(PUSHED));
         assert!(!nudge(&task, &step).contains("findings"));
         assert!(start(&task, &step).contains("you take over"));
     }
@@ -1111,7 +1119,7 @@ mod tests {
         });
         let step = Step::new(StepKind::FixChecks, None, task.implementer.clone());
         let text = follow_up(&task, &step);
-        assert!(text.contains(VERIFY));
+        assert!(text.contains(VERIFY) && text.contains(PUSHED));
         assert!(text.contains("- CI / test: https://x/1"));
         assert!(text.contains("gh pr checks https://github.com/a/b/pull/7"));
         assert!(text.contains("--repo github.com/a/b --log-failed"));
@@ -1135,7 +1143,7 @@ mod tests {
         // The fetched commit: `origin/trunk` may not be a tracked ref.
         assert!(text.contains("git fetch origin refs/heads/trunk"));
         assert!(text.contains("git merge FETCH_HEAD"));
-        assert!(text.contains("Don't rebase"));
+        assert!(text.contains(PUSHED));
         // The pull request's base now, as it may have been changed.
         task.pr = Some(TaskPr {
             forge: crate::forge::Forge::Github,
@@ -1420,7 +1428,8 @@ mod tests {
         });
         task.steps.push(review);
         let step = Step::new(StepKind::Fix, Some(0), task.implementer.clone());
-        assert!(fix(&task, &step).contains("1. Off by one in a.rs:3"));
+        let text = fix(&task, &step);
+        assert!(text.contains("1. Off by one in a.rs:3") && text.contains(PUSHED));
         assert!(start(&task, &step).contains("you take over"));
     }
 }
