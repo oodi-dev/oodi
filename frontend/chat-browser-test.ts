@@ -401,6 +401,17 @@ async function checkRequestFocus(page: Page) {
     for (let i = 0; i < 12 && !(await focused(target)); i++) await page.keyboard.press(key);
     assert(await focused(target), `${key} did not reach ${target}`);
   };
+  const hit = (target: Locator) => target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const pane = el.closest('[data-chat-pane]')!.getBoundingClientRect();
+    const x = r.x + r.width / 2;
+    const y = r.y + r.height / 2;
+    if (r.left < pane.left || r.right > pane.right || r.top < pane.top || r.bottom > pane.bottom ||
+        !el.contains(document.elementFromPoint(x, y))) {
+      throw Error(`Cannot reach ${el.getAttribute('aria-label') || el.textContent}`);
+    }
+    return { x, y };
+  });
   const red = card.getByRole('button', { name: 'Red', exact: true });
   const actions = chat.getByRole('button', { name: 'Chat actions', exact: true });
   await input.and(page.locator('[contenteditable="true"]:focus')).waitFor();
@@ -425,60 +436,95 @@ async function checkRequestFocus(page: Page) {
   ]) {
     await page.setViewportSize(size);
     await settled(page);
-    for (const answer of ['Allow once', 'Red', 'Amber']) {
-      const permission = answer === 'Allow once';
+    const long = size.width === 850;
+    const decision = long ? 'Deny' : 'Allow once';
+    for (const answer of [decision, 'Red', 'Amber']) {
+      const permission = answer === decision;
       await page.keyboard.type(permission ? 'ask permission' : 'async question then finish');
       await page.keyboard.press('Enter');
       await card.waitFor();
       if (!permission) await chat.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden' });
       assert(await focused(input), 'Message lost focus when a request appeared');
-      const image = chat.getByAltText('draft.png');
+      const filename = long ? `draft-${'panorama'.repeat(18)}-final.png` : 'draft.png';
+      const image = chat.getByAltText(filename);
+      const remove = chat.getByRole('button', { name: `Remove ${filename}`, exact: true });
       if (permission) {
         await page.keyboard.type('unsent ');
-        await input.evaluate(async (el) => {
+        await input.evaluate(async (el, name) => {
           const clipboardData = new DataTransfer();
           const canvas = new OffscreenCanvas(1, 1);
           canvas.getContext('2d');
           const png = await canvas.convertToBlob();
-          clipboardData.items.add(new File([png], 'draft.png', { type: 'image/png' }));
+          clipboardData.items.add(new File([png], name, { type: 'image/png' }));
           el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-        });
+        }, filename);
         await image.waitFor();
-        const remove = chat.getByRole('button', { name: /Remove draft\.png/ });
-        for (const [width, height] of [[173, 335], [243, 335], [360, 200]]) {
-          await atChatSize(chat, width, height, async () => {
-            // Hovering the image can put the filename tooltip over Deny.
-            await page.mouse.move(0, 0);
-            await page.getByRole('tooltip').filter({ hasText: 'draft.png' }).waitFor({ state: 'hidden' });
-            await checkChatLayout(chat, ['Allow once', 'Deny', 'Deny and stop', 'Stop', 'Send now', 'Send'], 12);
-            const box = (await image.boundingBox())!;
-            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-            await until('Remove is reachable on hover', () => remove.evaluate((el) => {
-              const r = el.getBoundingClientRect();
-              const pane = el.closest('[data-chat-pane]')!.getBoundingClientRect();
-              return r.left >= pane.left && r.right <= pane.right && r.top >= pane.top && r.bottom <= pane.bottom &&
-                el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-            }));
-          });
+        const deny = card.getByRole('button', { name: 'Deny', exact: true });
+        const tip = page.getByRole('tooltip').filter({ hasText: filename });
+        const buttons = ['Allow once', 'Deny', 'Deny and stop', 'Stop', 'Send now', 'Send'];
+        const inspect = async (decide = false) => {
+          await page.mouse.move(0, 0);
+          await tip.waitFor({ state: 'hidden' });
+          await checkChatLayout(chat, buttons, 12);
+          const point = await hit(deny);
+          const box = (await image.boundingBox())!;
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.waitForTimeout(300); // absence: no filename tooltip after Astryx's 200ms delay
+          await checkChatLayout(chat, buttons, 12);
+          assert.equal(await tip.count(), 0);
+          const label = chat.getByText(filename, { exact: true });
+          await hit(label);
+          const bounds = (await label.boundingBox())!;
+          assert(bounds.y >= box.y && bounds.y + bounds.height <= box.y + box.height);
+          if (long) assert(await label.evaluate(el => {
+            el.scrollLeft = el.scrollWidth;
+            return el.scrollLeft > 0 && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+          }));
+          await hit(remove);
+          assert.deepEqual(await hit(deny), point);
+          await page.mouse.move(point.x, point.y, { steps: 6 });
+          assert.deepEqual(await hit(deny), point);
+          if (decide) await page.mouse.click(point.x, point.y);
+        };
+        await inspect();
+        for (const [width, height] of [[243, 335], [360, 200], [173, 335]]) {
+          await atChatSize(chat, width, height, () => inspect(answer === 'Deny' && width === 173));
         }
         await page.mouse.move(0, 0);
       }
-      if (answer === 'Amber') {
-        await tabTo(card.getByRole('textbox', { name: 'Other answer' }));
-        await page.keyboard.type(answer);
-      } else {
-        await tabTo(card.getByRole('button', { name: answer, exact: true }));
+      if (answer !== 'Deny') {
+        if (answer === 'Amber') {
+          await tabTo(card.getByRole('textbox', { name: 'Other answer' }));
+          await page.keyboard.type(answer);
+        } else {
+          await tabTo(card.getByRole('button', { name: answer, exact: true }));
+        }
+        await page.keyboard.press('Enter');
       }
-      await page.keyboard.press('Enter');
       await card.waitFor({ state: 'detached' });
       assert(await focused(input), `Message lost focus after ${answer} at ${size.width}px`);
       await page.keyboard.type('next draft');
-      const reply = permission ? 'There is hello.txt' : `You said: ${answer}`;
+      const reply = answer === 'Deny' ? 'Okay, I won’t.' : permission ? 'There is hello.txt' : `You said: ${answer}`;
       await chat.locator('[data-chat-row="assistant"]').last().getByText(reply).waitFor();
       await waitState(page, pane, 'done');
       await settled(page);
       assert.equal(await input.textContent(), permission ? 'unsent next draft' : 'next draft');
-      if (permission) assert(await image.isVisible(), 'lost the draft attachment');
+      if (permission) {
+        assert(await image.isVisible(), 'lost the draft attachment');
+        if (long) {
+          await tabTo(remove);
+          await hit(remove);
+          await page.keyboard.press('Enter');
+        } else {
+          const box = (await image.boundingBox())!;
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await settled(page);
+          const point = await hit(remove);
+          await page.mouse.click(point.x, point.y);
+        }
+        await image.waitFor({ state: 'detached' });
+        await input.focus();
+      }
       await page.keyboard.press('Control+c');
     }
   }

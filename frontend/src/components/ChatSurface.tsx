@@ -1839,15 +1839,18 @@ function Composer({
         drawer={
           images.length > 0 ? (
             <ChatComposerDrawer label="Images">
-              <HStack gap={1}>
+              <HStack gap={2} className="w-full overflow-x-auto [contain:inline-size]">
                 {images.map((image, i) => (
-                  <Thumbnail
-                    key={i}
-                    src={image.url}
-                    label={image.name}
-                    alt={image.name}
-                    onRemove={() => setImages((prev) => prev.filter((_, j) => j !== i))}
-                  />
+                  <HStack key={i} gap={1} vAlign="center" className="max-w-full shrink-0">
+                    <Thumbnail
+                      src={image.url}
+                      alt={image.name}
+                      onRemove={() => setImages((prev) => prev.filter((_, j) => j !== i))}
+                    />
+                    <Text size="sm" className="overflow-x-auto whitespace-nowrap [scrollbar-width:thin]">
+                      {image.name}
+                    </Text>
+                  </HStack>
                 ))}
               </HStack>
             </ChatComposerDrawer>

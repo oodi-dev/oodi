@@ -184,6 +184,9 @@ actions. Multi-question forms scroll together above Answer and Skip.
 
 Long drafts scroll inside Message. Short panes put the send controls
 beside it and shrink attachments during a request to keep Remove in view.
+Show draft filenames beside their thumbnails in the same row. Long names
+scroll horizontally. Use Thumbnail's `alt` for the Remove name. Its `label`
+also opens a tooltip that can cover permission buttons above the image.
 Keep the action group right-aligned and the placeholder to one line,
 including suggestions. Below 180px of pane height the panel folds
 to one line unless a card has focus. It can still be expanded.
