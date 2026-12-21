@@ -703,7 +703,8 @@ try {
       await page.locator('[data-more-toasts]:focus').waitFor({ timeout: 3000 });
       await page.keyboard.press('Enter');
       await toasts(page).getByText('Burst 10', { exact: true }).waitFor({ timeout: 3000 });
-      await page.keyboard.press('Escape');
+      // Exercise Close itself. Its hover tooltip can take the first Escape.
+      await page.locator('dialog:modal button[aria-label="Close"]').first().click();
       await page.locator('dialog:modal').waitFor({ state: 'detached' });
       await checkLayout(page, 'chat');
       if (phone) {
