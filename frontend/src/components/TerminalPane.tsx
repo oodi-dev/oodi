@@ -5,6 +5,7 @@ import { chatOver, editorShown, recentWindowsCover, useStore } from '../state/st
 import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { activeLineColor } from '../lib/astryx-theme';
 import { PANE_HAIRLINE, paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
@@ -332,7 +333,7 @@ export function TerminalPane({
     if (!isActive) send({ type: 'select_pane', session_id: sessionId, pane_id: paneId });
   };
 
-  const borderActive = config?.theme?.blue ?? STARTUP_THEME.blue;
+  const borderActive = activeLineColor(config?.theme ?? STARTUP_THEME);
   const borderInactive = config?.theme?.selectionBackground ?? STARTUP_THEME.selectionBackground;
   const borderZoomed = config?.theme?.magenta ?? STARTUP_THEME.magenta;
   const borderColor = isZoomed ? borderZoomed : isActive ? borderActive : borderInactive;
@@ -423,6 +424,7 @@ export function TerminalPane({
           replays btm-bloom on every focus change without needing a key trick. */}
       {(isActive || isZoomed) && (
         <div
+          data-pane-line
           style={{
             position: 'absolute',
             inset: '0 0 auto',

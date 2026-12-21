@@ -30,6 +30,7 @@ import { recentWindowsCover, useStore } from '../state/store';
 import { runAction } from '../hooks/useKeybindings';
 import { WhichKey } from './WhichKey';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { activeLineColor } from '../lib/astryx-theme';
 import { surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { getTerminalFontFamily, getTerminalFontSize, getTerminalFontWeight } from '../state/configDefaults';
@@ -350,7 +351,7 @@ export function NativeEditor({
         position: 'absolute',
         ...surfaceRectStyle(rect),
         // Mirrors TerminalPane's focus line.
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
+        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 30,
         display: 'flex',
         flexDirection: 'column',

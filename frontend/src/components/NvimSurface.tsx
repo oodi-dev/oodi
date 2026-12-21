@@ -8,6 +8,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { activeLineColor } from '../lib/astryx-theme';
 import { surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import {
@@ -619,7 +620,7 @@ export function NvimSurface({
         position: 'absolute',
         ...surfaceRectStyle(rect),
         // Mirrors TerminalPane's focus line.
-        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
+        borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 30,
         overflow: 'hidden',
         visibility: visible ? undefined : 'hidden',

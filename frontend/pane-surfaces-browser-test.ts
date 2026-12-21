@@ -43,6 +43,32 @@ try {
     await page.locator(`[data-editor-pane="${id}"]`).waitFor();
   };
 
+  await step('the active pane line and current window tab are gray from the text color, not blue', async () => {
+    const colors = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { activeLineColor } = await import('/src/lib/astryx-theme.ts' as string);
+      const theme = useStore.getState().config.theme;
+      const css = (color: string) => {
+        const probe = document.createElement('div');
+        probe.style.color = color;
+        document.body.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return value;
+      };
+      const background = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
+      return {
+        expected: css(activeLineColor(theme)),
+        blue: css(theme.blue),
+        line: background('[data-pane-line]'),
+        tab: background('[aria-label="Terminal controls"] .astryx-tab-indicator[data-selected]'),
+      };
+    });
+    assert.notEqual(colors.expected, colors.blue);
+    assert.equal(colors.line, colors.expected, 'the active pane line');
+    assert.equal(colors.tab, colors.expected, 'the current window tab');
+  });
+
   await step('editors on both sides of a split keep the hairline between them', async () => {
     const [left, right] = (await Promise.all(panes.map(box))).sort((a, b) => a.x - b.x);
     const x = Math.round(left.x + left.width);
