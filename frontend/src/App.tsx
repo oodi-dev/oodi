@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
-import { recordSessionMruVisit } from './state/sessionMru';
+import { recordSessionMruVisit, recordSessionUse } from './state/sessionMru';
 import { SessionView } from './components/SessionView';
 import { SessionPool } from './components/SessionPool';
 import { NvimSurface } from './components/NvimSurface';
@@ -217,7 +217,10 @@ function AppInner({
 
   // Record MRU visit whenever the active session changes.
   useEffect(() => {
-    if (activeSessionId) recordSessionMruVisit(activeSessionId);
+    if (!activeSessionId) return;
+    recordSessionMruVisit(activeSessionId);
+    // Leaving it is its last use.
+    return () => recordSessionUse(activeSessionId);
   }, [activeSessionId]);
 
   // Only the Panes view has a status bar or dock; the Agents view has no footer.

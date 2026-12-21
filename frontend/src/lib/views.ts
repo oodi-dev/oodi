@@ -3,7 +3,7 @@ import type { SessionState } from '../state/types';
 import { getSessionMruOrder } from '../state/sessionMru';
 
 /** The Agents view's pages, in nav order; Tasks is the default. Needs you is the Tasks page, filtered. */
-export const AGENTS_TABS = ['needs-you', 'epics', 'tasks', 'workspaces', 'live', 'usage'] as const;
+export const AGENTS_TABS = ['needs-you', 'epics', 'tasks', 'workspaces', 'sessions', 'live', 'usage'] as const;
 export type AgentsTab = (typeof AGENTS_TABS)[number];
 
 export interface AgentsRoute {
@@ -22,11 +22,11 @@ export const isAgentsPath = (pathname: string) => pathname === AGENTS_PATH || pa
 
 /** The tab and task, epic, or workspace an Agents path shows; null for other paths and unknown ones. */
 export function parseAgentsPath(pathname: string): AgentsRoute | null {
-  const match = /^\/agents\/(needs-you|epics|tasks|workspaces|live|usage)(?:\/(\d+))?\/?$/.exec(pathname);
+  const match = /^\/agents\/(needs-you|epics|tasks|workspaces|sessions|live|usage)(?:\/(\d+))?\/?$/.exec(pathname);
   if (!match) return null;
   const tab = match[1] as AgentsTab;
   const id = match[2] !== undefined ? Number(match[2]) : null;
-  if (id !== null && (tab === 'live' || tab === 'usage')) return null;
+  if (id !== null && (tab === 'sessions' || tab === 'live' || tab === 'usage')) return null;
   return {
     tab,
     taskId: tab === 'tasks' || tab === 'needs-you' ? id : null,
@@ -52,6 +52,7 @@ export const AGENTS_PAGE_TITLES: Record<AgentsTab, string> = {
   epics: 'Epics',
   tasks: 'Tasks',
   workspaces: 'Workspaces',
+  sessions: 'Sessions',
   live: 'Live panes',
   usage: 'Usage',
 };

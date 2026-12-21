@@ -12,6 +12,7 @@ const AGENTS_PAGE_LABELS: Record<string, string> = {
   'agents-epics': 'Epics page',
   'agents-tasks': 'Tasks page',
   'agents-workspaces': 'Workspaces page',
+  'agents-sessions': 'Sessions page',
   'agents-live': 'Live panes page',
   'agents-usage': 'Usage page',
 };

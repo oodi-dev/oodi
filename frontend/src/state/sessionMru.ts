@@ -17,7 +17,35 @@ export function recordSessionMruVisit(sessionId: string): void {
   const order = getSessionMruOrder().filter((id) => id !== sessionId);
   order.unshift(sessionId);
   localStorage.setItem(SESSION_MRU_KEY, JSON.stringify(order.slice(0, 64)));
+  recordSessionUse(sessionId);
   window.dispatchEvent(new Event(SESSION_MRU_EVENT));
+}
+
+// When this browser last showed each session, in Unix ms.
+const SESSION_USED_KEY = 'oodi-session-used';
+
+export function getSessionLastUsed(): Record<string, number> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SESSION_USED_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Marks the session used now: on showing it, and on leaving it. */
+export function recordSessionUse(sessionId: string): void {
+  try {
+    const used = getSessionLastUsed();
+    used[sessionId] = Date.now();
+    // The 64 latest, as the MRU keeps.
+    const kept = Object.entries(used)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 64);
+    localStorage.setItem(SESSION_USED_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // Storage may be unavailable.
+  }
 }
 
 /** Sessions in `sort` order, system sessions after the user's. */

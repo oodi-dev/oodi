@@ -208,6 +208,7 @@ a count of what it holds that's still open:
 | [Epics](epics.md)          | Groups of tasks with shared docs                         | Open epics                  |
 | [Tasks](tasks.md)          | Every task, with its steps and agents                    | Unfinished tasks            |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
+| [Sessions](#sessions)      | Every session, with live thumbnails of its windows       | Sessions                    |
 | **Live panes**             | Every agent, with live tiles of the ones you pick        | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |
 
@@ -262,6 +263,7 @@ can bookmark one:
 | `/agents/tasks/<id>` | One task                                |
 | `/agents/workspaces`      | The workspace list                 |
 | `/agents/workspaces/<id>` | One workspace                      |
+| `/agents/sessions`   | Sessions                                |
 | `/agents/live`       | Live panes                              |
 | `/agents/usage`      | Usage and plan limits                   |
 | `/agents`            | The page you showed last (Tasks at first) |
@@ -307,12 +309,45 @@ Each page lists its own:
 | Needs you and Tasks | [Tasks](tasks.md#keys), and [a task's details](tasks.md#task-details) |
 | Epics | [Epics](epics.md#keys), with an epic's page |
 | Workspaces | [Workspaces](workspaces.md#keys) |
+| Sessions | [Below](#sessions) |
 | Live panes | [Below](#live-panes) |
 | Usage | [Usage](usage.md#keys) |
 | The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
 
 The prefix keys that go to a page or create something are in
 [Key bindings](../configuration/keybindings.md#agents).
+
+### Sessions
+
+The Sessions page has a card per session: its name, how many windows it
+has, when you last used it in this browser, its windows in a row with the
+active one emphasized, and live thumbnails of up to four of them. Cards are
+grouped:
+
+| Group                    | Sessions                                                   |
+| ------------------------ | ---------------------------------------------------------- |
+| **Yours**                | Sessions you made                                          |
+| **Tasks and workspaces** | Sessions holding a task's or workspace's window, with their numbers, such as `W12` |
+| **System**               | Sessions oodi keeps for an epic                            |
+
+Within a group, cards follow `session-sort`. Click a window or its
+thumbnail to open it, or anywhere else on the card to open the session's
+active window. **New session** in the header opens the same prompt as
+`<prefix> + C`, and each card's **⋯** menu renames or kills its session.
+oodi names a system session, so it can't be renamed, and the last session
+can't be killed.
+
+| Key | Action |
+| --- | --- |
+| `Left`/`Right`, `h`/`l` | Previous or next window, on into the next card |
+| `Up`/`Down`, `k`/`j` | The card above or below |
+| `Enter` | Open the selected window |
+| `n` | New session |
+| `m` | Rename the session |
+| `x` | Kill the session (asks first) |
+
+The page opens on the window you showed last. `agents-sessions` in `[keys]`
+binds a key to it.
 
 ### Live panes
 

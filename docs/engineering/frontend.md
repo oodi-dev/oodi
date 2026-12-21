@@ -321,7 +321,7 @@ the row in that position or the last remaining row. With no rows, clear
 the selection. Filter edits start at the first match. Preview and Enter
 use the current row's backend window index, even when the sort changes.
 
-`/agents/{needs-you,epics,tasks,workspaces,live,usage}` (and `/agents/tasks/<id>`)
+`/agents/{needs-you,epics,tasks,workspaces,sessions,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
 session pool, which stays mounted with every pane hidden and suspended; the
 view stays mounted once shown. Panes and Agents are peers in one frame
@@ -341,6 +341,24 @@ in it. The Agents view has its own footer of the page's key hints
 (`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
+
+The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
+sessions go once the nav stops listing them (E38). A `ClickableCard` per
+session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
+up to four windows (the active one always), whose `mirror=1` sockets connect
+once the card first scrolls into view and close with the page, which mounts
+only while shown. Groups: owned sessions are System, sessions holding a
+workspace's window (`Workspace.window_id`, not cleaned up) Tasks and
+workspaces, the rest Yours, each in `sortSessions` order. The selection is
+a window, shown by focus on its button: arrows move it (`cardBelow` keeps
+the column across the groups' grids, read from the grid's computed
+columns), the view taking focus back hands it to the selection, and the
+page opens on the last shown session's active window. "Last used" is
+per browser: `recordSessionUse` in `sessionMru.ts` stamps a session when it
+shows and when it stops showing. Monochrome: no gradient tiles, and the
+active window is the `secondary` button among `ghost` ones. Renaming from
+the page keeps the route (`Overlay` follows the shown session only outside
+the Agents view).
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the

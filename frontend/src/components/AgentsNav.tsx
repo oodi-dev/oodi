@@ -13,6 +13,7 @@ import {
   ListTodo,
   MonitorPlay,
   Plus,
+  Terminal,
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../state/store';
@@ -29,6 +30,7 @@ const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
   epics: Layers,
   tasks: ListTodo,
   workspaces: FolderGit2,
+  sessions: Terminal,
   live: MonitorPlay,
   usage: ChartColumn,
 };
@@ -51,13 +53,14 @@ function usePageCounts(): Partial<Record<AgentsTab, number>> {
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
   const tasks = useStore((s) => s.tasks.filter(unfinished).length);
   const workspaces = useStore((s) => s.workspaces.filter((ws) => ws.phase === 'active').length);
+  const sessions = useStore((s) => s.allSessions.length);
   const live = useStore((s) => {
     let count = 0;
     for (const session of s.allSessions)
       for (const win of session.windows) for (const pane of win.panes) if (s.agentPanes.has(pane.id)) count++;
     return count;
   });
-  return { 'needs-you': needsYou, epics, tasks, workspaces, live };
+  return { 'needs-you': needsYou, epics, tasks, workspaces, sessions, live };
 }
 
 /**
