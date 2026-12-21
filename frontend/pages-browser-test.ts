@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from 'playwright';
-import { expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -1272,7 +1272,7 @@ try {
   assert.equal(await nav.locator('a[href^="/s/"]:not([data-recent-item])').count(), 0, 'the nav lists sessions');
   const recentShown = await nav.locator('[data-recent-item]').count();
   assert(recentShown > 0 && recentShown <= 7, `Recent lists ${recentShown}`);
-  // Needs you lists tasks only, so a blocked agent outside a task doesn't count there.
+  // A blocked plain pane appears without any tasks. Opening it selects the agent's session.
   const blocked = agents.at(-1)!.id;
   const hook = await fetch(`${url}/api/panes/${blocked}/notify`, {
     method: 'POST',
@@ -1281,7 +1281,42 @@ try {
   });
   assert(hook.ok);
   await settled(page);
-  assert.equal(await nav.locator('[data-page-count="needs-you"]').count(), 0, 'Needs you counts a standalone agent');
+  const needs = nav.locator('[data-nav-page="needs-you"]');
+  const badge = needs.locator('[data-page-count="needs-you"]');
+  await badge.waitFor();
+  assert.equal(await badge.innerText(), '1');
+  await needs.click();
+  const blockedRow = page.locator(`[data-blocked-agent="${blocked}"]`);
+  await page.getByText('Blocked agents outside tasks').waitFor();
+  await blockedRow.filter({ hasText: 'agent-mixed-3:' }).waitFor();
+  assert.equal(await page.getByText('Nothing needs you').count(), 0);
+  // The request is in the terminal, even when an editor covers its pane.
+  await command(page, { type: 'editor_view', pane_id: blocked, op: { kind: 'show' } });
+  await waitForAsync(page, async (id) => {
+    const { useStore, editorShown } = await import('/src/state/store.tsx' as string);
+    return editorShown(useStore.getState(), id);
+  }, blocked);
+  await blockedRow.click();
+  await page.waitForURL(/\/s\/agent-mixed-3\/w\//);
+  await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-pane-id="${id}"] [data-pane-terminal]`), blocked);
+  await needs.click();
+  await blockedRow.getByRole('button').focus();
+  await notify(blocked, 'UserPromptSubmit', 'agent-mixed-3');
+  await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+  assert.equal(await badge.count(), 0);
+  await waitForAsync(page, () => !!document.activeElement?.matches('[data-pages-view]'));
+  // Closing a pane removes its request even without a final status.
+  const temporary = await page.request.post(`${url}/api/sessions`, { headers, data: { name: 'temporary' } });
+  assert(temporary.ok());
+  const sessionUrl = `${url}/api/sessions/${(await temporary.json()).id}`;
+  const temporaryPane = (await (await page.request.get(sessionUrl, { headers })).json()).windows[0].panes[0].id;
+  const status = `${url}/api/panes/${temporaryPane}/agent-status`;
+  assert((await page.request.post(status, { headers, data: { state: 'blocked' } })).ok());
+  await page.locator('[data-blocked-agent]').getByText('Waiting for input').waitFor();
+  await badge.waitFor();
+  assert((await page.request.delete(sessionUrl, { headers })).ok());
+  await page.getByRole('heading', { name: 'Nothing needs you' }).waitFor();
+  assert.equal(await badge.count(), 0);
   // A window is a place in the frame: no page is selected there, only its Recent row.
   const toWindow = () =>
     page.evaluate(async () => {

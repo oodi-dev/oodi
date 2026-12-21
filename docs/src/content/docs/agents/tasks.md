@@ -10,7 +10,8 @@ check it one after another, and it ends in a pull request that oodi merges,
 or you do. For an investigation, agents can deliver a [Markdown report](#report-tasks) instead. The **Tasks** page
 in the [side nav](index.md#side-nav-and-pages) shows where each task stands,
 and puts the ones waiting for you at the top. **Needs you**, above it in the
-side nav, lists only those, and the ones ready for you to merge.
+side nav, lists those tasks, reports ready to accept, pull requests ready
+to merge, and blocked agents working outside tasks.
 
 <oodi-demo name="tasks" label="Demo: creating a task with a planner, an implementer, and a review stage, answering the implementer's question in its pane, and the pull request merging once its checks pass"></oodi-demo>
 
@@ -33,6 +34,13 @@ A task in an [epic](epics.md) shows a badge with the epic's number, such as
 `E3`, which opens the epic on the Epics page. The filter in the page's
 header matches titles, task numbers (`T12` or `12`), epics (`E3`), repositories, and
 branches.
+
+On **Needs you**, **Blocked agents outside tasks** appears below the list
+or timeline. It includes agents in ordinary panes and workspaces, including
+epic planners. Click a row or press `Enter` to open its pane. Search for part
+of a question, a session or window name, a workspace like `W6`, or a planner's
+epic like `E3`. Use a `T` number like `T12` to limit results to tasks.
+Bare numbers also match agent details, such as a port in a question.
 
 Each task has its own address, `/tasks/<id>`, which notifications
 about it open. Click a group's header to fold it to its count; the page
@@ -606,12 +614,12 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `Enter` | Open the focused or selected task, moving to its details |
 | `Esc` | Clear the filter; else, with a task open from the timeline or on a narrow screen, go back |
 | `/` | Filter the list |
-| `Down`, `Enter`, `Tab` in the filter | Go to the matching tasks, keeping the filter |
+| `Down`, `Enter`, `Tab` in the filter | Go to the results, keeping the filter |
 | `n` | New task |
 | `t` | Switch between the list and the timeline |
 | `Space` | Fold or unfold the selected task's group |
 | `F`/`U` | Fold or unfold every group |
-| `Tab`/`Shift+Tab` | Move between the list and the task |
+| `Tab`/`Shift+Tab` | Move between the list, blocked agents, and the task |
 
 On the selected task, as its state allows:
 
@@ -681,10 +689,13 @@ than move on.
 
 ## When a task needs you
 
-A task that waits for you moves to **Needs you** and sends a notification,
-and **Needs you** in the side nav counts the tasks waiting. Tasks whose pull
-request is [ready for you to merge](#how-a-task-runs) are listed there too,
-under **Ready to merge**, and counted.
+A task that pauses for you moves to the **Needs you** group and sends a
+notification. The **Needs you** page also lists [pull requests ready to merge](#how-a-task-runs),
+[reports ready to accept](#report-tasks), and tasks with a pending agent request.
+If an agent asks a follow-up
+while review, checks, or cleanup continue, the task stays in its current group
+with a **Pending request** badge. The side nav counts each task once, even
+with several questions, and each blocked agent outside tasks once.
 
 The task handles notifications for the agent on the current step, including
 permission prompts. A notification marks the agent's pane unread. You
@@ -694,8 +705,8 @@ to open the task.
 If the agent ends a turn without reporting while background work runs,
 you get one notification for that turn. It tells you what the agent is
 waiting on and includes its last message, so you can see a question even
-while a dev server runs. The task stays out of **Needs you** and oodi
-doesn't remind the agent. It may resume on its own. If it stays idle
+while a dev server runs. This wait alone doesn't put the task on **Needs you**.
+oodi doesn't remind the agent. It may resume on its own. If it stays idle
 after the work ends, the usual rules for questions apply.
 
 If a chat turn fails while background work runs, the notification shows

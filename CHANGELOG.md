@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **Needs you** shows blocked agents outside tasks and opens their panes
+  directly. It also lists tasks with pending agent requests during review
+  and checks ([#561](https://github.com/oodi-dev/oodi/pull/561)).
+
 ### Changed
 
 - Page titles are now headings. On a detail page, click the page name to
