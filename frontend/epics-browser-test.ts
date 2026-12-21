@@ -619,7 +619,7 @@ try {
     const stuckShell = await windowOf(stuckId, 'shell_pane');
     await post(`/api/panes/${stuckShell.pane}/split`, { direction: 'right', cwd: repo });
 
-    await go(page, '/agents/epics/1');
+    await go(page, '/epics/1');
     await page1.getByRole('tab', { name: /Tasks/ }).click();
     const row = page1.locator(`[data-task-row="${running.id}"]`);
     const stuckRow = page1.locator(`[data-task-group="attention"] [data-task-row="${stuckId}"]`);
@@ -653,7 +653,7 @@ try {
     await page.waitForURL(windowUrl(where.windowName));
 
     // Keys: right walks the selected row's chips, Enter presses one.
-    await go(page, '/agents/epics/1');
+    await go(page, '/epics/1');
     await chip.waitFor();
     await page.locator('[data-agents-view]').focus();
     await pressOn(page, '1');
@@ -686,7 +686,7 @@ try {
     const longWindow = '280-epic-page-chips-with-a-long-name';
     await post(`/api/sessions/${where.session}/rename`, { name: longSession });
     await post(`/api/windows/${where.window}/rename`, { name: longWindow });
-    await go(page, '/agents/epics/1');
+    await go(page, '/epics/1');
     await chip.getByText(`${longSession}:${longWindow}`).waitFor();
     assert.equal(await chip.getAttribute('aria-label'), `Open W${where.ws} ${longSession}:${longWindow}`);
     const longPane = row.locator('[data-epic-chip]').filter({ hasText: 'a-folder-with-a-rather-long-name' });
