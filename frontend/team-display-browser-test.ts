@@ -1,0 +1,246 @@
+// browser-test-stack: team
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { devices, type Page } from 'playwright';
+import { command, launchBrowser, poll, settled, signInAs, step, teamMembers } from './browser-test-utils';
+
+const url = process.env.OODI_TEST_URL!;
+const path = join(process.env.OODI_TEST_CONFIG_HOME!, 'oodi', 'config.toml');
+const file = () => readFileSync(path, 'utf8');
+const original = file();
+const { Ada, Bob } = teamMembers();
+const browser = await launchBrowser();
+try {
+  const ada = await signInAs(browser, url, Ada);
+  const bob = await signInAs(browser, url, Bob);
+  const tab = await bob.context().newPage();
+  await tab.goto(url);
+  await settled(tab);
+  const state = (page: Page) =>
+    page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { config, serverConfig, displayPreferences, configPreview } = useStore.getState();
+      return { config, serverConfig, displayPreferences, configPreview };
+    });
+  const settings = () => bob.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = bob.getByRole('dialog', { name: 'Settings', exact: true });
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const view = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+  const choose = async (name: string, label: string) => {
+    await bob.getByRole('button', { name: 'Commands', exact: true }).click();
+    await bob.locator('dialog[open] input').fill(name);
+    await bob.getByRole('option').filter({ hasText: name }).first().click();
+    const picker = bob.getByRole('dialog', { name: /This browser/ });
+    await picker.getByText(label, { exact: true }).click();
+    await bob.keyboard.press('Escape');
+    await picker.waitFor({ state: 'hidden' });
+  };
+  const mutations: any[] = [];
+  const previews: any[] = [];
+  bob.on('websocket', (ws) => {
+    if (!ws.url().includes('/ws/control')) return;
+    ws.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (['update_config', 'save_config', 'reset_config'].includes(message.type)) mutations.push(message);
+    });
+  });
+  bob.on('request', (r) => {
+    if (r.url().endsWith('/api/config/preview')) previews.push(r.postDataJSON());
+  });
+  await bob.reload();
+  await settled(bob);
+
+  await step('rail and pickers change both Bob tabs without changing Ada', async () => {
+    const appearance = bob.getByRole('button', { name: /Appearance: Auto.*This browser/ });
+    await appearance.focus();
+    await bob.keyboard.press('Enter');
+    await bob.getByRole('button', { name: /Resume animations.*This browser/ }).click();
+    await choose('Choose colors', 'kauz-dark');
+    await choose('Choose appearance', 'Light');
+    await choose('Choose colors', 'kauz-light');
+    await choose('Choose font', 'Fira Code (300–700)');
+    await choose('Choose font weight', '600');
+    await settled(bob);
+    const { config, serverConfig, displayPreferences } = await state(bob);
+    assert.deepEqual(displayPreferences, {
+      appearance: 'light',
+      animations: true,
+      colors_dark: 'kauz-dark',
+      colors_light: 'kauz-light',
+      font_family: 'Fira Code',
+      font_weight: 600,
+    });
+    assert.equal(config.color_scheme, 'kauz-light');
+    assert.deepEqual(config.theme, config.color_scheme_themes['kauz-light']);
+    assert.equal(config.terminal.fontWeight, 600);
+    await poll(async () => (await state(tab)).config.terminal.fontWeight === 600);
+    assert.deepEqual((await state(tab)).displayPreferences, displayPreferences);
+    await settled(ada);
+    assert.equal(serverConfig.appearance, 'auto');
+    assert.equal((await state(ada)).config.appearance, 'auto');
+    assert.equal((await state(ada)).config.animations, false);
+    assert.equal((await state(ada)).config.has_overrides, false);
+    assert.deepEqual(mutations, []);
+  });
+
+  await step('cached light palette paints before config and preferences survive reload', async () => {
+    const expected = (await state(bob)).config.theme.background;
+    const loading = await bob.context().newPage();
+    await loading.routeWebSocket(/\/ws\/control/, () => {});
+    await loading.goto(url);
+    await loading.getByRole('progressbar', { name: 'Connecting to oodi' }).waitFor();
+    assert(
+      await loading.evaluate((color) => {
+        const node = document.createElement('div');
+        node.style.background = color;
+        return document.body.style.backgroundColor === node.style.backgroundColor;
+      }, expected),
+    );
+    assert.equal(
+      await loading.evaluate(() => document.documentElement.style.getPropertyValue('--oodi-font-weight')),
+      '600',
+    );
+    await loading.close();
+    await bob.reload();
+    await settled(bob);
+    assert.equal((await state(bob)).config.color_scheme, 'kauz-light');
+  });
+
+  await step('live defaults fill unset fields and preserve personal drafts', async () => {
+    await command(ada, { type: 'update_config', update: { appearance: 'dark', font_size: 20 } });
+    await poll(async () => (await state(bob)).config.terminal.fontSize === 20);
+    assert.equal((await state(bob)).config.appearance, 'light');
+    await settings();
+    await view('Terminal');
+    await tab.getByRole('button', { name: /Pause animations/ }).click();
+    await poll(async () => !(await state(bob)).config.animations);
+    const size = dialog.getByRole('slider', { name: 'Terminal font size' });
+    await size.press('ArrowRight');
+    await command(ada, { type: 'update_config', update: { font_size: 22 } });
+    await poll(async () => (await state(bob)).config.terminal.fontSize === 22);
+    await settled(bob);
+    assert.equal((await state(bob)).configPreview.terminal.fontSize, 21);
+    await view('Config file');
+    await poll(async () => previews.length > 0);
+    assert.deepEqual(previews.at(-1), {});
+    assert(await button('Save to config.toml').isDisabled());
+    await button('Apply to browser').click();
+    await dialog.waitFor({ state: 'hidden' });
+    await poll(async () => (await state(tab)).config.terminal.fontSize === 21);
+    assert.equal((await state(ada)).config.terminal.fontSize, 22);
+    assert.deepEqual(mutations, []);
+    assert.equal(file(), original);
+  });
+
+  await step('restoring browser defaults keeps shared overrides and pending shared edits', async () => {
+    await settings();
+    await dialog.getByLabel('Prefix key', { exact: true }).fill('C-g');
+    await button('Use server defaults').click();
+    await poll(async () => (await state(tab)).config.appearance === 'dark');
+    assert.equal((await state(tab)).config.terminal.fontSize, 22);
+    assert.equal((await state(ada)).config.has_overrides, true);
+    assert.deepEqual(mutations, []);
+    assert.equal(await dialog.getByLabel('Prefix key', { exact: true }).inputValue(), 'C-g');
+    await dialog.getByRole('switch', { name: 'Animations' }).click();
+    await button('Apply to browser and team').click();
+    await dialog.waitFor({ state: 'hidden' });
+    await settled(ada);
+    assert.equal((await state(ada)).config.prefix, 'C-g');
+    assert.equal((await state(ada)).config.animations, false);
+    assert.equal((await state(bob)).config.animations, true);
+    assert.deepEqual(
+      mutations.map((m) => m.update),
+      [{ prefix: 'C-g' }],
+    );
+  });
+
+  await step('file reload, mixed preview and Save keep personal fields out of config.toml', async () => {
+    writeFileSync(path, 'appearance = "light"\n' + original);
+    await poll(async () => (await state(bob)).config.appearance === 'light');
+    assert.equal((await state(bob)).config.animations, true);
+    await settings();
+    await dialog.getByLabel('Prefix key', { exact: true }).fill('C-x');
+    await view('Terminal');
+    await dialog.getByRole('slider', { name: 'Terminal font size' }).press('ArrowRight');
+    await view('Config file');
+    await poll(async () => previews.at(-1)?.prefix === 'C-x');
+    assert.deepEqual(previews.at(-1), { prefix: 'C-x' });
+    await button('Save to browser and config.toml').click();
+    await dialog.waitFor({ state: 'hidden' });
+    await settled(ada);
+    assert.equal(mutations.at(-1).type, 'save_config');
+    assert.deepEqual(mutations.at(-1).update, { prefix: 'C-x' });
+    assert.match(file(), /prefix = "C-x"/);
+    assert.doesNotMatch(file(), /font-size|animations = true/);
+    assert.equal((await state(bob)).config.terminal.fontSize, 19);
+    assert.equal((await state(ada)).config.terminal.fontSize, 18);
+  });
+  await step('stale and malformed choices fall back independently and Auto follows this browser', async () => {
+    await bob.evaluate(() => {
+      localStorage.setItem('oodi-team-display-colors_light', '"gone"');
+      localStorage.setItem('oodi-team-display-font_family', '"Missing font T329"');
+      localStorage.setItem('oodi-team-display-font_weight', '9999');
+      localStorage.setItem('oodi-team-display-appearance', '{');
+    });
+    await bob.reload();
+    await settled(bob);
+    const { config, serverConfig } = await state(bob);
+    assert.equal(config.appearance, 'light');
+    assert.equal(config.color_scheme, serverConfig.color_scheme);
+    assert.equal(config.terminal.fontFamily, serverConfig.terminal.fontFamily);
+    assert.equal(config.terminal.fontWeight, serverConfig.terminal.fontWeight);
+    assert.equal(config.terminal.fontSize, 19);
+    await bob.getByRole('button', { name: /Appearance: Light/ }).click();
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await bob.emulateMedia({ colorScheme });
+      await poll(async () => (await state(bob)).config.color_mode === colorScheme);
+      assert.equal((await state(ada)).config.color_mode, 'light');
+    }
+  });
+
+  await step('explicit shared reset preserves personal choices', async () => {
+    await command(ada, { type: 'update_config', update: { font_size: 25 } });
+    await poll(async () => (await state(bob)).serverConfig.terminal.fontSize === 25);
+    await settings();
+    await view('Config file');
+    await button('Reset shared settings').click();
+    await poll(async () => !(await state(ada)).config.has_overrides);
+    assert.equal((await state(ada)).config.terminal.fontSize, 18);
+    assert.equal((await state(bob)).config.terminal.fontSize, 19);
+    assert.equal(mutations.at(-1).type, 'reset_config');
+    await bob.keyboard.press('Escape');
+  });
+
+  await step('blocked storage keeps display changes in a touch tab', async () => {
+    const phone = await browser.newPage({
+      ...devices['iPhone 13'],
+      viewport: { width: 390, height: 664 },
+      storageState: await ada.context().storageState(),
+    });
+    await phone.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new Error('Storage denied');
+        },
+      });
+    });
+    await phone.goto(url);
+    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    const drawer = phone.getByRole('dialog', { name: 'Navigation' });
+    await drawer.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
+    await drawer.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
+    await drawer.getByRole('button', { name: 'Settings', exact: true }).tap();
+    const reset = phone.getByRole('button', { name: 'Use server defaults' });
+    await reset.waitFor();
+    const box = (await reset.boundingBox())!;
+    assert(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 664);
+    await reset.tap();
+    assert.equal((await state(phone)).config.appearance, 'light');
+    assert.equal((await state(ada)).config.appearance, 'light');
+    assert.equal((await state(ada)).config.has_overrides, false);
+    console.log('Touch reset button', box);
+  });
+} finally {
+  await browser.close();
+}

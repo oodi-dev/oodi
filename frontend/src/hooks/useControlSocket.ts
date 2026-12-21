@@ -11,6 +11,7 @@ import { revealInEditor } from '../lib/nativeEditor/reveal';
 import { vscodeRequestEditor } from '../lib/vscodeFallback';
 import { plainNotification } from '../lib/notificationText';
 import { atLeast, dismissNotification } from '../lib/notifications';
+import { DISPLAY_PREFIX } from '../state/displayPreferences';
 import { SYSTEM_LIGHT_QUERY, systemColorMode } from '../state/startupTheme';
 import { onWake, PING, resuming, watchSocket } from '../lib/liveness';
 import { outageLost, type ControlOutage } from '../lib/connectionState';
@@ -156,7 +157,16 @@ export function useControlSocket() {
     document.addEventListener('visibilitychange', reportFocus);
     document.addEventListener('visibilitychange', updateGrace);
     const systemLight = window.matchMedia?.(SYSTEM_LIGHT_QUERY);
-    systemLight?.addEventListener('change', reportColorMode);
+    const onSystemChange = () => {
+      const { serverConfig } = useStore.getState();
+      if (serverConfig?.team_url) useStore.getState().setConfig(serverConfig);
+      reportColorMode();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(DISPLAY_PREFIX)) useStore.getState().refreshDisplay();
+    };
+    window.addEventListener('storage', onStorage);
+    systemLight?.addEventListener('change', onSystemChange);
 
     function connect() {
       if (disposed) return;
@@ -428,7 +438,8 @@ export function useControlSocket() {
       window.removeEventListener('focus', reportFocus);
       document.removeEventListener('visibilitychange', reportFocus);
       document.removeEventListener('visibilitychange', updateGrace);
-      systemLight?.removeEventListener('change', reportColorMode);
+      window.removeEventListener('storage', onStorage);
+      systemLight?.removeEventListener('change', onSystemChange);
       clearGrace();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();

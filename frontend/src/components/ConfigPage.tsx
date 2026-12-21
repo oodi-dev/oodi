@@ -13,6 +13,7 @@ import type { ClientMessage } from '../protocol/messages';
 import type { ClientConfig, ColorMode } from '../state/types';
 import { colorSchemeLabel, DEFAULT_COLOR_SCHEMES } from '../lib/colorSchemeLabel';
 import { APPEARANCES } from '../lib/appearance';
+import { resolveDisplay, splitDisplayUpdate } from '../state/displayPreferences';
 import { systemColorMode } from '../state/startupTheme';
 import { PANE_BORDER_STYLES } from '../lib/paneSwitchBorder';
 import { CHAT_AGENTS } from '../lib/agents';
@@ -148,6 +149,17 @@ type Draft = {
 
 type DraftKey = keyof Draft;
 
+const DISPLAY_KEYS = new Set<DraftKey>([
+  'appearance',
+  'animations',
+  'colorsDark',
+  'colorsLight',
+  'fontFamily',
+  'fontWeight',
+  'fontSize',
+]);
+const browserEntry = (entry: Entry) => entry.id === 'fontChoice' || DISPLAY_KEYS.has(entry.id as DraftKey);
+
 // Shell choices that aren't commands.
 const SHELL_DEFAULT = ':default';
 const SHELL_CUSTOM = ':custom';
@@ -161,8 +173,8 @@ function initialDraft(config: ClientConfig): Draft {
     prefix: config.prefix,
     shell: config.shell ?? '',
     appearance: config.appearance,
-    colorsDark: config.colors_dark ?? '',
-    colorsLight: config.colors_light ?? '',
+    colorsDark: config.team_url ? config.dark_source : (config.colors_dark ?? ''),
+    colorsLight: config.team_url ? config.light_source : (config.colors_light ?? ''),
     fontFamily: getTerminalFontFamily(config),
     fontWeight: getTerminalFontWeight(config),
     fontSize: getTerminalFontSize(config),
@@ -588,21 +600,40 @@ export function ConfigPage({ config, send, request }: Props) {
   const me = useTeamMe();
   const setConfigPreview = useStore((state) => state.setConfigPreview);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
-  const [draft, setDraft] = useState(() => initialDraft(config));
+  const team = !!config.team_url;
+  const serverConfig = useStore((state) => state.serverConfig);
+  const preferences = useStore((state) => state.displayPreferences);
+  const updateDisplay = useStore((state) => state.updateDisplay);
+  // Live defaults and edits from other tabs fill every untouched field.
+  const [edits, setEdits] = useState<Partial<Draft>>({});
+  const draft = useMemo(() => {
+    const values = { ...initialDraft(config), ...edits };
+    if (team && (edits.fontFamily !== undefined || edits.fontWeight !== undefined)) {
+      const { min, max } = getFontWeightRange(config.fonts, values.fontFamily);
+      const weight = edits.fontWeight ?? preferences.font_weight ?? getTerminalFontWeight(serverConfig);
+      values.fontWeight = Math.min(max, Math.max(min, weight));
+    }
+    return values;
+  }, [config, edits, team, preferences, serverConfig]);
+  const dirty = useMemo(() => new Set(Object.keys(edits) as DraftKey[]), [edits]);
   const [customShell, setCustomShell] = useState(false);
   const [customFont, setCustomFont] = useState(false);
   const [typedFont, setTypedFont] = useState(draft.fontFamily);
   const wallpaperCheck = useWallpaperCheck(draft.wallpaper);
-  const [dirty, setDirty] = useState<Set<DraftKey>>(() => new Set());
   const { copy, isCopied } = useClipboard({ announce: 'Copied' });
   const [query, setQuery] = useState('');
   const showFile = tab === 'file' && query.trim() === '';
   const searchRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const [fileFormat, setFileFormat] = useState<FileFormat>(storedFileFormat);
-  const configUpdate = useMemo(() => toConfigUpdate(draft, dirty), [draft, dirty]);
+  const { shared, personal } = useMemo(
+    () => splitDisplayUpdate(toConfigUpdate(draft, dirty), team),
+    [draft, dirty, team],
+  );
+  const hasPersonal = Object.keys(personal).length > 0;
+  const hasShared = Object.keys(shared).length > 0;
   // What Save would write, so it keeps settings the dialog doesn't show.
-  const configPreview = useConfigPreview(configUpdate, showFile, config);
+  const configPreview = useConfigPreview(shared, showFile, serverConfig);
   const configText = configPreview.preview?.[fileFormat] ?? '';
 
   const knownFont = config.fonts.some((font) => font.family === draft.fontFamily);
@@ -613,12 +644,16 @@ export function ConfigPage({ config, send, request }: Props) {
     const timer = setTimeout(() => setTypedFont(draft.fontFamily.trim()), FONT_PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [draft.fontFamily]);
-  const previewFont = fontChoice === FONT_CUSTOM ? typedFont || getTerminalFontFamily(config) : draft.fontFamily;
+  const previewFont =
+    fontChoice === FONT_CUSTOM && dirty.has('fontFamily')
+      ? typedFont || getTerminalFontFamily(config)
+      : draft.fontFamily;
 
   const previewConfig = useMemo<ClientConfig>(
     () => ({
-      ...config,
-      theme: previewTheme(config, draft, dirty),
+      ...(team
+        ? resolveDisplay(config, personal, systemColorMode())
+        : { ...config, theme: previewTheme(config, draft, dirty) }),
       animations: draft.animations,
       vscode_keys: draft.vscodeKeys,
       show_pane_titles: draft.showPaneTitles,
@@ -668,7 +703,7 @@ export function ConfigPage({ config, send, request }: Props) {
       pane_switch_border: draft.paneSwitchBorderStyle || null,
       pane_switch_border_speed: draft.paneSwitchBorderSpeed,
     }),
-    [config, draft, dirty, wallpaperCheck.url, previewFont],
+    [config, draft, dirty, wallpaperCheck.url, previewFont, team, personal],
   );
 
   // The active session consumes this local layer directly, so draft changes
@@ -678,19 +713,15 @@ export function ConfigPage({ config, send, request }: Props) {
   }, [previewConfig, setConfigPreview]);
   useEffect(() => () => setConfigPreview(null), [setConfigPreview]);
 
-  // Config broadcasts are authoritative. This also refreshes the local draft
-  // after reset, when the server replaces session-only overrides with the
-  // values resolved from config.toml and built-in defaults.
   useEffect(() => {
-    setDraft(initialDraft(config));
-    setDirty(new Set());
+    if (team) return;
+    setEdits({});
     setCustomShell(false);
     setCustomFont(false);
-  }, [config]);
+  }, [config, team]);
 
   const update = <K extends DraftKey>(key: K, value: Draft[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
-    setDirty((current) => new Set(current).add(key));
+    setEdits((current) => ({ ...current, [key]: value }));
   };
 
   const knownShell = draft.shell === '' || config.shells.some((shell) => shell.command === draft.shell);
@@ -705,39 +736,68 @@ export function ConfigPage({ config, send, request }: Props) {
     if (value === FONT_CUSTOM) return;
     const { min, max } = getFontWeightRange(config.fonts, value);
     update('fontFamily', value);
-    update('fontWeight', Math.min(max, Math.max(min, draft.fontWeight)));
+    if (!team) update('fontWeight', Math.min(max, Math.max(min, draft.fontWeight)));
   };
 
   const prefixInvalid = dirty.has('prefix') && draft.prefix.trim() !== '' ? prefixError(draft.prefix) : null;
 
-  const apply = () => {
-    if (prefixInvalid || fontInvalid) return;
-    const update = toConfigUpdate(draft, dirty);
-    if (Object.keys(update).length === 0) return;
-    send({ type: 'update_config', update });
-    setDirty(new Set());
-    useStore.getState().showToast('Applied until restart');
+  const [saving, setSaving] = useState(false);
+  const canSave = !prefixInvalid && !fontInvalid && (hasShared || (!hasPersonal && config.has_overrides));
+  const applyLabel = !team
+    ? 'Apply'
+    : !hasPersonal
+      ? 'Apply to team'
+      : hasShared
+        ? 'Apply to browser and team'
+        : 'Apply to browser';
+  const apply = async () => {
+    if (saving || prefixInvalid || fontInvalid || !dirty.size) return;
+    if (hasShared) {
+      if (team) {
+        setSaving(true);
+        const error = await request({ type: 'update_config', update: shared });
+        setSaving(false);
+        if (error) return;
+      } else send({ type: 'update_config', update: shared });
+      useStore.getState().showToast(team ? 'Shared settings applied until restart or reload' : 'Applied until restart');
+    }
+    if (hasPersonal) updateDisplay(personal, send);
     setSettingsOpen(false);
   };
 
-  const [saving, setSaving] = useState(false);
-  // Writes the applied overrides plus the draft to config.toml. A read-only
-  // file (Nix, Home Manager) fails with a toast; the TOML is shown to copy.
+  // A failed write leaves both drafts intact and opens the shared file preview.
   const save = async () => {
-    if (prefixInvalid || fontInvalid) return;
+    if (saving || !canSave) return;
     setSaving(true);
-    const error = await request({ type: 'save_config', update: toConfigUpdate(draft, dirty) });
+    const error = await request({ type: 'save_config', update: shared });
     setSaving(false);
     if (error) {
       setQuery('');
       setTab('file');
-    } else setSettingsOpen(false);
+    } else {
+      if (hasPersonal) updateDisplay(personal, send);
+      setSettingsOpen(false);
+    }
+  };
+
+  const resetBrowser = () => {
+    setEdits((current) => {
+      const next = { ...current };
+      for (const key of DISPLAY_KEYS) delete next[key];
+      return next;
+    });
+    setCustomFont(false);
+    updateDisplay(null, send);
   };
 
   const reset = () => {
     send({ type: 'reset_config' });
-    setDirty(new Set());
-    useStore.getState().showToast('Settings reset to config.toml and defaults');
+    if (!team) setEdits({});
+    useStore
+      .getState()
+      .showToast(
+        team ? 'Shared settings reset to config.toml and defaults' : 'Settings reset to config.toml and defaults',
+      );
   };
 
   const { min: weightMin, max: weightMax } = getFontWeightRange(config.fonts, draft.fontFamily);
@@ -855,19 +915,24 @@ export function ConfigPage({ config, send, request }: Props) {
       ),
       ...(['dark', 'light'] as const).map((mode) => {
         const label = mode === 'dark' ? 'Dark color scheme' : 'Light color scheme';
+        const selected = draft[COLORS_KEY[mode]] || DEFAULT_COLOR_SCHEMES[mode];
+        const options = config.color_schemes.map((value) => ({ value, label: colorSchemeLabel(value) }));
+        if (team && !config.color_schemes.includes(selected)) {
+          options.unshift({
+            value: selected,
+            label: selected === `[theme-${mode}]` ? 'Server default (inline)' : 'Unavailable',
+          });
+        }
         return formEntry(
           COLORS_KEY[mode],
           `${label} theme palette`,
           <Selector
             key={mode}
             label={label}
-            value={draft[COLORS_KEY[mode]] || DEFAULT_COLOR_SCHEMES[mode]}
+            value={selected}
             hasSearch
             presentation="adaptive"
-            options={config.color_schemes.map((value) => ({
-              value,
-              label: colorSchemeLabel(value),
-            }))}
+            options={options}
             onChange={(value) => update(COLORS_KEY[mode], value)}
           />,
         );
@@ -1196,8 +1261,7 @@ export function ConfigPage({ config, send, request }: Props) {
             value={row.unbound ? '' : row.key}
             note={note}
             onChange={(key) => {
-              setDraft((current) => ({ ...current, [field]: { ...current[field], [row.action]: key } }));
-              setDirty((current) => new Set(current).add(field));
+              update(field, { ...draft[field], [row.action]: key });
             }}
           />,
         ),
@@ -1256,6 +1320,37 @@ export function ConfigPage({ config, send, request }: Props) {
       text('consoleLevel', 'Console level', `What oodi writes to standard error. ${LOG_LEVEL_TIP}`),
       text('fileLevel', 'File level', `What oodi writes to its log file. ${LOG_LEVEL_TIP}`),
     ],
+  };
+
+  const scopedEntries = (value: SettingsTab, items: Entry[]) => {
+    if (!team || value === 'account' || value === 'members' || value === 'connect') return renderEntries(items);
+    const local = items.filter(browserEntry);
+    const sharedItems = items.filter((entry) => !browserEntry(entry));
+    return (
+      <>
+        {local.length > 0 && (
+          <>
+            <HStack wrap="wrap" gap={2} vAlign="center" hAlign="between">
+              <Heading level={5}>This browser</Heading>
+              <Button
+                label="Use server defaults"
+                size="sm"
+                onClick={resetBrowser}
+                tooltip="Clear all display choices in this browser, including terminal fonts."
+                isDisabled={saving || (!hasPersonal && !Object.keys(preferences).length)}
+              />
+            </HStack>
+            {renderEntries(local)}
+          </>
+        )}
+        {sharedItems.length > 0 && (
+          <>
+            <Heading level={5}>Shared with everyone</Heading>
+            {renderEntries(sharedItems)}
+          </>
+        )}
+      </>
+    );
   };
 
   // Tabs with nothing to show (Account and Members outside team mode) are left out.
@@ -1414,14 +1509,14 @@ export function ConfigPage({ config, send, request }: Props) {
                 <LayoutContent padding={6}>
                   {!searching && tab !== 'file' ? (
                     <VStack gap={4} id={`settings-${tab}`} role="tabpanel" aria-label={TAB_LABELS[tab]}>
-                      {renderEntries(entries[tab])}
+                      {scopedEntries(tab, entries[tab])}
                     </VStack>
                   ) : results.length ? (
                     <VStack ref={resultsRef} gap={8} role="region" aria-label="Search results">
                       {results.map(({ tab: value, found }) => (
                         <VStack key={value} gap={4} role="group" aria-label={TAB_LABELS[value]}>
                           <Heading level={4}>{TAB_LABELS[value]}</Heading>
-                          {renderEntries(found)}
+                          {scopedEntries(value, found)}
                         </VStack>
                       ))}
                     </VStack>
@@ -1435,22 +1530,40 @@ export function ConfigPage({ config, send, request }: Props) {
               <LayoutFooter hasDivider>
                 <HStack gap={2} wrap="wrap" hAlign="between" vAlign="center">
                   <HStack gap={4} wrap="wrap" vAlign="center">
-                    <Button label="Reset" onClick={reset} />
+                    {!team && <Button label="Reset" onClick={reset} />}
+                    {team && showFile && (
+                      <Button
+                        label="Reset shared settings"
+                        tooltip="Remove temporary overrides for everyone"
+                        onClick={reset}
+                        isDisabled={saving || !config.has_overrides}
+                      />
+                    )}
                   </HStack>
                   <HStack gap={2} wrap="wrap" vAlign="center">
                     <Button label="Close" onClick={goBack} />
                     <Button
-                      label="Apply"
-                      onClick={apply}
-                      isDisabled={dirty.size === 0 || !!prefixInvalid || !!fontInvalid}
+                      label={applyLabel}
+                      onClick={() => void apply()}
+                      isDisabled={saving || dirty.size === 0 || !!prefixInvalid || !!fontInvalid}
                     />
                     <Button
-                      label="Save"
+                      label={
+                        !team
+                          ? 'Save'
+                          : hasPersonal && hasShared
+                            ? 'Save to browser and config.toml'
+                            : 'Save to config.toml'
+                      }
                       variant="primary"
-                      tooltip="Write to config.toml"
+                      tooltip={
+                        team
+                          ? 'Write shared settings to config.toml for everyone. Display choices stay in this browser.'
+                          : 'Write to config.toml'
+                      }
                       onClick={() => void save()}
                       isLoading={saving}
-                      isDisabled={(dirty.size === 0 && !config.has_overrides) || !!prefixInvalid || !!fontInvalid}
+                      isDisabled={!canSave}
                     />
                   </HStack>
                 </HStack>

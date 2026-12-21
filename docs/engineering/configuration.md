@@ -164,7 +164,24 @@ lock. Both recheck the setting after acquiring it, so a queued request can
 be skipped without starting a retry interval. The test environment variable
 `OODI_NO_UPDATE_CHECK` takes precedence over the file setting.
 
-**Session-only overrides:** the command-palette pickers and settings appearance
+**Team display preferences:** `team_url` enables a layer in `state/displayPreferences.ts`
+between the latest `serverConfig` and the tab’s unsaved Settings preview.
+The store’s `config` is the resolved display. Only explicit choices occupy
+`oodi-team-display-*` localStorage keys, one per field so independent edits
+from other tabs survive. Storage events refresh them. Failed writes leave
+the choice in memory. Cache both resolved themes, appearance, font and
+motion for startup separately. Never use that cache as overrides.
+
+Auto resolves against this browser’s media query, even if the server’s
+current variant differs. `dark_source`, `light_source` and `color_scheme_palettes`
+keep the original palette slots with the chosen terminal theme. Missing
+choices fall back to live defaults. The server still answers shared PTY
+color queries. Sidebar and picker actions use `updateDisplay`. Settings
+splits dirty fields before previewing or sending a file or socket update.
+Personal-only edits never send a config command. Restoring defaults clears
+only browser preferences and display drafts. Shared reset lives on Config file.
+
+**Session-only overrides:** outside team mode the command-palette pickers and settings appearance
 overlay send `update_config` and don't touch config.toml. They can override
 the appearance, color schemes, fonts, animations, wallpapers, and shader/border settings.
 `SessionManager` keeps the last-loaded `FileConfig` plus an accumulated

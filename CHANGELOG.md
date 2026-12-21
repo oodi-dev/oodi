@@ -8,6 +8,13 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- In team mode, appearance, animations, dark and light schemes, and terminal
+  fonts now stay in your browser. Choose **Use server defaults** in Settings
+  to follow the team’s choices again
+  ([T329](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A329-team-display-preferences)).
+
 ## [0.0.261] - 2026-12-21
 
 ### Added

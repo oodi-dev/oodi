@@ -24,7 +24,14 @@ import type {
   WidgetSummary,
 } from '../generated/protocol';
 import { mergeTelemetry } from '../lib/agentUsage';
-import { cacheThemes } from './startupTheme';
+import { isInstalled } from '../lib/installedFont';
+import { cacheDisplay, systemColorMode } from './startupTheme';
+import {
+  readDisplayPreferences,
+  resolveDisplay,
+  writeDisplayPreferences,
+  type DisplayPreferences,
+} from './displayPreferences';
 import { sameBounds } from './layout';
 import { taskPath } from '../lib/views';
 import type { NewRequest } from '../lib/newItem';
@@ -37,6 +44,9 @@ interface AppStore {
   // All sessions from server (broadcast to all tabs)
   sessions: SessionSummary[];
   allSessions: SessionState[];
+  serverConfig: ClientConfig | null;
+  displayPreferences: DisplayPreferences;
+  // Server defaults plus this browser's choices, before Settings previews.
   config: ClientConfig | null;
   // Local-only settings preview. It never crosses the control socket and is
   // cleared when the settings overlay unmounts.
@@ -182,6 +192,8 @@ interface AppStore {
   setSessions: (sessions: SessionSummary[]) => void;
   setAllSessions: (allSessions: SessionState[]) => void;
   setConfig: (config: ClientConfig) => void;
+  refreshDisplay: () => void;
+  updateDisplay: (patch: DisplayPreferences | null, send: (message: ClientMessage) => void) => void;
   setConfigPreview: (config: ClientConfig | null) => void;
   setSettingsOpen: (open: boolean, tab?: 'account' | 'members') => void;
   setControlConnectionState: (state: ConnectionState, outage?: ControlOutage | null) => void;
@@ -351,9 +363,23 @@ export function terminalAt(element: Element | null | undefined): Terminal | unde
   return undefined;
 }
 
+function displayState(serverConfig: ClientConfig, displayPreferences: DisplayPreferences) {
+  const family = displayPreferences.font_family;
+  const unavailable = family && !serverConfig.fonts.some((entry) => entry.family === family) && !isInstalled(family);
+  const config = resolveDisplay(
+    serverConfig,
+    unavailable ? { ...displayPreferences, font_family: undefined } : displayPreferences,
+    systemColorMode(),
+  );
+  cacheDisplay(config);
+  return { serverConfig, displayPreferences, config };
+}
+
 export const useStore = create<AppStore>((set, get) => ({
   sessions: [],
   allSessions: [],
+  serverConfig: null,
+  displayPreferences: {},
   config: null,
   configPreview: null,
   settingsOpen: false,
@@ -473,9 +499,31 @@ export const useStore = create<AppStore>((set, get) => ({
   controlSendFn: null,
   setSessions: (sessions) => set({ sessions }),
   setAllSessions: (allSessions) => set({ allSessions }),
-  setConfig: (config) => {
-    set({ config });
-    cacheThemes(config.appearance, config.dark_theme, config.light_theme);
+  setConfig: (server) => {
+    const { serverConfig, displayPreferences } = get();
+    const prefs = !server.team_url
+      ? {}
+      : serverConfig?.team_url === server.team_url
+        ? displayPreferences
+        : readDisplayPreferences();
+    set(displayState(server, prefs));
+  },
+  refreshDisplay: () => {
+    const { serverConfig, displayPreferences } = get();
+    if (serverConfig?.team_url) set(displayState(serverConfig, readDisplayPreferences(displayPreferences)));
+  },
+  updateDisplay: (patch, send) => {
+    const { serverConfig, displayPreferences, showToast } = get();
+    if (!serverConfig) return;
+    if (!serverConfig.team_url) {
+      if (patch) send({ type: 'update_config', update: patch });
+      return;
+    }
+    const prefs = patch ? { ...displayPreferences, ...patch } : {};
+    if (!writeDisplayPreferences(patch)) {
+      showToast('Browser storage unavailable. Display changes apply only in this tab until reload.', 'error');
+    }
+    set(displayState(serverConfig, prefs));
   },
   setConfigPreview: (configPreview) => set({ configPreview }),
   setSettingsOpen: (settingsOpen, tab) => set({ settingsOpen, settingsTab: tab ?? null, prefixActive: false }),
