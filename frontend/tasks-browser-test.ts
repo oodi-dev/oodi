@@ -2470,11 +2470,13 @@ try {
     await confirm.getByText('Restart Implement?').waitFor();
     await press('y');
     await confirm.waitFor({ state: 'hidden' });
-    await poll(async () => (await heldTask())!.steps[0].attempts.length === 1, {
-      timeout: 30_000,
-      message: 'y never restarted the step',
-    });
-    const restartedPane = (await heldTask())!.steps[0].pane_id;
+    const restartedPane = await poll(
+      async () => {
+        const step = (await heldTask())?.steps[0];
+        return step?.attempts.length === 1 ? step.pane_id : null;
+      },
+      { timeout: 30_000, message: 'the restarted step never got a pane' },
+    );
     await heldDetail.locator(`[data-task-agent="${restartedPane}"] [data-pane-terminal]`).waitFor();
     await settled(page);
     assert(await focused('[data-page-section="detail"]'), 'the detail keeps focus after the restart');
