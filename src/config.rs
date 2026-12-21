@@ -5596,6 +5596,23 @@ opencode-args = ["--auto"]"#
     }
 
     #[test]
+    fn old_view_names_are_errors() {
+        // Renamed without aliases: the old table, actions, and start-view values.
+        for old in [
+            "[agents-keys]\nnew-task = \"T\"\n",
+            "[keys]\nagents = \"a\"\n",
+            "[keys]\npanes = \"b\"\n",
+            "[keys]\nagents-tasks = \"t\"\n",
+            "start-view = \"agents\"\n",
+            "start-view = \"panes\"\n",
+        ] {
+            assert!(toml::from_str::<FileConfig>(old).is_err(), "{old} parsed");
+        }
+        let file: FileConfig = toml::from_str("start-view = \"page\"\n").unwrap();
+        assert_eq!(file.start_view, StartView::Page);
+    }
+
+    #[test]
     fn keys_reject_unknown_actions() {
         let Err(err) = toml::from_str::<FileConfig>("[keys]\noverview = \"g\"\n") else {
             panic!("an unknown action parsed");
