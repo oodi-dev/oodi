@@ -378,7 +378,7 @@ pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
 `SysStatBar`), and its one list (`AgentsNav.tsx`) are the same everywhere:
-Go to (the session switcher, until Go to replaces it), each page with its
+Go to (`setGoToOpen`), each page with its
 count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
 Commands, and Recent (from `lib/recentAgents.ts` in `localStorage`, hidden
 on the rail). The rail shows the same items as icons, with Needs you's count

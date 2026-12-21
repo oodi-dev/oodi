@@ -167,7 +167,8 @@ it.
 The side nav on the left is the same wherever you are, in a window or on a
 page. It lists:
 
-- **Go to**, which opens the session switcher.
+- **Go to**, to find any epic, task, workspace, session, window, or pane
+  (`<prefix> + s`).
 - The pages below, each but Usage with a count. **Needs you**'s is amber.
 - **Commands**, your [commands](../configuration/commands.md).
 - **Recent**: the tasks and epics you opened last, only while the nav is

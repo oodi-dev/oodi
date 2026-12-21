@@ -21,14 +21,13 @@ actions, saved state, and API types can change in any release.
 ### Changed
 
 - One frame instead of the Panes and Agents views. The side nav is one list
-  everywhere: **Go to** (the session switcher), **Needs you**, **Epics**,
+  everywhere: **Go to**, **Needs you**, **Epics**,
   **Tasks**, **Workspaces**, **Sessions**, **Live agents** (was Live panes),
   **Usage**, **Commands**, then **Recent**. Sessions and windows are no longer
   listed in the nav; open them from Go to or the Sessions page. Tasks carries
   the running-task dots, and the collapsed rail shows the same items as icons.
   Pages drop the `/agents` prefix: `/tasks/12`, `/epics/3`, `/sessions`,
-  `/live`. The phone dock's **Switch session** is now **Go to**
-  ([#547](https://github.com/oodi-dev/oodi/pull/547)).
+  `/live` ([#547](https://github.com/oodi-dev/oodi/pull/547)).
 - Task, epic, and agent states show as gray shapes instead of colors: filled
   while working, half filled when ready to merge or accept, a ring when done,
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs
@@ -43,8 +42,8 @@ actions, saved state, and API types can change in any release.
   now `go-to`. Go to has no window previews or keys to create, rename, or
   close, and shows branches as text, without git status
   ([#545](https://github.com/oodi-dev/oodi/pull/545)).
-- Sessions no longer have colored gradient icons: the side nav shows a plain
-  terminal glyph. The active pane's top
+- Sessions no longer have colored gradient icons: where a session needs a
+  glyph, it's a plain terminal one. The active pane's top
   line and the current window tab's underline are a quiet gray from the
   theme's text color instead of blue; a zoomed pane keeps its magenta line
   ([#540](https://github.com/oodi-dev/oodi/pull/540)).

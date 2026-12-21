@@ -118,7 +118,7 @@ default session if it's the last); startup drops one whose epic is gone
 (`drop_orphaned_sessions`, unless epics may be missing, see
 [Persistence](sessions.md); the last session just loses its owner). Users
 may change it freely and kill it, but never rename it (`check_renamable`,
-for the control socket, REST, and so the CLI). The side nav lists system
+for the control socket, REST, and so the CLI). The Sessions page lists system
 sessions in their own group, Go to lists them last and says so, and
 `next-session`/`prev-session` skip them.
 `compact.rs` runs compactions (`Epic::compaction`, one at a time, numbered

@@ -22,7 +22,7 @@ means the sequence you used in step 1.
 ![An oodi window split into three panes, with the sidebar on the left and the status bar below](../../../assets/screenshots/panes-light.png)
 
 The [side nav](../agents/index.md#side-nav-and-pages) on the left has **Go
-to**, which opens the session switcher, and oodi's pages: **Needs you**,
+to**, which finds any place by name, and oodi's pages: **Needs you**,
 **Epics**, **Tasks**, **Workspaces**, **Sessions**, **Live agents**, and
 **Usage**, then **Commands** and your recent tasks and epics. At its bottom are the server's CPU, memory, disk, and
 network use (hover one for its numbers), a reconnecting spinner and the
