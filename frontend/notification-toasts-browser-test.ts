@@ -680,9 +680,17 @@ try {
         data: { pane_id, agent: 'claude', window: true },
       });
       assert(chat.ok(), await chat.text());
-      await page.locator('[data-chat-dock]:visible').first().waitFor();
+      const { pane_id: chatPane } = (await chat.json()) as { pane_id: string };
+      const surface = page.locator(`[data-chat-pane="${chatPane}"]:not([inert])`);
+      await surface.locator('[data-chat-dock]').waitFor();
+      // The default labels wrap onto an extra line until the agent reports its settings.
+      await waitForAsync(page, async (pane) => {
+        const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
+        const info = chatConnection(pane).state.view?.info;
+        return !!(info?.model && info.effort);
+      }, chatPane);
       await settled(page);
-      const transcript = page.locator('[data-chat-pane]:not([inert]) [data-chat-scroller]');
+      const transcript = surface.locator('[data-chat-scroller]');
       const before = await transcript.boundingBox();
       await page.evaluate(async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
