@@ -508,6 +508,25 @@ try {
     await action('Cancel').waitFor({ state: 'detached' });
   });
 
+  await step('copying a selection leaves the current directory visible', async () => {
+    await openBrowser(touch, 'files');
+    await touch.keyboard.press('j');
+    await action('More').tap();
+    await action('Select').tap();
+    await action('Copy').tap();
+    await dialog.getByText('1 selected', { exact: true }).waitFor();
+    await dialog.getByText('1 to copy', { exact: true }).waitFor();
+    const directory = dialog.getByRole('navigation', { name: 'Current directory' });
+    for (const width of [320, 390]) {
+      await touch.setViewportSize({ width, height: 844 });
+      await checkActions('Filter', 'Search', 'Close file browser', 'More');
+      const available = await directory.evaluate((el) => el.parentElement!.clientWidth);
+      assert(available >= 80, `directory has only ${available}px at ${width}px`);
+    }
+    await touch.keyboard.press('Escape');
+    await touch.keyboard.press('Escape');
+  });
+
   const back = action('Back to list');
   await step('discarding a change from its preview returns to the list', async () => {
     await openBrowser(touch, 'git');

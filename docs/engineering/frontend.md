@@ -220,8 +220,10 @@ On touch, Files and Git use 44px rows and a short action bar
 (`TouchActions`). Filter and file search stay in the header. More expands
 vertically. Keep actions synchronized with the focused entry, Git section
 and selection. Use `usePressHint` to run the same keyboard commands during
-the tap so text fields can open the iOS keyboard. Inline prompts restore
-focus to the overlay when they close. Destructive actions name the target
+the tap so text fields can open the iOS keyboard. Enter and Space activate
+focused buttons. Inline prompts restore focus to the overlay when they close.
+Closing the browser clears queries and selections but retains copied or cut
+paths. On touch the counts sit below the path. Destructive actions name the target
 and require confirmation. A successful removal or discard returns a phone
 preview to the list. Browse clears the file filter and enters a directory
 in Files. Enter on a directory changes the shell's working directory.

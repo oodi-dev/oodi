@@ -1654,7 +1654,17 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
     store,
   ]);
 
-  const selectionCount = selectedPaths.size;
+  const selectionTokens = !isFilterActive && !isGitMode && (selectedPaths.size > 0 || yankRegister) && (
+    <>
+      {selectedPaths.size > 0 && <Token size="sm" color="blue" label={`${selectedPaths.size} selected`} />}
+      {yankRegister && (
+        <Token
+          size="sm"
+          label={`${yankRegister.paths.length} ${yankRegister.mode === 'cut' ? 'to move' : 'to copy'}`}
+        />
+      )}
+    </>
+  );
 
   const diffContextHint: Hint = { keys: ['+', '-', '0'], label: `context: ${diffContext}` };
 
@@ -1773,15 +1783,7 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
             Filter: <Text size="sm">{filterQuery || '…'}</Text>
           </Text>
         )}
-        {selectionCount > 0 && !isFilterActive && !isGitMode && (
-          <Token size="sm" color="blue" label={`${selectionCount} selected`} />
-        )}
-        {yankRegister && !isFilterActive && !isGitMode && (
-          <Token
-            size="sm"
-            label={`${yankRegister.paths.length} ${yankRegister.mode === 'cut' ? 'to move' : 'to copy'}`}
-          />
-        )}
+        {!touch && selectionTokens}
         {touch && !editing && !branchChanges && (!isGitMode || gitStatus?.is_repo) && (
           <>
             <Button
@@ -1828,6 +1830,11 @@ export function FileBrowserOverlay({ cwd, sessionId, paneId, send, onClose }: Fi
         />
       </HStack>
 
+      {touch && selectionTokens && (
+        <HStack gap={2} wrap="wrap" className="btm-sans flex-none px-2 py-1" style={DEFAULT_TYPE_SCALE}>
+          {selectionTokens}
+        </HStack>
+      )}
       <HStack className="min-h-0 min-w-0 flex-1 items-stretch overflow-hidden">
         <VStack
           className={clsx(
