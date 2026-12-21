@@ -186,7 +186,8 @@ several code points is undone instead, since shells delete those differently
 Below 768px (`NARROW_QUERY`, `max-md:`), a row whose name shares its line with
 tokens or controls gives them a line of their own below, and a field's picker
 goes below the field: `tokenLine` in `SessionSwitcher`, doc rows in `EpicPage`,
-and `RepoField`, whose example is also shorter there. Browser tests measure
+task rows' chips on the epic page (`TaskListRow`'s `chips`), and `RepoField`,
+whose example is also shorter there. Browser tests measure
 these at 390 and 320px (`session-switcher-browser-test.ts`,
 `agents-forms-browser-test.ts`).
 
@@ -388,6 +389,18 @@ first step's siblings are places of its kind with nothing above them (all
 epics, tasks without an epic, live workspaces without a task or epic, all
 sessions); its parent is its kind's list page with it selected. A pane's route
 is its window's; selecting the pane is up to the caller.
+
+The epic page shows what runs under each task as chips (`EpicTaskRow` in
+`TaskChips.tsx`, from `taskChips` in `lib/taskChips.ts`, which reads the
+ladder's children). Each live workspace the task owns gets a mono chip (`W281 oodi:task-264`) that
+opens its window, or its Workspaces page while it has no window. The selected
+task and each running one also list that window's panes in layout order: the
+number, the task's role for the pane (else its title), and an agent's state,
+gray with amber only while blocked. A pane chip selects the pane
+(`onGoToPane`). A task that never had a workspace and isn't finished says
+"no workspace yet"; a cleaned-up or released workspace shows nothing. In the
+tasks section, Left and Right move focus along the selected row (its own
+button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the

@@ -552,6 +552,142 @@ try {
     await page.waitForURL(/\/agents\/epics\/1$/);
   });
 
+  await step("the epic page's chips jump to each task's window and panes", async () => {
+    const running = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
+    // Its implementer's pane, in its workspace's window.
+    const where = await waitForAsync(
+      page,
+      async (id) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const { tasks, workspaces, allSessions } = useStore.getState();
+        const task = tasks.find((t: TaskView) => t.id === id);
+        const ws = workspaces.find((w: { id: number }) => w.id === task?.workspace);
+        for (const session of allSessions as SessionSnapshot[])
+          for (const win of session.windows)
+            if (win.id === ws?.window_id && win.panes.some((p) => p.id === task.implementer_pane))
+              return { ws: ws.id, session: session.id, name: `${session.name}:${win.name}`, pane: task.implementer_pane };
+        return null;
+      },
+      running.id,
+    ).then((found) => found!);
+    // A split the user made, active.
+    const split = await fetch(`${url}/api/panes/${where.pane}/split`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction: 'right', cwd: repo }),
+    });
+    const splitText = await split.text();
+    assert.equal(split.status, 200, splitText);
+    await waitForAsync(
+      page,
+      async ({ session, pane }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const active = useStore.getState().getActivePaneId(session);
+        return !!active && active !== pane;
+      },
+      where,
+    );
+    const draft = await fetch(`${url}/api/tasks`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Not yet',
+        body: '',
+        repo,
+        implementer: { cli: 'claude', model: null, effort: null },
+        draft: true,
+        epic: 1,
+      }),
+    });
+    const draftText = await draft.text();
+    assert(draft.ok, draftText);
+    const draftId = (JSON.parse(draftText) as { id: number }).id;
+    await go(page, '/agents/epics/1');
+    await page1.getByRole('tab', { name: /Tasks/ }).click();
+    const row = page1.locator(`[data-task-row="${running.id}"]`);
+    // A workspace's chip names its window; a working task's panes show too.
+    const chip = row.locator(`[data-epic-chip="W${where.ws}"]`);
+    await chip.getByText(where.name).waitFor();
+    assert.equal(await chip.textContent(), `W${where.ws} ${where.name}`);
+    const paneChip = row.locator(`[data-epic-panes] [data-epic-chip]`).filter({ hasText: 'Implementer' });
+    await paneChip.waitFor();
+    assert.match((await paneChip.getAttribute('aria-label'))!, /^Select pane \d, Implementer, \w+$/);
+    // Its agent's state as a gray shape (amber only while blocked).
+    const agentState = (await paneChip.getAttribute('data-epic-chip-agent'))!;
+    const shapes = { blocked: 'attention', working: 'working', waiting: 'pending', done: 'done', idle: 'done' };
+    await paneChip.locator(`[data-state-shape="${shapes[agentState as keyof typeof shapes]}"]`).waitFor();
+    // One that has none says so.
+    await page1.locator(`[data-task-row="${draftId}"] [data-epic-chips="none"]`).getByText('no workspace yet').waitFor();
+
+    // Keys: right walks the selected row's chips, Enter presses one.
+    await page.locator('[data-agents-view]').focus();
+    await pressOn(page, '1');
+    const own = `[data-task-row="${running.id}"] button:not([data-epic-chip])`;
+    for (let i = 0; i < 5 && !(await focusMatches(page, own)); i++) await pressOn(page, 'j');
+    assert(await focusMatches(page, own), 'j reaches the running task');
+    assert((await hintsOn(page)).includes('left: window and panes'), `${await hintsOn(page)}`);
+    await pressOn(page, 'ArrowRight');
+    assert(await focusMatches(page, `[data-epic-chip="W${where.ws}"]`), 'right focuses the window chip');
+    let keys = await hintsOn(page);
+    assert(keys.includes('enter: go there') && !keys.includes('enter: open task'), `${keys}`);
+    await expectActionKeys(page);
+    await pressOn(page, 'ArrowLeft');
+    assert(await focusMatches(page, own), 'left goes back to the row');
+    await pressOn(page, 'ArrowRight');
+    const paneLabel = await paneChip.getAttribute('data-epic-chip');
+    for (let i = 0; i < 5 && !(await focusMatches(page, `[data-epic-chip="${paneLabel}"]`)); i++)
+      await pressOn(page, 'ArrowRight');
+    keys = await hintsOn(page);
+    assert(keys.includes('enter: go there'), `${keys}`);
+    // Selects that pane in its window, though the split is active.
+    await pressOn(page, 'Enter');
+    await page.waitForURL(new RegExp(`/s/[^/]+/w/${encodeURIComponent(where.name.split(':')[1])}$`));
+    await waitForAsync(
+      page,
+      async ({ session, pane }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return useStore.getState().getActivePaneId(session) === pane;
+      },
+      where,
+    );
+
+    // A click on the window chip opens the window.
+    await go(page, '/agents/epics/1');
+    await chip.click();
+    await page.waitForURL(new RegExp(`/s/[^/]+/w/${encodeURIComponent(where.name.split(':')[1])}$`));
+
+    // Below 768px the chips take a line of their own, below the name.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await go(page, '/agents/epics/1');
+    await chip.waitFor();
+    const name = (await row.getByText('Write the schema').boundingBox())!;
+    const chips = (await row.locator('[data-epic-chips]').boundingBox())!;
+    assert(chips.y >= name.y + name.height, `chips at ${chips.y}, name ends at ${name.y + name.height}`);
+    assert(chips.x + chips.width <= 390, 'the chips fit');
+    await page.setViewportSize({ width: 1400, height: 900 });
+
+    const extra = await waitForAsync(
+      page,
+      async ({ session, pane }) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const win = (useStore.getState().allSessions as SessionSnapshot[])
+          .find((s) => s.id === session)
+          ?.windows.find((w) => w.panes.some((p) => p.id === pane));
+        return win?.panes.find((p) => p.id !== pane)?.id;
+      },
+      where,
+    );
+    const killed = await fetch(`${url}/api/panes/${extra}`, { method: 'DELETE', headers });
+    assert.equal(killed.status, 204, await killed.text());
+    const deleted = await fetch(`${url}/api/tasks/${draftId}/action`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'delete' }),
+    });
+    assert(deleted.ok, await deleted.text());
+    await page1.locator(`[data-task-row="${draftId}"]`).waitFor({ state: 'detached' });
+  });
+
   await step('a revert from history undoes an edit, by keys', async () => {
     await page.locator('[data-agents-view]').focus();
     await pressOn(page, '3');
@@ -947,9 +1083,17 @@ try {
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
     await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
     await page1.locator('[data-epic-status="closed"] [data-state-shape="done"]').waitFor();
-    // The canceled task moves to Finished.
+    // The canceled task moves to Finished, keeping its workspace's chip till that's cleaned up.
     const canceled = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
-    await page1.locator(`[data-epic-tasks] [data-task-group="finished"] [data-task-row="${canceled.id}"]`).waitFor();
+    const canceledRow = page1.locator(`[data-epic-tasks] [data-task-group="finished"] [data-task-row="${canceled.id}"]`);
+    await canceledRow.locator(`[data-epic-chip="W${canceled.workspace}"]`).waitFor();
+    const cleaned = await fetch(`${url}/api/tasks/${canceled.id}/action`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'clean_up', force: true, keep_branch: false }),
+    });
+    assert(cleaned.ok, await cleaned.text());
+    await canceledRow.locator('[data-epic-chips]').waitFor({ state: 'detached' });
     assert.deepEqual(await epicGroup('finished'), { ids: [canceled.id], count: 1 });
     assert.equal(await page1.locator('[data-epic-tasks] [data-task-group="running"]').count(), 0);
     await actions.getByRole('button', { name: 'Reopen' }).waitFor();

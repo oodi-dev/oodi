@@ -18,7 +18,7 @@ import { NARROW_QUERY } from '../../lib/touch';
 import type { EpicView, Resolution, TaskView as Task } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
-import { draftView } from '../../lib/tasks';
+import { draftView, taskGroup } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import {
   EPIC_SHAPE,
@@ -44,7 +44,9 @@ import {
   type PageKeyTable,
 } from '../../lib/agentKeys';
 import type { NewRequest } from '../../lib/newItem';
-import { TaskListRow, useNow } from './TasksView';
+import { useNow } from './TasksView';
+import { CHIP, EpicTaskRow } from './TaskChips';
+import { taskChips } from '../../lib/taskChips';
 
 interface Props {
   send: (msg: ClientMessage) => void;
@@ -132,6 +134,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const rootRef = useRef<HTMLDivElement>(null);
   const { section, inFilter, inEditorBar, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
   const filterRef = useRef<HTMLDivElement>(null);
+  // A task row's chip has focus: Enter presses it.
+  const [inChip, setInChip] = useState(false);
 
   /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
   const moveTo = (next: EpicView | undefined) => {
@@ -173,6 +177,21 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   const stepTask = (by: 1 | -1) => (ctx: EpicsCtx) => {
     const { order, task } = ctx.page;
     selectTask(task ? (order[order.indexOf(task) + by] ?? task) : order[0]);
+  };
+  /** Whether the selected task's row has chips. */
+  const chipsShown = (ctx: EpicsCtx) =>
+    ctx.section === 'tasks' &&
+    !!ctx.page.task &&
+    taskChips(useStore.getState(), ctx.page.task, false).workspaces.length > 0;
+  /** Moves focus along the selected task's row: its own button, then its chips. */
+  const stepChip = (by: 1 | -1) => (ctx: EpicsCtx) => {
+    const row = sectionNamed('tasks')?.querySelector<HTMLElement>(`[data-task-row="${ctx.page.task!.id}"]`);
+    if (!row) return;
+    const own = row.querySelector<HTMLElement>('button');
+    const stops = [...(own ? [own] : []), ...row.querySelectorAll<HTMLElement>(CHIP)];
+    const at = stops.findIndex((el) => el === document.activeElement);
+    const next = at < 0 ? stops[by > 0 ? 1 : 0] : stops[Math.max(0, Math.min(stops.length - 1, at + by))];
+    next?.focus();
   };
   /** Selects a doc in the docs section, with focus on its row. */
   const selectDoc = (path: string | undefined) => {
@@ -278,6 +297,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     plannerFit: plannerPane && !(plannerChat && !chatHidden.has(plannerPane.id)) ? plannerClaim : null,
     section,
     inDetail,
+    inChip,
     inFilter,
     inEditorBar: inEditorBar && !!epicPage.editor.pane,
     filtering,
@@ -383,10 +403,34 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       run: stepTask(1),
     },
     {
+      action: 'epic-chip-previous',
+      keys: ['left'],
+      label: 'window and panes',
+      hidden: true,
+      when: chipsShown,
+      run: stepChip(-1),
+    },
+    {
+      action: 'epic-chip-next',
+      keys: ['right'],
+      hintKeys: ['left', 'right'],
+      label: 'window and panes',
+      when: chipsShown,
+      run: stepChip(1),
+    },
+    {
+      // A workspace chip opens its window; a pane chip selects the pane.
+      action: 'epic-task-chip',
+      keys: ['enter'],
+      label: 'go there',
+      when: (ctx) => ctx.section === 'tasks' && ctx.inChip,
+      run: () => document.activeElement?.closest<HTMLElement>(CHIP)?.click(),
+    },
+    {
       action: 'epic-task-open',
       keys: ['enter'],
       label: 'open task',
-      when: (ctx) => ctx.section === 'tasks' && !!ctx.page.task,
+      when: (ctx) => ctx.section === 'tasks' && !!ctx.page.task && !ctx.inChip,
       run: (ctx, e) => {
         // Another control (New task) presses itself.
         const target = e?.target as Element | undefined;
@@ -908,6 +952,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         // The docs editor gives focus back to the docs section once hidden.
         const back = e.target.closest('[data-epic-editor]') ? 'docs' : name;
         lastFocus.current = back ? { el: e.target, section: back } : null;
+        setInChip(!!e.target.closest(CHIP));
         updateFocus(e.target);
       }}
       onBlur={onBlur}
@@ -940,13 +985,16 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               send={send}
               page={epicPage}
               taskRow={(task: Task) => (
-                <TaskListRow
+                <EpicTaskRow
                   key={task.id}
                   task={task}
                   tasks={tasks}
                   now={now}
                   isSelected={section === 'tasks' && task === epicPage.task}
                   pageEpic={selected.id}
+                  // The selected task's panes, and each working one's.
+                  withPanes={(section === 'tasks' && task === epicPage.task) || taskGroup(task) === 'running'}
+                  onGoToPane={onGoToPane}
                   onSelect={() => navigate(taskPath(task.id))}
                   data-agent-action="epic-task-open"
                   data-agent-section-focus={task === epicPage.task || undefined}
@@ -1088,6 +1136,8 @@ export interface EpicsCtx {
   section: string | null;
   /** Focus is in the detail or one of its sections. */
   inDetail: boolean;
+  /** A task row's chip has focus. */
+  inChip: boolean;
   /** The doc, commit, or conflict side a button acts on, else the selected one. */
   docTo?: string;
   commitTo?: string;
