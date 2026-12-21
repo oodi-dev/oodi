@@ -120,7 +120,7 @@ try {
   await accept.click();
   await received.promise;
   assert.equal(await accept.getAttribute('aria-busy'), 'true', 'Accept must load while its request runs');
-  await page.locator('a[data-agents-page="epics"]').click();
+  await page.locator('a[data-nav-page="epics"]').click();
   await page.waitForURL(/\/epics$/);
   await settled(page);
   resume.resolve();
@@ -156,7 +156,7 @@ try {
   await dialog.getByRole('button', { name: 'Back' }).click();
   await settled(page);
   assert(existsSync(tree));
-  await page.locator('[data-agent-section="detail"]').focus();
+  await page.locator('[data-page-section="detail"]').focus();
   await page.keyboard.press('m');
   await dialog.getByRole('button', { name: 'Discard and accept' }).click();
   await waitForAsync(page, async () => {

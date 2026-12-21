@@ -221,7 +221,7 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
               size="sm"
               variant="secondary"
               tooltip="Watch the agent, or ask it for more"
-              data-agent-action="epic-compaction-pane"
+              data-page-action="epic-compaction-pane"
               onClick={() => run('epic-compaction-pane', { section: 'compaction' })}
             />
           )}
@@ -232,7 +232,7 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
               variant="primary"
               isDisabled={busy || refusal !== undefined}
               tooltip={refusal}
-              data-agent-action="epic-compaction-accept"
+              data-page-action="epic-compaction-accept"
               onClick={() => run('epic-compaction-accept', { section: 'compaction' })}
             />
           )}
@@ -242,7 +242,7 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
               size="sm"
               variant="secondary"
               isDisabled={busy}
-              data-agent-action="epic-compaction-discard"
+              data-page-action="epic-compaction-discard"
               onClick={() => run('epic-compaction-discard', { section: 'compaction' })}
             />
           )}
@@ -327,7 +327,7 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
                     label={`Side for ${doc}`}
                     size="sm"
                     value={sides[doc] ?? ''}
-                    data-agent-action="epic-conflict-side"
+                    data-page-action="epic-conflict-side"
                     onChange={(value) =>
                       run('epic-conflict-side', {
                         section: 'compaction',

@@ -26,7 +26,7 @@ import { useStore } from '../../state/store';
 import { dialogSize } from '../../lib/dialogSize';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { formatSince } from '../../lib/agentGroups';
-import { parseAgentsPath, workspacePath } from '../../lib/views';
+import { parsePagePath, workspacePath } from '../../lib/views';
 import { NativeEditor } from '../NativeEditor';
 import { workspaceAgentLabel } from '../../lib/workspaces';
 import { RouterLink } from '../RouterLink';
@@ -49,7 +49,7 @@ import {
 import { CompactionCard, DiffFiles, fetchJson, useCompactionReview } from './EpicCompaction';
 import { AgentSplit } from './AgentSplit';
 import type { EpicActions } from './epicActions';
-import type { ConfirmSpec } from '../../lib/agentKeys';
+import type { ConfirmSpec } from '../../lib/pageKeys';
 import type { EpicsCtx } from './EpicsView';
 import { TaskAgent } from './TaskAgent';
 import { TaskGroups } from './TaskGroups';
@@ -98,7 +98,7 @@ interface Props {
   section: string | null;
   /** Leads back to the list, where it doesn't show beside it. */
   back: ReactNode;
-  /** Shows a pane in the Panes view. */
+  /** Shows a pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** Reports the planner terminal's Fit to this screen while it offers it. */
   onPlannerClaim: (claim: { fit: () => void } | null) => void;
@@ -205,7 +205,7 @@ export function EpicPage({
             variant="primary"
             size="sm"
             data-epic-bar="new-task"
-            data-agent-action="epic-new-task"
+            data-page-action="epic-new-task"
             onClick={onNewTask}
           />
         ) : (
@@ -215,7 +215,7 @@ export function EpicPage({
             size="sm"
             variant="primary"
             data-epic-bar="new-task"
-            data-agent-action="epic-new-task"
+            data-page-action="epic-new-task"
             onClick={onNewTask}
           />
         ))}
@@ -236,7 +236,7 @@ export function EpicPage({
           variant="primary"
           tooltip="Starts every draft. Tasks waiting for others stay blocked until their pull requests merge or their reports are accepted."
           isDisabled={!epicActions.canStartAll}
-          data-agent-action="epic-start-all"
+          data-page-action="epic-start-all"
           onClick={() => run('epic-start-all')}
         />
       )}
@@ -246,7 +246,7 @@ export function EpicPage({
           size="sm"
           variant="secondary"
           isDisabled={!epicActions.canCancelAll}
-          data-agent-action="epic-cancel-all"
+          data-page-action="epic-cancel-all"
           onClick={() => run('epic-cancel-all')}
         />
       )}
@@ -256,7 +256,7 @@ export function EpicPage({
           size="sm"
           variant="secondary"
           isDisabled={!epicActions.canClose}
-          data-agent-action="epic-close"
+          data-page-action="epic-close"
           onClick={() => run('epic-close')}
         />
       )}
@@ -266,7 +266,7 @@ export function EpicPage({
           size="sm"
           variant="secondary"
           isDisabled={!epicActions.canReopen}
-          data-agent-action="epic-reopen"
+          data-page-action="epic-reopen"
           onClick={() => run('epic-reopen')}
         />
       )}
@@ -281,7 +281,7 @@ export function EpicPage({
               : undefined
           }
           isDisabled={!epicActions.canDelete}
-          data-agent-action="epic-delete"
+          data-page-action="epic-delete"
           onClick={() => run('epic-delete')}
         />
       )}
@@ -305,7 +305,7 @@ export function EpicPage({
             variant="ghost"
             tooltip="Shows the epic's docs window, with this editor over it"
             data-epic-docs-window={pane.id}
-            data-agent-action="epic-editor-window"
+            data-page-action="epic-editor-window"
             onClick={() => run('epic-editor-window', { section: 'detail', inDetail: true, inEditorBar: true })}
           />
           <Button
@@ -313,11 +313,11 @@ export function EpicPage({
             size="sm"
             variant="secondary"
             data-epic-editor-close
-            data-agent-action="epic-editor-close"
+            data-page-action="epic-editor-close"
             onClick={() => run('epic-editor-close', { section: 'detail', inDetail: true, inEditorBar: true })}
           />
         </HStack>
-        {/* The Agents view leaves its keys to the editor; the prefix still works. */}
+        {/* The pages leave their keys to the editor; the prefix still works. */}
         <div className="relative min-h-0 flex-1" data-page-editor={pane.id}>
           {editor.held && (
             <NativeEditor
@@ -380,7 +380,7 @@ export function EpicPage({
                 size="sm"
                 variant="ghost"
                 data-epic-compaction-link
-                data-agent-action="epic-section-compaction"
+                data-page-action="epic-section-compaction"
                 onClick={() => run('epic-section-compaction')}
               />
               {toReview && (
@@ -429,12 +429,12 @@ export function EpicPage({
                     : TAB_LABELS[name]
               }
               panelId={panel}
-              data-agent-action={`epic-section-${name}`}
+              data-page-action={`epic-section-${name}`}
             />
           ))}
         </TabList>
         {/* A section of the Epics page's keys: 1–4 and Tab reach it. */}
-        <div id={panel} role="tabpanel" aria-label={tab} className="min-w-0" tabIndex={-1} data-agent-section={tab}>
+        <div id={panel} role="tabpanel" aria-label={tab} className="min-w-0" tabIndex={-1} data-page-section={tab}>
           {tab === 'tasks' && (
             <VStack gap={2} data-epic-tasks>
               <HStack hAlign="end">
@@ -444,7 +444,7 @@ export function EpicPage({
                     icon={<Plus />}
                     size="sm"
                     variant="secondary"
-                    data-agent-action="epic-new-task"
+                    data-page-action="epic-new-task"
                     onClick={onNewTask}
                   />
                 )}
@@ -525,7 +525,7 @@ function PlannerSection({
                 size="sm"
                 variant="ghost"
                 data-epic-planner-pane={pane.id}
-                data-agent-action="epic-planner-pane"
+                data-page-action="epic-planner-pane"
                 onClick={() => run('epic-planner-pane')}
               />
             ) : (
@@ -536,7 +536,7 @@ function PlannerSection({
                   variant="ghost"
                   tooltip="Shows the planner's workspace window"
                   data-epic-planner-window={actions.planner.shell.id}
-                  data-agent-action="epic-planner-pane"
+                  data-page-action="epic-planner-pane"
                   onClick={() => run('epic-planner-pane')}
                 />
               )
@@ -609,7 +609,7 @@ function PlannerSection({
               }
               isDisabled={!actions.canStartPlanner}
               isLoading={busy}
-              data-agent-action={state === 'failed' ? 'epic-planner-retry' : 'epic-start-planner'}
+              data-page-action={state === 'failed' ? 'epic-planner-retry' : 'epic-start-planner'}
               onClick={() => run(state === 'failed' ? 'epic-planner-retry' : 'epic-start-planner')}
             />
           </HStack>
@@ -854,7 +854,7 @@ export type EpicPageState = ReturnType<typeof useEpicPage>;
  * The native editor of the epic's docs window, shown on its page once a doc
  * opens there, until the editor is hidden (in any tab), another epic is
  * selected, or the Epics tab is left. `pane` is set while shown; `held` once
- * the Panes view left the pane's editor to the page, so the tab has one
+ * the window view left the pane's editor to the page, so the tab has one
  * editor per pane.
  */
 function useDocsEditor(id: number | undefined, current: boolean) {
@@ -865,7 +865,7 @@ function useDocsEditor(id: number | undefined, current: boolean) {
   const pane = useStore((s) => (id === undefined ? undefined : docsPane(s.allSessions, id)));
   const config = useStore((s) => s.config);
   const { pathname } = useLocation();
-  const shown = current && editing === id && parseAgentsPath(pathname)?.tab === 'epics' && !!pane?.editor.shown;
+  const shown = current && editing === id && parsePagePath(pathname)?.page === 'epics' && !!pane?.editor.shown;
   const paneId = shown ? pane?.id : undefined;
   const held = useStore((s) => !!paneId && s.pageEditorPaneId === paneId);
   useEffect(() => {
@@ -910,7 +910,7 @@ function EpicDocs({
     <ListItem
       key={doc.path}
       data-epic-doc={doc.path}
-      data-agent-section-focus={doc === docs.doc || undefined}
+      data-page-section-focus={doc === docs.doc || undefined}
       isSelected={focused && doc === docs.doc}
       // Only the name opens the doc: the row holds its own controls.
       label={
@@ -918,7 +918,7 @@ function EpicDocs({
           type="inherit"
           color="inherit"
           className="btm-mono text-start [overflow-wrap:anywhere]"
-          data-agent-action="epic-doc-open"
+          data-page-action="epic-doc-open"
           onClick={() => run('epic-doc-open', scoped(doc.path))}
         >
           {doc.path}
@@ -944,7 +944,7 @@ function EpicDocs({
             variant="ghost"
             isDisabled={!docs.canCompact}
             tooltip={compacting ?? `An agent rewrites ${doc.path} shorter, for you to review`}
-            data-agent-action="epic-doc-compact"
+            data-page-action="epic-doc-compact"
             onClick={() => run('epic-doc-compact', scoped(doc.path))}
           />
           <Switch
@@ -952,7 +952,7 @@ function EpicDocs({
             size="sm"
             value={doc.included}
             isLoading={docs.pending.includes(doc.path)}
-            data-agent-action="epic-doc-include"
+            data-page-action="epic-doc-include"
             onChange={() => run('epic-doc-include', scoped(doc.path))}
           />
         </HStack>
@@ -972,7 +972,7 @@ function EpicDocs({
           icon={<Plus />}
           size="sm"
           variant="secondary"
-          data-agent-action="epic-doc-new"
+          data-page-action="epic-doc-new"
           onClick={() => run('epic-doc-new', scoped())}
         />
       </HStack>
@@ -995,7 +995,7 @@ function EpicDocs({
                 className="ml-auto"
                 isDisabled={!docs.canCompact}
                 tooltip={compacting ?? 'An agent rewrites every included doc shorter, for you to review'}
-                data-agent-action="epic-docs-compact-all"
+                data-page-action="epic-docs-compact-all"
                 onClick={() => run('epic-docs-compact-all', scoped())}
               />
             )}
@@ -1156,8 +1156,8 @@ function EpicHistory({
           <VStack key={commit.id} gap={1}>
             <ListItem
               data-epic-commit={commit.id}
-              data-agent-action="epic-commit-diff"
-              data-agent-section-focus={commit === history.commit || undefined}
+              data-page-action="epic-commit-diff"
+              data-page-section-focus={commit === history.commit || undefined}
               data-epic-commit-expanded={history.expanded === commit.id || undefined}
               isSelected={focused ? commit === history.commit : history.expanded === commit.id}
               label={commit.summary}
@@ -1176,7 +1176,7 @@ function EpicHistory({
                       label="Revert"
                       size="sm"
                       variant="ghost"
-                      data-agent-action="epic-commit-revert"
+                      data-page-action="epic-commit-revert"
                       onClick={() => run('epic-commit-revert', { section: 'history', commitTo: commit.id })}
                     />
                   </span>

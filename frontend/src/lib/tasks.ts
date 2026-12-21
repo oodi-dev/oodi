@@ -437,7 +437,7 @@ const STAGE_PHRASES: Record<TaskStage, string> = {
   merge: 'at the pull request',
 };
 
-/** A task's dot on the Agents nav item. */
+/** A task's dot on the Tasks nav item. */
 export interface TaskDot {
   id: number;
   stage: TaskStage;

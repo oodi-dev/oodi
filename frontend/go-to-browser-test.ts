@@ -169,7 +169,7 @@ try {
       [`/tasks/${frame}`, `task:${frame}`],
     ]) {
       await page.goto(`${url}${route}`);
-      await page.locator('[data-agents-view]').waitFor();
+      await page.locator('[data-pages-view]').waitFor();
       await page.waitForFunction((key) => {
         const first = JSON.parse(localStorage.getItem('oodi-recent') ?? '[]')[0];
         return first && `${first.kind}:${first.id}` === key;

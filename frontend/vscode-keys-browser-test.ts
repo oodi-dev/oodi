@@ -171,7 +171,7 @@ async function run(mac: boolean) {
   await setConfig(page, '', 'config.vscode_keys === true && config.prefix === "C-a"');
   console.log(`PASS ${platform}: the prefix and vscode-keys = false`);
 
-  // Key help's Shortcuts tab, turned off while shown, falls back to Panes with focus on its tab.
+  // Key help's Shortcuts tab, turned off while shown, falls back to Windows with focus on its tab.
   await terminal(other).click();
   await page.keyboard.press('Control+a');
   await page.keyboard.type('?');
@@ -189,13 +189,13 @@ async function run(mac: boolean) {
   await prefixPanel.locator('kbd', { hasText: /^y$/ }).waitFor();
   await help.getByRole('tab', { name: 'Shortcuts' }).waitFor({ state: 'detached' });
   assert.ok(await help.getByRole('tab', { name: 'Windows' }).evaluate((tab) => tab === document.activeElement));
-  // Turned back on, Panes stays selected.
+  // Turned back on, Windows stays selected.
   await setConfig(page, '', 'config.vscode_keys === true');
   await help.getByRole('tab', { name: 'Shortcuts' }).waitFor();
   assert.equal(await help.getByRole('tabpanel', { name: 'Windows' }).count(), 1);
   await page.keyboard.press('Escape');
   await help.waitFor({ state: 'detached' });
-  console.log(`PASS ${platform}: key help falls back to Panes when Shortcuts goes`);
+  console.log(`PASS ${platform}: key help falls back to Windows when Shortcuts goes`);
 
   if (mac) {
     // Cmd+P opens quick open over the focused terminal's pane.

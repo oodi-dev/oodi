@@ -111,7 +111,7 @@ type Draft = {
   softWrap: boolean;
   windowGridCount: number;
   keyOverrides: Record<string, string>;
-  agentsKeyOverrides: Record<string, string>;
+  pageKeyOverrides: Record<string, string>;
   cursorBlink: boolean;
   scrollback: number;
   allowTransparency: boolean;
@@ -181,7 +181,7 @@ function initialDraft(config: ClientConfig): Draft {
     softWrap: config.soft_wrap,
     windowGridCount: config.window_grid_count,
     keyOverrides: config.keys,
-    agentsKeyOverrides: config.agents_keys,
+    pageKeyOverrides: config.page_keys,
     cursorBlink: config.terminal.cursorBlink ?? true,
     scrollback: config.terminal.scrollback ?? 100_000,
     allowTransparency:
@@ -242,7 +242,7 @@ function toConfigUpdate(draft: Draft, dirty: Set<DraftKey>): ConfigUpdate {
   if (dirty.has('softWrap')) update.soft_wrap = draft.softWrap;
   if (dirty.has('windowGridCount')) update.window_grid_count = draft.windowGridCount;
   if (dirty.has('keyOverrides')) update.keys = draft.keyOverrides;
-  if (dirty.has('agentsKeyOverrides')) update.agents_keys = draft.agentsKeyOverrides;
+  if (dirty.has('pageKeyOverrides')) update.page_keys = draft.pageKeyOverrides;
   if (dirty.has('appearance')) update.appearance = draft.appearance;
   if (dirty.has('colorsDark')) update.colors_dark = draft.colorsDark;
   if (dirty.has('colorsLight')) update.colors_light = draft.colorsLight;
@@ -373,7 +373,7 @@ const OPTION_NAMES: Record<DraftKey, string> = {
   softWrap: 'soft-wrap native-editor wrap lines',
   windowGridCount: 'window-grid-count',
   keyOverrides: 'keys',
-  agentsKeyOverrides: 'agents-keys',
+  pageKeyOverrides: 'page-keys',
   cursorBlink: 'cursor-blink',
   scrollback: 'scrollback',
   allowTransparency: 'allow-transparency',
@@ -479,9 +479,9 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 /** The key editor's groups, as the key binding docs split them. */
 const KEY_GROUPS = {
-  panes: { label: 'Panes', terms: 'panes view keys' },
-  agents: { label: 'Agents', terms: 'agents view agents-keys' },
-  shared: { label: 'Shared', terms: 'shared both views keys' },
+  windows: { label: 'Windows', terms: 'windows keys' },
+  pages: { label: 'Pages', terms: 'pages page-keys' },
+  shared: { label: 'Shared', terms: 'shared windows pages keys' },
 } as const;
 
 /**
@@ -744,8 +744,8 @@ export function ConfigPage({ config, send, request }: Props) {
 
   // `[[popup]]` tables set popup keys, not `[keys]`.
   // Off surfaces' actions aren't offered (`actionAvailable`), as in the palette.
-  const bindingRows = keyRows(config, { keys: draft.keyOverrides, agentsKeys: draft.agentsKeyOverrides }).filter(
-    (row) => actionAvailable(row.action, config),
+  const bindingRows = keyRows(config, { keys: draft.keyOverrides, pageKeys: draft.pageKeyOverrides }).filter((row) =>
+    actionAvailable(row.action, config),
   );
 
   const goBack = () => setSettingsOpen(false);
@@ -939,8 +939,8 @@ export function ConfigPage({ config, send, request }: Props) {
         'startView',
         'Start view',
         [
-          { value: 'panes', label: 'Last window', description: "The last session's active window." },
-          { value: 'agents', label: 'Last page', description: 'The page shown last, such as Tasks.' },
+          { value: 'window', label: 'Last window', description: "The last session's active window." },
+          { value: 'page', label: 'Last page', description: 'The page shown last, such as Tasks.' },
         ],
         'What opens when the address names no window or page.',
       ),
@@ -1183,7 +1183,7 @@ export function ConfigPage({ config, send, request }: Props) {
       range('paneSwitchBorderSpeed', 'Pane switch duration (s)', 0.05, 1, 0.01, undefined, paneBorderOff),
     ],
     keybinds: bindingRows.map((row) => {
-      const field = row.group === 'agents' ? 'agentsKeyOverrides' : 'keyOverrides';
+      const field = row.group === 'pages' ? 'pageKeyOverrides' : 'keyOverrides';
       const note = takenNote(row, config, draft.prefix.trim() || config.prefix);
       const group = KEY_GROUPS[row.group];
       return {

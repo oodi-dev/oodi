@@ -42,12 +42,12 @@ import { CollapsibleText } from './TasksView';
 import { RouterLink } from '../RouterLink';
 import { AgentStatusBadge } from '../PaneTitleBar';
 import { usePageFocus, usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/agentKeys';
+import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/pageKeys';
 
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The workspace the URL selects. */
   selectedId: number | null;
@@ -155,7 +155,7 @@ interface WorkspacesCtx {
   showDetail: boolean;
 }
 
-/** Workspaces in the Agents view: worktrees and windows oodi tracks, standalone ones and tasks'. */
+/** The Workspaces page: worktrees and windows oodi tracks, standalone ones and tasks'. */
 export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect, onNew }: Props) {
   const navigate = useNavigate();
   const workspaces = useStore((s) => s.workspaces);
@@ -339,7 +339,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
   const { section, inFilter, updateFocus, onBlur } = usePageFocus(rootRef, showList, showDetail);
   const filterRef = useRef<HTMLDivElement>(null);
   const sectionNamed = (name: string) =>
-    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
+    rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;
 
   /** Moves the selection, keeping focus on its row; narrow screens hide the list: keys stay on the view. */
   const moveTo = (next: Workspace | undefined) => {
@@ -652,7 +652,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         const root = rootRef.current;
         const active = document.activeElement;
         if (!root || (active && root.contains(active) && active !== root)) return;
-        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+        if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
         const to = sectionNamed('list') ?? sectionNamed('detail');
         if (to) focusSection(to);
       }),
@@ -683,7 +683,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           <Button
             label="New workspace"
             icon={<Plus />}
-            data-agent-action="workspace-new"
+            data-page-action="workspace-new"
             onClick={() => onNew({ kind: 'workspace' })}
           />
         }
@@ -693,7 +693,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
 
   const list = (
     <VStack gap={3}>
-      <div ref={filterRef} data-agent-filter>
+      <div ref={filterRef} data-page-filter>
         <TextInput
           type="search"
           label="Filter workspaces"
@@ -740,7 +740,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
                         size="sm"
                         variant="ghost"
                         aria-label={staleShown ? 'Hide stale workspaces' : 'Show stale workspaces'}
-                        data-agent-action="workspaces-toggle-stale"
+                        data-page-action="workspaces-toggle-stale"
                         onClick={toggleStale}
                       />
                     )}
@@ -750,7 +750,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
                       variant="ghost"
                       tooltip={`Cleans up workspaces merged and unchanged for ${staleDays} ${staleDays === 1 ? 'day' : 'days'}. Any with changes, unpushed commits, or running programs are left for you to decide.`}
                       isLoading={cleaningUpStale}
-                      data-agent-action="workspaces-clean-up-stale"
+                      data-page-action="workspaces-clean-up-stale"
                       onClick={() => keys.run('workspaces-clean-up-stale')}
                     />
                   </HStack>
@@ -801,7 +801,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
           }
           gap={3}
           tabIndex={-1}
-          data-agent-section="list"
+          data-page-section="list"
         >
           {list}
         </VStack>
@@ -810,8 +810,8 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         <div
           className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
-          data-agent-section="detail"
-          data-agent-section-tabs
+          data-page-section="detail"
+          data-page-section-tabs
         >
           {selected ? (
             <WorkspaceDetail
@@ -838,7 +838,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
                     variant="ghost"
                     size="sm"
                     className="justify-self-start"
-                    data-agent-action="workspaces-back"
+                    data-page-action="workspaces-back"
                     onClick={() => onSelect(null)}
                   />
                 )
@@ -910,8 +910,8 @@ function WorkspaceRow({
   return (
     <ListItem
       data-workspace-row={ws.id}
-      data-agent-action="workspace-open"
-      data-agent-section-focus={isSelected || undefined}
+      data-page-action="workspace-open"
+      data-page-section-focus={isSelected || undefined}
       isSelected={isSelected}
       align="start"
       label={
@@ -1120,7 +1120,7 @@ function WorkspaceDetail({
               label="Keep it"
               size="sm"
               variant="secondary"
-              data-agent-action="workspace-keep"
+              data-page-action="workspace-keep"
               onClick={() => run('workspace-keep')}
             />
             <Button
@@ -1129,7 +1129,7 @@ function WorkspaceDetail({
               variant="destructive"
               isLoading={cleanUpBy === 'workspace-clean-up-anyway'}
               isDisabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up-anyway'}
-              data-agent-action="workspace-clean-up-anyway"
+              data-page-action="workspace-clean-up-anyway"
               onClick={() => run('workspace-clean-up-anyway')}
             />
           </HStack>
@@ -1147,7 +1147,7 @@ function WorkspaceDetail({
             size="sm"
             variant="primary"
             isLoading={!!busy('open')}
-            data-agent-action="workspace-go"
+            data-page-action="workspace-go"
             onClick={() => run('workspace-go')}
           />
         )}
@@ -1161,7 +1161,7 @@ function WorkspaceDetail({
                 ? 'A task needs a branch: switch the worktree to one first.'
                 : 'Hands the workspace to a new task, which carries on from its branch and ends in a pull request. Its agent takes the first step if it can.'
             }
-            data-agent-action="workspace-promote"
+            data-page-action="workspace-promote"
             onClick={() => run('workspace-promote')}
           />
         )}
@@ -1171,7 +1171,7 @@ function WorkspaceDetail({
             size="sm"
             variant="secondary"
             isLoading={!!busy('retry')}
-            data-agent-action="workspace-retry"
+            data-page-action="workspace-retry"
             onClick={() => run('workspace-retry')}
           />
         )}
@@ -1184,7 +1184,7 @@ function WorkspaceDetail({
               tooltip="Refused while it has uncommitted changes, commits no other branch has, or programs running."
               isLoading={cleanUpBy === 'workspace-clean-up'}
               isDisabled={!!cleanUpBy && cleanUpBy !== 'workspace-clean-up'}
-              data-agent-action="workspace-clean-up"
+              data-page-action="workspace-clean-up"
               onClick={() => run('workspace-clean-up')}
             />
             {can.keepBranch && (
@@ -1192,7 +1192,7 @@ function WorkspaceDetail({
                 label="Keep the branch"
                 size="sm"
                 value={keepBranch}
-                data-agent-action="workspace-keep-branch"
+                data-page-action="workspace-keep-branch"
                 onChange={() => run('workspace-keep-branch')}
               />
             )}
@@ -1204,7 +1204,7 @@ function WorkspaceDetail({
             size="sm"
             variant="ghost"
             isLoading={!!busy('delete')}
-            data-agent-action="workspace-delete"
+            data-page-action="workspace-delete"
             onClick={() => run('workspace-delete')}
           />
         )}

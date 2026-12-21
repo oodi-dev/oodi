@@ -193,7 +193,7 @@ task rows' chips on the epic page (`TaskListRow`'s `chips`, which also wrap
 in a row narrower than 42rem, a container query, as beside a planner), and
 `RepoField`, whose example is also shorter there. Browser tests measure
 these at 390 and 320px (`go-to-browser-test.ts`,
-`agents-forms-browser-test.ts`, `epics-browser-test.ts`).
+`page-forms-browser-test.ts`, `epics-browser-test.ts`).
 
 Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
 only the active pane in `SessionPane`, a local zoom, with `PaneMinimap` to
@@ -260,7 +260,7 @@ abandons a stalled request after 60 seconds so polling can reconnect without
 interrupting other Git operations.
 The task detail's View changes action (`B`) uses the workspace worktree as
 the browser directory even if the shell changed directories. It selects the
-shell or another pane in that window through the usual Agents navigation.
+shell or another pane in that window through the usual page navigation.
 Hide the action while the repository or worktree is missing, even if the
 workspace still records a path.
 
@@ -329,7 +329,7 @@ so another `G` reveals it and canceling a confirmation leaves it alone.
 into the Zustand store. `App.tsx` derives the active session/window route from
 `/s/<session>/w/<window>`; there is no server-side current session. The session
 pool keeps up to four recently visited sessions mounted, while hidden panes are
-suspended rather than torn down. `PanesView` wraps the pool and the surfaces
+suspended rather than torn down. `WindowView` wraps the pool and the surfaces
 over panes in a stage beside Recent windows (`prefix + w`,
 `RecentWindows.tsx`, toggled by that key and `PhoneDock`), a window's
 zoomed-out mode: tiles of recent windows with `mirror=1` pane
@@ -390,15 +390,15 @@ the current ones (`TrackedInput`): a new query or level selects its first row
 ID, or the row in its position, or the last; with no rows, nothing is
 selected.
 
-Pages and windows share one frame (`AppFrame.tsx`); there is no Panes or
-Agents view to switch. `/needs-you`, `/epics[/<id>]`, `/tasks[/<id>]`,
-`/workspaces[/<id>]`, `/sessions[/<name>]`, `/live`, and `/usage` show a page
-(`AgentsView.tsx`, `lib/views.ts`; "the Agents view" in code) in place of the
-session pool, which stays mounted with every pane hidden and suspended; the
+Pages and windows share one frame (`AppFrame.tsx`). `/needs-you`,
+`/epics[/<id>]`, `/tasks[/<id>]`, `/workspaces[/<id>]`, `/sessions[/<name>]`,
+`/live`, and `/usage` show a page
+(`PagesView.tsx`, `lib/views.ts`: `PAGES`, `parsePagePath`) in place of the
+session pool (`WindowView.tsx`), which stays mounted with every pane hidden and suspended; the
 pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
 unknown path under a page's goes to the page shown last. The side nav's
 header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
-`SysStatBar`), and its one list (`AgentsNav.tsx`) are the same everywhere:
+`SysStatBar`), and its one list (`AppNav.tsx`) are the same everywhere:
 Go to (`setGoToOpen`), each page with its
 count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
 Commands, and Recent. The rail shows the same items as icons, with Needs
@@ -435,18 +435,19 @@ a pane's session and title, mono for sessions, windows, and panes. Rows have
 no state dot; names end with the state (Go to's `entryBuilder`). A row opens
 through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch
 a shown session's window. Pages keep their own key table
-(`agents_binds`) and windows theirs; `prefix + a` toggles between the last
-page and the last window (`lastAgentsPath`, `panesPath`).
+(`page_binds`, `[page-keys]`) and windows theirs (`[keys]`); `prefix + a`
+(`toggle-page`) toggles between the last page and the last window
+(`lastPagePath`, `lastWindowPath`), and `return-to-window` only goes back.
 Tasks, epics, and workspaces are created in one dialog (`tasks/NewDialog.tsx`):
 the pages' New buttons and the `new-*` actions set `newRequested`
-(`lib/newItem.ts`), which `AgentsView` opens once shown. Its three forms stay
+(`lib/newItem.ts`), which `PagesView` opens once shown. Its three forms stay
 mounted behind a `TabList` while it's open, start over on each opening, and
 a submitting form keeps the dialog on it and open. Only windows have the app footer
 (status bar on narrow screens, key bar on touch screens, `PhoneDock`); on narrow
 screens a page's header has its title, actions, and a Menu button for the nav
 drawer, which hands the keyboard to the page picked in it. Wider, the location
 bar shows them. Pages have their own footer of the page's key hints
-(`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
+(`data-page-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
@@ -489,7 +490,7 @@ page (its menu: the pages), then the ladder path of the item the URL selects
 (`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
 you, Workspaces). Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
-(`locationActionsSlot` in the store); `AgentsView`'s key handler and the New
+(`locationActionsSlot` in the store); `PagesView`'s key handler and the New
 dialog's focus return treat them as the page's. An epic the URL names puts
 Docs, Planner (its pane or window, else its section), and New task there
 instead of New epic, and drops its own title. Picking a page from a menu
@@ -513,7 +514,7 @@ The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
 sessions went when the nav stopped listing them (E38). `/sessions/<name>`
 selects that session's card, by name as `/s/<name>` (the ladder's "up"
 from a session); the nav's item still opens on the session shown last, as
-`rememberAgentsRoute` keeps only `/sessions`. A `ClickableCard` per
+`rememberPageRoute` keeps only `/sessions`. A `ClickableCard` per
 session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
 up to four windows (the active one always), whose `mirror=1` sockets connect
 once the card first scrolls into view and close with the page, which mounts
@@ -581,7 +582,7 @@ or tile arrows reveal the selection even at a boundary. Move focus with
 the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.
 
-Live agents tiles share one mirror scale (`pack` in `AgentsView.tsx`).
+Live agents tiles share one mirror scale (`pack` in `PagesView.tsx`).
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the
@@ -607,39 +608,40 @@ Tasks and Needs you share a text filter across layouts. On narrow screens
 an empty List keeps the toolbar while the query is active or the field is
 focused. Deleting the last character keeps the field editable until blur.
 Escape and the clear button collapse the empty toolbar immediately. If a
-resize or layout switch removes the focused section, Agents takes focus
+resize or layout switch removes the focused section, the page takes focus
 so page keys still work. Timeline always keeps the layout switch.
 
 Needs you is the Tasks page filtered
-to `attention` and `ready` (`waitsOnUser`, `isTasksTab`), counting only
+to `attention` and `ready` (`waitsOnUser`, `isTasksPage`), counting only
 tasks; a selected task that leaves it hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
 need you, moves its route to Tasks. On short windows the shared status
 scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys
-after the prefix differ between pages and windows: on pages, `ClientConfig.agents_binds`, the
-whole table the server resolves (`resolve_agents_binds`: `[agents-keys]`,
-then `[keys]`' shared actions, over `AGENTS_BINDS` and shared defaults);
+after the prefix differ between pages and windows: on pages, `ClientConfig.page_binds`, the
+whole table the server resolves (`resolve_page_binds`: `[page-keys]`,
+then `[keys]`' shared actions, over `PAGE_BINDS` and shared defaults);
 an armed prefix there takes any key, a miss toasts and never leaves the page,
 and the digit window-select is windows'. Key help (`KeysDialog`, a Pages and a Windows tab, the
 current one first), the key overlay's labels, and the palette's keys use the
 current place's table (`viewBinds` in `lib/viewKeys.ts`). Membership is separate from keys
-(`shared_actions`, `agents_actions`, `lib/viewKeys.ts`): `runAction` runs
-other actions (as from the palette) after leaving the page with `showPanes`,
+(`shared_actions`, `page_actions`, `lib/viewKeys.ts`): `runAction` runs
+other actions (as from the palette) after leaving the page with `showLastWindow`,
 which navigates in `flushSync` (the router runs without transitions) so
-they find their panes shown. `start-view` picks what `/` opens.
+they find their panes shown. `start-view` picks what `/` opens: `window`
+(the last window) or `page` (the last page).
 
 Epics and Workspaces keep the filter text while moving between the list
 and detail. `usePageFocus` in `hooks/usePageKeys.tsx` checks the active
 element after rendering because removing a focused section can skip blur.
 Dialogs keep their opening section. On narrow screens, opening a result
-removes the list and hands the keyboard to Agents. Down selects the next
+removes the list and hands the keyboard to the page. Down selects the next
 match, Enter focuses the detail and Escape returns to the filtered list.
 Only the visible list offers Escape to clear the filter. On desktop, Down
 or Tab from the filter focuses the matching row. Switching pages resets
-these filters. `AgentsView` restores focus after route changes only if
+these filters. `PagesView` restores focus after route changes only if
 the browser lost it.
 
-Agents sections draw a 2px focus outline 6px outside the section. Keep
+Page sections draw a 2px focus outline 6px outside the section. Keep
 8px clear in the gutter. The epic tab panel scrolls with the details, so
 both the stacked grid and the side-by-side details column extend into
 that gutter with matching negative margins and padding. Clip the epic

@@ -27,7 +27,7 @@ import {
   workspaceWindows,
   type CardAt,
 } from '../lib/sessionsPage';
-import type { PageKeyTable } from '../lib/agentKeys';
+import type { PageKeyTable } from '../lib/pageKeys';
 import { usePageKeys, usePageKeysHost } from '../hooks/usePageKeys';
 import { useNow } from './tasks/TasksView';
 import { WindowThumbnail } from './WindowThumbnail';
@@ -157,7 +157,7 @@ export function SessionsView({ send, selectedName }: Props) {
   const selectedRef = useRef(selectedWindowId);
   selectedRef.current = selectedWindowId;
   useEffect(() => {
-    const view = rootRef.current?.closest<HTMLElement>('[data-agents-view]');
+    const view = rootRef.current?.closest<HTMLElement>('[data-pages-view]');
     if (!view) return;
     const focusSelected = () => {
       const id = selectedRef.current;
@@ -333,7 +333,7 @@ export function SessionsView({ send, selectedName }: Props) {
       isScrollable
       padding={4}
       gap={5}
-      data-agent-section="sessions"
+      data-page-section="sessions"
       onFocus={(e) => {
         const target = e.target as Element;
         // MirrorPane's Terminal.open() focuses its textarea: give focus back.
@@ -398,7 +398,7 @@ export function SessionsView({ send, selectedName }: Props) {
                 <div
                   key={session.id}
                   data-session-card={session.id}
-                  data-agent-action="session-open"
+                  data-page-action="session-open"
                   className="min-w-0"
                 >
                   <ClickableCard
@@ -441,7 +441,7 @@ export function SessionsView({ send, selectedName }: Props) {
                                 className="shrink-0"
                                 data-session-actions
                                 // Its items are the card's actions, each with its key.
-                                data-agent-actions
+                                data-page-actions
                               />
                             )}
                             items={actions}

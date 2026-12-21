@@ -17,7 +17,7 @@ are shared: they mean the same in both.
 | Table            | Holds                                                  |
 | ---------------- | ------------------------------------------------------ |
 | `[keys]`         | Windows' actions, and the shared actions               |
-| `[agents-keys]`  | Pages' actions: `new-task`, `new-epic`, `new-workspace`, `new-chat` |
+| `[page-keys]`    | Pages' actions: `new-task`, `new-epic`, `new-workspace`, `new-chat` |
 
 ```toml
 prefix = "C-a"   # the default: Ctrl+A
@@ -26,9 +26,9 @@ prefix = "C-a"   # the default: Ctrl+A
 split-vertical = "|"
 split-horizontal = "-"
 resize-pane-left = "M-ArrowLeft"
-agents-tasks = "F2"   # shared: opens Tasks from anywhere
+page-tasks = "F2"   # shared: opens Tasks from anywhere
 
-[agents-keys]
+[page-keys]
 new-task = "n"
 ```
 
@@ -36,25 +36,25 @@ A key is one character or a name such as `Space`, `Enter`, `Tab`, `Escape`,
 `ArrowLeft`, or `F1`-`F12`, with optional `C-` (Ctrl) and `M-` (Alt)
 modifiers. Setting a key replaces the action's default binding.
 
-On a page, a key set in `[agents-keys]` comes first, then a shared
+On a page, a key set in `[page-keys]` comes first, then a shared
 action's key set in `[keys]`, then the defaults. A key bound to nothing there
 shows a short hint and does nothing; it never leaves the page, not even for
 a VS Code key pressed after the prefix. A window's action picked from the
 command palette shows the last window first, then runs.
 
 A key you set takes the key from any default bound to it. If two actions you
-set share a key, `[agents-keys]` wins on pages, and otherwise the
+set share a key, `[page-keys]` wins on pages, and otherwise the
 action first in alphabetical order.
 
 Settings' **Key binds** tab edits both tables. It lists keys in three
-groups: Panes and Shared edit `[keys]`, Agents edits `[agents-keys]`. The
+groups: Windows and Shared edit `[keys]`, Pages edits `[page-keys]`. The
 page actions are under Shared, showing their key on pages until you set
 one. Click a key, then press the new one, with Ctrl or Alt if you like;
 Esc cancels. When a key you set takes another action's key, that action
 stays listed and says which action now runs on its key. A key that is the
 prefix itself can't follow the prefix, and its row says so.
 
-## Panes
+## Windows
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
@@ -88,7 +88,7 @@ are unbound.
 `kill-pane`, `kill-window`, `kill-session`, `remove-worktree`, and
 `shut-down-vscode` (while VS Code runs) ask first.
 
-## Agents
+## Pages
 
 Lowercase keys go to a page, uppercase ones create something. The pages are
 shared actions: they have these keys only on pages, and setting one
@@ -96,12 +96,12 @@ in `[keys]` moves it in windows too.
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
-| `n`                     | `agents-needs-you`                     |
-| `e` `E`                 | `agents-epics`, `new-epic`             |
-| `t` `T`                 | `agents-tasks`, `new-task`             |
-| `w` `W`                 | `agents-workspaces`, `new-workspace`   |
-| `l`                     | `agents-live`                          |
-| `u`                     | `agents-usage`                         |
+| `n`                     | `page-needs-you`                       |
+| `e` `E`                 | `page-epics`, `new-epic`               |
+| `t` `T`                 | `page-tasks`, `new-task`               |
+| `w` `W`                 | `page-workspaces`, `new-workspace`     |
+| `l`                     | `page-live`                            |
+| `u`                     | `page-usage`                           |
 | `A`                     | `new-chat`                             |
 
 A page's key on that page goes back to its list. While the epic page's
@@ -117,23 +117,23 @@ These are set in `[keys]` and work in windows and on pages.
 
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
-| `a`                     | `agents` (the last page, and back)     |
+| `a`                     | `toggle-page` (the last page, and back) |
 | `C` `s`                 | `new-session`, `go-to`                 |
 | `Backspace` `>`         | `parent` (up a level), `location-menu` (the [location bar](../agents/index.md#location-bar)'s last step menu, where the bar shows) |
 | `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 
-The pages (`agents-needs-you`, `agents-epics`, `agents-tasks`,
-`agents-workspaces`, `agents-sessions`, `agents-live`, `agents-usage`) are
-unbound in windows, and `agents-sessions` on pages too. `panes` (back to
-the last window), `choose-tree`, `choose-colors`, `choose-appearance`,
+The pages (`page-needs-you`, `page-epics`, `page-tasks`,
+`page-workspaces`, `page-sessions`, `page-live`, `page-usage`) are
+unbound in windows, and `page-sessions` on pages too. `return-to-window`
+(back to the last window), `choose-tree`, `choose-colors`, `choose-appearance`,
 `choose-font`, `choose-font-weight`, `dismiss-notifications`,
 `toggle-key-overlay` (the [key overlay](../features/key-overlay.md)),
 `shut-down-neovim`, `shut-down-vscode`, and `sign-out` (team mode) are
 unbound.
 
 Every action is also in the command palette. An action oodi doesn't know in
-`[keys]` or `[root-keys]`, or one `[agents-keys]` doesn't take, is a config
+`[keys]` or `[root-keys]`, or one `[page-keys]` doesn't take, is a config
 error.
 
 ## Keys without the prefix

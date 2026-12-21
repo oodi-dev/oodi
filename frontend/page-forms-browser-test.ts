@@ -1,5 +1,5 @@
-/** Run with `bun browser-test-stack.ts agents-forms-browser-test.ts`. */
-// The Agents view's dialogs and forms, by keyboard alone.
+/** Run with `bun browser-test-stack.ts page-forms-browser-test.ts`. */
+// The pages' dialogs and forms, by keyboard alone.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -152,7 +152,7 @@ try {
   await page.goto(`${url}/tasks`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.locator('[data-agents-view]').waitFor();
+  await page.locator('[data-pages-view]').waitFor();
   await settled(page);
   const dialog = page.locator('[data-new-dialog]');
   const taskForm = page.locator('[data-new-form="task"]');
@@ -391,7 +391,7 @@ try {
       await small.goto(`${url}/tasks`);
       await small.getByLabel('Access token').fill(token);
       await small.getByRole('button', { name: 'Connect', exact: true }).click();
-      await small.locator('[data-agents-view]').waitFor();
+      await small.locator('[data-pages-view]').waitFor();
       await settled(small);
       const key = mac ? '⌘' : 'Ctrl';
       const forms = [
@@ -434,7 +434,7 @@ try {
     await small.goto(`${url}/tasks`);
     await small.getByLabel('Access token').fill(token);
     await small.getByRole('button', { name: 'Connect', exact: true }).click();
-    await small.locator('[data-agents-view]').waitFor();
+    await small.locator('[data-pages-view]').waitFor();
     await settled(small);
     await pressKey(small, 'Control+a');
     await pressKey(small, 'T');
@@ -636,7 +636,7 @@ try {
       await settled(small);
       const rows = await docs.evaluateAll((all) =>
         all.map((row) => {
-          const name = row.querySelector('[data-agent-action="epic-doc-open"]')!;
+          const name = row.querySelector('[data-page-action="epic-doc-open"]')!;
           const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!;
           // The name may break after a slash or hyphen, not within a word.
           const broken = [...text.textContent!.matchAll(/[^/-]+/g)].filter((word) => {
@@ -776,5 +776,5 @@ try {
   await browser.close();
   rmSync(parent, { recursive: true, force: true });
 }
-console.log('Agents forms browser tests passed.');
+console.log('Page forms browser tests passed.');
 process.exit(0);

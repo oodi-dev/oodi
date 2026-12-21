@@ -89,7 +89,7 @@ try {
     }
   });
 
-  await step('a blocked agent pulses on its window tab, in the Agents view, and in the phone dock', async () => {
+  await step('a blocked agent pulses on its window tab, on Live agents, and in the phone dock', async () => {
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();
@@ -103,7 +103,7 @@ try {
     phone.on('pageerror', (error) => errors.push(error.message));
     await phone.goto(`${url}/s/0`);
     const dockDot = (state: string) =>
-      phone.getByRole('button', { name: `Agents (${state})` }).locator('.astryx-status-dot');
+      phone.getByRole('button', { name: `Last page, an agent is ${state}` }).locator('.astryx-status-dot');
     await dockDot('blocked').waitFor();
     await expectPulse(phone, dockDot('blocked'), 'the dock');
     // On the icon's corner.

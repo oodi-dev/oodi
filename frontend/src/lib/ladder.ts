@@ -9,7 +9,7 @@ import type {
 import { paneIdsInOrder } from '../state/layout';
 import { sortEpics } from './epics';
 import { groupTasks, taskGroup, taskRef, type TaskGroup } from './tasks';
-import { agentsTabPath, epicPath, sessionPath, sessionsPagePath, taskPath, workspacePath } from './views';
+import { pagePath, epicPath, sessionPath, sessionsPagePath, taskPath, workspacePath } from './views';
 
 /**
  * The navigation ladder: Epic › Task › Workspace › Window › Pane. A workspace is one window, so the two are one
@@ -82,14 +82,14 @@ export function pageRoute(page: ListPage, selected?: Step | null): string {
   const place = selected?.place;
   switch (page) {
     case 'epics':
-      return place?.kind === 'epic' ? epicPath(place.id) : agentsTabPath('epics');
+      return place?.kind === 'epic' ? epicPath(place.id) : pagePath('epics');
     case 'tasks':
-      return place?.kind === 'task' ? taskPath(place.id) : agentsTabPath('tasks');
+      return place?.kind === 'task' ? taskPath(place.id) : pagePath('tasks');
     case 'workspaces':
-      return place?.kind === 'workspace' ? workspacePath(place.id) : agentsTabPath('workspaces');
+      return place?.kind === 'workspace' ? workspacePath(place.id) : pagePath('workspaces');
     case 'sessions':
       // Sessions select by name, as `/s/<name>` does.
-      return place?.kind === 'session' ? sessionsPagePath(selected!.label) : agentsTabPath('sessions');
+      return place?.kind === 'session' ? sessionsPagePath(selected!.label) : pagePath('sessions');
   }
 }
 

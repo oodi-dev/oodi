@@ -43,7 +43,7 @@ const expectRow = async (page: Page, row: Locator) => {
   const bounds = await row.evaluate(agentBounds);
   assert(bounds.height > 0 && bounds.above <= 0.5 && bounds.below <= 0.5, JSON.stringify(bounds));
   assert.equal(bounds.outer, 0);
-  await expectFocus(page.locator('[data-agents-view="live"]'));
+  await expectFocus(page.locator('[data-pages-view="live"]'));
 };
 
 const scrollToSession = async (page: Page, row: Locator) => {
@@ -77,10 +77,10 @@ const openLive = async (page: Page, pane: string, layout: 'full' | 'split' = 'fu
   );
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.locator('[data-agents-view]').waitFor();
+  await page.locator('[data-pages-view]').waitFor();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('l');
-  await page.locator('[data-agents-view="live"]:focus').waitFor();
+  await page.locator('[data-pages-view="live"]:focus').waitFor();
 };
 
 // An unsized mirror already has a tile, transparent and outside the packed layout.
@@ -114,15 +114,15 @@ const tileGeometry = (page: Page, pane: string) =>
     const state = tile.querySelector<HTMLElement>('[data-agent-state]');
     const mirror = tile.querySelector<HTMLElement>('[data-agent-mirror]')!.getBoundingClientRect();
     const term = tile.querySelector<HTMLElement>('[data-agent-mirror] .btm-wterm')!.getBoundingClientRect();
-    const buttons = [...tile.querySelectorAll('[data-agent-action], [data-agent-actions]')].filter(
+    const buttons = [...tile.querySelectorAll('[data-page-action], [data-page-actions]')].filter(
       (el) => el.getBoundingClientRect().width > 0,
     );
     return {
       width: box.width,
       mirrorTop: tile.querySelector('[data-agent-mirror]')!.getBoundingClientRect().top - box.top,
-      // CHROME_H in AgentsView.tsx, which packing reserves, less the terminal's inset.
+      // CHROME_H in PagesView.tsx, which packing reserves, less the terminal's inset.
       chrome: tile.clientHeight - tile.querySelector<HTMLElement>('[data-agent-mirror]')!.offsetHeight,
-      compact: tile.querySelector('[data-agent-actions]') !== null,
+      compact: tile.querySelector('[data-page-actions]') !== null,
       title: title.innerText,
       titleWidth: title.getBoundingClientRect().width,
       // Not truncated: the title's text fits its box.
@@ -241,7 +241,7 @@ try {
     return pane_id;
   });
 
-  const view = page.locator('[data-agents-view]');
+  const view = page.locator('[data-pages-view]');
   const row = page.locator(`[data-agent-row="${chat}"]`);
   const tile = page.locator(`[data-agent-tile="${chat}"]`);
 
@@ -319,7 +319,7 @@ try {
     await page.getByRole('menuitem', { name: /^Hide live pane/ }).click();
     await tile.waitFor({ state: 'detached' });
     await expectFocus(view);
-    // Leave for Panes; the chat refits to the narrow window below.
+    // Leave for the window; the chat refits to the narrow window below.
     await page.keyboard.press('i');
     await view.waitFor({ state: 'detached' });
   });
@@ -542,7 +542,7 @@ try {
     await expectFocus(prompt);
     await page.keyboard.press('Escape');
     await broadcast.waitFor({ state: 'hidden' });
-    await page.locator('[data-agents-view]:focus').waitFor();
+    await page.locator('[data-pages-view]:focus').waitFor();
   });
 
   await step('Escape then widening leaves i to open the selected chat', async () => {
@@ -563,14 +563,14 @@ try {
     await view.waitFor();
     await page.keyboard.press('Control+a');
     await page.keyboard.press('l');
-    await page.locator('[data-agents-view="live"]:focus').waitFor();
+    await page.locator('[data-pages-view="live"]:focus').waitFor();
     const rows = view.locator('[data-agent-row]');
     const [other, second] = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-agent-row')));
     // The desktop sidebar scrolls the same way.
     await page.setViewportSize({ width: 1000, height: 260 });
     await page.keyboard.press('2');
     await expectRow(page, rows.nth(1));
-    assert(await rows.nth(1).evaluate((el) => !el.closest('#agents-live')), 'expected the desktop sidebar');
+    assert(await rows.nth(1).evaluate((el) => !el.closest('#page-live')), 'expected the desktop sidebar');
     await scrollToSession(page, rows.nth(1));
     await page.keyboard.press('2');
     await expectRow(page, rows.nth(1));

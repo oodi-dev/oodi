@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { agentsHints, expectActionKeys, expectAgentsHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { pageHints, expectActionKeys, expectPageHints, expectEpicScrollClear, expectSectionRing, focusMatches, focusName, launchBrowser, poll, pressKey, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { EpicView, SessionSnapshot, TaskView } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -65,12 +65,12 @@ const go = (page: Page, route: string) =>
   }, route);
 
 const pressOn = pressKey;
-const hintsOn = agentsHints;
+const hintsOn = pageHints;
 /** Whether the focused element is in the epic page's section `name`. */
 const focusIn = (page: Page, name: string, selector = '*') =>
   page.evaluate(
     ([name, selector]) =>
-      !!document.activeElement?.closest(`[data-agent-section="${name}"]`) && document.activeElement!.matches(selector),
+      !!document.activeElement?.closest(`[data-page-section="${name}"]`) && document.activeElement!.matches(selector),
     [name, selector],
   );
 
@@ -161,7 +161,7 @@ try {
     await page.locator('[data-epic-list] [data-epic-row="1"] [aria-current="true"]').waitFor();
     await page.locator('[data-epic-row="1"]').getByText('Storage').waitFor();
     assert.equal(
-      await page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page'),
+      await page.locator('[data-nav-page][aria-current="page"]').getAttribute('data-nav-page'),
       'epics',
     );
     await page.waitForFunction(() => {
@@ -172,7 +172,7 @@ try {
 
   await step('a new doc opens in the native editor on the epic page, whose edits reach the folder', async () => {
     // By keys: 2 shows the docs, on their first doc, and n names a new one.
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '2');
     await page1.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
     assert(await focusIn(page, 'docs', '[data-epic-doc="index.md"] button:focus-visible'), 'the first doc has focus');
@@ -214,8 +214,8 @@ try {
     await page.keyboard.type(`\n${DECISION}\n`);
     // The editor takes the keys, so the footer offers none of the page's: they hide, keeping its height.
     await settled(page);
-    assert(!(await page.locator('[data-agents-view] [data-agents-hints]').isVisible()), 'hints hidden');
-    assert.equal(await page.locator('[data-agents-view] [data-agents-hints-hidden]').count(), 1);
+    assert(!(await page.locator('[data-pages-view] [data-page-hints]').isVisible()), 'hints hidden');
+    assert.equal(await page.locator('[data-pages-view] [data-page-hints-hidden]').count(), 1);
     await page.keyboard.type('s');
     await settled(page);
     await pressOn(page, 'Backspace');
@@ -262,12 +262,12 @@ try {
       await focusIn(page, 'docs', '[data-epic-doc="design.md"] button'),
       'focus goes back to the doc in the docs section',
     );
-    assert(await page.locator('[data-agents-view] [data-agents-hints]').isVisible(), 'hints shown');
+    assert(await page.locator('[data-pages-view] [data-page-hints]').isVisible(), 'hints shown');
     assert((await hintsOn(page)).includes('enter: open in editor'));
   });
 
   await step('a split left in the docs window never takes over its editor', async () => {
-    await page1.locator('[data-epic-doc="index.md"] [data-agent-action="epic-doc-open"]').click();
+    await page1.locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
     await pageEditor.getByText('# Storage').waitFor();
     const docs = (await docsWindow())!;
     const first = docs.panes[0].id;
@@ -283,7 +283,7 @@ try {
     assert.equal(killed.status, 204, await killed.text());
     await page1.locator('[data-page-editor]').waitFor({ state: 'detached' });
     // A new docs pane joins the split in its window.
-    await page1.locator('[data-epic-doc="index.md"] [data-agent-action="epic-doc-open"]').click();
+    await page1.locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
     await pageEditor.getByText('# Storage').waitFor();
     const after = (await docsWindow())!;
     assert.equal(after.id, docs.id);
@@ -302,7 +302,7 @@ try {
       await page.keyboard.press('Escape');
       await goToFile.waitFor({ state: 'detached' });
     };
-    // From the command palette, it runs in the page's editor, staying in the Agents view.
+    // From the command palette, it runs in the page's editor, staying in the pages.
     await pageEditor.click();
     await page.keyboard.press('Control+a');
     await page.keyboard.press(':');
@@ -315,7 +315,7 @@ try {
     await page.keyboard.press('Shift+P');
     await searchesTheFolder();
     // Only while the editor has focus: elsewhere on the page, [keys]' Panes binds don't apply.
-    await page.evaluate(() => (document.querySelector('[data-agents-view]') as HTMLElement).focus());
+    await page.evaluate(() => (document.querySelector('[data-pages-view]') as HTMLElement).focus());
     assert(await page.evaluate(() => !document.activeElement?.closest('[data-page-editor]')));
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Shift+P');
@@ -331,12 +331,12 @@ try {
     const before = (await docsWindow())!;
     await killDocsWindow();
     await poll(async () => !(await docsWindow()), { message: 'the docs window stayed' });
-    await page1.locator('[data-epic-doc="index.md"] [data-agent-action="epic-doc-open"]').click();
+    await page1.locator('[data-epic-doc="index.md"] [data-page-action="epic-doc-open"]').click();
     await pageEditor.getByText('# Storage').waitFor();
     const after = (await docsWindow())!;
     assert.notEqual(after.id, before.id);
     assert.equal(await page1.locator('[data-page-editor]').getAttribute('data-page-editor'), after.panes[0].id);
-    // Shown over the docs window in the Panes view, with the same files: g from its button.
+    // Shown over the docs window in its window, with the same files: g from its button.
     await page1.locator('[data-epic-docs-window]').focus();
     await pressOn(page, 'g');
     await page.waitForURL(/\/s\//);
@@ -350,7 +350,7 @@ try {
   });
 
   await step('i includes a doc or lists it by reference, changing the count', async () => {
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '2');
     await page1.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
     const design = (await epic(page))!.docs.find((d) => d.path === 'design.md')!;
@@ -400,7 +400,7 @@ try {
     await page1.locator('[data-epic-doc="log.md"]').getByText(/^what finished tasks/).click();
     await settled(page);
     assert.equal(await page1.locator('[data-page-editor]').count(), 0, 'a click beside the name opened the doc');
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '2');
     // k to the first doc, then j to design.md.
     for (let i = 0; i < 4; i++) await pressOn(page, 'k');
@@ -454,7 +454,7 @@ try {
   await step('only the epic page’s New task presets the epic', async () => {
     // The Tasks tab's header has New task, not New epic.
     await go(page, '/tasks');
-    await page.locator('[data-agents-view]').getByRole('button', { name: 'New task', exact: true }).first().waitFor();
+    await page.locator('[data-pages-view]').getByRole('button', { name: 'New task', exact: true }).first().waitFor();
     assert.equal(await page.getByRole('button', { name: 'New epic' }).count(), 0);
     // The header's comes before the empty list's.
     await page.getByRole('button', { name: 'New task', exact: true }).first().click();
@@ -465,7 +465,7 @@ try {
     await page.keyboard.press('Escape');
     await form.waitFor({ state: 'hidden' });
     // The Epics nav item returns to the epic it showed last.
-    await page.locator('a[data-agents-page="epics"]').click();
+    await page.locator('a[data-nav-page="epics"]').click();
     await page.waitForURL(/\/epics\/1$/);
     // Wide, the epic's New task is in the location bar.
     await page.locator('[data-location-actions]').getByRole('button', { name: 'New task' }).click();
@@ -640,13 +640,13 @@ try {
     await page1.locator(`[data-task-row="${draftId}"] [data-epic-chips="none"]`).getByText('no workspace yet').waitFor();
 
     // The selected task's panes show whether or not its section has focus, so one click on a chip below lands.
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '1');
     for (let i = 0; i < 5 && !(await focusIn(page, 'tasks', `[data-task-row="${stuckId}"] button`)); i++)
       await pressOn(page, 'k');
     assert(await focusIn(page, 'tasks', `[data-task-row="${stuckId}"] button`), 'k selects the task that needs you');
     await stuckRow.locator('[data-epic-panes] [data-epic-chip]').nth(1).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     await stuckRow.locator('[data-epic-panes] [data-epic-chip]').nth(1).waitFor();
     await chip.click();
@@ -655,7 +655,7 @@ try {
     // Keys: right walks the selected row's chips, Enter presses one.
     await go(page, '/epics/1');
     await chip.waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '1');
     const own = `[data-task-row="${running.id}"] button:not([data-epic-chip])`;
     for (let i = 0; i < 5 && !(await focusMatches(page, own)); i++) await pressOn(page, 'j');
@@ -741,7 +741,7 @@ try {
   });
 
   await step('a revert from history undoes an edit, by keys', async () => {
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '3');
     await page1.getByRole('tab', { name: 'History', selected: true }).waitFor();
     const edit = (await history()).find((c) => c.summary === 'Edit design.md')!;
@@ -946,19 +946,19 @@ try {
     const card = page1.locator('[data-epic-compaction="2"][data-compaction-phase="review"]');
     const compaction = (await epic(page))!.compaction!;
     // 1–4 reach the sections, the fourth the compaction while there is one.
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await page.keyboard.press('2');
     await settled(page);
     await page1.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
     const hinted = await page
-      .locator('[data-agents-view] [data-agents-hints] button')
+      .locator('[data-pages-view] [data-page-hints] button')
       .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')));
     assert(hinted.includes('1: sections') && hinted.includes('4: sections'), `${hinted}`);
     await page.keyboard.press('4');
     await settled(page);
     await page1.getByRole('tab', { name: 'Compaction', selected: true }).waitFor();
     assert(
-      await page.evaluate(() => document.activeElement?.matches('[data-agent-section="compaction"]:focus-visible')),
+      await page.evaluate(() => document.activeElement?.matches('[data-page-section="compaction"]:focus-visible')),
       'the compaction section has focus',
     );
     await expectSectionRing(page, 'compaction');
@@ -985,7 +985,7 @@ try {
     const design = path.join(await dir(), 'design.md');
     const index = path.join(await dir(), 'index.md');
     assert.equal(readFileSync(design, 'utf8'), LONG);
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await pressOn(page, '2');
     await page1.getByRole('tab', { name: /Docs/, selected: true }).waitFor();
     // Z compacts every included doc, after asking, and focus follows to its section.
@@ -995,7 +995,7 @@ try {
     const card = page1.locator('[data-epic-compaction="3"]');
     await card.waitFor();
     await page1.getByRole('tab', { name: 'Compaction', selected: true }).waitFor();
-    await waitForAsync(page, () => !!document.activeElement?.matches('[data-agent-section="compaction"]'));
+    await waitForAsync(page, () => !!document.activeElement?.matches('[data-page-section="compaction"]'));
     // Edited meanwhile, on lines it rewrites: two conflicts.
     writeFileSync(design, LONG.replace('A long story', 'A longer story'));
     const lines = readFileSync(index, 'utf8').split('\n');
@@ -1030,7 +1030,7 @@ try {
     await card.locator(`[data-compaction-conflict="${order[0]}"] [role="radio"]`).first().focus();
     await pressOn(page, 'j');
     assert(
-      await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="compaction"]')),
+      await page.evaluate(() => !!document.activeElement?.matches('[data-page-section="compaction"]')),
       'j leaves the first conflict’s side',
     );
     await pressOn(page, 'ArrowLeft');
@@ -1268,11 +1268,11 @@ try {
     await draft('Key two');
     await go(page, '/epics/2');
     await page.locator('[data-epic-page="2"]').waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     const press = (key: string) => pressKey(page, key);
     const page3 = page.locator('[data-epic-page="3"]');
-    const hints = page.locator('[data-agents-view] [data-agents-hints]');
-    const hinted = () => agentsHints(page);
+    const hints = page.locator('[data-pages-view] [data-page-hints]');
+    const hinted = () => pageHints(page);
     const focused = (selector: string) => focusMatches(page, selector);
     const epic3 = async () => (await store<EpicView[]>(page, 'epics')).find((e) => e.id === 3);
     const epic3Tasks = async () => (await store<TaskView[]>(page, 'tasks')).filter((t) => t.epic === 3);
@@ -1313,7 +1313,7 @@ try {
 
     // Tab goes from the list to the detail, Shift+Tab back to the row.
     await press('Tab');
-    assert(await focused('[data-agent-section="detail"]:focus-visible'), 'Tab focuses the detail, visibly');
+    assert(await focused('[data-page-section="detail"]:focus-visible'), 'Tab focuses the detail, visibly');
     await expectEpicScrollClear(page);
     await page.setViewportSize({ width: 500, height: 700 });
     await expectEpicScrollClear(page);
@@ -1326,11 +1326,11 @@ try {
     // Tapping the Tab hint does the same, from the section that has focus, and then moves between the detail's controls.
     await hints.getByRole('button', { name: 'tab: next section' }).click();
     await settled(page);
-    assert(await focused('[data-agent-section="detail"]'), 'the hint moves to the detail');
+    assert(await focused('[data-page-section="detail"]'), 'the hint moves to the detail');
     assert.match(page.url(), /\/epics\/3$/);
     await hints.getByRole('button', { name: 'tab: next control' }).click();
     await settled(page);
-    assert(await focused('[data-agent-section="detail"] button'), 'the hint moves to the detail’s first control');
+    assert(await focused('[data-page-section="detail"] button'), 'the hint moves to the detail’s first control');
     await press('Shift+Tab');
     assert(await focused('[data-epic-row="3"] button'), 'Shift+Tab from the first control goes to the row');
 
@@ -1376,7 +1376,7 @@ try {
     assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
     await page.keyboard.type(repo);
     await press('Escape');
-    assert(await focused('[data-agent-section="detail"]'));
+    assert(await focused('[data-page-section="detail"]'));
     assert((await hinted()).includes('p: start planner'));
 
     // x closes (after asking) and reopens. Refused, focus goes back to the detail it came from.
@@ -1384,7 +1384,7 @@ try {
     await confirm.getByText('Close E3?').waitFor();
     await press('Escape');
     await confirm.waitFor({ state: 'hidden' });
-    assert(await focused('[data-agent-section="detail"]'), 'Escape gives focus back to the detail');
+    assert(await focused('[data-page-section="detail"]'), 'Escape gives focus back to the detail');
     await press('x');
     await confirm.getByText('Close E3?').waitFor();
     await press('y');
@@ -1407,7 +1407,7 @@ try {
     // / filters; Down goes into the results with the query kept, and Enter opens the match.
     const search = page.getByRole('searchbox', { name: 'Filter epics' });
     await press('/');
-    assert(await focused('[data-agent-filter] input'));
+    assert(await focused('[data-page-filter] input'));
     await page.keyboard.type('E2');
     await settled(page);
     await page.locator('[data-epic-row="3"]').waitFor({ state: 'detached' });
@@ -1418,7 +1418,7 @@ try {
     assert(await focused('[data-epic-row="2"] button'), 'Down goes to the match');
     assert.equal(await search.inputValue(), 'E2');
     await press('Enter');
-    assert(await focused('[data-agent-section="detail"]'), 'Enter opens the match');
+    assert(await focused('[data-page-section="detail"]'), 'Enter opens the match');
     assert.equal(await search.inputValue(), 'E2');
     // Tab, too, goes from the filter to the results; Escape clears it from there.
     await press('/');
@@ -1437,7 +1437,7 @@ try {
 
     // Enter opens the selected epic: its detail takes the keys.
     await press('Enter');
-    assert(await focused('[data-agent-section="detail"]'));
+    assert(await focused('[data-page-section="detail"]'));
     await press('Shift+Tab');
     assert(await focused('[data-epic-row="2"] button'));
     // Shift+Tab from the list, and Tab from the view, move between pages.
@@ -1533,11 +1533,11 @@ try {
     const shown = page.locator(`[data-epic-page="${id}"]`);
     await go(page, `/epics/${id}`);
     await shown.locator(`[data-task-row="${ids[1]}"]`).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     const press = (key: string) => pressKey(page, key);
-    const hinted = () => agentsHints(page);
+    const hinted = () => pageHints(page);
     const focused = (selector: string) => focusMatches(page, selector);
-    const row = (task: number) => `[data-agent-section="tasks"] [data-task-row="${task}"] button`;
+    const row = (task: number) => `[data-page-section="tasks"] [data-task-row="${task}"] button`;
     const selectedTab = (name: string | RegExp) => shown.getByRole('tab', { name, selected: true }).waitFor();
     const thisEpic = async () => (await store<EpicView[]>(page, 'epics')).find((e) => e.id === id);
     const itsTasks = async () => (await store<TaskView[]>(page, 'tasks')).filter((t) => t.epic === id);
@@ -1621,7 +1621,7 @@ try {
     await newDoc.waitFor();
     await press('Escape');
     await newDoc.waitFor({ state: 'hidden' });
-    await waitForAsync(page, () => !!document.activeElement?.closest('[data-agent-section="docs"]'));
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-page-section="docs"]'));
     await press('3');
     await selectedTab('History');
     assert(await focusIn(page, 'history'), '3 focuses the history');
@@ -1632,7 +1632,7 @@ try {
     await selectedTab(/Tasks/);
     assert(await focused(row(ids[0])), 'Shift+Tab goes back to the selected task');
     await press('Shift+Tab');
-    assert(await focused('[data-agent-section="detail"]'), 'Shift+Tab goes on to the epic');
+    assert(await focused('[data-page-section="detail"]'), 'Shift+Tab goes on to the epic');
     await press('3');
     await selectedTab('History');
     assert(await focusIn(page, 'history'), '3 focuses the history');
@@ -1643,7 +1643,7 @@ try {
     await press('Escape');
     assert(await focused(`[data-epic-row="${id}"] button`), 'Escape goes back to the list');
     await press('Tab');
-    assert(await focused('[data-agent-section="detail"]'));
+    assert(await focused('[data-page-section="detail"]'));
     // The tab strip comes last; from it, Tab enters the section it shows.
     for (let i = 0; i < 20 && !(await focusIn(page, 'docs')); i++) await press('Tab');
     await selectedTab(/Docs/);
@@ -1653,7 +1653,7 @@ try {
     await press('p');
     assert(await focused('[data-epic-planner] input'), 'p focuses the repository');
     await press('Escape');
-    assert(await focused('[data-agent-section="detail"]'));
+    assert(await focused('[data-page-section="detail"]'));
 
     // The epic's actions work from its sections: s starts every draft.
     await press('1');
@@ -1697,7 +1697,7 @@ try {
     await page.waitForURL(new RegExp(`/tasks/${ids[1]}$`));
     await go(page, `/epics/${id}`);
     await shown.waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
 
     // d deletes after asking, from a section too.
     await press('3');
@@ -1711,7 +1711,7 @@ try {
   await step("g goes to the planner's pane, else to its workspace's window", async () => {
     const page4 = page.locator('[data-epic-page="4"]');
     const press = (key: string) => pressKey(page, key);
-    const hinted = () => agentsHints(page);
+    const hinted = () => pageHints(page);
     const activePane = (pane: string) =>
       waitForAsync(
         page,
@@ -1725,7 +1725,7 @@ try {
     const open = async () => {
       await go(page, '/epics/4');
       await page4.waitFor();
-      await page.locator('[data-agents-view]').focus();
+      await page.locator('[data-pages-view]').focus();
       await press('1');
     };
 
@@ -1735,7 +1735,7 @@ try {
     const ws = Number(await page4.locator('[data-epic-planner-workspace]').getAttribute('data-epic-planner-workspace'));
     assert((await hinted()).includes("g: planner's pane"));
     assert((await expectActionKeys(page)).includes('epic-planner-pane'));
-    // Shown in Panes since, its terminal offers to fit this screen: = does.
+    // Shown in its window since, its terminal offers to fit this screen: = does.
     const fit = page4.getByRole('button', { name: 'Fit to this screen' });
     await fit.waitFor();
     assert((await hinted()).includes('=: fit planner to this screen'));
@@ -1744,10 +1744,10 @@ try {
     await fit.waitFor({ state: 'detached' });
     // Fitted, the keyboard goes to the planner's terminal, which takes the keys: the footer lists none.
     assert(await page.evaluate(() => !!document.activeElement?.closest('[data-task-agent]')));
-    assert(!(await page.locator('[data-agents-view] [data-agents-hints]').isVisible()), 'hints hidden');
+    assert(!(await page.locator('[data-pages-view] [data-page-hints]').isVisible()), 'hints hidden');
     await open();
     assert(!(await hinted()).includes('=: fit planner to this screen'));
-    // o opens the planner's agent in Panes, as its Open window button does.
+    // o opens the planner's agent in its window, as its Open window button does.
     assert((await hinted()).includes('o: open planner window'));
     assert((await expectActionKeys(page)).includes('epic-planner-open'));
     await press('o');
@@ -1768,7 +1768,7 @@ try {
     await press('Shift+Tab');
     for (let i = 0; i < 5 && !(await focusMatches(page, '[data-epic-editor-close]')); i++) await press('Shift+Tab');
     assert(await focusMatches(page, '[data-epic-editor-close]'), `the toolbar has focus, not ${await focusName(page)}`);
-    await expectAgentsHints(page, ['esc: close editor', 'g: docs window'], ['esc: back', "g: planner's", 'o:']);
+    await expectPageHints(page, ['esc: close editor', 'g: docs window'], ['esc: back', "g: planner's", 'o:']);
     await expectActionKeys(page);
     await press('Escape');
     await page4.locator('[data-page-editor]').waitFor({ state: 'detached' });
@@ -1822,7 +1822,7 @@ try {
     await go(page, '/epics/2');
     const page2 = page.locator('[data-epic-page="2"]');
     await page2.getByRole('tab', { name: /Docs/ }).click();
-    await page2.locator('[data-epic-doc=" leading-space.md"] [data-agent-action="epic-doc-open"]').click();
+    await page2.locator('[data-epic-doc=" leading-space.md"] [data-page-action="epic-doc-open"]').click();
     await page2.locator('[data-page-editor] .cm-content[data-native-editor]').getByText('# Leading').waitFor();
     await waitForAsync(page, async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);

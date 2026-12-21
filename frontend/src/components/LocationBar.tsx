@@ -28,7 +28,7 @@ import { shapeDot } from '../lib/stateShapes';
 import { keyText, viewBinds } from '../lib/viewKeys';
 import { getPrefix } from '../state/configDefaults';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
-import type { AgentsRoute } from '../lib/views';
+import type { PageRoute } from '../lib/views';
 import { activeLineColor } from '../lib/astryx-theme';
 import { useTerminalPalette } from './OodiTheme';
 import { KeyCap } from './KeyHint';
@@ -52,7 +52,7 @@ export function LocationBar({
   send,
 }: {
   /** The page shown, or null in a window. */
-  route: AgentsRoute | null;
+  route: PageRoute | null;
   /** The window's session and its shown pane. */
   sessionId: string | null;
   paneId: string | null;
@@ -78,7 +78,7 @@ export function LocationBar({
     () => (session ? new Set(ladder.plainWindows(session.id).map((step) => String(step.place.id))) : null),
     [ladder, session],
   );
-  const view = route ? 'agents' : 'panes';
+  const view = route ? 'pages' : 'windows';
   const binds = viewBinds(config, view);
   const prefix = getPrefix(config);
   const upKey = binds.find((bind) => bind.action === 'parent')?.key;
@@ -87,7 +87,7 @@ export function LocationBar({
       ladder={ladder}
       crumbs={crumbs}
       index={index}
-      page={route?.tab ?? null}
+      page={route?.page ?? null}
       upKey={upKey ? { prefix, key: keyText(upKey) } : null}
       send={send}
     />
@@ -113,7 +113,7 @@ export function LocationBar({
       {lone ? (
         <HStack ref={navRef} as="nav" aria-label={LOCATION_LABEL} vAlign="center" className="min-w-0 flex-1">
           <DropdownMenu
-            button={{ label: lone.title, variant: 'ghost', size: 'sm', 'data-agents-title': '' }}
+            button={{ label: lone.title, variant: 'ghost', size: 'sm', 'data-page-title': '' }}
             data-location-page-menu
           >
             {menuOf(0)}
@@ -263,7 +263,7 @@ function CrumbLabel({
 }) {
   if (crumb.kind === 'page')
     return (
-      <Text type="inherit" textWrap="nowrap" data-agents-title>
+      <Text type="inherit" textWrap="nowrap" data-page-title>
         {crumb.title}
       </Text>
     );
@@ -332,7 +332,7 @@ function CrumbMenuItems({
   ladder: Ladder;
   crumbs: Crumb[];
   index: number;
-  page: AgentsRoute['tab'] | null;
+  page: PageRoute['page'] | null;
   upKey: { prefix: string; key: string } | null;
   send: (message: ClientMessage) => void;
 }) {

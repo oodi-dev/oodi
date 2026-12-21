@@ -42,7 +42,7 @@ import {
   sectionStep,
   type PageKey,
   type PageKeyTable,
-} from '../../lib/agentKeys';
+} from '../../lib/pageKeys';
 import type { NewRequest } from '../../lib/newItem';
 import { useNow } from './TasksView';
 import { CHIP, EpicTaskRow } from './TaskChips';
@@ -51,7 +51,7 @@ import { taskChips } from '../../lib/taskChips';
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The epic the URL selects. */
   selectedId: number | null;
@@ -81,7 +81,7 @@ function saveClosedCollapsed(collapsed: boolean) {
   }
 }
 
-/** Epics in the Agents view: each with its progress, planner, and docs' tokens, beside the selected one's page. */
+/** The Epics page: each with its progress, planner, and docs' tokens, beside the selected one's page. */
 export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onNew }: Props) {
   const navigate = useNavigate();
   const epics = useStore((s) => s.epics);
@@ -154,9 +154,9 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
   };
   /** The epic page's shown section. */
   const shownSection = () =>
-    rootRef.current?.querySelector<HTMLElement>('[role="tabpanel"][data-agent-section]') ?? null;
+    rootRef.current?.querySelector<HTMLElement>('[role="tabpanel"][data-page-section]') ?? null;
   const sectionNamed = (name: string) =>
-    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
+    rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;
   /** From the filter into what it matches, keeping the query: the selected epic if listed, else the first. */
   const enterResults = () => moveTo(selected && ordered.includes(selected) ? selected : ordered[0]);
   /** Shows one of the epic page's sections and focuses it: its selected task, else the section. */
@@ -242,7 +242,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     // Nowhere, or still in the confirmation that started it (it gives focus back a frame after closing), counts as the docs.
     const from =
       active && active !== document.body && !active.closest(DIALOGS)
-        ? sectionOf(active)?.getAttribute('data-agent-section')
+        ? sectionOf(active)?.getAttribute('data-page-section')
         : 'docs';
     if (from === 'docs' || from === 'detail') showSection('compaction');
   };
@@ -259,7 +259,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     // The epic page's sections: past a section's ends (docs, history, and compaction keep Tab between
     // their controls till then), the next or previous one in key order, whichever shows.
     const tabs = ctx.sections ? ctx.page.tabs : [];
-    const at = tabs.indexOf(sectionOf(from)?.getAttribute('data-agent-section') as EpicTab);
+    const at = tabs.indexOf(sectionOf(from)?.getAttribute('data-page-section') as EpicTab);
     if (at >= 0 && to !== null) {
       const next = tabs[at + (back ? -1 : 1)];
       if (next) showSection(next);
@@ -270,7 +270,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       return;
     }
     // From the epic's controls (its tab strip last), into the shown section.
-    if (to !== null && to !== 'page' && tabs.includes(to.getAttribute('data-agent-section') as EpicTab)) {
+    if (to !== null && to !== 'page' && tabs.includes(to.getAttribute('data-page-section') as EpicTab)) {
       showSection(ctx.page.tab);
       return;
     }
@@ -774,7 +774,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-planner-open',
       keys: ['o'],
       label: 'open planner window',
-      // Its agent's Open in Panes; in compaction, o opens the compaction's agent.
+      // Its agent's Open window; in compaction, o opens the compaction's agent.
       when: (ctx) => !!ctx.plannerShown && ctx.section !== 'compaction',
       run: (ctx) => onGoToPane(ctx.plannerShown!),
     },
@@ -823,7 +823,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         const root = rootRef.current;
         const active = document.activeElement;
         if (!root || (active && root.contains(active) && active !== root)) return;
-        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+        if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
         const to = sectionNamed('list') ?? sectionNamed('detail');
         if (to) focusSection(to);
       }),
@@ -851,7 +851,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       variant="ghost"
       size="sm"
       className="justify-self-start self-start"
-      data-agent-action="epics-back"
+      data-page-action="epics-back"
       onClick={() => onSelect(null)}
     />
   );
@@ -866,7 +866,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           <Button
             label="New epic"
             icon={<Plus />}
-            data-agent-action="epic-new"
+            data-page-action="epic-new"
             onClick={() => onNew({ kind: 'epic' })}
           />
         }
@@ -886,7 +886,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
 
   const list = (
     <VStack gap={3}>
-      <div ref={filterRef} data-agent-filter>
+      <div ref={filterRef} data-page-filter>
         <TextInput
           type="search"
           label="Filter epics"
@@ -927,7 +927,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           onOpenChange={toggleClosed}
           chevronPosition="start"
           data-epic-section="closed"
-          data-agent-action="epics-toggle-closed"
+          data-page-action="epics-toggle-closed"
           trigger={<SectionHeader label="Closed" count={closedEpics.length} />}
         >
           <List density="compact" data-epic-list="closed" aria-label="Closed epics">
@@ -948,7 +948,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       onFocus={(e) => {
         // A dialog the section opened (New doc, a confirmation) leaves it the section.
         if (e.target.closest(DIALOGS)) return;
-        const name = sectionOf(e.target)?.getAttribute('data-agent-section') ?? null;
+        const name = sectionOf(e.target)?.getAttribute('data-page-section') ?? null;
         // The docs editor gives focus back to the docs section once hidden.
         const back = e.target.closest('[data-epic-editor]') ? 'docs' : name;
         lastFocus.current = back ? { el: e.target, section: back } : null;
@@ -965,7 +965,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
           }
           gap={3}
           tabIndex={-1}
-          data-agent-section="list"
+          data-page-section="list"
         >
           {list}
         </VStack>
@@ -974,8 +974,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         <div
           className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
-          data-agent-section="detail"
-          data-agent-section-tabs
+          data-page-section="detail"
+          data-page-section-tabs
         >
           {selected ? (
             <EpicPage
@@ -996,8 +996,8 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
                   withPanes={task === epicPage.task || taskGroup(task) === 'running'}
                   onGoToPane={onGoToPane}
                   onSelect={() => navigate(taskPath(task.id))}
-                  data-agent-action="epic-task-open"
-                  data-agent-section-focus={task === epicPage.task || undefined}
+                  data-page-action="epic-task-open"
+                  data-page-section-focus={task === epicPage.task || undefined}
                 />
               )}
               onNewTask={() => keys.run('epic-new-task', { section: 'tasks' })}
@@ -1020,7 +1020,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
                     label="All epics"
                     icon={<ArrowLeft />}
                     variant="secondary"
-                    data-agent-action="epics-back"
+                    data-page-action="epics-back"
                     onClick={() => onSelect(null)}
                   />
                 }
@@ -1068,8 +1068,8 @@ function EpicRow({
   return (
     <ListItem
       data-epic-row={epic.id}
-      data-agent-action="epic-open"
-      data-agent-section-focus={isSelected || undefined}
+      data-page-action="epic-open"
+      data-page-section-focus={isSelected || undefined}
       isSelected={isSelected}
       align="start"
       label={

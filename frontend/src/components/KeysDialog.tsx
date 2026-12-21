@@ -19,22 +19,22 @@ import { OPEN_SETTINGS, workbenchKeys } from '../lib/workbenchKeys';
 import { smoothScrollBy } from '../lib/smoothScroll';
 import { cycleTabs, enterTabPanel } from '../lib/tabKeys';
 
-/** The Agents view's page actions. */
-const AGENTS_PAGES = [
-  'agents-needs-you',
-  'agents-epics',
-  'agents-tasks',
-  'agents-workspaces',
-  'agents-sessions',
-  'agents-live',
-  'agents-usage',
+/** The page actions. */
+const PAGE_ACTIONS = [
+  'page-needs-you',
+  'page-epics',
+  'page-tasks',
+  'page-workspaces',
+  'page-sessions',
+  'page-live',
+  'page-usage',
 ];
 
 /** Ordered keybinding-help sections, each matching a set of action names. */
 export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   {
     title: 'Navigation',
-    actions: ['agents', 'panes', 'parent', 'location-menu', ...AGENTS_PAGES],
+    actions: ['toggle-page', 'return-to-window', 'parent', 'location-menu', ...PAGE_ACTIONS],
   },
   {
     title: 'Create',
@@ -131,8 +131,8 @@ function sectionBinds(actions: string[], binds: Bind[]): { action: string; keys:
 type KeySection = { title: string; actions: string[] };
 
 /**
- * A view's sections: its own actions first, then the shared ones. The Agents
- * view's pages are shared actions, but its own keys, so they're listed as its.
+ * A view's sections: its own actions first, then the shared ones. The page
+ * actions are shared, but the pages' own keys, so they're listed as theirs.
  */
 function viewSections(
   view: KeyView,
@@ -140,14 +140,14 @@ function viewSections(
   config: ClientConfig | null,
 ): { own: KeySection[]; shared: KeySection[] } {
   const shared = new Set(config?.shared_actions ?? []);
-  const isOwn = (action: string) => !shared.has(action) || (view === 'agents' && AGENTS_PAGES.includes(action));
+  const isOwn = (action: string) => !shared.has(action) || (view === 'pages' && PAGE_ACTIONS.includes(action));
   const sections =
-    view === 'agents'
+    view === 'pages'
       ? [
-          { title: 'Pages', actions: AGENTS_PAGES },
+          { title: 'Pages', actions: PAGE_ACTIONS },
           ...KEY_SECTIONS.map((section) =>
             section.title === 'Navigation'
-              ? { ...section, actions: section.actions.filter((action) => !AGENTS_PAGES.includes(action)) }
+              ? { ...section, actions: section.actions.filter((action) => !PAGE_ACTIONS.includes(action)) }
               : section,
           ),
         ]
@@ -172,14 +172,14 @@ function viewSections(
 type KeysTab = KeyView | 'root' | 'vscode' | 'editor';
 
 const TAB_LABELS: Record<KeysTab, string> = {
-  panes: 'Windows',
-  agents: 'Pages',
+  windows: 'Windows',
+  pages: 'Pages',
   root: 'No prefix',
   vscode: 'Shortcuts',
   editor: 'Editor',
 };
 
-const VIEW_NAMES: Record<KeyView, string> = { panes: 'In windows', agents: 'On pages' };
+const VIEW_NAMES: Record<KeyView, string> = { windows: 'In windows', pages: 'On pages' };
 
 /** A section's rows: each action with its keys. */
 function KeySectionList({
@@ -260,7 +260,7 @@ export function KeysDialog({
   const keysRef = useRef<HTMLDivElement>(null);
   const tabs: KeysTab[] = [
     view,
-    view === 'agents' ? 'panes' : 'agents',
+    view === 'pages' ? 'windows' : 'pages',
     ...(config?.root_binds.length ? ['root' as const] : []),
     ...(getVscodeKeys(config) ? ['vscode' as const] : []),
     ...(config ? ['editor' as const] : []),

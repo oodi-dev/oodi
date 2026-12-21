@@ -17,17 +17,17 @@ import { ConfigErrorBanner } from './components/ConfigErrorBanner';
 import { AutomationPausedBanner } from './components/AutomationPausedBanner';
 import { StateErrorBanner } from './components/StateErrorBanner';
 import { Overlay } from './components/Overlay';
-import { PanesView } from './components/PanesView';
-import { AgentsView } from './components/AgentsView';
+import { WindowView } from './components/WindowView';
+import { PagesView } from './components/PagesView';
 import { useKeybindings } from './hooks/useKeybindings';
 import {
   followRenames,
-  AGENTS_TABS,
-  isAgentsPath,
-  lastAgentsPath,
+  PAGES,
+  isPagePath,
+  lastPagePath,
   lastSession,
-  parseAgentsPath,
-  rememberAgentsRoute,
+  parsePagePath,
+  rememberPageRoute,
   sessionPath,
 } from './lib/views';
 import { useRecordVisits } from './hooks/useRecordVisits';
@@ -129,40 +129,40 @@ function AppInner({
   }, [navigate, send, setNavigateFn, setControlSendFn]);
 
   // / has no view of its own: open `start-view`, by default this tab's last session, else the most recently used one.
-  const startView = config?.start_view ?? 'panes';
+  const startView = config?.start_view ?? 'window';
   useEffect(() => {
     if (location.pathname !== '/' || allSessions.length === 0) return;
-    if (startView === 'agents') navigate(lastAgentsPath(), { replace: true });
+    if (startView === 'page') navigate(lastPagePath(), { replace: true });
     else navigate(sessionPath(lastSession(allSessions)!), { replace: true });
   }, [allSessions, location.pathname, navigate, startView]);
 
   // Unknown page paths open the page shown last.
-  const agentsRoute = parseAgentsPath(location.pathname);
-  const agentsPathUnknown = isAgentsPath(location.pathname) && !agentsRoute;
+  const shownPage = parsePagePath(location.pathname);
+  const pagePathUnknown = isPagePath(location.pathname) && !shownPage;
   useEffect(() => {
-    if (agentsPathUnknown) navigate(lastAgentsPath(), { replace: true });
-  }, [agentsPathUnknown, navigate]);
+    if (pagePathUnknown) navigate(lastPagePath(), { replace: true });
+  }, [pagePathUnknown, navigate]);
   useEffect(() => {
-    const route = parseAgentsPath(location.pathname);
+    const route = parsePagePath(location.pathname);
     if (!route) return;
-    rememberAgentsRoute(location.pathname, route);
+    rememberPageRoute(location.pathname, route);
   }, [location.pathname]);
   useRecordVisits(location.pathname);
   // Mounted on first show and kept, hidden, like the session pool.
-  const [agentsMounted, setAgentsMounted] = useState(agentsRoute !== null);
-  if (agentsRoute && !agentsMounted) setAgentsMounted(true);
-  // The recent windows view is a mode of the panes view.
-  const agentsShown = agentsRoute !== null;
+  const [pagesMounted, setPagesMounted] = useState(shownPage !== null);
+  if (shownPage && !pagesMounted) setPagesMounted(true);
+  // The recent windows view is a mode of the window view.
+  const pagesShown = shownPage !== null;
   const recentWindowsOpen = useStore((s) => s.recentWindowsOpen);
   useEffect(() => {
-    if (agentsShown && recentWindowsOpen) useStore.getState().setRecentWindowsOpen(false);
-  }, [agentsShown, recentWindowsOpen]);
+    if (pagesShown && recentWindowsOpen) useStore.getState().setRecentWindowsOpen(false);
+  }, [pagesShown, recentWindowsOpen]);
 
   const currentSessionNameMatch = location.pathname.match(/^\/s\/([^/]+)/);
   const currentSessionName = currentSessionNameMatch ? decodeURIComponent(currentSessionNameMatch[1]) : null;
   const lastSessionName = currentSessionName ?? sessionStorage.getItem('oodi-last-session');
   const currentSessionId = allSessions.find((s) => s.name === lastSessionName)?.id ?? null;
-  // The Agents view acts on the last session's panes, as / does.
+  // Pages act on the last session's panes, as / does.
   const keySessionId = currentSessionId ?? lastSession(allSessions)?.id ?? '';
   const switchToSession = useCallback(
     (name: string) => {
@@ -239,7 +239,7 @@ function AppInner({
   }, [activeSessionId]);
 
   // Only windows have a footer (status bar, key bar, or dock); pages have none.
-  const footerSessionId = agentsRoute ? null : activeSessionId;
+  const footerSessionId = shownPage ? null : activeSessionId;
 
   const effectiveConfig = settingsOpen ? (configPreview ?? config) : config;
   useModalBackdrop(effectiveConfig);
@@ -255,7 +255,7 @@ function AppInner({
   const wallpaperFollowsKeyboard = getWallpaperFollowsKeyboard(effectiveConfig);
 
   // Layout: a flex column owning the viewport. The pane region (flex:1) holds the
-  // persistent SessionPool underneath, the Agents view or an in-place settings
+  // persistent SessionPool underneath, the pages or an in-place settings
   // overlay on top, and the other modal surfaces. The location bar sits above on desktop; in a window on
   // narrow screens, StatusBar sits below. Flexbox gives the region exactly "viewport minus bars" — the same shape
   // SessionView used to own, hoisted up one level so it survives navigation and
@@ -290,7 +290,7 @@ function AppInner({
               {desktop && (
                 // Where you are, on top of every page and window; it replaces the status bar here.
                 <LayoutHeader padding={0} hasDivider className="btm-toolbar-glass">
-                  <LocationBar route={agentsRoute} sessionId={activeSessionId} paneId={focusPaneId} send={send} />
+                  <LocationBar route={shownPage} sessionId={activeSessionId} paneId={focusPaneId} send={send} />
                 </LayoutHeader>
               )}
               {config?.config_error && <ConfigErrorBanner />}
@@ -303,8 +303,8 @@ function AppInner({
         }
         content={
           <LayoutContent isScrollable={false} padding={0} className="relative min-h-0 overflow-hidden">
-            {/* The panes view, with its recent windows view (prefix + w). */}
-            <PanesView shown={!agentsRoute} shownWindowId={activeWindow?.id ?? null} send={send}>
+            {/* The window view, with its recent windows view (prefix + w). */}
+            <WindowView shown={!shownPage} shownWindowId={activeWindow?.id ?? null} send={send}>
               <SessionPool send={send} request={request} />
               {(nvimOpen || nvimMounted) && (
                 <NvimSurface
@@ -350,14 +350,14 @@ function AppInner({
                   }}
                 />
               )}
-            </PanesView>
-            {agentsMounted && <AgentsView route={agentsRoute} send={send} request={request} />}
+            </WindowView>
+            {pagesMounted && <PagesView route={shownPage} send={send} request={request} />}
             <Routes>
               <Route path="/" element={null} />
               <Route path="/s/:sessionName" element={<SessionView send={send} />} />
               <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
               {/* The pages render above, outside the routes, so they stay mounted. */}
-              {AGENTS_TABS.map((tab) => (
+              {PAGES.map((tab) => (
                 <Route key={tab} path={`/${tab}/*`} element={null} />
               ))}
               {/* Anything else, such as a retired /agents link, starts over at /. */}
@@ -450,7 +450,7 @@ export function App() {
   }
 
   return (
-    // Navigation renders synchronously, so an action leaving the Agents view finds its panes shown.
+    // Navigation renders synchronously, so an action leaving the pages finds its panes shown.
     <BrowserRouter useTransitions={false}>
       <ConnectionBanner />
       <NotificationToasts />

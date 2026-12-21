@@ -1,5 +1,5 @@
 import type { EpicView } from '../generated/protocol';
-import type { AgentsRoute } from './views';
+import type { PageRoute } from './views';
 
 /** What the New dialog creates. */
 export type NewKind = 'task' | 'epic' | 'workspace';
@@ -24,7 +24,7 @@ export const NEW_LABELS: Record<NewKind, string> = {
 };
 
 /** The open epic a route's page shows, which a new task from it joins. */
-export function routeEpic(route: AgentsRoute | null | undefined, epics: readonly EpicView[]): number | null {
-  const id = route?.tab === 'epics' ? (route.epicId ?? null) : null;
+export function routeEpic(route: PageRoute | null | undefined, epics: readonly EpicView[]): number | null {
+  const id = route?.page === 'epics' ? (route.epicId ?? null) : null;
   return id !== null && epics.some((epic) => epic.id === id && epic.state === 'open') ? id : null;
 }

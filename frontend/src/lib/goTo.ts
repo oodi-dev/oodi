@@ -9,7 +9,7 @@ import { matchesCase } from './smartCase';
 import { windowWorktrees, worktreeLabel } from './gitIdentity';
 import { windowOwners } from './paneOwners';
 import type { PaneGit } from '../state/types';
-import { parseAgentsPath } from './views';
+import { parsePagePath } from './views';
 
 /** What a kind prefix narrows Go to to; `session` includes sessions' plain windows. */
 export type GoToKind = 'epic' | 'task' | 'workspace' | 'session' | 'pane';
@@ -435,7 +435,7 @@ function decodeSegment(segment: string): string | null {
 
 /** The place a URL shows: a task, epic, or workspace page, or a window. */
 export function placeOfPath(pathname: string, sessions: SessionSnapshot[]): Place | null {
-  const route = parseAgentsPath(pathname);
+  const route = parsePagePath(pathname);
   if (route) {
     if (route.taskId != null) return { kind: 'task', id: route.taskId };
     if (route.epicId != null) return { kind: 'epic', id: route.epicId };

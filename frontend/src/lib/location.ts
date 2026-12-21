@@ -1,13 +1,13 @@
 import { LIST_PAGE_TITLES, type Ladder, type Place, type PlaceKind, type Step } from './ladder';
 import {
-  AGENTS_PAGE_TITLES,
-  AGENTS_TABS,
-  agentsPagePath,
-  agentsTabPath,
+  PAGE_TITLES,
+  PAGES,
+  pageNavPath,
+  pagePath,
   needsYouPath,
   workspacePath,
-  type AgentsRoute,
-  type AgentsTab,
+  type PageRoute,
+  type PageName,
 } from './views';
 
 /**
@@ -15,7 +15,7 @@ import {
  * ladder path of the item it shows (Tasks › E38 › T264). See docs/engineering/frontend.md.
  */
 export type Crumb =
-  | { kind: 'page'; key: string; page: AgentsTab; title: string; route: string }
+  | { kind: 'page'; key: string; page: PageName; title: string; route: string }
   | {
       kind: 'step';
       key: string;
@@ -42,12 +42,12 @@ export function stepCrumb(step: Step): Crumb & { kind: 'step' } {
   };
 }
 
-const pageCrumb = (page: AgentsTab): Crumb => ({
+const pageCrumb = (page: PageName): Crumb => ({
   kind: 'page',
   key: `page:${page}`,
   page,
-  title: AGENTS_PAGE_TITLES[page],
-  route: agentsTabPath(page),
+  title: PAGE_TITLES[page],
+  route: pagePath(page),
 });
 
 /** A window's trail, down to its shown pane. */
@@ -56,7 +56,7 @@ export function windowCrumbs(ladder: Ladder, paneId: string): Crumb[] {
 }
 
 /** The item a page shows, if any. Sessions select by focus, not by URL, so they show none. */
-export function pageItem(route: AgentsRoute): Place | null {
+export function pageItem(route: PageRoute): Place | null {
   if (route.taskId != null) return { kind: 'task', id: route.taskId };
   if (route.epicId != null) return { kind: 'epic', id: route.epicId };
   if (route.workspaceId != null) return { kind: 'workspace', id: route.workspaceId };
@@ -64,14 +64,14 @@ export function pageItem(route: AgentsRoute): Place | null {
 }
 
 /** A page's trail: the page, then its item's path. */
-export function pageCrumbs(ladder: Ladder, route: AgentsRoute): Crumb[] {
+export function pageCrumbs(ladder: Ladder, route: PageRoute): Crumb[] {
   const item = pageItem(route);
-  return [pageCrumb(route.tab), ...(item ? ladder.path(item).map(stepCrumb) : [])];
+  return [pageCrumb(route.page), ...(item ? ladder.path(item).map(stepCrumb) : [])];
 }
 
 /** Where a crumb's menu entry goes: its route, but a page's own item stays on that page. */
-export function crumbRoute(crumb: Crumb, page: AgentsTab | null): string {
-  if (crumb.kind === 'page') return agentsPagePath(crumb.page);
+export function crumbRoute(crumb: Crumb, page: PageName | null): string {
+  if (crumb.kind === 'page') return pageNavPath(crumb.page);
   const { place, route } = crumb.step;
   if (page === 'needs-you' && place.kind === 'task') return needsYouPath(place.id);
   if (page === 'workspaces' && place.kind === 'workspace') return workspacePath(place.id);
@@ -101,7 +101,7 @@ export function upOf(ladder: Ladder, crumbs: Crumb[], index: number): Up | null 
   if (!inWindow) {
     const before = crumbs[index - 1];
     if (!before) return null;
-    if (before.kind === 'page') return { tag: '', label: `Open ${before.title}`, route: agentsTabPath(before.page) };
+    if (before.kind === 'page') return { tag: '', label: `Open ${before.title}`, route: pagePath(before.page) };
     return { tag: before.tag, label: OPEN_LABELS[before.step.place.kind] ?? 'Open', route: before.step.route };
   }
   for (let i = index - 1; i >= 0; i--) {
@@ -142,7 +142,7 @@ export interface CrumbMenu {
 export function crumbMenu(ladder: Ladder, crumbs: Crumb[], index: number): CrumbMenu {
   const crumb = crumbs[index];
   const up = upOf(ladder, crumbs, index);
-  if (crumb.kind === 'page') return { title: 'Pages', items: AGENTS_TABS.map(pageCrumb), all: null, up };
+  if (crumb.kind === 'page') return { title: 'Pages', items: PAGES.map(pageCrumb), all: null, up };
   const { steps, all } = ladder.siblings(crumb.step.place);
   let items = steps.map(stepCrumb);
   // Long first-step lists (tasks without an epic, sessions) end with their page.
@@ -167,13 +167,13 @@ export function crumbMenu(ladder: Ladder, crumbs: Crumb[], index: number): Crumb
 }
 
 /** The trail of what the URL shows: a page's, or the shown pane's in a window; empty while unknown. */
-export function locationCrumbs(ladder: Ladder, route: AgentsRoute | null, paneId: string | null): Crumb[] {
+export function locationCrumbs(ladder: Ladder, route: PageRoute | null, paneId: string | null): Crumb[] {
   if (route) return pageCrumbs(ladder, route);
   return paneId ? windowCrumbs(ladder, paneId) : [];
 }
 
 /** Where up a level from the last crumb goes, as the `parent` key does; null at the top. */
-export function parentRoute(ladder: Ladder, route: AgentsRoute | null, paneId: string | null): string | null {
+export function parentRoute(ladder: Ladder, route: PageRoute | null, paneId: string | null): string | null {
   const crumbs = locationCrumbs(ladder, route, paneId);
   return crumbs.length ? (upOf(ladder, crumbs, crumbs.length - 1)?.route ?? null) : null;
 }

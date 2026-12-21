@@ -22,7 +22,7 @@ import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { computeRectsAndDividers, paneIdsInOrder } from '../state/layout';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { useNavigate } from 'react-router-dom';
-import { lastAgentsPath } from '../lib/views';
+import { lastPagePath } from '../lib/views';
 import { runAction } from '../hooks/useKeybindings';
 import { editorButton } from './EditorIcon';
 import { ChatMenu, useChatMenuState } from './ChatMenu';
@@ -206,8 +206,9 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
       }
     />,
     <IconButton
-      key="Agents"
-      label={alert ? `Agents (${alert})` : 'Agents'}
+      key="Last page"
+      // Named for where it goes; the dot is an agent's alert.
+      label={alert ? `Last page, an agent is ${alert}` : 'Last page'}
       variant="ghost"
       size="lg"
       icon={
@@ -226,7 +227,7 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
           )}
         </span>
       }
-      onClick={() => open(() => navigate(lastAgentsPath()))}
+      onClick={() => open(() => navigate(lastPagePath()))}
     />,
     action('Commands', <Command />, () =>
       open(() => {

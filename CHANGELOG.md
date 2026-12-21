@@ -15,7 +15,7 @@ actions, saved state, and API types can change in any release.
   sessions, those holding task and workspace windows, and system sessions.
   Click a window or thumbnail to open it, or the card for its active window.
   Arrow keys move between windows and cards, and the card's menu or `m` and
-  `x` rename and kill. The unbound `agents-sessions` action opens it
+  `x` rename and kill. The unbound `page-sessions` action opens it
   ([#542](https://github.com/oodi-dev/oodi/pull/542)).
 
 ### Changed
@@ -24,6 +24,17 @@ actions, saved state, and API types can change in any release.
   the window over the other panes and shrinks back on unzoom, and pressing it
   again mid-motion reverses. A pane's second layout motion now animates too
   ([#551](https://github.com/oodi-dev/oodi/pull/551)).
+- Key actions and config names follow the windows and pages wording:
+  `[agents-keys]` is `[page-keys]`, the `agents` action (toggle last page and
+  window) is `toggle-page`, `panes` (return to window) is `return-to-window`,
+  the `agents-*` page actions are `page-*` (`page-tasks`, `page-sessions`, and
+  the rest), and `start-view`'s `panes` and `agents` are `window` and `page`.
+  Settings' key groups are **Windows**, **Pages**, and **Shared**. Edit the
+  table, action names, and `start-view` value in your config.toml; the old
+  names are config errors. When two actions you set share a key, the
+  alphabetically first still wins, and the new names sort differently (with
+  `choose-tree` and `page-usage` on one key, Go to now wins over Usage), so
+  check such keys ([#550](https://github.com/oodi-dev/oodi/pull/550)).
 - One frame instead of the Panes and Agents views. The side nav is one list
   everywhere: **Go to**, **Needs you**, **Epics**,
   **Tasks**, **Workspaces**, **Sessions**, **Live agents** (was Live panes),

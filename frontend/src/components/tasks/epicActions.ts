@@ -3,7 +3,7 @@ import type { EpicAction, EpicView, PaneSnapshot, TaskView as Task } from '../..
 import type { ClientMessage } from '../../protocol/messages';
 import { useStore } from '../../state/store';
 import { epicStatus, epicTasks, plannerState, plannerWorkspace, unfinished } from '../../lib/epics';
-import type { ConfirmSpec } from '../../lib/agentKeys';
+import type { ConfirmSpec } from '../../lib/pageKeys';
 
 /** Every pane by id. */
 function usePanes(): Map<string, PaneSnapshot> {

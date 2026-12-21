@@ -24,12 +24,12 @@ import { unfinished } from '../lib/epics';
 import { currentPlaces, navPlaces, recentPlaces, recentRows, useRecentItems, type RecentRow } from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
-import { AGENTS_PAGE_TITLES, agentsPagePath, type AgentsRoute, type AgentsTab } from '../lib/views';
+import { PAGE_TITLES, pageNavPath, type PageRoute, type PageName } from '../lib/views';
 import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
 import { TaskDots, useTaskDots } from './TaskDots';
 
-const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
+const PAGE_ICONS: Record<PageName, LucideIcon> = {
   'needs-you': CircleAlert,
   epics: Layers,
   tasks: ListTodo,
@@ -40,7 +40,7 @@ const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
 };
 
 /** Each page's count: what it lists that is still open; Usage has none. Needs you counts tasks, as it lists. */
-function usePageCounts(): Partial<Record<AgentsTab, number>> {
+function usePageCounts(): Partial<Record<PageName, number>> {
   const needsYou = useStore((s) => needsYouCount(s.tasks));
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
   const tasks = useStore((s) => s.tasks.filter(unfinished).length);
@@ -60,13 +60,13 @@ function usePageCounts(): Partial<Record<AgentsTab, number>> {
  * this browser visited last. The selected page follows the route; a
  * window selects no page.
  */
-export function AgentsNav({
+export function AppNav({
   route,
   closeSurfaces,
   onGoTo,
   onCommands,
 }: {
-  route: AgentsRoute | null;
+  route: PageRoute | null;
   closeSurfaces: () => void;
   onGoTo: () => void;
   onCommands: () => void;
@@ -75,13 +75,13 @@ export function AgentsNav({
   const { isCollapsed: rail } = useSideNavCollapse();
   const counts = usePageCounts();
   const { dots, summary } = useTaskDots();
-  const tab = route?.tab;
+  const tab = route?.page;
   return (
     <>
       <SideNavSection title="Go to" isHeaderHidden>
         <SideNavItem label="Go to" icon={Search} onClick={onGoTo} />
-        {(Object.keys(AGENTS_PAGE_TITLES) as AgentsTab[]).map((page) => {
-          const title = AGENTS_PAGE_TITLES[page];
+        {(Object.keys(PAGE_TITLES) as PageName[]).map((page) => {
+          const title = PAGE_TITLES[page];
           const count = counts[page];
           const warning = page === 'needs-you';
           // Tasks carries a dot per started task, and their summary.
@@ -101,7 +101,7 @@ export function AgentsNav({
               // The rail's tooltip shows the label, so it carries the count.
               label={rail && details.length ? [title, ...details].join(' · ') : title}
               aria-label={details.length ? `${title}, ${details.join('; ')}` : undefined}
-              data-agents-page={page}
+              data-nav-page={page}
               // Rows of dots grow the item rather than overflow it. On the rail, the icon
               // keeps its place, so the dots stay clear of the item above.
               className={taskDots ? `h-auto min-h-(--size-element-md) ${rail ? 'pt-2 pb-1' : 'py-1'}` : undefined}
@@ -129,7 +129,7 @@ export function AgentsNav({
                   </HStack>
                 )
               }
-              href={agentsPagePath(page)}
+              href={pageNavPath(page)}
               as={RouterLink}
               isSelected={tab === page}
               onClick={closeSurfaces}

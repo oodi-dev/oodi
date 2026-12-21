@@ -1,7 +1,5 @@
 {
   "agent-usage-browser-test.ts": 56,
-  "agents-forms-browser-test.ts": 115,
-  "agents-view-browser-test.ts": 136,
   "astryx-browser-test.ts": 62,
   "capture-pane-browser-test.ts": 13,
   "chat-browser-test.ts": 115,
@@ -23,6 +21,8 @@
   "native-editor-keys-browser-test.ts": 26,
   "native-editor-lsp-browser-test.ts": 61,
   "notification-toasts-browser-test.ts": 17,
+  "page-forms-browser-test.ts": 115,
+  "pages-browser-test.ts": 136,
   "pane-layout-browser-test.ts": 24,
   "popup-browser-test.ts": 26,
   "reliability-test.ts": 32,

@@ -63,7 +63,7 @@ export interface PickerItem {
 }
 
 /** A view with its own prefix key table. */
-export type KeyView = 'panes' | 'agents';
+export type KeyView = 'windows' | 'pages';
 
 export type Overlay =
   | { mode: 'info'; title: string; tab?: 'about' | 'system' | 'health' }
