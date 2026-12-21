@@ -653,10 +653,11 @@ impl Claude {
             title if title == name => display.to_string(),
             title => format!("{display}: {title}"),
         };
-        let detail = request["decision_reason"]
+        let reason = request["decision_reason"]
             .as_str()
-            .or(request["blocked_path"].as_str())
-            .map(str::to_owned);
+            .or(request["blocked_path"].as_str());
+        let detail =
+            super::permission_detail(tool_subject(name, &input).unwrap_or_default(), reason);
         self.pending.insert(
             id.into(),
             Pending {
@@ -821,9 +822,9 @@ pub fn tool_kind(name: &str) -> ToolKind {
     }
 }
 
-pub fn tool_title(name: &str, input: &Value) -> String {
-    let field = |key: &str| input[key].as_str().map(headline);
-    let title = match name {
+fn tool_subject<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
+    let field = |key: &str| input[key].as_str();
+    match name {
         "Bash" | "PowerShell" => field("command"),
         "Read" | "Edit" | "MultiEdit" | "Write" => field("file_path"),
         "NotebookEdit" | "NotebookRead" => field("notebook_path"),
@@ -833,8 +834,12 @@ pub fn tool_title(name: &str, input: &Value) -> String {
         "Task" | "Agent" => field("description"),
         "Skill" => field("skill"),
         _ => None,
-    };
-    title
+    }
+}
+
+pub fn tool_title(name: &str, input: &Value) -> String {
+    tool_subject(name, input)
+        .map(headline)
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| name.to_string())
 }

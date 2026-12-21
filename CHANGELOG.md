@@ -18,6 +18,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Small chat panes keep permission and question actions in view. Use **Inspect
+  request** to read the full command and reason, and **Chat settings** to
+  change the model, effort or mode. Plans start folded in small panes.
+  The message controls stay on the right and leave more room for the
+  transcript and **Resume**
+  ([#556](https://github.com/oodi-dev/oodi/pull/556)).
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).
