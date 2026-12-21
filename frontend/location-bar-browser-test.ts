@@ -319,6 +319,10 @@ try {
     await bar(page).getByRole('button', { name: 'New task' }).waitFor();
     assert.equal(await bar(page).getByRole('button', { name: 'New epic' }).count(), 0);
     await shot(page, 'epic');
+    // A missing epic keeps New epic.
+    await page.goto(`${url}/epics/999`);
+    await page.locator('[data-epic-missing]').waitFor();
+    await bar(page).getByRole('button', { name: 'New epic' }).waitFor();
     await page.goto(`${url}/tasks/${frame.id}`);
     await expectCrumbs(page, ['Tasks', `E${epic.id}Revamp navigation`, `T${frame.id}Unified navigation frame`]);
     await bar(page).getByRole('button', { name: 'New task' }).waitFor();

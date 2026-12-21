@@ -381,6 +381,8 @@ export function AgentsView({ route, send, request }: Props) {
   // The nav is a drawer here, and the view has no status bar to open it from.
   const navDrawer = useMediaQuery(PHONE_QUERY) || isNarrow;
   const barCompact = useStore((s) => s.locationFit >= FIT.compact);
+  // An epic the URL names puts its own actions in the bar; a missing one doesn't.
+  const urlEpicShown = useStore((s) => route?.epicId != null && s.epics.some((epic) => epic.id === route.epicId));
   // Tight, the Tasks page filters and switches its layout above the list, as on narrow screens.
   const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
@@ -1482,7 +1484,7 @@ export function AgentsView({ route, send, request }: Props) {
       )}
       {isTasksTab(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
       {/* An epic's page puts its own actions in the bar (`EpicPage`). */}
-      {view === 'epics' && (navDrawer || route?.epicId == null) && (
+      {view === 'epics' && (navDrawer || !urlEpicShown) && (
         <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />
       )}
       {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow || barCompact} onClick={create} />}

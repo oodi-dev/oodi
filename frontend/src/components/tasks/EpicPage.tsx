@@ -176,13 +176,16 @@ export function EpicPage({
   // Frame B: the epic's docs, its planner, and a task in it, in the location bar.
   const barActions = inBar && (
     <LocationActions>
-      <Button
-        label="Docs"
-        size="sm"
-        variant="secondary"
-        data-epic-bar="docs"
-        onClick={() => run('epic-section-docs')}
-      />
+      {/* Not over its docs editor, whose page has no sections. */}
+      {!page.editor.pane && (
+        <Button
+          label="Docs"
+          size="sm"
+          variant="secondary"
+          data-epic-bar="docs"
+          onClick={() => run('epic-section-docs')}
+        />
+      )}
       <Button
         label="Planner"
         size="sm"
