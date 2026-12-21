@@ -7,8 +7,6 @@ export interface GitCounts {
   staged: number;
   changed: number;
   untracked: number;
-  /** The last scan failed or hasn't replied, so these may be old. */
-  stale?: boolean;
 }
 
 export function gitCounts(status: GitStatusResult): GitCounts {
@@ -19,30 +17,6 @@ export function gitCounts(status: GitStatusResult): GitCounts {
     changed: status.unstaged.length,
     untracked: status.untracked.length,
   };
-}
-
-export function sumGitCounts(counts: GitCounts[]): GitCounts {
-  const sum: GitCounts = { ahead: 0, behind: 0, staged: 0, changed: 0, untracked: 0 };
-  for (const c of counts) {
-    sum.ahead += c.ahead;
-    sum.behind += c.behind;
-    sum.staged += c.staged;
-    sum.changed += c.changed;
-    sum.untracked += c.untracked;
-    if (c.stale) sum.stale = true;
-  }
-  return sum;
-}
-
-export function sameGitCounts(a: GitCounts, b: GitCounts): boolean {
-  return (
-    a.ahead === b.ahead &&
-    a.behind === b.behind &&
-    a.staged === b.staged &&
-    a.changed === b.changed &&
-    a.untracked === b.untracked &&
-    !a.stale === !b.stale
-  );
 }
 
 export interface GitIndicator {
@@ -67,9 +41,6 @@ export function gitIndicators(counts: GitCounts): GitIndicator[] {
   }
   if (counts.untracked > 0) {
     indicators.push({ symbol: '?', label: `${counts.untracked} untracked`, className: 'text-secondary' });
-  }
-  if (counts.stale) {
-    indicators.push({ symbol: '…', label: 'out of date', className: 'text-secondary' });
   }
   return indicators;
 }

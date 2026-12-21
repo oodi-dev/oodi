@@ -889,23 +889,20 @@ try {
     await settled(page);
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().setSwitcherOpen(true);
+      useStore.getState().setGoToOpen(true);
     });
-    const switcher = page.getByRole('dialog', { name: 'Sessions', exact: true });
-    const lists = switcher.getByRole('list');
-    await switcher.getByText('System', { exact: true }).waitFor();
-    assert.equal(await lists.count(), 2);
-    // The user's sessions, then the system group, with its token.
-    await lists.first().getByRole('button', { name: 'E1', exact: true }).waitFor();
-    assert.equal(await lists.first().getByText('system', { exact: true }).count(), 0);
-    const row = lists.last().getByRole('listitem').filter({ hasText: 'E1-2' });
-    await row.getByText('system', { exact: true }).waitFor();
-    // Its rename isn't offered.
-    await switcher.getByText('rename', { exact: true }).waitFor();
-    await row.click();
-    await switcher.getByText('rename', { exact: true }).waitFor({ state: 'detached' });
+    const goTo = page.getByRole('dialog', { name: 'Go to', exact: true });
+    await goTo.getByRole('combobox', { name: 'Go to' }).fill('s ');
+    // The user's sessions, then the system one, which says so.
+    const sessions = goTo.locator('[data-go-to-row^="session:"]');
+    await sessions.filter({ hasText: 'E1-2' }).waitFor();
+    const listed = await sessions.evaluateAll((els) =>
+      els.map((el) => [el.querySelector('[data-go-to-title]')!.textContent, el.querySelector('[data-go-to-path]')!.textContent]),
+    );
+    assert.deepEqual(listed.at(-1), ['E1-2', 'session · 1 window · system'], JSON.stringify(listed));
+    assert(listed.slice(0, -1).every(([, path]) => !path?.endsWith('system')), JSON.stringify(listed));
     await page.keyboard.press('Escape');
-    await switcher.waitFor({ state: 'hidden' });
+    await goTo.waitFor({ state: 'hidden' });
 
     // Cycling passes every user session, never the system one.
     const users = await page.evaluate(async () => {

@@ -143,8 +143,8 @@ try {
     await document.fonts.ready;
   });
   // The nav mounts collapsed; its rail items still get tooltips.
-  await page.getByRole('button', { name: 'Switch session', exact: true }).hover();
-  await page.getByRole('tooltip').filter({ hasText: 'Switch session' }).waitFor();
+  await page.getByRole('button', { name: 'Go to', exact: true }).hover();
+  await page.getByRole('tooltip').filter({ hasText: 'Go to' }).waitFor();
   await page.mouse.move(0, 0);
   for (const [name, text] of [
     ['Memory', / used$/],

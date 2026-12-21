@@ -29,7 +29,7 @@ import {
   sessionPath,
 } from './lib/views';
 import { recordRecent } from './lib/recentAgents';
-import { SessionSwitcher } from './components/SessionSwitcher';
+import { GoTo } from './components/GoTo';
 import { ConnectionBanner } from './components/ConnectionBanner';
 import { ShaderWallpaper, WallpaperImage } from './components/ShaderWallpaper';
 import { ConfigPage } from './components/ConfigPage';
@@ -104,12 +104,12 @@ function AppInner({
   useEffect(() => {
     if (browserOpen) setBrowserMounted(true);
   }, [browserOpen]);
-  const switcherOpen = useStore((s) => s.switcherOpen);
+  const goToOpen = useStore((s) => s.goToOpen);
   const overlay = useStore((s) => s.overlay);
   const navigate = useNavigate();
   const location = useLocation();
   const helpOverlayActive = overlay?.mode === 'keys';
-  const modalOverlayActive = switcherOpen || helpOverlayActive;
+  const modalOverlayActive = goToOpen || helpOverlayActive;
 
   // Expose the router's navigate to code outside <BrowserRouter> (the control
   // socket's OS-notification onclick) so clicking a notification jumps to the pane.
@@ -353,9 +353,8 @@ function AppInner({
             {/* Single Overlay. While / redirects, activeSessionId is null, so
             anchor to the last-visited session. */}
             {!settingsOpen && <Overlay sessionId={activeSessionId ?? keySessionId} send={send} config={config} />}
-            {/* Session/window switcher modal (prefix + s). Also above the pane region;
-            lazily mounted on first open and kept warm. */}
-            {!settingsOpen && <SessionSwitcher send={send} />}
+            {/* Go to (prefix + s), also above the pane region. */}
+            {!settingsOpen && <GoTo send={send} />}
           </LayoutContent>
         }
         footer={

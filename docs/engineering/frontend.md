@@ -187,11 +187,11 @@ several code points is undone instead, since shells delete those differently
 
 Below 768px (`NARROW_QUERY`, `max-md:`), a row whose name shares its line with
 tokens or controls gives them a line of their own below, and a field's picker
-goes below the field: `tokenLine` in `SessionSwitcher`, doc rows in `EpicPage`,
+goes below the field: Go to's paths, doc rows in `EpicPage`,
 task rows' chips on the epic page (`TaskListRow`'s `chips`, which also wrap
 in a row narrower than 42rem, a container query, as beside a planner), and
 `RepoField`, whose example is also shorter there. Browser tests measure
-these at 390 and 320px (`session-switcher-browser-test.ts`,
+these at 390 and 320px (`go-to-browser-test.ts`,
 `agents-forms-browser-test.ts`, `epics-browser-test.ts`).
 
 Narrow screens and phones (`PHONE_QUERY`: a narrow or short touchscreen) get
@@ -211,7 +211,7 @@ tools are one menu, and the file browser
 and process viewer are fullscreen, showing a list or, after a tap, the
 preview or details. Footer key hints everywhere type their key when tapped
 (`usePressHint`); on touch screens, filters type into an input and a tap on a
-session switcher window switches to it. The file browser's
+Go to result opens it. The file browser's
 (`data-file-hints`) and process viewer's (`data-process-hints`) hints wrap,
 but on touch, below 768px wide, or at most 500px tall (`SHORT_QUERY`), they
 scroll in one row so the list keeps its height; confirmations and rename
@@ -327,7 +327,7 @@ into the Zustand store. `App.tsx` derives the active session/window route from
 pool keeps up to four recently visited sessions mounted, while hidden panes are
 suspended rather than torn down. `PanesView` wraps the pool and the surfaces
 over panes in a stage beside Recent windows (`prefix + w`,
-`RecentWindows.tsx`, toggled by the Panes nav's item below Switch session and
+`RecentWindows.tsx`, toggled by the Panes nav's item below Go to and
 `PhoneDock`), the panes view's zoomed-out mode: tiles of recent windows with `mirror=1` pane
 sockets, mounted on first open and kept. Opening it shrinks the stage into
 the shown window's tile with a transform (`animateZoom` in
@@ -337,21 +337,37 @@ that window shows (`recentWindowsTarget`). `proposeDimensions` divides out the
 transform, so terminals that fit meanwhile keep their size. Until then the
 stage stays hidden (`panesHidden`), so what yields to Recent windows (focus,
 popups, modal prompts inside the stage, which would make it inert) checks
-`recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, the session
-switcher, and file browser) and Recent windows own keyboard input while open.
+`recentWindowsCover`, not `recentWindowsOpen`. Modal surfaces (`Overlay`, Go to,
+and file browser) and Recent windows own keyboard input while open.
 Recent windows follows the selected window ID across live changes. If that
 window goes, the tile now in its slot (or the last) takes it. On open and
 when the selected ID or slot changes, the whole card scrolls into view
 before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 
-The session switcher resets during the render that opens it (no filter,
-collapsed, the URL's session selected and previewed) so focus never sits on
-an input that unmounts; an effect then focuses the dialog.
-While Sessions is open, track the selected session or window by ID and
-remember its position in the visible tree. If the row disappears, select
-the row in that position or the last remaining row. With no rows, clear
-the selection. Filter edits start at the first match. Preview and Enter
-use the current row's backend window index, even when the sort changes.
+Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
+`CommandPalette` over every level of the ladder: epics, tasks, live
+workspaces, sessions and their plain windows, and agent panes. A result shows
+its step's mono label (a session gets lucide `Terminal`), its title with
+fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
+up the ladder and details (a window's branch and, in team mode, its panes'
+owners) in secondary text, and its state shape (`shapeDot`: `taskState`,
+`EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recentAgents.ts`). `e`, `t`,
+`w`, `s`, or `p` and a space narrow to epics, tasks, workspaces, sessions
+with their windows, or every pane; the input's end names the kind and level.
+Tab lists the selected result's `children`, Shift+Tab its parent's level with
+the parent selected (a first step: its kind's first steps; a level without
+text lists every place, a search at most 50), and Backspace in
+the empty field goes back to every level. Enter opens the step's route,
+switching to its window and pane first. It has no window previews or row
+actions: the palette is 720px wide, and the field takes typing.
+
+Go to mounts on each opening, so it starts over: no query, every level, and
+the URL's place selected if listed. It keeps the query and level itself and
+hands the palette a new `SearchSource` for each, so it knows when results are
+the current ones (`TrackedInput`): a new query or level selects its first row
+(or the place Shift+Tab went to); a live change keeps the selected result by
+ID, or the row in its position, or the last; with no rows, nothing is
+selected.
 
 `/agents/{needs-you,epics,tasks,workspaces,sessions,live,usage}` (and `/agents/tasks/<id>`)
 show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the

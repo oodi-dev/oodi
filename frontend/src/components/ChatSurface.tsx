@@ -182,7 +182,7 @@ export function ChatSurface({
   const connection = chatConnection(paneId);
   const theme = config?.theme ?? STARTUP_THEME;
   const modalOpen = useStore(
-    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.switcherOpen || recentWindowsCover(s),
+    (s) => !!s.overlay || s.settingsOpen || s.fileBrowserOpen || s.goToOpen || recentWindowsCover(s),
   );
   const inputRef = useRef<ChatComposerInputHandle>(null);
   const mobileInput = useRef<HTMLTextAreaElement>(null);

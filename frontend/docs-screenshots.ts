@@ -202,14 +202,13 @@ try {
       escape,
     );
     await shot(
-      'session-switcher',
+      'go-to',
       async () => {
-        await store('setSwitcherOpen(true)');
-        await page.waitForTimeout(800);
-        await page.keyboard.press('ArrowRight');
+        await store('setGoToOpen(true)');
+        await page.getByRole('combobox', { name: 'Go to' }).fill('api');
       },
-      () => store('setSwitcherOpen(false)'),
-      2000,
+      () => store('setGoToOpen(false)'),
+      1000,
     );
     await shot(
       'recent-windows',

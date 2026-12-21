@@ -117,7 +117,7 @@ These are set in `[keys]` and work in both views.
 | Key                     | Action                                 |
 | ----------------------- | -------------------------------------- |
 | `a`                     | `agents` (toggles between the views)   |
-| `C` `s`                 | `new-session`, `choose-session`        |
+| `C` `s`                 | `new-session`, `go-to`                 |
 | `(` `)` `L`             | `prev-session`, `next-session`, `last-session` |
 | `?` `:`                 | `list-keys`, `command-palette`         |
 

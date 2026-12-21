@@ -925,7 +925,7 @@ pane_switch_border_speed: number,
  */
 session_sort: SessionSort,
 /**
- * Sort order for the window list (status bar, choose-tree, switcher).
+ * Sort order for the window list (status bar and nav).
  */
 window_sort: WindowSort,
 /**
