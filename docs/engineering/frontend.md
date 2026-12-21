@@ -500,7 +500,9 @@ closes Recent windows on the window it opens. Up a level (`upOf`): on a page, th
 window, the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
 (`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
-above and below the 28px controls. Its trail
+above and below the 28px controls. The page trail and actions use a 2px
+focus outline offset. Window controls draw the outline inside each button
+so it clears the viewport edge and the divider. The trail
 keeps one line by measuring before paint (`useFit`): whenever the bar's width
 or the trail changes it starts over, then gives up a `FIT` level at a time
 while the crumbs overrun — titles above the last to screen readers, compact

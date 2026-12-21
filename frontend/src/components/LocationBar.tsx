@@ -109,7 +109,7 @@ export function LocationBar({
       className={route ? 'min-w-0 min-h-9' : 'min-w-0'}
       // The current window tab's underline matches the active pane's line.
       style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
-      data-location-bar
+      data-location-bar={route ? 'page' : 'window'}
     >
       {lone ? (
         <HStack ref={navRef} as="nav" aria-label={LOCATION_LABEL} vAlign="center" className="min-w-0 flex-1">

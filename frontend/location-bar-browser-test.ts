@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { command, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot, Workspace } from './src/generated/protocol';
 
@@ -127,6 +127,22 @@ const expectFits = async (page: Page, where: string) => {
   );
 };
 
+async function checkFocusRing(control: Locator, name: string) {
+  const page = control.page();
+  await page.keyboard.press('Shift');
+  await control.focus();
+  const ring = await control.evaluate((el) => {
+    const bar = el.closest('[data-location-bar]')!.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const width = parseFloat(style.outlineWidth);
+    const extent = width + parseFloat(style.outlineOffset);
+    return { width, extent, above: rect.top - bar.top, below: bar.bottom - rect.bottom };
+  });
+  await shot(page, name);
+  assert(ring.width > 0 && ring.extent <= Math.min(ring.above, ring.below), `${name}: ${JSON.stringify(ring)}`);
+}
+
 async function checkTaskControls(page: Page, compact: boolean) {
   const actions = bar(page).locator('[data-location-actions]');
   const filter = actions.locator('[data-page-filter]');
@@ -150,14 +166,7 @@ async function checkTaskControls(page: Page, compact: boolean) {
     assert(await radio.isChecked());
     assert.equal(await filter.locator('input').inputValue(), 'Unified');
   }
-  await page.keyboard.press('Shift');
-  await create.focus();
-  const ring = await create.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return { width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
-  });
-  assert(ring.width > 0 && ring.width + ring.offset <= 4, JSON.stringify(ring));
-  await shot(page, compact ? 'compact-actions' : 'full-actions');
+  await checkFocusRing(create, compact ? 'compact-actions' : 'full-actions');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'New task' });
   await dialog.waitFor();
@@ -195,12 +204,17 @@ try {
     assert.deepEqual(await tabs.allInnerTexts(), ['0 · dev', '1 · logs']);
     assert.equal(await windowTabs(page).locator('[aria-current="true"]').innerText(), '0 · dev');
     // The tools moved up; nothing below the panes.
-    await bar(page).getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: 'File browser' }).waitFor();
+    const tools = bar(page).getByRole('toolbar', { name: 'Terminal controls' });
+    const files = tools.getByRole('button', { name: 'File browser' });
+    await files.waitFor();
     assert.equal(await page.locator('.astryx-layout-footer').count(), 0);
     // As tall as the status bar was, so the panes keep their room.
     const at = await layout(page);
     assert(at.height <= 28 && at.header <= 29, `the bar is too tall: ${JSON.stringify(at)}`);
     await shot(page, 'plain');
+    await checkFocusRing(trail(page).locator('[data-location-crumb^="pane:"] button'), 'pane-focus');
+    await checkFocusRing(tabs.first(), 'tab-focus');
+    await checkFocusRing(files, 'tool-focus');
   });
 
   await step('a window tab switches windows', async () => {
@@ -372,6 +386,8 @@ try {
     const tasks = trail(page).getByRole('link', { name: 'Tasks' });
     assert.equal(await tasks.getAttribute('href'), '/tasks');
     assert.equal(await tasks.getAttribute('aria-haspopup'), null);
+    await checkFocusRing(tasks, 'page-link-focus');
+    await checkFocusRing(trail(page).locator(`[data-location-crumb="task:${frame.id}"] button`), 'task-focus');
     const filter = bar(page).locator('[data-page-filter] input');
     await filter.fill('Unified');
     await tasks.press('Enter');
@@ -505,15 +521,18 @@ try {
     }, { timeout: 30_000, message: 'no task window' });
     await page.goto(`${url}${pathToWindow}`);
     await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
+    await settled(page);
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
     assert.equal(await task.locator('kbd').count(), 0);
+    await page.locator('[role="menu"]:focus-within').waitFor();
     await page.keyboard.press('Escape');
     await task.waitFor({ state: 'hidden' });
     await page.locator('[data-pane-id]:visible').first().click();
     await prefix(page, '>');
     const menu = page.getByRole('menu');
     await menu.getByRole('menuitem', { name: /Open the task/ }).locator('kbd').last().waitFor();
+    await page.locator('[role="menu"]:focus-within').waitFor();
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
     await prefix(page, 'Backspace');
