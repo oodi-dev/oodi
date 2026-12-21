@@ -351,10 +351,14 @@ The prefix keys that go to a page or create something are in
 
 ### Sessions
 
-The Sessions page has a card per session: its name, how many windows it
-has, when you last used it in this browser, its windows in a row with the
-active one emphasized, and live thumbnails of up to four of them. Cards are
-grouped:
+Each card on the Sessions page shows the session name, window count and
+when you last used it in this browser. Up to four windows have live
+previews, including the active window.
+
+The button row highlights the active window. With more than four windows,
+click **+N** or press `+` to choose from the rest. The arrow keys move
+through every window in `window-sort` order, bringing the selection into
+the row.
 
 | Group                    | Sessions                                                   |
 | ------------------------ | ---------------------------------------------------------- |
@@ -373,6 +377,7 @@ can't be killed.
 | --- | --- |
 | `Left`/`Right`, `h`/`l` | Previous or next window, on into the next card |
 | `Up`/`Down`, `k`/`j` | The card above or below |
+| `+` | Show the windows outside the button row |
 | `Enter` | Open the selected window |
 | `n` | New session |
 | `m` | Rename the session |

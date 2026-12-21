@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -18,11 +18,12 @@ import { getSessionLastUsed, SESSION_MRU_EVENT } from '../state/sessionMru';
 import { sortWindows, WINDOW_MRU_EVENT } from '../state/windowMru';
 import { chromePalette } from '../lib/chrome-colors';
 import {
+  CARD_WINDOW_LIMIT,
   cardBelow,
+  cardWindows,
   formatAgo,
   groupSessions,
   SESSION_GROUP_LABELS,
-  thumbnailWindows,
   windowCount,
   workspaceWindows,
   type CardAt,
@@ -37,9 +38,6 @@ interface Props {
   /** The session the route names (`/sessions/<name>`), selected as it changes. */
   selectedName: string | null;
 }
-
-/** Thumbnails per card; the row lists every window. */
-const MAX_THUMBNAILS = 4;
 
 /** The selected window: a session's, by ID. */
 interface Selection {
@@ -136,14 +134,23 @@ export function SessionsView({ send, selectedName }: Props) {
 
   const windowButton = (windowId: string | null) =>
     windowId ? rootRef.current?.querySelector<HTMLElement>(`[data-session-window="${CSS.escape(windowId)}"]`) : null;
-  /** Selects a window and focuses its button. */
-  const selectWindow = (session: SessionState, windowId: string | null) => {
-    if (!windowId) return;
-    setSelection({ sessionId: session.id, windowId });
-    const button = windowButton(windowId);
-    button?.focus();
+  const focusWindow = (id: string | null) => {
+    const button = windowButton(id);
+    button?.focus({ preventScroll: true });
     button?.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
   };
+  // An overflow window gets a button only after the selection renders.
+  const pendingFocus = useRef(false);
+  const selectWindow = (session: SessionState, windowId: string | null) => {
+    if (!windowId) return;
+    pendingFocus.current = true;
+    setSelection({ sessionId: session.id, windowId });
+  };
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return;
+    pendingFocus.current = false;
+    focusWindow(selectedWindowId);
+  }, [selection]);
   // A route naming another session (the ladder's "up" from it) selects it, once it's listed.
   const routed = useRef(initial.named ? selectedName : null);
   useEffect(() => {
@@ -157,18 +164,27 @@ export function SessionsView({ send, selectedName }: Props) {
   const selectedRef = useRef(selectedWindowId);
   selectedRef.current = selectedWindowId;
   useEffect(() => {
-    const view = rootRef.current?.closest<HTMLElement>('[data-pages-view]');
-    if (!view) return;
-    const focusSelected = () => {
-      const id = selectedRef.current;
-      if (id) rootRef.current?.querySelector<HTMLElement>(`[data-session-window="${CSS.escape(id)}"]`)?.focus();
-    };
+    const root = rootRef.current;
+    const view = root?.closest<HTMLElement>('[data-pages-view]');
+    if (!root || !view) return;
+    // WebKit focuses the view between pointerdown and click. Don't scroll the target away.
+    const focusSelected = () => windowButton(selectedRef.current)?.focus({ preventScroll: true });
     const restore = (e: FocusEvent) => {
       if (e.target === view) focusSelected();
     };
     view.addEventListener('focusin', restore);
     if (document.activeElement === view) focusSelected();
-    return () => view.removeEventListener('focusin', restore);
+    // The sidebar and hint footer can settle after the initial focus.
+    const resize = new ResizeObserver(() => {
+      const button = windowButton(selectedRef.current);
+      if (button && button === document.activeElement)
+        button.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
+    });
+    resize.observe(root);
+    return () => {
+      resize.disconnect();
+      view.removeEventListener('focusin', restore);
+    };
   }, []);
   // A focused card that goes (killed) drops focus to <body>: on to the selection, which moved on.
   useEffect(() => {
@@ -274,6 +290,16 @@ export function SessionsView({ send, selectedName }: Props) {
         openWindow(sessionOf(ctx)!, ctx.windowId);
       },
     },
+    {
+      action: 'session-overflow',
+      keys: ['+'],
+      label: 'more windows',
+      when: (ctx) => (sessionOf(ctx)?.windows.length ?? 0) > CARD_WINDOW_LIMIT,
+      run: (ctx) => {
+        const row = windowButton(ctx.windowId)?.closest('[data-session-windows]');
+        row?.querySelector<HTMLButtonElement>('[data-session-overflow]')?.click();
+      },
+    },
     { action: 'session-new', keys: ['n'], label: 'new session', run: newSession },
     {
       action: 'session-rename',
@@ -321,8 +347,8 @@ export function SessionsView({ send, selectedName }: Props) {
   const menuClosed = () =>
     requestAnimationFrame(() => {
       const active = document.activeElement;
-      if (active === document.body || active?.closest('[data-session-actions]'))
-        windowButton(selectedRef.current)?.focus({ preventScroll: true });
+      if (active === document.body || active?.closest('[data-session-actions], [data-session-overflow]'))
+        focusWindow(selectedRef.current);
     });
 
   return (
@@ -348,7 +374,8 @@ export function SessionsView({ send, selectedName }: Props) {
         const id = card?.getAttribute('data-session-card');
         const session = cards.find((s) => s.id === id);
         if (!session) return;
-        const windowId = button?.getAttribute('data-session-window') ?? activeWindowId(session);
+        if (!button) return selectCard(session);
+        const windowId = button.getAttribute('data-session-window');
         if (windowId && (selection?.sessionId !== session.id || selection.windowId !== windowId))
           setSelection({ sessionId: session.id, windowId });
       }}
@@ -362,10 +389,11 @@ export function SessionsView({ send, selectedName }: Props) {
               {members.length}
             </Text>
           </HStack>
-          <Grid columns={{ minWidth: 300 }} gap={3} data-session-grid>
+          <Grid columns={{ minWidth: 320 }} align="stretch" gap={3} data-session-grid>
             {members.map((session) => {
               const ordered = orderedWindows(session).map(({ win, index }) => ({ ...win, index }));
               const active = activeWindowId(session);
+              const { buttons, overflow, thumbnails } = cardWindows(ordered, active, selectedWindowId);
               const numbers = ordered.flatMap((win) => {
                 const ws = workspaceOf.get(win.id);
                 return ws === undefined ? [] : [`W${ws}`];
@@ -399,11 +427,12 @@ export function SessionsView({ send, selectedName }: Props) {
                   key={session.id}
                   data-session-card={session.id}
                   data-page-action="session-open"
-                  className="min-w-0"
+                  className="min-w-0 max-w-[420px] scroll-my-2"
                 >
                   <ClickableCard
                     label={`Open ${session.name}`}
                     padding={3}
+                    height="100%"
                     onClick={() => {
                       // The card opens the session; its windows' buttons, a window.
                       openedSession(session.id, active);
@@ -412,19 +441,21 @@ export function SessionsView({ send, selectedName }: Props) {
                   >
                     <VStack gap={2}>
                       <HStack gap={2} vAlign="center" className="min-w-0">
-                        <Text weight="medium" maxLines={1} className="btm-mono min-w-0">
-                          {session.name}
-                        </Text>
-                        <Text
-                          type="supporting"
-                          color="secondary"
-                          hasTabularNumbers
-                          maxLines={1}
-                          className="ms-auto min-w-0 shrink"
-                          data-session-meta
-                        >
-                          {meta.join(' · ')}
-                        </Text>
+                        <VStack gap={0} className="min-w-0 flex-1">
+                          <Text weight="medium" maxLines={1} className="btm-mono min-w-0" data-session-name>
+                            {session.name}
+                          </Text>
+                          <Text
+                            type="supporting"
+                            color="secondary"
+                            hasTabularNumbers
+                            maxLines={1}
+                            className="min-w-0"
+                            data-session-meta
+                          >
+                            {meta.join(' · ')}
+                          </Text>
+                        </VStack>
                         {actions.length > 0 && (
                           <DropdownMenu
                             alignment="end"
@@ -448,23 +479,48 @@ export function SessionsView({ send, selectedName }: Props) {
                           />
                         )}
                       </HStack>
-                      <HStack gap={1} wrap="wrap" className="min-w-0" data-session-windows>
-                        {ordered.map((win) => (
+                      <HStack gap={1} className="min-w-0" data-session-windows>
+                        {buttons.map((win) => (
                           <Button
                             key={win.id}
                             label={`${win.index} ${win.name}`}
                             aria-label={`${session.name} › ${win.name}`}
                             variant={win.id === active ? 'secondary' : 'ghost'}
                             size="sm"
-                            className="btm-mono min-w-0"
+                            className="btm-mono min-w-[min(5rem,23%)]"
+                            tooltip={win.name}
                             data-session-window={win.id}
                             data-active-window={win.id === active || undefined}
                             onClick={() => openWindow(session, win.id)}
                           />
                         ))}
+                        {overflow.length > 0 && (
+                          <DropdownMenu
+                            alignment="end"
+                            hasChevron={false}
+                            onOpenChange={(open) => (open ? selectCard(session) : menuClosed())}
+                            renderTrigger={(trigger) => (
+                              <Button
+                                {...trigger}
+                                label={`+${overflow.length}`}
+                                aria-label={`${overflow.length} more windows in ${session.name}`}
+                                variant="ghost"
+                                size="sm"
+                                className="shrink-0"
+                                data-page-action="session-overflow"
+                                data-session-overflow
+                              />
+                            )}
+                            items={overflow.map((win) => ({
+                              id: win.id,
+                              label: `${win.index} ${win.name}`,
+                              onClick: () => openWindow(session, win.id),
+                            }))}
+                          />
+                        )}
                       </HStack>
                       <Thumbnails
-                        windows={thumbnailWindows(ordered, active, MAX_THUMBNAILS)}
+                        windows={thumbnails}
                         ready={mirrorsReady}
                         onOpen={(windowId, paneId) => openWindow(session, windowId, paneId)}
                       />
@@ -509,13 +565,23 @@ function Thumbnails({
   const animations = getAnimations(config);
   const shown = ready && seen;
   return (
-    <HStack ref={ref} gap={1.5} className="h-20 min-w-0" aria-hidden>
-      {windows.map((win) => (
+    <div
+      ref={ref}
+      className="grid aspect-2/1 w-full grid-cols-4 gap-1.5"
+      style={{ gridTemplateRows: windows.length > 2 ? 'repeat(2, 1fr)' : '1fr' }}
+      data-session-previews
+      aria-hidden
+    >
+      {windows.map((win, i) => (
         <div
           key={win.id}
           data-session-thumbnail={win.id}
-          className="relative h-full min-w-0 flex-1 overflow-hidden rounded-[var(--radius-inner)]"
-          style={{ background: c.bodyBg }}
+          className="relative overflow-hidden rounded-[var(--radius-inner)]"
+          style={{
+            background: c.bodyBg,
+            gridColumn: windows.length === 1 ? 'span 4' : windows.length === 3 && i === 2 ? '2 / span 2' : 'span 2',
+            ...(windows.length === 2 && { aspectRatio: '1.8', alignSelf: 'center', width: '100%' }),
+          }}
           // The pane clicked opens (onSelectPane), not the card's active window.
           onClick={(e) => e.stopPropagation()}
         >
@@ -530,6 +596,6 @@ function Thumbnails({
           />
         </div>
       ))}
-    </HStack>
+    </div>
   );
 }
