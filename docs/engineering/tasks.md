@@ -251,10 +251,22 @@ together and records `task.accepted` in team mode. Plain cleanup leaves
 The text stays in the step history until deletion. In the frontend,
 `reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
 The detail renders it through the same `AgentMarkdown` component as chat.
-Accept (`m`) requests safe cleanup first. The task action endpoint returns
+Tasks and Needs you keep report readiness independent of live requests.
+`pendingTaskAgents` checks the task's agent panes in the session snapshot.
+Only `blocked` means a pending request. Background `waiting` resumes on its
+own, and `attention.reason = question` can mean a stop without a report.
+The detail shows the first blocked agent, counts others and keeps attention
+from a different pane visible. For a stopped agent, keep the reason and
+step in the title and the agent's own words in the description.
+
+Accept (`m`) asks before losing a pending request, then requests safe cleanup.
+The confirmation and any subsequent discard prompt expire when the target
+report or pending requests change. The client rechecks the store before
+sending either request. The task action endpoint returns
 HTTP 409 with `WorkspaceError` for forceable refusals when the client requests
 JSON. The browser lists each reason with its own samples and omitted count.
-If the user left the task before the response, a toast explains the refusal.
+If the user left the task or the requests changed before the response,
+a toast explains the refusal instead of offering to discard work.
 
 **Create task from report** (`N`) opens the shared New dialog for a ready
 or accepted report with text. `NewRequest.fromReport` carries the task ID
@@ -367,13 +379,15 @@ terminals and in the chat launch for ACP. OpenCode 1.19.6 lacks ACP
 folder before specific user rules. Promotion starts fresh because the ACP
 mode selects an agent and cannot confirm the approval policy.
 
-A task's detail shows the pane `focusPane` picks, unless the task is finished
+A task's detail shows the first blocked agent or falls back to `focusPane`, unless the task is finished
 (`TaskAgent.tsx`): its chat if it has one, else a terminal through
 `usePaneTerminal`, an ordinary viewer of the pane (no automatic claim), which
 takes the wheel only while focused, as alternate-screen agents take it as
 arrow keys. The pages' keys skip `[data-task-agent]`, and `<prefix> <prefix>` there
 goes to its pane without leaving the view (a chat's composer, never its host's
-PTY). The detail's `i` focuses it (`TaskAgent`'s `focusRef`), and a second Esc
+PTY). **Go to agent** and `i` use `TaskAgent`'s `focusRef`. For a blocked chat,
+restore it if hidden and wait for the snapshot to render. Open and focus
+the oldest pending request, matching the one in the task banner. A second Esc
 within 300 ms (`onDoubleEscape`) gives the keyboard back to the detail, the
 first still reaching the agent. The pool may hold another terminal of the same pane: the store's
 `terminals` gives a pane's entry back to the earlier one as the later goes,

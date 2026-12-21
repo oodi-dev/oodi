@@ -15,6 +15,12 @@ actions, saved state, and API types can change in any release.
   for **Up a level**. Desktop page controls have more room above and below
   ([#553](https://github.com/oodi-dev/oodi/pull/553)).
 
+### Fixed
+
+- Tasks show pending agent requests alongside report readiness. **Go to agent**
+  takes you to the request, and **Accept** asks before closing it unanswered
+  ([#552](https://github.com/oodi-dev/oodi/pull/552)).
+
 ## [0.0.261] - 2026-12-21
 
 ### Added

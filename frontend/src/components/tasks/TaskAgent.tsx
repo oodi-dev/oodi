@@ -86,14 +86,19 @@ export function TaskAgent({
   const boxRef = useRef<HTMLDivElement>(null);
   useFocusInView(boxRef);
   const focusTerminal = useRef<(() => void) | null>(null);
-  const focusChat = useRef<(() => void) | null>(null);
+  const [focusFrom, setFocusFrom] = useState<Element | null>(null);
+  const revealChat = !!chat && place?.pane.agent_status.state === 'blocked';
   useEffect(() => {
     if (!focusRef) return;
-    focusRef.current = () => (showChat ? focusChat : focusTerminal).current?.();
+    focusRef.current = () => {
+      if (!showChat && !revealChat) return focusTerminal.current?.();
+      setFocusFrom(document.activeElement);
+      if (!showChat) useStore.getState().toggleChat(paneId, true);
+    };
     return () => {
       focusRef.current = null;
     };
-  }, [focusRef, showChat]);
+  }, [focusRef, showChat, revealChat, paneId]);
   const lastEsc = useRef(-Infinity);
   // Gone with focus (another step's pane, a finished task), it hands the keys to the view, not <body>.
   const panelRef = useRef<HTMLDivElement>(null);
@@ -199,7 +204,8 @@ export function TaskAgent({
             send={send}
             // The editor opens over the pane, in its window.
             onOpenFile={() => onGoToPane(paneId)}
-            focusRef={focusChat}
+            focusFrom={focusFrom}
+            onFocusHandled={() => setFocusFrom(null)}
           />
         ) : (
           <TaskTerminal paneId={paneId} onClaim={setClaim} focusRef={focusTerminal} />
@@ -383,32 +389,27 @@ function TaskChat({
   root,
   send,
   onOpenFile,
-  focusRef,
+  focusFrom,
+  onFocusHandled,
 }: {
   paneId: string;
   chat: NonNullable<PaneState['chat']>;
   root: string | null;
   send: (msg: ClientMessage) => void;
   onOpenFile: () => void;
-  focusRef: MutableRefObject<(() => void) | null>;
+  focusFrom: Element | null;
+  onFocusHandled: () => void;
 }) {
   const config = useStore((s) => s.config);
   const [focused, setFocused] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    focusRef.current = () => {
-      setFocused(true);
-      // Already focused, the chat focuses its composer only once activated again.
-      window.setTimeout(() => {
-        const box = ref.current;
-        if (box && !box.contains(document.activeElement))
-          box.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
-      }, 0);
-    };
-    return () => {
-      focusRef.current = null;
-    };
-  }, [focusRef]);
+  const focus = (focusChat: () => void) => {
+    onFocusHandled();
+    // Don't take focus back if the user moved on while the chat loaded.
+    if (document.activeElement !== focusFrom) return;
+    setFocused(true);
+    focusChat();
+  };
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   useWheelToDetails(ref, () => focusedRef.current || !!ref.current?.contains(document.activeElement));
@@ -431,6 +432,7 @@ function TaskChat({
         config={config}
         send={send}
         onActivate={() => setFocused(true)}
+        onReady={focusFrom ? focus : undefined}
         onOpenFile={onOpenFile}
       />
     </div>
