@@ -568,6 +568,25 @@ try {
     await tooltip.filter({ hasText: context }).waitFor({ state: 'hidden' });
   });
 
+  await step('closing the focused window keeps arrows and Escape in Recent', async () => {
+    await recent.press('Enter');
+    await row(want[0]).and(page.locator(':focus')).waitFor();
+    const items = menu.getByRole('menuitem');
+    const keys = await items.evaluateAll((els) => els.map((el) => el.getAttribute('data-recent-item')));
+    const index = keys.indexOf(want[1]);
+    assert(index > 0);
+    await row(want[1]).focus();
+    await command(page, { type: 'kill_window', window_id: win.id });
+    await row(want[1]).waitFor({ state: 'detached' });
+    const remaining = keys.filter((key) => key !== want[1] && key !== want[2]);
+    const focused = menu.locator('[data-recent-item]:focus');
+    assert.equal(await focused.getAttribute('data-recent-item'), remaining[index]);
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await focused.getAttribute('data-recent-item'), remaining[index - 1]);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-nav-recent]:focus').waitFor();
+  });
+
   assert.deepEqual(errors, []);
   console.log('PASS recent');
 } finally {

@@ -404,8 +404,9 @@ count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
 Commands, and Recent. The rail shows the same items as icons, with Needs
 you's count in a badge on its icon. When there are recent places, the rail's
 Recent button opens a `DropdownMenu` beside it. The expanded sidebar and
-touch drawer list the same links inline. A
-window selects no page; sessions are on the Sessions page, not in the nav.
+touch drawer list the same links inline. If a focused place disappears from
+the menu, focus moves to the row in its slot or the last remaining row.
+A window selects no page. Sessions are on the Sessions page.
 
 Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
 places by stable ID (`{ kind, id }`; window and pane IDs, not names) in

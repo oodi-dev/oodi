@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent, type Ref } from 'react';
+import { useLayoutEffect, useMemo, useRef, type MouseEvent, type Ref } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -233,6 +233,15 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
     const data = { epics, tasks, workspaces, sessions: allSessions, agentPanes, memberNames };
     return { rows: recentRows(nav.places, ladder, data), selected: nav.selected };
   }, [items, ladder, pathname, epics, tasks, workspaces, allSessions, agentPanes, memberNames]);
+  // Removing a focused place can strand the keyboard on the document body.
+  const menuFocus = useRef<{ menu: HTMLElement; item: HTMLElement; index: number } | null>(null);
+  useLayoutEffect(() => {
+    const focus = menuFocus.current;
+    if (!focus || document.activeElement !== document.body || !focus.menu.checkVisibility()) return;
+    const items = focus.menu.querySelectorAll<HTMLElement>('[data-recent-item]');
+    const next = focus.item.isConnected ? focus.item : items[Math.min(focus.index, items.length - 1)];
+    next?.focus();
+  }, [rows]);
   if (rows.length === 0) return null;
   // Align the short IDs independently of window names.
   const column = Math.min(9, Math.max(4, ...rows.map((row) => row.label?.length ?? 0)));
@@ -312,6 +321,13 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
         <DropdownMenu
           placement="end"
           alignment="center"
+          onFocus={(event) => {
+            const index = rows.findIndex((row) => row.key === event.target.dataset.recentItem);
+            menuFocus.current = index < 0 ? null : { menu: event.currentTarget, item: event.target, index };
+          }}
+          onOpenChange={(open) => {
+            if (!open) menuFocus.current = null;
+          }}
           menuWidth={320}
           menuMaxHeight={480}
           className="w-80"
