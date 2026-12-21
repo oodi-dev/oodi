@@ -5,7 +5,7 @@ shown to people and agents (`T17`). Reserve `#17` for issues and pull requests.
 The CLI accepts `T17`, `t17`, and `17` through `parse_task`. Keep numeric IDs
 in script output, URLs, JSON, REST and MCP, and keep `task-17` branch names.
 
-`src/tasks/` runs the Agents view's Tasks page: a task (`TaskSpec`: title, body,
+`src/tasks/` runs the Tasks page: a task (`TaskSpec`: title, body,
 repo path or clone URL, optional plan stage, implementer, review stages,
 outcome) is carried out by agents in panes of a worktree window, in a session
 named after the repo. That place is the task's workspace (`src/workspaces/`,
@@ -248,7 +248,7 @@ permits discarding changes and commits and stopping those programs.
 The cleanup transaction saves `accepted`, `Done` and the cleaned workspace
 together and records `task.accepted` in team mode. Plain cleanup leaves
 `accepted` false.
-The text stays in the step history until deletion. In the Agents view,
+The text stays in the step history until deletion. In the frontend,
 `reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
 The detail renders it through the same `AgentMarkdown` component as chat.
 Accept (`m`) requests safe cleanup first. The task action endpoint returns
@@ -371,7 +371,7 @@ A task's detail shows the pane `focusPane` picks, unless the task is finished
 (`TaskAgent.tsx`): its chat if it has one, else a terminal through
 `usePaneTerminal`, an ordinary viewer of the pane (no automatic claim), which
 takes the wheel only while focused, as alternate-screen agents take it as
-arrow keys. The Agents view's keys skip `[data-task-agent]`, and `<prefix> <prefix>` there
+arrow keys. The pages' keys skip `[data-task-agent]`, and `<prefix> <prefix>` there
 goes to its pane without leaving the view (a chat's composer, never its host's
 PTY). The detail's `i` focuses it (`TaskAgent`'s `focusRef`), and a second Esc
 within 300 ms (`onDoubleEscape`) gives the keyboard back to the detail, the

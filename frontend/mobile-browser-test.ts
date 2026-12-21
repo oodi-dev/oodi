@@ -1014,18 +1014,18 @@ try {
   await drawer.getByRole('button', { name: 'Close navigation' }).tap();
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
 
-  // The dock and the drawer switch views; the Agents view is fullscreen, with no dock.
+  // The dock and the drawer switch views; pages are fullscreen, with no dock.
   const panesUrl = new URL(page.url()).pathname;
   const quick = page.getByRole('toolbar', { name: 'Quick actions' });
   await quick.getByRole('button', { name: /^Agents/ }).tap();
   await page.waitForURL(/\/tasks$/);
-  const agentsView = page.locator('[data-agents-view]');
-  const viewBox = (await agentsView.boundingBox())!;
-  assert(viewBox.width >= (await page.evaluate(() => innerWidth)) - 16, 'the Agents view takes the width');
-  assert.equal(await quick.count(), 0, 'no dock in the Agents view');
-  assert(viewBox.y + viewBox.height >= (await page.evaluate(() => innerHeight)) - 16, 'the Agents view takes the height');
+  const pagesView = page.locator('[data-pages-view]');
+  const viewBox = (await pagesView.boundingBox())!;
+  assert(viewBox.width >= (await page.evaluate(() => innerWidth)) - 16, 'the pages take the width');
+  assert.equal(await quick.count(), 0, 'no dock on pages');
+  assert(viewBox.y + viewBox.height >= (await page.evaluate(() => innerHeight)) - 16, 'the pages take the height');
   // Its key hints are one row at the bottom that scrolls sideways; a tap presses the key on the page.
-  const hints = agentsView.locator('[data-agents-hints]');
+  const hints = pagesView.locator('[data-page-hints]');
   const hintsLayout = await hints.evaluate((el) => {
     const style = getComputedStyle(el);
     const tops = new Set([...el.children].map((child) => Math.round(child.getBoundingClientRect().top)));
@@ -1398,17 +1398,17 @@ try {
   await page.waitForURL(/\/tasks$/);
   // A page picked in the drawer by keyboard takes the keyboard once the drawer closes.
   await keys('Menu').tap();
-  await drawer.locator('a[data-agents-page="epics"]').focus();
+  await drawer.locator('a[data-nav-page="epics"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(/\/epics$/);
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
+  await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
   await page.keyboard.press('Tab');
   await page.waitForURL(/\/tasks$/);
   // Its header's Menu opens the drawer, as the dock's does in a window; Go to there opens it.
   await keys('Menu').tap();
   // The drawer is expanded even with the rail saved collapsed: the count sits at the row's end.
-  const sessionsItem = drawer.locator('a[data-agents-page="sessions"]');
+  const sessionsItem = drawer.locator('a[data-nav-page="sessions"]');
   assert.equal((await sessionsItem.innerText()).split('\n')[0].trim(), 'Sessions', 'the drawer shows the plain label');
   const countInRow = await sessionsItem.evaluate((item) => {
     const count = item.querySelector('[data-page-count="sessions"]:not(:has(svg))')!.getBoundingClientRect();
@@ -1443,7 +1443,7 @@ try {
     useStore.getState().navigateFn('/live');
   });
   await page.waitForURL(/\/live$/);
-  const liveHints = agentsView.locator('[data-agents-hints]');
+  const liveHints = pagesView.locator('[data-page-hints]');
   const kill = liveHints.getByRole('button', { name: 'x: kill agent session' });
   await kill.waitFor();
   await keys('Menu').waitFor();
@@ -1464,7 +1464,7 @@ try {
     useStore.getState().navigateFn(path);
   }, panesUrl);
   await page.waitForURL((u) => u.pathname === panesUrl);
-  await agentsView.waitFor({ state: 'detached' });
+  await pagesView.waitFor({ state: 'detached' });
 
   // `oodi pick` fits the screen and takes taps and the key bar's keys.
   const pickPane = await page.evaluate(async () => {
@@ -1878,7 +1878,7 @@ try {
   await retired.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Menu' }).waitFor();
   await retired.goto(`${url}/tasks/x`);
   await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|sessions|live|usage)$/.test(u.pathname));
-  await retired.locator('[data-agents-view]').getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.locator('[data-pages-view]').getByRole('button', { name: 'Menu' }).waitFor();
   await retired.close();
 
   assert.deepEqual(errors, []);

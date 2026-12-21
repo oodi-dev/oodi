@@ -22,7 +22,7 @@ import { openFileBrowserFiles } from '../lib/openFileBrowserFiles';
 import { computeRectsAndDividers, paneIdsInOrder } from '../state/layout';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { useNavigate } from 'react-router-dom';
-import { lastAgentsPath } from '../lib/views';
+import { lastPagePath } from '../lib/views';
 import { runAction } from '../hooks/useKeybindings';
 import { editorButton } from './EditorIcon';
 import { ChatMenu, useChatMenuState } from './ChatMenu';
@@ -226,7 +226,7 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
           )}
         </span>
       }
-      onClick={() => open(() => navigate(lastAgentsPath()))}
+      onClick={() => open(() => navigate(lastPagePath()))}
     />,
     action('Commands', <Command />, () =>
       open(() => {

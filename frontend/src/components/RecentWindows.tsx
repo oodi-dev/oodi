@@ -21,7 +21,7 @@ interface Props {
   ref: Ref<HTMLDivElement>;
   /** Whether it shows: while open, and while it zooms back into a window. */
   shown: boolean;
-  /** The window the panes view shows, selected on open. */
+  /** The window the window view shows, selected on open. */
   shownWindowId: string | null;
   send: (msg: ClientMessage) => void;
 }
@@ -80,9 +80,9 @@ function resolveSelection(sel: Selection, entries: Entry[]): Selection {
 }
 
 /**
- * The panes view zoomed out (prefix + w): live thumbnails of recently viewed
+ * The window view zoomed out (prefix + w): live thumbnails of recently viewed
  * windows, from every session, each with its split layout of read-only
- * mirrors. Picking one switches to it. `PanesView` places it in the panes
+ * mirrors. Picking one switches to it. `WindowView` places it in the panes
  * area and zooms the shown window into and out of its tile.
  *
  * Mounted on first open and kept, so its mirrors stay warm.
@@ -150,7 +150,7 @@ export function RecentWindows({ ref, shown, shownWindowId, send }: Props) {
 
   const { idx: clampedIdx, windowId: selectedWindowId } = resolveSelection(selection, entries);
   const selectIdx = (idx: number) => setSelection({ windowId: entries[idx]?.windowId ?? null, idx });
-  // Scroll the whole card before PanesView measures its thumbnail for the zoom.
+  // Scroll the whole card before WindowView measures its thumbnail for the zoom.
   // Follow slot changes, but leave manual scrolling alone on unrelated updates.
   const selectedRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

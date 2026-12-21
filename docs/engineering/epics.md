@@ -83,7 +83,7 @@ The epic CLI shares [task output handling](tasks.md). Only `epic context`
 uses `print_raw` to preserve the exact context. Print the token count and
 any warning on stderr only after stdout flushes successfully.
 
-In the Agents view, the Tasks page folds each epic's tasks under one row and
+The Tasks page folds each epic's tasks under one row and
 `/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
 progress and status are derived in `lib/epics.ts` as `Progress::of` does.
 Accepted reports have their own success count. Report tasks cleaned up
@@ -100,7 +100,7 @@ prefer to the cwd). `EpicPage.tsx` shows that pane's `NativeEditor` without
 a `rect`, filling its panel, until the editor is hidden or the Epics tab is
 left; `pageEditorPaneId` in the store keeps `SessionPane` from mounting
 another for the pane, and `runAction` sends editor commands to it rather
-than leaving the Agents view. `[data-page-editor]` keeps the Agents view's
+than leaving the pages. `[data-page-editor]` keeps the pages'
 keys off it, as `[data-task-agent]` does, while `<prefix> <prefix>` goes to
 the editor. History and diffs
 come from `GET /api/epics/{id}/history[/{commit}]` (`file_git`'s log of

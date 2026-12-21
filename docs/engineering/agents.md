@@ -25,7 +25,7 @@
 - **Team and VM** — Check `src/team/homes.rs`, `extras/image/install-agents.sh`
   and `extras/image/firstboot.sh`.
 - **Frontend** — Check `EFFORTS` in `frontend/src/lib/tasks.ts`, filtered choices
-  in `frontend/src/lib/agents.ts`, and `AgentIcon.tsx`, `AgentsView.tsx`,
+  in `frontend/src/lib/agents.ts`, and `AgentIcon.tsx`, `PagesView.tsx`,
   `TeamSettings.tsx` and `ConfigPage.tsx` in `frontend/src/components/`.
   Credit the logo in `third-party/lobe-icons/NOTICE`.
 - **Docs** — Update `skills/oodi/SKILL.md`, engineering guides, the

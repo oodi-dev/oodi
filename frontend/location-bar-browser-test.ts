@@ -336,7 +336,7 @@ try {
     await menu.getByRole('menuitemradio', { name: /Location bar/ }).click();
     await page.waitForURL(new RegExp(`/tasks/${frame.id + 1}$`));
     // Up a level by key: the epic, then the page.
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await prefix(page, 'Backspace');
     await page.waitForURL(new RegExp(`/epics/${epic.id}$`));
     await prefix(page, 'Backspace');
@@ -386,7 +386,7 @@ try {
       const filter = bar(page).locator('[data-agent-filter] input');
       await filter.waitFor();
       const inFilter = () => filter.evaluate((el) => el === document.activeElement);
-      await page.locator('[data-agents-view]').focus();
+      await page.locator('[data-pages-view]').focus();
       await page.keyboard.press('/');
       await poll(inFilter, { message: `/ never focused the filter on ${path}` });
       // Empty, Escape leaves it.
@@ -400,7 +400,7 @@ try {
       await page.keyboard.press('Escape');
       await poll(async () => !(await inFilter()), { message: `Escape kept the cleared filter on ${path}` });
       assert(
-        await page.evaluate(() => !!document.activeElement?.closest('[data-agents-view]')),
+        await page.evaluate(() => !!document.activeElement?.closest('[data-pages-view]')),
         `Escape left focus outside the page on ${path}`,
       );
     }

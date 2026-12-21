@@ -89,7 +89,7 @@ try {
     }
   });
 
-  await step('a blocked agent pulses on its window tab, in the Agents view, and in the phone dock', async () => {
+  await step('a blocked agent pulses on its window tab, on Live agents, and in the phone dock', async () => {
     await setState('blocked');
     const blocked = tabDot('Agent blocked');
     await blocked.waitFor();

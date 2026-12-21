@@ -172,7 +172,7 @@ const NOT_ACTIONS = [
 ];
 
 /**
- * Assert that every visible button in the Agents view's shown page carries
+ * Assert that every visible button in the pages' shown page carries
  * `data-agent-action` (on itself or the row around it) naming an action in
  * the page's key table (`lib/agentKeys.ts`, through the test hook), so every
  * button has a key. Buttons matching `exempt` (CSS selectors), and those
@@ -184,7 +184,7 @@ export async function expectActionKeys(page: Page, { exempt = [] }: { exempt?: s
       const table = (window as { __oodiPageKeys?: () => { action: string }[] | null }).__oodiPageKeys?.();
       if (!table) return { error: 'the shown page has no key table' };
       const actions = new Set(table.map((entry) => entry.action));
-      const panel = [...document.querySelectorAll<HTMLElement>('[data-agents-view] [data-tab-panel]')].find((el) =>
+      const panel = [...document.querySelectorAll<HTMLElement>('[data-pages-view] [data-tab-panel]')].find((el) =>
         el.checkVisibility(),
       );
       if (!panel) return { error: 'no page is shown' };
@@ -213,15 +213,15 @@ export async function pressKey(page: Page, key: string) {
   await settled(page);
 }
 
-/** The Agents view's footer hints, as `key: label`. */
-export const agentsHints = (page: Page) =>
+/** The pages' footer hints, as `key: label`. */
+export const pageHints = (page: Page) =>
   page
-    .locator('[data-agents-view] [data-agents-hints] button')
+    .locator('[data-pages-view] [data-page-hints] button')
     .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
 
-/** Asserts the Agents view's footer hints include every `want` and none starting with a `not`. */
-export async function expectAgentsHints(page: Page, want: string[], not: string[] = []) {
-  const keys = await agentsHints(page);
+/** Asserts the pages' footer hints include every `want` and none starting with a `not`. */
+export async function expectPageHints(page: Page, want: string[], not: string[] = []) {
+  const keys = await pageHints(page);
   for (const key of want) assert(keys.includes(key), `${key} in ${keys}`);
   for (const key of not) assert(!keys.some((k) => k.startsWith(key)), `no ${key} in ${keys}`);
 }

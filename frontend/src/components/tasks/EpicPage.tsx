@@ -26,7 +26,7 @@ import { useStore } from '../../state/store';
 import { dialogSize } from '../../lib/dialogSize';
 import { layerTakesEscape } from '../../lib/layerEscape';
 import { formatSince } from '../../lib/agentGroups';
-import { parseAgentsPath, workspacePath } from '../../lib/views';
+import { parsePagePath, workspacePath } from '../../lib/views';
 import { NativeEditor } from '../NativeEditor';
 import { workspaceAgentLabel } from '../../lib/workspaces';
 import { RouterLink } from '../RouterLink';
@@ -98,7 +98,7 @@ interface Props {
   section: string | null;
   /** Leads back to the list, where it doesn't show beside it. */
   back: ReactNode;
-  /** Shows a pane in the Panes view. */
+  /** Shows a pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** Reports the planner terminal's Fit to this screen while it offers it. */
   onPlannerClaim: (claim: { fit: () => void } | null) => void;
@@ -317,7 +317,7 @@ export function EpicPage({
             onClick={() => run('epic-editor-close', { section: 'detail', inDetail: true, inEditorBar: true })}
           />
         </HStack>
-        {/* The Agents view leaves its keys to the editor; the prefix still works. */}
+        {/* The pages leave their keys to the editor; the prefix still works. */}
         <div className="relative min-h-0 flex-1" data-page-editor={pane.id}>
           {editor.held && (
             <NativeEditor
@@ -854,7 +854,7 @@ export type EpicPageState = ReturnType<typeof useEpicPage>;
  * The native editor of the epic's docs window, shown on its page once a doc
  * opens there, until the editor is hidden (in any tab), another epic is
  * selected, or the Epics tab is left. `pane` is set while shown; `held` once
- * the Panes view left the pane's editor to the page, so the tab has one
+ * the window view left the pane's editor to the page, so the tab has one
  * editor per pane.
  */
 function useDocsEditor(id: number | undefined, current: boolean) {
@@ -865,7 +865,7 @@ function useDocsEditor(id: number | undefined, current: boolean) {
   const pane = useStore((s) => (id === undefined ? undefined : docsPane(s.allSessions, id)));
   const config = useStore((s) => s.config);
   const { pathname } = useLocation();
-  const shown = current && editing === id && parseAgentsPath(pathname)?.tab === 'epics' && !!pane?.editor.shown;
+  const shown = current && editing === id && parsePagePath(pathname)?.page === 'epics' && !!pane?.editor.shown;
   const paneId = shown ? pane?.id : undefined;
   const held = useStore((s) => !!paneId && s.pageEditorPaneId === paneId);
   useEffect(() => {

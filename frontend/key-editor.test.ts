@@ -6,10 +6,10 @@ const config = {
   prefix: 'C-a',
   binds: [],
   popups: [],
-  shared_actions: ['agents', 'agents-tasks', 'command-palette'],
-  agents_actions: ['new-epic', 'new-task'],
+  shared_actions: ['toggle-page', 'page-tasks', 'command-palette'],
+  page_actions: ['new-epic', 'new-task'],
   default_binds: [
-    { key: 'a', action: 'agents' },
+    { key: 'a', action: 'toggle-page' },
     { key: ':', action: 'command-palette' },
     { key: 't', action: 'clock-mode' },
     { key: 'T', action: 'new-task' },
@@ -17,8 +17,8 @@ const config = {
     { key: 'ArrowLeft', action: 'navigate-left' },
   ],
   alias_binds: [{ key: 'h', action: 'navigate-left' }],
-  agents_default_binds: [
-    { key: 't', action: 'agents-tasks' },
+  page_default_binds: [
+    { key: 't', action: 'page-tasks' },
     { key: 'E', action: 'new-epic' },
     { key: 'T', action: 'new-task' },
   ],
@@ -27,36 +27,36 @@ const config = {
 const find = (rows: ReturnType<typeof keyRows>, group: string, action: string) =>
   rows.find((row) => row.group === group && row.action === action)!;
 
-test('groups rows by view, page actions under shared with their Agents default', () => {
-  const rows = keyRows(config, { keys: {}, agentsKeys: {} });
-  expect(rows.filter((r) => r.group === 'panes').map((r) => r.action)).toEqual([
+test('groups rows by view, page actions under shared with their page default', () => {
+  const rows = keyRows(config, { keys: {}, pageKeys: {} });
+  expect(rows.filter((r) => r.group === 'windows').map((r) => r.action)).toEqual([
     'clock-mode',
     'navigate-left',
     'new-task',
     'zoom-pane',
   ]);
-  expect(rows.filter((r) => r.group === 'agents').map((r) => r.action)).toEqual(['new-epic', 'new-task']);
-  expect(find(rows, 'shared', 'agents-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
-  expect(find(rows, 'agents', 'new-task').key).toBe('T');
+  expect(rows.filter((r) => r.group === 'pages').map((r) => r.action)).toEqual(['new-epic', 'new-task']);
+  expect(find(rows, 'shared', 'page-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
+  expect(find(rows, 'pages', 'new-task').key).toBe('T');
 });
 
 test('a set key displaces a default and says so', () => {
-  const draft = { keys: { 'agents-tasks': 'z' }, agentsKeys: { 'new-task': 'E' } };
+  const draft = { keys: { 'page-tasks': 'z' }, pageKeys: { 'new-task': 'E' } };
   const rows = keyRows(config, draft);
-  const zoom = find(rows, 'panes', 'zoom-pane');
+  const zoom = find(rows, 'windows', 'zoom-pane');
   expect(zoom).toMatchObject({ unbound: true, key: 'z' });
   expect(takenNote(zoom, config)).toBe('z runs Tasks page instead');
-  const epic = find(rows, 'agents', 'new-epic');
+  const epic = find(rows, 'pages', 'new-epic');
   expect(takenNote(epic, config)).toBe('E runs New task instead');
-  // Panes keeps its own new-task key.
-  expect(find(rows, 'panes', 'new-task')).toMatchObject({ key: 'T', unbound: false });
+  // Windows keep their own new-task key.
+  expect(find(rows, 'windows', 'new-task')).toMatchObject({ key: 'T', unbound: false });
 });
 
 test('a shared action displaced in one view names the view and keeps its key', () => {
-  const rows = keyRows(config, { keys: {}, agentsKeys: { 'new-task': ':' } });
+  const rows = keyRows(config, { keys: {}, pageKeys: { 'new-task': ':' } });
   const palette = find(rows, 'shared', 'command-palette');
   expect(palette).toMatchObject({ key: ':', unbound: false });
-  expect(takenNote(palette, config)).toBe('In Agents, : runs New task instead');
+  expect(takenNote(palette, config)).toBe('On pages, : runs New task instead');
 });
 
 test('a recorded chord keeps its modifiers and case', () => {
@@ -65,29 +65,29 @@ test('a recorded chord keeps its modifiers and case', () => {
   expect(recordedKey({ ctrlKey: false, altKey: false, metaKey: false, key: 'E' })).toBe('E');
   // Cmd chords never run a bind.
   expect(recordedKey({ ctrlKey: false, altKey: false, metaKey: true, key: 't' })).toBeNull();
-  // A chord sharing its base key with an Agents default leaves the default.
+  // A chord sharing its base key with a page default leaves the default.
   const rows = keyRows(config, {
     keys: {},
-    agentsKeys: { 'new-task': recordedKey({ ctrlKey: true, altKey: false, metaKey: false, key: 't' })! },
+    pageKeys: { 'new-task': recordedKey({ ctrlKey: true, altKey: false, metaKey: false, key: 't' })! },
   });
-  expect(find(rows, 'agents', 'new-task')).toMatchObject({ key: 'C-t', unbound: false });
-  expect(find(rows, 'shared', 'agents-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
+  expect(find(rows, 'pages', 'new-task')).toMatchObject({ key: 'C-t', unbound: false });
+  expect(find(rows, 'shared', 'page-tasks')).toMatchObject({ key: 't', unbound: false, taken: [] });
 });
 
 test('an alias keeps an action whose key was taken, beside the note', () => {
-  expect(find(keyRows(config, { keys: {}, agentsKeys: {} }), 'panes', 'navigate-left').key).toBe('ArrowLeft');
-  const rows = keyRows(config, { keys: { 'zoom-pane': 'ArrowLeft' }, agentsKeys: {} });
-  const left = find(rows, 'panes', 'navigate-left');
+  expect(find(keyRows(config, { keys: {}, pageKeys: {} }), 'windows', 'navigate-left').key).toBe('ArrowLeft');
+  const rows = keyRows(config, { keys: { 'zoom-pane': 'ArrowLeft' }, pageKeys: {} });
+  const left = find(rows, 'windows', 'navigate-left');
   expect(left).toMatchObject({ key: 'h', unbound: false });
   expect(takenNote(left, config)).toBe('ArrowLeft runs Zoom pane instead');
   // An alias never takes a key another bind has.
-  const taken = keyRows(config, { keys: { 'zoom-pane': 'ArrowLeft', 'clock-mode': 'h' }, agentsKeys: {} });
-  expect(find(taken, 'panes', 'navigate-left')).toMatchObject({ key: 'ArrowLeft', unbound: true });
+  const taken = keyRows(config, { keys: { 'zoom-pane': 'ArrowLeft', 'clock-mode': 'h' }, pageKeys: {} });
+  expect(find(taken, 'windows', 'navigate-left')).toMatchObject({ key: 'ArrowLeft', unbound: true });
 });
 
 test("a key that is the prefix says it can't follow it", () => {
-  const rows = keyRows(config, { keys: {}, agentsKeys: { 'new-task': 'C-a' } });
-  const task = find(rows, 'agents', 'new-task');
+  const rows = keyRows(config, { keys: {}, pageKeys: { 'new-task': 'C-a' } });
+  const task = find(rows, 'pages', 'new-task');
   expect(takenNote(task, config, 'C-a')).toBe("C-a is the prefix, so it can't follow it");
   expect(takenNote(task, config, 'C-b')).toBe('');
 });

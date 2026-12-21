@@ -13,7 +13,7 @@
   resize reflows and clears the prompt, which the shell never redraws. A
   follower too small for the server's grid is clipped. In split layouts,
   `TerminalPane` offers "Fit to this screen", which claims, as does a task's
-  terminal in the Agents view whenever it doesn't own the size. In one-pane mode
+  terminal on a page whenever it doesn't own the size. In one-pane mode
   (`SessionPane`'s `onePane`), the shown terminal claims (`autoClaim` in
   `usePaneTerminal`) after its first replay, when shown, or when the document
   becomes both visible and focused again (`useWindowAttended`), each once.

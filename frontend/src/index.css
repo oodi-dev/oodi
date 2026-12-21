@@ -536,7 +536,7 @@ dialog::backdrop {
   ) !important;
 }
 
-/* The side bar, status bar, and Agents view: the toolbar-* config, set on :root by
+/* The side bar, status bar, and pages: the toolbar-* config, set on :root by
    useModalBackdrop. Astryx's SideNav inherits its background otherwise; as
    a drawer (a dialog, below the breakpoint) it paints its own. */
 .btm-toolbar-glass {
@@ -712,9 +712,9 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   outline-offset: 0;
 }
 
-/* An Agents view page's section (list, detail) with the keyboard. */
+/* A page's section (list, detail) with the keyboard. */
 [data-agent-section]:not([data-agent-section='usage']):focus-visible,
-#agents-usage:has(> [data-agent-section]:focus-visible) {
+#page-usage:has(> [data-agent-section]:focus-visible) {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 6px;
   border-radius: var(--radius-element);

@@ -51,7 +51,7 @@ import { taskChips } from '../../lib/taskChips';
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The epic the URL selects. */
   selectedId: number | null;
@@ -81,7 +81,7 @@ function saveClosedCollapsed(collapsed: boolean) {
   }
 }
 
-/** Epics in the Agents view: each with its progress, planner, and docs' tokens, beside the selected one's page. */
+/** The Epics page: each with its progress, planner, and docs' tokens, beside the selected one's page. */
 export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onNew }: Props) {
   const navigate = useNavigate();
   const epics = useStore((s) => s.epics);
@@ -774,7 +774,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
       action: 'epic-planner-open',
       keys: ['o'],
       label: 'open planner window',
-      // Its agent's Open in Panes; in compaction, o opens the compaction's agent.
+      // Its agent's Open window; in compaction, o opens the compaction's agent.
       when: (ctx) => !!ctx.plannerShown && ctx.section !== 'compaction',
       run: (ctx) => onGoToPane(ctx.plannerShown!),
     },
@@ -823,7 +823,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
         const root = rootRef.current;
         const active = document.activeElement;
         if (!root || (active && root.contains(active) && active !== root)) return;
-        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+        if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
         const to = sectionNamed('list') ?? sectionNamed('detail');
         if (to) focusSection(to);
       }),

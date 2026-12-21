@@ -142,7 +142,7 @@ try {
   await step('Make a task hands it to a task, whose first step goes to its agent', async () => {
     await page.goto(`${url}/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     assert((await expectActionKeys(page)).includes('workspace-promote'));
     await press('t');

@@ -8,7 +8,7 @@ import type { Page } from 'playwright';
 import {
   command,
   expectActionKeys,
-  expectAgentsHints,
+  expectPageHints,
   focusMatches,
   isPagePath,
   launchBrowser,
@@ -82,7 +82,7 @@ const go = (page: Page, route: string) =>
 /** Opens the page from the Agents nav. */
 const openSessions = async (page: Page) => {
   if (!isPagePath(new URL(page.url()).pathname)) await go(page, '/tasks');
-  await page.locator('[data-agents-page="sessions"]').click();
+  await page.locator('[data-nav-page="sessions"]').click();
   await page.waitForURL(/\/sessions$/);
   await page.locator('[data-session-card]').first().waitFor();
   await settled(page);
@@ -147,8 +147,8 @@ try {
     assert.equal(count, 5);
     await openSessions(page);
     // On the rail, as here, the count is in its name.
-    assert.equal(await page.locator('[data-agents-page="sessions"]').getAttribute('aria-label'), `Sessions, ${count}`);
-    assert.equal(await page.locator('[data-agents-title]').textContent(), 'Sessions');
+    assert.equal(await page.locator('[data-nav-page="sessions"]').getAttribute('aria-label'), `Sessions, ${count}`);
+    assert.equal(await page.locator('[data-page-title]').textContent(), 'Sessions');
     const system = (await sessions(page)).find((s) => s.owner)!;
     assert.deepEqual(await groupCards(page), [
       ['yours', ['0', 'alpha', 'beta']],
@@ -163,7 +163,7 @@ try {
       .waitFor();
     // Monochrome: no gradient tiles.
     const gradients = await page
-      .locator('#agents-sessions *')
+      .locator('#page-sessions *')
       .evaluateAll((els) => els.filter((el) => getComputedStyle(el).backgroundImage.includes('gradient')).length);
     assert.equal(gradients, 0);
   });
@@ -183,7 +183,7 @@ try {
   });
 
   await step('arrows move between windows and cards; Enter opens', async () => {
-    await expectAgentsHints(page, [
+    await expectPageHints(page, [
       'up: cards',
       'left: windows',
       'enter: open',
@@ -362,16 +362,16 @@ try {
       () =>
         page.evaluate(async () => {
           const { useStore } = await import('/src/state/store.tsx' as string);
-          const { panesPath } = await import('/src/lib/views.ts' as string);
-          return (panesPath(useStore.getState().allSessions) as string).startsWith('/s/zulu/');
+          const { lastWindowPath } = await import('/src/lib/views.ts' as string);
+          return (lastWindowPath(useStore.getState().allSessions) as string).startsWith('/s/zulu/');
         }),
       { message: 'the last window kept the old name' },
     );
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      const { panesPath } = await import('/src/lib/views.ts' as string);
+      const { lastWindowPath } = await import('/src/lib/views.ts' as string);
       const state = useStore.getState();
-      state.navigateFn(panesPath(state.allSessions));
+      state.navigateFn(lastWindowPath(state.allSessions));
     });
     await page.waitForURL(/\/s\/zulu\/w\//);
     await openSessions(page);
@@ -387,7 +387,7 @@ try {
       (id) => document.activeElement?.getAttribute('data-session-window') === id,
       proj.windows[proj.active_window].id,
     );
-    assert.equal(await page.locator('[data-agents-title]').textContent(), 'Sessions');
+    assert.equal(await page.locator('[data-page-title]').textContent(), 'Sessions');
     // From a window too, by an encoded name.
     await command(page, { type: 'create_session', name: 'two words' });
     const two = (await named(page, 'two words'))!;
@@ -431,7 +431,7 @@ try {
       .locator('[data-session-card]')
       .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().left));
     assert.equal(new Set(boxes).size, 1, `cards at ${boxes}`);
-    const panel = page.locator('#agents-sessions [data-agent-section]');
+    const panel = page.locator('#page-sessions [data-agent-section]');
     assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the page scrolls sideways');
     // Here too, a closed menu gives the keyboard back.
     const zulu = (await named(page, 'zulu'))!;

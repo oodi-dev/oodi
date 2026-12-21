@@ -14,19 +14,19 @@ interface Zoom {
 }
 
 /**
- * The panes view: the shown window's panes and the surfaces over them (the
+ * The window view: the shown window's panes and the surfaces over them (the
  * stage), and recent windows (prefix + w), its zoomed-out mode. Opening
  * recent windows shrinks the stage into the window's tile; closing it grows the
  * stage out of the picked window's tile, once that window shows. The stage
  * is only hidden meanwhile, so its terminals keep running and never replay.
  */
-export function PanesView({
+export function WindowView({
   shown,
   shownWindowId,
   send,
   children,
 }: {
-  /** Whether the panes view shows (not the Agents view). */
+  /** Whether the window view shows (not a page). */
   shown: boolean;
   shownWindowId: string | null;
   send: (msg: ClientMessage) => void;

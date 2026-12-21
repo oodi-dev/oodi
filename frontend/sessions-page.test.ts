@@ -10,7 +10,7 @@ import {
   windowCount,
   workspaceWindows,
 } from './src/lib/sessionsPage';
-import { parseAgentsPath } from './src/lib/views';
+import { parsePagePath } from './src/lib/views';
 import { pageRoute, type Step } from './src/lib/ladder';
 
 const win = (id: string) => ({ id, name: id }) as SessionState['windows'][number];
@@ -73,13 +73,13 @@ test('counts and times read briefly', () => {
 });
 
 test('the page’s route may name a session', () => {
-  expect(parseAgentsPath('/sessions')?.sessionName ?? null).toBeNull();
-  expect(parseAgentsPath('/sessions/two%20words')).toMatchObject({ tab: 'sessions', sessionName: 'two words' });
-  expect(parseAgentsPath('/sessions/%E0')).toBeNull();
-  expect(parseAgentsPath('/sessions/a/b')).toBeNull();
+  expect(parsePagePath('/sessions')?.sessionName ?? null).toBeNull();
+  expect(parsePagePath('/sessions/two%20words')).toMatchObject({ page: 'sessions', sessionName: 'two words' });
+  expect(parsePagePath('/sessions/%E0')).toBeNull();
+  expect(parsePagePath('/sessions/a/b')).toBeNull();
 });
 
 test('the ladder’s way up from a session opens it here', () => {
   const step = { place: { kind: 'session', id: 's1' }, label: 'two words/€' } as Step;
-  expect(parseAgentsPath(pageRoute('sessions', step))).toMatchObject({ tab: 'sessions', sessionName: 'two words/€' });
+  expect(parsePagePath(pageRoute('sessions', step))).toMatchObject({ page: 'sessions', sessionName: 'two words/€' });
 });

@@ -45,7 +45,7 @@ interface AppStore {
   settingsTab: 'account' | 'members' | null;
   prefixActive: boolean;
   overlay: Overlay | null;
-  // The panes view's recent windows (prefix + w). `recentWindowsMounted` flips true on
+  // The window view's recent windows (prefix + w). `recentWindowsMounted` flips true on
   // first open and stays true, so its thumbnail mirrors stay warm.
   recentWindowsOpen: boolean;
   recentWindowsMounted: boolean;
@@ -109,7 +109,7 @@ interface AppStore {
   // Go to (prefix + s / choose-tree): one search over every level of the ladder. Like the
   // recent windows view it takes over the keyboard while open (the keybinding hook early-returns).
   goToOpen: boolean;
-  // The New dialog, asked for by the new-* actions and the nav's "+", which the Agents view opens once it shows.
+  // The New dialog, asked for by the new-* actions and the nav's "+", which the pages open once they show.
   newRequested: NewRequest | null;
   // The phone-width sidebar drawer, opened from the status bar.
   mobileNavOpen: boolean;
@@ -165,7 +165,7 @@ interface AppStore {
   // Chat panes showing their terminal instead of the chat. Local UI state.
   chatHidden: Set<string>;
   toggleChat: (paneId: string, shown?: boolean) => void;
-  // Pane whose native editor an epic's page shows, which the Panes view then leaves to it. Local UI state.
+  // Pane whose native editor an epic's page shows, which the window view then leaves to it. Local UI state.
   pageEditorPaneId: string | null;
   setPageEditorPaneId: (paneId: string | null) => void;
   // Pane whose scrollback search bar is open (prefix + /), if any.
@@ -237,7 +237,7 @@ interface AppStore {
   setControlSendFn: (fn: ((message: ClientMessage) => void) | null) => void;
   // Navigate to the window containing a pane, if it can be located.
   navigateToPane: (paneId: string) => void;
-  /** Shows a task in the Agents view, closing what would cover it. */
+  /** Shows a task on its page, closing what would cover it. */
   navigateToTask: (taskId: number) => void;
   // Derive a session snapshot by id from allSessions
   getSession: (sessionId: string) => SessionState | null;

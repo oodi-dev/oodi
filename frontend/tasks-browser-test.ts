@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
-import { agentsHints, command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
+import { pageHints, command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, launchBrowser, poll, pressKey, settled, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -88,15 +88,15 @@ const tasks = (page: Page) =>
     })) as Task[];
   });
 
-/** Shows the Agents view, at the tab and task shown last, or goes back to the panes. */
+/** Shows the pages, at the page and task shown last, or goes back to the last window. */
 const setOpen = async (page: Page, open: boolean) => {
   await page.evaluate(async (open) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    const { lastAgentsPath, panesPath } = await import('/src/lib/views.ts' as string);
+    const { lastPagePath, lastWindowPath } = await import('/src/lib/views.ts' as string);
     const state = useStore.getState();
-    state.navigateFn(open ? lastAgentsPath() : panesPath(state.allSessions));
+    state.navigateFn(open ? lastPagePath() : lastWindowPath(state.allSessions));
   }, open);
-  await page.locator('[data-agents-view]').waitFor({ state: open ? 'visible' : 'detached', timeout: 5000 });
+  await page.locator('[data-pages-view]').waitFor({ state: open ? 'visible' : 'detached', timeout: 5000 });
 };
 
 const until = async (check: () => boolean | Promise<boolean>, message: string | (() => string)) => {
@@ -206,35 +206,35 @@ try {
     return useStore.getState().allSessions.length > 0;
   });
 
-  // prefix + T opens New task from the panes, before the Agents view first shows, and closing it gives the keys to the view.
+  // prefix + T opens New task from the panes, before the pages first shows, and closing it gives the keys to the view.
   const newTaskForm = page.getByRole('dialog', { name: 'New task' });
   const closeToView = async (path: RegExp) => {
     await newTaskForm.getByRole('tab', { name: 'Task', selected: true }).waitFor();
     assert.match(page.url(), path);
     await page.keyboard.press('Escape');
     await newTaskForm.waitFor({ state: 'hidden' });
-    await waitForAsync(page, () => !!document.activeElement?.closest('[data-agents-view]'));
+    await waitForAsync(page, () => !!document.activeElement?.closest('[data-pages-view]'));
   };
   await page.locator('[data-pane-terminal]').first().click();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Shift+T');
   await closeToView(/\/tasks$/);
   // The palette runs it too, over another page.
-  await page.locator('a[data-agents-page="usage"]').click();
+  await page.locator('a[data-nav-page="usage"]').click();
   await page.waitForURL(/\/usage$/);
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
   await page.keyboard.type('New task');
   await page.keyboard.press('Enter');
   await closeToView(/\/usage$/);
-  await page.locator('a[data-agents-page="tasks"]').click();
+  await page.locator('a[data-nav-page="tasks"]').click();
 
   await setOpen(page, false);
 
   // The pages open on the page shown last.
   await setOpen(page, true);
   await page.waitForURL(/\/tasks$/);
-  assert.equal(await page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page'), 'tasks');
+  assert.equal(await page.locator('[data-nav-page][aria-current="page"]').getAttribute('data-nav-page'), 'tasks');
   await page.getByRole('heading', { name: 'No tasks yet' }).waitFor();
 
   // A task with three review stages: the implementer fixes the first one's findings,
@@ -385,19 +385,19 @@ try {
   // Typing goes to the agent's pane, which echoes it, and the view stays.
   await agentBox.locator('[data-pane-terminal]').click();
   await waitForAsync(page, (pane) => !!document.activeElement?.closest(`[data-task-agent="${pane}"]`), reviewer);
-  const agentsUrl = page.url();
+  const pageUrl = page.url();
   await page.keyboard.type('typed-in-task');
   await page.mouse.wheel(0, -120);
   await until(async () => (await terminalWheels()) > 0, 'the focused terminal never took the wheel');
   await until(async () => (await paneOutput(reviewer)).includes('typed-in-task'), 'typing never reached the pane');
-  // The prefix twice sends it there too, staying in the Agents view.
+  // The prefix twice sends it there too, staying in the pages.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+a');
   await until(
     async () => (await paneOutput(reviewer)).includes('typed-in-task^A'),
     'the prefix never reached the pane',
   );
-  assert.equal(page.url(), agentsUrl);
+  assert.equal(page.url(), pageUrl);
   // Ctrl+U clears the line, so the agent never reads it.
   await page.keyboard.press('Control+u');
 
@@ -531,12 +531,12 @@ try {
   await tip.waitFor();
   await page.keyboard.press('Escape');
   await tip.waitFor({ state: 'hidden' });
-  assert(await detail.isVisible(), 'Escape on a pinned tip closed the Agents view');
+  assert(await detail.isVisible(), 'Escape on a pinned tip closed the pages');
   await page.locator('[data-task-group="attention"] [data-task-row="1"]').waitFor();
   // On the rail, the count rides in the item's name.
-  await page.locator('a[data-agents-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
+  await page.locator('a[data-nav-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
   // And in a badge on its icon, not clipped to the icon's width.
-  const railCount = page.locator('a[data-agents-page="needs-you"] [data-page-count="needs-you"]');
+  const railCount = page.locator('a[data-nav-page="needs-you"] [data-page-count="needs-you"]');
   assert.equal(await railCount.innerText(), '1');
   const { width, height, backgroundColor, opacity } = await railCount.evaluate((badge) => {
     const { width, height } = badge.getBoundingClientRect();
@@ -561,11 +561,11 @@ try {
   });
   assert.equal(cut, null, 'the rail badge is clipped');
   const railBadge = (await railCount.boundingBox())!;
-  const railItem = (await page.locator('a[data-agents-page="needs-you"]').boundingBox())!;
+  const railItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(railBadge.y >= railItem.y - 0.5, `the rail badge pokes ${railItem.y - railBadge.y}px above its item`);
   // Needs you lists only the tasks waiting on the user, and keeps its nav item selected.
   const tasksUrl = page.url();
-  await page.locator('a[data-agents-page="needs-you"]').click();
+  await page.locator('a[data-nav-page="needs-you"]').click();
   await page.waitForURL(/\/needs-you$/);
   await page.locator('[data-task-group="attention"] [data-task-row="1"]').click();
   await page.waitForURL(/\/needs-you\/1$/);
@@ -573,9 +573,9 @@ try {
     await page.$$eval('[data-task-group]', (lists) => lists.map((list) => list.getAttribute('data-task-group'))),
     ['attention'],
   );
-  assert.equal(await page.locator('a[data-agents-page="needs-you"]').getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-current'), 'page');
   // Tasks returns to what it showed.
-  await page.locator('a[data-agents-page="tasks"]').click();
+  await page.locator('a[data-nav-page="tasks"]').click();
   await page.waitForURL(tasksUrl);
 
   // Open window shows the reviewer in the task's window, in the repo's session.
@@ -634,7 +634,7 @@ try {
     false,
   );
 
-  // With the pane's own terminal mounted, hidden, beside the Agents view, the task's
+  // With the pane's own terminal mounted, hidden, beside the pages, the task's
   // terminal is a follower until it claims.
   await terminalGrid(page, reviewer);
   await panel.getByRole('button', { name: 'Fit to this screen' }).waitFor();
@@ -760,13 +760,13 @@ try {
   await showLess.click();
   await findings.waitFor({ state: 'detached' });
   // V shows every report whole, and hides them again.
-  await page.locator('[data-agents-view] [data-agent-section="detail"]').focus();
+  await page.locator('[data-pages-view] [data-agent-section="detail"]').focus();
   await settled(page);
-  await expectAgentsHints(page, ['V: show reports']);
+  await expectPageHints(page, ['V: show reports']);
   await pressKey(page, 'V');
   await findings.waitFor();
   assert.equal(await review.getByRole('button', { name: 'Show less for Review 1', exact: true }).count(), 1);
-  await expectAgentsHints(page, ['V: hide reports']);
+  await expectPageHints(page, ['V: hide reports']);
   assert((await expectActionKeys(page)).includes('task-reports'));
   // A report that goes (a restarted step clears its own) takes its expansion along, and V's hint once none is left.
   const reports = await page.evaluate(async () => {
@@ -779,7 +779,7 @@ try {
   });
   await settled(page);
   await findings.waitFor({ state: 'detached' });
-  await expectAgentsHints(page, [], ['V:']);
+  await expectPageHints(page, [], ['V:']);
   await page.evaluate(async (reports) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const tasks = useStore.getState().tasks as Task[];
@@ -789,7 +789,7 @@ try {
   }, reports);
   await settled(page);
   // Back, it starts collapsed.
-  await expectAgentsHints(page, ['V: show reports']);
+  await expectPageHints(page, ['V: show reports']);
   assert.equal(await findings.count(), 0, 'a returning report starts collapsed');
   await pressKey(page, 'V');
   await findings.waitFor();
@@ -813,7 +813,7 @@ try {
     });
   });
   await settled(page);
-  await expectAgentsHints(page, ['V: show reports']);
+  await expectPageHints(page, ['V: show reports']);
   await findings.waitFor({ state: 'detached' });
   await detail.getByText('Decided and noted it.').waitFor();
   // Every step taken shows how long it took.
@@ -1008,7 +1008,7 @@ try {
     await changes.waitFor({ state: 'hidden' });
     await page.goBack();
     await detail.waitFor();
-    await page.locator('[data-agents-view] [data-agent-section="detail"]').focus();
+    await page.locator('[data-pages-view] [data-agent-section="detail"]').focus();
     await settled(page);
   };
   await backToTask();
@@ -1226,13 +1226,13 @@ try {
   await page.locator('[data-task-row="2"]').click();
   await page.waitForURL(/\/tasks\/2$/);
   // Needs you leaves out a canceled task, which Tasks lists.
-  await page.locator('a[data-agents-page="needs-you"]').click();
+  await page.locator('a[data-nav-page="needs-you"]').click();
   await page.waitForURL(/\/needs-you$/);
-  await page.locator('[data-agents-title]').getByText('Needs you').waitFor();
+  await page.locator('[data-page-title]').getByText('Needs you').waitFor();
   assert.equal(await page.locator('[data-task-row="2"]').count(), 0, 'Needs you lists a canceled task');
   await page.goBack();
   await page.waitForURL(/\/tasks\/2$/);
-  await page.locator('a[data-agents-page="usage"]').click();
+  await page.locator('a[data-nav-page="usage"]').click();
   await page.waitForURL(/\/usage$/);
   await page.goBack();
   await page.waitForURL(/\/tasks\/2$/);
@@ -1374,7 +1374,7 @@ try {
   await moreDescription.click();
   await showsLines(4, 'the description did not expand');
   // From the view's background too.
-  await page.locator('[data-agents-view]').focus();
+  await page.locator('[data-pages-view]').focus();
   await page.keyboard.press('k');
   await detailShown(3);
   // Focus moves into the list, so Tab reaches the tab's controls.
@@ -1808,7 +1808,7 @@ try {
     .sort((a, b) => b - a);
   await openTasks(`/tasks/${finishedIds[19]}`);
   assert.equal(await finishedRows.count(), 20);
-  await page.locator('[data-agents-view]').focus();
+  await page.locator('[data-pages-view]').focus();
   await page.keyboard.press('j');
   await until(async () => (await finishedRows.count()) >= 40, 'Down never rendered more finished tasks');
   await waitForAsync(page, async (id) => !!document.activeElement?.closest(`[data-task-row="${id}"]`), finishedIds[20]);
@@ -1930,8 +1930,8 @@ try {
   // Page keys don't reach the focused chat, so the footer hides their hints, keeping its size.
   await waitForAsync(page, () => !!document.activeElement?.closest('[data-task-agent]'));
   await settled(page);
-  const footerHints = page.locator('[data-agents-view] [data-agents-hints]');
-  assert.equal(await footerHints.getAttribute('data-agents-hints-hidden'), 'true', 'hints hide in the chat');
+  const footerHints = page.locator('[data-pages-view] [data-page-hints]');
+  assert.equal(await footerHints.getAttribute('data-page-hints-hidden'), 'true', 'hints hide in the chat');
   assert(!(await footerHints.isVisible()), 'hidden hints are invisible');
   await chatAgent.getByRole('button', { name: 'Show the terminal' }).click();
   await chatAgent.locator('[data-pane-terminal]').waitFor();
@@ -1983,9 +1983,9 @@ try {
   // Keyboard alone: the Tasks page's keys act on the selected task as its state allows, and the footer says which.
   {
     const press = (key: string) => pressKey(page, key);
-    const hints = page.locator('[data-agents-view] [data-agents-hints]');
-    const hinted = () => agentsHints(page);
-    const expectHints = (want: string[], not: string[]) => expectAgentsHints(page, want, not);
+    const hints = page.locator('[data-pages-view] [data-page-hints]');
+    const hinted = () => pageHints(page);
+    const expectHints = (want: string[], not: string[]) => expectPageHints(page, want, not);
     const focused = (selector: string) => focusMatches(page, selector);
     const phaseOf = async (id: number) => (await tasks(page)).find((t) => t.id === id)?.phase;
     const confirm = page.getByRole('alertdialog');
@@ -2004,7 +2004,7 @@ try {
       useStore.getState().navigateFn('/tasks');
     });
     await page.locator(`[data-task-row="${newest}"]`).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
 
     // / filters; while it has focus, the footer shows only its own keys.
     await press('/');
@@ -2014,7 +2014,7 @@ try {
     await expectHints(['tab: results', 'down: results', 'esc: clear filter'], ['s:', 'd:', 'n:', 'up']);
     assert.equal((await hinted()).filter((key) => key.startsWith('down')).length, 1, 'one Down hint');
     // Shown first without an address, the newest draft is deleted from the view: its neighbor takes over.
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await press('d');
     await confirm.getByText(`Delete draft T${newest}?`).waitFor();
     await press('y');
@@ -2087,7 +2087,7 @@ try {
     await confirm.locator('button:enabled', { hasText: 'Remove worktree' }).waitFor();
     await press('y');
     await poll(
-      async () => !(await page.locator('[data-agents-view] [data-agents-hints]').innerText()).includes('clean up'),
+      async () => !(await page.locator('[data-pages-view] [data-page-hints]').innerText()).includes('clean up'),
       {
         message: 'x cleaned it up',
       },
@@ -2146,7 +2146,7 @@ try {
       useStore.getState().navigateFn(`/needs-you/${id}`);
     }, needing[1]);
     await page.locator(`[data-task-detail="${needing[1]}"]`).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await press('j');
     await press('k');
     assert.match(page.url(), new RegExp(`/needs-you/${needing[1]}$`));
@@ -2278,7 +2278,7 @@ try {
       useStore.getState().navigateFn('/tasks');
     });
     await page.locator('[data-task-list]').waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     const rowIds = await page
       .locator('[data-task-row]')
@@ -2361,7 +2361,7 @@ try {
       useStore.getState().navigateFn('/tasks');
     });
     await page.locator(`[data-task-row="${held}"]`).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await press('/');
     await page.keyboard.type('Keys detail');
     await settled(page);
@@ -2396,7 +2396,7 @@ try {
     const read = () => (existsSync(input) ? readFileSync(input, 'utf8') : '');
     await press('i');
     assert(await focused(`[data-task-agent="${heldPane}"] *`), 'i focuses the terminal');
-    assert.equal(await hints.getAttribute('data-agents-hints-hidden'), 'true');
+    assert.equal(await hints.getAttribute('data-page-hints-hidden'), 'true');
     assert.equal(await agentHeight(), height, 'i keeps the terminal’s size');
     await page.keyboard.type('typed-by-keys');
     await settled(page);
@@ -2406,7 +2406,7 @@ try {
     await page.keyboard.press('Escape');
     await settled(page);
     assert(await focused('[data-agent-section="detail"]'), 'a double esc returns to the detail');
-    assert.equal(await hints.getAttribute('data-agents-hints-hidden'), null);
+    assert.equal(await hints.getAttribute('data-page-hints-hidden'), null);
     assert.equal(await agentHeight(), height, 'coming back keeps the terminal’s size');
     await expectActionKeys(page);
     // Back in, what's typed next follows the one esc the agent got.

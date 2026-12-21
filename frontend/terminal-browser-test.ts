@@ -439,17 +439,17 @@ try {
   }
   console.log('PASS Go to and recent windows return focus to the active pane');
 
-  // prefix + a toggles the Agents view, which takes the keys, and back to the same pane.
+  // prefix + a toggles the pages, which takes the keys, and back to the same pane.
   const panesUrl = new URL(page.url()).pathname;
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
   await page.waitForURL(/\/tasks$/);
-  await page.waitForFunction(() => document.activeElement?.closest('[data-agents-view]'));
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
   await page.waitForURL((url) => url.pathname === panesUrl);
   await paneFocused();
-  // A pane key isn't the Agents view's: it stays, and the panes don't change.
+  // A pane key isn't the pages': it stays, and the panes don't change.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
   await page.waitForURL((u) => isPagePath(u.pathname));
@@ -466,13 +466,13 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   // Closing a modal over the view gives it the keys back.
-  await page.waitForFunction(() => document.activeElement?.closest('[data-agents-view]'));
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
   await page.keyboard.press('Control+a');
   await page.keyboard.press('s');
   await page.waitForFunction(() => document.activeElement?.closest('dialog[open]'));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-  await page.waitForFunction(() => document.activeElement?.closest('[data-agents-view]'));
+  await page.waitForFunction(() => document.activeElement?.closest('[data-pages-view]'));
   // The recent windows view is a mode of the panes, which the palette goes back to.
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
@@ -497,7 +497,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForURL((url) => url.pathname === panesUrl);
   await page.waitForFunction(() => document.querySelectorAll('[data-pane-id]').length === 3);
-  console.log('PASS prefix + a toggles the Agents view, and pane actions return to the panes');
+  console.log('PASS prefix + a toggles the pages, and pane actions return to the panes');
 } finally {
   await browser.close();
 }

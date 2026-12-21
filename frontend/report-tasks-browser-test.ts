@@ -120,7 +120,7 @@ try {
   await accept.click();
   await received.promise;
   assert.equal(await accept.getAttribute('aria-busy'), 'true', 'Accept must load while its request runs');
-  await page.locator('a[data-agents-page="epics"]').click();
+  await page.locator('a[data-nav-page="epics"]').click();
   await page.waitForURL(/\/epics$/);
   await settled(page);
   resume.resolve();

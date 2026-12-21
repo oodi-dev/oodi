@@ -300,7 +300,7 @@ can bookmark one:
 | `/live`              | Live agents                             |
 | `/usage`             | Usage and plan limits                   |
 
-`start-view = "agents"` opens the page you showed last (Tasks at first) when
+`start-view = "page"` opens the page you showed last (Tasks at first) when
 the address names no session or page, such as when you open oodi at `/`.
 
 ### Keys
@@ -347,7 +347,7 @@ Each page lists its own:
 | The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
 
 The prefix keys that go to a page or create something are in
-[Key bindings](../configuration/keybindings.md#agents).
+[Key bindings](../configuration/keybindings.md#pages).
 
 ### Sessions
 
@@ -378,7 +378,7 @@ can't be killed.
 | `m` | Rename the session |
 | `x` | Kill the session (asks first) |
 
-The page opens on the window you showed last. `agents-sessions` in `[keys]`
+The page opens on the window you showed last. `page-sessions` in `[keys]`
 binds a key to it.
 
 ### Live agents

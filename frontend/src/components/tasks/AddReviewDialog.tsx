@@ -71,7 +71,7 @@ export function AddReviewDialog({ task, onClose, add }: Props) {
       {...dialogSize('S')}
       onKeyDown={(e: React.KeyboardEvent) => {
         if (layerTakesEscape(e)) return;
-        // React bubbles portal events to the Agents view's handler.
+        // React bubbles portal events to the pages' handler.
         e.stopPropagation();
         if (e.key === 'Escape') {
           e.preventDefault();

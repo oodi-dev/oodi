@@ -47,7 +47,7 @@ import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../..
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The workspace the URL selects. */
   selectedId: number | null;
@@ -155,7 +155,7 @@ interface WorkspacesCtx {
   showDetail: boolean;
 }
 
-/** Workspaces in the Agents view: worktrees and windows oodi tracks, standalone ones and tasks'. */
+/** The Workspaces page: worktrees and windows oodi tracks, standalone ones and tasks'. */
 export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect, onNew }: Props) {
   const navigate = useNavigate();
   const workspaces = useStore((s) => s.workspaces);
@@ -652,7 +652,7 @@ export function WorkspacesView({ send, request, onGoToPane, selectedId, onSelect
         const root = rootRef.current;
         const active = document.activeElement;
         if (!root || (active && root.contains(active) && active !== root)) return;
-        if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+        if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
         const to = sectionNamed('list') ?? sectionNamed('detail');
         if (to) focusSection(to);
       }),

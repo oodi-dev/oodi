@@ -12,7 +12,7 @@ import { describeProgram } from '../lib/workspaces';
 import type { RunningProgram } from '../generated/protocol';
 
 /**
- * The Agents view's confirmation: `y` confirms, `n` and `esc` refuse, and
+ * The pages' confirmation: `y` confirms, `n` and `esc` refuse, and
  * focus starts on refusing, so Enter is safe. `option` adds a checkbox, whose
  * value `onConfirm` gets; `lookup` holds confirming until the programs it found
  * are shown, which `onConfirm` gets too.
@@ -70,7 +70,7 @@ export function ConfirmDialog({
       {...dialogSize('S')}
       onKeyDown={(e: React.KeyboardEvent) => {
         if (layerTakesEscape(e)) return;
-        // React bubbles portal events to the Agents view's handler.
+        // React bubbles portal events to the pages' handler.
         e.stopPropagation();
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.key === 'Escape' || e.key === 'n') {

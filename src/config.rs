@@ -160,20 +160,20 @@ pub fn parse_prefix(value: &str) -> Result<String, String> {
 }
 
 /// Actions `[keys]` binds with no default bind, besides those in
-/// `DEFAULT_BINDS`. With `AGENTS_BINDS`, they are every action `runAction`
+/// `DEFAULT_BINDS`. With `PAGE_BINDS`, they are every action `runAction`
 /// (`useKeybindings.ts`) handles. Which view each belongs to is
-/// `SHARED_ACTIONS` (both), `AGENTS_BINDS` (Agents), else Panes.
+/// `SHARED_ACTIONS` (both), `PAGE_BINDS` (pages), else windows.
 const UNBOUND_ACTIONS: &[&str] = &[
-    "agents-needs-you",
-    "agents-epics",
-    "agents-tasks",
-    "agents-workspaces",
-    "agents-sessions",
-    "agents-live",
-    "agents-usage",
+    "page-needs-you",
+    "page-epics",
+    "page-tasks",
+    "page-workspaces",
+    "page-sessions",
+    "page-live",
+    "page-usage",
     "kill-session",
     "last-window",
-    "panes",
+    "return-to-window",
     "choose-tree",
     "choose-colors",
     "choose-appearance",
@@ -236,18 +236,18 @@ const UNBOUND_ACTIONS: &[&str] = &[
     "editor-toggle-line-blame",
 ];
 
-/// Actions that mean the same in both views. They are bound in `[keys]`, and
-/// the Agents view looks them up there after `[agents-keys]`.
+/// Actions that mean the same in windows and on pages. They are bound in
+/// `[keys]`, and pages look them up there after `[page-keys]`.
 const SHARED_ACTIONS: &[&str] = &[
-    "agents",
-    "panes",
-    "agents-needs-you",
-    "agents-epics",
-    "agents-tasks",
-    "agents-workspaces",
-    "agents-sessions",
-    "agents-live",
-    "agents-usage",
+    "toggle-page",
+    "return-to-window",
+    "page-needs-you",
+    "page-epics",
+    "page-tasks",
+    "page-workspaces",
+    "page-sessions",
+    "page-live",
+    "page-usage",
     "command-palette",
     "list-keys",
     "toggle-key-overlay",
@@ -269,27 +269,27 @@ const SHARED_ACTIONS: &[&str] = &[
     "shut-down-vscode",
 ];
 
-/// Actions of the Agents view: the ones `[agents-keys]` binds. They are
-/// Panes actions too, bound separately in `[keys]`.
-const AGENTS_ACTIONS: &[&str] = &["new-epic", "new-task", "new-workspace", "new-chat"];
+/// Page actions: the ones `[page-keys]` binds. They are window actions
+/// too, bound separately in `[keys]`.
+const PAGE_ACTIONS: &[&str] = &["new-epic", "new-task", "new-workspace", "new-chat"];
 
-/// The Agents view's default keys: key -> action. Besides `AGENTS_ACTIONS`,
-/// they bind the shared page actions, which `[keys]` moves in both views.
-const AGENTS_BINDS: &[(&str, &str)] = &[
-    ("n", "agents-needs-you"),
-    ("e", "agents-epics"),
-    ("t", "agents-tasks"),
-    ("w", "agents-workspaces"),
-    ("l", "agents-live"),
-    ("u", "agents-usage"),
+/// The pages' default keys: key -> action. Besides `PAGE_ACTIONS`,
+/// they bind the shared page actions, which `[keys]` moves for windows and pages.
+const PAGE_BINDS: &[(&str, &str)] = &[
+    ("n", "page-needs-you"),
+    ("e", "page-epics"),
+    ("t", "page-tasks"),
+    ("w", "page-workspaces"),
+    ("l", "page-live"),
+    ("u", "page-usage"),
     ("E", "new-epic"),
     ("T", "new-task"),
     ("W", "new-workspace"),
     ("A", "new-chat"),
 ];
 
-fn agents_action(action: &str) -> bool {
-    AGENTS_ACTIONS.contains(&action)
+fn page_action(action: &str) -> bool {
+    PAGE_ACTIONS.contains(&action)
 }
 
 /// Whether `action` is a keybinding action, including any
@@ -347,21 +347,21 @@ fn check_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
     }
 }
 
-/// Validate `[agents-keys]`: Agents actions only; shared ones are bound in `[keys]`.
-fn agents_keys<'de, D: Deserializer<'de>>(
+/// Validate `[page-keys]`: Agents actions only; shared ones are bound in `[keys]`.
+fn page_keys<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
     let keys = BTreeMap::<String, String>::deserialize(deserializer)?;
-    check_agents_keys(&keys).map_err(D::Error::custom)?;
+    check_page_keys(&keys).map_err(D::Error::custom)?;
     Ok(keys)
 }
 
-fn check_agents_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
-    match keys.keys().find(|action| !agents_action(action)) {
+fn check_page_keys(keys: &BTreeMap<String, String>) -> Result<(), String> {
+    match keys.keys().find(|action| !page_action(action)) {
         Some(action) if SHARED_ACTIONS.contains(&action.as_str()) => Err(format!(
-            "agents-keys: {action} is shared by both views; bind it in [keys]"
+            "page-keys: {action} is shared by windows and pages; bind it in [keys]"
         )),
-        Some(action) => Err(format!("agents-keys: unknown action {action:?}")),
+        Some(action) => Err(format!("page-keys: unknown action {action:?}")),
         None => Ok(()),
     }
 }
@@ -869,11 +869,11 @@ pub enum SessionSort {
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub enum StartView {
-    /// The last session's panes (default).
+    /// The last session's active window (default).
     #[default]
-    Panes,
+    Window,
     /// The page shown last.
-    Agents,
+    Page,
 }
 
 /// Sort order for a session's window tabs.
@@ -1195,7 +1195,7 @@ impl Default for ForgeConfig {
     }
 }
 
-/// `[tasks]`: tasks in the Agents view, carried out by coding agents in their own
+/// `[tasks]`: tasks on the Tasks page, carried out by coding agents in their own
 /// worktree and reviewed in stages.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
@@ -1728,11 +1728,11 @@ pub struct FileConfig {
     pub gitlab: ForgeConfig,
     /// Pull request and CI status on panes in Gitea repos.
     pub gitea: ForgeConfig,
-    /// Tasks in the Agents view.
+    /// Tasks on the Tasks page.
     pub tasks: TasksConfig,
-    /// Workspaces in the Agents view.
+    /// Workspaces on the Workspaces page.
     pub workspaces: WorkspacesConfig,
-    /// Epics in the Agents view.
+    /// Epics on the Epics page.
     pub epics: EpicsConfig,
     /// Agents as chats.
     pub chat: ChatConfig,
@@ -1757,9 +1757,9 @@ pub struct FileConfig {
     /// Per-action key overrides: action name (kebab-case) -> key string.
     #[serde(deserialize_with = "keys")]
     pub keys: BTreeMap<String, String>,
-    /// The Agents view's key overrides: action name -> key string.
-    #[serde(rename = "agents-keys", deserialize_with = "agents_keys")]
-    pub agents_keys: BTreeMap<String, String>,
+    /// The pages' key overrides: action name -> key string.
+    #[serde(rename = "page-keys", deserialize_with = "page_keys")]
+    pub page_keys: BTreeMap<String, String>,
     /// Keys without the prefix (tmux `bind -n`): action name -> canonical key.
     #[serde(rename = "root-keys", deserialize_with = "root_keys")]
     pub root_keys: BTreeMap<String, String>,
@@ -1850,7 +1850,7 @@ impl Default for FileConfig {
             languages: Vec::new(),
             window_grid_count: Some(DEFAULT_WINDOW_GRID_COUNT),
             keys: BTreeMap::new(),
-            agents_keys: BTreeMap::new(),
+            page_keys: BTreeMap::new(),
             root_keys: BTreeMap::new(),
             popup: Vec::new(),
             terminal: TerminalOptions::default(),
@@ -2629,14 +2629,14 @@ pub struct FontEntry {
 pub struct ClientConfig {
     pub prefix: String,
     pub binds: Vec<Bind>,
-    /// The Agents view's whole second-key table: `[agents-keys]` and the
-    /// shared actions of `[keys]` over the defaults. `binds` is the Panes view's.
-    pub agents_binds: Vec<Bind>,
-    /// Actions that mean the same in both views, bound in `[keys]`.
+    /// The pages' whole second-key table: `[page-keys]` and the shared
+    /// actions of `[keys]` over the defaults. `binds` is the windows'.
+    pub page_binds: Vec<Bind>,
+    /// Actions that mean the same in windows and on pages, bound in `[keys]`.
     pub shared_actions: Vec<String>,
-    /// Actions of the Agents view (`[agents-keys]`). Others, but shared ones,
-    /// are the Panes view's: running one from Agents shows Panes first.
-    pub agents_actions: Vec<String>,
+    /// Page actions (`[page-keys]`). Others, but shared ones, are window
+    /// actions: running one from a page shows the last window first.
+    pub page_actions: Vec<String>,
     /// `[root-keys]`: keys that run their action without the prefix.
     pub root_binds: Vec<Bind>,
     /// The configured shell for new panes, or `null` for `default_shell`.
@@ -2649,13 +2649,13 @@ pub struct ClientConfig {
     pub cli_shell: Option<String>,
     /// Exact `[keys]` overrides from config.toml. `binds` is the effective table.
     pub keys: BTreeMap<String, String>,
-    /// Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
-    pub agents_keys: BTreeMap<String, String>,
+    /// Exact `[page-keys]` overrides. `page_binds` is the effective table.
+    pub page_keys: BTreeMap<String, String>,
     /// The built-in second-key defaults before overrides, for Settings to
-    /// resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+    /// resolve its draft as `resolve_table` does: `[keys]`' and the pages'.
     pub default_binds: Vec<Bind>,
-    pub agents_default_binds: Vec<Bind>,
-    /// Extra Panes keys for actions already bound (hjkl), each added only
+    pub page_default_binds: Vec<Bind>,
+    /// Extra window keys for actions already bound (hjkl), each added only
     /// while no other bind has its key.
     pub alias_binds: Vec<Bind>,
     /// `[[popup]]` bindings; `binds` maps their keys to `popup-<index>`.
@@ -2837,7 +2837,7 @@ pub struct ClientConfig {
 /// Canonical tmux-style default binds: (key, action). Actions map 1:1 to a
 /// frontend handler. Note `0-9` window-select is special-cased in the frontend
 /// and intentionally absent here, as are `kill-session`, `last-window`,
-/// `panes`, `editor-native`, `editor-neovim`, `editor-vscode`, `shut-down-neovim`,
+/// `return-to-window`, `editor-native`, `editor-neovim`, `editor-vscode`, `shut-down-neovim`,
 /// `shut-down-vscode`, `toggle-chat`, and the native editor's `editor-*` commands (quick
 /// open, language server, and Git commands; unbound by default).
 const DEFAULT_BINDS: &[(&str, &str)] = &[
@@ -2875,7 +2875,7 @@ const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("Backspace", "parent"),
     (">", "location-menu"),
     ("w", "recent-windows"),
-    ("a", "agents"),
+    ("a", "toggle-page"),
     ("T", "new-task"),
     (")", "next-session"),
     ("(", "prev-session"),
@@ -3209,17 +3209,17 @@ pub fn generate_config_toml() -> String {
             format!("# {action} = \"{escaped}\"\n")
         })
         .collect();
-    let mut agents_binds: Vec<(&str, &str)> = AGENTS_BINDS.to_vec();
-    agents_binds.sort_by_key(|(_, action)| *action);
+    let mut page_binds: Vec<(&str, &str)> = PAGE_BINDS.to_vec();
+    page_binds.sort_by_key(|(_, action)| *action);
     let line = |(key, action): &(&str, &str)| format!("# {action} = \"{key}\"\n");
-    let agents_keys_lines: String = agents_binds
+    let page_keys_lines: String = page_binds
         .iter()
-        .filter(|(_, action)| agents_action(action))
+        .filter(|(_, action)| page_action(action))
         .map(line)
         .collect();
-    let agents_pages_lines: String = agents_binds
+    let page_actions_lines: String = page_binds
         .iter()
-        .filter(|(_, action)| !agents_action(action))
+        .filter(|(_, action)| !page_action(action))
         .map(line)
         .collect();
 
@@ -3328,9 +3328,9 @@ pub fn generate_config_toml() -> String {
 # "alphabetical" = sorted by name.
 # window-sort = "created"
 
-# What a bare address (/) opens: "panes" = the last session's panes
-# (default), "agents" = the page shown last (Tasks at first).
-# start-view = "panes"
+# What a bare address (/) opens: "window" = the last session's active window
+# (default), "page" = the page shown last (Tasks at first).
+# start-view = "window"
 
 # The editor prefix + e, prefix + [, the file browser, and Git mode open.
 # "native" = oodi's own editor (default),
@@ -3365,12 +3365,12 @@ pub fn generate_config_toml() -> String {
 {keys_lines}
 # The pages are shared actions, unbound in windows. On pages they default
 # to these keys; setting one in [keys] moves it in windows too.
-{agents_pages_lines}
+{page_actions_lines}
 # Pages' own actions, after the prefix. On pages, keys set here come first,
 # then keys of shared actions set in [keys], then the defaults. A key bound
 # to nothing does nothing on pages.
-# [agents-keys]
-{agents_keys_lines}
+# [page-keys]
+{page_keys_lines}
 # Keys that run an action without the prefix, like tmux's `bind -n`, in the
 # same notation as the prefix. None by default: these keys never reach programs
 # in panes, and C-h/j/k/l are Backspace, newline, kill-line, and clear-screen
@@ -3756,14 +3756,14 @@ fn default_table(table: &[(&str, &str)]) -> Vec<Bind> {
         .collect()
 }
 
-/// The Agents view's table: `[agents-keys]`, then `[keys]`' shared actions,
-/// over the Agents defaults, then the shared actions' `[keys]` defaults.
-fn resolve_agents_binds(file: &FileConfig) -> Vec<Bind> {
+/// The pages' table: `[page-keys]`, then `[keys]`' shared actions,
+/// over the page defaults, then the shared actions' `[keys]` defaults.
+fn resolve_page_binds(file: &FileConfig) -> Vec<Bind> {
     let shared = |action: &str| SHARED_ACTIONS.contains(&action);
     resolve_table(
-        overrides(&file.agents_keys, agents_action)
+        overrides(&file.page_keys, page_action)
             .chain(overrides(&file.keys, shared))
-            .chain(defaults(AGENTS_BINDS, |_| true))
+            .chain(defaults(PAGE_BINDS, |_| true))
             .chain(defaults(DEFAULT_BINDS, shared))
             .collect(),
     )
@@ -3932,9 +3932,9 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
             .clone()
             .unwrap_or_else(|| DEFAULT_PREFIX.to_string()),
         binds,
-        agents_binds: resolve_agents_binds(file),
+        page_binds: resolve_page_binds(file),
         shared_actions: SHARED_ACTIONS.iter().map(|a| a.to_string()).collect(),
-        agents_actions: AGENTS_ACTIONS.iter().map(|a| a.to_string()).collect(),
+        page_actions: PAGE_ACTIONS.iter().map(|a| a.to_string()).collect(),
         root_binds: file
             .root_keys
             .iter()
@@ -3948,9 +3948,9 @@ pub fn resolve_binds(file: &FileConfig, system: ColorMode) -> ClientConfig {
         shells: crate::shell::installed(),
         cli_shell: None,
         keys: file.keys.clone(),
-        agents_keys: file.agents_keys.clone(),
+        page_keys: file.page_keys.clone(),
         default_binds: default_table(DEFAULT_BINDS),
-        agents_default_binds: default_table(AGENTS_BINDS),
+        page_default_binds: default_table(PAGE_BINDS),
         alias_binds: default_table(VI_BINDS),
         popups: file.popup.clone(),
         log: file.log.clone(),
@@ -4076,8 +4076,8 @@ pub struct ConfigUpdate {
     pub shell: Option<String>,
     pub show_pane_titles: Option<bool>,
     pub keys: Option<BTreeMap<String, String>>,
-    /// `[agents-keys]`.
-    pub agents_keys: Option<BTreeMap<String, String>>,
+    /// `[page-keys]`.
+    pub page_keys: Option<BTreeMap<String, String>>,
     pub session_sort: Option<SessionSort>,
     pub window_sort: Option<WindowSort>,
     pub start_view: Option<StartView>,
@@ -4154,8 +4154,8 @@ impl ConfigUpdate {
         if let Some(keys) = &self.keys {
             check_keys(keys)?;
         }
-        if let Some(keys) = &self.agents_keys {
-            check_agents_keys(keys)?;
+        if let Some(keys) = &self.page_keys {
+            check_page_keys(keys)?;
         }
         Ok(())
     }
@@ -4177,8 +4177,8 @@ impl ConfigUpdate {
                 .get_or_insert_with(BTreeMap::new)
                 .extend(keys.clone());
         }
-        if let Some(keys) = &other.agents_keys {
-            self.agents_keys
+        if let Some(keys) = &other.page_keys {
+            self.page_keys
                 .get_or_insert_with(BTreeMap::new)
                 .extend(keys.clone());
         }
@@ -4363,8 +4363,8 @@ pub fn resolve_with_overrides(
     if let Some(keys) = &overrides.keys {
         file.keys.extend(keys.clone());
     }
-    if let Some(keys) = &overrides.agents_keys {
-        file.agents_keys.extend(keys.clone());
+    if let Some(keys) = &overrides.page_keys {
+        file.page_keys.extend(keys.clone());
     }
     if let Some(session_sort) = &overrides.session_sort {
         file.session_sort = session_sort.clone();
@@ -4766,7 +4766,7 @@ palette:
         assert!(resolved
             .binds
             .iter()
-            .any(|bind| bind.key == "a" && bind.action == "agents"));
+            .any(|bind| bind.key == "a" && bind.action == "toggle-page"));
         assert!(resolved
             .binds
             .iter()
@@ -4808,7 +4808,7 @@ palette:
         assert_eq!(resolved.toolbar_saturate, 1.0);
         assert_eq!(resolved.window_grid_count, 4);
         assert_eq!(resolved.window_sort, WindowSort::Created);
-        assert_eq!(resolved.start_view, StartView::Panes);
+        assert_eq!(resolved.start_view, StartView::Window);
         assert_eq!(resolved.session_sort, SessionSort::Mru);
         assert_eq!(resolved.editor, Editor::Native);
         assert_eq!(resolved.pane_switch_border.as_deref(), Some("wipe"));
@@ -5478,40 +5478,40 @@ opencode-args = ["--auto"]"#
     }
 
     #[test]
-    fn agents_keys_overrides_resolve_and_merge() {
+    fn page_keys_overrides_resolve_and_merge() {
         let mut overrides = ConfigUpdate {
-            agents_keys: Some([("new-task".into(), "x".into())].into()),
+            page_keys: Some([("new-task".into(), "x".into())].into()),
             ..ConfigUpdate::default()
         };
         overrides.merge(&ConfigUpdate {
-            agents_keys: Some([("new-epic".into(), "y".into())].into()),
+            page_keys: Some([("new-epic".into(), "y".into())].into()),
             ..ConfigUpdate::default()
         });
         let config = resolve_with_overrides(&FileConfig::default(), &overrides, ColorMode::Dark);
         let has = |key: &str, action: &str| {
             config
-                .agents_binds
+                .page_binds
                 .iter()
                 .any(|b| b.key == key && b.action == action)
         };
-        assert!(has("x", "new-task") && has("y", "new-epic") && has("t", "agents-tasks"));
+        assert!(has("x", "new-task") && has("y", "new-epic") && has("t", "page-tasks"));
         assert!(!has("T", "new-task"));
-        assert_eq!(config.agents_keys.len(), 2);
+        assert_eq!(config.page_keys.len(), 2);
         // A shared action is refused, as config.toml refuses it.
         assert!(ConfigUpdate {
-            agents_keys: Some([("agents-tasks".into(), "z".into())].into()),
+            page_keys: Some([("page-tasks".into(), "z".into())].into()),
             ..ConfigUpdate::default()
         }
         .validate()
         .unwrap_err()
         .contains("bind it in [keys]"));
-        // Panes keeps its own new-task key.
+        // Windows keep their own new-task key.
         assert!(config
             .binds
             .iter()
             .any(|b| b.key == "T" && b.action == "new-task"));
         assert!(config
-            .agents_default_binds
+            .page_default_binds
             .iter()
             .any(|b| b.key == "T" && b.action == "new-task"));
         assert!(config
@@ -5521,74 +5521,74 @@ opencode-args = ["--auto"]"#
     }
 
     #[test]
-    fn agents_keys_are_validated_and_resolved() {
+    fn page_keys_are_validated_and_resolved() {
         let defaults = resolve_binds(&FileConfig::default(), ColorMode::Dark);
         let has = |binds: &[Bind], key: &str, action: &str| {
             binds.iter().any(|b| b.key == key && b.action == action)
         };
-        assert!(has(&defaults.agents_binds, "t", "agents-tasks"));
-        assert!(has(&defaults.agents_binds, "T", "new-task"));
+        assert!(has(&defaults.page_binds, "t", "page-tasks"));
+        assert!(has(&defaults.page_binds, "T", "new-task"));
         // The table is whole: shared actions' [keys] defaults are in it.
-        assert!(has(&defaults.agents_binds, "a", "agents"));
-        assert!(has(&defaults.agents_binds, ":", "command-palette"));
-        assert!(!defaults.agents_binds.iter().any(|b| b.action == "editor"));
-        assert!(!defaults.binds.iter().any(|b| b.action == "agents-tasks"));
-        assert!(defaults.shared_actions.iter().any(|a| a == "agents-tasks"));
+        assert!(has(&defaults.page_binds, "a", "toggle-page"));
+        assert!(has(&defaults.page_binds, ":", "command-palette"));
+        assert!(!defaults.page_binds.iter().any(|b| b.action == "editor"));
+        assert!(!defaults.binds.iter().any(|b| b.action == "page-tasks"));
+        assert!(defaults.shared_actions.iter().any(|a| a == "page-tasks"));
         assert!(!defaults.shared_actions.iter().any(|a| a == "editor"));
-        assert!(defaults.agents_actions.iter().any(|a| a == "new-task"));
-        // Every default [agents-keys] line parses once uncommented.
+        assert!(defaults.page_actions.iter().any(|a| a == "new-task"));
+        // Every default [page-keys] line parses once uncommented.
         let generated: String = generate_config_toml()
             .lines()
-            .skip_while(|line| *line != "# [agents-keys]")
+            .skip_while(|line| *line != "# [page-keys]")
             .take_while(|line| !line.is_empty())
             .map(|line| format!("{}\n", line.trim_start_matches("# ")))
             .collect();
         let file: FileConfig = toml::from_str(&generated).unwrap();
-        assert_eq!(file.agents_keys.len(), AGENTS_ACTIONS.len());
+        assert_eq!(file.page_keys.len(), PAGE_ACTIONS.len());
 
         // A create action's override moves it, taking its key from a default;
         // membership doesn't follow the keys.
         let file: FileConfig = toml::from_str(
-            "[keys]\nagents-epics = \"e\"\nagents-tasks = \"F2\"\n\n[agents-keys]\nnew-epic = \"T\"\nnew-task = \"Space\"\n",
+            "[keys]\npage-epics = \"e\"\npage-tasks = \"F2\"\n\n[page-keys]\nnew-epic = \"T\"\nnew-task = \"Space\"\n",
         )
         .unwrap();
         let resolved = resolve_binds(&file, ColorMode::Dark);
-        assert!(has(&resolved.agents_binds, "T", "new-epic"));
-        assert!(has(&resolved.agents_binds, " ", "new-task"));
-        assert!(!resolved.agents_binds.iter().any(|b| b.key == "E"));
-        assert_eq!(resolved.agents_actions, defaults.agents_actions);
-        // A shared action set in [keys] moves in both views, dropping
+        assert!(has(&resolved.page_binds, "T", "new-epic"));
+        assert!(has(&resolved.page_binds, " ", "new-task"));
+        assert!(!resolved.page_binds.iter().any(|b| b.key == "E"));
+        assert_eq!(resolved.page_actions, defaults.page_actions);
+        // A shared action set in [keys] moves for windows and pages, dropping
         // defaults on its key, and only one action keeps a key.
-        for binds in [&resolved.binds, &resolved.agents_binds] {
-            assert!(has(binds, "e", "agents-epics"));
-            assert!(has(binds, "F2", "agents-tasks"));
-            assert!(!has(binds, "t", "agents-tasks"));
+        for binds in [&resolved.binds, &resolved.page_binds] {
+            assert!(has(binds, "e", "page-epics"));
+            assert!(has(binds, "F2", "page-tasks"));
+            assert!(!has(binds, "t", "page-tasks"));
             assert_eq!(binds.iter().filter(|b| b.key == "e").count(), 1);
         }
         assert!(!resolved.binds.iter().any(|b| b.action == "editor"));
         assert!(has(&resolved.binds, "t", "process-view"));
 
-        // Clashing overrides: [agents-keys] wins over [keys], then the
+        // Clashing overrides: [page-keys] wins over [keys], then the
         // alphabetically first action.
         let file: FileConfig = toml::from_str(
-            "[keys]\nagents-live = \"x\"\nchoose-tree = \"y\"\nagents-usage = \"y\"\n\n[agents-keys]\nnew-chat = \"x\"\n",
+            "[keys]\npage-live = \"x\"\nsign-out = \"y\"\npage-usage = \"y\"\n\n[page-keys]\nnew-chat = \"x\"\n",
         )
         .unwrap();
         let resolved = resolve_binds(&file, ColorMode::Dark);
-        assert!(has(&resolved.agents_binds, "x", "new-chat"));
-        assert!(has(&resolved.binds, "x", "agents-live"));
-        for binds in [&resolved.binds, &resolved.agents_binds] {
-            assert!(has(binds, "y", "agents-usage"));
-            assert!(!binds.iter().any(|b| b.action == "choose-tree"));
+        assert!(has(&resolved.page_binds, "x", "new-chat"));
+        assert!(has(&resolved.binds, "x", "page-live"));
+        for binds in [&resolved.binds, &resolved.page_binds] {
+            assert!(has(binds, "y", "page-usage"));
+            assert!(!binds.iter().any(|b| b.action == "sign-out"));
         }
         assert_eq!(bind_key("C-M-space"), "C-M- ");
 
         for (bad, message) in [
             ("editor = \"e\"", "unknown action \"editor\""),
             ("command-palette = \":\"", "bind it in [keys]"),
-            ("agents-tasks = \"t\"", "bind it in [keys]"),
+            ("page-tasks = \"t\"", "bind it in [keys]"),
         ] {
-            let Err(err) = toml::from_str::<FileConfig>(&format!("[agents-keys]\n{bad}\n")) else {
+            let Err(err) = toml::from_str::<FileConfig>(&format!("[page-keys]\n{bad}\n")) else {
                 panic!("{bad} parsed");
             };
             assert!(err.to_string().contains(message), "{err}");
@@ -5714,12 +5714,12 @@ opencode-args = ["--auto"]"#
         }
         for action in DEFAULT_BINDS
             .iter()
-            .chain(AGENTS_BINDS)
+            .chain(PAGE_BINDS)
             .map(|(_, a)| *a)
             .chain(UNBOUND_ACTIONS.iter().copied())
             .chain(SHARED_ACTIONS.iter().copied())
         {
-            // `[keys]` binds every action, so palettes and Panes reach them.
+            // `[keys]` binds every action, so palettes and windows reach them.
             assert!(known_action(action), "[keys] can't bind {action}");
             assert!(
                 frontend.iter().any(|a| a == action) || action.starts_with("resize-pane-"),
@@ -5753,7 +5753,7 @@ opencode-args = ["--auto"]"#
                 keys: Some(keys),
                 session_sort: Some(SessionSort::Alphabetical),
                 window_sort: Some(WindowSort::Alphabetical),
-                start_view: Some(StartView::Agents),
+                start_view: Some(StartView::Page),
                 editor: Some(Editor::Pane),
                 vim_mode: Some(true),
                 virtual_text: Some(true),
@@ -5785,7 +5785,7 @@ opencode-args = ["--auto"]"#
         );
         assert_eq!(resolved.session_sort, SessionSort::Alphabetical);
         assert_eq!(resolved.window_sort, WindowSort::Alphabetical);
-        assert_eq!(resolved.start_view, StartView::Agents);
+        assert_eq!(resolved.start_view, StartView::Page);
         assert_eq!(resolved.editor, Editor::Pane);
         assert!(resolved.vim_mode);
         assert!(resolved.virtual_text);

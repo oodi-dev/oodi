@@ -127,17 +127,17 @@ import { AgentSplit } from './AgentSplit';
 import { EpicBadge } from './EpicBadge';
 import { TaskGroups } from './TaskGroups';
 import { RouterLink } from '../RouterLink';
-import { agentsTabPath, epicPath, taskPath, workspacePath } from '../../lib/views';
+import { pagePath, epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
 
 /** The page's filter: in the view, or in the location bar on wider screens. */
-const PAGE_FILTERS = '[data-agents-view] [data-agent-filter], [data-location-actions] [data-agent-filter]';
+const PAGE_FILTERS = '[data-pages-view] [data-agent-filter], [data-location-actions] [data-agent-filter]';
 
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The task the URL selects. */
   selectedId: number | null;
@@ -149,7 +149,7 @@ interface Props {
   onLayoutChange: (layout: TasksLayout) => void;
   /** Opens the New dialog. */
   onNew: (request: NewRequest) => void;
-  /** The text filter; wider screens edit it in the Agents view's header (`TasksFilter`). */
+  /** The text filter; wider screens edit it in the location bar or the page's header (`TasksFilter`). */
   filter: string;
   onFilterChange: (filter: string) => void;
   /** Lists only the tasks that need the user (the Needs you page). */
@@ -260,11 +260,11 @@ export function useNow(intervalMs: number | null) {
   return now;
 }
 
-/** Focuses the first section of the shown page (the list or timeline), else the Agents view. */
+/** Focuses the first section of the shown page (the list or timeline), else the pages. */
 function focusPageSection(from: Element) {
-  // The location bar's filter is outside the view (`data-agents-view` is set only while it's shown).
+  // The location bar's filter is outside the view (`data-pages-view` is set only while it's shown).
   const view =
-    from.closest<HTMLElement>('[data-agents-view]') ?? document.querySelector<HTMLElement>('[data-agents-view]');
+    from.closest<HTMLElement>('[data-pages-view]') ?? document.querySelector<HTMLElement>('[data-pages-view]');
   const panel = [...(view?.querySelectorAll<HTMLElement>('[data-tab-panel]') ?? [])].find((el) => el.checkVisibility());
   const section = [...(panel?.querySelectorAll<HTMLElement>('[data-agent-section]') ?? [])].find((el) =>
     el.checkVisibility(),
@@ -393,7 +393,7 @@ const can = (ability: keyof TaskAbilities, type: TaskAction['type']) => (ctx: Ta
   );
 };
 
-/** Tasks in the Agents view: what each is doing, what it waits on, and its steps. */
+/** The Tasks page: what each is doing, what it waits on, and its steps. */
 export function TasksView({
   send,
   request,
@@ -1415,7 +1415,7 @@ export function TasksView({
           const root = rootRef.current;
           const active = document.activeElement;
           if (!root || (active && root.contains(active))) return;
-          if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+          if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
           if (neighbor) focusTask(neighbor.id);
           else focusMain();
         }),
@@ -1428,7 +1428,7 @@ export function TasksView({
       if (!tasksLoaded || gone.current === selectedId) return;
       gone.current = selectedId;
       if (needsYou)
-        navigate(tasks.some((task) => task.id === selectedId) ? taskPath(selectedId) : agentsTabPath('needs-you'), {
+        navigate(tasks.some((task) => task.id === selectedId) ? taskPath(selectedId) : pagePath('needs-you'), {
           replace: true,
         });
       return;

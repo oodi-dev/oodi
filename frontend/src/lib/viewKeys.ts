@@ -1,12 +1,12 @@
 import type { Bind, ClientConfig } from '../generated/protocol';
 import type { KeyView } from '../state/types';
-import { isAgentsPath } from './views';
+import { isPagePath } from './views';
 import { matchesPrefix, parsePrefix } from './prefixKey';
 import { CONFIG_DEFAULTS, getPrefix } from '../state/configDefaults';
 
-/** The Agents view's binds after the prefix: the server resolves the whole table. */
-export function agentsViewBinds(config: ClientConfig | null): Bind[] {
-  return config?.agents_binds ?? [];
+/** The pages' binds after the prefix: the server resolves the whole table. */
+export function pageBinds(config: ClientConfig | null): Bind[] {
+  return config?.page_binds ?? [];
 }
 
 /**
@@ -14,7 +14,7 @@ export function agentsViewBinds(config: ClientConfig | null): Bind[] {
  * prefix itself, since a second prefix sends the prefix instead.
  */
 export function viewBinds(config: ClientConfig | null, view: KeyView): Bind[] {
-  const binds = view === 'agents' ? agentsViewBinds(config) : (config?.binds ?? []);
+  const binds = view === 'pages' ? pageBinds(config) : (config?.binds ?? []);
   const prefix = parsePrefix(getPrefix(config)) ?? parsePrefix(CONFIG_DEFAULTS.prefix)!;
   return binds.filter((bind) => !isPrefixKey(bind.key, prefix));
 }
@@ -34,14 +34,14 @@ export function keyText(key: string): string {
 
 /** The view this tab shows, whose keys apply. */
 export function currentKeyView(): KeyView {
-  return isAgentsPath(window.location.pathname) ? 'agents' : 'panes';
+  return isPagePath(window.location.pathname) ? 'pages' : 'windows';
 }
 
 /**
- * Whether `action` runs in the Agents view, rather than showing Panes first.
+ * Whether `action` runs on a page, rather than showing the last window first.
  * Membership is the action's, whatever keys the tables give it.
  */
-export function runsInAgents(action: string, config: ClientConfig | null): boolean {
+export function runsOnPages(action: string, config: ClientConfig | null): boolean {
   if (!config) return true;
-  return config.shared_actions.includes(action) || config.agents_actions.includes(action);
+  return config.shared_actions.includes(action) || config.page_actions.includes(action);
 }

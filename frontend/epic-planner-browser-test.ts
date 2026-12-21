@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   expectActionKeys,
-  expectAgentsHints,
+  expectPageHints,
   expectEpicScrollClear,
   expectSectionRing,
   launchBrowser,
@@ -259,7 +259,7 @@ try {
     assert(Math.abs(agent.y - whole.y) < 1, JSON.stringify({ agent, whole }));
     assert(Math.abs(agent.y + agent.height - (whole.y + whole.height)) < 1, JSON.stringify({ agent, whole }));
     const checkTasks = async () => {
-      await page.locator('[data-agents-view]').focus();
+      await page.locator('[data-pages-view]').focus();
       await pressKey(page, '1');
       // A populated tab normally gives focus to its selected row.
       await epicPage.locator('[data-agent-section="tasks"]').focus();
@@ -561,9 +561,9 @@ try {
     const section = page.locator(`[data-epic-page="${id}"] [data-epic-planner="failed"]`);
     await section.waitFor({ timeout: 30_000 });
     await section.locator('.astryx-badge[data-variant="error"]', { hasText: 'Planner setup failed' }).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
-    await expectAgentsHints(page, ['r: retry planner setup'], ['p:']);
+    await expectPageHints(page, ['r: retry planner setup'], ['p:']);
     assert((await expectActionKeys(page)).includes('epic-planner-retry'));
     // r sends the epic's start_planner action, which sets the workspace up again.
     await page.evaluate(() => {

@@ -511,7 +511,7 @@ const scripts: Record<Demo, () => Promise<void>> = {
     await pace(3);
   },
 
-  // Three agents in split panes, then the Agents view once Claude waits for
+  // Three agents in split panes, then the pages once Claude waits for
   // permission and Codex is done.
   async agents() {
     await line('claude');
@@ -532,7 +532,7 @@ const scripts: Record<Demo, () => Promise<void>> = {
     await waitFor('claude-blocked', 30);
     await waitFor('codex-done', 30);
     await calm();
-    // The Agents view's live panes, every one shown (o shows one, again all);
+    // Live agents' panes, every one shown (o shows one, again all);
     // then jump to Claude and approve.
     await prefix('a');
     await pace(1);
@@ -647,11 +647,11 @@ const scripts: Record<Demo, () => Promise<void>> = {
   },
 };
 
-// The Agents view's number key for an agent: rows are grouped by state.
+// Live agents' number key for an agent: rows are grouped by state.
 async function agentKey(name: string) {
   const rows = await page.locator('[data-agent-row]').allTextContents();
   const index = rows.findIndex((text) => text.includes(name));
-  assert(index >= 0 && index < 9, `no ${name} row in the Agents view`);
+  assert(index >= 0 && index < 9, `no ${name} row on Live agents`);
   return String(index + 1);
 }
 

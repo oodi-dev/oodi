@@ -64,17 +64,17 @@ describe('location trails', () => {
   });
 
   test('a page, then its item down its path', () => {
-    expect(show(locationCrumbs(ladder, { tab: 'live', taskId: null }, 'p-264'))).toEqual(['[Live agents]']);
-    expect(show(locationCrumbs(ladder, { tab: 'epics', taskId: null, epicId: 38 }, null))).toEqual([
+    expect(show(locationCrumbs(ladder, { page: 'live', taskId: null }, 'p-264'))).toEqual(['[Live agents]']);
+    expect(show(locationCrumbs(ladder, { page: 'epics', taskId: null, epicId: 38 }, null))).toEqual([
       '[Epics]',
       'E38 Revamp UI navigation',
     ]);
-    expect(show(locationCrumbs(ladder, { tab: 'tasks', taskId: 264 }, null))).toEqual([
+    expect(show(locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null))).toEqual([
       '[Tasks]',
       'E38 Revamp UI navigation',
       'T264 Unified navigation frame',
     ]);
-    expect(show(locationCrumbs(ladder, { tab: 'sessions', taskId: null, sessionName: 'oodi' }, null))).toEqual([
+    expect(show(locationCrumbs(ladder, { page: 'sessions', taskId: null, sessionName: 'oodi' }, null))).toEqual([
       '[Sessions]',
     ]);
   });
@@ -91,12 +91,12 @@ describe('up a level', () => {
   });
 
   test('on a page: the crumb before; nothing above the page', () => {
-    const route = { tab: 'tasks' as const, taskId: 264 };
+    const route = { page: 'tasks' as const, taskId: 264 };
     expect(parentRoute(ladder, route, null)).toBe('/epics/38');
     const crumbs = locationCrumbs(ladder, route, null);
     expect(upOf(ladder, crumbs, 1)?.route).toBe('/tasks');
     expect(upOf(ladder, crumbs, 0)).toBeNull();
-    expect(parentRoute(ladder, { tab: 'usage', taskId: null }, null)).toBeNull();
+    expect(parentRoute(ladder, { page: 'usage', taskId: null }, null)).toBeNull();
   });
 });
 
@@ -123,10 +123,10 @@ describe('step menus', () => {
     expect(show(sessions.items)).toEqual(['oodi', 'acme-api']);
     expect(sessions.all).toBeNull();
     expect(sessions.up?.label).toBe('All sessions');
-    const onTasks = crumbMenu(ladder, locationCrumbs(ladder, { tab: 'tasks', taskId: 264 }, null), 1);
+    const onTasks = crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null), 1);
     expect(onTasks.all).toEqual({ label: 'All epics', route: '/epics' });
     expect(onTasks.up?.route).toBe('/tasks');
-    const pages = crumbMenu(ladder, locationCrumbs(ladder, { tab: 'tasks', taskId: 264 }, null), 0);
+    const pages = crumbMenu(ladder, locationCrumbs(ladder, { page: 'tasks', taskId: 264 }, null), 0);
     expect(pages.title).toBe('Pages');
     expect(pages.items).toHaveLength(7);
     expect(pages.up).toBeNull();

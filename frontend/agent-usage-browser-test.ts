@@ -1,7 +1,7 @@
 /** Run with `bun browser-test-stack.ts agent-usage-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
-import { agentsHints, expectActionKeys, expectSectionRing, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
+import { pageHints, expectActionKeys, expectSectionRing, launchBrowser, poll, pressKey, settled, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -107,7 +107,7 @@ const holdLimits = () => {
   limitsHeld = new Promise((resolve) => (release = resolve));
   return release;
 };
-const hintsOf = agentsHints;
+const hintsOf = pageHints;
 // Only the first page logs in; later pages share its cookie.
 let loggedIn = false;
 const prepare = async (page: Page) => {
@@ -212,27 +212,27 @@ try {
   // Without a subscription there is nothing to show, and only an open Usage page polls.
   const saved = limitsReply;
   limitsReply = [];
-  await page.locator('a[data-agents-page="live"]').click();
-  await page.locator('a[data-agents-page="usage"]').click();
+  await page.locator('a[data-nav-page="live"]').click();
+  await page.locator('a[data-nav-page="usage"]').click();
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
   await waitForAsync(page, () => document.querySelector('[data-agent-limits]') === null);
   assert.equal(limitReads, 2);
   limitsReply = saved;
-  await page.locator('a[data-agents-page="live"]').click();
-  await page.locator('a[data-agents-page="usage"]').click();
+  await page.locator('a[data-nav-page="live"]').click();
+  await page.locator('a[data-nav-page="usage"]').click();
   await page.locator('[data-agent-limits]').waitFor();
   // Reopening keeps the last limits while it reads again.
   const releaseReopen = holdLimits();
-  await page.locator('a[data-agents-page="live"]').click();
-  await page.locator('a[data-agents-page="usage"]').click();
+  await page.locator('a[data-nav-page="live"]').click();
+  await page.locator('a[data-nav-page="usage"]').click();
   await page.locator('[data-agent-limits]').waitFor();
   assert.equal(await page.locator('[data-agent-limits-loading]').count(), 0);
   releaseReopen();
   // Reopening after a while shows old limits, then the fresh ones the server read meanwhile, well before a full poll.
   const codexLimits = limitsReply[1];
   limitsReply = [limitsReply[0], { ...codexLimits, age: 600, refreshing: true }];
-  await page.locator('a[data-agents-page="live"]').click();
-  await page.locator('a[data-agents-page="usage"]').click();
+  await page.locator('a[data-nav-page="live"]').click();
+  await page.locator('a[data-nav-page="usage"]').click();
   await page.locator('[data-agent-limit-agent="Codex"] [data-agent-limit-stale]').waitFor();
   const staleReads = limitReads;
   limitsReply = [
@@ -352,7 +352,7 @@ try {
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
   // Tab moves on from a Usage control, while the Tab hint still changes the view.
-  const selectedView = () => page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page');
+  const selectedView = () => page.locator('[data-nav-page][aria-current="page"]').getAttribute('data-nav-page');
   await page.getByRole('radio', { checked: true }).first().click();
   await page.keyboard.press('Tab');
   assert.equal(await selectedView(), 'usage');
@@ -360,7 +360,7 @@ try {
   await page.keyboard.press('Escape');
   await settled(page);
   for (const next of ['needs-you', 'epics', 'tasks', 'workspaces', 'sessions', 'live', 'usage']) {
-    await page.locator('[data-agents-hints]').getByText('next page', { exact: true }).click();
+    await page.locator('[data-page-hints]').getByText('next page', { exact: true }).click();
     assert.equal(await selectedView(), next);
   }
   await page.getByRole('table', { name: 'Agent usage by pane' }).waitFor();
@@ -425,7 +425,7 @@ try {
   assert.equal(await stroke('codex-test'), codexColor);
   await page.getByRole('button', { name: 'All agents', exact: true }).click();
   await step('keys', async () => {
-    const view = page.locator('[data-agents-view]');
+    const view = page.locator('[data-pages-view]');
     const press = (key: string) => pressKey(page, key);
     const hinted = () => hintsOf(page);
     const focusName = () =>
@@ -535,7 +535,7 @@ try {
       tabHints.push((await hinted()).find((key) => key?.startsWith('tab:')));
       const stop = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
-        if (!el || el.matches('[data-agents-view]')) return null;
+        if (!el || el.matches('[data-pages-view]')) return null;
         const style = getComputedStyle(el);
         const visible =
           el.matches(':focus-visible') &&

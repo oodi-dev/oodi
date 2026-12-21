@@ -61,22 +61,22 @@ import { ChatContext } from './ChatContext';
 import { LocationActions } from './LocationBar';
 import { FIT } from '../lib/location';
 import {
-  AGENTS_PAGE_TITLES,
-  agentsPagePath,
-  AGENTS_TABS,
-  agentsTabPath,
+  PAGE_TITLES,
+  pageNavPath,
+  PAGES,
+  pagePath,
   epicPath,
-  isTasksTab,
+  isTasksPage,
   needsYouPath,
   taskPath,
   workspacePath,
-  type AgentsRoute,
-  type AgentsTab,
+  type PageRoute,
+  type PageName,
 } from '../lib/views';
 
 interface Props {
   /** What the URL shows; null while a window is shown, which keeps this mounted but hidden. */
-  route: AgentsRoute | null;
+  route: PageRoute | null;
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
 }
@@ -351,21 +351,21 @@ function SizeDeadline({ paneId, onExpire }: { paneId: string; onExpire: (paneId:
   return null;
 }
 
-/** The Agents view: tasks, every agent grouped by state with live mirrors of the ones chosen, and usage. */
-export function AgentsView({ route, send, request }: Props) {
+/** The pages: Needs you, Epics, Tasks, Workspaces, Sessions, Live agents (with live mirrors of the ones chosen), and Usage. */
+export function PagesView({ route, send, request }: Props) {
   const open = route !== null;
   // Hidden, it keeps showing the tab it showed last.
-  const [lastRoute, setLastRoute] = useState<AgentsRoute>(route ?? { tab: 'tasks', taskId: null });
+  const [lastRoute, setLastRoute] = useState<PageRoute>(route ?? { page: 'tasks', taskId: null });
   if (
     route &&
-    (route.tab !== lastRoute.tab ||
+    (route.page !== lastRoute.page ||
       route.taskId !== lastRoute.taskId ||
       (route.workspaceId ?? null) !== (lastRoute.workspaceId ?? null) ||
       (route.epicId ?? null) !== (lastRoute.epicId ?? null) ||
       (route.sessionName ?? null) !== (lastRoute.sessionName ?? null))
   )
     setLastRoute(route);
-  const { tab: view, taskId } = route ?? lastRoute;
+  const { page: view, taskId } = route ?? lastRoute;
   const workspaceId = (route ?? lastRoute).workspaceId ?? null;
   const epicId = (route ?? lastRoute).epicId ?? null;
   const sessionName = (route ?? lastRoute).sessionName ?? null;
@@ -724,8 +724,8 @@ export function AgentsView({ route, send, request }: Props) {
     setShown(alone ? entries.map((other) => other.paneId) : [entry.paneId]);
   };
 
-  const changeView = (value: AgentsTab) => {
-    navigate(agentsPagePath(value));
+  const changeView = (value: PageName) => {
+    navigate(pageNavPath(value));
     // A nav item keeping focus would take the view's keys.
     dialogRef.current?.focus();
   };
@@ -735,21 +735,21 @@ export function AgentsView({ route, send, request }: Props) {
     (id: number | null, replace = false) => {
       if (id === taskId) return;
       const needs = view === 'needs-you';
-      const path = id === null ? agentsTabPath(needs ? 'needs-you' : 'tasks') : needs ? needsYouPath(id) : taskPath(id);
+      const path = id === null ? pagePath(needs ? 'needs-you' : 'tasks') : needs ? needsYouPath(id) : taskPath(id);
       navigate(path, { replace });
     },
     [taskId, view, navigate],
   );
   const selectEpic = useCallback(
     (id: number | null, replace = false) => {
-      if (id !== epicId) navigate(id === null ? agentsTabPath('epics') : epicPath(id), { replace });
+      if (id !== epicId) navigate(id === null ? pagePath('epics') : epicPath(id), { replace });
     },
     [epicId, navigate],
   );
 
   const selectWorkspace = useCallback(
     (id: number | null, replace = false) => {
-      if (id !== workspaceId) navigate(id === null ? agentsTabPath('workspaces') : workspacePath(id), { replace });
+      if (id !== workspaceId) navigate(id === null ? pagePath('workspaces') : workspacePath(id), { replace });
     },
     [workspaceId, navigate],
   );
@@ -810,7 +810,7 @@ export function AgentsView({ route, send, request }: Props) {
   }, [newRequested, open, create]);
   // A task created where tasks aren't listed shows on the Tasks page.
   const taskCreated = useCallback(() => {
-    if (!isTasksTab(view) && view !== 'epics') navigate(agentsTabPath('tasks'));
+    if (!isTasksPage(view) && view !== 'epics') navigate(pagePath('tasks'));
   }, [view, navigate]);
 
   const liveCtx: LiveCtx = { open, entries, selected };
@@ -951,11 +951,11 @@ export function AgentsView({ route, send, request }: Props) {
     () => ({
       register: setPageKeys,
       cyclePage: (by) => {
-        const index = AGENTS_TABS.indexOf(view);
-        const next = AGENTS_TABS[(index + by + AGENTS_TABS.length) % AGENTS_TABS.length];
+        const index = PAGES.indexOf(view);
+        const next = PAGES[(index + by + PAGES.length) % PAGES.length];
         // The page unmounts, which would drop focus out of the view.
         dialogRef.current?.focus();
-        navigate(agentsPagePath(next));
+        navigate(pageNavPath(next));
       },
       focusView: () => dialogRef.current?.focus(),
     }),
@@ -983,7 +983,7 @@ export function AgentsView({ route, send, request }: Props) {
     // The page's actions, the Tasks filter among them, sit in the location bar on wider screens.
     const inPage = target === e.currentTarget || inActions || !!target.closest('[data-tab-panel], [data-agent-filter]');
     if (view !== 'live' && pageKeys && inPage && !inTabs && pageKeys.keyDown(e)) return;
-    if (cycleTabs(e, AGENTS_TABS, view, changeView)) return;
+    if (cycleTabs(e, PAGES, view, changeView)) return;
     if (view !== 'live') {
       enterTabPanel(e);
       return;
@@ -1465,7 +1465,7 @@ export function AgentsView({ route, send, request }: Props) {
   const pageActions = (
     <>
       {/* Narrow screens filter and switch the layout above the list. */}
-      {isTasksTab(view) && !isNarrow && !toolbarInPage && (
+      {isTasksPage(view) && !isNarrow && !toolbarInPage && (
         <>
           <TasksFilter
             filter={taskFilter}
@@ -1482,7 +1482,7 @@ export function AgentsView({ route, send, request }: Props) {
           />
         </>
       )}
-      {isTasksTab(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
+      {isTasksPage(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
       {/* An epic's page puts its own actions in the bar (`EpicPage`). */}
       {view === 'epics' && (navDrawer || !urlEpicShown) && (
         <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />
@@ -1500,9 +1500,9 @@ export function AgentsView({ route, send, request }: Props) {
       // Hidden, it stays mounted, so its live panes and state are kept. Flush like a pane, on the rail's glass.
       className={`btm-toolbar-glass absolute inset-0 overflow-hidden rounded-none border-0 outline-none ${open ? '' : 'hidden'}`}
       role="region"
-      aria-label="Agents"
+      aria-label="Pages"
       // Set only while shown.
-      data-agents-view={open ? view : undefined}
+      data-pages-view={open ? view : undefined}
       onKeyDown={onKeyDown}
       onFocus={(e) => {
         // MirrorPane's Terminal.open() focuses its textarea; keep keys on the view.
@@ -1537,8 +1537,8 @@ export function AgentsView({ route, send, request }: Props) {
                     size="sm"
                     onClick={() => useStore.getState().setMobileNavOpen(true)}
                   />
-                  <Heading level={4} accessibilityLevel={2} className="shrink-0" data-agents-title>
-                    {AGENTS_PAGE_TITLES[view]}
+                  <Heading level={4} accessibilityLevel={2} className="shrink-0" data-page-title>
+                    {PAGE_TITLES[view]}
                   </Heading>
                   <ReconnectingIndicator />
                   <HStack gap={2} vAlign="center" hAlign="end" className="min-w-0 flex-1">
@@ -1565,7 +1565,7 @@ export function AgentsView({ route, send, request }: Props) {
           content={
             <LayoutContent padding={view === 'usage' ? 4 : 0}>
               <VStack
-                id="agents-live"
+                id="page-live"
                 data-tab-panel
                 role="region"
                 aria-label="Live agents"
@@ -1601,7 +1601,7 @@ export function AgentsView({ route, send, request }: Props) {
                 )}
               </VStack>
               {view === 'epics' && open && (
-                <VStack id="agents-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
+                <VStack id="page-epics" data-tab-panel role="region" aria-label="Epics" className="h-full">
                   <EpicsView
                     send={send}
                     request={request}
@@ -1612,14 +1612,8 @@ export function AgentsView({ route, send, request }: Props) {
                   />
                 </VStack>
               )}
-              {isTasksTab(view) && open && (
-                <VStack
-                  id="agents-tasks"
-                  data-tab-panel
-                  role="region"
-                  aria-label={AGENTS_PAGE_TITLES[view]}
-                  className="h-full"
-                >
+              {isTasksPage(view) && open && (
+                <VStack id="page-tasks" data-tab-panel role="region" aria-label={PAGE_TITLES[view]} className="h-full">
                   <TasksView
                     send={send}
                     request={request}
@@ -1636,7 +1630,7 @@ export function AgentsView({ route, send, request }: Props) {
                 </VStack>
               )}
               {view === 'workspaces' && open && (
-                <VStack id="agents-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
+                <VStack id="page-workspaces" data-tab-panel role="region" aria-label="Workspaces" className="h-full">
                   <WorkspacesView
                     send={send}
                     request={request}
@@ -1648,12 +1642,12 @@ export function AgentsView({ route, send, request }: Props) {
                 </VStack>
               )}
               {view === 'sessions' && open && (
-                <VStack id="agents-sessions" data-tab-panel role="region" aria-label="Sessions" className="h-full">
+                <VStack id="page-sessions" data-tab-panel role="region" aria-label="Sessions" className="h-full">
                   <SessionsView send={send} selectedName={sessionName} />
                 </VStack>
               )}
               {view === 'usage' && open && (
-                <VStack id="agents-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
+                <VStack id="page-usage" data-tab-panel role="region" aria-label="Usage" className="relative h-full">
                   <AgentUsageView />
                 </VStack>
               )}
@@ -1678,8 +1672,8 @@ export function AgentsView({ route, send, request }: Props) {
                 )}
                 aria-hidden={inSurface || undefined}
                 inert={inSurface || undefined}
-                data-agents-hints
-                data-agents-hints-hidden={inSurface || undefined}
+                data-page-hints
+                data-page-hints-hidden={inSurface || undefined}
               >
                 {footerHints.map((h) => (
                   <KeyHint key={h.action} keys={h.keys} label={h.label} onPress={pressHint} />

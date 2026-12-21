@@ -269,7 +269,7 @@ try {
       },
       async () => {
         await page.goBack();
-        await page.locator('[data-agents-view]').waitFor({ state: 'detached' });
+        await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
       },
       3000,
     );

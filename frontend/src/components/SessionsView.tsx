@@ -157,7 +157,7 @@ export function SessionsView({ send, selectedName }: Props) {
   const selectedRef = useRef(selectedWindowId);
   selectedRef.current = selectedWindowId;
   useEffect(() => {
-    const view = rootRef.current?.closest<HTMLElement>('[data-agents-view]');
+    const view = rootRef.current?.closest<HTMLElement>('[data-pages-view]');
     if (!view) return;
     const focusSelected = () => {
       const id = selectedRef.current;

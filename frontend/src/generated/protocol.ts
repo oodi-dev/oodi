@@ -591,7 +591,7 @@ export type SessionSort = "created" | "mru" | "alphabetical";
 export type WindowSort = "created" | "mru" | "alphabetical";
 
 // prettier-ignore
-export type StartView = "panes" | "agents";
+export type StartView = "window" | "page";
 
 // prettier-ignore
 export type Editor = "native" | "pane" | "neovim" | "vscode";
@@ -731,19 +731,19 @@ export type ShaderLayers = Array<ShaderLayer>;
 // prettier-ignore
 export type ClientConfig = { prefix: string, binds: Array<Bind>,
 /**
- * The Agents view's whole second-key table: `[agents-keys]` and the
- * shared actions of `[keys]` over the defaults. `binds` is the Panes view's.
+ * The pages' whole second-key table: `[page-keys]` and the shared
+ * actions of `[keys]` over the defaults. `binds` is the windows'.
  */
-agents_binds: Array<Bind>,
+page_binds: Array<Bind>,
 /**
- * Actions that mean the same in both views, bound in `[keys]`.
+ * Actions that mean the same in windows and on pages, bound in `[keys]`.
  */
 shared_actions: Array<string>,
 /**
- * Actions of the Agents view (`[agents-keys]`). Others, but shared ones,
- * are the Panes view's: running one from Agents shows Panes first.
+ * Page actions (`[page-keys]`). Others, but shared ones, are window
+ * actions: running one from a page shows the last window first.
  */
-agents_actions: Array<string>,
+page_actions: Array<string>,
 /**
  * `[root-keys]`: keys that run their action without the prefix.
  */
@@ -769,16 +769,16 @@ cli_shell: string | null,
  */
 keys: { [key in string]: string },
 /**
- * Exact `[agents-keys]` overrides. `agents_binds` is the effective table.
+ * Exact `[page-keys]` overrides. `page_binds` is the effective table.
  */
-agents_keys: { [key in string]: string },
+page_keys: { [key in string]: string },
 /**
  * The built-in second-key defaults before overrides, for Settings to
- * resolve its draft as `resolve_table` does: `[keys]`' and the Agents view's.
+ * resolve its draft as `resolve_table` does: `[keys]`' and the pages'.
  */
-default_binds: Array<Bind>, agents_default_binds: Array<Bind>,
+default_binds: Array<Bind>, page_default_binds: Array<Bind>,
 /**
- * Extra Panes keys for actions already bound (hjkl), each added only
+ * Extra window keys for actions already bound (hjkl), each added only
  * while no other bind has its key.
  */
 alias_binds: Array<Bind>,
@@ -2810,9 +2810,9 @@ epic?: number | null, } | { "type": "set_dependencies", dependencies: Array<Depe
 // prettier-ignore
 export type ConfigUpdate = { prefix?: string, shell?: string, show_pane_titles?: boolean, keys?: { [key in string]: string },
 /**
- * `[agents-keys]`.
+ * `[page-keys]`.
  */
-agents_keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
+page_keys?: { [key in string]: string }, session_sort?: SessionSort, window_sort?: WindowSort, start_view?: StartView, editor?: Editor,
 /**
  * `[native-editor] vim`.
  */

@@ -25,13 +25,13 @@ import {
   type PageKeyTable,
 } from '../lib/agentKeys';
 
-/** A page's keys as the Agents view takes them: its handler and its footer hints. */
+/** A page's keys as the pages take them: its handler and its footer hints. */
 export interface ShownPageKeys {
   keyDown: (e: KeyboardEvent<HTMLElement>) => boolean;
   hints: PageHint[];
 }
 
-/** What the Agents view gives its pages. */
+/** What `PagesView` gives its pages. */
 export interface PageKeysHost {
   /** Shows the page's hints in the footer and sends it the view's keys; null on unmount. */
   register: (keys: ShownPageKeys | null) => void;
@@ -105,8 +105,8 @@ export interface PageKeys<C> extends ShownPageKeys {
 
 /**
  * Runs a page's key table (`lib/agentKeys.ts`): its key handler, its hints
- * for the footer, and the shared confirmation. With `register`, the Agents
- * view's footer shows the hints and its keys reach the handler; `publish`
+ * for the footer, and the shared confirmation. With `register`, `PagesView`'s
+ * footer shows the hints and its keys reach the handler; `publish`
  * shows the table to browser tests.
  */
 export function usePageKeys<C>(

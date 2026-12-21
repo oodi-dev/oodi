@@ -252,7 +252,7 @@ try {
   assert.equal(await failedCheck.getAttribute('href'), 'https://github.com/test/repo/actions/runs/1');
   // By keys: the filter finds it, Enter opens its detail, and C asks the implementer to fix them.
   const press = (key: string) => pressKey(page, key);
-  await page.locator('[data-agents-view]').focus();
+  await page.locator('[data-pages-view]').focus();
   await press('/');
   await page.keyboard.type('Say hello again');
   await settled(page);
@@ -264,7 +264,7 @@ try {
     'Enter focuses the detail',
   );
   const hintLabels = await page
-    .locator('[data-agents-view] [data-agents-hints] button')
+    .locator('[data-pages-view] [data-page-hints] button')
     .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label') ?? ''));
   assert(hintLabels.includes('C: fix checks'), hintLabels.join(', '));
   assert((await expectActionKeys(page)).includes('task-fix-checks'));
@@ -324,7 +324,7 @@ try {
   git(repo, 'push', '-q', 'origin', 'main');
   await readyToMerge.click({ timeout: 30_000 });
   // Ready to merge, it waits on the user: Needs you lists it in its own group, and counts it.
-  await page.locator('a[data-agents-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
+  await page.locator('a[data-nav-page="needs-you"][aria-label="Needs you, 1"]').waitFor();
   await poll(() => notifiedOf('Task T3 is ready to merge: Say hello once more') === 1, {
     message: 'no ready to merge notification',
   });
