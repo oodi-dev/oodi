@@ -1022,6 +1022,14 @@ pub struct ChecksRound {
     pub failed: Vec<FailedCheck>,
 }
 
+/// A commit oodi pushed to a task's branch.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
+pub struct Pushed {
+    pub branch: String,
+    pub commit: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS, utoipa::ToSchema))]
 pub struct Task {
@@ -1077,6 +1085,9 @@ pub struct Task {
     /// The pane the implementer runs in, for fixes.
     pub implementer_pane: Option<Uuid>,
     pub pr: Option<TaskPr>,
+    /// What oodi last pushed, which its next push may overwrite.
+    #[serde(default)]
+    pub pushed: Option<Pushed>,
     /// Unix seconds when the forge accepted a merge, which may only queue it
     /// or turn on auto-merge; the task is merged once the forge says so.
     #[serde(default)]
@@ -3091,6 +3102,7 @@ fn checked(spec: TaskSpec, config: &crate::config::TasksConfig) -> Result<Task, 
         planner_pane: None,
         implementer_pane: None,
         pr: None,
+        pushed: None,
         merge_requested_at: None,
         merge_duration: None,
         merge_armed: false,

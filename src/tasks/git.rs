@@ -86,18 +86,56 @@ pushed. Resolve and commit them, then retry."
     Ok(true)
 }
 
-pub async fn push(worktree: &Path, branch: &str) -> Result<(), String> {
-    git(
-        worktree,
-        &[
-            "push",
-            "--set-upstream",
-            "origin",
-            &format!("HEAD:refs/heads/{branch}"),
-        ],
-    )
-    .await
-    .map(|_| ())
+/// Refuses a worktree left mid-rebase, whose HEAD isn't the branch's.
+pub async fn not_rebasing(worktree: &Path) -> Result<(), String> {
+    for dir in ["rebase-merge", "rebase-apply"] {
+        let path = git(
+            worktree,
+            &["rev-parse", "--path-format=absolute", "--git-path", dir],
+        )
+        .await?;
+        if Path::new(&path).exists() {
+            return Err(
+                "The worktree is in the middle of a rebase, so nothing was committed or \
+pushed. Finish it with `git rebase --continue`, or undo it with `git rebase --abort`, then retry."
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Pushes HEAD to `branch`: as a fast-forward, else over `lease`, the commit
+/// oodi last pushed there, but never over anyone else's push.
+pub async fn push(worktree: &Path, branch: &str, lease: Option<&str>) -> Result<(), String> {
+    let dest = format!("HEAD:refs/heads/{branch}");
+    let plain = git(worktree, &["push", "--set-upstream", "origin", &dest]).await;
+    let error = match (plain, lease) {
+        (Ok(_), _) => return Ok(()),
+        (Err(e), Some(lease)) if rejected(&e) => {
+            let lease = format!("--force-with-lease=refs/heads/{branch}:{lease}");
+            let leased = ["push", "--set-upstream", &lease, "origin", &dest];
+            match git(worktree, &leased).await {
+                Ok(_) => return Ok(()),
+                Err(e) => e,
+            }
+        }
+        (Err(e), _) => e,
+    };
+    if rejected(&error) {
+        return Err(format!(
+            "{branch} changed on the remote since oodi last pushed it, as when someone else \
+pushes to it, so oodi didn't overwrite it. Fetch and merge it in the worktree with \
+`git pull --no-rebase origin {branch}`, then retry."
+        ));
+    }
+    Err(error)
+}
+
+/// The remote has commits the push would drop: not a fast-forward, or not
+/// the lease's commit.
+fn rejected(error: &str) -> bool {
+    error.contains("! [rejected]")
 }
 
 /// A forge's CLI, found as the forge status finds it.

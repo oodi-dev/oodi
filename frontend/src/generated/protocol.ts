@@ -1940,6 +1940,9 @@ base: string | null,
 checks_done: number, checks_total: number, };
 
 // prettier-ignore
+export type Pushed = { branch: string, commit: string, };
+
+// prettier-ignore
 export type ChecksState = "waiting" | "running" | "passed" | "failed" | "stopped";
 
 // prettier-ignore
@@ -2556,6 +2559,10 @@ planner_pane: string | null,
  */
 implementer_pane: string | null, pr: TaskPr | null,
 /**
+ * What oodi last pushed, which its next push may overwrite.
+ */
+pushed: Pushed | null,
+/**
  * Unix seconds when the forge accepted a merge, which may only queue it
  * or turn on auto-merge; the task is merged once the forge says so.
  */
@@ -2689,6 +2696,10 @@ planner_pane: string | null,
  * The pane the implementer runs in, for fixes.
  */
 implementer_pane: string | null, pr: TaskPr | null,
+/**
+ * What oodi last pushed, which its next push may overwrite.
+ */
+pushed: Pushed | null,
 /**
  * Unix seconds when the forge accepted a merge, which may only queue it
  * or turn on auto-merge; the task is merged once the forge says so.

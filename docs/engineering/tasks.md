@@ -287,7 +287,22 @@ out GitHub's `UNKNOWN` and GitLab's `CHECKING`), becomes a `resolve_conflicts` s
 count: the implementer merges the PR's current base (`baseRefName`), up to 3
 times in a row. Failed polls are retried. `finish` refuses a worktree on a branch that isn't
 the task's (`owns_branch`: its own, or, before its PR, that renamed by its
-reflog), and cleanup deletes no other. The runner works on snapshots, so what
+reflog), and cleanup deletes no other. `finish` also refuses a worktree mid-rebase
+(`not_rebasing`) or with unresolved conflicts (`commit_leftovers`).
+
+Pushes (`git::push`) try a fast-forward first. If that's rejected and the
+task recorded what oodi last pushed to this branch (`Task::pushed`, branch
+and commit, saved with the task and set on every successful push), oodi
+pushes again with `--force-with-lease=refs/heads/<branch>:<commit>`, so an
+agent's rebase, amend, or reset of pushed commits goes through. The lease is
+never the PR's head, which may be someone else's push: if anyone else pushed
+since (the user, a forge's Update branch button), the lease fails and the
+error asks the user to `git pull --no-rebase origin <branch>` in the worktree
+and retry, without git's hints. After that merge the push is a fast-forward.
+Every prompt for a step that commits (implement, fix, a reviewer's fixes,
+self-review, fix checks, resolve conflicts) still tells agents not to
+rebase, amend, or reset pushed commits and to merge the base instead
+(`PUSHED`), as rewrites lose review history. The runner works on snapshots, so what
 it writes back checks the task is still where it was (`finishing`, `attend`,
 `mark_launched`). A merge passes `--match-head-commit` and only
 sets `merge_requested_at`, as GitHub may queue it; the task is merged once a

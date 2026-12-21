@@ -198,6 +198,7 @@ fn generated_protocol_is_current() {
         crate::tasks::ChecksStatus::decl(&config),
         crate::tasks::FailedCheck::decl(&config),
         crate::tasks::TaskPr::decl(&config),
+        crate::tasks::Pushed::decl(&config),
         crate::tasks::ChecksState::decl(&config),
         crate::tasks::ChecksRound::decl(&config),
         crate::tasks::Readiness::decl(&config),
