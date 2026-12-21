@@ -1,5 +1,6 @@
 /** Codex chat permission alerts: hook-only auto review vs requests that wait, on an isolated stack. */
 import assert from 'node:assert/strict';
+import { checkChatSizes } from './chat-browser-utils';
 import { launchBrowser, poll, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -107,21 +108,26 @@ try {
   });
 
   await step('a request that waits for the user alerts once, without its command', async () => {
-    await prompt(codex, 'ask permission');
+    await prompt(codex, 'a long path please');
     await hook(codex);
     await surface(codex).getByRole('button', { name: 'Allow once', exact: true }).waitFor({ timeout: 20_000 });
     await waitState(codex, 'blocked');
+    await checkChatSizes(surface(codex), ['Allow once', 'Allow for this session', 'Deny', 'Deny and stop']);
+    await surface(codex).getByRole('button', { name: 'Inspect request' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Permission' });
+    await dialog.getByText(/x{60}\/key.*List the files/s).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
     await poll(async () => (await notes(codex)).length > 0, { timeout: 10_000, message: 'the alert' });
     const sent = await notes(codex);
     assert.equal(sent.length, 1, JSON.stringify(sent));
     assert.equal(sent[0].event, 'PermissionRequest');
     assert.equal(sent[0].title, 'Permission needed');
-    assert.doesNotMatch(JSON.stringify(sent[0]), /hunter2|curl|zsh|\bls\b/);
+    assert.doesNotMatch(JSON.stringify(sent[0]), /hunter2|curl|zsh|folders|List the files|\bcat\b|\bls\b/);
     const unread = await page.evaluate(async (pane) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       for (const session of useStore.getState().allSessions)
-        for (const window of session.windows)
-          for (const p of window.panes) if (p.id === pane) return p.unread != null;
+        for (const window of session.windows) for (const p of window.panes) if (p.id === pane) return p.unread != null;
       return false;
     }, codex);
     assert(unread, 'the pane is marked');
@@ -131,7 +137,8 @@ try {
     await page.close();
     page = await open();
     await surface(codex).getByRole('button', { name: 'Allow once', exact: true }).click();
-    await surface(codex).getByText('There is hello.txt').waitFor({ timeout: 20_000 });
+    await surface(codex).getByRole('button', { name: 'Yes', exact: true }).click();
+    await surface(codex).getByText('Removed', { exact: false }).first().waitFor({ timeout: 20_000 });
     await waitState(codex, 'done');
     assert.deepEqual(await notes(codex), []);
   });

@@ -40,9 +40,33 @@
   font-weight: 400;
 }
 
-/* A chat's suggested prompt, as the composer's placeholder: one line, as
-   the input reserves no more (Tab still takes it whole). */
-[data-chat-ghost] > [aria-hidden='true']:first-child {
+[data-chat-settings-toggle],
+[data-chat-preview],
+[data-chat-now] + svg {
+  display: none;
+}
+[data-chat-settings] {
+  display: contents;
+}
+@container (width < 26rem) or (height < 420px) {
+  [data-chat-info] {
+    display: contents;
+  }
+  [data-chat-settings-toggle] {
+    display: flex;
+  }
+  [data-chat-settings] {
+    display: flex;
+    order: 1;
+    flex-basis: 100%;
+  }
+  [data-chat-settings="false"]:not(:focus-within) {
+    display: none;
+  }
+}
+
+/* Astryx reserves one line for the absolute placeholder, including suggestions. */
+[data-chat-input] > [aria-hidden='true']:first-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -82,35 +106,104 @@
 [data-chat-has-requests] [data-chat-dock] {
   display: flex;
   flex-direction: column;
-  max-height: calc(100cqh - 44px);
+  max-height: calc(100cqh - 32px);
+}
+[data-chat-requests] {
+  max-height: min(26rem, max(13rem, 45cqh));
+}
+[data-chat-request] > * {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+[data-chat-choices] button {
+  max-width: 100%;
+  height: auto;
+  padding-block: 3px;
+  min-height: 28px;
+}
+[data-chat-choices] button span {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 [data-chat-requests] + [data-chat-composer-row] {
   flex-shrink: 0;
-  max-height: max(44px, 100cqh - 116px);
+  max-height: max(44px, 100cqh - 138px);
   overflow-y: auto;
 }
 [data-chat-requests] + [data-chat-composer-row] [contenteditable] {
   /* Override the editor's inline ten-row limit for long drafts. */
-  max-height: clamp(22px, 100cqh - 190px, 220px) !important;
+  max-height: clamp(22px, 100cqh - 320px, 220px) !important;
 }
-/* Keep Send in view when the actions need to scroll in a narrow split. */
-[data-chat-requests] + [data-chat-composer-row] .astryx-chat-composer > :last-child > :last-child {
-  flex-direction: row-reverse;
-  overflow-x: auto;
+
+/* The first slot is empty. Keep the action group at the trailing edge. */
+.astryx-chat-composer > :last-child > :last-child > :first-child {
+  display: none;
 }
-@container (height < 210px) {
-  [data-chat-has-requests] [data-chat-dock] {
-    max-height: calc(100cqh - 30px);
+.astryx-chat-composer > :last-child > :last-child > :last-child {
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+@container (width < 280px) or (height < 420px) {
+  [data-chat-now] {
+    display: none;
   }
-  /* Share a row with Send when the dock has room for only one line. */
-  [data-chat-requests] + [data-chat-composer-row] .astryx-chat-composer > :last-child {
-    display: grid;
-    grid-template-columns: minmax(5rem, 1fr) auto;
-    align-items: center;
+  [data-chat-now] + svg {
+    display: block;
+  }
+  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+    padding: 4px;
+    gap: 2px;
+  }
+  [data-chat-composer-row] .astryx-chat-composer > :last-child > :last-child button:not([data-chat-suggestion]) {
+    padding-inline: 4px;
+    width: 28px;
+    height: 28px;
+  }
+  [data-chat-requests] > :first-child {
+    gap: 0;
+  }
+  [data-chat-request] > * {
     padding: 4px;
   }
-  [data-chat-requests] + [data-chat-composer-row] textarea {
+  [data-chat-choices] button {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+}
+@container (height < 420px) {
+  [data-chat-scroller] > :last-child > :last-child {
+    padding: 0 4px 4px;
+  }
+  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  [data-chat-composer-row] textarea {
     height: 32px;
+  }
+  [data-chat-requests] {
+    /* Leave 120px for messages plus the composer and dock padding. */
+    max-height: max(104px, 100cqh - 192px);
+  }
+}
+@container (height < 420px) and (width < 224px) {
+  [data-chat-composer-row] .astryx-chat-composer > :last-child {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-chat-requests] + [data-chat-composer-row] {
+    max-height: max(64px, 100cqh - 138px);
+  }
+}
+@container (height < 330px) {
+  [data-chat-request-text], [data-chat-kind] {
+    display: none;
+  }
+  [data-chat-preview] {
+    display: inline;
   }
 }
 

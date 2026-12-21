@@ -30,7 +30,7 @@ import {
   useChatDictation,
   useChatLayoutContext,
 } from '@astryxdesign/core/Chat';
-import { Banner } from '@astryxdesign/core/Banner';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CodeBlock } from '@astryxdesign/core/CodeBlock';
@@ -65,9 +65,13 @@ import {
   CircleDot,
   Ellipsis,
   Sigma,
+  Maximize2,
+  SlidersHorizontal,
+  Zap,
   SquareTerminal,
 } from 'lucide-react';
 import type { AgentCli, AgentModels, Answer, ChatImage, Delivery, PaneChat } from '../generated/protocol';
+import { dialogSize } from '../lib/dialogSize';
 import { IS_MAC } from '../lib/nvimKeys';
 import { chatConnection, type ChatConnectionState } from '../lib/chat/connection';
 import { ChatContext } from './ChatContext';
@@ -223,6 +227,7 @@ export function ChatSurface({
   const pickEffort = (value: string) => connection.send({ type: 'set_effort', effort: value });
   const agent = view?.agent ?? chat.agent;
   const meta = AGENTS.get(agent);
+  const [settings, setSettings] = useState(false);
   return (
     <div
       ref={rootRef}
@@ -269,20 +274,33 @@ export function ChatSurface({
       }}
     >
       {/* Held at its final size while the box moves; the container the header's @max-* classes measure. */}
-      <div ref={contentRef} className="@container absolute inset-0 flex flex-col">
-        <HStack gap={2} vAlign="start" wrap="wrap" className="shrink-0 gap-y-1 px-2 py-1" data-chat-header>
-          {/* Normally the logo wraps with the menus. In narrow panes it shares the actions row. */}
-          <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 @max-3xs:contents">
-            {meta && <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} className="shrink-0 self-center" />}
-            <Text weight="semibold" maxLines={1} className="@max-sm:hidden">
-              {cliLabel(agent)}
-            </Text>
+      <div ref={contentRef} className="[container-type:size] absolute inset-0 flex flex-col">
+        <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 py-1" data-chat-header>
+          <HStack gap={1} vAlign="center" wrap="wrap" data-chat-info className="min-w-0 flex-1">
+            {meta && (
+              <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} className="shrink-0 @max-[17rem]:hidden" />
+            )}
+            <div data-chat-settings-toggle>
+              <IconButton
+                label="Chat settings"
+                tooltip={`${cliLabel(agent)} model, effort and mode`}
+                size="sm"
+                variant="ghost"
+                aria-expanded={settings}
+                icon={<SlidersHorizontal />}
+                onClick={() => setSettings(!settings)}
+              />
+            </div>
             <HStack
-              gap={2}
+              gap={1}
               vAlign="center"
               wrap="wrap"
-              className="order-last w-full gap-y-1 @3xs:contents [&>*]:max-w-full [&>*]:shrink-0"
+              data-chat-settings={settings}
+              className="min-w-0 [&>*]:max-w-full"
             >
+              <Text weight="semibold" maxLines={1} className="@max-sm:hidden">
+                {cliLabel(agent)}
+              </Text>
               {view && (
                 <ModelMenu
                   view={view}
@@ -310,22 +328,24 @@ export function ChatSurface({
                   }))}
                 />
               )}
-              <StateToken view={view} connected={connected} />
-              {/* Apart from each other, as each has its own " · ". */}
-              {view && (view.context || view.totals.input + view.totals.output > 0) && (
-                <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
-                  {view.context && <ChatContext context={view.context} />}
-                  {view.totals.input + view.totals.output > 0 && (
-                    <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
-                      {shortCount(view.totals.input + view.totals.output)} tokens
-                      {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
-                    </Text>
-                  )}
-                </HStack>
-              )}
             </HStack>
+            <div className="min-w-0 max-w-full [&>*]:max-w-full">
+              <StateToken view={view} connected={connected} />
+            </div>
+            {/* Apart from each other, as each has its own " · ". */}
+            {view && (view.context || view.totals.input + view.totals.output > 0) && (
+              <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
+                {view.context && <ChatContext context={view.context} />}
+                {view.totals.input + view.totals.output > 0 && (
+                  <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
+                    {shortCount(view.totals.input + view.totals.output)} tokens
+                    {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
+                  </Text>
+                )}
+              </HStack>
+            )}
           </HStack>
-          <HStack gap={1} vAlign="center" hAlign="end" wrap="wrap" className="ml-auto max-w-full shrink-0">
+          <HStack gap={1} vAlign="center" hAlign="end" className="ml-auto shrink-0 self-start">
             <ToggleButton
               label="Render LaTeX"
               tooltip="Render LaTeX"
@@ -378,50 +398,41 @@ export function ChatSurface({
         </HStack>
         {view?.plan && <PlanCard entries={view.plan} />}
         {loaded && view?.pause && (
-          <Banner
-            status="warning"
-            container="section"
-            title={`Usage limit reached · resumes at ${resumeTime(view.pause.resumes_at)}`}
-            description={
-              view.pause.resets_at === null ? 'The reset time is unknown, so oodi tries every 30 minutes.' : undefined
-            }
-            data-chat-pause
-            endContent={
-              <HStack gap={2}>
-                <Button
-                  label="Resume now"
-                  size="sm"
-                  isDisabled={!connected}
-                  onClick={() => connection.send({ type: 'resume_now', seq: pauseSeq })}
-                />
-                <Button
-                  label="Don't resume"
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={!connected}
-                  onClick={() => connection.send({ type: 'dont_resume', seq: pauseSeq })}
-                />
-              </HStack>
-            }
-          />
+          <HStack gap={1} vAlign="center" wrap="wrap" className="shrink-0 px-2 pb-1" data-chat-pause>
+            <Text size="sm" weight="semibold" className="min-w-0">
+              Usage limit reached · resumes at {resumeTime(view.pause.resumes_at)}
+              {view.pause.resets_at === null && ' · Reset time unknown. Retrying every 30 minutes.'}
+            </Text>
+            <Button
+              label="Resume now"
+              size="sm"
+              isDisabled={!connected}
+              onClick={() => connection.send({ type: 'resume_now', seq: pauseSeq })}
+            />
+            <Button
+              label="Don't resume"
+              size="sm"
+              variant="ghost"
+              isDisabled={!connected}
+              onClick={() => connection.send({ type: 'dont_resume', seq: pauseSeq })}
+            />
+          </HStack>
         )}
         {loaded && view && !view.live && (
-          <Banner
-            status="info"
-            container="section"
-            title="The agent isn't running"
-            description={view.sessionId ? 'Resume continues its session.' : undefined}
-            endContent={
-              view.sessionId ? (
-                <Button
-                  label="Resume"
-                  size="sm"
-                  isDisabled={!connected}
-                  onClick={() => connection.send({ type: 'resume' })}
-                />
-              ) : undefined
-            }
-          />
+          <HStack gap={1} vAlign="center" className="shrink-0 px-2 pb-1" data-chat-ended>
+            <Text size="sm" className="min-w-0">
+              The agent isn't running
+            </Text>
+            {view.sessionId && (
+              <Button
+                label="Resume"
+                tooltip="Continue the agent’s session"
+                size="sm"
+                isDisabled={!connected}
+                onClick={() => connection.send({ type: 'resume' })}
+              />
+            )}
+          </HStack>
         )}
         <Transcript
           paneId={paneId}
@@ -567,13 +578,14 @@ function PlanCard({ entries }: { entries: { content: string; status: string }[] 
     <Collapsible
       className="shrink-0 px-3"
       data-chat-plan
+      defaultIsOpen={false}
       trigger={
         <Text size="sm" weight="semibold">
           Plan · {done}/{entries.length}
         </Text>
       }
     >
-      <VStack gap={0.5} className="max-h-40 overflow-y-auto pb-1">
+      <VStack gap={0.5} className="max-h-[min(10rem,20cqh)] overflow-y-auto pb-1">
         {entries.map((entry, i) => (
           <HStack key={i} gap={1} vAlign="center">
             <Icon
@@ -1026,6 +1038,16 @@ function requestTitle(row: RequestRow) {
   return row.kind === 'permission' ? row.title : row.questions.map((q) => q.question).join(' ');
 }
 
+function requestDetails(row: RequestRow) {
+  if (row.kind === 'permission') return [row.title, row.detail].filter(Boolean).join('\n\n');
+  return row.questions
+    .map(({ header, question, options }) => {
+      const choices = options.map(({ label, description }) => (description ? `${label} · ${description}` : label));
+      return [header, question, ...choices].filter(Boolean).join('\n');
+    })
+    .join('\n\n');
+}
+
 function RequestPanel({
   ref,
   pending,
@@ -1041,6 +1063,7 @@ function RequestPanel({
 }) {
   const [selected, select] = useState<string | null>(null);
   const [collapsed, collapse] = useState(false);
+  const [inspecting, inspect] = useState<string | null>(null);
   const layout = useChatLayoutContext();
   useLayoutEffect(() => {
     const scroller = layout?.scrollContainerRef.current;
@@ -1074,7 +1097,7 @@ function RequestPanel({
   );
   useLayoutEffect(() => {
     if (target) {
-      body.current?.parentElement?.scrollTo(0, 0);
+      body.current?.querySelector('[data-chat-request-text]')?.scrollTo(0, 0);
       body.current?.focus({ preventScroll: true });
       setTarget(null);
     }
@@ -1083,7 +1106,7 @@ function RequestPanel({
   const toggle = collapsed ? 'Expand request' : 'Collapse request';
   const kind = current.kind === 'question' ? 'Question' : 'Permission';
   return (
-    <div data-chat-requests className="flex flex-col mb-1 min-w-0 min-h-0" style={{ maxHeight: 'min(26rem, 45cqh)' }}>
+    <div data-chat-requests className="flex flex-col mb-1 min-w-0 min-h-0">
       <HStack gap={1} vAlign="center" className="shrink-0">
         <IconButton
           label={toggle}
@@ -1093,7 +1116,32 @@ function RequestPanel({
           icon={collapsed ? <ChevronUp /> : <ChevronDown />}
           onClick={() => collapse(!collapsed)}
         />
-        <span className="truncate flex-1 text-sm">{collapsed ? requestTitle(current) : kind}</span>
+        <span className="truncate flex-1 text-sm">
+          {collapsed ? (
+            requestTitle(current)
+          ) : (
+            <>
+              <span data-chat-kind>{kind}</span>
+              <span data-chat-preview>{requestTitle(current)}</span>
+            </>
+          )}
+        </span>
+        <IconButton
+          label="Inspect request"
+          tooltip="Inspect request"
+          size="sm"
+          variant="ghost"
+          icon={<Maximize2 />}
+          onClick={() => inspect(current.key)}
+        />
+        {inspecting === current.key && (
+          <Dialog isOpen onOpenChange={() => inspect(null)} {...dialogSize('M')}>
+            <DialogHeader title={kind} onOpenChange={() => inspect(null)} />
+            <div className={`overflow-y-auto whitespace-pre-wrap p-3 ${WRAP}`} tabIndex={0}>
+              {requestDetails(current)}
+            </div>
+          </Dialog>
+        )}
         {pending.length > 1 && (
           <>
             <IconButton
@@ -1124,9 +1172,10 @@ function RequestPanel({
           key={row.key}
           hidden={collapsed || row !== current}
           data-chat-row={row.kind}
-          className="overflow-y-auto overscroll-contain"
+          className="min-h-0 flex flex-col"
         >
           <div
+            className="min-h-0 flex flex-col"
             ref={row === current ? body : null}
             data-chat-request={row.requestId}
             role="region"
@@ -1145,7 +1194,7 @@ function RequestPanel({
   );
 }
 
-const REQUEST_CARD = `max-w-full ${WRAP}`;
+const REQUEST_CARD = `flex flex-col min-h-0 gap-1 max-w-full ${WRAP}`;
 
 function PermissionCard({
   row,
@@ -1160,42 +1209,49 @@ function PermissionCard({
 }) {
   const [reason, setReason] = useState('');
   return (
-    <Card padding={3} variant="yellow" className={REQUEST_CARD}>
-      <VStack gap={2}>
-        <Text weight="semibold">{row.title}</Text>
+    <Card padding={2} variant="yellow" className={REQUEST_CARD}>
+      <div
+        data-chat-request-text
+        className="flex flex-col gap-1 overflow-y-auto overscroll-contain whitespace-pre-wrap"
+      >
+        <Text weight="semibold" className="shrink-0" maxLines={row.detail ? 1 : undefined}>
+          {row.title}
+        </Text>
         {row.detail && (
           <Text size="sm" color="secondary" className="whitespace-pre-wrap">
             {row.detail}
           </Text>
         )}
-        {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
-          <TextInput
-            label="Reason for denying (optional)"
+      </div>
+      {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
+        <TextInput
+          label="Reason for denying (optional)"
+          isLabelHidden
+          placeholder="Optional reason"
+          size="sm"
+          value={reason}
+          onChange={setReason}
+          isDisabled={!live}
+        />
+      )}
+      <HStack gap={1} wrap="wrap" data-chat-choices>
+        {row.options.map((option, i) => (
+          <Button
+            key={option.id}
             size="sm"
-            value={reason}
-            onChange={setReason}
+            label={option.label}
+            variant={i === 0 ? 'primary' : 'secondary'}
             isDisabled={!live}
+            onClick={() =>
+              answer(row.requestId, {
+                option_id: option.id,
+                text: option.id === 'deny' ? reason.trim() || null : null,
+                answers: {},
+              })
+            }
           />
-        )}
-        <HStack gap={1} wrap="wrap">
-          {row.options.map((option, i) => (
-            <Button
-              key={option.id}
-              size="sm"
-              label={option.label}
-              variant={i === 0 ? 'primary' : 'secondary'}
-              isDisabled={!live}
-              onClick={() =>
-                answer(row.requestId, {
-                  option_id: option.id,
-                  text: option.id === 'deny' ? reason.trim() || null : null,
-                  answers: {},
-                })
-              }
-            />
-          ))}
-        </HStack>
-      </VStack>
+        ))}
+      </HStack>
     </Card>
   );
 }
@@ -1225,18 +1281,43 @@ function QuestionCard({
     );
     answer(row.requestId, { option_id: null, text: null, answers, selections });
   };
+  const actions = (
+    <HStack gap={1} className="shrink-0">
+      {(!single || single.multi_select || !!custom[single.id]) && (
+        <Button
+          size="sm"
+          label="Answer"
+          variant="primary"
+          isDisabled={!live || row.questions.some((q) => !answered(q.id))}
+          onClick={() => submit()}
+        />
+      )}
+      <Button
+        size="sm"
+        label="Skip"
+        variant="secondary"
+        isDisabled={!live}
+        onClick={() => answer(row.requestId, { option_id: null, text: null, answers: {} })}
+      />
+    </HStack>
+  );
   return (
-    <Card padding={3} variant="blue" className={REQUEST_CARD}>
-      <VStack gap={3}>
+    <Card padding={2} variant="blue" className={REQUEST_CARD}>
+      <div className={single ? 'contents' : 'flex flex-col gap-2 min-h-0 overflow-y-auto overscroll-contain'}>
         {row.questions.map((question) => (
-          <VStack key={question.id} gap={1}>
-            {question.header && (
-              <Text size="sm" color="secondary">
-                {question.header}
-              </Text>
-            )}
-            <Text weight="semibold">{question.question}</Text>
-            <HStack gap={1} wrap="wrap">
+          <div key={question.id} className={single ? 'contents' : 'flex flex-col gap-1 shrink-0'}>
+            <div
+              data-chat-request-text={single ? '' : undefined}
+              className="flex flex-col overflow-y-auto overscroll-contain whitespace-pre-wrap"
+            >
+              {question.header && (
+                <Text size="sm" color="secondary">
+                  {question.header}
+                </Text>
+              )}
+              <Text weight="semibold">{question.question}</Text>
+            </div>
+            <HStack gap={1} wrap="wrap" data-chat-choices>
               {question.options.map((option) => (
                 <Button
                   key={option.label}
@@ -1261,45 +1342,33 @@ function QuestionCard({
                 />
               ))}
             </HStack>
-            <TextInput
-              label={question.options.length ? 'Other answer' : 'Your answer'}
-              isLabelHidden
-              placeholder={question.options.length ? 'Other…' : 'Your answer…'}
-              size="sm"
-              isDisabled={!live}
-              value={custom[question.id] ?? ''}
-              onChange={(value) => {
-                setCustom({ ...custom, [question.id]: value });
-                if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing && single && answered(question.id)) {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
-            />
-          </VStack>
+            <HStack gap={1} wrap="wrap">
+              <div className="min-w-0 flex-[1_1_5rem]">
+                <TextInput
+                  label={question.options.length ? 'Other answer' : 'Your answer'}
+                  isLabelHidden
+                  placeholder={question.options.length ? 'Other…' : 'Your answer…'}
+                  size="sm"
+                  isDisabled={!live}
+                  value={custom[question.id] ?? ''}
+                  onChange={(value) => {
+                    setCustom({ ...custom, [question.id]: value });
+                    if (!question.multi_select && value) setPicked({ ...picked, [question.id]: [] });
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && single && answered(question.id)) {
+                      event.preventDefault();
+                      submit();
+                    }
+                  }}
+                />
+              </div>
+              {single && actions}
+            </HStack>
+          </div>
         ))}
-        <HStack gap={1}>
-          {(!single || single.multi_select || !!custom[single.id]) && (
-            <Button
-              size="sm"
-              label="Answer"
-              variant="primary"
-              isDisabled={!live || row.questions.some((q) => !answered(q.id))}
-              onClick={() => submit()}
-            />
-          )}
-          <Button
-            size="sm"
-            label="Skip"
-            variant="secondary"
-            isDisabled={!live}
-            onClick={() => answer(row.requestId, { option_id: null, text: null, answers: {} })}
-          />
-        </HStack>
-      </VStack>
+      </div>
+      {!single && actions}
     </Card>
   );
 }
@@ -1703,12 +1772,15 @@ function Composer({
                     <Kbd keys="Tab" />
                   </span>
                 ))}
-              {!phone && <ChatDictationButton dictation={dictation} size="sm" />}
               {running && hasMessage && (
                 <Tooltip content={`Stop the turn and send this message (${SEND_NOW_KEY})`}>
-                  <Button label="Send now" size="sm" variant="secondary" onClick={() => submit(draft, 'now')} />
+                  <Button label="Send now" size="sm" variant="secondary" onClick={() => submit(draft, 'now')}>
+                    <span data-chat-now>Send now</span>
+                    <Zap size={14} aria-hidden />
+                  </Button>
                 </Tooltip>
               )}
+              {!phone && <ChatDictationButton dictation={dictation} size="sm" />}
               {running && hasMessage && <ChatSendButton isStopShown onStop={onStop} />}
             </>
           )

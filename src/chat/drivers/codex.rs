@@ -737,7 +737,10 @@ impl Codex {
                 out.event(ChatEvent::Permission {
                     request_id: key,
                     title: format!("Run {}", headline(unwrap_shell(command))),
-                    detail: params["reason"].as_str().map(str::to_owned),
+                    detail: super::permission_detail(
+                        unwrap_shell(command),
+                        params["reason"].as_str(),
+                    ),
                     tool_call_id: item,
                     options: decisions("Allow for this session"),
                 });
