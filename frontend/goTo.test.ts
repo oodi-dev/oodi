@@ -291,10 +291,13 @@ describe('levels', () => {
 
 test('the URL names the place to select on opening', () => {
   const sessions = state.allSessions;
-  expect(placeOfPath('/agents/tasks/264', sessions)).toEqual({ kind: 'task', id: 264 });
-  expect(placeOfPath('/agents/epics/38', sessions)).toEqual({ kind: 'epic', id: 38 });
+  expect(placeOfPath('/tasks/264', sessions)).toEqual({ kind: 'task', id: 264 });
+  expect(placeOfPath('/epics/38', sessions)).toEqual({ kind: 'epic', id: 38 });
   expect(placeOfPath('/s/oodi/w/task-264', sessions)).toEqual({ kind: 'window', id: 'w-264' });
   expect(placeOfPath('/s/sandbox', sessions)).toEqual({ kind: 'window', id: 'w-nav' });
   expect(placeOfPath('/s/gone', sessions)).toBeNull();
-  expect(placeOfPath('/agents/usage', sessions)).toBeNull();
+  expect(placeOfPath('/usage', sessions)).toBeNull();
+  expect(placeOfPath('/sessions/oodi', sessions)).toEqual({ kind: 'session', id: 's-oodi' });
+  expect(placeOfPath('/sessions/gone', sessions)).toBeNull();
+  expect(placeOfPath('/agents/tasks/264', sessions)).toBeNull();
 });

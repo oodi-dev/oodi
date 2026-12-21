@@ -28,15 +28,3 @@ export function routeEpic(route: AgentsRoute | null | undefined, epics: readonly
   const id = route?.tab === 'epics' ? (route.epicId ?? null) : null;
   return id !== null && epics.some((epic) => epic.id === id && epic.state === 'open') ? id : null;
 }
-
-/**
- * What a page creates: Epics an epic, an open epic's page a task in it,
- * Workspaces a workspace, and every other page a task.
- */
-export function newRequestFor(route: AgentsRoute | null | undefined, epics: readonly EpicView[]): NewRequest {
-  const epic = routeEpic(route, epics);
-  if (epic !== null) return { kind: 'task', epic };
-  if (route?.tab === 'epics') return { kind: 'epic' };
-  if (route?.tab === 'workspaces') return { kind: 'workspace' };
-  return { kind: 'task' };
-}

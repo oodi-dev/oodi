@@ -131,7 +131,7 @@ try {
   await step("a task whose worktree is gone is retried once it's back", async () => {
     await ada.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn(`/agents/tasks/${id}`);
+      useStore.getState().navigateFn(`/tasks/${id}`);
     }, task);
     const detail = ada.locator(`[data-task-detail="${task}"]`);
     const retry = detail.getByRole('button', { name: 'Retry', exact: true });

@@ -33,9 +33,9 @@ follows. A draft created in a task's pane, as an agent may do, joins that
 task's epic, and one created by an epic's [planner](#the-planner) joins its
 epic. A closed epic takes no tasks.
 
-## In the Agents view
+## The Epics page
 
-The [Agents view](index.md#agents-view)'s Epics page (`/agents/epics`) lists
+The Epics page (**Epics** in the [side nav](index.md#side-nav-and-pages), `/epics`) lists
 epics, one row each: where it stands, its tasks counted by phase ("2
 merged, 1 running, 1 draft"), its planner, and the estimated tokens of its
 included docs. A task with a pull request counts as ready only once it can
@@ -50,9 +50,7 @@ matches titles and numbers (`E3`), and shows matching closed epics even
 when collapsed, as does a closed epic you open from a link. Up and Down (or `j` and `k`) move through the shown
 epics. The page remembers the epic you last selected.
 
-**New epic** in the page's header, the **+** beside the side nav's
-**Agents** heading on the Epics page (on an epic's page, it opens a task in
-that epic), or the unbound `new-epic` action opens the
+**New epic** in the page's header, `n`, or the unbound `new-epic` action opens the
 [New dialog](index.md#creating-tasks-epics-and-workspaces) on its **Epic**
 form, which asks for a title, the goal, which becomes `index.md`, and an optional primary repository. Once a repository is given, **Start a planner** starts the
 epic's [planner](#the-planner) there, and **Planner may start tasks** lets
@@ -64,7 +62,7 @@ from.
 The Tasks page lists tasks with an `E3` badge for their epic, which opens the
 epic on the Epics page, and its filter matches `E3` too.
 
-Select an epic to show its page (`/agents/epics/3`):
+Select an epic to show its page (`/epics/3`):
 
 - **Header**: its state, progress, and the included docs' tokens, with a
   warning badge past `[epics] context-warn-tokens` and a red one past twice
@@ -96,7 +94,7 @@ Select an epic to show its page (`/agents/epics/3`):
   (`Cmd+P`, `Ctrl+P` elsewhere, or from the command palette) finds the
   epic's other docs. **Close**, `:q`
   in Vim mode, or `Esc` twice closes the editor; **Go to window** shows it
-  over the epic's [docs window](#the-epics-session) in the Panes view.
+  over the epic's [docs window](#the-epics-session).
   Several people and agents can edit a doc at once.
 - **History**: the commits of the folder's current branch, newest first.
   Click one for its diff; **Revert** undoes it with a new commit, refused
@@ -112,7 +110,7 @@ prompt quoted when it launched; a finished task shows its last step's.
 ### Keys
 
 The Epics page works from the keyboard, as the
-[Agents view](index.md#keys)'s pages do: keys
+[other pages](index.md#keys) do: keys
 without the prefix, while the page has focus rather than a text field, the
 planner's terminal or chat, or the docs editor. The footer lists the keys
 that apply right now, and deleting or canceling asks first, answered with
@@ -142,7 +140,7 @@ On the selected epic, from the list or its page:
 | `p` | Start its planner, after typing its repository if it needs one |
 | `r` | Retry the planner's setup, after it failed |
 | `g` | Go to the planner's pane, or its workspace's window without one |
-| `o` | Open the planner's agent in Panes, while the page shows it |
+| `o` | Open the planner's agent in its window, while the page shows it |
 | `h` | Show the planner's chat, when its terminal shows instead |
 | `=` | Fit the planner's terminal to this screen, when another viewer set its size |
 
@@ -189,7 +187,7 @@ In its Compaction section, each while its button is offered:
 | `d` | Discard it (asks first) |
 | `Up`/`Down`, `j`/`k` | Select a conflicting doc |
 | `Left`/`Right` | Keep the current doc, or use the compacted one, for the selected conflict |
-| `o` | Open the compaction's agent in Panes |
+| `o` | Open the compaction's agent in its window |
 
 While a doc is open in the editor on the page, the editor takes the keys.
 With focus on its **Go to window** or **Close** button, these take the
@@ -197,7 +195,7 @@ place of the epic's `Esc` and `g`:
 
 | Key | Action |
 | --- | --- |
-| `g` | Go to the docs window in Panes, with the editor over it |
+| `g` | Go to the docs window, with the editor over it |
 | `Esc` | Close the editor |
 
 ## The docs folder
@@ -300,7 +298,7 @@ review the result before anything changes.
 compacts every included doc, including ones people wrote, since you review
 each change. oodi commits pending edits, makes a Git worktree of the folder
 on a branch `compact-N`, and runs the agent there as a chat, in a window of
-the [epic's session](#the-epics-session) (**Open in Panes** shows it). The agent keeps decisions
+the [epic's session](#the-epics-session) (**Open window** shows it). The agent keeps decisions
 and their reasons, interfaces, open questions, and anything a later task
 needs, and drops narration and what later decisions superseded. It replaces
 `log.md`'s entries with one summary entry naming the tasks it covers, so a
@@ -355,9 +353,9 @@ holds the editor its page shows, so the files you open there show over that
 window too, and the other browser tabs see the same ones. It is a system
 session: oodi creates it
 when something needs it and kills it, with every window in it, when you
-delete the epic. The side nav lists system sessions in a group after yours,
+delete the epic. The Sessions page lists system sessions in a group after yours,
 Go to lists them last as **system**, and `<prefix> + (` / `)` skip them;
-open one from Go to or with **Open in Panes**.
+open one from Go to or with **Open window**.
 
 Use it like any session: add, split, close, and rearrange windows and panes,
 or kill it, and oodi makes it again next time; the same goes for the docs
@@ -385,7 +383,7 @@ oodi epic planner E3 start            # for an epic created without one
 oodi epic create 'Search' --from-workspace W12
 ```
 
-In the Agents view, the New epic form's **Start a planner** and the epic
+In the app, the New epic form's **Start a planner** and the epic
 page's **Start planner** do the same as `--planner` and `oodi epic planner
 E3 start`. Check **Start a planner** to choose its agent, model, and effort.
 The epic page shows your choices and reuses them when you start a new agent.

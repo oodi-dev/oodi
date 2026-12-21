@@ -201,10 +201,10 @@ describe('ladder siblings', () => {
 
   test('first steps list places of the same kind and standing, and their page', () => {
     expect(labels(ladder.siblings({ kind: 'epic', id: 38 }).steps)).toEqual(['E38', 'E36']);
-    expect(ladder.siblings({ kind: 'epic', id: 38 }).all).toEqual({ page: 'epics', route: '/agents/epics' });
+    expect(ladder.siblings({ kind: 'epic', id: 38 }).all).toEqual({ page: 'epics', route: '/epics' });
     expect(labels(ladder.siblings({ kind: 'task', id: 259 }).steps)).toEqual(['T260', 'T259']);
     expect(labels(ladder.siblings({ kind: 'session', id: 's-api' }).steps)).toEqual(['oodi', 'acme-api']);
-    expect(ladder.siblings({ kind: 'session', id: 's-api' }).all?.route).toBe('/agents/sessions');
+    expect(ladder.siblings({ kind: 'session', id: 's-api' }).all?.route).toBe('/sessions');
     expect(labels(ladder.siblings({ kind: 'workspace', id: 290 }).steps)).toEqual(['W290']);
   });
 
@@ -237,29 +237,29 @@ describe('ladder parents and routes', () => {
     const parent = ladder.parent({ kind: 'pane', id: 'p-264' });
     expect(parent && 'step' in parent && parent.step.label).toBe('W281');
     const task = ladder.parent({ kind: 'window', id: 'w-264' });
-    expect(task && 'step' in task && task.step.route).toBe('/agents/tasks/264');
+    expect(task && 'step' in task && task.step.route).toBe('/tasks/264');
   });
 
   test("up from a first step is its kind's list page, with it selected", () => {
     expect(ladder.parent({ kind: 'epic', id: 38 })).toEqual({
       page: 'epics',
       selected: { kind: 'epic', id: 38 },
-      route: '/agents/epics/38',
+      route: '/epics/38',
     });
-    expect(ladder.parent({ kind: 'task', id: 259 })).toMatchObject({ page: 'tasks', route: '/agents/tasks/259' });
+    expect(ladder.parent({ kind: 'task', id: 259 })).toMatchObject({ page: 'tasks', route: '/tasks/259' });
     expect(ladder.parent({ kind: 'workspace', id: 290 })).toMatchObject({
       page: 'workspaces',
-      route: '/agents/workspaces/290',
+      route: '/workspaces/290',
     });
     expect(ladder.parent({ kind: 'session', id: 's-api' })).toMatchObject({
       page: 'sessions',
-      route: '/agents/sessions/acme-api',
+      route: '/sessions/acme-api',
     });
   });
 
   test("routes: pages for epics and tasks, windows for the rest; a session's plain window", () => {
-    expect(ladder.step({ kind: 'epic', id: 38 })!.route).toBe('/agents/epics/38');
-    expect(ladder.step({ kind: 'workspace', id: 283 })!.route).toBe('/agents/workspaces/283');
+    expect(ladder.step({ kind: 'epic', id: 38 })!.route).toBe('/epics/38');
+    expect(ladder.step({ kind: 'workspace', id: 283 })!.route).toBe('/workspaces/283');
     expect(ladder.step({ kind: 'pane', id: 'p-dev1' })!.route).toBe('/s/acme-api/w/dev');
     // oodi's active window is a task's, so its step opens its plain window.
     expect(ladder.step({ kind: 'session', id: 's-oodi' })!.route).toBe('/s/oodi/w/scratch');

@@ -155,7 +155,7 @@ export function TaskAgent({
             />
           )}
           <Button
-            label="Open in Panes"
+            label="Open window"
             size="sm"
             variant="secondary"
             data-agent-action={openAction}

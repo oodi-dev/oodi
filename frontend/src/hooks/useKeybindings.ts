@@ -556,7 +556,7 @@ export function useKeybindings(
 
 function castLabel(action: string): string {
   // `agents` toggles: from Agents it goes back.
-  if (action === 'agents' && isAgentsPath(window.location.pathname)) return 'Back to Panes';
+  if (action === 'agents' && isAgentsPath(window.location.pathname)) return 'Back to the window';
   return actionLabel(action, useStore.getState().config?.popups);
 }
 
@@ -600,7 +600,7 @@ function dispatch(
       const p = useStore.getState().config?.prefix ?? CONFIG_DEFAULTS.prefix;
       // In config notation, as bindings name keys.
       const key = (e.ctrlKey ? 'C-' : '') + (e.altKey ? 'M-' : '') + (e.key === ' ' ? 'Space' : e.key);
-      useStore.getState().showToast(`${p} ${key} isn’t bound in the Agents view`, 'info');
+      useStore.getState().showToast(`${p} ${key} isn’t bound on pages`, 'info');
     }
     return null;
   }

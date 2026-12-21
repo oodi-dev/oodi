@@ -40,7 +40,7 @@ try {
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
   git('init', '-q', '-b', 'trunk');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Initial', '--allow-empty');
-  await page.goto(`${url}/agents/tasks`);
+  await page.goto(`${url}/tasks`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.locator('[data-agents-view="tasks"]').waitFor();
@@ -173,7 +173,7 @@ try {
   });
 
   for (const kind of ['epic', 'workspace'] as const) {
-    const list = `/agents/${kind}s`;
+    const list = `/${kind}s`;
     const rows = page.locator(`[data-${kind}-row]`);
     const create = async (title: string) => {
       const body = kind === 'workspace' ? { title, repo, interface: 'none' } : { title };

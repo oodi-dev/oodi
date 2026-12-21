@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { isPagePath, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -159,22 +159,22 @@ try {
   // In Agents, labels are that view's: t is Tasks there, and z (zoom pane) runs nothing.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.waitForURL(/\/agents/);
+  await page.waitForURL((u) => isPagePath(u.pathname));
   await settled(page);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('t');
   await waitForEntry('Tasks page');
-  await page.waitForURL(/\/agents\/tasks/);
+  await page.waitForURL(/\/tasks/);
   await recordOverlay();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('z');
   await settled(page);
-  await page.getByText("C-a z isn’t bound in the Agents view").first().waitFor();
+  await page.getByText("C-a z isn’t bound on pages").first().waitFor();
   assert(!(await everShown()).includes('Zoom pane'), 'no Panes label in Agents');
   // With no task terminal, chat, or editor to take it, a second prefix sends nothing.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('u');
-  await page.waitForURL(/\/agents\/usage/);
+  await page.waitForURL(/\/usage/);
   await settled(page);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+a');
@@ -184,8 +184,8 @@ try {
   // The shared toggle names where it goes.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.waitForURL((u) => !u.pathname.startsWith('/agents'));
-  await waitForEntry('Back to Panes');
+  await page.waitForURL((u) => u.pathname.startsWith('/s/'));
+  await waitForEntry('Back to the window');
   await settled(page);
   console.log('PASS labels follow the view');
 

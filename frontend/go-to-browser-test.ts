@@ -160,12 +160,12 @@ try {
 
     // Opening pages makes them recent.
     for (const id of [loose, frame]) {
-      await page.goto(`${url}/agents/tasks/${id}`);
+      await page.goto(`${url}/tasks/${id}`);
       await page.locator(`[data-task-page="${id}"], [data-agents-view]`).first().waitFor();
     }
-    await page.goto(`${url}/agents/epics/${epic}`);
+    await page.goto(`${url}/epics/${epic}`);
     await page.locator('[data-agents-view]').waitFor();
-    await page.goto(`${url}/agents/tasks/${frame}`);
+    await page.goto(`${url}/tasks/${frame}`);
     await page.locator('[data-agents-view]').waitFor();
     await settled(page);
     await openGoTo();
@@ -232,7 +232,7 @@ try {
     await type('t loc');
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
-    await page.waitForURL(`${url}/agents/tasks/${bar}`);
+    await page.waitForURL(`${url}/tasks/${bar}`);
   });
 
   await step('Tab lists children, Shift+Tab the parent’s level, and Enter opens a pane', async () => {

@@ -38,13 +38,13 @@ underlines in it too (`--btm-tab-line`), and `WindowThumbnail` frames the
 active pane in it (3:1 on dialogs too); with `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
 icon of their own: their mono name identifies them, beside a neutral
-`Terminal` glyph in the side nav. Surfaces also draw the hairline
+`Terminal` glyph where a slot needs one (the side nav's Sessions item). Surfaces also draw the hairline
 (`surfaceRectStyle`), as the terminal under an editor or browser is transparent.
 The rest fade their text and shift their background toward it
 (`--btm-inactive-*` in `index.css`): terminals by CSS on `[data-pane-inactive]`,
-opaque surfaces by a veil on `[data-pane-tinted]`. The bars and the Agents view
+opaque surfaces by a veil on `[data-pane-tinted]`. The bars and the pages
 (`.btm-toolbar-glass`) shift by `--btm-frame-shift`, so the active pane stands
-out. The Agents view's pages are flush columns, but its live tiles stand apart,
+out. Pages are flush columns, but its live tiles stand apart,
 as their agents may share no session or repository.
 
 Dialogs take a size class from `lib/dialogSize.ts` (S 420px, M 640px, L 960px,
@@ -327,8 +327,8 @@ into the Zustand store. `App.tsx` derives the active session/window route from
 pool keeps up to four recently visited sessions mounted, while hidden panes are
 suspended rather than torn down. `PanesView` wraps the pool and the surfaces
 over panes in a stage beside Recent windows (`prefix + w`,
-`RecentWindows.tsx`, toggled by the Panes nav's item below Go to and
-`PhoneDock`), the panes view's zoomed-out mode: tiles of recent windows with `mirror=1` pane
+`RecentWindows.tsx`, toggled by that key and `PhoneDock`), a window's
+zoomed-out mode: tiles of recent windows with `mirror=1` pane
 sockets, mounted on first open and kept. Opening it shrinks the stage into
 the shown window's tile with a transform (`animateZoom` in
 `lib/paneMotion.ts`), then hides it (`inert`, transparent), never
@@ -369,23 +369,31 @@ the current ones (`TrackedInput`): a new query or level selects its first row
 ID, or the row in its position, or the last; with no rows, nothing is
 selected.
 
-`/agents/{needs-you,epics,tasks,workspaces,sessions,live,usage}` (and `/agents/tasks/<id>`)
-show the Agents view (`AgentsView.tsx`, `lib/views.ts`) in place of the
+Pages and windows share one frame (`AppFrame.tsx`); there is no Panes or
+Agents view to switch. `/needs-you`, `/epics[/<id>]`, `/tasks[/<id>]`,
+`/workspaces[/<id>]`, `/sessions[/<name>]`, `/live`, and `/usage` show a page
+(`AgentsView.tsx`, `lib/views.ts`; "the Agents view" in code) in place of the
 session pool, which stays mounted with every pane hidden and suspended; the
-view stays mounted once shown. Panes and Agents are peers in one frame
-(`AppFrame.tsx`): the side nav's header, Views, and `footer` (`FrameStatus`:
-`TailscaleButton`, `ReconnectingIndicator`, `SysStatBar`) are shared, and its
-body is the view's: sessions and windows, or `AgentsNav.tsx`'s pages (with
-counts, a "+", and Recent, from `lib/recentAgents.ts` in `localStorage`).
+pages stay mounted once shown. Windows stay at `/s/<session>/w/<window>`. An
+unknown path under a page's goes to the page shown last. The side nav's
+header, `footer` (`FrameStatus`: `TailscaleButton`, `ReconnectingIndicator`,
+`SysStatBar`), and its one list (`AgentsNav.tsx`) are the same everywhere:
+Go to (`setGoToOpen`), each page with its
+count (Needs you's amber, Tasks' with a dot per started task, `TaskDots`),
+Commands, and Recent (from `lib/recentAgents.ts` in `localStorage`, hidden
+on the rail). The rail shows the same items as icons, with Needs you's count
+in a badge on its icon. A window selects no item; sessions are on the
+Sessions page, not in the nav. Pages keep their own key table
+(`agents_binds`) and windows theirs; `prefix + a` toggles between the last
+page and the last window (`lastAgentsPath`, `panesPath`).
 Tasks, epics, and workspaces are created in one dialog (`tasks/NewDialog.tsx`):
-the "+", the pages' New buttons, and the `new-*` actions set
-`newRequested` (`lib/newItem.ts`; `newRequestFor` picks the "+"'s kind from
-the route), which `AgentsView` opens once shown. Its three forms stay
+the pages' New buttons and the `new-*` actions set `newRequested`
+(`lib/newItem.ts`), which `AgentsView` opens once shown. Its three forms stay
 mounted behind a `TabList` while it's open, start over on each opening, and
-a submitting form keeps the dialog on it and open. Only Panes has the app footer
-(status bar, key bar, `PhoneDock`); on narrow screens the Agents header has a
+a submitting form keeps the dialog on it and open. Only windows have the app footer
+(status bar, key bar, `PhoneDock`); on narrow screens a page's header has a
 Menu button for the nav drawer, which hands the keyboard to the page picked
-in it. The Agents view has its own footer of the page's key hints
+in it. Pages have their own footer of the page's key hints
 (`data-agents-hints`), which wrap, or scroll in one row wherever the nav is
 a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
@@ -410,10 +418,10 @@ sessions); its parent is its kind's list page with it selected. A pane's route
 is its window's; selecting the pane is up to the caller.
 
 The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
-sessions go once the nav stops listing them (E38). `/agents/sessions/<name>`
+sessions went when the nav stopped listing them (E38). `/sessions/<name>`
 selects that session's card, by name as `/s/<name>` (the ladder's "up"
 from a session); the nav's item still opens on the session shown last, as
-`rememberAgentsRoute` keeps only `/agents/sessions`. A `ClickableCard` per
+`rememberAgentsRoute` keeps only `/sessions`. A `ClickableCard` per
 session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
 up to four windows (the active one always), whose `mirror=1` sockets connect
 once the card first scrolls into view and close with the page, which mounts
@@ -431,11 +439,11 @@ closes once it's gone (`usePageKeys` refocuses then as on a refusal). "Last used
 per browser: `recordSessionUse` in `sessionMru.ts` stamps a session when it
 shows and when it stops showing. Monochrome: no gradient tiles, and the
 active window is the `secondary` button among `ghost` ones. Renaming from
-the page keeps the route (`Overlay` follows the shown session only outside
-the Agents view). The tab's remembered sessions (`oodi-last-session`,
+the page keeps the route (`Overlay` follows the shown session only in a
+window). The tab's remembered sessions (`oodi-last-session`,
 `oodi-prev-session`) keep their IDs (`-id`), and `followRenames`
 (`lib/views.ts`) renames them as each session list arrives, before it
-renders, so Panes and `last-session` follow a rename made elsewhere.
+renders, so `prefix + a` and `last-session` follow a rename made elsewhere.
 
 The epic page shows what runs under each task as chips (`EpicTaskRow` in
 `TaskChips.tsx`, from `taskChips` in `lib/taskChips.ts`, which reads the
@@ -452,7 +460,7 @@ button, then its chips), and Enter on a chip presses it (`epic-task-chip`).
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the
-scroller with Views (`pinTop`), which measures the two together; the drawer
+scroller above it (`pinTop`), which measures the two together; the drawer
 keeps it beside its close button. `useTeamMe` reads who is signed in from the store;
 `useSyncTeamMe`, run only by `AppFrame`, refetches it on each `members`
 message. Draw members with `MemberAvatar`, which shows the photo whose version
@@ -463,15 +471,15 @@ view in short windows. The items have IDs, so a live role change doesn't
 remount the focused one; if Members goes while focused, the first item takes
 over.
 
-In `AppFrame`, changing the Agents page, resizing the window or toggling the
-sidebar reveals the selected link. Keep following it as Views and the status
-move in or out of the scroller. Scroll padding clears both fades. Scrolling
+In `AppFrame`, changing the page, resizing the window or toggling the
+sidebar reveals the selected link. Keep following it as the account and the
+status move in or out of the scroller. Scroll padding clears both fades. Scrolling
 away suspends tracking through background changes (including extra rows
-of task dots on the rail). Scrolling the link fully back into view resumes it.
+of task dots on the rail's Tasks item). Scrolling the link fully back into view resumes it.
 Compare only the observed sizes to distinguish reflow from manual scrolling.
 A reconnect indicator below the link can change the scroll height alone.
 
-Live panes uses `useSelectedRowInView` on the desktop sidebar or the
+Live agents uses `useSelectedRowInView` on the desktop sidebar or the
 narrow list above the mirrors. The session selector scrolls with the rows.
 Showing a mirror or shrinking the list keeps a visible selection in view.
 Scrolling away by hand lasts through unrelated updates. `select` gets a
@@ -481,7 +489,7 @@ or tile arrows reveal the selection even at a boundary. Move focus with
 the selection only if a row already has focus, with `preventScroll` so
 only the list scrolls.
 
-Live panes tiles share one mirror scale (`pack` in `AgentsView.tsx`).
+Live agents tiles share one mirror scale (`pack` in `AgentsView.tsx`).
 Packing reserves at least `MIN_TILE_W` (96 px) per card for the number,
 state and menu. A larger minimum forces narrow areas into extra rows.
 After packing, `widen` reserves the widest cards first and divides the
@@ -491,16 +499,16 @@ Center the mirror in its card and cap its width at the scaled terminal
 width plus both 8 px insets. This lets a tall terminal use the available
 height even when its scaled width is smaller than the insets.
 
-Live panes tiles below 400 px wide put their actions in a menu. Below
+Live agents tiles below 400 px wide put their actions in a menu. Below
 208 px omit the age so the state badge fits. Below 144 px give the first
 row to the number and pane name (session name for an unnamed agent).
 Show the state as plain text beside the 28 px menu. Check the badge's
 inner label for clipping as well as the wrapper. Wait for a fitted split
-before leaving Panes and a visible mirror before measuring the tile.
+before leaving the window and a visible mirror before measuring the tile.
 
 Track focus inside the tile area and clear it on blur. If repacking removes
 the focused control and leaves focus on `<body>`, focus the visible Live
-panes view so Space and i still work on the selected agent. Leave surviving
+agents page so Space and i still work on the selected agent. Leave surviving
 controls, portaled menus, dialogs and chats alone.
 
 Tasks and Needs you share a text filter across layouts. On narrow screens
@@ -516,15 +524,15 @@ tasks; a selected task that leaves it hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
 need you, moves its route to Tasks. On short windows the shared status
 scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys
-after the prefix are per view: in Agents, `ClientConfig.agents_binds`, the
+after the prefix differ between pages and windows: on pages, `ClientConfig.agents_binds`, the
 whole table the server resolves (`resolve_agents_binds`: `[agents-keys]`,
 then `[keys]`' shared actions, over `AGENTS_BINDS` and shared defaults);
-an armed prefix there takes any key, a miss toasts and never leaves Agents,
-and the digit window-select is Panes'. Key help (`KeysDialog`, a tab per view, the
+an armed prefix there takes any key, a miss toasts and never leaves the page,
+and the digit window-select is windows'. Key help (`KeysDialog`, a Pages and a Windows tab, the
 current one first), the key overlay's labels, and the palette's keys use the
-current view's table (`viewBinds` in `lib/viewKeys.ts`). Membership is separate from keys
+current place's table (`viewBinds` in `lib/viewKeys.ts`). Membership is separate from keys
 (`shared_actions`, `agents_actions`, `lib/viewKeys.ts`): `runAction` runs
-other actions (as from the palette) after leaving Agents with `showPanes`,
+other actions (as from the palette) after leaving the page with `showPanes`,
 which navigates in `flushSync` (the router runs without transitions) so
 they find their panes shown. `start-view` picks what `/` opens.
 

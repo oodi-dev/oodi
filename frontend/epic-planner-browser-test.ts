@@ -128,7 +128,7 @@ try {
   });
 
   await step('the Workspaces tab lists it as the epic’s planner', async () => {
-    await page.goto(`${url}/agents/workspaces`);
+    await page.goto(`${url}/workspaces`);
     const ws = (await planner(2))!;
     await page.locator(`[data-workspace-row="${ws.id}"] [data-workspace-planner]`).getByText('E2 planner').waitFor();
     await page.getByText('Epics’ planners').waitFor();
@@ -186,7 +186,7 @@ try {
   });
 
   await step('the New epic form starts a planner once it has a repository', async () => {
-    await page.goto(`${url}/agents/epics`);
+    await page.goto(`${url}/epics`);
     await page.getByRole('button', { name: 'New epic' }).first().click();
     const form = page.getByRole('dialog', { name: 'New epic' });
     await form.waitFor();
@@ -225,7 +225,7 @@ try {
     assert.equal(sent.planner, true);
     assert.equal(sent.planner_starts, false);
     await form.waitFor({ state: 'hidden' });
-    await page.waitForURL(/\/agents\/epics\/4$/);
+    await page.waitForURL(/\/epics\/4$/);
     const section = page.locator('[data-epic-page="4"] [data-epic-planner]');
     await page.locator('[data-epic-page="4"] [data-epic-planner="running"]').waitFor({ timeout: 30_000 });
     const row = page.locator('[data-epic-row="4"] [data-epic-row-planner="running"]');
@@ -359,7 +359,7 @@ try {
   await step('the page starts a planner, asking for a repository, and shows a refusal', async () => {
     const created = await rest('POST', '/api/epics', { title: 'No repo yet' });
     assert.equal(created.status, 200, String(created.body));
-    await page.goto(`${url}/agents/epics/5`);
+    await page.goto(`${url}/epics/5`);
     const section = page.locator('[data-epic-page="5"] [data-epic-planner="none"]');
     await section.waitFor();
     const start = section.getByRole('button', { name: 'Start planner' });
@@ -543,7 +543,7 @@ try {
   await step('a closed epic starts no planner', async () => {
     const closed = await rest('POST', '/api/epics/1/action', { type: 'close' });
     assert.equal(closed.status, 200, String(closed.body));
-    await page.goto(`${url}/agents/epics/1`);
+    await page.goto(`${url}/epics/1`);
     const section = page.locator('[data-epic-page="1"] [data-epic-planner="none"]');
     await section.getByText('Reopen the epic to start a planner.').waitFor();
     assert.equal(await section.getByRole('button', { name: 'Start planner' }).count(), 0);
@@ -557,7 +557,7 @@ try {
     });
     assert.equal(created.status, 200, String(created.body));
     const id = (created.body as { id: number }).id;
-    await page.goto(`${url}/agents/epics/${id}`);
+    await page.goto(`${url}/epics/${id}`);
     const section = page.locator(`[data-epic-page="${id}"] [data-epic-planner="failed"]`);
     await section.waitFor({ timeout: 30_000 });
     await section.locator('.astryx-badge[data-variant="error"]', { hasText: 'Planner setup failed' }).waitFor();
@@ -591,7 +591,7 @@ try {
     const created = await rest('POST', '/api/epics', { title: 'Chatty', repo, planner: true });
     assert.equal(created.status, 200, String(created.body));
     const id = (created.body as { id: number }).id;
-    await page.goto(`${url}/agents/epics/${id}`);
+    await page.goto(`${url}/epics/${id}`);
     await page.locator(`[data-epic-page="${id}"] [data-epic-planner="running"]`).waitFor({ timeout: 30_000 });
     const pane = (await planner(id))!.agent!.pane_id!;
     const panel = await plannerPanel(page, id, pane);

@@ -610,7 +610,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     {
       action: 'epic-compaction-pane',
       keys: ['o'],
-      label: 'open in Panes',
+      label: 'open window',
       when: (ctx) => ctx.section === 'compaction' && !!ctx.selected?.compaction?.pane,
       run: (ctx) => onGoToPane(ctx.selected!.compaction!.pane!),
     },
@@ -773,7 +773,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
     {
       action: 'epic-planner-open',
       keys: ['o'],
-      label: 'open planner in Panes',
+      label: 'open planner window',
       // Its agent's Open in Panes; in compaction, o opens the compaction's agent.
       when: (ctx) => !!ctx.plannerShown && ctx.section !== 'compaction',
       run: (ctx) => onGoToPane(ctx.plannerShown!),

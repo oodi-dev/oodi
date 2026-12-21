@@ -6,15 +6,21 @@ const WORDS: Record<string, string> = {
   vscode: 'VS Code',
 };
 
-/** The Agents view's page actions. */
+/** The page actions. */
 const AGENTS_PAGE_LABELS: Record<string, string> = {
   'agents-needs-you': 'Needs you page',
   'agents-epics': 'Epics page',
   'agents-tasks': 'Tasks page',
   'agents-workspaces': 'Workspaces page',
   'agents-sessions': 'Sessions page',
-  'agents-live': 'Live panes page',
+  'agents-live': 'Live agents page',
   'agents-usage': 'Usage page',
+};
+
+/** Navigation between pages and windows, whose action IDs predate the one frame. */
+const NAVIGATION_LABELS: Record<string, string> = {
+  agents: 'Toggle last page and window',
+  panes: 'Return to window',
 };
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -32,7 +38,7 @@ export function actionLabel(action: string, popups?: PopupBinding[]): string {
     const binding = popups?.[popup];
     return binding ? `Popup: ${binding.title ?? binding.command}` : 'Popup';
   }
-  const page = AGENTS_PAGE_LABELS[action];
+  const page = AGENTS_PAGE_LABELS[action] ?? NAVIGATION_LABELS[action];
   if (page) return page;
   return capitalize(
     action

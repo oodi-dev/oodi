@@ -2,7 +2,7 @@ import { Layout, LayoutContent, LayoutFooter, VStack } from '@astryxdesign/core/
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { AppFrame } from './components/AppFrame';
 import { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useStore } from './state/store';
 import { useControlSocket } from './hooks/useControlSocket';
 import { recordSessionMruVisit, recordSessionUse } from './state/sessionMru';
@@ -21,6 +21,7 @@ import { AgentsView } from './components/AgentsView';
 import { useKeybindings } from './hooks/useKeybindings';
 import {
   followRenames,
+  AGENTS_TABS,
   isAgentsPath,
   lastAgentsPath,
   lastSession,
@@ -132,7 +133,7 @@ function AppInner({
     else navigate(sessionPath(lastSession(allSessions)!), { replace: true });
   }, [allSessions, location.pathname, navigate, startView]);
 
-  // /agents opens the tab shown last; unknown Agents paths go there too.
+  // Unknown page paths open the page shown last.
   const agentsRoute = parseAgentsPath(location.pathname);
   const agentsPathUnknown = isAgentsPath(location.pathname) && !agentsRoute;
   useEffect(() => {
@@ -346,8 +347,12 @@ function AppInner({
               <Route path="/" element={null} />
               <Route path="/s/:sessionName" element={<SessionView send={send} />} />
               <Route path="/s/:sessionName/w/:windowName" element={<SessionView send={send} />} />
-              {/* The Agents view renders above, outside the routes, so it stays mounted. */}
-              <Route path="/agents/*" element={null} />
+              {/* The pages render above, outside the routes, so they stay mounted. */}
+              {AGENTS_TABS.map((tab) => (
+                <Route key={tab} path={`/${tab}/*`} element={null} />
+              ))}
+              {/* Anything else, such as a retired /agents link, starts over at /. */}
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             {settingsOpen && config && <ConfigPage config={config} send={send} request={request} />}
             {/* Single Overlay. While / redirects, activeSessionId is null, so

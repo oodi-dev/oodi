@@ -1018,7 +1018,7 @@ try {
   const panesUrl = new URL(page.url()).pathname;
   const quick = page.getByRole('toolbar', { name: 'Quick actions' });
   await quick.getByRole('button', { name: /^Agents/ }).tap();
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   const agentsView = page.locator('[data-agents-view]');
   const viewBox = (await agentsView.boundingBox())!;
   assert(viewBox.width >= (await page.evaluate(() => innerWidth)) - 16, 'the Agents view takes the width');
@@ -1035,12 +1035,12 @@ try {
   const hintsBox = (await hints.boundingBox())!;
   assert(hintsBox.y + hintsBox.height > viewBox.y + viewBox.height - 60, 'the hints are at the bottom');
   await hints.getByRole('button', { name: 'tab: next page' }).tap();
-  await page.waitForURL(/\/agents\/workspaces$/);
+  await page.waitForURL(/\/workspaces$/);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/tasks');
+    useStore.getState().navigateFn('/tasks');
   });
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   // The task timeline stacks each title over a full-width track, with no sideways scrolling; a tap on a row opens its task.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
@@ -1183,7 +1183,7 @@ try {
   await page.getByRole('radio', { name: 'Active time', exact: true }).tap();
   await timelineAll.getByRole('button', { name: 'Next day', exact: true }).tap();
   await timelineLabel.tap();
-  await page.waitForURL(/\/agents\/tasks\/1$/);
+  await page.waitForURL(/\/tasks\/1$/);
   await page.locator('[data-task-timeline="1"] [data-timeline-track="1"]').waitFor();
   await page.getByRole('button', { name: 'Timeline', exact: true }).tap();
   await page.getByRole('radio', { name: 'List', exact: true }).tap();
@@ -1229,11 +1229,11 @@ try {
         };
         const state = useStore.getState();
         useStore.setState({ tasks: [task] });
-        state.navigateFn(`/agents/tasks/${id}`);
+        state.navigateFn(`/tasks/${id}`);
       },
       { id, pane },
     );
-    await page.waitForURL(new RegExp(`/agents/tasks/${id}$`));
+    await page.waitForURL(new RegExp(`/tasks/${id}$`));
     await page.locator(`[data-task-agent="${pane}"]`).waitFor();
     await settled(page);
   };
@@ -1393,57 +1393,56 @@ try {
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.setState({ tasks: [] });
-    useStore.getState().navigateFn('/agents/tasks');
+    useStore.getState().navigateFn('/tasks');
   });
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   // A page picked in the drawer by keyboard takes the keyboard once the drawer closes.
   await keys('Menu').tap();
   await drawer.locator('a[data-agents-page="epics"]').focus();
   await page.keyboard.press('Enter');
-  await page.waitForURL(/\/agents\/epics$/);
+  await page.waitForURL(/\/epics$/);
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
   await waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
   await page.keyboard.press('Tab');
-  await page.waitForURL(/\/agents\/tasks$/);
-  // Its header's Menu opens the drawer, as the dock's does in Panes.
+  await page.waitForURL(/\/tasks$/);
+  // Its header's Menu opens the drawer, as the dock's does in a window; Go to there opens it.
   await keys('Menu').tap();
-  await drawer.getByRole('link', { name: 'Panes', exact: true }).tap();
-  await page.waitForURL((u) => u.pathname === panesUrl);
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await agentsView.waitFor({ state: 'detached' });
   // The drawer is expanded even with the rail saved collapsed: the count sits at the row's end.
-  const blockedPane = await page.evaluate(async () => {
+  const sessionsItem = drawer.locator('a[data-agents-page="sessions"]');
+  assert.equal((await sessionsItem.innerText()).split('\n')[0].trim(), 'Sessions', 'the drawer shows the plain label');
+  const countInRow = await sessionsItem.evaluate((item) => {
+    const count = item.querySelector('[data-page-count="sessions"]:not(:has(svg))')!.getBoundingClientRect();
+    const label = [...item.querySelectorAll('*')].find((el) => el.textContent === 'Sessions')!.getBoundingClientRect();
+    return count.left > label.right;
+  });
+  assert(countInRow, 'the drawer puts the count after the label, not on the icon');
+  await drawer.getByRole('button', { name: 'Go to', exact: true }).tap();
+  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor({ state: 'hidden' });
+  // A hook makes the shown pane an agent, for Live agents below.
+  const agentPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
     return state.getActivePaneId(state.sessions[0].id);
   });
-  const notify = (hook_event_name: string) =>
-    api(`/api/panes/${blockedPane}/notify`, {
-      method: 'POST',
-      body: JSON.stringify({ hook_event_name, session_id: 'mobile-agent', tool_name: 'Bash' }),
-    });
-  assert((await notify('PermissionRequest')).ok);
-  await keys('Menu').tap();
-  const agentsItem = drawer.getByRole('link', { name: /^Agents/ });
-  await agentsItem.locator('[data-needs-you]').filter({ hasText: '1' }).waitFor({ timeout: 5000 });
-  assert.equal((await agentsItem.innerText()).split('\n')[0].trim(), 'Agents', 'the drawer shows the plain label');
-  const badgeInRow = await agentsItem.evaluate((item) => {
-    const badge = item.querySelector('[data-needs-you]')!.getBoundingClientRect();
-    const label = [...item.querySelectorAll('*')].find((el) => el.textContent === 'Agents')!.getBoundingClientRect();
-    return badge.left > label.right;
-  });
-  assert(badgeInRow, 'the drawer puts the count after the label, not on the icon');
-  assert((await notify('Stop')).ok);
-  await agentsItem.tap();
-  await page.waitForURL(/\/agents\/tasks$/);
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  for (const hook_event_name of ['PermissionRequest', 'Stop'])
+    assert(
+      (
+        await api(`/api/panes/${agentPane}/notify`, {
+          method: 'POST',
+          body: JSON.stringify({ hook_event_name, session_id: 'mobile-agent', tool_name: 'Bash' }),
+        })
+      ).ok,
+    );
   // In landscape the nav is still a drawer, so Live panes' many hints stay one row that scrolls to its last.
   await page.setViewportSize({ width: 844, height: portrait.width });
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/live');
+    useStore.getState().navigateFn('/live');
   });
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
   const liveHints = agentsView.locator('[data-agents-hints]');
   const kill = liveHints.getByRole('button', { name: 'x: kill agent session' });
   await kill.waitFor();
@@ -1460,10 +1459,12 @@ try {
   await killDialog.getByRole('button', { name: 'Back' }).tap();
   await killDialog.waitFor({ state: 'hidden' });
   await page.setViewportSize(portrait);
-  await keys('Menu').tap();
-  await drawer.getByRole('link', { name: 'Panes', exact: true }).tap();
+  await page.evaluate(async (path) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().navigateFn(path);
+  }, panesUrl);
   await page.waitForURL((u) => u.pathname === panesUrl);
-  await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
+  await agentsView.waitFor({ state: 'detached' });
 
   // `oodi pick` fits the screen and takes taps and the key bar's keys.
   const pickPane = await page.evaluate(async () => {
@@ -1868,6 +1869,17 @@ try {
   await controlConnected(await dropControl());
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
+
+  // A retired page link (/agents, no aliases) starts over at /, which opens a window with its dock;
+  // an unknown path under a page's opens a page, whose Menu still reaches the nav.
+  const retired = await context.newPage();
+  await retired.goto(`${url}/agents/tasks/1`);
+  await retired.waitForURL((u) => u.pathname.startsWith('/s/'));
+  await retired.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.goto(`${url}/tasks/x`);
+  await retired.waitForURL((u) => /^\/(needs-you|epics|tasks|workspaces|sessions|live|usage)$/.test(u.pathname));
+  await retired.locator('[data-agents-view]').getByRole('button', { name: 'Menu' }).waitFor();
+  await retired.close();
 
   assert.deepEqual(errors, []);
   console.log(

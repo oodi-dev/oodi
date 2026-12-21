@@ -82,7 +82,7 @@ message can go to it two ways:
 Work a Claude Code, Codex, or Grok Build agent leaves running after its
 turn, such as a background shell, a monitor, or a background subagent, makes
 the chat **waiting** rather than done: the header shows `Waiting on 1 shell`
-(its tooltip lists the work), and the pane's badge and the Agents view show
+(its tooltip lists the work), and the pane's badge and Live agents show
 it as for agents in terminals. Claude Code and Grok Build start a turn by
 themselves when the work ends, or, for a monitor, on each event it reports;
 a message you send to Grok Build meanwhile waits for that turn. Interrupting
@@ -174,7 +174,7 @@ warning color past 80%. It updates during a turn, shows only the tokens
 until the agent reports the window's size, and goes down after the agent
 compacts the conversation. Hover it for exact figures. Beside it are the
 tokens and cost of the chat's turns so far. Narrow panes hide both. The
-chat's tile in the [Agents view](index.md#agents-view) shows the context too. A file an edit changed opens in the editor over the
+chat's tile in [Live agents](index.md#live-agents) shows the context too. A file an edit changed opens in the editor over the
 pane when you click its path. **Show the terminal** hides the chat, which
 **Show chat** on the pane brings back; the pane shows the transcript as
 text. The chat's menu has:
@@ -193,8 +193,8 @@ as a summary. A cleared Claude Code chat continues in a new session, which
 
 A chat restored after an agent crash or server restart is read-only until
 you choose **Resume**, which continues its session. Chats are saved
-under oodi's state directory, so they outlast restarts and upgrades. In the
-[Agents view](index.md#agents-view), **Open chat** shows a chat agent's conversation.
+under oodi's state directory, so they outlast restarts and upgrades. On
+[Live agents](index.md#live-agents), **Open chat** shows a chat agent's conversation.
 
 Replies are shown as Markdown but never as raw HTML, links open in a new tab
 without access to oodi, and remote images aren't loaded.
@@ -322,7 +322,7 @@ Agent Client Protocol. The host turns the agent's output
 into chat events, prints them in the pane, and sends them to the server over
 `/ws/panes/<id>/agent-host`, reconnecting after drops and upgrades. Clients
 follow a chat over `/ws/chat/<pane>`. Its state counts as the agent's status,
-so notifications, the Agents view, and waits work as for agents in terminals.
+so notifications, Live agents, and waits work as for agents in terminals.
 
 A message sent to Claude Code during a turn is written to it at once, and
 Claude Code takes it into the turn at its next tool boundary.
@@ -353,7 +353,7 @@ from its turn results; for Codex, the last request's total tokens and
 `modelContextWindow` from `thread/tokenUsage/updated`; and for ACP agents,
 the `usage_update` session update. The latest value is part of the chat's
 state, so `read_chat` and `GET /api/panes/<id>/chat` include it, and control
-sockets get it as `chat_contexts` when it changes, for the Agents view.
+sockets get it as `chat_contexts` when it changes, for Live agents.
 
 Suggestions are a `prompt_suggestion` chat event, which any agent's driver
 can emit; only Claude Code's does, from the `prompt_suggestion` line that

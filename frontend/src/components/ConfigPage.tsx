@@ -939,10 +939,10 @@ export function ConfigPage({ config, send, request }: Props) {
         'startView',
         'Start view',
         [
-          { value: 'panes', label: 'Panes', description: "The last session's panes." },
-          { value: 'agents', label: 'Agents', description: 'Tasks, live panes, and usage.' },
+          { value: 'panes', label: 'Last window', description: "The last session's active window." },
+          { value: 'agents', label: 'Last page', description: 'The page shown last, such as Tasks.' },
         ],
-        'What opens when the address names no session or view.',
+        'What opens when the address names no window or page.',
       ),
       choose('sessionSort', 'Session sort', ordering, 'The order of the session list.'),
       choose(
@@ -1156,11 +1156,11 @@ export function ConfigPage({ config, send, request }: Props) {
         "Completions, hovers, and pickers in the editors, and Neovim floats made translucent by 'winblend'.",
       ),
       withTerms(
-        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, status bar, and Agents view.'),
+        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, status bar, and pages.'),
         TOOLBAR_TERMS,
       ),
       withTerms(
-        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, status bar, and Agents view.'),
+        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, status bar, and pages.'),
         TOOLBAR_TERMS,
       ),
       withTerms(
@@ -1170,7 +1170,7 @@ export function ConfigPage({ config, send, request }: Props) {
           0,
           3,
           0.05,
-          'Of what shows through the side bar, status bar, and Agents view.',
+          'Of what shows through the side bar, status bar, and pages.',
         ),
         TOOLBAR_TERMS,
       ),

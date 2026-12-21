@@ -92,9 +92,9 @@ const tasks = (page: Page) =>
 const setOpen = async (page: Page, open: boolean) => {
   await page.evaluate(async (open) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    const { panesPath } = await import('/src/lib/views.ts' as string);
+    const { lastAgentsPath, panesPath } = await import('/src/lib/views.ts' as string);
     const state = useStore.getState();
-    state.navigateFn(open ? '/agents' : panesPath(state.allSessions));
+    state.navigateFn(open ? lastAgentsPath() : panesPath(state.allSessions));
   }, open);
   await page.locator('[data-agents-view]').waitFor({ state: open ? 'visible' : 'detached', timeout: 5000 });
 };
@@ -218,22 +218,22 @@ try {
   await page.locator('[data-pane-terminal]').first().click();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Shift+T');
-  await closeToView(/\/agents\/tasks$/);
+  await closeToView(/\/tasks$/);
   // The palette runs it too, over another page.
   await page.locator('a[data-agents-page="usage"]').click();
-  await page.waitForURL(/\/agents\/usage$/);
+  await page.waitForURL(/\/usage$/);
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
   await page.keyboard.type('New task');
   await page.keyboard.press('Enter');
-  await closeToView(/\/agents\/usage$/);
+  await closeToView(/\/usage$/);
   await page.locator('a[data-agents-page="tasks"]').click();
 
   await setOpen(page, false);
 
-  // /agents opens the page shown last.
+  // The pages open on the page shown last.
   await setOpen(page, true);
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   assert.equal(await page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page'), 'tasks');
   await page.getByRole('heading', { name: 'No tasks yet' }).waitFor();
 
@@ -539,16 +539,11 @@ try {
   // And in a badge on its icon, not clipped to the icon's width.
   const railCount = page.locator('a[data-agents-page="needs-you"] [data-page-count="needs-you"]');
   assert.equal(await railCount.innerText(), '1');
-  const badges = await page.locator('[data-needs-you], [data-page-count="needs-you"]').evaluateAll((elements) =>
-    elements.map((badge) => {
-      const { width, height } = badge.getBoundingClientRect();
-      const { backgroundColor, opacity } = getComputedStyle(badge);
-      return { width, height, backgroundColor, opacity };
-    }),
-  );
-  assert.equal(badges.length, 2);
-  assert.deepEqual(badges[0], badges[1], 'Agents and Needs you share the same rail badge');
-  const { width, height, backgroundColor, opacity } = badges[0];
+  const { width, height, backgroundColor, opacity } = await railCount.evaluate((badge) => {
+    const { width, height } = badge.getBoundingClientRect();
+    const { backgroundColor, opacity } = getComputedStyle(badge);
+    return { width, height, backgroundColor, opacity };
+  });
   assert(height >= 14 && height <= 16 && width === height, 'a single digit fits in a small circle');
   assert.match(backgroundColor, /^rgb\(/, 'the rail badge has an opaque fill');
   assert.equal(opacity, '1');
@@ -572,9 +567,9 @@ try {
   // Needs you lists only the tasks waiting on the user, and keeps its nav item selected.
   const tasksUrl = page.url();
   await page.locator('a[data-agents-page="needs-you"]').click();
-  await page.waitForURL(/\/agents\/needs-you$/);
+  await page.waitForURL(/\/needs-you$/);
   await page.locator('[data-task-group="attention"] [data-task-row="1"]').click();
-  await page.waitForURL(/\/agents\/needs-you\/1$/);
+  await page.waitForURL(/\/needs-you\/1$/);
   assert.deepEqual(
     await page.$$eval('[data-task-group]', (lists) => lists.map((list) => list.getAttribute('data-task-group'))),
     ['attention'],
@@ -584,15 +579,15 @@ try {
   await page.locator('a[data-agents-page="tasks"]').click();
   await page.waitForURL(tasksUrl);
 
-  // Open in Panes shows the reviewer in the task's window, in the repo's session.
-  await panel.getByRole('button', { name: 'Open in Panes' }).click();
+  // Open window shows the reviewer in the task's window, in the repo's session.
+  await panel.getByRole('button', { name: 'Open window' }).click();
   await page.waitForURL((u) => u.pathname.startsWith('/s/hello-repo/w/'));
   const shown = await waitForAsync(
     page,
     async (pane) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
       const state = useStore.getState();
-      if (location.pathname.startsWith('/agents')) return null;
+      if (!location.pathname.startsWith('/s/')) return null;
       const session = state.allSessions.find((s: any) => s.name === 'hello-repo');
       const window = session?.windows[session.active_window];
       return window?.panes[window.active_pane]?.id === pane ? window.name : null;
@@ -617,7 +612,7 @@ try {
     await fitButton.waitFor({ state: 'detached' });
     return grids!;
   };
-  const splitGrid = await restored('Open in Panes restores the split');
+  const splitGrid = await restored('Open window restores the split');
 
   // A task's notification shows the task, closing what covers the view.
   await page.evaluate(async () => {
@@ -629,7 +624,7 @@ try {
   await page.locator('[data-recent-windows]').waitFor();
   // The task's own attention toast may still show too; this one is newest.
   await page.getByRole('button', { name: 'View task', exact: true }).last().click();
-  await page.waitForURL(/\/agents\/tasks\/1$/);
+  await page.waitForURL(/\/tasks\/1$/);
   await page.locator('[data-recent-windows]').waitFor({ state: 'detached' });
   await page.locator('[data-task-detail="1"]').waitFor();
   assert.equal(
@@ -651,9 +646,9 @@ try {
   await agentBox.locator('[data-pane-terminal]').click();
   await pty.until(boxGrid, 'a click claims the size');
   // Each has its own emulator; capture-pane and the key overlay find the pane's again once it goes.
-  await panel.getByRole('button', { name: 'Open in Panes' }).click();
+  await panel.getByRole('button', { name: 'Open window' }).click();
   await detail.waitFor({ state: 'hidden' });
-  assert.equal(await restored('Open in Panes restores the split'), splitGrid);
+  assert.equal(await restored('Open window restores the split'), splitGrid);
   pty.ws.close();
 
   const cli = (args: string[], input?: string) =>
@@ -887,7 +882,7 @@ try {
   // All tasks' timeline, filtered like the list; clicking a row opens its task.
   // Switching to it leaves the task shown.
   await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   const timelineRow = page.locator('[data-task-timeline-all] [data-timeline-track="1"]');
   await timelineRow.waitFor();
   // One day at a time, the latest. A run across local midnight splits the task's activity over two days.
@@ -922,7 +917,7 @@ try {
   await timelineRow.waitFor({ state: 'detached' });
   await filterTasks.fill('T1');
   await page.locator('[data-timeline-row="1"]').getByRole('button', { name: /^T1 / }).click();
-  await page.waitForURL(/\/agents\/tasks\/1$/);
+  await page.waitForURL(/\/tasks\/1$/);
   await detail.waitFor();
   await page.getByRole('button', { name: 'Timeline', exact: true }).click();
   await timelineRow.waitFor();
@@ -1188,11 +1183,11 @@ try {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const state = useStore.getState();
     if (state.tasks.length === 0) return false;
-    state.navigateFn('/agents/tasks');
+    state.navigateFn('/tasks');
     return true;
   });
   await phone.locator('[data-task-row="1"]').click();
-  await phone.waitForURL(/\/agents\/tasks\/1$/);
+  await phone.waitForURL(/\/tasks\/1$/);
   const phoneDetail = phone.locator('[data-task-detail="1"]');
   assert.equal(await phone.locator('[data-task-row="1"]').count(), 0, 'the list gives way to the task');
   assert((await phoneDetail.boundingBox())!.width > 300, 'the task takes the width');
@@ -1230,28 +1225,28 @@ try {
   assert.equal(JSON.parse(waited.stdout).task.phase, 'canceled');
   // Selecting a task is a step in history, which a reload keeps.
   await page.locator('[data-task-row="2"]').click();
-  await page.waitForURL(/\/agents\/tasks\/2$/);
+  await page.waitForURL(/\/tasks\/2$/);
   // Needs you leaves out a canceled task, which Tasks lists.
   await page.locator('a[data-agents-page="needs-you"]').click();
-  await page.waitForURL(/\/agents\/needs-you$/);
+  await page.waitForURL(/\/needs-you$/);
   await page.locator('[data-agents-title]').getByText('Needs you').waitFor();
   assert.equal(await page.locator('[data-task-row="2"]').count(), 0, 'Needs you lists a canceled task');
   await page.goBack();
-  await page.waitForURL(/\/agents\/tasks\/2$/);
+  await page.waitForURL(/\/tasks\/2$/);
   await page.locator('a[data-agents-page="usage"]').click();
-  await page.waitForURL(/\/agents\/usage$/);
+  await page.waitForURL(/\/usage$/);
   await page.goBack();
-  await page.waitForURL(/\/agents\/tasks\/2$/);
+  await page.waitForURL(/\/tasks\/2$/);
   await page.locator('[data-task-detail="2"]').waitFor();
   await page.reload();
   await page.locator('[data-task-detail="2"]').waitFor({ timeout: 15_000 });
-  assert.match(page.url(), /\/agents\/tasks\/2$/);
+  assert.match(page.url(), /\/tasks\/2$/);
   // Needs you on a task that no longer needs you moves to Tasks, and on an unknown one to its list.
-  await page.goto(`${url}/agents/needs-you/2`);
-  await page.waitForURL(/\/agents\/tasks\/2$/, { timeout: 15_000 });
-  await page.goto(`${url}/agents/needs-you/999`);
-  await page.waitForURL(/\/agents\/needs-you$/, { timeout: 15_000 });
-  await page.goto(`${url}/agents/tasks/2`);
+  await page.goto(`${url}/needs-you/2`);
+  await page.waitForURL(/\/tasks\/2$/, { timeout: 15_000 });
+  await page.goto(`${url}/needs-you/999`);
+  await page.waitForURL(/\/needs-you$/, { timeout: 15_000 });
+  await page.goto(`${url}/tasks/2`);
   await page.locator('[data-task-detail="2"]').waitFor({ timeout: 15_000 });
   // A long description starts clamped to three lines.
   const canceledDetail = page.locator('[data-task-detail="2"]');
@@ -1401,7 +1396,7 @@ try {
   await page.keyboard.press('j');
   // Moving to another task would be synchronous.
   await settled(page);
-  assert.match(page.url(), /\/agents\/tasks\/3$/);
+  assert.match(page.url(), /\/tasks\/3$/);
   await page.locator('[data-task-row="3"]').click();
 
   // Profiles: saved with the CLI, applied and saved again in the form, deleted there.
@@ -1634,7 +1629,7 @@ try {
     page.context().waitForEvent('page'),
     link.getByRole('link', { name: `T${upstream} Upstream` }).click(),
   ]);
-  await upstreamTab.waitForURL(new RegExp(`/agents/tasks/${upstream}$`));
+  await upstreamTab.waitForURL(new RegExp(`/tasks/${upstream}$`));
   await upstreamTab.locator(`[data-task-detail="${upstream}"]`).waitFor();
   await upstreamTab.close();
   assert.equal(page.url(), formUrl, 'the form stays where it was');
@@ -1711,18 +1706,18 @@ try {
   await phone.evaluate(async (route) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().navigateFn(route);
-  }, `/agents/tasks/${downstream}`);
+  }, `/tasks/${downstream}`);
   const phoneDeps = phone.locator(`[data-task-deps="${downstream}"]`);
   await phoneDeps.locator(`[data-task-dependency="${live.id}"]`).waitFor();
   for (const id of [upstream, live.id]) await dependencyRowFits(phoneDeps, id, 390);
   // The title goes to the task.
   await liveRow.getByRole('link', { name: new RegExp(`^T${live.id} `) }).click();
-  await page.waitForURL(new RegExp(`/agents/tasks/${live.id}$`));
+  await page.waitForURL(new RegExp(`/tasks/${live.id}$`));
   await page
     .locator(`[data-task-detail="${live.id}"] [data-task-blocks]`)
     .getByRole('link', { name: `T${downstream}` })
     .click();
-  await page.waitForURL(new RegExp(`/agents/tasks/${downstream}$`));
+  await page.waitForURL(new RegExp(`/tasks/${downstream}$`));
   assert.equal(cli(['deps', String(downstream), String(upstream)]).status, 0);
   await deps.locator(`[data-task-dependency="${live.id}"]`).waitFor({ state: 'detached' });
   // Cycles are refused, naming them; rules change while blocked.
@@ -1787,7 +1782,7 @@ try {
   await setOpen(page, false);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/tasks');
+    useStore.getState().navigateFn('/tasks');
   });
   const finishedGroup = page.locator('[data-task-group="finished"]');
   const finishedRows = finishedGroup.locator('[data-task-row]');
@@ -1812,23 +1807,23 @@ try {
     .filter((t) => t.phase === 'done' || t.phase === 'canceled')
     .map((t) => t.id)
     .sort((a, b) => b - a);
-  await openTasks(`/agents/tasks/${finishedIds[19]}`);
+  await openTasks(`/tasks/${finishedIds[19]}`);
   assert.equal(await finishedRows.count(), 20);
   await page.locator('[data-agents-view]').focus();
   await page.keyboard.press('j');
   await until(async () => (await finishedRows.count()) >= 40, 'Down never rendered more finished tasks');
   await waitForAsync(page, async (id) => !!document.activeElement?.closest(`[data-task-row="${id}"]`), finishedIds[20]);
   // A task opened from the timeline leaves the list's limit alone.
-  await openTasks('/agents/tasks');
+  await openTasks('/tasks');
   await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
   await page.locator(`[data-timeline-row="${manyIds[0]}"]`).getByRole('button', { name: /^T/ }).click();
-  await page.waitForURL(new RegExp(`/agents/tasks/${manyIds[0]}$`));
+  await page.waitForURL(new RegExp(`/tasks/${manyIds[0]}$`));
   await page.getByRole('button', { name: 'Timeline', exact: true }).click();
   await page.getByRole('radio', { name: 'List', exact: true }).click();
   await finishedRows.first().waitFor();
   assert.equal(await finishedRows.count(), 20, 'the timeline selection grew the list');
   // A selected task past the limit is rendered.
-  await openTasks(`/agents/tasks/${manyIds[0]}`);
+  await openTasks(`/tasks/${manyIds[0]}`);
   await finishedGroup.locator(`[data-task-row="${manyIds[0]}"]`).waitFor();
   for (const id of manyIds) assert.equal(cli(['delete', String(id)]).status, 0);
 
@@ -1841,7 +1836,7 @@ try {
   assert.equal(stallCreated.status, 0, stallCreated.stderr);
   const stallId = stallCreated.stdout.trim();
   const stallTask = () => JSON.parse(cli(['show', stallId]).stdout) as Task & { steps: { dismissed: boolean }[] };
-  await openTasks(`/agents/tasks/${stallId}`);
+  await openTasks(`/tasks/${stallId}`);
   const stallDetail = page.locator(`[data-task-detail="${stallId}"]`);
   const dismiss = stallDetail.getByRole('button', { name: 'Dismiss', exact: true });
   await dismiss.waitFor({ timeout: 30_000 });
@@ -1907,7 +1902,7 @@ try {
   // Its details show the chat, whose terminal the tab can show instead.
   await page.evaluate(async (id) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn(`/agents/tasks/${id}`);
+    useStore.getState().navigateFn(`/tasks/${id}`);
   }, chatTaskId);
   const chatAgent = page.locator(`[data-task-detail="${chatTaskId}"] [data-task-agent="${implemented.pane_id}"]`);
   await chatAgent.locator(`[data-chat-pane="${implemented.pane_id}"]`).waitFor();
@@ -1956,7 +1951,7 @@ try {
     steps: { waits: { reason: string; until: number | null }[] }[];
   };
   const showLimited = () => JSON.parse(cli(['show', limitId]).stdout) as LimitedTask;
-  await openTasks(`/agents/tasks/${limitId}`);
+  await openTasks(`/tasks/${limitId}`);
   const limitDetail = page.locator(`[data-task-detail="${limitId}"]`);
   // The status line, besides the chat's own banner.
   await limitDetail
@@ -2007,7 +2002,7 @@ try {
     const newest = draft('Keys newest');
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/agents/tasks');
+      useStore.getState().navigateFn('/tasks');
     });
     await page.locator(`[data-task-row="${newest}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
@@ -2025,7 +2020,7 @@ try {
     await confirm.getByText(`Delete draft T${newest}?`).waitFor();
     await press('y');
     await page.locator(`[data-task-row="${newest}"]`).waitFor({ state: 'detached' });
-    await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
+    await page.waitForURL(new RegExp(`/tasks/${second}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${second}"] button`), 'focus goes to the shown neighbor');
     await expectActionKeys(page);
@@ -2033,7 +2028,7 @@ try {
     // Down goes into what matches, keeping the selection.
     await press('/');
     await press('ArrowDown');
-    await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
+    await page.waitForURL(new RegExp(`/tasks/${second}$`));
     assert(await focused(`[data-task-row="${second}"] button`), 'Down moves into the results');
     assert.equal(await page.locator('[data-task-row]').count(), 2, 'the filter stays');
     // A draft starts, is edited, or deleted.
@@ -2112,15 +2107,15 @@ try {
     assert.equal(await page.locator('[data-task-group][data-task-group-folded]').count(), 0, 'U unfolds all');
     // Up goes to the drafts above it, Down back.
     await press('ArrowUp');
-    await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
+    await page.waitForURL(new RegExp(`/tasks/${first}$`));
     await press('ArrowDown');
-    await page.waitForURL(new RegExp(`/agents/tasks/${second}$`));
+    await page.waitForURL(new RegExp(`/tasks/${second}$`));
     // d deletes it, and the selection and focus go to its neighbor.
     await press('d');
     await confirm.getByText(`Delete task T${second}?`).waitFor();
     await press('y');
     await page.locator(`[data-task-row="${second}"]`).waitFor({ state: 'detached' });
-    await page.waitForURL(new RegExp(`/agents/tasks/${first}$`));
+    await page.waitForURL(new RegExp(`/tasks/${first}$`));
     await settled(page);
     assert(await focused(`[data-task-row="${first}"] button`), 'focus goes to the neighbor');
     await expectActionKeys(page);
@@ -2129,7 +2124,7 @@ try {
     await page.locator(`[data-task-row="${copy}"] button`).focus();
     await settled(page);
     await press('Enter');
-    await page.waitForURL(new RegExp(`/agents/tasks/${copy}$`));
+    await page.waitForURL(new RegExp(`/tasks/${copy}$`));
     assert(await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'), 'Enter opens its detail');
     // esc clears the filter.
     await press('Escape');
@@ -2149,7 +2144,7 @@ try {
     );
     await page.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn(`/agents/needs-you/${id}`);
+      useStore.getState().navigateFn(`/needs-you/${id}`);
     }, needing[1]);
     await page.locator(`[data-task-detail="${needing[1]}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
@@ -2172,7 +2167,7 @@ try {
     // The timeline: t switches to it, left and right page by day, . goes to the latest, + and - set the scale.
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/agents/tasks');
+      useStore.getState().navigateFn('/tasks');
     });
     await page.locator('[data-task-row]').first().waitFor();
     // A task from yesterday, for a day to page to.
@@ -2232,7 +2227,7 @@ try {
     assert(await focused('[role="radio"][aria-checked="true"]'), 'focus follows the checked scale');
     assert.equal(await scale.getByRole('radio', { name: 'Wall clock' }).getAttribute('aria-checked'), 'true');
     await press('Tab');
-    assert.match(page.url(), /\/agents\/tasks$/, 'Tab stays on the page');
+    assert.match(page.url(), /\/tasks$/, 'Tab stays on the page');
     assert(await focused('[data-agent-section="timeline"] *'), 'Tab stays in the timeline');
     await press('-');
     // Down focuses a row, Enter opens it (its hint says so), and Escape goes back to the timeline.
@@ -2241,7 +2236,7 @@ try {
     assert(await focused('[data-timeline-row-button]'), 'Down focuses a row');
     await expectHints(['enter: open'], []);
     await press('Enter');
-    await page.waitForURL(/\/agents\/tasks\/\d+$/);
+    await page.waitForURL(/\/tasks\/\d+$/);
     await expectHints(['esc: timeline'], []);
     await expectActionKeys(page);
     await press('Escape');
@@ -2252,12 +2247,12 @@ try {
     await settled(page);
     await press('ArrowDown');
     await press('Enter');
-    await page.waitForURL(new RegExp(`/agents/tasks/${needing[1]}$`));
+    await page.waitForURL(new RegExp(`/tasks/${needing[1]}$`));
     await expectHints(['esc: clear filter'], ['esc: timeline']);
     await press('d');
     await confirm.getByText(`Delete task T${needing[1]}?`).waitFor();
     await press('y');
-    await page.waitForURL(new RegExp(`/agents/tasks/${needing[0]}$`));
+    await page.waitForURL(new RegExp(`/tasks/${needing[0]}$`));
     await settled(page);
     assert(
       await focused('[data-agent-section="detail"], [data-agent-section="detail"] *'),
@@ -2266,7 +2261,7 @@ try {
     await expectActionKeys(page);
     await press('Escape');
     assert.equal(await page.getByRole('searchbox', { name: 'Filter tasks' }).first().inputValue(), '');
-    assert.match(page.url(), new RegExp(`/agents/tasks/${needing[0]}$`), 'esc cleared the filter first');
+    assert.match(page.url(), new RegExp(`/tasks/${needing[0]}$`), 'esc cleared the filter first');
     await expectHints(['esc: timeline'], ['esc: clear filter']);
     await press('Escape');
     await timelineAll.waitFor();
@@ -2281,7 +2276,7 @@ try {
     await page.setViewportSize({ width: 500, height: 800 });
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/agents/tasks');
+      useStore.getState().navigateFn('/tasks');
     });
     await page.locator('[data-task-list]').waitFor();
     await page.locator('[data-agents-view]').focus();
@@ -2292,7 +2287,7 @@ try {
     await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowUp');
-    assert.match(page.url(), /\/agents\/tasks$/, 'moving opens nothing');
+    assert.match(page.url(), /\/tasks$/, 'moving opens nothing');
     assert(await focused(`[data-task-row="${rowIds[0]}"] button`), 'the cursor has focus');
     const cursorGroup = await page
       .locator(`[data-task-row="${rowIds[0]}"]`)
@@ -2307,7 +2302,7 @@ try {
     await page.locator(`[data-task-row="${rowIds[0]}"] button`).focus();
     await settled(page);
     await press('Enter');
-    await page.waitForURL(new RegExp(`/agents/tasks/${rowIds[0]}$`));
+    await page.waitForURL(new RegExp(`/tasks/${rowIds[0]}$`));
     await expectSectionRing(page, 'detail');
     await press('Escape');
     await page.locator('[data-task-list]').waitFor();
@@ -2338,7 +2333,7 @@ try {
     const shownBefore = await finishedRows.count();
     await page.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn(`/agents/tasks/${id}`);
+      useStore.getState().navigateFn(`/tasks/${id}`);
     }, lastShown);
     await page.locator(`[data-task-row="${lastShown}"] button`).focus();
     await settled(page);
@@ -2364,7 +2359,7 @@ try {
     const heldPane = (await heldTask())!.steps[0].pane_id!;
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/agents/tasks');
+      useStore.getState().navigateFn('/tasks');
     });
     await page.locator(`[data-task-row="${held}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
@@ -2373,7 +2368,7 @@ try {
     await settled(page);
     await press('ArrowDown');
     await press('Enter');
-    await page.waitForURL(new RegExp(`/agents/tasks/${held}$`));
+    await page.waitForURL(new RegExp(`/tasks/${held}$`));
     const heldDetail = page.locator(`[data-task-detail="${held}"]`);
     const heldAgent = heldDetail.locator(`[data-task-agent="${heldPane}"]`);
     await heldAgent.locator('[data-pane-terminal]').waitFor();
@@ -2381,7 +2376,7 @@ try {
     assert(await focused('[data-agent-section="detail"]'), 'Enter focuses the detail');
     await expectSectionRing(page, 'detail');
     await expectHints(
-      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open in Panes', 'c: cancel'],
+      ['i: focus terminal', 'R: restart step', 'f: mark step done', 'a: add review', 'B: view changes', 'o: open window', 'c: cancel'],
       ['g:', 'C:', 'M:', 'p:'],
     );
     assert.deepEqual((await expectActionKeys(page)).sort(), [

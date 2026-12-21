@@ -389,9 +389,10 @@ try {
   await settled();
   const stage = page.locator('[data-panes-stage]');
   const recentWindows = page.locator('[data-recent-windows]');
-  const toggle = page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Recent windows', exact: true });
+  const toggle = async () => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('w');
+  };
   const zoomed = await shown();
   for (const id of zoomed.panes) await countResizes(id);
   await page.evaluate(async (ids) => {
@@ -413,7 +414,7 @@ try {
       return el.getBoundingClientRect().width;
     }, progress);
   await pauseNext('recent-windows-zoom');
-  await toggle.click();
+  await toggle();
   await recentWindows.waitFor();
   await motionPaused('recent-windows-zoom');
   const tile = (await page.locator(`[data-recent-window="${zoomed.windowId}"]`).boundingBox())!;
@@ -427,13 +428,6 @@ try {
   );
   assert(end <= tile.width + 1 && end > tile.width / 2, `it ends on its tile: ${Math.round(end)}`);
   assert.equal(await stage.getAttribute('inert'), '', 'the panes are hidden behind the recent windows view');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-  // A toggle, not a page: Panes stays the current page, and it looks selected.
-  assert.equal(await toggle.getAttribute('aria-current'), null);
-  const panesLink = page.getByRole('navigation').getByRole('link', { name: 'Panes', exact: true });
-  assert.equal(await panesLink.getAttribute('aria-current'), 'page');
-  const background = (el: Element) => getComputedStyle(el).backgroundColor;
-  assert.equal(await toggle.evaluate(background), await panesLink.evaluate(background));
   // Arrows move from the shown window, first, to the one before it.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -449,7 +443,6 @@ try {
   );
   await settled();
   assert.equal(await stage.getAttribute('inert'), null);
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   // The picked window's pane takes focus once it shows.
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   // Back with a digit, from the key binding.
@@ -522,12 +515,11 @@ try {
   await page.keyboard.press('Escape');
   await recentWindows.waitFor({ state: 'detached' });
   await terminalFocused();
-  await toggle.click();
+  await toggle();
   await recentWindows.waitFor();
   await settled();
-  await toggle.focus();
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('w');
+  await page.getByRole('navigation').getByRole('button', { name: 'Go to', exact: true }).focus();
+  await toggle();
   await recentWindows.waitFor({ state: 'detached' });
   await terminalFocused();
   await settled();

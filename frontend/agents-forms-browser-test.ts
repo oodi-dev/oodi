@@ -149,7 +149,7 @@ const pick = (picker: Locator, option: string | RegExp, key: 'Enter' | ' ' = 'En
 try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${url}/agents/tasks`);
+  await page.goto(`${url}/tasks`);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.locator('[data-agents-view]').waitFor();
@@ -388,7 +388,7 @@ try {
       }, mac ? 'MacIntel' : 'Linux x86_64');
       const small = await narrow.newPage();
       small.on('pageerror', (error) => errors.push(error.message));
-      await small.goto(`${url}/agents/tasks`);
+      await small.goto(`${url}/tasks`);
       await small.getByLabel('Access token').fill(token);
       await small.getByRole('button', { name: 'Connect', exact: true }).click();
       await small.locator('[data-agents-view]').waitFor();
@@ -431,7 +431,7 @@ try {
     const phone = await browser.newContext({ viewport: { width: 320, height: 610 }, hasTouch: true });
     const small = await phone.newPage();
     small.on('pageerror', (error) => errors.push(error.message));
-    await small.goto(`${url}/agents/tasks`);
+    await small.goto(`${url}/tasks`);
     await small.getByLabel('Access token').fill(token);
     await small.getByRole('button', { name: 'Connect', exact: true }).click();
     await small.locator('[data-agents-view]').waitFor();
@@ -613,7 +613,7 @@ try {
     ] as const) {
       await small.setViewportSize({ width, height: 800 });
       // A fresh load, as crossing 768px moves the page in steps.
-      await small.goto(`${url}/agents/epics/${id}`);
+      await small.goto(`${url}/epics/${id}`);
       await epicPage.waitFor();
       await settled(small);
       await expectRepoField(epicPage.locator('[data-epic-planner]'), side, `the epic page at ${width}px`);

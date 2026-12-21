@@ -870,7 +870,7 @@ pub enum StartView {
     /// The last session's panes (default).
     #[default]
     Panes,
-    /// The Agents view.
+    /// The page shown last.
     Agents,
 }
 
@@ -3296,7 +3296,7 @@ pub fn generate_config_toml() -> String {
 # popup-opacity = {DEFAULT_POPUP_OPACITY:.2}
 # popup-blur = {DEFAULT_POPUP_BLUR:.1}
 
-# The side bar, status bar, and Agents view: background opacity (0.0-1.0),
+# The side bar, status bar, and pages: background opacity (0.0-1.0),
 # blur radius in pixels (0-80), and saturation of what shows through
 # (0.0-3.0).
 # toolbar-opacity = {DEFAULT_TOOLBAR_OPACITY:.2}
@@ -3324,8 +3324,8 @@ pub fn generate_config_toml() -> String {
 # "alphabetical" = sorted by name.
 # window-sort = "created"
 
-# The view a bare address (/) opens: "panes" = the last session's panes
-# (default), "agents" = the Agents view (tasks, live panes, usage).
+# What a bare address (/) opens: "panes" = the last session's panes
+# (default), "agents" = the page shown last (Tasks at first).
 # start-view = "panes"
 
 # The editor prefix + e, prefix + [, the file browser, and Git mode open.
@@ -3354,18 +3354,17 @@ pub fn generate_config_toml() -> String {
 # colors-light = "https://example.com/theme.yml"
 
 # Per-action key overrides. Uncomment a line to rebind that action. These are
-# the Panes view's keys, and the keys of actions shared by both views (views,
-# sessions, the command palette, key help, colors, and fonts), which the
-# Agents view looks up after its own.
+# windows' keys, and the keys of actions shared with pages (pages,
+# sessions, the command palette, key help, colors, and fonts), which
+# pages look up after their own.
 # [keys]
 {keys_lines}
-# The Agents view's pages are shared actions, unbound in the Panes view. In
-# the Agents view they default to these keys; setting one in [keys] moves it
-# in both views.
+# The pages are shared actions, unbound in windows. On pages they default
+# to these keys; setting one in [keys] moves it in windows too.
 {agents_pages_lines}
-# The Agents view's own actions, after the prefix. In the Agents view, keys
-# set here come first, then keys of shared actions set in [keys], then the
-# defaults. A key bound to nothing does nothing in the Agents view.
+# Pages' own actions, after the prefix. On pages, keys set here come first,
+# then keys of shared actions set in [keys], then the defaults. A key bound
+# to nothing does nothing on pages.
 # [agents-keys]
 {agents_keys_lines}
 # Keys that run an action without the prefix, like tmux's `bind -n`, in the
@@ -3456,7 +3455,7 @@ pub fn generate_config_toml() -> String {
 # enabled = true
 # hosts = ["gitea.example.com"]   # self-hosted Gitea to ask besides gitea.com
 
-# Tasks in the Agents view: an implementer agent carries out a task in its own Git
+# Tasks: an implementer agent carries out a task in its own Git
 # worktree, review stages check the work, and it ends in a pull request (through
 # `gh`, `glab`, or `gt`). Agent arguments come before the approval mode, model,
 # effort, and prompt, and can't set the approval mode themselves.
@@ -3472,7 +3471,7 @@ pub fn generate_config_toml() -> String {
 # fix-checks = 3   # times the implementer may fix failed checks before asking you; 0 is off
 # interface = "chat"   # "chat" runs agents as chats over their panes, "tui" in terminals
 
-# Workspaces in the Agents view: an isolated worktree on its own branch, with a window and
+# Workspaces: an isolated worktree on its own branch, with a window and
 # usually an agent, that oodi tracks until you clean it up (`oodi workspace`).
 # [workspaces]
 # interface = "chat"   # the first agent: "chat", "terminal", or "none"; unset, as [tasks] interface says

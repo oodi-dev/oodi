@@ -189,7 +189,7 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
   const surfaces = [
     action('Menu', <Menu />, () => open(() => useStore.getState().setMobileNavOpen(true))),
     action('Go to', <Search />, () => open(() => useStore.getState().setGoToOpen(true))),
-    // A toggle, like the side nav's: phones may have no Esc key to close it.
+    // A toggle: phones may have no Esc key to close it.
     <IconButton
       key="Recent windows"
       label="Recent windows"

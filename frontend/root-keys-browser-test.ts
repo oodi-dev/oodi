@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { command, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, isPagePath, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -203,7 +203,7 @@ try {
   /** The first two tabs, by accessible name. */
   const firstTabs = async (scope: ReturnType<typeof page.getByRole>) => {
     const names = [];
-    for (const name of ['Agents', 'Panes']) {
+    for (const name of ['Pages', 'Windows']) {
       const index = await scope
         .getByRole('tab', { name, exact: true })
         .evaluate((tab) => [...tab.parentElement!.querySelectorAll('[role="tab"]')].indexOf(tab));
@@ -227,9 +227,9 @@ try {
     });
     await terminal(left).click();
     await prefixKey('a');
-    await poll(async () => (await path()).startsWith('/agents'));
+    await poll(async () => isPagePath(await path()));
     await prefixKey('t');
-    assert.equal(await path(), '/agents/tasks');
+    assert.equal(await path(), '/tasks');
     await prefixKey('Shift+T');
     const form = page.getByRole('dialog', { name: 'New task' });
     await form.waitFor();
@@ -237,21 +237,21 @@ try {
     await form.waitFor({ state: 'detached' });
     // Panes' editor key goes to Epics here, and opens no editor.
     await prefixKey('e');
-    assert.equal(await path(), '/agents/epics');
+    assert.equal(await path(), '/epics');
     assert.equal(await editorsShown(), false);
     // A Panes key bound nowhere here stays in Agents.
     await prefixKey('f');
-    assert.equal(await path(), '/agents/epics');
+    assert.equal(await path(), '/epics');
     assert.equal((await windows()).fileBrowser, false);
     // So does a digit.
     await prefixKey('1');
-    assert.equal(await path(), '/agents/epics');
+    assert.equal(await path(), '/epics');
     // And a VS Code chord after the prefix: the armed prefix takes it.
     await prefixKey('Control+Shift+G');
-    assert.equal(await path(), '/agents/epics');
+    assert.equal(await path(), '/epics');
     await page
       .getByRole('region', { name: 'Notifications' })
-      .getByText('C-a C-G isn’t bound in the Agents view')
+      .getByText('C-a C-G isn’t bound on pages')
       .waitFor();
     assert.equal((await windows()).fileBrowser, false);
     assert.equal(
@@ -264,21 +264,24 @@ try {
     // Key help opens on this view's keys, Panes' a tab away.
     await prefixKey('?');
     const help = page.getByRole('dialog', { name: 'Key bindings' });
-    assert.deepEqual(await firstTabs(help), ['Agents', 'Panes']);
-    const agentsKeys = help.getByRole('tabpanel', { name: 'Agents' });
+    assert.deepEqual(await firstTabs(help), ['Pages', 'Windows']);
+    const agentsKeys = help.getByRole('tabpanel', { name: 'Pages' });
     await agentsKeys
       .locator('[data-key-group="own"] li', { hasText: 'Tasks page' })
       .locator('kbd', { hasText: /^t$/ })
       .waitFor();
     await agentsKeys.locator('[data-key-group="shared"] li', { hasText: 'Command palette' }).waitFor();
-    // The view toggle is under Views, not Other.
-    const sharedViews = agentsKeys.locator('[data-key-group="shared"] [data-key-section="Views"]');
-    await sharedViews.locator('li', { hasText: 'Agents' }).locator('kbd', { hasText: /^a$/ }).waitFor();
+    // The page and window toggle is under Navigation, not Other.
+    const sharedNavigation = agentsKeys.locator('[data-key-group="shared"] [data-key-section="Navigation"]');
+    await sharedNavigation
+      .locator('li', { hasText: 'Toggle last page and window' })
+      .locator('kbd', { hasText: /^a$/ })
+      .waitFor();
     assert.equal(await agentsKeys.getByRole('heading', { name: 'Other' }).count(), 0);
     for (const action of ['Zoom pane', 'Split vertical', 'Editor', 'File browser'])
       assert.equal(await agentsKeys.getByText(action, { exact: true }).count(), 0, action);
-    await help.getByRole('tab', { name: 'Panes' }).click();
-    const panesKeys = help.getByRole('tabpanel', { name: 'Panes' });
+    await help.getByRole('tab', { name: 'Windows' }).click();
+    const panesKeys = help.getByRole('tabpanel', { name: 'Windows' });
     await panesKeys.locator('[data-key-group="own"] li', { hasText: 'Zoom pane' }).waitFor();
     assert.equal(await panesKeys.getByText('Tasks page', { exact: true }).count(), 0);
     await page.keyboard.press('Escape');
@@ -296,11 +299,11 @@ try {
     await palette.waitFor({ state: 'detached' });
     // The shared key goes back to Panes.
     await prefixKey('a');
-    assert(!(await path()).startsWith('/agents'), await path());
+    assert(!isPagePath(await path()), await path());
     // There, key help opens on Panes.
     await prefixKey('?');
-    assert.deepEqual(await firstTabs(help), ['Panes', 'Agents']);
-    await help.getByRole('tabpanel', { name: 'Panes' }).waitFor();
+    assert.deepEqual(await firstTabs(help), ['Windows', 'Pages']);
+    await help.getByRole('tabpanel', { name: 'Windows' }).waitFor();
     await page.keyboard.press('Escape');
     await help.waitFor({ state: 'detached' });
   });
@@ -318,18 +321,18 @@ try {
     await terminal(left).click();
     // A shared action set in [keys] takes its key from the Panes default (the editor).
     await prefixKey('e');
-    assert.equal(await path(), '/agents/epics');
+    assert.equal(await path(), '/epics');
     assert.equal(await editorsShown(), false);
     // A named key from either view.
     await prefixKey('F2');
-    assert.equal(await path(), '/agents/tasks');
+    assert.equal(await path(), '/tasks');
     await prefixKey('u');
-    assert.equal(await path(), '/agents/usage');
+    assert.equal(await path(), '/usage');
     // An [agents-keys] override, on Space, opens over the page.
     await prefixKey('Space');
     const taskForm = page.getByRole('dialog', { name: 'New task' });
     await taskForm.waitFor();
-    assert.equal(await path(), '/agents/usage');
+    assert.equal(await path(), '/usage');
     await page.keyboard.press('Escape');
     await taskForm.waitFor({ state: 'detached' });
     await prefixKey('Shift+T');
@@ -345,13 +348,13 @@ try {
     await page.locator('dialog:modal').getByText('C-a, then Space', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await taskForm.waitFor();
-    assert.equal(await path(), '/agents/usage');
+    assert.equal(await path(), '/usage');
     await page.keyboard.press('Escape');
     await taskForm.waitFor({ state: 'detached' });
     // A key that is the prefix can't be pressed after it, so key help and the palette leave it out.
     await prefixKey('?');
     const help = page.getByRole('dialog', { name: 'Key bindings' });
-    const agentsKeys = help.getByRole('tabpanel', { name: 'Agents' });
+    const agentsKeys = help.getByRole('tabpanel', { name: 'Pages' });
     await agentsKeys.locator('li', { hasText: 'New task' }).locator('kbd', { hasText: 'Space' }).waitFor();
     assert.equal(await agentsKeys.locator('li', { hasText: 'New workspace' }).count(), 0);
     await page.keyboard.press('Escape');
@@ -364,12 +367,12 @@ try {
     await page.keyboard.press('Escape');
     await palette.waitFor({ state: 'detached' });
     await prefixKey('a');
-    assert(!(await path()).startsWith('/agents'), await path());
+    assert(!isPagePath(await path()), await path());
     await terminal(left).click();
     await prefixKey('F2');
-    assert.equal(await path(), '/agents/tasks');
+    assert.equal(await path(), '/tasks');
     await prefixKey('a');
-    assert(!(await path()).startsWith('/agents'), await path());
+    assert(!isPagePath(await path()), await path());
   });
 
   await step('Settings edits [agents-keys]', async () => {
@@ -438,7 +441,7 @@ try {
     });
     // The new key works in Agents, and t still goes to Tasks.
     await prefixKey('a');
-    await poll(async () => (await path()).startsWith('/agents'));
+    await poll(async () => isPagePath(await path()));
     await prefixKey('u');
     await prefixKey('Control+t');
     const form = page.getByRole('dialog', { name: 'New task' });
@@ -446,14 +449,14 @@ try {
     await press('Escape');
     await form.waitFor({ state: 'detached' });
     await prefixKey('t');
-    assert.equal(await path(), '/agents/tasks');
+    assert.equal(await path(), '/tasks');
     await prefixKey('a');
-    assert(!(await path()).startsWith('/agents'), await path());
+    assert(!isPagePath(await path()), await path());
   });
 
   await step('a VS Code chord alone still runs in Agents', async () => {
     await prefixKey('a');
-    await poll(async () => (await path()).startsWith('/agents'));
+    await poll(async () => isPagePath(await path()));
     await page.keyboard.press('Control+Shift+G');
     await poll(async () => (await windows()).fileBrowser);
   });

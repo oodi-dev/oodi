@@ -140,7 +140,7 @@ try {
   });
 
   await step('Make a task hands it to a task, whose first step goes to its agent', async () => {
-    await page.goto(`${url}/agents/workspaces/1`);
+    await page.goto(`${url}/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();
     await page.locator('[data-agents-view]').focus();
     await settled(page);
@@ -164,7 +164,7 @@ try {
     await pickIn(page, mode, 'Ask');
     await press(`${mod}+Enter`);
     await form.waitFor({ state: 'hidden' });
-    await page.waitForURL(/\/agents\/tasks\/1$/);
+    await page.waitForURL(/\/tasks\/1$/);
     const promoted = (await task(page, 1))!;
     assert.equal(promoted.workspace, 1);
     assert.equal(promoted.title, 'Say hello');
@@ -204,9 +204,9 @@ try {
 
   await step('canceling with Keep the workspace hands it back', async () => {
     const row = page.locator('[data-workspace-row="1"]');
-    await page.goto(`${url}/agents/workspaces/1`);
+    await page.goto(`${url}/workspaces/1`);
     await row.getByText('T1', { exact: true }).waitFor();
-    await page.goto(`${url}/agents/tasks/1`);
+    await page.goto(`${url}/tasks/1`);
     await settled(page);
     const detail = page.locator('[data-task-detail="1"]');
     await detail.getByRole('button', { name: 'Cancel task' }).click();
@@ -232,7 +232,7 @@ try {
     assert.equal((await chat(ws.agent!.pane_id!)).live, true);
     assert.equal(await detail.getByRole('button', { name: 'Clean up', exact: true }).count(), 0);
     await detail.locator('[data-task-workspace-link]').click();
-    await page.waitForURL(/\/agents\/workspaces\/1$/);
+    await page.waitForURL(/\/workspaces\/1$/);
     await row.waitFor();
     assert.equal(await row.getByText('T1', { exact: true }).count(), 0);
     await page.locator('[data-workspace-detail="1"]').getByRole('button', { name: 'Make a task' }).waitFor();

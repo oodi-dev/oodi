@@ -123,7 +123,7 @@ try {
         return el?.scrollTop ?? -1;
       });
     // Scrolled Panes, then Shift+Tab cycles to Editor, which starts at the top.
-    await page.getByRole('tabpanel', { name: 'Panes' }).waitFor();
+    await page.getByRole('tabpanel', { name: 'Windows' }).waitFor();
     await page.keyboard.press('Control+d');
     await until('Panes scrolled', async () => (await scrolled()) > 0);
     await page.keyboard.press('Shift+Tab');

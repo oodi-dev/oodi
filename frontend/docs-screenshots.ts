@@ -261,7 +261,7 @@ try {
     await shot(
       'agent-view',
       async () => {
-        await store("navigateFn('/agents/live')");
+        await store("navigateFn('/live')");
         // Live panes are hidden until shown; the choice persists across schemes.
         await page.locator('[data-agent-row]').first().waitFor();
         const showAll = page.getByRole('button', { name: 'Show all', exact: true });

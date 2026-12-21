@@ -100,7 +100,10 @@ const setAnimations = (on: boolean) =>
     useStore.setState({ config: { ...useStore.getState().config, animations } });
     await new Promise(requestAnimationFrame);
   }, on);
-const agentsLabel = (page: Page) => page.locator('a[href^="/agents"]').first().getAttribute('aria-label');
+/** The Tasks item's name: its count, then its dots' summary. */
+const tasksLabel = async (page: Page) =>
+  ((await page.locator('a[data-agents-page="tasks"]').getAttribute('aria-label')) ?? '').replace(/^Tasks, \d+; /, 'Tasks; ');
+const needsYou = '[data-page-count="needs-you"]';
 
 const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -193,7 +196,7 @@ try {
   );
   assert.deepEqual(dot, { width: 4, height: 4 }, 'dots are 4px');
   assert(grid.height > dot.height * 3.5 && grid.width < dot.width * 6, 'a 4×4 grid');
-  assert.equal(await agentsLabel(page), 'Agents, 17 tasks: 1 planning, 16 blocked');
+  assert.equal(await tasksLabel(page), 'Tasks; 17 tasks: 1 planning, 16 blocked');
 
   // With one blocked task fewer, all 16 show.
   await api(`/api/tasks/${blocked[0]}/action`, { type: 'cancel' });
@@ -228,18 +231,16 @@ try {
   // Running, it still comes before the blocked tasks.
   assert.equal(shown.length, 16);
   assert.equal(shown[0].id, first.id);
-  await waitForAsync(page, () => document.querySelector('[data-needs-you]') != null);
-  // The rail's badge isn't squeezed to its icon's width.
-  assert.equal(await page.locator('[data-needs-you]').innerText(), '1');
-  assert((await page.locator('[data-needs-you] > *').boundingBox())!.width > 0, 'the badge shows its count');
-  assert.equal(
-    await agentsLabel(page),
-    'Agents, 16 tasks: 1 in review, 15 blocked; 1 needs you',
-  );
-  // The rail's badge stays within the item, clear of Panes above.
-  const badge = (await page.locator('[data-needs-you]').boundingBox())!;
-  const agentsItem = (await page.locator('a[href^="/agents"]').first().boundingBox())!;
-  assert(badge.y >= agentsItem.y - 0.5, `the badge pokes ${agentsItem.y - badge.y}px above the item`);
+  await waitForAsync(page, (selector) => document.querySelector(selector) != null, needsYou);
+  // The rail's badge, on Needs you's icon, isn't squeezed to its icon's width.
+  assert.equal(await page.locator(needsYou).innerText(), '1');
+  assert((await page.locator(`${needsYou} > *`).boundingBox())!.width > 0, 'the badge shows its count');
+  assert.equal(await tasksLabel(page), 'Tasks; 16 tasks: 1 in review, 15 blocked');
+  assert.equal(await page.locator('a[data-agents-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
+  // The rail's badge stays within the item, clear of Go to above.
+  const badge = (await page.locator(needsYou).boundingBox())!;
+  const needsYouItem = (await page.locator('a[data-agents-page="needs-you"]').boundingBox())!;
+  assert(badge.y >= needsYouItem.y - 0.5, `the badge pokes ${needsYouItem.y - badge.y}px above the item`);
 
   // The task list's Needs you header pulses with it, and no other group's.
   const navigate = (to: string) =>
@@ -247,7 +248,7 @@ try {
       const { useStore } = await import('/src/state/store.tsx' as string);
       useStore.getState().navigateFn(to);
     }, to);
-  await navigate('/agents/tasks');
+  await navigate('/tasks');
   await page.locator('[data-task-group="blocked"]').waitFor();
   const pulsingGroups = () =>
     page
@@ -270,17 +271,21 @@ try {
     const lead = useStore.getState().tasks.find((task: { id: number }) => task.id === id);
     useStore.setState({ tasks: Array.from({ length: 10 }, (_, i) => ({ ...lead, id: id + i })) });
   }, first.id);
-  const double = page.locator('[data-needs-you]').filter({ hasText: '10' });
+  const double = page.locator(needsYou).filter({ hasText: '10' });
   await double.waitFor();
   const box = (await double.boundingBox())!;
   assert.equal(box.height, badge.height);
   assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
   assert(box.y + box.height < (await page.locator('[data-task-dots]').boundingBox())!.y, 'the count clears the dots');
+  // The dots sit below Tasks' icon, within its item.
+  const tasksItem = (await page.locator('a[data-agents-page="tasks"]').boundingBox())!;
+  const railGrid = (await page.locator('[data-task-dots]').boundingBox())!;
+  assert(railGrid.y >= tasksItem.y && railGrid.y + railGrid.height <= tasksItem.y + tasksItem.height, 'Tasks holds its dots');
 
-  // Expanded, the dots sit inline before the badge.
+  // Expanded, the dots sit inline before Tasks' count.
   await page.evaluate(() => localStorage.setItem('oodi-nav-collapsed', 'false'));
   await page.reload();
-  await page.locator('[data-task-dots] + [data-needs-you]').waitFor();
+  await page.locator('[data-task-dots] + [data-page-count="tasks"]').waitFor();
   assert.equal((await dots(page)).length, 16);
 
   // A phone's drawer shows them inline too, within the item.
@@ -293,7 +298,7 @@ try {
     useStore.getState().setMobileNavOpen(true);
     return document.querySelectorAll('[data-task-dot]').length === 16;
   });
-  const item = await phone.locator('a[href^="/agents"]').first().boundingBox();
+  const item = await phone.locator('a[data-agents-page="tasks"]').boundingBox();
   const phoneGrid = await phone.locator('[data-task-dots]').boundingBox();
   assert(
     item && phoneGrid && phoneGrid.y >= item.y && phoneGrid.y + phoneGrid.height <= item.y + item.height,
@@ -314,8 +319,8 @@ try {
   assert.equal(cleanup.color, 'rgba(0, 0, 0, 0)');
   assert(cleanup.ring.startsWith(colors.secondary) && cleanup.ring.endsWith('0px 0px 0px 1px inset'), 'a ring');
   assert(!cleanup.animations.includes(PULSE), 'a task past its steps is steady');
-  await page.locator('[data-needs-you]').waitFor({ state: 'detached' });
-  assert.equal(await agentsLabel(page), 'Agents, 16 tasks: 1 at the pull request, 15 blocked');
+  await page.locator(needsYou).waitFor({ state: 'detached' });
+  assert.equal(await tasksLabel(page), 'Tasks; 16 tasks: 1 at the pull request, 15 blocked');
 
   // Canceling the lead cancels those blocked on it: no dots.
   await api(`/api/tasks/${first.id}/action`, { type: 'cancel' });

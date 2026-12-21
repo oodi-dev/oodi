@@ -25,7 +25,7 @@ writeFileSync(path.join(OODI_TEST_AGENTS, 'report.md'), source);
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] });
-  await page.goto(`${OODI_TEST_URL}/agents/tasks`);
+  await page.goto(`${OODI_TEST_URL}/tasks`);
   await page.getByLabel('Access token').fill(OODI_AUTH_TOKEN);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('button', { name: 'New task' }).first().click();
@@ -60,7 +60,7 @@ try {
   await outcome.getByRole('radio', { name: 'Report', checked: true }).waitFor();
   await form.getByRole('button', { name: 'Create task' }).click();
   await form.waitFor({ state: 'hidden' });
-  await page.goto(`${OODI_TEST_URL}/agents/tasks/1`);
+  await page.goto(`${OODI_TEST_URL}/tasks/1`);
   const detail = page.locator('[data-task-detail="1"]');
   const report = detail.locator('[data-task-markdown]');
   const accept = detail.getByRole('button', { name: 'Accept', exact: true });
@@ -121,12 +121,12 @@ try {
   await received.promise;
   assert.equal(await accept.getAttribute('aria-busy'), 'true', 'Accept must load while its request runs');
   await page.locator('a[data-agents-page="epics"]').click();
-  await page.waitForURL(/\/agents\/epics$/);
+  await page.waitForURL(/\/epics$/);
   await settled(page);
   resume.resolve();
   await page.getByText(/Cannot accept the report because/).first().waitFor();
   assert.equal(await dialog.count(), 0);
-  await page.goto(`${OODI_TEST_URL}/agents/tasks/1`);
+  await page.goto(`${OODI_TEST_URL}/tasks/1`);
   await accept.waitFor();
   await page.setViewportSize({ width: 375, height: 720 });
   await settled(page);

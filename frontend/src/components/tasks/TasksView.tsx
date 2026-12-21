@@ -1306,7 +1306,7 @@ export function TasksView({
     {
       action: 'task-open-pane',
       keys: ['o'],
-      label: 'open in Panes',
+      label: 'open window',
       when: inDetail((detail) => !!detail.step.agentPane),
       run: (ctx) => onGoToPane(ctx.detail!.step.agentPane!),
     },

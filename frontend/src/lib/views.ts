@@ -2,29 +2,29 @@ import { flushSync } from 'react-dom';
 import type { SessionState } from '../state/types';
 import { getSessionMruOrder } from '../state/sessionMru';
 
-/** The Agents view's pages, in nav order; Tasks is the default. Needs you is the Tasks page, filtered. */
+/** The pages (`AgentsView`), in nav order, each at `/<page>`; Tasks is the default. Needs you is the Tasks page, filtered. */
 export const AGENTS_TABS = ['needs-you', 'epics', 'tasks', 'workspaces', 'sessions', 'live', 'usage'] as const;
 export type AgentsTab = (typeof AGENTS_TABS)[number];
 
 export interface AgentsRoute {
   tab: AgentsTab;
-  /** The task `/agents/tasks/:id` or `/agents/needs-you/:id` selects. */
+  /** The task `/tasks/:id` or `/needs-you/:id` selects. */
   taskId: number | null;
-  /** The workspace `/agents/workspaces/:id` selects. */
+  /** The workspace `/workspaces/:id` selects. */
   workspaceId?: number | null;
-  /** The epic `/agents/epics/:id` selects. */
+  /** The epic `/epics/:id` selects. */
   epicId?: number | null;
-  /** The session `/agents/sessions/:name` selects, by name as `/s/:name`. */
+  /** The session `/sessions/:name` selects, by name as `/s/:name`. */
   sessionName?: string | null;
 }
 
-export const AGENTS_PATH = '/agents';
+/** Whether a path is under a page's, known or not; windows are under `/s/`. */
+export const isAgentsPath = (pathname: string) =>
+  (AGENTS_TABS as readonly string[]).includes(pathname.split('/')[1] ?? '');
 
-export const isAgentsPath = (pathname: string) => pathname === AGENTS_PATH || pathname.startsWith(`${AGENTS_PATH}/`);
-
-/** The tab and task, epic, or workspace an Agents path shows; null for other paths and unknown ones. */
+/** The page and task, epic, workspace, or session a page path shows; null for other paths and unknown ones. */
 export function parseAgentsPath(pathname: string): AgentsRoute | null {
-  const session = /^\/agents\/sessions\/([^/]+)\/?$/.exec(pathname);
+  const session = /^\/sessions\/([^/]+)\/?$/.exec(pathname);
   if (session) {
     try {
       return { tab: 'sessions', taskId: null, sessionName: decodeURIComponent(session[1]) };
@@ -32,7 +32,7 @@ export function parseAgentsPath(pathname: string): AgentsRoute | null {
       return null;
     }
   }
-  const match = /^\/agents\/(needs-you|epics|tasks|workspaces|sessions|live|usage)(?:\/(\d+))?\/?$/.exec(pathname);
+  const match = /^\/(needs-you|epics|tasks|workspaces|sessions|live|usage)(?:\/(\d+))?\/?$/.exec(pathname);
   if (!match) return null;
   const tab = match[1] as AgentsTab;
   const id = match[2] !== undefined ? Number(match[2]) : null;
@@ -45,16 +45,17 @@ export function parseAgentsPath(pathname: string): AgentsRoute | null {
   };
 }
 
-export const agentsTabPath = (tab: AgentsTab) => `${AGENTS_PATH}/${tab}`;
-export const taskPath = (id: number) => `${AGENTS_PATH}/tasks/${id}`;
-export const needsYouPath = (id: number) => `${AGENTS_PATH}/needs-you/${id}`;
-export const workspacePath = (id: number) => `${AGENTS_PATH}/workspaces/${id}`;
-export const epicPath = (id: number) => `${AGENTS_PATH}/epics/${id}`;
+export const agentsTabPath = (tab: AgentsTab) => `/${tab}`;
+export const taskPath = (id: number) => `/tasks/${id}`;
+export const needsYouPath = (id: number) => `/needs-you/${id}`;
+export const workspacePath = (id: number) => `/workspaces/${id}`;
+export const epicPath = (id: number) => `/epics/${id}`;
+export const sessionsPagePath = (name: string) => `/sessions/${encodeURIComponent(name)}`;
 
-// The tab `/agents` opens, per browser.
-const TAB_KEY = 'oodi-agents-tab';
-// The Agents path this browser tab showed last, so returning restores the task too.
-const LAST_KEY = 'oodi-last-agents';
+// The page an unknown page path opens, per browser.
+const TAB_KEY = 'oodi-page';
+// The page path this browser tab showed last, so returning restores the task too.
+const LAST_KEY = 'oodi-last-page';
 
 /** Each page's nav title, also its header's. */
 export const AGENTS_PAGE_TITLES: Record<AgentsTab, string> = {
@@ -63,7 +64,7 @@ export const AGENTS_PAGE_TITLES: Record<AgentsTab, string> = {
   tasks: 'Tasks',
   workspaces: 'Workspaces',
   sessions: 'Sessions',
-  live: 'Live panes',
+  live: 'Live agents',
   usage: 'Usage',
 };
 
@@ -89,7 +90,7 @@ export function rememberAgentsRoute(pathname: string, route: AgentsRoute) {
 /** Whether the page lists tasks: Tasks, and Needs you, its filtered copy. */
 export const isTasksTab = (tab: AgentsTab | undefined) => tab === 'tasks' || tab === 'needs-you';
 
-/** Where `/agents` goes: this tab's last Agents path, else the last tab. */
+/** The page path this tab showed last, else the last page. */
 export function lastAgentsPath(): string {
   try {
     const last = sessionStorage.getItem(LAST_KEY);
@@ -144,15 +145,15 @@ export function lastSession(sessions: SessionState[]): SessionState | undefined 
   );
 }
 
-/** The Panes route this tab showed last: its last session's active window. */
+/** The window route this tab showed last: its last session's active window. */
 export function panesPath(sessions: SessionState[]): string {
   const session = lastSession(sessions);
   return session ? sessionPath(session) : '/';
 }
 
 /**
- * Leaves the Agents view for the last Panes route, rendered before this returns, so an
- * action that follows finds its panes shown. Does nothing in the Panes view.
+ * Leaves the pages for the last window route, rendered before this returns, so an
+ * action that follows finds its panes shown. Does nothing in a window.
  */
 export function showPanes(navigate: ((path: string) => void) | null, sessions: SessionState[]) {
   if (!navigate || !isAgentsPath(window.location.pathname)) return;

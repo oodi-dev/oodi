@@ -717,7 +717,7 @@ impl OodiMcpServer {
     }
 
     #[tool(
-        description = "Read the caller's subscription limits as in Agents → Usage. Each window reports percent used, severity and resets_at (Unix seconds or null). Check updated_at (Unix seconds) and refreshing before assigning work. Missing meters mean unknown capacity.",
+        description = "Read the caller's subscription limits as on the Usage page. Each window reports percent used, severity and resets_at (Unix seconds or null). Check updated_at (Unix seconds) and refreshing before assigning work. Missing meters mean unknown capacity.",
         annotations(read_only_hint = true)
     )]
     async fn agent_limits(&self) -> Result<CallToolResult, ErrorData> {

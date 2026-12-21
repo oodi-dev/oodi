@@ -183,16 +183,16 @@ async function run(mac: boolean) {
     'vscode-keys = false\n[keys]\nlist-keys = "y"\n',
     'config.vscode_keys === false && config.binds.some((b) => b.key === "y")',
   );
-  const prefixPanel = help.getByRole('tabpanel', { name: 'Panes' });
+  const prefixPanel = help.getByRole('tabpanel', { name: 'Windows' });
   await prefixPanel.waitFor();
   // Its list follows the reload too.
   await prefixPanel.locator('kbd', { hasText: /^y$/ }).waitFor();
   await help.getByRole('tab', { name: 'Shortcuts' }).waitFor({ state: 'detached' });
-  assert.ok(await help.getByRole('tab', { name: 'Panes' }).evaluate((tab) => tab === document.activeElement));
+  assert.ok(await help.getByRole('tab', { name: 'Windows' }).evaluate((tab) => tab === document.activeElement));
   // Turned back on, Panes stays selected.
   await setConfig(page, '', 'config.vscode_keys === true');
   await help.getByRole('tab', { name: 'Shortcuts' }).waitFor();
-  assert.equal(await help.getByRole('tabpanel', { name: 'Panes' }).count(), 1);
+  assert.equal(await help.getByRole('tabpanel', { name: 'Windows' }).count(), 1);
   await page.keyboard.press('Escape');
   await help.waitFor({ state: 'detached' });
   console.log(`PASS ${platform}: key help falls back to Panes when Shortcuts goes`);

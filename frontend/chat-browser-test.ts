@@ -671,7 +671,7 @@ try {
   await page.mouse.move(0, 0);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/live');
+    useStore.getState().navigateFn('/live');
   });
   await page
     .locator(`[data-agent-row="${claude}"]`)
