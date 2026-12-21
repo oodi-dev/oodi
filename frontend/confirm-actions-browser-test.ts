@@ -343,6 +343,8 @@ try {
     const named = page.getByRole('alertdialog', { name: vscodeTitle, exact: true });
     await named.getByText(vscodeDescription, { exact: true }).waitFor();
     await named.getByRole('button', { name: 'Shut down VS Code', exact: true }).waitFor();
+    // The closing menu doesn't take focus back.
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel');
   };
 
   await page.keyboard.press('Control+a');
