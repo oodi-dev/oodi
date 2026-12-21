@@ -1,6 +1,6 @@
 /** Chats (`oodi agent-host` and the chat surface) against the fake agents on an isolated stack. */
 import assert from 'node:assert/strict';
-import { checkChatLayout, checkChatSizes } from './chat-browser-utils';
+import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
@@ -924,9 +924,32 @@ try {
   await surface(page, claude).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, claude, 'You picked Blue.');
 
+  await say(page, claude, 'four choices');
+  const four = surface(page, claude).locator('[data-chat-requests]');
+  const writeIn = four.getByLabel('Other answer');
+  await writeIn.fill('Another approach');
+  for (const [width, height] of [[243, 335], [173, 760]]) {
+    await atChatSize(surface(page, claude), width, height, async () => {
+      await checkChatLayout(surface(page, claude), [
+        'Rewrite the module', 'Patch the existing one', 'Add a feature flag', 'Leave it alone for now', 'Answer', 'Skip',
+      ], 24);
+      const prompt = four.locator('[data-chat-request-text]').getByText('Which approach?', { exact: true });
+      assert(await prompt.evaluate((el) => {
+        const text = el.getBoundingClientRect();
+        const box = el.parentElement!.getBoundingClientRect();
+        return text.top >= box.top && text.bottom <= box.bottom + 1;
+      }), 'the question fits above the choices');
+      assert.equal(await writeIn.inputValue(), 'Another approach');
+    });
+  }
+  await four.getByRole('button', { name: 'Answer', exact: true }).click();
+  await shows(page, claude, 'You picked Another approach.');
+
   // A plan is pinned.
   await say(page, claude, 'make a plan');
-  await surface(page, claude).locator('[data-chat-plan]').getByText('Plan · 1/3').waitFor();
+  const plan = surface(page, claude).locator('[data-chat-plan]');
+  await plan.getByText('Plan · 1/3').waitFor();
+  await plan.getByText('Write the fix').waitFor();
 
   // In a narrow chat, rows with long unbroken words (a path, a URL) wrap them
   // rather than run past the transcript's edge.
@@ -970,6 +993,10 @@ try {
     await checkChatSizes(layoutChat, ['Allow once', 'Always allow', 'Deny', 'Inspect request', 'Stop']),
     working,
   );
+  await atChatSize(layoutChat, 360, 200, async () => {
+    await plan.locator('button[aria-expanded="false"]').waitFor();
+    await checkChatLayout(layoutChat, ['Allow once', 'Always allow', 'Deny'], 12);
+  });
   const reason = request.getByLabel('Reason for denying (optional)');
   await reason.fill('keep this reason');
   const inspect = request.getByRole('button', { name: 'Inspect request' });

@@ -1,6 +1,6 @@
 /** Codex chat permission alerts: hook-only auto review vs requests that wait, on an isolated stack. */
 import assert from 'node:assert/strict';
-import { checkChatSizes } from './chat-browser-utils';
+import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
 import { launchBrowser, poll, step, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -156,6 +156,63 @@ try {
     });
   });
 
+  await step('the request shows the command tail and reason beside the decisions', async () => {
+    // Leave room for a 900px chat beside the terminal.
+    await page.setViewportSize({ width: 2100, height: 900 });
+    const chat = surface(codex);
+    const card = chat.locator('[data-chat-request-text]');
+    for (const [message, tail, sizes] of [
+      [
+        'wrapped permission',
+        'last-directory',
+        [
+          [625, 871],
+          [500, 800],
+          [360, 600],
+        ],
+      ],
+      [
+        'ask permission',
+        'ls',
+        [
+          [600, 360],
+          [900, 300],
+        ],
+      ],
+    ] as const) {
+      await prompt(codex, message);
+      await card.waitFor();
+      for (const [width, height] of sizes) {
+        await atChatSize(chat, width, height, async () => {
+          await checkChatLayout(chat, ['Allow once', 'Allow for this session', 'Deny', 'Deny and stop'], 100);
+          const text = await card.evaluate((el) => {
+            const bounds = el.getBoundingClientRect();
+            return [...el.children].map((child) => {
+              const range = document.createRange();
+              range.selectNodeContents(child);
+              const last = [...range.getClientRects()].at(-1)!;
+              return {
+                content: child.textContent,
+                visible:
+                  last.width > 0 &&
+                  last.right <= bounds.right + 1 &&
+                  last.bottom <= bounds.bottom + 1 &&
+                  child.scrollWidth <= child.clientWidth + 1,
+              };
+            });
+          });
+          assert(text[0].content?.endsWith(tail) && text[1].content === 'List the files', JSON.stringify(text));
+          assert(
+            text.every((line) => line.visible),
+            JSON.stringify({ width, height, text }),
+          );
+        });
+      }
+      await chat.getByRole('button', { name: 'Deny', exact: true }).click();
+      await card.waitFor({ state: 'detached' });
+      await waitState(codex, 'done');
+    }
+  });
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

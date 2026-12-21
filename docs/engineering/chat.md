@@ -172,13 +172,15 @@ Finished markers show the outcome. Long request text scrolls separately
 from permission and single-question actions. **Inspect request** opens
 the full text, including reasons and option descriptions. Claude and Codex
 keep a short title for markers and include the full command in the detail
-when the title shortens it. In a short pane the panel header previews the
-request instead of reserving space for a scrolling body. Multi-question
-forms scroll together above Answer and Skip.
+when the title shortens it. Let titles wrap even when the detail contains a
+reason. Short panes give wrapped actions priority over the transcript. Below
+200px of scroller height, the panel header previews the request and describes
+the focused card. Long option lists scroll above the write-in field and
+actions. Multi-question forms scroll together above Answer and Skip.
 
 Long drafts scroll inside Message. Short panes put the send controls
 beside it. Keep the action group right-aligned and the placeholder to
-one line, including suggestions. Below 144px of chat height the panel folds
+one line, including suggestions. Below 180px of pane height the panel folds
 to one line unless a card has focus. It can still be expanded.
 
 While the panel is mounted, `Transcript` sets `data-chat-has-requests` on

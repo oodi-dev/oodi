@@ -12,8 +12,9 @@ actions, saved state, and API types can change in any release.
 
 - Small chat panes keep permission and question actions in view. Use **Inspect
   request** to read the full command and reason, and **Chat settings** to
-  change the model, effort or mode. The message controls stay on the right
-  and leave more room for the transcript and **Resume**
+  change the model, effort or mode. Plans start folded in small panes.
+  The message controls stay on the right and leave more room for the
+  transcript and **Resume**
   ([T324](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A324-small-chat-panes)).
 
 ## [0.0.261] - 2026-12-21

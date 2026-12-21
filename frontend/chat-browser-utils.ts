@@ -3,7 +3,7 @@ import type { Locator } from 'playwright';
 import { settled } from './browser-test-utils';
 
 // Measure before Playwright scrolls a target into view.
-export async function checkChatLayout(chat: Locator, buttons: string[]) {
+export async function checkChatLayout(chat: Locator, buttons: string[], minTranscript = 120) {
   await settled(chat.page());
   const layout = await chat.evaluate((root) => {
     const pane = root.getBoundingClientRect();
@@ -39,6 +39,7 @@ export async function checkChatLayout(chat: Locator, buttons: string[]) {
     return {
       width: pane.width,
       height: pane.height,
+      header: root.querySelector('[data-chat-header]')!.getBoundingClientRect().height,
       transcript: dock.top - scroller.getBoundingClientRect().top,
       misses: misses.map(label),
       overlap,
@@ -53,7 +54,8 @@ export async function checkChatLayout(chat: Locator, buttons: string[]) {
     };
   });
   const details = JSON.stringify(layout);
-  assert(layout.transcript >= 120, details);
+  assert(layout.transcript >= minTranscript, details);
+  if (layout.width === 400) assert(layout.header <= 36, details);
   assert(!layout.overlap, details);
   assert.deepEqual(layout.misses, [], details);
   for (const button of buttons) assert(layout.buttons.includes(button), details);
@@ -61,18 +63,34 @@ export async function checkChatLayout(chat: Locator, buttons: string[]) {
 }
 
 // Exercise exact split sizes independently of the sidebar and the terminal grid.
-export async function checkChatSizes(chat: Locator, buttons: string[]) {
+export async function atChatSize<T>(chat: Locator, width: number, height: number, check: () => Promise<T>) {
   const original = await chat.evaluate((el) => [el.style.width, el.style.height]);
-  const positions = [];
-  for (const [width, height] of [[173, 760], [243, 335], [350, 600], [360, 600], original]) {
-    await chat.evaluate(
-      (el, [w, h]) => {
-        el.style.width = typeof w === 'number' ? w + 'px' : w;
-        el.style.height = typeof h === 'number' ? h + 'px' : h;
-      },
-      [width, height],
-    );
-    positions.push(await checkChatLayout(chat, buttons));
+  const resize = (size: string[]) =>
+    chat.evaluate((el, [w, h]) => {
+      el.style.width = w;
+      el.style.height = h;
+    }, size);
+  await resize([width + 'px', height + 'px']);
+  try {
+    return await check();
+  } finally {
+    await resize(original);
   }
+}
+
+export async function checkChatSizes(chat: Locator, buttons: string[]) {
+  const positions = [];
+  for (const [width, height, minimum] of [
+    [173, 760],
+    [173, 335, 24],
+    [200, 335, 24],
+    [243, 335],
+    [350, 600],
+    [360, 600],
+    [400, 330, 115],
+  ]) {
+    positions.push(await atChatSize(chat, width, height, () => checkChatLayout(chat, buttons, minimum)));
+  }
+  positions.push(await checkChatLayout(chat, buttons));
   return positions;
 }

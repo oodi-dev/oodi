@@ -2,6 +2,7 @@ import {
   memo,
   PureComponent,
   useImperativeHandle,
+  useId,
   type Ref,
   useCallback,
   useEffect,
@@ -334,7 +335,7 @@ export function ChatSurface({
             </div>
             {/* Apart from each other, as each has its own " · ". */}
             {view && (view.context || view.totals.input + view.totals.output > 0) && (
-              <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
+              <HStack gap={3} vAlign="center" wrap="wrap" data-chat-totals className="ml-auto mr-1 gap-y-1">
                 {view.context && <ChatContext context={view.context} />}
                 {view.totals.input + view.totals.output > 0 && (
                   <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
@@ -573,12 +574,26 @@ function StateToken({ view, connected }: { view: ChatView | null; connected: boo
 const WRAP = '[overflow-wrap:anywhere]';
 
 function PlanCard({ entries }: { entries: { content: string; status: string }[] }) {
+  const plan = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [open, setOpen] = useState<boolean>();
+  useLayoutEffect(() => {
+    const card = plan.current;
+    if (!card?.parentElement || open !== undefined) return;
+    const measure = () => setCompact(getComputedStyle(card).getPropertyValue('--compact-chat') === '1');
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card.parentElement);
+    return () => observer.disconnect();
+  }, [open]);
   const done = entries.filter((e) => e.status === 'completed').length;
   return (
     <Collapsible
       className="shrink-0 px-3"
       data-chat-plan
-      defaultIsOpen={false}
+      ref={plan}
+      isOpen={open ?? !compact}
+      onOpenChange={setOpen}
       trigger={
         <Text size="sm" weight="semibold">
           Plan · {done}/{entries.length}
@@ -1061,22 +1076,24 @@ function RequestPanel({
   canExplainDenial: boolean;
   answer: (requestId: string, answer: Answer) => void;
 }) {
+  const preview = useId();
   const [selected, select] = useState<string | null>(null);
   const [collapsed, collapse] = useState(false);
   const [inspecting, inspect] = useState<string | null>(null);
   const layout = useChatLayoutContext();
   useLayoutEffect(() => {
     const scroller = layout?.scrollContainerRef.current;
-    if (!scroller) return;
-    // Fold once when even a single option barely fits. A marker can still reopen it.
+    const pane = scroller?.parentElement;
+    if (!pane) return;
+    // A folding plan can briefly shrink the scroller during a resize.
     let short = false;
     const observer = new ResizeObserver(() => {
-      const height = scroller.clientHeight;
+      const height = pane.clientHeight;
       if (!height) return;
-      if (height < 144 && !short && !scroller.querySelector('[data-chat-request]:focus-within')) collapse(true);
-      short = height < 144;
+      if (height < 180 && !short && !pane.querySelector('[data-chat-request]:focus-within')) collapse(true);
+      short = height < 180;
     });
-    observer.observe(scroller);
+    observer.observe(pane);
     return () => observer.disconnect();
   }, [layout]);
   const index = Math.max(
@@ -1122,7 +1139,9 @@ function RequestPanel({
           ) : (
             <>
               <span data-chat-kind>{kind}</span>
-              <span data-chat-preview>{requestTitle(current)}</span>
+              <span data-chat-preview id={preview}>
+                {requestTitle(current)}
+              </span>
             </>
           )}
         </span>
@@ -1179,6 +1198,7 @@ function RequestPanel({
             ref={row === current ? body : null}
             data-chat-request={row.requestId}
             role="region"
+            aria-describedby={!collapsed && row === current ? preview : undefined}
             aria-label={row.kind === 'question' ? 'Question' : 'Permission'}
             tabIndex={-1}
           >
@@ -1214,7 +1234,7 @@ function PermissionCard({
         data-chat-request-text
         className="flex flex-col gap-1 overflow-y-auto overscroll-contain whitespace-pre-wrap"
       >
-        <Text weight="semibold" className="shrink-0" maxLines={row.detail ? 1 : undefined}>
+        <Text weight="semibold" className="shrink-0">
           {row.title}
         </Text>
         {row.detail && (
@@ -1223,35 +1243,37 @@ function PermissionCard({
           </Text>
         )}
       </div>
-      {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
-        <TextInput
-          label="Reason for denying (optional)"
-          isLabelHidden
-          placeholder="Optional reason"
-          size="sm"
-          value={reason}
-          onChange={setReason}
-          isDisabled={!live}
-        />
-      )}
-      <HStack gap={1} wrap="wrap" data-chat-choices>
-        {row.options.map((option, i) => (
-          <Button
-            key={option.id}
+      <div data-chat-permission-actions className="flex flex-col gap-1 shrink-0">
+        {canExplainDenial && row.options.some((option) => option.id === 'deny') && (
+          <TextInput
+            label="Reason for denying (optional)"
+            isLabelHidden
+            placeholder="Optional reason"
             size="sm"
-            label={option.label}
-            variant={i === 0 ? 'primary' : 'secondary'}
+            value={reason}
+            onChange={setReason}
             isDisabled={!live}
-            onClick={() =>
-              answer(row.requestId, {
-                option_id: option.id,
-                text: option.id === 'deny' ? reason.trim() || null : null,
-                answers: {},
-              })
-            }
           />
-        ))}
-      </HStack>
+        )}
+        <HStack gap={1} wrap="wrap" data-chat-choices>
+          {row.options.map((option, i) => (
+            <Button
+              key={option.id}
+              size="sm"
+              label={option.label}
+              variant={i === 0 ? 'primary' : 'secondary'}
+              isDisabled={!live}
+              onClick={() =>
+                answer(row.requestId, {
+                  option_id: option.id,
+                  text: option.id === 'deny' ? reason.trim() || null : null,
+                  answers: {},
+                })
+              }
+            />
+          ))}
+        </HStack>
+      </div>
     </Card>
   );
 }
@@ -1311,13 +1333,13 @@ function QuestionCard({
               className="flex flex-col overflow-y-auto overscroll-contain whitespace-pre-wrap"
             >
               {question.header && (
-                <Text size="sm" color="secondary">
+                <Text size="sm" color="secondary" data-chat-question-header>
                   {question.header}
                 </Text>
               )}
               <Text weight="semibold">{question.question}</Text>
             </div>
-            <HStack gap={1} wrap="wrap" data-chat-choices>
+            <HStack gap={1} wrap="wrap" data-chat-choices className="overflow-y-auto overscroll-contain">
               {question.options.map((option) => (
                 <Button
                   key={option.label}
@@ -1342,7 +1364,7 @@ function QuestionCard({
                 />
               ))}
             </HStack>
-            <HStack gap={1} wrap="wrap">
+            <HStack gap={1} wrap="wrap" className="shrink-0">
               <div className="min-w-0 flex-[1_1_5rem]">
                 <TextInput
                   label={question.options.length ? 'Other answer' : 'Your answer'}

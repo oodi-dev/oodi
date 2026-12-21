@@ -276,7 +276,9 @@ connection or timeout (`FileConnectionError`).
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
 less room for a chat at 768px than at 767px, where only the active pane
 shows. Below 26rem wide or 420px tall, **Chat settings** reveals the
-model, effort and mode menus. Keep one set of controls in DOM order so
+model, effort and mode menus. The same container query hides usage totals
+and folds the plan. Plans follow the pane size until the user toggles them.
+Keep one set of controls in DOM order so
 resizing preserves focus and Shift+Tab from Message reaches the same
 menus when expanded. Keep the state and actions visible when folded.
 Pause and end notices sit above the transcript with their resume actions.
