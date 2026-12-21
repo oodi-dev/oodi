@@ -930,7 +930,7 @@ export function TasksView({
           ? 'results'
           : ctx.section === 'detail' || ctx.section === 'timeline'
             ? 'next control'
-            : ctx.showDetail
+            : ctx.showDetail || (ctx.section === 'list' && agents.length > 0)
               ? 'next section'
               : 'next page',
       when: (ctx) => ctx.section !== null || (ctx.inFilter && hasResults()),

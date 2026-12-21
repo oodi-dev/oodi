@@ -604,6 +604,22 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'agent keys cannot cancel a task');
   await pressKey(page, 'ArrowUp');
   assert(await focusMatches(page, '[data-task-row="1"] button'));
+  // In the narrow list Tab still has another section before leaving the page.
+  await page.setViewportSize({ width: 500, height: 800 });
+  await page.locator('[data-task-list]').waitFor({ state: 'hidden' });
+  await page.locator('[data-pages-view]').focus();
+  await pressKey(page, 'Escape');
+  await page.waitForURL(/\/needs-you$/);
+  await page.locator('[data-task-row="1"] button:focus').waitFor();
+  await settled(page);
+  await expectPageHints(page, ['tab: next section']);
+  await pressKey(page, 'Tab');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  await expectPageHints(page, ['tab: next page', 'enter: open pane']);
+  await pressKey(page, 'Shift+Tab');
+  assert(await focusMatches(page, '[data-task-row="1"] button'));
+  await page.setViewportSize({ width: 1150, height: 900 });
+  await detail.waitFor();
   await pressKey(page, 't');
   const timelineTask = page.locator('[data-timeline-row="1"] [data-timeline-row-button]');
   await timelineTask.focus();
