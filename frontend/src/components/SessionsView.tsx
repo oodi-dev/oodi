@@ -160,11 +160,10 @@ export function SessionsView({ send, selectedName }: Props) {
   // A route naming another session (the ladder's "up" from it) selects it, once it's listed.
   const routed = useRef(initial.named ? selectedName : null);
   useEffect(() => {
-    if (!selectedName || routed.current === selectedName) return;
-    const session = cards.find((s) => s.name === selectedName);
-    if (!session) return;
-    routed.current = selectedName;
-    selectWindow(session, activeWindowId(session));
+    if (routed.current === selectedName) return;
+    const session = selectedName && cards.find((s) => s.name === selectedName);
+    routed.current = session ? selectedName : null;
+    if (session) selectWindow(session, activeWindowId(session));
   });
   // The view taking focus back (after a dialog, or a page picked in the nav) gives it to the selection.
   const selectedRef = useRef(selectedWindowId);

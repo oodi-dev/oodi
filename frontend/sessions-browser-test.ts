@@ -434,6 +434,14 @@ try {
       proj.windows[proj.active_window].id,
     );
     assert.equal(await page.locator('[data-page-title]').textContent(), 'Sessions');
+    // Returning through the list must allow the same deep link again.
+    await go(page, '/sessions');
+    await settled(page);
+    await pressKey(page, 'ArrowLeft');
+    assert.notEqual(await focusedWindow(page), proj.windows[proj.active_window].id);
+    await go(page, '/sessions/proj');
+    await settled(page);
+    assert.equal(await focusedWindow(page), proj.windows[proj.active_window].id);
     // From a window too, by an encoded name.
     await command(page, { type: 'create_session', name: 'two words' });
     const two = (await named(page, 'two words'))!;
