@@ -245,8 +245,9 @@ overflow only when the unread alert matches the notification or the task is
 in Needs you. A pane can retain an earlier, more severe alert, and a task
 ID alone can also point to a completed merge. Errors,
 persistent toasts and actions always keep their place. Toasts sit at the
-bottom right under the location bar and at the top right over a footer
-(`useToastPosition`).
+bottom right under the location bar, and at the top right over a footer or
+while a modal dialog is open, clear of its Save and Close (`useToastPosition`,
+fed by `ToastLayer`'s modal tracking).
 
 ## Branch changes
 

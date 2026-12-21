@@ -295,6 +295,9 @@ try {
     try {
       await saveLevel('trace');
       await page.getByText(`${configFile} is read-only`).first().waitFor();
+      // Over a modal, toasts stack at the top, clear of its footer's Close.
+      const toast = await page.getByText(`${configFile} is read-only`).first().boundingBox();
+      assert(toast && toast.y < page.viewportSize()!.height / 2, `the toast covers the dialog's footer: ${JSON.stringify(toast)}`);
       await dialog.getByRole('textbox', { name: 'Generated TOML', exact: true }).waitFor();
       assert.match(readFileSync(configFile, 'utf8'), /console-level = "debug"/);
     } finally {
