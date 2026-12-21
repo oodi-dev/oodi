@@ -386,6 +386,29 @@ try {
       (id) => document.activeElement?.getAttribute('data-session-window') === id,
       two.windows[0].id,
     );
+    // A name not listed yet is selected once it is.
+    await go(page, '/s/0');
+    await page.waitForURL(/\/s\/0/);
+    await settled(page);
+    await go(page, '/agents/sessions/late');
+    await page.locator('[data-session-card]').first().waitFor();
+    await command(page, { type: 'create_session', name: 'late' });
+    const late = (await named(page, 'late'))!;
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      late.windows[0].id,
+    );
+    // The nav's item opens on the session shown last, not the one a route named.
+    await go(page, '/agents/tasks');
+    await page.waitForURL(/\/agents\/tasks$/);
+    await openSessions(page);
+    const zero = (await named(page, '0'))!;
+    await waitForAsync(
+      page,
+      (id) => !!document.activeElement?.matches(`[data-session-card="${id}"] [data-session-window]`),
+      zero.id,
+    );
   });
 
   await step('narrow screens stack the cards in one column', async () => {

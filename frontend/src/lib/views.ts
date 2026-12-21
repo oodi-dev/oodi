@@ -74,6 +74,9 @@ const lastPagePaths = new Map<AgentsTab, string>();
 export const agentsPagePath = (tab: AgentsTab) => (tab !== 'needs-you' && lastPagePaths.get(tab)) || agentsTabPath(tab);
 
 export function rememberAgentsRoute(pathname: string, route: AgentsRoute) {
+  // A named session is a one-off pointer (the ladder's "up"): its selection doesn't follow the URL, so
+  // coming back opens on the session shown last instead.
+  if (route.tab === 'sessions') pathname = agentsTabPath('sessions');
   lastPagePaths.set(route.tab, pathname);
   try {
     localStorage.setItem(TAB_KEY, route.tab);

@@ -113,15 +113,16 @@ export function SessionsView({ send, selectedName }: Props) {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  // The selection, while its session lasts; else the first card's active window. It starts on the window
-  // shown last, as the Live page does.
-  // A session the route names comes first.
-  const [selection, setSelection] = useState<Selection | null>(() => {
-    const name = selectedName ?? sessionStorage.getItem('oodi-last-session');
-    const last = useStore.getState().allSessions.find((s) => s.name === name);
-    const win = last?.windows[last.active_window];
-    return last && win ? { sessionId: last.id, windowId: win.id } : null;
+  // The selection, while its session lasts; else the first card's active window. It starts on the session
+  // the route names, else the window shown last, as the Live page does.
+  const [initial] = useState(() => {
+    const sessions = useStore.getState().allSessions;
+    const named = selectedName ? sessions.find((s) => s.name === selectedName) : undefined;
+    const session = named ?? sessions.find((s) => s.name === sessionStorage.getItem('oodi-last-session'));
+    const win = session?.windows[session.active_window];
+    return { selection: session && win ? { sessionId: session.id, windowId: win.id } : null, named: !!named };
   });
+  const [selection, setSelection] = useState<Selection | null>(initial.selection);
   const cards = groups.flatMap(([, members]) => members);
   const activeWindowId = (session: SessionState) => session.windows[session.active_window]?.id ?? null;
   const selectedSession = cards.find((s) => s.id === selection?.sessionId) ?? cards[0];
@@ -143,7 +144,7 @@ export function SessionsView({ send, selectedName }: Props) {
     button?.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
   };
   // A route naming another session (the ladder's "up" from it) selects it, once it's listed.
-  const routed = useRef(selectedName);
+  const routed = useRef(initial.named ? selectedName : null);
   useEffect(() => {
     if (!selectedName || routed.current === selectedName) return;
     const session = cards.find((s) => s.name === selectedName);
