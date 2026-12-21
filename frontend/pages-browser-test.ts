@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from 'playwright';
-import { expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { command, expectActionKeys, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const backend = process.env.OODI_TEST_BACKEND_URL ?? url;
@@ -1290,8 +1290,15 @@ try {
   await page.getByText('Blocked agents outside tasks').waitFor();
   await blockedRow.filter({ hasText: 'agent-mixed-3:' }).waitFor();
   assert.equal(await page.getByText('Nothing needs you').count(), 0);
+  // The request is in the terminal, even when an editor covers its pane.
+  await command(page, { type: 'editor_view', pane_id: blocked, op: { kind: 'show' } });
+  await waitForAsync(page, async (id) => {
+    const { useStore, editorShown } = await import('/src/state/store.tsx' as string);
+    return editorShown(useStore.getState(), id);
+  }, blocked);
   await blockedRow.click();
   await page.waitForURL(/\/s\/agent-mixed-3\/w\//);
+  await waitForAsync(page, (id) => !!document.activeElement?.closest(`[data-pane-id="${id}"] [data-pane-terminal]`), blocked);
   await needs.click();
   await blockedRow.getByRole('button').focus();
   await notify(blocked, 'UserPromptSubmit', 'agent-mixed-3');

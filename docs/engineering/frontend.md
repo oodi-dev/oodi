@@ -621,7 +621,9 @@ The separate group below the task list or timeline uses the visible
 session snapshot, including shared team panes. Resolve a workspace by
 window and an epic planner by its agent pane. A `T` number filters out
 agent rows. Bare numbers can match session names and questions.
-Agents have their own focus section and open the pane directly.
+Agents have their own focus section and open the pane directly. Uncover
+the chat or terminal in this tab. Hide the shared native editor only for
+a terminal request, since the chat already appears over it.
 Keep task actions inactive while an agent row has focus.
 
 A selected task that leaves Needs you hands the selection to its neighbor

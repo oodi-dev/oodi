@@ -47,7 +47,7 @@ import type {
   Workspace,
 } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
-import { useStore } from '../../state/store';
+import { findPaneState, useStore } from '../../state/store';
 import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
 import {
@@ -655,7 +655,11 @@ export function TasksView({
     );
   };
   const openBlocked = (id: string) => {
-    if (chatHidden.has(id)) useStore.getState().toggleChat(id, true);
+    const store = useStore.getState();
+    const pane = findPaneState(store, id);
+    store.hideEditorSurfaces(id);
+    if (pane?.chat) store.toggleChat(id, true);
+    else if (pane?.editor.shown) send({ type: 'editor_view', pane_id: id, op: { kind: 'hide' } });
     onGoToPane(id);
   };
   // Timeline and standalone rows take focus without selecting a task.
