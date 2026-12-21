@@ -18,6 +18,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- **Go to** and `oodi pick` mark the keyboard selection even when the pointer
+  rests on another row. **Recent windows** separates each shortcut from its
+  `session:window` label
+  ([T328](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A328-picker-selection)).
+
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).

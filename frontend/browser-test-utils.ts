@@ -593,3 +593,29 @@ export async function expectSegmentsFit(group: Locator, what: string) {
     assert(!problem, `${what}: ${problem}`);
   }
 }
+
+export async function setColorScheme(page: Page, colorScheme: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme });
+  await waitForAsync(page, async (scheme) => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    const { terminalColorMode } = await import('/src/lib/astryx-theme.ts' as string);
+    return terminalColorMode(useStore.getState().config.theme) === scheme;
+  }, colorScheme);
+  await settled(page);
+}
+
+/** The keyboard target alone has a leading edge, even with a stationary pointer. */
+export async function checkPickerSelection(current: Locator, hovered: Locator) {
+  const page = current.page();
+  const colors = new Set<string>();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await setColorScheme(page, colorScheme);
+    assert(await hovered.evaluate((el) => el.matches(':hover')));
+    const shadow = (row: Locator) => row.evaluate((el) => getComputedStyle(el).boxShadow);
+    const marker = await shadow(current);
+    assert.match(marker, /3px 0px 0px 0px inset/);
+    assert.doesNotMatch(await shadow(hovered), /3px 0px 0px 0px inset/);
+    colors.add(marker);
+  }
+  assert.equal(colors.size, 2, 'the marker follows the theme');
+}

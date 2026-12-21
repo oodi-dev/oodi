@@ -27,6 +27,12 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 - The disabled color is only for what can't be used. An option that is off says
   so ("wrap: off").
 
+Go to marks the highlighted option (the input's active descendant) and
+`oodi pick` marks the current list row with a 3px inset line. Hover doesn't
+move the line. In multi-pick, checkmarks still show which values Enter returns.
+Recent windows keeps the shortcut outside the `session:window` label and
+truncates the two names independently.
+
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which

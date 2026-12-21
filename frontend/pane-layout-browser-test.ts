@@ -1,7 +1,7 @@
 /** Pane layout regressions: divider drags and layout motion, against the isolated browser-test stack. */
 // browser-test-stack: animations
 import assert from 'node:assert/strict';
-import { launchBrowser, settled as pageSettled, waitForAsync } from './browser-test-utils';
+import { command, launchBrowser, setColorScheme, settled as pageSettled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -924,6 +924,35 @@ try {
   await recentWindows.waitFor({ state: 'detached' });
   assert.equal(await stage.getAttribute('inert'), null);
   console.log('PASS reduced motion opens and closes the recent windows view at once');
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  const { sessionId, windowId } = await shown();
+  for (const [colorScheme, sessionName, windowName] of [
+    ['light', '42', '17'],
+    ['dark', 'long-session-'.repeat(6), 'long-window-'.repeat(6)],
+  ] as const) {
+    await setColorScheme(page, colorScheme);
+    await command(page, { type: 'rename_session', session_id: sessionId, name: sessionName });
+    await command(page, { type: 'rename_window', session_id: sessionId, name: windowName });
+    await terminalFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('w');
+    await recentWindows.waitFor();
+    await settled();
+    const header = recentWindows.locator(`*:has(+ [data-recent-window="${windowId}"])`);
+    assert.equal(await header.locator('kbd').textContent(), '1');
+    assert.equal(await header.locator('.btm-mono').textContent(), `${sessionName}:${windowName}`);
+    assert(await header.evaluate((el) => {
+      const key = el.querySelector('kbd')!.getBoundingClientRect();
+      const label = el.querySelector('.btm-mono')!;
+      const window = label.lastElementChild!.getBoundingClientRect();
+      return key.right < label.getBoundingClientRect().left && window.width > 10 &&
+        window.right <= el.getBoundingClientRect().right + 1;
+    }));
+    await page.keyboard.press('Escape');
+    await recentWindows.waitFor({ state: 'detached' });
+  }
+  console.log('PASS Recent windows separates shortcuts from numeric and long names');
 
   assert.deepEqual(errors, []);
 } finally {

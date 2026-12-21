@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { command, focusName, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
+import { checkPickerSelection, command, focusName, launchBrowser, poll, settled, step, waitForAsync, writeConfig } from './browser-test-utils';
 import type { SessionSnapshot } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -292,7 +292,11 @@ try {
     await page.keyboard.press('Tab');
     const active = win.panes[win.active_pane].id;
     const other = win.panes.find((p) => p.id !== active)!.id;
+    const hovered = dialog.getByRole('option').filter({ has: page.locator(`[data-go-to-row="pane:${active}"]`) });
+    await hovered.hover();
     await page.keyboard.press(win.panes[0].id === other ? 'ArrowUp' : 'ArrowDown');
+    await expectSelected(`pane:${other}`);
+    await checkPickerSelection(dialog.locator('[role="option"][data-highlighted]'), hovered);
     await expectSelected(`pane:${other}`);
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
