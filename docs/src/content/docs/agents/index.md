@@ -10,7 +10,7 @@ attention. You can also run any supported agent in a [chat](chat.md) to
 review permission requests alongside the conversation, or give it a
 [task](tasks.md) to take a change from planning through review and merge.
 
-<oodi-demo name="agents" label="Demo: three agents in split panes, approving a permission request from the Agents view, and jumping to a finished agent"></oodi-demo>
+<oodi-demo name="agents" label="Demo: three agents in split panes, approving a permission request from Live agents, and jumping to a finished agent"></oodi-demo>
 
 ## Agent support
 
@@ -162,25 +162,30 @@ is shown beside the state. An agent at its prompt with such work is
 2 shells, 1 monitor`. `oodi wait` and `wait_for_agent` keep waiting through
 it.
 
-## Agents view
+## Side nav and pages
 
-oodi has two views, listed under **Views** at the top of the side nav:
-**Panes**, your sessions' terminals, and **Agents**, which shows what your
-agents and [tasks](tasks.md) are doing. A badge on **Agents** counts the
-tasks and agents that need you. `<prefix> + a` switches between the two,
-back to the same session and window. Terminals keep running while the
-Agents view is shown.
+The side nav on the left is the same wherever you are, in a window or on a
+page. It lists:
 
-Both views share the side nav's header, its **Views**, the server's stats,
-and its footer buttons; the rest of the nav and the bottom of the screen
-belong to the shown view. Panes lists your sessions and windows above the
-status bar. Agents lists its pages instead and has no status bar: it takes
-the whole height, but for a bar at its bottom listing the page's keys;
-clicking or tapping one presses it. On a phone or narrow screen, the
-**Menu** button at the top left of the Agents view opens the nav, and the
-keys bar is one row you can scroll sideways.
+- **Go to**, which opens the session switcher.
+- The pages below, each with a count. **Needs you**'s is amber.
+- **Commands**, your [commands](../configuration/commands.md).
+- **Recent**: the tasks and epics you opened last.
 
-Dots on **Agents**, under its icon on the collapsed nav and before the badge
+Sessions aren't listed in the nav: they're on the [Sessions](#sessions)
+page, and in **Go to**. A window keeps its address, `/s/<session>/w/<window>`,
+and selects no item in the nav. `<prefix> + a` goes from a window to the page
+you showed last and back, to the same session and window. Terminals keep
+running while a page is shown.
+
+A page has no status bar: it takes the whole height, but for a bar at its
+bottom listing the page's keys; clicking or tapping one presses it. On a
+phone or narrow screen, the **Menu** button at the top left of a page opens
+the nav, and the keys bar is one row you can scroll sideways. Collapsed, the
+nav shows the same items as icons, with **Needs you**'s count on its icon
+and the others' in each item's tooltip.
+
+Dots on **Tasks**, under its icon on the collapsed nav and before its count
 when it's expanded, show your running tasks at a glance: one dot per started
 task that hasn't finished. The dots read left to right in stage order
 (planning, implementation, reviews, then the pull request), in rows of four,
@@ -200,8 +205,7 @@ Only what needs you pulses; the rest holds still, also when a task is ready to
 merge. The item's tooltip and screen reader label count the tasks per stage
 and the blocked ones.
 
-The Agents view's pages are listed in the nav's **Agents** section, each with
-a count of what it holds that's still open:
+Each page has a count of what it holds that's still open:
 
 | Page                       | Shows                                                    | Count                       |
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
@@ -210,7 +214,7 @@ a count of what it holds that's still open:
 | [Tasks](tasks.md)          | Every task, with its steps and agents                    | Unfinished tasks            |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
 | [Sessions](#sessions)      | Every session, with live thumbnails of its windows       | Sessions                    |
-| **Live panes**             | Every agent, with live tiles of the ones you pick        | Agents                      |
+| [Live agents](#live-agents) | Every agent, with live tiles of the ones you pick       | Agents                      |
 | [Usage](usage.md)          | Tokens, cost, and plan limits                            |                             |
 
 ### Creating tasks, epics, and workspaces
@@ -220,15 +224,11 @@ Tasks, epics, and workspaces are created in one **New** dialog, with
 type in one form stays while you switch to another, until the dialog closes.
 While something is being created, the dialog stays on its form and open.
 
-The **+** beside the nav's **Agents** heading opens it on what the page
-lists: a task on Tasks and Needs you, an epic on Epics, a task in the epic
-on an open epic's page, a workspace on Workspaces, and a task anywhere else.
-With the nav collapsed, the **+** is the last item instead, and the counts
-are in each item's tooltip. The **New task**, **New epic**, and **New
-workspace** buttons in the page headers, and `<prefix> + T`, `E`, and `W`
-(`new-task`, `new-epic`, `new-workspace`) in the Agents view, open it on
-their kind. In Panes, `<prefix> + T` and the unbound `new-epic` and
-`new-workspace` actions first show that kind's page.
+The **New task**, **New epic**, and **New workspace** buttons in the page
+headers, `n` on those pages, and `<prefix> + T`, `E`, and `W` (`new-task`,
+`new-epic`, `new-workspace`) on a page open it on their kind. In a window,
+`<prefix> + T` and the unbound `new-epic` and `new-workspace` actions first
+show that kind's page.
 
 The dialog works without the mouse, as do **Add review** and a draft's
 dependency picker:
@@ -256,22 +256,21 @@ can bookmark one:
 
 | Address              | Shows                                   |
 | -------------------- | --------------------------------------- |
-| `/agents/needs-you`  | The tasks that need you                 |
-| `/agents/needs-you/<id>` | One of them                         |
-| `/agents/epics`      | The epic list                           |
-| `/agents/epics/<id>` | One epic                                |
-| `/agents/tasks`      | The task list                           |
-| `/agents/tasks/<id>` | One task                                |
-| `/agents/workspaces`      | The workspace list                 |
-| `/agents/workspaces/<id>` | One workspace                      |
-| `/agents/sessions`   | Sessions                                |
-| `/agents/sessions/<name>` | Sessions, with that session selected |
-| `/agents/live`       | Live panes                              |
-| `/agents/usage`      | Usage and plan limits                   |
-| `/agents`            | The page you showed last (Tasks at first) |
+| `/needs-you`         | The tasks that need you                 |
+| `/needs-you/<id>`    | One of them                             |
+| `/epics`             | The epic list                           |
+| `/epics/<id>`        | One epic                                |
+| `/tasks`             | The task list                           |
+| `/tasks/<id>`        | One task                                |
+| `/workspaces`        | The workspace list                      |
+| `/workspaces/<id>`   | One workspace                           |
+| `/sessions`          | Sessions                                |
+| `/sessions/<name>`   | Sessions, with that session selected    |
+| `/live`              | Live agents                             |
+| `/usage`             | Usage and plan limits                   |
 
-`start-view = "agents"` opens the Agents view when the address names no
-session or view, such as when you open oodi at `/`.
+`start-view = "agents"` opens the page you showed last (Tasks at first) when
+the address names no session or page, such as when you open oodi at `/`.
 
 ### Keys
 
@@ -281,12 +280,12 @@ The footer lists the keys that work right now, for the selected item in its
 state, and tapping one presses it. Actions that can't be undone, like
 deleting, ask first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 
-`Tab` moves to the next page from the view itself, and between a page's
+`Tab` moves to the next page from the page itself, and between a page's
 sections (its list and the selected item's details) once one has focus.
 Past the last section, it goes on to the next page.
 
-These keys mean the same on every page that has them, but for Live panes,
-whose `o`, `h`, and `r` are older and stay its own (see [below](#live-panes)):
+These keys mean the same on every page that has them, but for Live agents,
+whose `o`, `h`, and `r` are older and stay its own (see [below](#live-agents)):
 
 | Key | Action |
 | --- | --- |
@@ -298,7 +297,7 @@ whose `o`, `h`, and `r` are older and stay its own (see [below](#live-panes)):
 | `d` | Delete (asks first) |
 | `c` | Cancel (asks first) |
 | `g` | Go to the item's pane or window |
-| `o` | Open in the Panes view |
+| `o` | Open its window |
 | `h` | Show an agent's chat |
 | `=` | Fit an agent's terminal to this screen |
 | `r` | Retry, such as a failed setup |
@@ -312,7 +311,7 @@ Each page lists its own:
 | Epics | [Epics](epics.md#keys), with an epic's page |
 | Workspaces | [Workspaces](workspaces.md#keys) |
 | Sessions | [Below](#sessions) |
-| Live panes | [Below](#live-panes) |
+| Live agents | [Below](#live-agents) |
 | Usage | [Usage](usage.md#keys) |
 | The New dialog | [Creating tasks, epics, and workspaces](#creating-tasks-epics-and-workspaces) |
 
@@ -351,9 +350,9 @@ can't be killed.
 The page opens on the window you showed last. `agents-sessions` in `[keys]`
 binds a key to it.
 
-### Live panes
+### Live agents
 
-The Live panes page lists every agent on the server, grouped by state with the most urgent first: **blocked**, then
+The Live agents page lists every agent on the server, grouped by state with the most urgent first: **blocked**, then
 **done**, **working**, **waiting**, and **idle**. Within a group, the agent
 that has waited longest comes first.
 
@@ -368,8 +367,8 @@ Each client remembers its choice, and a session that closes returns it to
 all sessions. The menu counts each session's agents by state, such as
 "(1 done, 2 working)". The other pages always show every session.
 
-![The Agents view with three agents: working, blocked, and done](../../../assets/screenshots/agent-view-dark.png)
-![The Agents view with three agents: working, blocked, and done](../../../assets/screenshots/agent-view-light.png)
+![Live agents with three agents: working, blocked, and done](../../../assets/screenshots/agent-view-dark.png)
+![Live agents with three agents: working, blocked, and done](../../../assets/screenshots/agent-view-light.png)
 
 | Key                  | Action                                          |
 | -------------------- | ----------------------------------------------- |

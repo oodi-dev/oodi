@@ -205,7 +205,8 @@ try {
         const at = `${rail ? 'rail' : 'expanded'} at ${height}px`;
         assert(room >= 120, `${at}: the list has ${room}px`);
         if (height === 900) assert(pinned, `${at}: the avatar scrolls`);
-        if (height === 320) assert(!pinned, `${at}: the avatar takes the list's room`);
+        // The rail's footer icons stack, so only it runs short of room.
+        if (height === 320 && rail) assert(!pinned, `${at}: the avatar takes the list's room`);
         // Reachable either way.
         await trigger(bob).scrollIntoViewIfNeeded();
         assert(await trigger(bob).isVisible(), at);

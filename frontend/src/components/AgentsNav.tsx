@@ -1,18 +1,18 @@
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { HStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
   ChartColumn,
   CircleAlert,
+  Command,
   FolderGit2,
   Layers,
   ListTodo,
   MonitorPlay,
-  Plus,
+  Search,
   Terminal,
   type LucideIcon,
 } from 'lucide-react';
@@ -22,9 +22,9 @@ import { unfinished } from '../lib/epics';
 import { shapeDot } from '../lib/stateShapes';
 import { recentRows, useRecentItems } from '../lib/recentAgents';
 import { AGENTS_PAGE_TITLES, agentsPagePath, type AgentsRoute, type AgentsTab } from '../lib/views';
-import { NEW_LABELS, newRequestFor } from '../lib/newItem';
 import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
+import { TaskDots, useTaskDots } from './TaskDots';
 
 const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
   'needs-you': CircleAlert,
@@ -39,10 +39,7 @@ const PAGE_ICONS: Record<AgentsTab, LucideIcon> = {
 /** How many recent tasks and epics the nav lists. */
 const RECENT_SHOWN = 5;
 
-/**
- * Each page's count: what it lists that is still open; Usage has none. Needs you counts
- * only tasks, as it lists; the Agents item's badge also counts blocked agents.
- */
+/** Each page's count: what it lists that is still open; Usage has none. Needs you counts tasks, as it lists. */
 function usePageCounts(): Partial<Record<AgentsTab, number>> {
   const needsYou = useStore((s) => needsYouCount(s.tasks));
   const epics = useStore((s) => s.epics.filter((epic) => epic.state !== 'closed').length);
@@ -59,52 +56,64 @@ function usePageCounts(): Partial<Record<AgentsTab, number>> {
 }
 
 /**
- * The Agents view's nav body: its pages, each with a count, and the tasks and
- * epics this browser opened last. The selected page follows the route.
+ * The side nav's list: Go to, each page with its count, Commands, and the tasks
+ * and epics this browser opened last. The selected page follows the route; a
+ * window selects none.
  */
-export function AgentsNav({ route, closeSurfaces }: { route: AgentsRoute | null; closeSurfaces: () => void }) {
+export function AgentsNav({
+  route,
+  closeSurfaces,
+  onGoTo,
+  onCommands,
+}: {
+  route: AgentsRoute | null;
+  closeSurfaces: () => void;
+  onGoTo: () => void;
+  onCommands: () => void;
+}) {
   // The rail, not the saved setting: the mobile drawer is expanded either way.
   const { isCollapsed: rail } = useSideNavCollapse();
   const counts = usePageCounts();
+  const { dots, summary } = useTaskDots();
   const tab = route?.tab;
-  // The New dialog, on what this page creates.
-  const epics = useStore((s) => s.epics);
-  const next = newRequestFor(route, epics);
-  const create = () => {
-    closeSurfaces();
-    // The Agents view opens it (AgentsView).
-    useStore.getState().setNewRequested(next);
-  };
-  const label = NEW_LABELS[next.kind];
   return (
     <>
-      <SideNavSection
-        title="Agents"
-        // The collapsed rail clips endContent; it gets a nav item below instead.
-        endContent={
-          rail ? undefined : (
-            <IconButton label={label} tooltip={label} variant="ghost" size="sm" icon={<Plus />} onClick={create} />
-          )
-        }
-      >
+      <SideNavSection title="Go to" isHeaderHidden>
+        <SideNavItem label="Go to" icon={Search} onClick={onGoTo} />
         {(Object.keys(AGENTS_PAGE_TITLES) as AgentsTab[]).map((page) => {
           const title = AGENTS_PAGE_TITLES[page];
           const count = counts[page];
           const warning = page === 'needs-you';
+          // Tasks carries a dot per started task, and their summary.
+          const taskDots = page === 'tasks' && dots.length > 0;
+          // The rail clips endContent, so Needs you's count rides on the icon.
+          const icon = (
+            <BadgedIcon
+              icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
+              count={rail && warning ? (count ?? 0) : 0}
+              data-page-count={page}
+            />
+          );
+          const details = [count, taskDots ? summary : ''].filter((detail) => detail !== undefined && detail !== '');
           return (
             <SideNavItem
               key={page}
               // The rail's tooltip shows the label, so it carries the count.
-              label={rail && count ? `${title} · ${count}` : title}
-              aria-label={count !== undefined ? `${title}, ${count}` : undefined}
+              label={rail && details.length ? [title, ...details].join(' · ') : title}
+              aria-label={details.length ? `${title}, ${details.join('; ')}` : undefined}
               data-agents-page={page}
+              // Rows of dots grow the item rather than overflow it. On the rail, the icon
+              // keeps its place, so the dots stay clear of the item above.
+              className={taskDots ? `h-auto min-h-(--size-element-md) ${rail ? 'pt-2 pb-1' : 'py-1'}` : undefined}
               icon={
-                // The rail clips endContent, so Needs you's count rides on the icon.
-                <BadgedIcon
-                  icon={<Icon icon={PAGE_ICONS[page]} size="sm" color={warning && count ? 'warning' : 'secondary'} />}
-                  count={rail && warning ? (count ?? 0) : 0}
-                  data-page-count={page}
-                />
+                rail && taskDots ? (
+                  <VStack hAlign="center" gap={0.5} className="shrink-0">
+                    {icon}
+                    <TaskDots dots={dots} />
+                  </VStack>
+                ) : (
+                  icon
+                )
               }
               endContent={
                 rail || count === undefined ? undefined : warning ? (
@@ -112,9 +121,12 @@ export function AgentsNav({ route, closeSurfaces }: { route: AgentsRoute | null;
                     <Badge variant="warning" label={count} data-page-count={page} />
                   ) : undefined
                 ) : (
-                  <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
-                    {count}
-                  </Text>
+                  <HStack gap={2} vAlign="center">
+                    {taskDots && <TaskDots dots={dots} />}
+                    <Text type="supporting" color="secondary" hasTabularNumbers data-page-count={page}>
+                      {count}
+                    </Text>
+                  </HStack>
                 )
               }
               href={agentsPagePath(page)}
@@ -124,7 +136,7 @@ export function AgentsNav({ route, closeSurfaces }: { route: AgentsRoute | null;
             />
           );
         })}
-        {rail && <SideNavItem label={label} icon={Plus} onClick={create} />}
+        <SideNavItem label="Commands" icon={Command} onClick={onCommands} />
       </SideNavSection>
       {!rail && <RecentSection closeSurfaces={closeSurfaces} />}
     </>

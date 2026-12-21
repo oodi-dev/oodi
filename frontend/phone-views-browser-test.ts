@@ -259,7 +259,7 @@ try {
     await step(`Usage is readable ${at}`, async () => {
       await page.evaluate(async () => {
         const { useStore } = await import('/src/state/store.tsx' as string);
-        useStore.getState().navigateFn('/agents/usage');
+        useStore.getState().navigateFn('/usage');
       });
       await page.locator('[data-agent-chart]').first().waitFor();
       await settled(page);
@@ -313,7 +313,7 @@ try {
   await step('chart labels keep their size when the window is resized', async () => {
     await page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/agents/usage');
+      useStore.getState().navigateFn('/usage');
     });
     await page.locator('[data-agent-chart]').first().waitFor();
     for (const width of [390, DESKTOP.width, 800]) {

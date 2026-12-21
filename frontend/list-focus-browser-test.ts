@@ -92,18 +92,18 @@ try {
     };
 
     await step(`${colorScheme}: rows of Tasks and Epics show their whole outline`, async () => {
-      await open('/agents/tasks/2');
+      await open('/tasks/2');
       const tasks = page.locator('.astryx-list-item[data-task-row]');
       await tasks.nth(2).waitFor();
       await expectRows(tasks, page.locator('[data-task-row="2"]:has([aria-current], [aria-selected="true"])'), 'Tasks');
-      await open('/agents/epics/2');
+      await open('/epics/2');
       const epics = page.locator('.astryx-list-item[data-epic-row]');
       await epics.nth(2).waitFor();
       await expectRows(epics, page.locator('[data-epic-row="2"]:has([aria-current], [aria-selected="true"])'), 'Epics');
     });
 
     await step(`${colorScheme}: a task group's header has the theme's outline around its padding`, async () => {
-      await open('/agents/tasks/2');
+      await open('/tasks/2');
       const header = page.locator('[data-task-group-toggle]').first();
       await header.waitFor();
       const ring = await expectOutline(header, header, -1, 'the header');

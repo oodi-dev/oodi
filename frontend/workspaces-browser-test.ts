@@ -106,13 +106,13 @@ try {
     await page.keyboard.press('Enter');
     const form = page.getByRole('dialog', { name: 'New workspace' });
     await form.waitFor();
-    assert.match(page.url(), /\/agents\/workspaces$/);
+    assert.match(page.url(), /\/workspaces$/);
     assert.equal(await form.getByRole('textbox', { name: 'Repository' }).inputValue(), repo);
     // Two lines: the detail shows the first, and Show more the rest.
     await form.getByRole('textbox', { name: 'Prompt' }).fill('hello there\nand more');
     await form.getByRole('button', { name: 'Create workspace' }).click();
     await form.waitFor({ state: 'hidden' });
-    await page.waitForURL(/\/agents\/workspaces\/1$/);
+    await page.waitForURL(/\/workspaces\/1$/);
   });
 
   await step('setup checks out a branch and starts the agent as a chat', async () => {
@@ -180,7 +180,7 @@ try {
     assert((await expectActionKeys(page)).includes('workspace-agent-chat'));
     // A second viewer of its terminal follows this one's size: = fits it there.
     const other = await context.newPage();
-    await other.goto(`${url}/agents/workspaces/1`);
+    await other.goto(`${url}/workspaces/1`);
     await other.locator('[data-workspace-detail="1"]').waitFor();
     await hideChat(other);
     const fit = other.locator('[data-task-agent-panel]').getByRole('button', { name: 'Fit to this screen' });
@@ -207,7 +207,7 @@ try {
     await poll(async () => (await activePane(page)).includes(ws.agent!.pane_id!), {
       message: 'o never showed the agent’s pane',
     });
-    await page.goto(`${url}/agents/workspaces/1`);
+    await page.goto(`${url}/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();
   });
 
@@ -243,7 +243,7 @@ try {
     execFileSync('git', ['-C', ws.worktree!, '-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-qm', 'Kept']);
     const kept = execFileSync('git', ['-C', ws.worktree!, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     writeFileSync(path.join(ws.worktree!, 'notes.txt'), 'draft\n');
-    await page.goto(`${url}/agents/workspaces/1`);
+    await page.goto(`${url}/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();
     await page.locator('[data-agents-view]').focus();
     await settled(page);
@@ -361,7 +361,7 @@ try {
     const [alpha, beta] = ids;
     for (const id of ids)
       await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.quiet_since != null, 'never quiet');
-    await page.goto(`${url}/agents/workspaces`);
+    await page.goto(`${url}/workspaces`);
     const staleGroup = page.locator('[data-workspace-group="stale"]');
     for (const id of ids) await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
     await page.locator('[data-agents-view]').focus();
@@ -374,7 +374,7 @@ try {
     await page.keyboard.type('Alpha');
     await settled(page);
     await press(page, 'ArrowDown');
-    await page.waitForURL(new RegExp(`/agents/workspaces/${alpha}$`));
+    await page.waitForURL(new RegExp(`/workspaces/${alpha}$`));
     assert(await focused(page, `[data-workspace-row="${alpha}"] button`), 'down goes to the match');
     assert.equal(await page.locator(`[data-workspace-row="${beta}"]`).count(), 0);
     await expectHints(page, ['esc: clear filter']);
@@ -398,7 +398,7 @@ try {
     await page.locator('[data-agents-view]').focus();
     // Up and down select, newest first: Beta, then Alpha.
     await press(page, 'k');
-    await page.waitForURL(new RegExp(`/agents/workspaces/${beta}$`));
+    await page.waitForURL(new RegExp(`/workspaces/${beta}$`));
     assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'focus follows the selection');
     await press(page, 'Tab');
     assert(await focused(page, '[data-agent-section="detail"]'), 'tab goes to the detail');
@@ -416,7 +416,7 @@ try {
     assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'focus came back');
     await press(page, 'd');
     await press(page, 'y');
-    await page.waitForURL(new RegExp(`/agents/workspaces/${alpha}$`));
+    await page.waitForURL(new RegExp(`/workspaces/${alpha}$`));
     await poll(() => focused(page, `[data-workspace-row="${alpha}"] button`), {
       message: 'focus never went to the neighbor',
     });
@@ -486,9 +486,9 @@ try {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().navigateFn(to);
       }, to);
-    await go('/agents/tasks');
+    await go('/tasks');
     await button.waitFor({ state: 'detached' });
-    await go('/agents/workspaces');
+    await go('/workspaces');
     await button.waitFor();
     await expectLoading(2);
     held[1]();
@@ -529,7 +529,7 @@ try {
     const created = await rest('POST', '/api/workspaces', { repo, interface: 'none', title: 'From inside' });
     const id = created.body.id as number;
     await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.shell_pane != null, 'never set up');
-    await page.goto(`${url}/agents/workspaces/${id}`);
+    await page.goto(`${url}/workspaces/${id}`);
     await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
     await press(page, 'g');
@@ -579,7 +579,7 @@ try {
     assert(existsSync(ws.worktree!), 'no worktree');
     assert(ws.window_id, 'no window');
     rmSync(hook);
-    await page.goto(`${url}/agents/workspaces`);
+    await page.goto(`${url}/workspaces`);
     await settled(page);
     await page.locator(`[data-workspace-row="${id}"]`).waitFor();
   });
@@ -603,7 +603,7 @@ try {
     writeFileSync(hook, `#!/bin/sh\ntouch '${started}'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`);
     chmodSync(hook, 0o755);
     const info = (await rest('GET', '/api/info')).body;
-    await page.goto(`${url}/agents/workspaces/${id}`);
+    await page.goto(`${url}/workspaces/${id}`);
     await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
     await settled(page);

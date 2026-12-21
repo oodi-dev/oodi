@@ -10,7 +10,7 @@ actions, saved state, and API types can change in any release.
 
 ### Added
 
-- A **Sessions** page in the Agents view (`/agents/sessions`) shows a card per
+- A **Sessions** page (`/sessions`) shows a card per
   session with its windows and their live thumbnails, grouped into your
   sessions, those holding task and workspace windows, and system sessions.
   Click a window or thumbnail to open it, or the card for its active window.
@@ -20,6 +20,14 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- One frame instead of the Panes and Agents views. The side nav is one list
+  everywhere: **Go to** (the session switcher), **Needs you**, **Epics**,
+  **Tasks**, **Workspaces**, **Sessions**, **Live agents** (was Live panes),
+  **Usage**, **Commands**, then **Recent**. Sessions and windows are no longer
+  listed in the nav; open them from Go to or the Sessions page. Tasks carries
+  the running-task dots, and the collapsed rail shows the same items as icons.
+  Pages drop the `/agents` prefix: `/tasks/12`, `/epics/3`, `/sessions`,
+  `/live`. The phone dock's **Switch session** is now **Go to**.
 - Task, epic, and agent states show as gray shapes instead of colors: filled
   while working, half filled when ready to merge or accept, a ring when done,
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs

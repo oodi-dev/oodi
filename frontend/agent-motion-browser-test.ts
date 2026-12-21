@@ -117,7 +117,7 @@ try {
         const { useStore } = await import('/src/state/store.tsx' as string);
         useStore.getState().navigateFn(to);
       }, to);
-    await go('/agents/live');
+    await go('/live');
     // The list's header is beside it.
     const header = (group: string) =>
       page.locator(`:has(> [data-agent-group="${group}"])`).locator('.astryx-status-dot').first();

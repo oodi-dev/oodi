@@ -1163,11 +1163,11 @@ export function ConfigPage({ config, send, request }: Props) {
         "Completions, hovers, and pickers in the editors, and Neovim floats made translucent by 'winblend'.",
       ),
       withTerms(
-        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, status bar, and Agents view.'),
+        range('toolbarOpacity', 'Toolbar opacity', 0, 1, 0.05, 'The side bar, status bar, and pages.'),
         TOOLBAR_TERMS,
       ),
       withTerms(
-        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, status bar, and Agents view.'),
+        range('toolbarBlur', 'Toolbar blur (px)', 0, 80, 1, 'The side bar, status bar, and pages.'),
         TOOLBAR_TERMS,
       ),
       withTerms(
@@ -1177,7 +1177,7 @@ export function ConfigPage({ config, send, request }: Props) {
           0,
           3,
           0.05,
-          'Of what shows through the side bar, status bar, and Agents view.',
+          'Of what shows through the side bar, status bar, and pages.',
         ),
         TOOLBAR_TERMS,
       ),

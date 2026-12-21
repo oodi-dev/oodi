@@ -120,6 +120,9 @@ type TestHook = {
  * or an `update_config` command, instead of a sleep. `writeConfig` reloads
  * through the file watcher, later: wait for the config field in the store.
  */
+/** Whether a path shows a page (Tasks, Sessions…), not a window. */
+export const isPagePath = (path: string) => /^\/(needs-you|epics|tasks|workspaces|sessions|live|usage)(\/|$)/.test(path);
+
 export async function settled(page: Page, timeout = 30_000) {
   await waitForAsync(
     page,

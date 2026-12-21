@@ -36,7 +36,7 @@ Multiple clients can follow the same session or work in different ones.
 
 ## Agents
 
-[Live panes](https://oodi-dev.github.io/oodi/agents/#live-panes) shows which
+[Live agents](https://oodi-dev.github.io/oodi/agents/#live-agents) shows which
 agents are working, blocked, or done across all sessions. oodi notifies you
 when one needs attention. Switch between the terminal and a
 [chat](https://oodi-dev.github.io/oodi/agents/chat/) with inline diffs,
@@ -116,8 +116,8 @@ password.
 Press `Ctrl+A` (the default prefix), release it, then press `?` to see all
 key bindings or `:` to open the command palette.
 
-To try agent tracking, start a coding agent in a pane and open **Agents →
-Live panes**. Run `oodi skill setup --dry-run` to preview which
+To try agent tracking, start a coding agent in a pane and open **Live
+agents** in the side nav. Run `oodi skill setup --dry-run` to preview which
 [hooks and skills](https://oodi-dev.github.io/oodi/agents/#setup) oodi can
 install for your agents. Run `oodi skill setup` to install them.
 

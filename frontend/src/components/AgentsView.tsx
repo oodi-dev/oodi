@@ -73,7 +73,7 @@ import {
 } from '../lib/views';
 
 interface Props {
-  /** What the URL shows; null while the Panes view is shown, which keeps this mounted but hidden. */
+  /** What the URL shows; null while a window is shown, which keeps this mounted but hidden. */
   route: AgentsRoute | null;
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
@@ -1543,7 +1543,7 @@ export function AgentsView({ route, send, request }: Props) {
                 id="agents-live"
                 data-tab-panel
                 role="region"
-                aria-label="Live panes"
+                aria-label="Live agents"
                 gap={0}
                 className={view === 'live' ? 'h-full min-h-0' : 'hidden'}
               >

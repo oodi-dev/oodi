@@ -84,7 +84,7 @@ uses `print_raw` to preserve the exact context. Print the token count and
 any warning on stderr only after stdout flushes successfully.
 
 In the Agents view, the Tasks page folds each epic's tasks under one row and
-`/agents/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
+`/epics/<id>` (`EpicPage.tsx`, under the Epics page) shows its page;
 progress and status are derived in `lib/epics.ts` as `Progress::of` does.
 Accepted reports have their own success count. Report tasks cleaned up
 without acceptance count as canceled.

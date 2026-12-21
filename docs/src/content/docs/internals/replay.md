@@ -39,9 +39,9 @@ have been folded into a checkpoint.
   replay, after switching panes, and when the page becomes visible and focused
   again. Automatic claims require both page visibility and focus. A client
   that claims the size from an idle phone keeps it until the next claim.
-- Thumbnails in Recent windows and the Agents view follow the pane's size and
+- Thumbnails in Recent windows and Live agents follow the pane's size and
   send no input.
-- A task's terminal in the Agents view is an ordinary client of its pane:
+- A task's terminal on the Tasks page is an ordinary client of its pane:
   it takes the size only by being first, or by a claim (typing, a click,
   **Fit to this screen**). When it closes, the next client takes the size.
 

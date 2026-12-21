@@ -8,7 +8,7 @@ A task hands a change to agents from start to finish. A planner can plan it
 first, an implementer agent writes it in a worktree of its own, review stages
 check it one after another, and it ends in a pull request that oodi merges,
 or you do. For an investigation, agents can deliver a [Markdown report](#report-tasks) instead. The **Tasks** page
-in the [Agents view](index.md#agents-view) (`<prefix> + a`) shows where each task stands,
+in the [side nav](index.md#side-nav-and-pages) shows where each task stands,
 and puts the ones waiting for you at the top. **Needs you**, above it in the
 side nav, lists only those, and the ones ready for you to merge.
 
@@ -34,7 +34,7 @@ A task in an [epic](epics.md) shows a badge with the epic's number, such as
 header matches titles, task numbers (`T12` or `12`), epics (`E3`), repositories, and
 branches.
 
-Each task has its own address, `/agents/tasks/<id>`, which notifications
+Each task has its own address, `/tasks/<id>`, which notifications
 about it open. Click a group's header to fold it to its count; the page
 remembers folded groups for each browser tab. Everything on the page also
 works from the [keyboard](#keys).
@@ -46,8 +46,7 @@ worktree for the earlier agent's work.
 
 ## Creating a task
 
-Choose **New task** or the **+** beside the nav's **Agents** heading, or
-press `<prefix> + T` from anywhere, to open the
+Choose **New task** on the Tasks page, or press `<prefix> + T` from anywhere, to open the
 [New dialog](index.md#creating-tasks-epics-and-workspaces) on its **Task**
 form, and fill in what to do, then the agents for each stage.
 The form shows the stages in order, each in its own color, which the task's
@@ -441,7 +440,7 @@ agents' own terminal interfaces instead. The task runs as it would
 otherwise: follow-ups, such as a fix or the implementer's own review, are
 sent to the chat as messages, and a permission request or question in the
 chat makes the task wait for you, as does a turn that fails or an agent that
-ends. Answer in the chat, which the task's details show; **Open in Panes**
+ends. Answer in the chat, which the task's details show; **Open window**
 shows it over its pane.
 
 Chat agents take the task's [approval mode](#approval-mode), as chat
@@ -659,7 +658,7 @@ allows:
 | `g` | Go to the step's pane, when the details don't show its agent |
 | `S` | [View changes for a step](#review-branch-changes) |
 | `B` | [View changes](#review-branch-changes) in Git mode |
-| `o` | Open the agent's pane in the Panes view |
+| `o` | Open the agent's pane in its window |
 | `h` | Show the chat, or the terminal instead |
 | `=` | Fit the agent's terminal to this screen |
 | `v` | Show the whole description, or only its first three lines |
@@ -727,7 +726,7 @@ Under a task's actions is the agent it most wants you to see, the current
 step's or the one waiting for you, in a terminal you can use: click it and
 type to answer or steer the agent there. Above it are the agent and its role
 (planner, implementer, reviewer), where it runs (session › window › pane),
-and **Open in Panes**, which shows that pane in its window. The task carries
+and **Open window**, which shows that pane in its window. The task carries
 on by itself once the agent works again. When the step changes, the terminal
 follows the next step's agent; a finished task shows none. When the details
 are at least 50rem wide (a 13" laptop with the sidebar and task list shown),

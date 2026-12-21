@@ -87,7 +87,7 @@ The server fetches remote images itself and serves them to the browser.
   hovers, pickers): how opaque their background is and how much they blur
   what's behind them.
 - `toolbar-opacity`, `toolbar-blur`, and `toolbar-saturate` set the side bar,
-  status bar, and Agents view: how opaque their background is, and how much
+  status bar, and pages: how opaque their background is, and how much
   they blur and saturate what shows through. By default they have only a slight
   tint, with a 40 px blur.
 - Panes grow and shrink into place when they split, close, or change layout,

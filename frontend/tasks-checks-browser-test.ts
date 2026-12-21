@@ -95,7 +95,7 @@ try {
     if (useStore.getState().config?.task_interface !== 'tui') return false;
     const state = useStore.getState();
     if (state.allSessions.length === 0) return false;
-    state.navigateFn('/agents/tasks');
+    state.navigateFn('/tasks');
     return true;
   });
 
@@ -258,7 +258,7 @@ try {
   await settled(page);
   await press('ArrowDown');
   await press('Enter');
-  await page.waitForURL(/\/agents\/tasks\/2$/);
+  await page.waitForURL(/\/tasks\/2$/);
   assert(
     await page.evaluate(() => !!document.activeElement?.matches('[data-agent-section="detail"]')),
     'Enter focuses the detail',
@@ -330,7 +330,7 @@ try {
   });
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/needs-you/3');
+    useStore.getState().navigateFn('/needs-you/3');
   });
   await page.locator('[data-task-group="ready"] [data-task-row="3"]').waitFor();
   const merge = async () => {
@@ -343,10 +343,10 @@ try {
   await merge();
   await waitForTask(3, (task) => task.steps.length === 2);
   // Working again, it leaves Needs you, which has no other task to select.
-  await page.waitForURL(/\/agents\/needs-you$/);
+  await page.waitForURL(/\/needs-you$/);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/tasks/3');
+    useStore.getState().navigateFn('/tasks/3');
   });
   await readyToMerge.waitFor({ timeout: 30_000 });
   const thirdSteps = third.locator('[data-task-stage="merge"] [data-task-step]');
@@ -503,7 +503,7 @@ try {
         const defaults = JSON.parse(localStorage.getItem('oodi-task-defaults') ?? '{}');
         localStorage.setItem('oodi-task-defaults', JSON.stringify({ ...defaults, repo: other }));
       }, path.join(parent, 'other'));
-      await page.goto(`${url}/agents/tasks/${source}`);
+      await page.goto(`${url}/tasks/${source}`);
       await followUp.waitFor({ timeout: 30_000 });
     };
     const checkRepository = async () => {

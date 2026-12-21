@@ -131,7 +131,7 @@ const setOpen = async (page: Page, open: boolean) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     const { panesPath } = await import('/src/lib/views.ts' as string);
     const state = useStore.getState();
-    state.navigateFn(open ? '/agents/live' : panesPath(state.allSessions));
+    state.navigateFn(open ? '/live' : panesPath(state.allSessions));
   }, open);
   await page.locator('[data-agents-view]').waitFor({ state: open ? 'visible' : 'detached', timeout: 5000 });
 };
@@ -351,10 +351,10 @@ try {
   const connectionsBeforeUsage = await page.evaluate(
     () => ((window as any).__sockets as WebSocket[]).filter((socket) => socket.url.includes('mirror=1')).length,
   );
-  // Pages are routes: back returns to the last, and /agents opens the page shown last.
+  // Pages are routes: back returns to the last, and an unknown page path opens the page shown last.
   const pageLink = (name: string) => page.locator(`a[data-agents-page="${name}"]`);
   const usageTab = pageLink('usage');
-  assert.equal(await usageTab.getAttribute('href'), '/agents/usage');
+  assert.equal(await usageTab.getAttribute('href'), '/usage');
   // A modified click is the browser's (a new tab), and leaves this one where it is.
   await page.evaluate(() => {
     const link = document.querySelector<HTMLElement>('a[data-agents-page="usage"]')!;
@@ -364,22 +364,22 @@ try {
   });
   // Navigating would be synchronous.
   await settled(page);
-  assert.match(page.url(), /\/agents\/live$/, 'a modified click on a nav item must not navigate this tab');
+  assert.match(page.url(), /\/live$/, 'a modified click on a nav item must not navigate this tab');
   await usageTab.click();
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
-  await page.waitForURL(/\/agents\/usage$/);
+  await page.waitForURL(/\/usage$/);
   await page.goBack();
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
   await page.goForward();
-  await page.waitForURL(/\/agents\/usage$/);
+  await page.waitForURL(/\/usage$/);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents');
+    useStore.getState().navigateFn('/tasks/x');
   });
-  await page.waitForURL(/\/agents\/usage$/);
+  await page.waitForURL(/\/usage$/);
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
   await pageLink('live').click();
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
   await replaysShown(page, 4);
   assert.equal(
     await page.evaluate(
@@ -423,7 +423,7 @@ try {
   await pageLink('workspaces').focus();
   await page.keyboard.press('Enter');
   await page.getByRole('heading', { name: 'No workspaces yet' }).waitFor();
-  await page.waitForURL(/\/agents\/workspaces$/);
+  await page.waitForURL(/\/workspaces$/);
   await page.keyboard.press('2');
   assert.equal(await selectedTile(), rowIds[0], 'grid keys must not move the hidden selection');
   await pageLink('live').focus();
@@ -1232,7 +1232,7 @@ try {
     JSON.stringify(roomy),
   );
 
-  // The side nav's Views: Agents is selected here, and counts agents waiting on the user.
+  // The side nav is one list: Go to, the pages, Commands, then Recent; no views, no sessions.
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const expanded = async (on: boolean) => {
     const toggle = nav.getByRole('button', { name: on ? 'Expand sidebar' : 'Collapse sidebar' });
@@ -1243,9 +1243,22 @@ try {
   assert.equal(await account.count(), 0, 'an account on the rail outside team mode');
   await expanded(true);
   assert.equal(await account.count(), 0, 'an account in the nav outside team mode');
-  const agentsLink = nav.getByRole('link', { name: /^Agents/ });
-  assert.equal(await agentsLink.getAttribute('aria-current'), 'page');
-  assert.equal(await nav.locator('[data-needs-you]').count(), 0);
+  const liveLink = nav.locator('a[data-agents-page="live"]');
+  assert.equal(await liveLink.getAttribute('aria-current'), 'page');
+  const navItems = () =>
+    nav
+      .locator('.btm-nav-body > :first-child')
+      .evaluate((section) =>
+        [...section.querySelectorAll('a, button')].map((item) => item.getAttribute('aria-label') ?? item.textContent),
+      );
+  assert.deepEqual(
+    (await navItems()).map((name) => name!.split(',')[0]),
+    ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
+  );
+  for (const name of ['Panes', 'Agents', 'Switch session', 'Recent windows', 'New session'])
+    assert.equal(await nav.getByRole('link', { name, exact: true }).or(nav.getByRole('button', { name, exact: true })).count(), 0, name);
+  assert.equal(await nav.locator('a[href^="/s/"]').count(), 0, 'the nav lists sessions');
+  // Needs you lists tasks only, so a blocked agent outside a task doesn't count there.
   const blocked = agents.at(-1)!.id;
   const hook = await fetch(`${url}/api/panes/${blocked}/notify`, {
     method: 'POST',
@@ -1253,27 +1266,28 @@ try {
     body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'agent-mixed-3', tool_name: 'Bash' }),
   });
   assert(hook.ok);
-  await nav.locator('[data-needs-you]').filter({ hasText: '1' }).waitFor({ timeout: 5000 });
-  // Collapsed, the count rides on the icon.
-  await expanded(false);
-  await nav.locator('[data-needs-you]').filter({ hasText: '1' }).waitFor({ timeout: 5000 });
-  const clipped = await nav
-    .locator('[data-needs-you] > span')
-    .evaluate((label) => label.clientWidth === 0 || label.scrollWidth > label.clientWidth);
-  assert(!clipped, 'the rail badge clips its count');
-  await expanded(true);
-  // Panes goes back to this tab's last session, as prefix + a does.
-  await nav.getByRole('link', { name: 'Panes', exact: true }).click();
+  await settled(page);
+  assert.equal(await nav.locator('[data-page-count="needs-you"]').count(), 0, 'Needs you counts a standalone agent');
+  // A window is a place in the frame: no item is selected there.
+  const toWindow = () =>
+    page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { panesPath } = await import('/src/lib/views.ts' as string);
+      const state = useStore.getState();
+      state.navigateFn(panesPath(state.allSessions));
+    });
+  await toWindow();
   await page.waitForURL(/\/s\//);
   await page.locator('[data-agents-view]').waitFor({ state: 'detached' });
-  await agentsLink.click();
-  await page.waitForURL(/\/agents\/live$/);
+  assert.equal(await nav.locator('[aria-current="page"]').count(), 0, 'an item is selected in a window');
+  await liveLink.click();
+  await page.waitForURL(/\/live$/);
 
-  // Panes and Agents are peers in one frame: only Panes has a status bar, and switching
+  // Pages and windows share one frame: only a window has a status bar, and switching
   // between them keeps the shown pane's terminal and its socket.
   const toolbar = page.getByRole('toolbar', { name: 'Terminal controls' });
-  assert.equal(await toolbar.count(), 0, 'the Agents view has a status bar');
-  await nav.getByRole('link', { name: 'Panes', exact: true }).click();
+  assert.equal(await toolbar.count(), 0, 'a page has a status bar');
+  await toWindow();
   await page.waitForURL(/\/s\//);
   await toolbar.waitFor();
   const keptPane = await page.evaluate(async () => {
@@ -1296,10 +1310,10 @@ try {
     );
   const socketsBefore = await keptPaneSockets();
   for (let i = 0; i < 2; i++) {
-    await agentsLink.click();
-    await page.waitForURL(/\/agents\//);
+    await liveLink.click();
+    await page.waitForURL(/\/live$/);
     await toolbar.waitFor({ state: 'detached' });
-    await nav.getByRole('link', { name: 'Panes', exact: true }).click();
+    await toWindow();
     await toolbar.waitFor();
   }
   await settled(page);
@@ -1313,27 +1327,24 @@ try {
   );
   assert.equal(await keptPaneSockets(), socketsBefore, 'switching views reconnected the pane');
 
-  // The Agents nav: each page with its count, routed, the selected one following the route.
-  await agentsLink.click();
-  await page.waitForURL(/\/agents\/live$/);
+  // Each page with its count, routed, the selected one following the route.
+  await liveLink.click();
+  await page.waitForURL(/\/live$/);
   const liveAgents = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return String(useStore.getState().agentPanes.size);
   });
   assert.notEqual(liveAgents, '0');
   await nav.locator('[data-page-count="live"]').getByText(liveAgents, { exact: true }).waitFor();
-  // Needs you lists tasks only, so the blocked agent counts on the Agents item alone.
-  assert.equal(await nav.locator('[data-page-count="needs-you"]').count(), 0, 'Needs you counts a standalone agent');
   assert.equal(await nav.getByRole('link', { name: 'Needs you, 0' }).count(), 1);
-  await nav.locator('[data-needs-you]').filter({ hasText: '1' }).waitFor();
   for (const [name, path, title] of [
-    ['needs-you', '/agents/needs-you', 'Needs you'],
-    ['epics', '/agents/epics', 'Epics'],
-    ['tasks', '/agents/tasks', 'Tasks'],
-    ['workspaces', '/agents/workspaces', 'Workspaces'],
-    ['sessions', '/agents/sessions', 'Sessions'],
-    ['usage', '/agents/usage', 'Usage'],
-    ['live', '/agents/live', 'Live panes'],
+    ['needs-you', '/needs-you', 'Needs you'],
+    ['epics', '/epics', 'Epics'],
+    ['tasks', '/tasks', 'Tasks'],
+    ['workspaces', '/workspaces', 'Workspaces'],
+    ['sessions', '/sessions', 'Sessions'],
+    ['usage', '/usage', 'Usage'],
+    ['live', '/live', 'Live agents'],
   ] as const) {
     await nav.locator(`a[data-agents-page="${name}"]`).click();
     await page.waitForURL((u) => u.pathname === path);
@@ -1356,18 +1367,16 @@ try {
     assert.deepEqual(footers, { own: 1, hints: true, atBottom: true, app: 0 }, `${name}: ${JSON.stringify(footers)}`);
     assert.equal(await nav.locator(`a[data-agents-page="${name}"]`).getAttribute('aria-current'), 'page');
   }
-  // The section's + opens the New dialog on what the page creates.
+  // A page's New button opens the New dialog on what the page creates.
+  const pagesView = page.locator('[data-agents-view]');
   for (const [name, kind] of [
     ['needs-you', 'Task'],
     ['epics', 'Epic'],
     ['tasks', 'Task'],
     ['workspaces', 'Workspace'],
-    ['sessions', 'Task'],
-    ['live', 'Task'],
-    ['usage', 'Task'],
   ] as const) {
     await nav.locator(`a[data-agents-page="${name}"]`).click();
-    await nav.getByRole('button', { name: `New ${kind.toLowerCase()}`, exact: true }).click();
+    await pagesView.getByRole('button', { name: `New ${kind.toLowerCase()}`, exact: true }).first().click();
     const dialog = page.getByRole('dialog', { name: `New ${kind.toLowerCase()}` });
     await dialog.getByRole('tab', { name: kind, selected: true }).waitFor();
     await dialog.locator(`[data-new-form="${kind.toLowerCase()}"]`).waitFor();
@@ -1377,7 +1386,7 @@ try {
   }
   // Switching kinds keeps each form's text and the dialog's height.
   await nav.locator('a[data-agents-page="epics"]').click();
-  await nav.getByRole('button', { name: 'New epic', exact: true }).click();
+  await pagesView.getByRole('button', { name: 'New epic', exact: true }).first().click();
   const newDialog = page.getByRole('dialog', { name: 'New epic' });
   await newDialog.getByRole('textbox', { name: 'Title' }).fill('An epic');
   await settled(page);
@@ -1404,7 +1413,7 @@ try {
   await page.keyboard.press('Escape');
   await taskForm.waitFor({ state: 'hidden' });
   // Each opening starts over.
-  await nav.getByRole('button', { name: 'New epic', exact: true }).click();
+  await pagesView.getByRole('button', { name: 'New epic', exact: true }).first().click();
   assert.equal(await newDialog.getByRole('textbox', { name: 'Title' }).inputValue(), '');
   await newDialog.getByRole('tab', { name: 'Task' }).click();
   assert.equal(await taskForm.getByRole('textbox', { name: 'Title' }).inputValue(), '');
@@ -1432,29 +1441,23 @@ try {
   await newDialog.getByRole('tab', { name: 'Task' }).click();
   await taskForm.getByRole('button', { name: 'Cancel' }).click();
   await taskForm.waitFor({ state: 'hidden' });
-  // Collapsed, the + is a nav item after Usage, as New session is after the sessions, and the stats
-  // are a column of icons over small bars, each with its full numbers.
+  // Collapsed, the rail has the same items as icons, and the stats are a column of icons
+  // over small bars, each with its full numbers.
   await expanded(false);
-  await nav.getByRole('button', { name: 'New epic', exact: true }).click();
-  await page.getByRole('dialog', { name: 'New epic' }).getByRole('tab', { name: 'Epic', selected: true }).waitFor();
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'New epic' }).waitFor({ state: 'hidden' });
-  // Chromium can leave the page unclickable after a dialog opened from the rail, as before
-  // the New dialog; start over.
-  await page.reload();
-  await nav.getByRole('button', { name: 'New epic', exact: true }).waitFor();
+  assert.deepEqual(
+    (await navItems()).map((name) => name!.split(/[,·]/)[0].trim()),
+    ['Go to', 'Needs you', 'Epics', 'Tasks', 'Workspaces', 'Sessions', 'Live agents', 'Usage', 'Commands'],
+  );
+  assert.equal(await nav.locator('[data-recent-item]').count(), 0, 'the rail lists Recent');
   // Of the counts, the rail shows only Needs you's, and that only when nonzero.
   assert.equal(await nav.locator('[data-page-count]:not([data-page-count="needs-you"])').count(), 0, 'the rail shows counts');
   for (const name of ['Memory', 'Server home volume'])
     assert.match((await nav.getByRole('meter', { name, exact: true }).getAttribute('aria-valuetext')) ?? '', /^\d+%, /);
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
   await nav.getByRole('img', { name: /^Network: / }).waitFor();
-  await nav.getByRole('link', { name: 'Panes', exact: true }).click();
-  await nav.getByRole('button', { name: 'New session', exact: true }).waitFor();
-  await agentsLink.click();
   await expanded(true);
   await nav.locator('a[data-agents-page="live"]').click();
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
 
   // The page's keys are in the view's footer, beside the nav, and clicking one presses it.
   const hints = page.locator('[data-agents-view] [data-agents-hints]');
@@ -1491,11 +1494,11 @@ try {
   assert(footerBox.x >= navRight.x + navRight.width - 1, 'the hints are beside the nav');
   assert.equal(await page.getByRole('button', { name: 'Keyboard shortcuts' }).count(), 0, 'no hints button');
   await hints.getByRole('button', { name: 'tab: next page' }).click();
-  await page.waitForURL(/\/agents\/usage$/);
+  await page.waitForURL(/\/usage$/);
   await hints.getByText('select agent').waitFor({ state: 'detached' });
   assert(await page.evaluate(() => document.activeElement?.matches('[data-agents-view]')), 'the view keeps the keys');
   await nav.locator('a[data-agents-page="live"]').click();
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
 
   // The tailnet button is a footer icon between Pause/Resume animations and Settings, one row
   // expanded and one column on the rail; its warning dot sits on its corner.
@@ -1624,7 +1627,7 @@ try {
     await page.setViewportSize({ width: 1150, height: 530 });
     await settled(page);
     await prefixKey('u');
-    await page.waitForURL(/\/agents\/usage$/);
+    await page.waitForURL(/\/usage$/);
     await expectUsageInView();
     // Task dots grow Views both inside the scroller and pinned above it.
     for (const height of expand ? [330] : [330, 450]) {
@@ -1671,7 +1674,7 @@ try {
       await expectUsageInView();
     }
     await pageLink('live').click();
-    await page.waitForURL(/\/agents\/live$/);
+    await page.waitForURL(/\/live$/);
   }
   await expanded(true);
 
@@ -1690,7 +1693,7 @@ try {
     const id = setInterval(() => ws.send(frame), 1000);
     ws.onClose(() => clearInterval(id));
   });
-  await cores.goto(`${url}/agents/live`);
+  await cores.goto(`${url}/live`);
   await cores.locator('[data-dot-plot="cpu"]').waitFor();
   const plot = await cores.evaluate(() => {
     const plot = document.querySelector('[data-dot-plot="cpu"]')!;
@@ -1739,7 +1742,7 @@ try {
     statSocket = ws;
     sendStats();
   });
-  await few.goto(`${url}/agents/live`);
+  await few.goto(`${url}/live`);
   await few.locator('[data-dot-plot="cpu"]').waitFor();
   const fewPlot = await few.evaluate(() => {
     // The right edge of what is drawn, not of the SVG.
@@ -1785,8 +1788,8 @@ try {
     );
   await fewNav.getByRole('button', { name: 'Expand sidebar' }).click();
   await expectSamples(6);
-  await fewNav.getByRole('link', { name: 'Panes', exact: true }).click();
-  await fewNav.getByRole('button', { name: 'New session', exact: true }).waitFor();
+  await fewNav.locator('a[data-agents-page="sessions"]').click();
+  await few.waitForURL(/\/sessions$/);
   sendStats();
   await expectSamples(7);
   // Short windows scroll the status with the nav body, which remounts it.
@@ -1850,11 +1853,11 @@ try {
   assert.equal(await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(), 0, 'the drawer scrolls the status');
   await drawer.locator('a[data-agents-page="epics"]').focus();
   await page.keyboard.press('Enter');
-  await page.waitForURL(/\/agents\/epics$/);
+  await page.waitForURL(/\/epics$/);
   await drawer.waitFor({ state: 'hidden' });
   await waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
   await page.keyboard.press('Tab');
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   // Closed without picking one, the drawer gives focus back to Menu.
   await menu.click();
   await drawer.waitFor();
@@ -1864,7 +1867,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await expanded(true);
   await nav.locator('a[data-agents-page="live"]').click();
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
 
   // A prefix key switching pages from a focused filter, which goes with its page, leaves the
   // keyboard on the view: n opens the new page's New dialog. The Tasks filter keeps its text.
@@ -1919,25 +1922,25 @@ try {
     await page.setViewportSize(viewport);
     await agentsView.focus();
     await prefixKey('t');
-    await page.waitForURL(/\/agents\/tasks/);
+    await page.waitForURL(/\/tasks/);
     await viewHasFocus('prefix t');
     // The Tasks filter, then Needs you's, to Epics; Tab then cycles pages from there.
-    await filterThenSwitch('e', 'abc', /\/agents\/epics$/);
+    await filterThenSwitch('e', 'abc', /\/epics$/);
     await newOpensAndCloses('epic');
     await page.keyboard.press('Tab');
-    await page.waitForURL(/\/agents\/tasks/);
+    await page.waitForURL(/\/tasks/);
     assert.equal(await filterInput.inputValue(), 'abc', `the filter keeps its text at ${viewport.width}px`);
     await filterInput.fill('');
     await agentsView.focus();
     // Narrow, Needs you shows its item rather than a list and filter.
     if (viewport.width < 1000) continue;
     await prefixKey('n');
-    await page.waitForURL(/\/agents\/needs-you/);
+    await page.waitForURL(/\/needs-you/);
     await focusOn('[data-agents-view], [data-agents-view] *', 'prefix n');
-    await filterThenSwitch('e', 'xyz', /\/agents\/epics$/);
+    await filterThenSwitch('e', 'xyz', /\/epics$/);
     await newOpensAndCloses('epic');
     await prefixKey('t');
-    await page.waitForURL(/\/agents\/tasks/);
+    await page.waitForURL(/\/tasks/);
     assert.equal(await filterInput.inputValue(), 'xyz');
     await filterInput.fill('');
     await agentsView.focus();
@@ -1952,15 +1955,15 @@ try {
     await page.setViewportSize(viewport);
     await agentsView.focus();
     await prefixKey('e');
-    await page.waitForURL(/\/agents\/epics/);
+    await page.waitForURL(/\/epics/);
     await agentsView.locator('[data-agent-filter] input').waitFor();
     await agentsView.focus();
-    await filterThenSwitch('t', 'abc', /\/agents\/tasks/);
+    await filterThenSwitch('t', 'abc', /\/tasks/);
     await newOpensAndCloses('task');
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await nav.locator('a[data-agents-page="live"]').click();
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
 
   // `start-view` decides what / opens.
   await page.evaluate(async () => {
@@ -1972,7 +1975,7 @@ try {
     return useStore.getState().config.start_view === 'agents';
   });
   await page.goto(url);
-  await page.waitForURL(/\/agents\/live$/);
+  await page.waitForURL(/\/live$/);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     useStore.getState().controlSendFn({ type: 'update_config', update: { start_view: 'panes' } });

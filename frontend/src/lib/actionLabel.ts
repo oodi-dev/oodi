@@ -6,14 +6,14 @@ const WORDS: Record<string, string> = {
   vscode: 'VS Code',
 };
 
-/** The Agents view's page actions. */
+/** The page actions. */
 const AGENTS_PAGE_LABELS: Record<string, string> = {
   'agents-needs-you': 'Needs you page',
   'agents-epics': 'Epics page',
   'agents-tasks': 'Tasks page',
   'agents-workspaces': 'Workspaces page',
   'agents-sessions': 'Sessions page',
-  'agents-live': 'Live panes page',
+  'agents-live': 'Live agents page',
   'agents-usage': 'Usage page',
 };
 

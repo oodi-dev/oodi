@@ -16,9 +16,8 @@ and no pull request unless you open one.
 
 ## Creating a workspace
 
-**New workspace** on the **Workspaces** page of the
-[Agents view](index.md#agents-view), or the **+** beside the nav's
-**Agents** heading there, opens the
+**New workspace** on the **Workspaces** page (in the
+[side nav](index.md#side-nav-and-pages)) opens the
 [New dialog](index.md#creating-tasks-epics-and-workspaces) on its
 **Workspace** form. So does the `new-workspace` action, which is unbound: run
 it from the command palette or [bind a key](../configuration/keybindings.md).
@@ -95,7 +94,7 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `v` | Show or hide the Stale group |
 | `g` | Go to its window, opening it again if it was closed |
 | `t` | Make it a task |
-| `o` | Open its agent's pane in Panes |
+| `o` | Open its agent's pane in its window |
 | `h` | Show its agent's chat again, if hidden |
 | `=` | Fit its agent's terminal to this screen |
 | `p` | Show the whole first prompt, or only its first line |

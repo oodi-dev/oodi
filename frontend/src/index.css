@@ -568,7 +568,7 @@ dialog::backdrop {
   backdrop-filter: none !important;
 }
 
-/* Side nav session list: edges fade where more sessions are scrolled out of
+/* Side nav list: edges fade where more items are scrolled out of
    view (a mask, since the nav is translucent glass). */
 @property --btm-nav-fade-start {
   syntax: '<length>';
@@ -609,19 +609,6 @@ dialog::backdrop {
 @keyframes btm-nav-fade-end {
   from {
     --btm-nav-fade-end: var(--btm-nav-fade);
-  }
-}
-
-/* A nav item that toggles looks selected while pressed, as Astryx's
-   selected items do, without their aria-current. */
-.btm-side-nav [data-nav-toggle][aria-pressed='true']:not(#\#):not(#\#):not(#\#) {
-  background-color: var(--color-neutral);
-  font-weight: var(--font-weight-medium);
-}
-@media (forced-colors: active) {
-  .btm-side-nav [data-nav-toggle][aria-pressed='true']:not(#\#):not(#\#):not(#\#) {
-    background-color: Highlight;
-    color: HighlightText;
   }
 }
 

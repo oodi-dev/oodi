@@ -143,8 +143,8 @@ try {
     await document.fonts.ready;
   });
   // The nav mounts collapsed; its rail items still get tooltips.
-  await page.getByRole('button', { name: 'Switch session', exact: true }).hover();
-  await page.getByRole('tooltip').filter({ hasText: 'Switch session' }).waitFor();
+  await page.getByRole('button', { name: 'Go to', exact: true }).hover();
+  await page.getByRole('tooltip').filter({ hasText: 'Go to' }).waitFor();
   await page.mouse.move(0, 0);
   for (const [name, text] of [
     ['Memory', / used$/],
@@ -1499,17 +1499,20 @@ try {
 
   // Enter in the new-session prompt must not reach the pane it refocuses.
   await page.evaluate(() => ((window as any).paneTestInput = ''));
-  await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().setOverlay({ mode: 'prompt', value: '', action: 'new-session' });
+  });
   await page.getByRole('textbox', { name: 'Name' }).fill(`prompt-${Date.now()}`);
   await page.keyboard.press('Enter');
   await page.locator('dialog[open]').waitFor({ state: 'hidden' });
   await settled(page);
   assert.equal(await page.evaluate(() => (window as any).paneTestInput), '');
   console.log('PASS prompt Enter stays out of the pane');
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Recent windows', exact: true })
-    .click();
+  await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    useStore.getState().setRecentWindowsOpen(true);
+  });
   await page.locator('[data-recent-windows]').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('[data-recent-windows]').waitFor({ state: 'detached' });

@@ -10,6 +10,7 @@ import {
   expectActionKeys,
   expectAgentsHints,
   focusMatches,
+  isPagePath,
   launchBrowser,
   poll,
   pressKey,
@@ -80,9 +81,9 @@ const go = (page: Page, route: string) =>
   }, route);
 /** Opens the page from the Agents nav. */
 const openSessions = async (page: Page) => {
-  if (!new URL(page.url()).pathname.startsWith('/agents/')) await go(page, '/agents/tasks');
+  if (!isPagePath(new URL(page.url()).pathname)) await go(page, '/tasks');
   await page.locator('[data-agents-page="sessions"]').click();
-  await page.waitForURL(/\/agents\/sessions$/);
+  await page.waitForURL(/\/sessions$/);
   await page.locator('[data-session-card]').first().waitFor();
   await settled(page);
 };
@@ -279,7 +280,7 @@ try {
     await prompt.waitFor({ state: 'hidden' });
     await poll(async () => !!(await named(page, 'gamma')), { message: 'never renamed' });
     // The page stays, its keyboard on the card.
-    assert.match(page.url(), /\/agents\/sessions$/);
+    assert.match(page.url(), /\/sessions$/);
     await card(page, beta.id).locator('.btm-mono').filter({ hasText: 'gamma' }).waitFor();
     await waitForAsync(
       page,
@@ -355,11 +356,23 @@ try {
     await page.keyboard.press('Enter');
     await prompt.waitFor({ state: 'hidden' });
     await poll(async () => !!(await named(page, 'zulu')), { message: 'never renamed' });
-    assert.match(page.url(), /\/agents\/sessions$/);
-    // Panes goes back to it, and so does the page.
-    const panes = page.locator('.btm-side-nav a[href^="/s/"]').first();
-    await waitForAsync(page, () => !!document.querySelector('.btm-side-nav a[href^="/s/zulu/"]'));
-    await panes.click();
+    assert.match(page.url(), /\/sessions$/);
+    // The tab's last window follows it (prefix + a goes back there), and so does the page.
+    await poll(
+      () =>
+        page.evaluate(async () => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { panesPath } = await import('/src/lib/views.ts' as string);
+          return (panesPath(useStore.getState().allSessions) as string).startsWith('/s/zulu/');
+        }),
+      { message: 'the last window kept the old name' },
+    );
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { panesPath } = await import('/src/lib/views.ts' as string);
+      const state = useStore.getState();
+      state.navigateFn(panesPath(state.allSessions));
+    });
     await page.waitForURL(/\/s\/zulu\/w\//);
     await openSessions(page);
     assert(await focusMatches(page, `[data-session-card="${alpha.id}"] [data-session-window]`), 'not on alpha');
@@ -367,20 +380,20 @@ try {
 
   await step('the ladder’s route selects its session', async () => {
     const proj = (await named(page, 'proj'))!;
-    await go(page, '/agents/sessions/proj');
-    await page.waitForURL(/\/agents\/sessions\/proj$/);
+    await go(page, '/sessions/proj');
+    await page.waitForURL(/\/sessions\/proj$/);
     await waitForAsync(
       page,
       (id) => document.activeElement?.getAttribute('data-session-window') === id,
       proj.windows[proj.active_window].id,
     );
     assert.equal(await page.locator('[data-agents-title]').textContent(), 'Sessions');
-    // From the Panes view too, by an encoded name.
+    // From a window too, by an encoded name.
     await command(page, { type: 'create_session', name: 'two words' });
     const two = (await named(page, 'two words'))!;
     await go(page, '/s/0');
     await page.waitForURL(/\/s\/0/);
-    await go(page, `/agents/sessions/${encodeURIComponent('two words')}`);
+    await go(page, `/sessions/${encodeURIComponent('two words')}`);
     await waitForAsync(
       page,
       (id) => document.activeElement?.getAttribute('data-session-window') === id,
@@ -390,7 +403,7 @@ try {
     await go(page, '/s/0');
     await page.waitForURL(/\/s\/0/);
     await settled(page);
-    await go(page, '/agents/sessions/late');
+    await go(page, '/sessions/late');
     await page.locator('[data-session-card]').first().waitFor();
     await command(page, { type: 'create_session', name: 'late' });
     const late = (await named(page, 'late'))!;
@@ -400,8 +413,8 @@ try {
       late.windows[0].id,
     );
     // The nav's item opens on the session shown last, not the one a route named.
-    await go(page, '/agents/tasks');
-    await page.waitForURL(/\/agents\/tasks$/);
+    await go(page, '/tasks');
+    await page.waitForURL(/\/tasks$/);
     await openSessions(page);
     const zero = (await named(page, '0'))!;
     await waitForAsync(

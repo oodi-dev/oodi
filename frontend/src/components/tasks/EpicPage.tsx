@@ -239,7 +239,7 @@ export function EpicPage({
             label="Go to window"
             size="sm"
             variant="ghost"
-            tooltip="Shows the epic's docs window in the Panes view, with this editor over it"
+            tooltip="Shows the epic's docs window, with this editor over it"
             data-epic-docs-window={pane.id}
             data-agent-action="epic-editor-window"
             onClick={() => run('epic-editor-window', { section: 'detail', inDetail: true, inEditorBar: true })}
@@ -466,7 +466,7 @@ function PlannerSection({
                   label="Go to window"
                   size="sm"
                   variant="ghost"
-                  tooltip="Shows the planner's workspace window in the Panes view"
+                  tooltip="Shows the planner's workspace window"
                   data-epic-planner-window={actions.planner.shell.id}
                   data-agent-action="epic-planner-pane"
                   onClick={() => run('epic-planner-pane')}

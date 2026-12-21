@@ -73,10 +73,10 @@ test('counts and times read briefly', () => {
 });
 
 test('the page’s route may name a session', () => {
-  expect(parseAgentsPath('/agents/sessions')?.sessionName ?? null).toBeNull();
-  expect(parseAgentsPath('/agents/sessions/two%20words')).toMatchObject({ tab: 'sessions', sessionName: 'two words' });
-  expect(parseAgentsPath('/agents/sessions/%E0')).toBeNull();
-  expect(parseAgentsPath('/agents/sessions/a/b')).toBeNull();
+  expect(parseAgentsPath('/sessions')?.sessionName ?? null).toBeNull();
+  expect(parseAgentsPath('/sessions/two%20words')).toMatchObject({ tab: 'sessions', sessionName: 'two words' });
+  expect(parseAgentsPath('/sessions/%E0')).toBeNull();
+  expect(parseAgentsPath('/sessions/a/b')).toBeNull();
 });
 
 test('the ladder’s way up from a session opens it here', () => {

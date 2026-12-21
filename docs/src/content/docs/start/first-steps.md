@@ -21,9 +21,10 @@ means the sequence you used in step 1.
 ![An oodi window split into three panes, with the sidebar on the left and the status bar below](../../../assets/screenshots/panes-dark.png)
 ![An oodi window split into three panes, with the sidebar on the left and the status bar below](../../../assets/screenshots/panes-light.png)
 
-The side nav on the left switches between the two views, **Panes** and
-[**Agents**](../agents/index.md#agents-view), and in Panes lists your
-sessions and windows. At its bottom are the server's CPU, memory, disk, and
+The [side nav](../agents/index.md#side-nav-and-pages) on the left has **Go
+to**, which opens the session switcher, and oodi's pages: **Needs you**,
+**Epics**, **Tasks**, **Workspaces**, **Sessions**, **Live agents**, and
+**Usage**, then **Commands** and your recent tasks and epics. At its bottom are the server's CPU, memory, disk, and
 network use (hover one for its numbers), a reconnecting spinner and the
 [tailnet](../features/remote-access.mdx) button when they apply, and buttons
 for appearance, settings, key bindings, and About. Its arrow button collapses
@@ -67,8 +68,7 @@ Switch windows from the status bar or with these keys.
 | `<prefix> + w`         | Recent windows: live thumbnails of the windows you used last, from every session |
 
 **Recent windows** zooms out of the shown window to show recent windows side
-by side. The **Recent windows** item in the side nav, below **Switch
-session**, turns it on and off too. Pick one with the arrow keys or its number and press Enter, or click it,
+by side. Pick one with the arrow keys or its number and press Enter, or click it,
 to zoom back into it; Esc zooms back into the window you were in.
 Terminals keep running while recent windows are shown.
 
@@ -95,8 +95,8 @@ Enter switches to the selected row. Use `c` to create, `m` to rename, or `x`
 to close.
 
 Sessions with a **system** token are oodi's own, such as
-[an epic's](../agents/epics.md#the-epics-session). The switcher and the side
-nav list them after yours, and `<prefix> + (` / `)` skip them. Use them like
+[an epic's](../agents/epics.md#the-epics-session). The switcher and the
+Sessions page list them after yours, and `<prefix> + (` / `)` skip them. Use them like
 any session, but they can't be renamed.
 
 ![The session switcher: a tree of sessions and windows with branch tokens, and a preview of the selected window](../../../assets/screenshots/session-switcher-dark.png)
@@ -126,7 +126,7 @@ again or press Esc twice quickly.
 | `<prefix> + e`   | [Editor](../features/editors.md)                         |
 | `<prefix> + b`   | [Browser](../features/browser.md)                        |
 | `<prefix> + t`   | [Process and port viewer](../features/process-viewer.md) |
-| `<prefix> + a`   | [Agents view](../agents/index.md#agents-view), with [tasks](../agents/tasks.md), and back |
+| `<prefix> + a`   | The [page](../agents/index.md#side-nav-and-pages) you showed last, such as [tasks](../agents/tasks.md), and back |
 | `<prefix> + A`   | [New chat](../agents/chat.md) in a pane beside this one  |
 
 ## Make it yours

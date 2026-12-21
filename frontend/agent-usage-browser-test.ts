@@ -124,7 +124,7 @@ const prepare = async (page: Page) => {
   });
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().navigateFn('/agents/usage');
+    useStore.getState().navigateFn('/usage');
   });
 };
 

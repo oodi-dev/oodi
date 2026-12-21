@@ -217,7 +217,7 @@ export function CompactionCard({ compaction, review: state, focused, run }: Prop
         <HStack gap={2} className="ml-auto" wrap="wrap">
           {compaction.pane && (
             <Button
-              label="Open in Panes"
+              label="Open window"
               size="sm"
               variant="secondary"
               tooltip="Watch the agent, or ask it for more"

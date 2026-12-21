@@ -1,7 +1,7 @@
 /** Terminal regressions against the isolated browser-test stack. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { launchBrowser, waitForAsync } from './browser-test-utils';
+import { isPagePath, launchBrowser, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -443,7 +443,7 @@ try {
   const panesUrl = new URL(page.url()).pathname;
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.waitForURL(/\/agents\/tasks$/);
+  await page.waitForURL(/\/tasks$/);
   await page.waitForFunction(() => document.activeElement?.closest('[data-agents-view]'));
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
@@ -452,17 +452,17 @@ try {
   // A pane key isn't the Agents view's: it stays, and the panes don't change.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.waitForURL(/\/agents\//);
+  await page.waitForURL((u) => isPagePath(u.pathname));
   await page.keyboard.press('Control+a');
   await page.keyboard.press('"');
-  await page.getByText('C-a " isn’t bound in the Agents view').first().waitFor();
-  assert.match(new URL(page.url()).pathname, /^\/agents\//);
+  await page.getByText('C-a " isn’t bound on pages').first().waitFor();
+  assert(isPagePath(new URL(page.url()).pathname), page.url());
   assert.equal(await page.evaluate(() => document.querySelectorAll('[data-pane-id]').length), 2);
   // The command palette opens over either view.
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');
   await page.waitForFunction(() => document.querySelector('dialog[open]'));
-  assert.match(new URL(page.url()).pathname, /^\/agents\//);
+  assert(isPagePath(new URL(page.url()).pathname), page.url());
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   // Closing a modal over the view gives it the keys back.
@@ -487,7 +487,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
-  await page.waitForURL(/\/agents\//);
+  await page.waitForURL((u) => isPagePath(u.pathname));
   // A pane action from the palette goes back to the panes too.
   await page.keyboard.press('Control+a');
   await page.keyboard.press(':');

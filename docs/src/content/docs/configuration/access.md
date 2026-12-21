@@ -488,7 +488,7 @@ your Git config: set `GIT_SSH_COMMAND` in your shell's startup file instead.
 **Work outside panes.** What oodi runs for a member outside their panes runs
 in their home, with the same variables:
 
-- Plan limits in the Agents view's Usage tab, the new task form's model
+- Plan limits in the Usage page, the new task form's model
   menus, and the Health tab start the agent CLIs as the member viewing them,
   so each member sees the limits and models of their own logins. Each
   member's are read and kept apart; the access token gets the server's own.

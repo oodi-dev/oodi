@@ -337,41 +337,6 @@ try {
     await enterOpens('echo', await activeWindow('echo'));
   });
 
-  await step('sidebar windows follow changes in another session and use live backend indices', async () => {
-    const nav = page.locator('.btm-side-nav:visible');
-    const other = await session('charlie');
-    const path = `sessions/${other.id}/windows`;
-    await nav.getByRole('button', { name: 'Expand sidebar' }).click();
-    await post(`windows/${other.windows[0].id}/rename`, 'zulu');
-    await post(path, 'build');
-    await nav.getByText('0 · build', { exact: true }).waitFor();
-    await nav.getByText('1 · zulu', { exact: true }).waitFor();
-    await nav.getByRole('button', { name: 'Collapse sidebar' }).click();
-
-    const build = (await session('charlie')).windows[1];
-    await post(`windows/${build.id}/rename`, 'tests');
-    await post(path, 'app');
-    // Removing zulu shifts tests to backend index 0 while its label stays at 1.
-    await remove(`windows/${other.windows[0].id}`);
-    await nav.getByRole('button', { name: 'charlie', exact: true }).hover();
-    await page.getByRole('button', { name: '1 · tests', exact: true }).click();
-    await expectWindow('charlie', 'tests');
-
-    await page.setViewportSize({ width: 760, height: 800 });
-    await page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button').first().click();
-    const drawer = page.locator('dialog.btm-side-nav');
-    await drawer.getByRole('button', { name: '0 · app', exact: true }).click();
-    await drawer.waitFor({ state: 'hidden' });
-    await expectWindow('charlie', 'app');
-
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await nav.getByRole('button', { name: 'Expand sidebar' }).click();
-    const tests = nav.getByRole('button', { name: '1 · tests', exact: true });
-    await tests.press('Enter');
-    await expectWindow('charlie', 'tests');
-    assert.equal(await tests.getAttribute('aria-current'), 'page');
-  });
-
   await step('repository tokens are whole, below the name, on narrow screens', async () => {
     const repos = ['astryx', 'nix-config', 'customer-dashboard'].map((name) => {
       const repo = path.join(parent, name);

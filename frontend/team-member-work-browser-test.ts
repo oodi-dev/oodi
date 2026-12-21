@@ -126,7 +126,7 @@ try {
   await step("the Usage tab shows Bob's readings", async () => {
     await bob.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().navigateFn('/agents/usage');
+      useStore.getState().navigateFn('/usage');
     });
     const card = bob.locator('[data-agent-limit-agent="Claude Code"]');
     await card.waitFor();

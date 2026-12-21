@@ -141,13 +141,13 @@ try {
     await page.keyboard.press('Enter');
     const form = page.getByRole('dialog', { name: 'New epic' });
     await form.waitFor();
-    assert.match(page.url(), /\/agents\/epics$/);
+    assert.match(page.url(), /\/epics$/);
     assert.equal(await form.getByRole('textbox', { name: 'Primary repository' }).inputValue(), repo);
     await form.getByRole('textbox', { name: 'Title' }).fill('Storage');
     await form.getByRole('textbox', { name: 'Goal' }).fill('Move the docs to [the design](design.md).');
     await form.getByRole('button', { name: 'Create epic' }).click();
     await form.waitFor({ state: 'hidden' });
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
     await page1.waitFor();
     assert.equal((await epic(page))?.repo, repo);
     await page1.locator('[data-epic-progress]').getByText('Idle · No tasks yet').waitFor();
@@ -200,7 +200,7 @@ try {
     // On the page, over the epic's docs window, in its folder.
     const editor = pageEditor;
     await editor.getByText('# design').waitFor();
-    assert.match(new URL(page.url()).pathname, /^\/agents\/epics\/1$/);
+    assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
     const docs = (await docsWindow())!;
     assert.equal(docs.name, 'docs');
     assert.equal(docs.panes.length, 1);
@@ -234,7 +234,7 @@ try {
     await poll(async () => (await epic(page))!.docs.find((d) => d.path === 'design.md')!.tokens > 3, {
       message: 'design.md was never recounted',
     });
-    assert.match(new URL(page.url()).pathname, /^\/agents\/epics\/1$/);
+    assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
   });
 
   await step("quick open lists the epic's docs", async () => {
@@ -298,7 +298,7 @@ try {
       await page.keyboard.type('.md');
       await editorPanel.getByRole('option', { name: /^index\.md/ }).waitFor();
       assert.equal(await editorPanel.getByRole('option', { name: /README/ }).count(), 0);
-      assert.match(new URL(page.url()).pathname, /^\/agents\/epics\/1$/);
+      assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
       await page.keyboard.press('Escape');
       await goToFile.waitFor({ state: 'detached' });
     };
@@ -321,7 +321,7 @@ try {
     await page.keyboard.press('Shift+P');
     await settled(page);
     assert.equal(await goToFile.count(), 0);
-    assert.match(new URL(page.url()).pathname, /^\/agents\/epics\/1$/);
+    assert.match(new URL(page.url()).pathname, /^\/epics\/1$/);
     await closeEditor();
     const gone = await fetch(`${url}/api/panes/${kept}`, { method: 'DELETE', headers });
     assert.equal(gone.status, 204, await gone.text());
@@ -345,7 +345,7 @@ try {
     // Leaves things as compactions expect: no system session until they make one.
     await killDocsWindow();
     await poll(async () => !(await systemSession()), { message: 'the system session stayed' });
-    await go(page, '/agents/epics/1');
+    await go(page, '/epics/1');
     await page1.waitFor();
   });
 
@@ -453,7 +453,7 @@ try {
 
   await step('only the epic page’s New task presets the epic', async () => {
     // The Tasks tab's header has New task, not New epic.
-    await go(page, '/agents/tasks');
+    await go(page, '/tasks');
     await page.locator('[data-agents-view]').getByRole('button', { name: 'New task', exact: true }).first().waitFor();
     assert.equal(await page.getByRole('button', { name: 'New epic' }).count(), 0);
     // The header's comes before the empty list's.
@@ -466,7 +466,7 @@ try {
     await form.waitFor({ state: 'hidden' });
     // The Epics nav item returns to the epic it showed last.
     await page.locator('a[data-agents-page="epics"]').click();
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
     await page1.getByRole('tab', { name: /Tasks/ }).click();
     await page1.getByRole('button', { name: 'New task' }).click();
     form = page.getByRole('dialog', { name: 'New task' });
@@ -476,18 +476,6 @@ try {
     assert.equal(await form.getByRole('textbox', { name: 'Title' }).inputValue(), '');
     await page.keyboard.press('Escape');
     await form.waitFor({ state: 'hidden' });
-    // So does the nav's +, which opens a new epic on the Epics page without one.
-    const nav = page.getByRole('navigation', { name: 'Navigation' });
-    await nav.getByRole('button', { name: 'New task', exact: true }).click();
-    await form.getByRole('tab', { name: 'Task', selected: true }).waitFor();
-    await form.getByRole('combobox', { name: 'Epic' }).getByText('E1 Storage').waitFor();
-    await page.keyboard.press('Escape');
-    await form.waitFor({ state: 'hidden' });
-    await go(page, '/agents/epics');
-    await nav.getByRole('button', { name: 'New epic', exact: true }).click();
-    await page.getByRole('dialog', { name: 'New epic' }).getByRole('tab', { name: 'Epic', selected: true }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog', { name: 'New epic' }).waitFor({ state: 'hidden' });
   });
 
   await step('a task in the epic quotes the edited doc', async () => {
@@ -516,7 +504,7 @@ try {
     // The page already names its epic.
     assert.equal(await pageRow.locator('[data-task-epic-badge]').count(), 0, 'the epic page badges its own epic');
     await pageRow.getByText('Write the schema').click();
-    await page.waitForURL(new RegExp(`/agents/tasks/${task.id}$`));
+    await page.waitForURL(new RegExp(`/tasks/${task.id}$`));
     // The Tasks tab lists it in its group, with its epic's badge.
     const row = page.locator(`[data-task-group] [data-task-row="${task.id}"]`);
     await row.locator('[data-task-epic-badge="1"]').getByText('E1').waitFor();
@@ -531,17 +519,17 @@ try {
     await row.waitFor();
     // The badge opens the epic in the Epics tab.
     await row.locator('[data-task-epic-badge="1"]').click();
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
     await page1.waitFor();
     // The timeline's row has it too.
-    await go(page, '/agents/tasks');
+    await go(page, '/tasks');
     await page.getByRole('radio', { name: 'Timeline', exact: true }).click();
     await page.locator(`[data-timeline-row="${task.id}"] [data-task-epic-badge="1"]`).click();
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
     await page1.waitFor();
-    await go(page, '/agents/tasks');
+    await go(page, '/tasks');
     await page.getByRole('radio', { name: 'List', exact: true }).click();
-    await go(page, `/agents/tasks/${task.id}`);
+    await go(page, `/tasks/${task.id}`);
     // Its detail links its epic and the tokens its step launched with.
     const detail = page.locator(`[data-task-detail="${task.id}"]`);
     await detail.locator('[data-task-step-tokens]').waitFor();
@@ -549,7 +537,7 @@ try {
     const quoted = launched.steps.find((s) => s.launched)!.quoted!;
     assert.equal(quoted.tokens, (await epic(page))!.tokens);
     await detail.locator('[data-task-epic-link]').click();
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
   });
 
   await step('a revert from history undoes an edit, by keys', async () => {
@@ -740,7 +728,7 @@ try {
       return !!token?.querySelector('svg') && !!label && label.getBoundingClientRect().width <= 1;
     });
     await page.setViewportSize({ width: 1400, height: 900 });
-    await go(page, '/agents/epics/1');
+    await go(page, '/epics/1');
     await page1.waitFor();
   });
 
@@ -780,7 +768,7 @@ try {
     await expectSectionRing(page, 'compaction');
     assert((await expectActionKeys(page)).includes('epic-compaction-discard'));
     const keys = await hintsOn(page);
-    for (const key of ['a: accept', 'd: discard', 'o: open in Panes'])
+    for (const key of ['a: accept', 'd: discard', 'o: open window'])
       assert(keys.includes(key), `${key} in ${keys}`);
     assert(!keys.includes('d: delete'), `${keys}`);
     await pressOn(page, 'd');
@@ -971,7 +959,7 @@ try {
       body: JSON.stringify({ title: 'Search' }),
     });
     assert.equal(created.status, 200, await created.text());
-    await go(page, '/agents/epics');
+    await go(page, '/epics');
     const open = page.locator('[data-epic-list="open"]');
     const closed = page.locator('[data-epic-list="closed"]');
     const section = page.locator('[data-epic-section="closed"]');
@@ -994,7 +982,7 @@ try {
     assert.equal(await page.locator('[data-epic-row="1"]').isVisible(), false);
     // The choice is this tab's: another keeps its own, across reloads.
     const other = await context.newPage();
-    await other.goto(`${url}/agents/epics`);
+    await other.goto(`${url}/epics`);
     const otherToggle = other.locator('[data-epic-section="closed"] button[aria-expanded]');
     await other.locator('[data-epic-list="closed"] [data-epic-row="1"]').waitFor();
     assert.equal(await otherToggle.getAttribute('aria-expanded'), 'true');
@@ -1010,34 +998,34 @@ try {
     await filter.fill('');
     await page.locator('[data-epic-row="1"]').waitFor({ state: 'hidden' });
     // So does a selected closed epic, which stays selected and listed.
-    await go(page, '/agents/epics/1');
+    await go(page, '/epics/1');
     await page1.waitFor();
     await closed.locator('[data-epic-row="1"]').waitFor();
     assert.equal(await toggle.isDisabled(), true);
     await toggle.click({ force: true });
     await settled(page);
-    assert.match(page.url(), /\/agents\/epics\/1$/);
+    assert.match(page.url(), /\/epics\/1$/);
     await page1.waitFor();
     assert.equal(await closed.locator('[data-epic-row="1"]').isVisible(), true);
     // Selecting an open epic collapses it again, and keys skip its epics.
     await open.locator('[data-epic-row="2"]').getByText('Search').click();
-    await page.waitForURL(/\/agents\/epics\/2$/);
+    await page.waitForURL(/\/epics\/2$/);
     await page.locator('[data-epic-row="1"]').waitFor({ state: 'hidden' });
     await page.keyboard.press('ArrowDown');
     await settled(page);
-    assert.match(page.url(), /\/agents\/epics\/2$/);
+    assert.match(page.url(), /\/epics\/2$/);
     await page.locator('[data-epic-page="2"]').waitFor();
     // Expanded again, keys walk open epics, then closed ones.
     await toggle.click();
     await closed.locator('[data-epic-row="1"]').waitFor();
     await page.keyboard.press('ArrowDown');
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
     await page1.waitFor();
     await page.keyboard.press('k');
-    await page.waitForURL(/\/agents\/epics\/2$/);
+    await page.waitForURL(/\/epics\/2$/);
     await page.locator('[data-epic-page="2"]').waitFor();
     await page.keyboard.press('ArrowDown');
-    await page.waitForURL(/\/agents\/epics\/1$/);
+    await page.waitForURL(/\/epics\/1$/);
     await page1.waitFor();
     // The filter matches titles and numbers.
     await filter.fill('E2');
@@ -1074,7 +1062,7 @@ try {
     };
     await draft('Key one');
     await draft('Key two');
-    await go(page, '/agents/epics/2');
+    await go(page, '/epics/2');
     await page.locator('[data-epic-page="2"]').waitFor();
     await page.locator('[data-agents-view]').focus();
     const press = (key: string) => pressKey(page, key);
@@ -1088,7 +1076,7 @@ try {
 
     // Up selects the newest open epic, with focus on its row.
     await press('k');
-    await page.waitForURL(/\/agents\/epics\/3$/);
+    await page.waitForURL(/\/epics\/3$/);
     await page3.waitFor();
     assert(await focused('[data-epic-row="3"] button'), 'focus follows the selection');
     // Drafts: start all and cancel all, not delete.
@@ -1135,7 +1123,7 @@ try {
     await hints.getByRole('button', { name: 'tab: next section' }).click();
     await settled(page);
     assert(await focused('[data-agent-section="detail"]'), 'the hint moves to the detail');
-    assert.match(page.url(), /\/agents\/epics\/3$/);
+    assert.match(page.url(), /\/epics\/3$/);
     await hints.getByRole('button', { name: 'tab: next control' }).click();
     await settled(page);
     assert(await focused('[data-agent-section="detail"] button'), 'the hint moves to the detail’s first control');
@@ -1222,7 +1210,7 @@ try {
     assert((await hinted()).includes('down: results'));
     await expectActionKeys(page);
     await press('ArrowDown');
-    await page.waitForURL(/\/agents\/epics\/2$/);
+    await page.waitForURL(/\/epics\/2$/);
     assert(await focused('[data-epic-row="2"] button'), 'Down goes to the match');
     assert.equal(await search.inputValue(), 'E2');
     await press('Enter');
@@ -1250,9 +1238,9 @@ try {
     assert(await focused('[data-epic-row="2"] button'));
     // Shift+Tab from the list, and Tab from the view, move between pages.
     await press('Shift+Tab');
-    await page.waitForURL(/\/agents\/needs-you$/);
+    await page.waitForURL(/\/needs-you$/);
     await press('Tab');
-    await page.waitForURL(/\/agents\/epics\/2$/);
+    await page.waitForURL(/\/epics\/2$/);
 
     // n opens the New dialog on an epic.
     await press('n');
@@ -1263,12 +1251,12 @@ try {
 
     // d deletes after asking; selection and focus go to the neighbor.
     await press('k');
-    await page.waitForURL(/\/agents\/epics\/3$/);
+    await page.waitForURL(/\/epics\/3$/);
     await press('d');
     await confirm.getByText('Delete E3?').waitFor();
     await press('y');
     await poll(async () => !(await epic3()), { message: 'never deleted' });
-    await page.waitForURL(/\/agents\/epics\/2$/);
+    await page.waitForURL(/\/epics\/2$/);
     await settled(page);
     await page.locator('[data-epic-page="2"]').waitFor();
     assert(await focused('[data-epic-row="2"] button'), 'focus goes to the neighbor');
@@ -1284,7 +1272,7 @@ try {
     const page4 = page.locator('[data-epic-page="4"]');
     await page.locator('[data-epic-row="4"]').waitFor();
     await press('k');
-    await page.waitForURL(/\/agents\/epics\/4$/);
+    await page.waitForURL(/\/epics\/4$/);
     await page4.waitFor();
     assert((await hinted()).includes("p: planner's repository"));
     await press('p');
@@ -1339,7 +1327,7 @@ try {
       ids.push((JSON.parse(text) as { id: number }).id);
     }
     const shown = page.locator(`[data-epic-page="${id}"]`);
-    await go(page, `/agents/epics/${id}`);
+    await go(page, `/epics/${id}`);
     await shown.locator(`[data-task-row="${ids[1]}"]`).waitFor();
     await page.locator('[data-agents-view]').focus();
     const press = (key: string) => pressKey(page, key);
@@ -1388,7 +1376,7 @@ try {
     // j and k move through its tasks, not the epics.
     await press('j');
     assert(await focused(row(ids[1])), 'j selects the next task');
-    assert.match(page.url(), new RegExp(`/agents/epics/${id}$`));
+    assert.match(page.url(), new RegExp(`/epics/${id}$`));
     await press('ArrowDown');
     assert(await focused(row(ids[1])), 'the last task stays selected');
     await press('k');
@@ -1502,8 +1490,8 @@ try {
     await press('1');
     await press('j');
     await press('Enter');
-    await page.waitForURL(new RegExp(`/agents/tasks/${ids[1]}$`));
-    await go(page, `/agents/epics/${id}`);
+    await page.waitForURL(new RegExp(`/tasks/${ids[1]}$`));
+    await go(page, `/epics/${id}`);
     await shown.waitFor();
     await page.locator('[data-agents-view]').focus();
 
@@ -1531,7 +1519,7 @@ try {
         pane,
       );
     const open = async () => {
-      await go(page, '/agents/epics/4');
+      await go(page, '/epics/4');
       await page4.waitFor();
       await page.locator('[data-agents-view]').focus();
       await press('1');
@@ -1555,8 +1543,8 @@ try {
     assert(!(await page.locator('[data-agents-view] [data-agents-hints]').isVisible()), 'hints hidden');
     await open();
     assert(!(await hinted()).includes('=: fit planner to this screen'));
-    // o opens the planner's agent in Panes, as its Open in Panes button does.
-    assert((await hinted()).includes('o: open planner in Panes'));
+    // o opens the planner's agent in Panes, as its Open window button does.
+    assert((await hinted()).includes('o: open planner window'));
     assert((await expectActionKeys(page)).includes('epic-planner-open'));
     await press('o');
     await page.waitForURL(/\/s\//);
@@ -1610,11 +1598,11 @@ try {
   });
 
   await step('an epic route naming no epic says so', async () => {
-    await go(page, '/agents/epics/99');
+    await go(page, '/epics/99');
     await page.locator('[data-epic-missing]').getByText('No epic E99').waitFor();
     assert.equal(await page.locator('[data-epic-page]').count(), 0);
     await page.locator('[data-epic-missing]').getByRole('button', { name: 'All epics' }).click();
-    await page.waitForURL(/\/agents\/epics$/);
+    await page.waitForURL(/\/epics$/);
   });
 
   await step('a listed doc opens at its exact path', async () => {
@@ -1627,7 +1615,7 @@ try {
       timeout: 30_000,
       message: 'the doc was never listed',
     });
-    await go(page, '/agents/epics/2');
+    await go(page, '/epics/2');
     const page2 = page.locator('[data-epic-page="2"]');
     await page2.getByRole('tab', { name: /Docs/ }).click();
     await page2.locator('[data-epic-doc=" leading-space.md"] [data-agent-action="epic-doc-open"]').click();
