@@ -152,6 +152,9 @@ try {
     assert.equal((await epic(page))?.repo, repo);
     await page1.locator('[data-epic-progress]').getByText('Idle · No tasks yet').waitFor();
     await page.locator('[data-epic-row="1"] [data-epic-row-progress]').getByText('Idle · No tasks yet').waitFor();
+    // Idle is a ring, beside the state's name.
+    for (const where of ['[data-epic-page="1"] [data-epic-status="idle"]', '[data-epic-row="1"] [data-epic-row-status="idle"]'])
+      await page.locator(`${where} [data-state-shape="done"]`).waitFor();
     // Ordinary states and counts are plain text.
     assert.equal(await page.locator('[data-epic-page="1"] .astryx-badge, [data-epic-row="1"] .astryx-badge').count(), 0);
     // The Epics page lists it, selected, and the nav keeps it as recent.
@@ -506,7 +509,8 @@ try {
     const task = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
     assert.equal(task.epic, 1);
     // The epic's row counts it; its page's row opens it in the Tasks tab.
-    await page.locator('[data-epic-row="1"] [data-epic-row-progress]').getByText('1 running').waitFor();
+    await page.locator('[data-epic-row="1"] [data-epic-row-progress]').getByText('Open · 1 running').waitFor();
+    await page.locator('[data-epic-row="1"] [data-epic-row-status="open"] [data-state-shape="working"]').waitFor();
     const pageRow = page1.locator(`[data-task-row="${task.id}"]`);
     await pageRow.getByText('Write the schema').waitFor();
     // The page already names its epic.
@@ -942,6 +946,7 @@ try {
     await confirm.getByRole('button', { name: 'Close epic' }).click();
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
     await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
+    await page1.locator('[data-epic-status="closed"] [data-state-shape="done"]').waitFor();
     // The canceled task moves to Finished.
     const canceled = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
     await page1.locator(`[data-epic-tasks] [data-task-group="finished"] [data-task-row="${canceled.id}"]`).waitFor();

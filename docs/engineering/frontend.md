@@ -115,12 +115,19 @@ States of tasks, epics, and agents are gray shapes, not hues
 or accept, a ring when done (merged, finished, an idle or closed epic, a
 finished or idle agent), and a dashed ring for drafts and what waits on
 something else (blocked on a dependency, an agent waiting on background work).
+`taskState` names a task's and makes a merged one a ring, though its group is
+Merging.
 Amber is only for what needs the user (Needs you, a blocked agent, the Needs
 you count), and errors stay red. Each is Astryx's `StatusDot` with
 `variant="neutral"` and an `icon` that cuts its plate into the shape with the
 dot's ink, the surface color (`shapeDot`); `astryx-theme.test.ts` checks the
-gray against it. Its `label` names the state. An agent's status token is gray
-but amber while blocked; its label says the state. Notification dots keep their
+gray against it. Its `label` names the state; beside text that says it, the
+dot is `aria-hidden`, and the nav's Recent rows end their names with it. Agent
+status tokens are gray, yellow while blocked, with the shape as `endContent`;
+Draft and Blocked badges take the dashed ring as their `icon`; epics show
+theirs beside their status. The phone minimap draws agents' shapes in its
+number's color, cut with its fill, by setting the two tokens on the dot's
+wrapper, and names the state in the pane button. Notification dots keep their
 levels. `TaskDots`' 4px dots draw the same shapes in `index.css`, the dashed
 ring as a dotted border, which reads as dashed at that size.
 

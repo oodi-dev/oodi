@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HStack, VStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { shapeDot } from '../../lib/stateShapes';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
@@ -31,6 +33,7 @@ import { AgentStatusBadge } from '../PaneTitleBar';
 import { RepoField } from './NewTaskDialog';
 import {
   COMPACTION_PHASE_LABELS,
+  EPIC_SHAPE,
   EPIC_STATUS_LABELS,
   PLANNER_STATE_LABELS,
   TOKENS_TIP,
@@ -318,10 +321,13 @@ export function EpicPage({
             </HStack>
           )}
         </HStack>
-        <Text type="supporting" color="secondary" data-epic-progress>
-          {EPIC_STATUS_LABELS[status]} · {progressText(progress)} · created {formatSince(epic.created_at, now)} ago
-          {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
-        </Text>
+        <HStack gap={1.5} vAlign="center" data-epic-status={status}>
+          <StatusDot {...shapeDot(EPIC_SHAPE[status])} label={EPIC_STATUS_LABELS[status]} aria-hidden />
+          <Text type="supporting" color="secondary" data-epic-progress>
+            {EPIC_STATUS_LABELS[status]} · {progressText(progress)} · created {formatSince(epic.created_at, now)} ago
+            {epic.closed_at != null && ` · closed ${formatSince(epic.closed_at, now)} ago`}
+          </Text>
+        </HStack>
       </VStack>
       {error && (
         <div data-epic-error>

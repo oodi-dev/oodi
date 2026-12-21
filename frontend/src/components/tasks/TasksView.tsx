@@ -24,6 +24,8 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Stepper, Step as StepperStep } from '@astryxdesign/core/Stepper';
 import { Badge } from '@astryxdesign/core/Badge';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { shapeDot } from '../../lib/stateShapes';
 import { Selector } from '@astryxdesign/core/Selector';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
@@ -154,6 +156,18 @@ export type TasksLayout = 'list' | 'timeline';
 const LAYOUT_KEY = 'oodi.tasks.layout';
 
 /** The list or the timeline, remembered per browser tab. */
+/** A Draft or Blocked badge, with the dashed ring both share; the label says which. */
+function PendingBadge({ label }: { label: string }) {
+  return (
+    <Badge
+      label={label}
+      variant="neutral"
+      icon={<StatusDot {...shapeDot('pending')} label={label} aria-hidden />}
+      data-task-state-badge={label}
+    />
+  );
+}
+
 export function useTasksLayout() {
   const [layout, setLayout] = useState<TasksLayout>(() => {
     try {
@@ -1751,8 +1765,8 @@ export function TaskListRow({
         <VStack gap={0.5}>
           <HStack gap={1.5} vAlign="center">
             {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
-            {task.phase === 'draft' && group !== 'draft' && <Badge label="Draft" variant="neutral" />}
-            {task.phase === 'blocked' && group !== 'blocked' && <Badge label="Blocked" variant="neutral" />}
+            {task.phase === 'draft' && group !== 'draft' && <PendingBadge label="Draft" />}
+            {task.phase === 'blocked' && group !== 'blocked' && <PendingBadge label="Blocked" />}
             {stage && !task.attention && (
               <Icon
                 icon={STAGE_ICONS[stage]}
@@ -2099,8 +2113,8 @@ function TaskDetail({
             {taskRef(task.id)} {task.title}
           </Text>
           {task.outcome.type === 'report' && <Badge label="Report" variant="neutral" />}
-          {isDraft && <Badge label="Draft" variant="neutral" />}
-          {task.phase === 'blocked' && <Badge label="Blocked" variant="neutral" />}
+          {isDraft && <PendingBadge label="Draft" />}
+          {task.phase === 'blocked' && <PendingBadge label="Blocked" />}
         </HStack>
         <Text type="supporting" color="secondary">
           <Text type="inherit" className={clsx(animate && 'btm-task-shimmer')}>

@@ -16,11 +16,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../state/store';
-import { taskRef, GROUP_SHAPE, needsYouCount, taskGroup } from '../lib/tasks';
-import { EPIC_SHAPE, epicStatus, epicTasks, unfinished } from '../lib/epics';
+import { needsYouCount } from '../lib/tasks';
+import { unfinished } from '../lib/epics';
 import { shapeDot } from '../lib/stateShapes';
-import { useRecentItems } from '../lib/recentAgents';
-import { AGENTS_PAGE_TITLES, agentsPagePath, epicPath, taskPath, type AgentsRoute, type AgentsTab } from '../lib/views';
+import { recentRows, useRecentItems } from '../lib/recentAgents';
+import { AGENTS_PAGE_TITLES, agentsPagePath, type AgentsRoute, type AgentsTab } from '../lib/views';
 import { NEW_LABELS, newRequestFor } from '../lib/newItem';
 import { RouterLink } from './RouterLink';
 import { BadgedIcon } from './BadgedIcon';
@@ -133,36 +133,7 @@ function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
   const recent = useRecentItems();
   const tasks = useStore((s) => s.tasks);
   const epics = useStore((s) => s.epics);
-  const rows = recent
-    .flatMap((item) => {
-      if (item.kind === 'task') {
-        const task = tasks.find((t) => t.id === item.id);
-        return task
-          ? [
-              {
-                key: `task-${task.id}`,
-                ref: taskRef(task.id),
-                title: task.title,
-                href: taskPath(task.id),
-                shape: GROUP_SHAPE[taskGroup(task)],
-              },
-            ]
-          : [];
-      }
-      const epic = epics.find((e) => e.id === item.id);
-      return epic
-        ? [
-            {
-              key: `epic-${epic.id}`,
-              ref: `E${epic.id}`,
-              title: epic.title,
-              href: epicPath(epic.id),
-              shape: EPIC_SHAPE[epicStatus(epic, epicTasks(epic.id, tasks))],
-            },
-          ]
-        : [];
-    })
-    .slice(0, RECENT_SHOWN);
+  const rows = recentRows(recent, tasks, epics).slice(0, RECENT_SHOWN);
   if (rows.length === 0) return null;
   return (
     <SideNavSection title="Recent">
@@ -170,11 +141,12 @@ function RecentSection({ closeSurfaces }: { closeSurfaces: () => void }) {
         <SideNavItem
           key={row.key}
           label={row.title}
-          aria-label={`${row.ref} ${row.title}`}
+          aria-label={`${row.ref} ${row.title}, ${row.state}`}
           data-recent-item={row.key}
           icon={
             <HStack gap={1.5} vAlign="center" className="shrink-0">
-              <StatusDot {...shapeDot(row.shape)} label="" aria-hidden />
+              {/* The row's name ends with its state. */}
+              <StatusDot {...shapeDot(row.shape)} label={row.state} aria-hidden />
               <Text type="supporting" color="secondary" hasTabularNumbers className="btm-mono">
                 {row.ref}
               </Text>

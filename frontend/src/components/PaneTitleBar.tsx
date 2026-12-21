@@ -13,6 +13,8 @@ import { User } from 'lucide-react';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
+import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
+import { shapeDot } from '../lib/stateShapes';
 import { ForgeBadge } from './ForgeBadge';
 import type { PaneAlert, ForgeStatus } from '../generated/protocol';
 
@@ -244,6 +246,15 @@ export function AgentStatusBadge({ status, className }: { status?: AgentStatus; 
       color={status.state === 'blocked' ? 'yellow' : 'gray'}
       icon={agent && <Icon icon={agent.icon} size="xsm" label={agent.name} />}
       label={label}
+      endContent={
+        // The label names the state.
+        <StatusDot
+          {...shapeDot(AGENT_SHAPE[agentGroup(status.state)])}
+          label={status.state}
+          aria-hidden
+          isPulsing={animate && status.state === 'blocked'}
+        />
+      }
       className={clsx(animate && status.state === 'working' && 'btm-agent-shimmer', className)}
     />
   );

@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import type { AgentsRoute } from './views';
+import type { EpicView, TaskView } from '../generated/protocol';
+import { EPIC_SHAPE, EPIC_STATUS_LABELS, epicStatus, epicTasks } from './epics';
+import type { StateShape } from './stateShapes';
+import { taskRef, taskState } from './tasks';
+import { epicPath, taskPath, type AgentsRoute } from './views';
 
 /** A task or epic this browser opened in the Agents view. */
 export interface RecentItem {
@@ -70,3 +74,47 @@ function subscribe(callback: () => void) {
 
 /** Recently opened tasks and epics, most recent first. */
 export const useRecentItems = () => useSyncExternalStore(subscribe, read);
+
+/** A Recent row in the nav: its state shape and its state's name, which its accessible name ends with. */
+export interface RecentRow {
+  key: string;
+  ref: string;
+  title: string;
+  href: string;
+  shape: StateShape;
+  state: string;
+}
+
+/** Rows for the recent items that still exist, in order. */
+export function recentRows(recent: RecentItem[], tasks: TaskView[], epics: EpicView[]): RecentRow[] {
+  return recent.flatMap((item): RecentRow[] => {
+    if (item.kind === 'task') {
+      const task = tasks.find((t) => t.id === item.id);
+      if (!task) return [];
+      const { shape, label } = taskState(task);
+      return [
+        {
+          key: `task-${task.id}`,
+          ref: taskRef(task.id),
+          title: task.title,
+          href: taskPath(task.id),
+          shape,
+          state: label,
+        },
+      ];
+    }
+    const epic = epics.find((e) => e.id === item.id);
+    if (!epic) return [];
+    const status = epicStatus(epic, epicTasks(epic.id, tasks));
+    return [
+      {
+        key: `epic-${epic.id}`,
+        ref: `E${epic.id}`,
+        title: epic.title,
+        href: epicPath(epic.id),
+        shape: EPIC_SHAPE[status],
+        state: EPIC_STATUS_LABELS[status],
+      },
+    ];
+  });
+}

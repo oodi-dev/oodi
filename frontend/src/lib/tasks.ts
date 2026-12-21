@@ -55,6 +55,15 @@ export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
   finished: 'done',
 };
 
+/** A task's state shape and what it's called, for one task rather than a group. */
+export function taskState(task: Task): { shape: StateShape; label: string } {
+  const group = taskGroup(task);
+  // Merged is done, though oodi still cleans up after it.
+  if (group === 'merging' && (task.phase === 'merged' || task.readiness === 'merged'))
+    return { shape: 'done', label: 'Merged' };
+  return { shape: GROUP_SHAPE[group], label: group === 'draft' ? 'Draft' : TASK_GROUP_LABELS[group] };
+}
+
 const GROUP_ORDER: TaskGroup[] = [
   'attention',
   'draft',
@@ -452,7 +461,7 @@ export function taskDots(tasks: Task[]): { dots: TaskDot[]; summary: string } {
       dots.push({
         id: task.id,
         stage,
-        shape: GROUP_SHAPE[taskGroup(task)],
+        shape: taskState(task).shape,
         blocked: task.phase === 'blocked',
       });
   }
@@ -833,8 +842,7 @@ export function dependencyStatus({ task, state }: DependencyLink): {
       label: task.outcome?.type === 'report' ? 'Ended without acceptance' : 'Ended without a merge',
       shape: ended,
     };
-  const group = taskGroup(task);
-  return { label: group === 'draft' ? 'Draft' : TASK_GROUP_LABELS[group], shape: GROUP_SHAPE[group] };
+  return taskState(task);
 }
 
 /** What a draft or blocked task needs done about dependencies that canceled it, or null. */

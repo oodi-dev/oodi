@@ -182,21 +182,22 @@ keys bar is one row you can scroll sideways.
 
 Dots on **Agents**, under its icon on the collapsed nav and before the badge
 when it's expanded, show your running tasks at a glance: one dot per started
-task that hasn't finished. A dot takes the color of the stage its task is in,
-as on the task timeline, and the dots read left to right in stage order, in
-rows of four, up to 16:
+task that hasn't finished. The dots read left to right in stage order
+(planning, implementation, reviews, then the pull request), in rows of four,
+up to 16, with tasks blocked on another last. Each takes its task's state
+shape, as tasks, epics, and agents do everywhere in oodi:
 
-| Color  | Stage                                              |
-| ------ | -------------------------------------------------- |
-| Purple | Planning                                           |
-| Blue   | Implementation                                     |
-| Orange | Reviews                                            |
-| Teal   | Pull request: checks, fixes to them, and the merge |
+| Shape       | State                                                              |
+| ----------- | ------------------------------------------------------------------ |
+| Amber dot   | Needs you, such as to answer a question, or a blocked agent        |
+| Filled      | Working                                                            |
+| Half filled | Ready to merge or accept                                           |
+| Ring        | Done: merged, finished, an idle or closed epic, a finished agent   |
+| Dashed ring | Draft, or waiting on something else, such as a task it runs after  |
 
-A dot pulses while its task needs you, such as to answer a question, and
-otherwise holds still, also when the task is ready to merge. A task blocked on
-another is a hollow ring in the color of the stage it starts with, after the
-others. The item's tooltip and screen reader label count the tasks per stage
+Shapes are gray, so amber stands out for what needs you, and errors are red.
+Only what needs you pulses; the rest holds still, also when a task is ready to
+merge. The item's tooltip and screen reader label count the tasks per stage
 and the blocked ones.
 
 The Agents view's pages are listed in the nav's **Agents** section, each with
@@ -406,9 +407,11 @@ the task.
 A **blue** toast brings news, such as an agent finishing a turn, waiting
 for your next prompt, or a task becoming ready to merge. **Yellow** means
 something needs your attention, such as a permission request. **Green**
-means success, and **red** means failure. On panes and windows, a finished
-or idle agent's unread dot is green because blue already means work in
-progress.
+means success, and **red** means failure. On panes and windows, an unread
+notification's dot keeps these colors, and a finished or idle agent's is
+green. Without one, an agent shows its gray state shape instead: filled while
+working, a dashed ring while it waits on background work, and a ring once its
+turn is done.
 
 Toasts show Markdown links by name and open HTTP and HTTPS links. OS
 notifications show just the link text. The notification level controls

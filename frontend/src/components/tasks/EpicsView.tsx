@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { shapeDot } from '../../lib/stateShapes';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
@@ -19,6 +21,7 @@ import { useStore } from '../../state/store';
 import { draftView } from '../../lib/tasks';
 import { taskPath } from '../../lib/views';
 import {
+  EPIC_SHAPE,
   EPIC_STATUS_LABELS,
   epicProgress,
   epicStatus,
@@ -1035,10 +1038,12 @@ function EpicRow({
             {epic.compaction?.phase === 'review' && (
               <Badge label="Compaction ready to review" variant="warning" data-epic-row-compaction />
             )}
-            <Text type="supporting" maxLines={1} data-epic-row-progress>
-              {status !== 'open' && `${EPIC_STATUS_LABELS[status]} · `}
-              {progressText(epicProgress(tasks))}
-            </Text>
+            <HStack gap={1.5} vAlign="center" className="min-w-0" data-epic-row-status={status}>
+              <StatusDot {...shapeDot(EPIC_SHAPE[status])} label={EPIC_STATUS_LABELS[status]} aria-hidden />
+              <Text type="supporting" maxLines={1} data-epic-row-progress>
+                {EPIC_STATUS_LABELS[status]} · {progressText(epicProgress(tasks))}
+              </Text>
+            </HStack>
           </HStack>
           {planner !== 'none' && (
             <HStack gap={1.5} vAlign="center" data-epic-row-planner={planner}>

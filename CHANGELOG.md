@@ -13,7 +13,8 @@ actions, saved state, and API types can change in any release.
 - Task, epic, and agent states show as gray shapes instead of colors: filled
   while working, half filled when ready to merge or accept, a ring when done,
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs
-  you, and errors stay red.
+  you, and errors stay red
+  ([#541](https://github.com/oodi-dev/oodi/pull/541)).
 
 ## [0.0.260] - 2026-12-21
 

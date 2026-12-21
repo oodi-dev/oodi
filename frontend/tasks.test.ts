@@ -37,11 +37,14 @@ import {
   taskDots,
   taskStage,
   taskRows,
+  taskState,
   taskStatus,
   taskTime,
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
+import { recentRows } from './src/lib/recentAgents';
+import type { EpicView } from './src/generated/protocol';
 
 test('agent choices follow the protocol capabilities in order', () => {
   for (const [choices, capability] of [[CHAT_AGENTS, 'chat'], [TASK_AGENTS, 'tasks']] as const) {
@@ -824,4 +827,36 @@ test('names the agent in a pane by its last step there', () => {
     agent: agentLabel(emptySpec().implementer!),
   });
   expect(paneRole(task(1), workspace(), 'shell')).toEqual({ role: 'Shell', agent: null });
+});
+
+test("a task's state: merged is a ring, merging still works, and needs you comes first", () => {
+  expect(taskState(task(1, { phase: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
+  expect(taskState(task(2, { phase: 'ready', readiness: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
+  expect(taskState(task(3, { phase: 'ready', readiness: 'merging' }))).toEqual({ shape: 'working', label: 'Merging' });
+  expect(taskState(task(4, { phase: 'merged', attention }))).toEqual({ shape: 'attention', label: 'Needs you' });
+  expect(taskDots([task(5, { phase: 'ready', readiness: 'merging' })]).dots[0].shape).toBe('working');
+});
+
+test('recent rows name their state, also where two share a shape', () => {
+  const epic = (id: number, state: 'open' | 'closed') => ({ id, title: `Epic ${id}`, state }) as EpicView;
+  const tasks = [task(1, { phase: 'draft' }), task(2, { phase: 'blocked' }), task(3, { epic: 1 })];
+  const rows = recentRows(
+    [
+      { kind: 'task', id: 1 },
+      { kind: 'task', id: 2 },
+      { kind: 'task', id: 9 },
+      { kind: 'epic', id: 1 },
+      { kind: 'epic', id: 2 },
+      { kind: 'epic', id: 3 },
+    ],
+    tasks,
+    [epic(1, 'open'), epic(2, 'open'), epic(3, 'closed')],
+  );
+  expect(rows.map(({ ref, shape, state }) => [ref, shape, state])).toEqual([
+    ['T1', 'pending', 'Draft'],
+    ['T2', 'pending', 'Blocked'],
+    ['E1', 'working', 'Open'],
+    ['E2', 'done', 'Idle'],
+    ['E3', 'done', 'Closed'],
+  ]);
 });
