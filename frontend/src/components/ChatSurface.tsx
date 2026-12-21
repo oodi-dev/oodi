@@ -437,6 +437,7 @@ export function ChatSurface({
         )}
         <Transcript
           paneId={paneId}
+          visible={visible}
           view={view}
           loaded={loaded}
           canSend={canSend}
@@ -683,6 +684,7 @@ class EarlierEntries extends PureComponent<EarlierEntriesProps, unknown, ScrollS
 
 function Transcript({
   paneId,
+  visible,
   view,
   loaded,
   canSend,
@@ -691,6 +693,7 @@ function Transcript({
   composer,
 }: {
   paneId: string;
+  visible: boolean;
   view: ChatView | null;
   loaded: boolean;
   canSend: boolean;
@@ -721,6 +724,7 @@ function Transcript({
           {hasRequests && (
             <RequestPanel
               ref={panel}
+              visible={visible}
               pending={view.pending}
               live={canSend}
               canExplainDenial={view.agent === 'claude'}
@@ -1065,12 +1069,14 @@ function requestDetails(row: RequestRow) {
 
 function RequestPanel({
   ref,
+  visible,
   pending,
   live,
   canExplainDenial,
   answer,
 }: {
   ref: Ref<(key: string) => void>;
+  visible: boolean;
   pending: RequestRow[];
   live: boolean;
   canExplainDenial: boolean;
@@ -1080,6 +1086,10 @@ function RequestPanel({
   const [selected, select] = useState<string | null>(null);
   const [collapsed, collapse] = useState(false);
   const [inspecting, inspect] = useState<string | null>(null);
+  // A modal stays in the top layer even when its chat becomes inert.
+  useLayoutEffect(() => {
+    if (!visible) inspect(null);
+  }, [visible]);
   const layout = useChatLayoutContext();
   useLayoutEffect(() => {
     const scroller = layout?.scrollContainerRef.current;

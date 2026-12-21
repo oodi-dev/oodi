@@ -1006,6 +1006,19 @@ try {
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'detached' });
   await inspect.and(page.locator(':focus')).waitFor();
+  await inspect.press('Enter');
+  await details.waitFor();
+  const showChat = (shown: boolean) =>
+    page.evaluate(async ({ pane, shown }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().toggleChat(pane, shown);
+    }, { pane: claude, shown });
+  await showChat(false);
+  // Role queries omit a modal under an inert chat even when it still blocks the terminal.
+  await page.locator('dialog:modal').waitFor({ state: 'detached' });
+  await showChat(true);
+  await inspect.waitFor();
+  assert.equal(await page.locator('dialog:modal').count(), 0);
   assert.equal(await reason.inputValue(), 'keep this reason');
   await page.setViewportSize({ width: 360, height: wideViewport.height });
   await settled(page);

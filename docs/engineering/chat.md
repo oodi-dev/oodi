@@ -170,10 +170,13 @@ preserve drafts and selections. Agents can reuse request IDs. Match pending
 events by sequence on reconnect to avoid reopening an old card.
 Finished markers show the outcome. Long request text scrolls separately
 from permission and single-question actions. **Inspect request** opens
-the full text, including reasons and option descriptions. Claude and Codex
-keep a short title for markers and include the full command in the detail
-when the title shortens it. Codex access requests include the permission
-object even when a reason is supplied. Let titles wrap even with a reason.
+the full text, including reasons and option descriptions. Close the modal
+when the pane hides so it releases focus. Keep the underlying card mounted.
+
+Claude and Codex keep a short title for markers and include the full command
+in the detail when the title shortens it. Codex access requests include
+the permission object even when a reason is supplied. Let titles wrap
+even with a reason.
 Short panes give wrapped actions priority over the transcript. Below
 200px of scroller height, the panel header previews the request and describes
 the focused card. Long option lists scroll above the write-in field and
