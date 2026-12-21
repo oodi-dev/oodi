@@ -429,8 +429,11 @@ the URL's place, its window's active pane, and its window's session,
 whichever is most recent, else the URL's place, listed first until
 recorded); the nav lists 7 of that (`navPlaces`) with the current one
 selected, and Go to's empty query all of it, opening on the same one. Windows and
-panes lead with the mono window name. Only the name shrinks, keeping the
-pane's `.N` visible before the session context. Session rows say “session”.
+panes lead with the mono window name. The pane's `.N` stays visible when
+the name truncates. Inline, the window label takes up to 65% of the row
+and its `Tooltip` shows the full label. The session context beside it can
+also truncate. In the rail menu, the context sits below the label. If either
+line truncates, one `Tooltip` shows both in full. Session rows say “session”.
 Epics, tasks, and workspaces keep their aligned IDs and titles. Rows have
 no state dot; names end with the state (Go to's `entryBuilder`). A row opens
 through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch

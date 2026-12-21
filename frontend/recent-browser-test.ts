@@ -429,7 +429,13 @@ try {
         row.textContent!.includes('alpha') && row.scrollWidth <= row.clientWidth;
     }));
     assert.deepEqual(fit, [true, true]);
-    await links.last().getByText('session', { exact: true }).waitFor();
+    const marker = links.last().getByText('session', { exact: true });
+    await marker.waitFor();
+    assert.equal(
+      await marker.evaluate((el) => getComputedStyle(el).fontFamily),
+      await links.first().evaluate((el) => getComputedStyle(el).fontFamily),
+      'the session marker uses the same sans serif as a task title',
+    );
   };
 
   await step('the rail menu and sidebar identify the same seven places, including two .1 panes', async () => {
@@ -523,6 +529,38 @@ try {
     await row(`task:${task}`).click();
     await page.waitForURL(`**/tasks/${task}`);
     await menu.waitFor({ state: 'hidden' });
+  });
+
+  await step('Recent reveals clipped window names and pane context, then Escape returns to the rail', async () => {
+    // Let the visit move the task to the top before hovering rows below it.
+    await poll(async () => (await storedFirst()) === want[0], { message: 'the task visit is still pending' });
+    const reports = long.replace('dashboard', 'reports');
+    await api(`windows/${dev.id}/rename`, { name: reports });
+    await recent.click();
+    await row(want[4]).filter({ hasText: reports }).waitFor();
+    await settled(page);
+    const tooltip = page.getByRole('tooltip');
+    for (const [key, name] of [[want[2], long], [want[4], reports]]) {
+      await row(key).hover();
+      await tooltip.filter({ hasText: `:${name} — alpha` }).waitFor();
+    }
+
+    // Only the second line overflows.
+    const context = 'customer-onboarding-dashboard-experiments';
+    await api(`windows/${dev.id}/rename`, { name: 'dev' });
+    await command(page, { type: 'rename_session', session_id: alpha.id, name: context });
+    const pane = row(want[3]);
+    const detail = pane.getByText(context);
+    await detail.waitFor();
+    await settled(page);
+    assert(await detail.evaluate((el) => el.scrollWidth > el.clientWidth));
+    const description = await detail.textContent();
+    await pane.hover();
+    await tooltip.filter({ hasText: `:dev.1 — ${description}` }).waitFor();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await page.locator('[data-nav-recent]:focus').waitFor();
+    await tooltip.filter({ hasText: context }).waitFor({ state: 'hidden' });
   });
 
   assert.deepEqual(errors, []);

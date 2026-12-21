@@ -1,11 +1,16 @@
-import { useMemo, type MouseEvent } from 'react';
+import { useMemo, type MouseEvent, type Ref } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Badge } from '@astryxdesign/core/Badge';
-import { Text } from '@astryxdesign/core/Text';
-import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Text, useTruncation } from '@astryxdesign/core/Text';
+import {
+  DropdownMenu,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  type DropdownMenuItemProps,
+} from '@astryxdesign/core/DropdownMenu';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
@@ -148,11 +153,13 @@ export function AppNav({
 }
 
 /** Give the pane number its own space outside the truncating window name. */
-function WindowLabel({ row, inline }: { row: RecentRow; inline: boolean }) {
+function WindowLabel({ row, nameRef, inline }: { row: RecentRow; nameRef?: Ref<HTMLSpanElement>; inline?: boolean }) {
   const split = row.place.kind === 'pane' ? row.title.lastIndexOf('.') : row.title.length;
   const label = (
     <span className={`btm-mono flex min-w-0 text-primary ${inline ? 'max-w-[65%] shrink-0' : ''}`} data-recent-tag>
-      <span className="truncate">{row.title.slice(0, split)}</span>
+      <span ref={nameRef} className="truncate">
+        {row.title.slice(0, split)}
+      </span>
       {row.place.kind === 'pane' && (
         <span className="shrink-0" data-recent-pane>
           {row.title.slice(split)}
@@ -169,6 +176,31 @@ function WindowLabel({ row, inline }: { row: RecentRow; inline: boolean }) {
   );
 }
 
+function WindowMenuItem({ row, ...props }: { row: RecentRow } & Omit<DropdownMenuItemProps, 'label'>) {
+  const name = useTruncation({ maxLines: 1 });
+  const context = useTruncation({ maxLines: 1 });
+  return (
+    <Tooltip
+      content={`${row.title} — ${row.context}`}
+      placement="end"
+      isEnabled={name.isTruncated || context.isTruncated}
+      touchTrigger="none"
+      hasHoverIndication={false}
+    >
+      <DropdownMenuItem
+        {...props}
+        label={<WindowLabel row={row} nameRef={name.ref} />}
+        description={
+          <span ref={context.ref} className="btm-mono block truncate">
+            {row.context}
+          </span>
+        }
+      />
+    </Tooltip>
+  );
+}
+
+/** The inline list and rail menu share the same places, with the current one selected. */
 function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: () => void }) {
   const items = useRecentItems();
   const epics = useStore((s) => s.epics);
@@ -203,8 +235,14 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
         else navigate(row.route);
       },
     };
+    const menuItem = {
+      ...link,
+      'aria-current': current ? ('page' as const) : undefined,
+      endContent: current && <Icon icon={Check} size="sm" />,
+    };
+    if (rail && row.context) return <WindowMenuItem key={row.key} row={row} {...menuItem} />;
     const tag = row.context ? (
-      <WindowLabel row={row} inline={!rail} />
+      <WindowLabel row={row} inline />
     ) : (
       <Text
         type="supporting"
@@ -218,7 +256,7 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
       </Text>
     );
     const session = row.place.kind === 'session' && (
-      <Text type="supporting" color="secondary" className="shrink-0">
+      <Text type="supporting" color="secondary" className="btm-sans shrink-0">
         session
       </Text>
     );
@@ -226,23 +264,16 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
       return (
         <DropdownMenuItem
           key={row.key}
-          {...link}
-          aria-current={current ? 'page' : undefined}
+          {...menuItem}
           label={
-            row.context ? (
-              tag
-            ) : (
-              <HStack gap={2} vAlign="center" className="min-w-0">
-                {tag}
-                <Text type="inherit" maxLines={1} className={row.mono ? 'btm-mono' : undefined}>
-                  {row.title}
-                </Text>
-                {session}
-              </HStack>
-            )
+            <HStack gap={2} vAlign="center" className="min-w-0">
+              {tag}
+              <Text type="inherit" maxLines={1} className={row.mono ? 'btm-mono' : undefined}>
+                {row.title}
+              </Text>
+              {session}
+            </HStack>
           }
-          description={row.context && <span className="btm-mono block truncate">{row.context}</span>}
-          endContent={current && <Icon icon={Check} size="sm" />}
         />
       );
     }
