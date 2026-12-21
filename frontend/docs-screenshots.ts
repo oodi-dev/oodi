@@ -348,7 +348,8 @@ try {
           await page.keyboard.press('Control+n');
           await page.waitForTimeout(400);
           const current = await page
-            .locator('[aria-current="true"]')
+            // Not the location bar's current window tab.
+            .locator('[aria-current="true"]:not([data-location-bar] *)')
             .first()
             .textContent({ timeout: 500 })
             .catch(() => null);

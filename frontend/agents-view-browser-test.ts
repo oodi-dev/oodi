@@ -1367,8 +1367,9 @@ try {
     assert.deepEqual(footers, { own: 1, hints: true, atBottom: true, app: 0 }, `${name}: ${JSON.stringify(footers)}`);
     assert.equal(await nav.locator(`a[data-agents-page="${name}"]`).getAttribute('aria-current'), 'page');
   }
-  // A page's New button opens the New dialog on what the page creates.
-  const pagesView = page.locator('[data-agents-view]');
+  // A page's New button, in the location bar, opens the New dialog on what
+  // the page creates.
+  const pagesView = page.locator('[data-location-actions]');
   for (const [name, kind] of [
     ['needs-you', 'Task'],
     ['epics', 'Epic'],
@@ -1902,7 +1903,8 @@ try {
   });
   assert(draft.ok, await draft.text());
   const agentsView = page.locator('[data-agents-view]');
-  const filterInput = agentsView.locator('[data-agent-filter] input');
+  // Wide, the filter sits in the location bar.
+  const filterInput = page.locator(':is([data-agents-view], [data-location-actions]) [data-agent-filter] input');
   // Focus matches `selector`; else, where it is.
   const focusOn = (selector: string, step: string) =>
     waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), selector, 5000).catch(async () => {
@@ -1967,7 +1969,7 @@ try {
     await agentsView.focus();
     await prefixKey('e');
     await page.waitForURL(/\/epics/);
-    await agentsView.locator('[data-agent-filter] input').waitFor();
+    await filterInput.waitFor();
     await agentsView.focus();
     await filterThenSwitch('t', 'abc', /\/tasks/);
     await newOpensAndCloses('task');

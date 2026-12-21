@@ -34,7 +34,8 @@ actions, saved state, and API types can change in any release.
   window's tools or the page's actions on its right. Each step opens a menu
   of the places beside it, with their states, and **Up a level**.
   `prefix + Backspace` goes up a level and `prefix + >` opens the last step's
-  menu. Phones and narrow screens keep their footers.
+  menu. Toasts move to the bottom right below it. Phones and narrow screens
+  keep their footers.
 - Task, epic, and agent states show as gray shapes instead of colors: filled
   while working, half filled when ready to merge or accept, a ring when done,
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs

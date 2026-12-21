@@ -264,8 +264,8 @@ try {
       (id) => document.activeElement?.getAttribute('data-session-window') === id,
       proj.windows[0].id,
     );
-    // The header's button opens the same prompt.
-    await page.locator('[data-agents-view]').getByRole('button', { name: 'New session', exact: true }).click();
+    // The location bar's button opens the same prompt.
+    await page.locator('[data-location-actions]').getByRole('button', { name: 'New session', exact: true }).click();
     await page.getByRole('dialog', { name: 'New session' }).waitFor();
     await pressKey(page, 'Escape');
   });

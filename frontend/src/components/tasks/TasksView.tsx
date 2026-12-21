@@ -130,6 +130,9 @@ import { agentsTabPath, epicPath, taskPath, workspacePath } from '../../lib/view
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
 
+/** The page's filter: in the view, or in the location bar on wider screens. */
+const PAGE_FILTERS = '[data-agents-view] [data-agent-filter], [data-location-actions] [data-agent-filter]';
+
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
@@ -517,7 +520,7 @@ export function TasksView({
       if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
       setSection(inside ? (el.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null) : null);
       setInAgent(inside && !!el.closest('[data-task-agent]'));
-      setInFilter(!!el?.closest('[data-agents-view] [data-agent-filter]'));
+      setInFilter(!!el?.closest(PAGE_FILTERS));
       const row = inside ? el.closest('[data-task-row]') : null;
       rowFocus.current = row ? Number(row.getAttribute('data-task-row')) : null;
       const timelineRow = inside ? el.closest('[data-timeline-row]') : null;
@@ -1015,8 +1018,7 @@ export function TasksView({
       // Narrow screens filter above the list or timeline.
       when: (ctx) => !ctx.narrow || ctx.showList || ctx.showTimeline,
       run: () => {
-        const view = rootRef.current?.closest('[data-agents-view]');
-        const input = [...(view?.querySelectorAll<HTMLElement>('[data-agent-filter] input') ?? [])].find((el) =>
+        const input = [...document.querySelectorAll<HTMLElement>(`:is(${PAGE_FILTERS}) input`)].find((el) =>
           el.checkVisibility(),
         );
         if (!input) return false;

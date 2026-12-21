@@ -1,14 +1,27 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { createPortal } from 'react-dom';
 import { LayerProvider } from '@astryxdesign/core/Layer';
 import { VStack } from '@astryxdesign/core/Layout';
 import { MAX_VISIBLE_TOASTS } from '../lib/notifications';
+import { NARROW_QUERY, PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 
-const toastOptions = { position: 'topEnd' as const, maxVisible: MAX_VISIBLE_TOASTS };
+/**
+ * Where toasts stack: bottom right where nothing is at the bottom (desktop, whose location bar and its menus are
+ * on top), else top right, clear of the footer (status bar, key bar, phone dock).
+ */
+export function useToastPosition(): 'topEnd' | 'bottomEnd' {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const touch = useMediaQuery(TOUCH_QUERY);
+  return narrow || phone || touch ? 'topEnd' : 'bottomEnd';
+}
 
 export function ToastLayer({ children }: { children: ReactNode }) {
   const [appHost, setAppHost] = useState<HTMLElement | null>(null);
   const [toastHost] = useState(() => document.createElement('div'));
+  const position = useToastPosition();
+  const toastOptions = useMemo(() => ({ position, maxVisible: MAX_VISIBLE_TOASTS }), [position]);
 
   useEffect(() => {
     let modals: HTMLDialogElement[] = [];
