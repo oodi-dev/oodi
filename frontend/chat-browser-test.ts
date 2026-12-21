@@ -1,5 +1,6 @@
 /** Chats (`oodi agent-host` and the chat surface) against the fake agents on an isolated stack. */
 import assert from 'node:assert/strict';
+import { atChatSize, checkChatLayout, checkChatSizes } from './chat-browser-utils';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
@@ -43,13 +44,18 @@ const surface = (page: Page, pane: string) => page.locator(`[data-chat-pane="${p
 const composer = (page: Page, pane: string) =>
   surface(page, pane).getByRole('combobox', { name: 'Message', exact: true });
 
+async function showSettings(chat: Locator) {
+  const toggle = chat.getByRole('button', { name: 'Chat settings', expanded: false });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 async function checkSplitHeader(page: Page, pane: string, draft: string) {
   const chat = surface(page, pane);
   const header = chat.locator('[data-chat-header]');
   const button = (name: string) => header.getByRole('button', { name, exact: true });
   const menus = ['fake-gpt', 'high effort', 'Auto'];
   const actions = ['Render LaTeX', 'Show the terminal', 'Chat actions'];
-  await button('high effort').waitFor();
+  await header.locator('[data-chat-settings]').getByText('high effort', { exact: true }).waitFor({ state: 'attached' });
   const input = composer(page, pane);
   const original = await input.elementHandle();
   await clickInPlace(input);
@@ -76,6 +82,12 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     assert(await original.evaluate((el) => el.isConnected && el === document.activeElement), `Message at ${width}px`);
     assert.equal(await input.textContent(), draft);
 
+    const compact = await button('Chat settings').isVisible();
+    if (compact) {
+      assert((await header.boundingBox())!.height <= 70);
+      await button('Chat settings').click();
+      await clickInPlace(input);
+    }
     // Check the text itself before focus can reveal a cut label in a tooltip.
     for (const name of menus) {
       const [space, text] = await button(name)
@@ -97,7 +109,7 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     }
     const model = (await button('fake-gpt').boundingBox())!;
     const action = (await button('Chat actions').boundingBox())!;
-    if (!narrow) {
+    if (!compact) {
       assert.equal(model.y, action.y, `actions beside the model at ${width}px`);
       continue;
     }
@@ -121,6 +133,7 @@ async function checkSplitHeader(page: Page, pane: string, draft: string) {
     await page.keyboard.press('Escape');
     await high.waitFor({ state: 'hidden' });
     await button('high effort').and(page.locator(':focus')).waitFor();
+    await button('Chat settings').click();
     await clickInPlace(input);
   }
 }
@@ -431,6 +444,24 @@ async function checkRequestFocus(page: Page) {
           el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
         });
         await image.waitFor();
+        const remove = chat.getByRole('button', { name: /Remove draft\.png/ });
+        for (const [width, height] of [[173, 335], [243, 335], [360, 200]]) {
+          await atChatSize(chat, width, height, async () => {
+            // Hovering the image can put the filename tooltip over Deny.
+            await page.mouse.move(0, 0);
+            await page.getByRole('tooltip').filter({ hasText: 'draft.png' }).waitFor({ state: 'hidden' });
+            await checkChatLayout(chat, ['Allow once', 'Deny', 'Deny and stop', 'Stop', 'Send now', 'Send'], 12);
+            const box = (await image.boundingBox())!;
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await until('Remove is reachable on hover', () => remove.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              const pane = el.closest('[data-chat-pane]')!.getBoundingClientRect();
+              return r.left >= pane.left && r.right <= pane.right && r.top >= pane.top && r.bottom <= pane.bottom &&
+                el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }));
+          });
+        }
+        await page.mouse.move(0, 0);
       }
       if (answer === 'Amber') {
         await tabTo(card.getByRole('textbox', { name: 'Other answer' }));
@@ -466,7 +497,7 @@ async function checkRequestFocus(page: Page) {
   await say(page, pane, 'async question pair');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await panel.getByText('1 of 2').waitFor();
-  await panel.getByText('Which color?').waitFor();
+  await panel.getByText('Which color?').filter({ visible: true }).waitFor();
   assert(await focused(input));
   await shows(page, pane, 'Progress.');
   const draft = panel.getByLabel('Other answer');
@@ -508,6 +539,10 @@ async function checkRequestFocus(page: Page) {
   await jump.click();
   await bottom();
   await page.setViewportSize({ width: 360, height: 260 });
+  await settled(page);
+  await checkRequestFits(chat);
+  // The folded header leaves enough room until the viewport is even shorter.
+  await page.setViewportSize({ width: 360, height: 206 });
   await button('Expand request').click();
   await settled(page);
   await checkRequestFits(chat);
@@ -763,6 +798,8 @@ try {
   assert.equal(await agentState(page, claude), 'waiting');
   // Resume now sends the prompt at once.
   await say(page, claude, 'hit the limit');
+  await pauseBanner.waitFor();
+  await checkChatSizes(surface(page, claude), ['Resume now', "Don't resume"]);
   await pauseBanner.getByRole('button', { name: 'Resume now', exact: true }).click();
   await until('the second resume', async () => (await limitResumed.count()) === 2, 2_000);
   await pauseBanner.waitFor({ state: 'detached' });
@@ -905,15 +942,36 @@ try {
   await surface(page, claude).getByRole('button', { name: 'Blue', exact: true }).click();
   await shows(page, claude, 'You picked Blue.');
 
+  await say(page, claude, 'four choices');
+  const four = surface(page, claude).locator('[data-chat-requests]');
+  const writeIn = four.getByLabel('Other answer');
+  await writeIn.fill('Another approach');
+  for (const [width, height] of [[243, 335], [173, 760]]) {
+    await atChatSize(surface(page, claude), width, height, async () => {
+      await checkChatLayout(surface(page, claude), [
+        'Rewrite the module', 'Patch the existing one', 'Add a feature flag', 'Leave it alone for now', 'Answer', 'Skip',
+      ], 24);
+      const prompt = four.locator('[data-chat-request-text]').getByText('Which approach?', { exact: true });
+      assert(await prompt.evaluate((el) => {
+        const text = el.getBoundingClientRect();
+        const box = el.parentElement!.getBoundingClientRect();
+        return text.top >= box.top && text.bottom <= box.bottom + 1;
+      }), 'the question fits above the choices');
+      assert.equal(await writeIn.inputValue(), 'Another approach');
+    });
+  }
+  await four.getByRole('button', { name: 'Answer', exact: true }).click();
+  await shows(page, claude, 'You picked Another approach.');
+
   // A plan is pinned.
   await say(page, claude, 'make a plan');
-  await surface(page, claude).locator('[data-chat-plan]').getByText('Plan · 1/3').waitFor();
+  const plan = surface(page, claude).locator('[data-chat-plan]');
+  await plan.getByText('Plan · 1/3').waitFor();
+  await plan.getByText('Write the fix').waitFor();
 
   // In a narrow chat, rows with long unbroken words (a path, a URL) wrap them
   // rather than run past the transcript's edge.
   const wideViewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 360, height: wideViewport.height });
-  await settled(page);
   const overflowing = () =>
     surface(page, claude).evaluate((root) => {
       const scroller = root.querySelector<HTMLElement>('[data-chat-scroller]')!;
@@ -932,8 +990,56 @@ try {
     until(`${what} fits a narrow chat`, async () => (await overflowing()).length === 0).catch(async (error) => {
       throw new Error(`${error}: ${JSON.stringify(await overflowing())}`);
     });
+  const layoutChat = surface(page, claude);
+  // The upgrade toast can still cover the composer.
+  await page.mouse.move(0, 0);
+  await page.locator('[data-btm-toast]').filter({ hasText: 'Upgrading oodi' }).waitFor({ state: 'detached' });
+  const idle = await checkChatSizes(layoutChat, ['Send']);
+  await say(page, claude, 'slow job');
+  await layoutChat.getByRole('button', { name: 'Stop', exact: true }).waitFor();
+  const working = await checkChatSizes(layoutChat, ['Stop']);
+  assert.deepEqual(working, idle);
+  await composer(page, claude).fill('unsent steer');
+  assert.deepEqual(await checkChatSizes(layoutChat, ['Send now', 'Stop', 'Send']), idle);
+  await composer(page, claude).fill('');
+  await composer(page, claude).press('Escape');
+  await waitState(page, claude, 'done');
   await say(page, claude, 'a long path please');
-  await surface(page, claude).locator('[data-chat-row="permission"]').waitFor();
+  const request = layoutChat.locator('[data-chat-requests]');
+  await request.getByText('Allow once', { exact: true }).waitFor();
+  assert.deepEqual(
+    await checkChatSizes(layoutChat, ['Allow once', 'Always allow', 'Deny', 'Inspect request', 'Stop']),
+    working,
+  );
+  await atChatSize(layoutChat, 360, 200, async () => {
+    await plan.locator('button[aria-expanded="false"]').waitFor();
+    await checkChatLayout(layoutChat, ['Allow once', 'Always allow', 'Deny'], 12);
+  });
+  const reason = request.getByLabel('Reason for denying (optional)');
+  await reason.fill('keep this reason');
+  const inspect = request.getByRole('button', { name: 'Inspect request' });
+  await inspect.press('Enter');
+  const details = page.getByRole('dialog', { name: 'Permission' });
+  await details.getByText(/x{60}\/key/).waitFor();
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'detached' });
+  await inspect.and(page.locator(':focus')).waitFor();
+  await inspect.press('Enter');
+  await details.waitFor();
+  const showChat = (shown: boolean) =>
+    page.evaluate(async ({ pane, shown }) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().toggleChat(pane, shown);
+    }, { pane: claude, shown });
+  await showChat(false);
+  // Role queries omit a modal under an inert chat even when it still blocks the terminal.
+  await page.locator('dialog:modal').waitFor({ state: 'detached' });
+  await showChat(true);
+  await inspect.waitFor();
+  assert.equal(await page.locator('dialog:modal').count(), 0);
+  assert.equal(await reason.inputValue(), 'keep this reason');
+  await page.setViewportSize({ width: 360, height: wideViewport.height });
+  await settled(page);
   const planEntry = surface(page, claude).locator('[data-chat-plan]').getByText('Read /var/folders');
   await planEntry.waitFor({ state: 'attached' });
   if (!(await planEntry.isVisible()))
@@ -942,9 +1048,17 @@ try {
   await surface(page, claude).getByText('Thought', { exact: true }).last().click();
   await surface(page, claude).locator('[data-chat-row="thinking"]').getByText('Looking at /var/folders').waitFor();
   await fits('a permission card');
-  await surface(page, claude).getByRole('button', { name: 'Allow once', exact: true }).click();
-  const question = surface(page, claude).locator('[data-chat-row="question"]');
+  await layoutChat.locator('[data-chat-plan]').getByText('Plan · 0/1').click();
+  await page.setViewportSize(wideViewport);
+  await settled(page);
+  await request.getByRole('button', { name: 'Allow once' }).click();
+  const question = layoutChat.locator('[data-chat-row="question"]');
   await question.waitFor();
+  await question.getByLabel('Other answer').fill('maybe');
+  assert.deepEqual(await checkChatSizes(layoutChat, ['Yes', 'No', 'Skip', 'Answer', 'Stop']), working);
+  await question.getByLabel('Other answer').fill('');
+  await page.setViewportSize({ width: 360, height: wideViewport.height });
+  await settled(page);
   await fits('a question card');
   const cardEdge = await question.locator('[data-chat-request]').evaluate((card) => ({
     right: card.getBoundingClientRect().right,
@@ -997,6 +1111,7 @@ try {
   const viewport = page.viewportSize()!;
   for (const width of [viewport.width, 320, 280]) {
     await page.setViewportSize({ width, height: viewport.height });
+    if (width === 320) await surface(page, claude).getByRole('button', { name: 'Chat settings' }).click();
     // Its menus wrap rather than truncate.
     await until(`header menus untruncated at ${width}px`, () =>
       surface(page, claude).evaluate((root) =>
@@ -1027,6 +1142,7 @@ try {
     ),
   );
   await surface(page, claude).getByRole('button', { name: 'max effort', exact: true }).waitFor();
+  await surface(page, claude).getByRole('button', { name: 'Chat settings' }).click();
   await mathToggle.click();
   await until('math source shown', async () => (await katex()) === 0);
   await page.setViewportSize(viewport);
@@ -1341,6 +1457,7 @@ try {
       `Missing restored history (${restored.events?.length} saved events): ${await surface(page, claude).innerText()}\n${error}`,
     );
   }
+  await checkChatSizes(layoutChat, ['Resume']);
   await surface(page, claude).getByRole('button', { name: 'Resume', exact: true }).click();
   await surface(page, claude)
     .getByRole('button', { name: 'Resume', exact: true })
@@ -1404,6 +1521,7 @@ try {
   await shows(page, codex, 'There is **hello.txt**'.replace(/\*/g, ''));
   // Its mode changes with the next turn, keeping the sandbox Codex merged from the user's config.
   const codexMode = (name: string) => surface(page, codex).getByRole('button', { name, exact: true });
+  await showSettings(surface(page, codex));
   await codexMode('Auto').click();
   await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
   await say(page, codex, 'hello codex');
@@ -1436,6 +1554,7 @@ try {
     };
     return read.events.some((e) => e.type === 'session_info' && e.info?.efforts?.length === 0);
   });
+  await showSettings(surface(page, haiku));
   assert.equal(
     await surface(page, haiku)
       .getByRole('button', { name: /effort$/ })
@@ -1642,6 +1761,7 @@ try {
   });
   await shows(page, oc, 'You said: hello opencode');
   const ocChat = surface(page, oc);
+  await showSettings(ocChat);
   await ocChat.getByRole('button', { name: 'high effort', exact: true }).waitFor();
   await ocChat.getByRole('button', { name: 'local/other', exact: true }).click();
   await page.getByRole('menuitem', { name: 'local/test', exact: true }).click();
@@ -1667,6 +1787,7 @@ try {
   assert.deepEqual(settings.map(({ configId, value }) => [configId, value]), [
     ['allow_all', 'auto'], ['model', 'fake-copilot-fast'], ['reasoning_effort', 'high'],
   ]);
+  await showSettings(surface(page, copilot));
   await surface(page, copilot).getByRole('button', { name: 'high effort', exact: true }).waitFor();
   await surface(page, copilot).getByRole('button', { name: 'Copilot Fast', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Copilot Standard', exact: true }).click();
@@ -1892,7 +2013,7 @@ try {
 // On a phone, the composer sits above the dock.
 const phone = await launchBrowser(webkit);
 try {
-  const context = await phone.newContext({ ...devices['iPhone 15'] });
+  const context = await phone.newContext({ ...devices['iPhone 15'], colorScheme: 'dark' });
   const page = await context.newPage();
   await signIn(page);
   const pane = await firstPane(page);
@@ -1913,6 +2034,28 @@ try {
   const inputBox = await input.boundingBox();
   const dock = await page.locator('[data-phone-dock]').boundingBox();
   assert(inputBox && dock && inputBox.y + inputBox.height <= dock.y + 1, JSON.stringify({ inputBox, dock }));
+  const keys = page.getByRole('button', { name: 'Keys', exact: true });
+  await keys.tap();
+  await page.getByRole('button', { name: 'Esc', exact: true }).waitFor();
+  const phoneChat = surface(page, pane_id);
+  await input.fill('slow job');
+  await page.keyboard.press('Enter');
+  const stop = phoneChat.getByRole('button', { name: 'Stop', exact: true });
+  await stop.waitFor();
+  await checkChatLayout(phoneChat, ['Stop']);
+  await stop.tap();
+  await waitState(page, pane_id, 'done');
+  await input.fill('a long path please');
+  await page.keyboard.press('Enter');
+  const allow = phoneChat.getByRole('button', { name: 'Allow once' });
+  await allow.waitFor();
+  await checkChatLayout(phoneChat, ['Allow once', 'Always allow', 'Deny']);
+  await allow.tap();
+  const yes = phoneChat.getByRole('button', { name: 'Yes', exact: true });
+  await yes.waitFor();
+  await checkChatLayout(phoneChat, ['Yes', 'No', 'Skip']);
+  await yes.tap();
+  await waitState(page, pane_id, 'done');
   // Resolving the focused field on a phone shouldn't bring up the keyboard in Message.
   await input.tap();
   await page.keyboard.type('a question');
@@ -1924,6 +2067,14 @@ try {
   await other.waitFor({ state: 'detached' });
   await shows(page, pane_id, 'You picked Amber.');
   assert(await input.evaluate((el) => el !== document.activeElement), 'answer focused Message on a phone');
+  await input.fill('crash now');
+  await page.keyboard.press('Enter');
+  const resume = phoneChat.getByRole('button', { name: 'Resume', exact: true });
+  await resume.waitFor();
+  await checkChatLayout(phoneChat, ['Resume']);
+  await resume.tap();
+  await resume.waitFor({ state: 'detached' });
+  await keys.tap();
   const chatButton = page.getByRole('toolbar', { name: 'Quick actions' }).getByRole('button', { name: 'Chat' });
   const chatMenu = page.getByRole('dialog', { name: 'Chat', exact: true });
   // A tap while the last sheet still slides out can leave the new one off-screen.

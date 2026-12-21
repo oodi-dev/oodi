@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
 import { command, launchBrowser, settled, step, waitForAsync } from './browser-test-utils';
+import { checkChatLayout } from './chat-browser-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -667,22 +668,27 @@ try {
     await page.close();
   });
 
+  const openChat = async (page: Page, prompt?: string) => {
+    const pane_id = await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      return [...useStore.getState().terminals.keys()][0];
+    });
+    const chat = await page.request.post(`${url}/api/chats`, {
+      headers,
+      data: { pane_id, agent: 'claude', window: true, prompt },
+    });
+    assert(chat.ok(), await chat.text());
+    const { pane_id: chatPane } = (await chat.json()) as { pane_id: string };
+    const surface = page.locator(`[data-chat-pane="${chatPane}"]:not([inert])`);
+    await surface.locator('[data-chat-dock]').waitFor();
+    return { surface, chatPane };
+  };
+
   for (const phone of [false, true]) {
     await step(`bursts clear Settings, chat and page actions on ${phone ? 'phone' : 'desktop'}`, async () => {
       const page = await open(phone);
       await page.emulateMedia({ colorScheme: phone ? 'dark' : 'light' });
-      const pane_id = await page.evaluate(async () => {
-        const { useStore } = await import('/src/state/store.tsx' as string);
-        return [...useStore.getState().terminals.keys()][0];
-      });
-      const chat = await page.request.post(`${url}/api/chats`, {
-        headers,
-        data: { pane_id, agent: 'claude', window: true },
-      });
-      assert(chat.ok(), await chat.text());
-      const { pane_id: chatPane } = (await chat.json()) as { pane_id: string };
-      const surface = page.locator(`[data-chat-pane="${chatPane}"]:not([inert])`);
-      await surface.locator('[data-chat-dock]').waitFor();
+      const { surface, chatPane } = await openChat(page);
       // The default labels wrap onto an extra line until the agent reports its settings.
       await waitForAsync(page, async (pane) => {
         const { chatConnection } = await import('/src/lib/chat/connection.ts' as string);
@@ -726,6 +732,11 @@ try {
         await page.setViewportSize({ width: 664, height: 390 });
         await checkLayout(page, 'chat');
         await page.setViewportSize({ width: 390, height: 310 });
+        await checkLayout(page, 'chat');
+        await page.setViewportSize({ width: 320, height: 280 });
+        await checkLayout(page, 'chat');
+        // The compact header and composer still leave room for a full card at 310px.
+        await page.setViewportSize({ width: 390, height: 240 });
         await checkLayout(page, 'chat');
         const summary = page.getByRole('button', { name: /Review notifications .*13 errors/ });
         await summary.waitFor({ timeout: 3000 });
@@ -814,6 +825,24 @@ try {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     await toasts(page).first().waitFor({ state: 'detached', timeout: 3000 });
+    await page.close();
+  });
+
+  await step('compact chat decisions and Resume stay reachable during a burst', async () => {
+    const page = await open(true);
+    const { surface } = await openChat(page, 'ask permission');
+    const allow = surface.getByRole('button', { name: 'Allow once' });
+    await allow.waitFor();
+    await notifyAll(6, 'Compact', page);
+    await checkChatLayout(surface, ['Allow once', 'Always allow', 'Deny']);
+    await allow.tap();
+    await surface.getByText('There is hello.txt').waitFor();
+    const input = surface.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('crash now');
+    await input.press('Enter');
+    await surface.getByRole('button', { name: 'Resume', exact: true }).waitFor();
+    await checkChatLayout(surface, ['Resume']);
+    assert(await dismissAll(page).isVisible());
     await page.close();
   });
 

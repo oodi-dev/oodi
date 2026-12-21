@@ -111,7 +111,7 @@ export function useToastLayer() {
         : hasLivePane
           ? [
               ...scope.querySelectorAll(
-                '[data-chat-pane]:not([inert]) :is([data-chat-header], [data-chat-plan], [data-chat-pause], [data-chat-resume], [data-chat-dock]), ' +
+                '[data-chat-pane]:not([inert]) :is([data-chat-header], [data-chat-plan], [data-chat-pause], [data-chat-ended], [data-chat-dock]), ' +
                   '[data-page-title], [data-page-action], [data-page-actions], [data-page-hints]',
               ),
             ]

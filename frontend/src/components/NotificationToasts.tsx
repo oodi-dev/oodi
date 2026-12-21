@@ -235,7 +235,7 @@ export function NotificationToasts() {
     <>
       {stack}
       {review && (
-        <Dialog isOpen onOpenChange={changeReview} className="btm-toast-dialog" {...dialogSize('S')}>
+        <Dialog isOpen onOpenChange={changeReview} className="btm-toast-dialog" padding={2} {...dialogSize('S')}>
           <DialogHeader title="Notifications" onOpenChange={changeReview} />
         </Dialog>
       )}
