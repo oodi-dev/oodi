@@ -8,6 +8,8 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+## [0.0.260] - 2026-12-21
+
 ### Changed
 
 - Only what needs you pulses: blocked agents, tasks in **Needs you**, and
