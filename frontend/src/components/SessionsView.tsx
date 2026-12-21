@@ -134,8 +134,13 @@ export function SessionsView({ send, selectedName }: Props) {
 
   const windowButton = (windowId: string | null) =>
     windowId ? rootRef.current?.querySelector<HTMLElement>(`[data-session-window="${CSS.escape(windowId)}"]`) : null;
-  const revealCard = (button: HTMLElement | null | undefined) =>
-    button?.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
+  const revealCard = (button: HTMLElement | null | undefined) => {
+    const card = button?.closest<HTMLElement>('[data-session-card]');
+    if (!card || !rootRef.current) return;
+    // On short screens the card can straddle the viewport with its buttons clipped.
+    if (card.offsetHeight > rootRef.current.clientHeight) button?.scrollIntoView({ block: 'center' });
+    else card.scrollIntoView({ block: 'nearest' });
+  };
   const focusWindow = (id: string | null) => {
     const button = windowButton(id);
     button?.focus({ preventScroll: true });

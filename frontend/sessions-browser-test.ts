@@ -670,6 +670,19 @@ try {
     );
   });
 
+  await step('the focused window stays visible when a card is taller than the scroller', async () => {
+    await page.setViewportSize({ width: 844, height: 280 });
+    await go(page, '/sessions/zulu');
+    await settled(page);
+    await pressKey(page, 'ArrowUp');
+    const visible = await page.locator('[data-session-window]:focus').evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const scroller = el.closest('[data-page-section]')!.getBoundingClientRect();
+      return box.top >= scroller.top && box.bottom <= scroller.bottom;
+    });
+    assert(visible, 'focused window clipped');
+  });
+
   await step('narrow screens stack the cards in one column', async () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.locator('nav.btm-side-nav').waitFor({ state: 'hidden' });
