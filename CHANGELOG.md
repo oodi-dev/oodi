@@ -16,6 +16,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- On touch screens, **Files** and **Git** have larger rows and show actions
+  for the selected item. Tap **Filter** to narrow the list or **Search** in
+  Files to find names and contents. Keyboard navigation resumes when you
+  finish or cancel a rename
+  ([#559](https://github.com/oodi-dev/oodi/pull/559)).
 - Page titles are now headings. On a detail page, click the page name to
   return to the filtered list. Only the last step's menu shows the shortcut
   for **Up a level**. Desktop page controls have more room above and below
