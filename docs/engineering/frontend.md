@@ -239,15 +239,37 @@ so Show chat, the LaTeX toggle, and the number stay inside the pane
 
 ## Notification toasts
 
-`ToastLayer` and `NotificationToasts` share the five-row limit. Astryx pauses
-timers on blur and starts a fresh timer when a queued row mounts. Dismiss
-overflow only when the unread alert matches the notification or the task is
-in Needs you. A pane can retain an earlier, more severe alert, and a task
-ID alone can also point to a completed merge. Errors,
-persistent toasts and actions always keep their place. Toasts sit at the
-bottom right under the location bar, and at the top right over a footer or
-while a modal dialog is open, clear of its Save and Close (`useToastPosition`,
-fed by `ToastLayer`'s modal tracking).
+`NotificationToasts` keeps the queue and mounts Astryx `Toast` cards only for
+the visible slice. Astryx pauses timers on blur, hover and focus. Queued
+cards start their timers when shown. A repeat restarts its own timer and
+keeps focus on the same card. Keep errors, persistent messages, actions
+and one-off notifications until dismissed or acknowledged. Only an alert
+also recorded by a matching unread dot or in Needs you can leave the queue
+when pushed past the newest five. A pane can retain an earlier, more severe
+alert, and a task ID alone can point to a completed merge.
+
+`useToastLayer` moves a stable host into the top modal. Dialogs, including
+the phone drawer, lay out a row above their controls. Gaps in that row
+absorb presses so they can't dismiss the dialog. A terminal popup instead
+overlays the card inside `data-popup-body`, below the header and above the
+key bar, so the program keeps its grid.
+
+Outside a modal the frame's content box excludes the bars and phone dock.
+On pages and in chats show one compact card. Look for a clear strip between
+controls if a chat, task agent or page editor is visible. Resizing these on
+each notification can break chat scroll anchoring or change a PTY's grid.
+Reserve a row on other pages. If a chat has no room for a card, show a bell
+with the counts and let the user review the queue in a dialog. Measure for
+the full card again when space returns. Terminal windows allow up to five
+cards (two on narrow screens), depending on height. Long messages scroll
+separately from their actions.
+
+F6 enters the stack. Focus and hover keep incoming cards from displacing
+the current ones. **+N more** cycles through hidden cards and counts hidden
+errors. Dismissing a browsed card reveals the next older one. **Dismiss all**
+includes the queue. Announce arrivals once, assertively for errors. Use
+Astryx's page announcer outside dialogs and a live region inside the active
+modal, where the page is inert.
 
 ## Branch changes
 

@@ -469,9 +469,12 @@ the task.
   in any of them or its agent is working again. Up to five toasts show at
   once. When newer toasts push an alert out of view, its unread dot or
   **Needs you** entry remains. Errors, persistent messages, and notifications
-  with no other record wait for space. With two or more toasts,
-  **Dismiss all** above them, or `dismiss-notifications` in the command
-  palette, clears them all.
+  with no other record wait for space. **+N more** shows how many are
+  waiting and how many are errors. Select it to cycle through them.
+  When space is tight in a chat, select the bell to review notifications.
+  Press F6 to focus the bell or a notification, then Tab to reach **+N more** or
+  **Dismiss all**. **Dismiss all** and the `dismiss-notifications` command
+  clear the whole queue.
 - **An OS notification** while the oodi window is hidden or unfocused. The
   first one offers to enable them, because browsers only grant the permission
   from a click. With several tabs or the desktop app connected, only the one

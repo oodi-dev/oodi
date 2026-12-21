@@ -32,6 +32,10 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Notifications and **Dismiss all** stay clear of dialog controls, page
+  actions, the chat composer and the phone dock. Use **+N more** to review
+  waiting notifications, including errors, without dismissing any
+  ([#557](https://github.com/oodi-dev/oodi/pull/557)).
 - Small chat panes keep permission and question actions in view. Use **Inspect
   request** to read the full command and reason, and **Chat settings** to
   change the model, effort or mode. Plans start folded in small panes.
