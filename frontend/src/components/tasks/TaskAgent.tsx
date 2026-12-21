@@ -398,6 +398,13 @@ function TaskChat({
   useEffect(() => {
     focusRef.current = () => {
       setFocused(true);
+      const request =
+        ref.current?.querySelector<HTMLElement>('[data-chat-row]:not([hidden]) > [data-chat-request]') ??
+        ref.current?.querySelector<HTMLElement>('[data-chat-requests] button');
+      if (request) {
+        request.focus();
+        return;
+      }
       // Already focused, the chat focuses its composer only once activated again.
       window.setTimeout(() => {
         const box = ref.current;

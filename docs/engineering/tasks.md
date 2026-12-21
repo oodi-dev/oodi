@@ -251,7 +251,16 @@ together and records `task.accepted` in team mode. Plain cleanup leaves
 The text stays in the step history until deletion. In the frontend,
 `reportText` in `frontend/src/lib/tasks.ts` mirrors `Task::report_text`.
 The detail renders it through the same `AgentMarkdown` component as chat.
-Accept (`m`) requests safe cleanup first. The task action endpoint returns
+Tasks and Needs you keep report readiness independent of live requests.
+`pendingTaskAgents` checks the task's agent panes in the session snapshot.
+Only `blocked` means a pending request. Background `waiting` resumes on its
+own, and `attention.reason = question` can mean a stop without a report.
+The detail prioritizes a blocked agent and offers **Go to agent**.
+
+Accept (`m`) asks before losing a pending request, then requests safe cleanup.
+The confirmation and any subsequent discard prompt expire when the target
+report or pending requests change. The client rechecks the store before
+sending either request. The task action endpoint returns
 HTTP 409 with `WorkspaceError` for forceable refusals when the client requests
 JSON. The browser lists each reason with its own samples and omitted count.
 If the user left the task before the response, a toast explains the refusal.

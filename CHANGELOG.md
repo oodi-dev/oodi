@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Tasks show pending agent requests alongside report readiness. **Go to agent**
+  takes you to the request, and **Accept** asks before closing it unanswered
+  ([T317](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A317-pending-task-questions)).
+
 ## [0.0.261] - 2026-12-21
 
 ### Added

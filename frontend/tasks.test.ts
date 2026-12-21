@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import { confirmCleanUp, confirmRestart, taskAbilities } from './src/components/tasks/taskActions';
 import { cliLabel, CHAT_AGENTS, TASK_AGENTS } from './src/lib/agents';
-import { AGENT_CLIS, type Readiness, type TaskView as Task, type Workspace } from './src/generated/protocol';
+import { AGENT_CLIS, type Readiness, type SessionSnapshot, type TaskView as Task, type Workspace } from './src/generated/protocol';
 import {
   agentLabel,
   applyProfile,
@@ -23,6 +23,7 @@ import {
   groupTasks,
   needsYouCount,
   paneRole,
+  pendingTaskAgents,
   plannedSteps,
   profileOf,
   reportText,
@@ -198,6 +199,28 @@ test('plans a fix after each stage whose findings go to the implementer', () => 
     { kind: 'review', stage: 1 },
     { kind: 'self_review', stage: 2 },
   ]);
+});
+
+test('only live blocked task agents need an answer, even after review', () => {
+  const ready = task(1, {
+    phase: 'ready',
+    readiness: 'report',
+    implementer_pane: 'researcher',
+    planner_pane: 'planner',
+    outcome: { type: 'report' },
+    steps: [
+      { ...step('implement'), report: { kind: 'done', summary: 'Ready', by_user: false, findings: null } },
+      { ...step('review'), pane_id: 'reviewer' },
+    ],
+  });
+  const panes = ['unrelated', 'researcher', 'reviewer', 'planner'].map((id) => ({
+    id, agent_status: { state: id === 'researcher' ? 'waiting' : 'blocked', message: 'Which color?' },
+  }));
+  const sessions = [{ windows: [{ panes }] }] as SessionSnapshot[];
+  expect(pendingTaskAgents(ready, sessions).map((pane) => pane.id)).toEqual(['reviewer', 'planner']);
+  expect(pendingTaskAgents({ ...ready, phase: 'done' }, sessions)).toEqual([]);
+  expect(pendingTaskAgents(ready, [])).toEqual([]);
+  expect(taskGroup(ready)).toBe('accept');
 });
 
 test('goes to the pane the task waits in, else the current agent, else the shell', () => {

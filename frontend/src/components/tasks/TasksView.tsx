@@ -71,6 +71,7 @@ import {
   taskWorkspace,
   mergeSummary,
   paneRole,
+  pendingTaskAgents,
   permissionsLabel,
   rowStage,
   reportText,
@@ -109,12 +110,14 @@ import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type Tim
 import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
 import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/pageKeys';
 import {
+  confirmAccept,
   confirmCancel,
   confirmCleanUp,
   confirmCleanUpAgain,
   confirmDelete,
   confirmMerge,
   confirmRestart,
+  requestKey,
   stepAbilities,
   taskAbilities,
   type StepAbilities,
@@ -697,8 +700,10 @@ export function TasksView({
   useLayoutEffect(() => {
     currentSelection.current = current;
   }, [current]);
+  const pending = current ? pendingTaskAgents(current, allSessions) : [];
+  const requests = requestKey(pending);
   const [loss, setLoss] = useState<ReportLoss | null>(null);
-  const confirmLoss = loss && stillReady(current, loss) ? loss : null;
+  const confirmLoss = loss && loss.requests === requests && stillReady(current, loss) ? loss : null;
   useEffect(() => {
     if (loss && !confirmLoss) setLoss(null);
   }, [loss, confirmLoss]);
@@ -737,10 +742,16 @@ export function TasksView({
         await request({ type: 'task_action', id, action });
         return;
       }
+      // Both Accept and Discard and accept need the report and requests the user saw.
+      const live = useStore.getState();
+      const task = live.tasks.find((t) => t.id === id);
+      if (!current || current.id !== id || !task) return;
+      const target = { id, steps: current.steps.length, source: reportText(current), requests };
+      if (!stillReady(task, target) || requestKey(pendingTaskAgents(task, live.allSessions)) !== requests) return;
       const result = await acceptReport(id, action.force);
       if (result.ok) return;
-      if (!action.force && result.reasons.length && current?.id === id) {
-        const refusal = { id, reasons: result.reasons, steps: current.steps.length, source: reportText(current) };
+      if (!action.force && result.reasons.length) {
+        const refusal = { ...target, reasons: result.reasons };
         if (rootRef.current?.checkVisibility() && stillReady(currentSelection.current, refusal)) {
           setLoss(refusal);
           return;
@@ -766,7 +777,8 @@ export function TasksView({
   const paneExists = (paneId: string | null) =>
     !!paneId && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === paneId)));
   const detailTask = showDetail ? selected : undefined;
-  const detailStep = detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists);
+  const detailStep =
+    detailTask && stepAbilities(detailTask, taskWorkspace(detailTask, workspaces), paneExists, pending[0]);
   const agentPane = detailStep?.agentPane ?? null;
   const agentChat =
     agentPane && allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === agentPane && p.chat)))
@@ -1189,6 +1201,7 @@ export function TasksView({
       keys: ['m'],
       label: 'accept',
       when: can('accept', 'accept'),
+      confirm: pending.length ? (ctx) => confirmAccept(ctx.selected!, pending) : undefined,
       run: actOn({ type: 'accept', force: false }),
     },
     {
@@ -1218,11 +1231,15 @@ export function TasksView({
     {
       action: 'task-agent-focus',
       keys: ['i'],
-      label: (ctx) => (ctx.detail?.chat === 'shown' ? 'focus chat' : 'focus terminal'),
+      label: (ctx) =>
+        ctx.detail?.step.pending ? 'go to agent' : ctx.detail?.chat === 'shown' ? 'focus chat' : 'focus terminal',
       when: inDetail((detail) => !!detail.step.agentPane),
-      run: () => {
+      run: (ctx) => {
         if (!agentInput.current) return false;
-        agentInput.current();
+        if (ctx.detail?.step.pending && ctx.detail.chat === 'hidden') {
+          useStore.getState().toggleChat(ctx.detail.step.pending.id, true);
+          requestAnimationFrame(() => agentInput.current?.());
+        } else agentInput.current();
       },
     },
     {
@@ -1654,7 +1671,9 @@ export function TasksView({
               // Its buttons act as its keys do from the detail, wherever focus is.
               // WebKit doesn't focus a clicked button, so focus may still be in the agent.
               run={(action, overrides) => keys.run(action, { section: 'detail', inAgent: false, ...overrides })}
-              step={detail?.step ?? stepAbilities(selected, taskWorkspace(selected, workspaces), paneExists)}
+              step={
+                detail?.step ?? stepAbilities(selected, taskWorkspace(selected, workspaces), paneExists, pending[0])
+              }
               onClaim={setAgentClaim}
               agentInput={agentInput}
               onAgentEscape={focusDetail}
@@ -1758,6 +1777,7 @@ export function TaskListRow({
   const stage = currentStage(task);
   const waiting = waitingSummary(task, tasks);
   const blocks = dependents(task, tasks);
+  const asking = useStore((s) => pendingTaskAgents(task, s.allSessions)[0]);
   // The group's heading already says it.
   const group = taskGroup(task);
   return (
@@ -1794,6 +1814,14 @@ export function TaskListRow({
               {waiting ?? taskStatus(task)}
             </Text>
           </HStack>
+          {asking && (
+            <HStack gap={1.5} vAlign="center">
+              <Badge label="Pending request" variant="warning" />
+              <Text type="supporting" maxLines={1}>
+                {asking.agent_status.message}
+              </Text>
+            </HStack>
+          )}
           {blocks.length > 0 && (
             <Text type="supporting" color="secondary" maxLines={1} data-task-blocks>
               Blocks {taskRefs(blocks.map((t) => t.id))}
@@ -1891,8 +1919,10 @@ function TaskDetail({
   const animations = useStore((s) => getAnimations(s.config));
   const isDraft = task.phase === 'draft';
   const workspace = useTaskWorkspace(task);
-  const { agentPane } = step;
+  const { agentPane, pending } = step;
   const attention = task.attention;
+  const stopped = attention?.reason === 'question' || attention?.reason === 'agent_error';
+  const helpAgent = agentPane && (pending || stopped || attention?.reason === 'blocked');
   const epicClosed = useStore(
     (s) => task.epic != null && s.epics.some((e) => e.id === task.epic && e.state === 'closed'),
   );
@@ -1922,13 +1952,13 @@ function TaskDetail({
           onClick={() => run('task-edit')}
         />
       )}
-      {step.changes && (
+      {helpAgent && (
         <Button
-          label="View changes"
-          variant="secondary"
+          label="Go to agent"
           size="sm"
-          data-page-action="task-view-changes"
-          onClick={() => run('task-view-changes')}
+          variant="primary"
+          data-page-action="task-agent-focus"
+          onClick={() => run('task-agent-focus')}
         />
       )}
       {step.goToPane && (
@@ -1959,6 +1989,15 @@ function TaskDetail({
           isLoading={isBusy('dismiss')}
           data-page-action="task-dismiss"
           onClick={() => run('task-dismiss')}
+        />
+      )}
+      {step.changes && (
+        <Button
+          label="View changes"
+          variant="secondary"
+          size="sm"
+          data-page-action="task-view-changes"
+          onClick={() => run('task-view-changes')}
         />
       )}
       {step.markDone && (
@@ -1995,7 +2034,7 @@ function TaskDetail({
         <Button
           label="Fix checks"
           size="sm"
-          variant={attention ? 'primary' : 'secondary'}
+          variant={attention && !helpAgent ? 'primary' : 'secondary'}
           isLoading={isBusy('fix_checks')}
           data-page-action="task-fix-checks"
           onClick={() => run('task-fix-checks')}
@@ -2005,7 +2044,7 @@ function TaskDetail({
         <Button
           label="Resolve conflicts"
           size="sm"
-          variant={attention ? 'primary' : 'secondary'}
+          variant={attention && !helpAgent ? 'primary' : 'secondary'}
           isLoading={isBusy('resolve_conflicts')}
           data-page-action="task-resolve-conflicts"
           onClick={() => run('task-resolve-conflicts')}
@@ -2015,7 +2054,7 @@ function TaskDetail({
         <Button
           label="Accept"
           size="sm"
-          variant="primary"
+          variant={pending ? 'secondary' : 'primary'}
           isLoading={isBusy('accept')}
           data-page-action="task-accept"
           onClick={() => run('task-accept')}
@@ -2060,16 +2099,6 @@ function TaskDetail({
           onClick={() => run('task-back-to-draft')}
         />
       )}
-      {can.cancel && (
-        <Button
-          label="Cancel task"
-          size="sm"
-          variant="secondary"
-          isLoading={isBusy('cancel')}
-          data-page-action="task-cancel"
-          onClick={() => run('task-cancel')}
-        />
-      )}
       {can.duplicate && (
         <Button
           label="Duplicate"
@@ -2079,16 +2108,6 @@ function TaskDetail({
           isLoading={isBusy('duplicate')}
           data-page-action="task-duplicate"
           onClick={() => run('task-duplicate')}
-        />
-      )}
-      {can.cleanUp && (
-        <Button
-          label="Clean up"
-          size="sm"
-          variant="secondary"
-          isLoading={isBusy('clean_up')}
-          data-page-action="task-clean-up"
-          onClick={() => run('task-clean-up')}
         />
       )}
       {can.delete && (
@@ -2158,16 +2177,48 @@ function TaskDetail({
           data-task-description
         />
       )}
-      {attention && (
+      {pending && (
+        <Banner
+          status="warning"
+          className="[overflow-wrap:anywhere]"
+          title={`${paneRole(task, workspace, pending.id).role} needs your input`}
+          description={pending.agent_status.message ?? undefined}
+        />
+      )}
+      {attention && !(pending && (attention.reason === 'blocked' || attention.reason === 'question')) && (
         <Banner
           status={
             ['error', 'agent_error', 'checks_failed', 'conflicts'].includes(attention.reason) ? 'error' : 'warning'
           }
           title={attentionTitle(task)}
-          description={attention.message ?? undefined}
+          description={stopped ? undefined : (attention.message ?? undefined)}
         />
       )}
       {actions}
+      {(can.cancel || can.cleanUp) && (
+        <HStack gap={2} wrap="wrap" className="border-t border-border pt-2" data-task-destructive>
+          {can.cancel && (
+            <Button
+              label="Cancel task"
+              size="sm"
+              variant="ghost"
+              isLoading={isBusy('cancel')}
+              data-page-action="task-cancel"
+              onClick={() => run('task-cancel')}
+            />
+          )}
+          {can.cleanUp && (
+            <Button
+              label="Clean up"
+              size="sm"
+              variant="ghost"
+              isLoading={isBusy('clean_up')}
+              data-page-action="task-clean-up"
+              onClick={() => run('task-clean-up')}
+            />
+          )}
+        </HStack>
+      )}
       <TaskReport source={reportText(task)} />
       {/* After the agent while stacked. */}
       <div className="order-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -2200,17 +2251,22 @@ function TaskDetail({
   );
 }
 
-interface ReportLoss {
+interface ReportTarget {
+  requests: string;
   id: number;
   steps: number;
   source: string | null;
+}
+
+interface ReportLoss extends ReportTarget {
   reasons: CleanupReason[];
 }
 
-function stillReady(task: Task | undefined, loss: ReportLoss) {
+function stillReady(task: Task | undefined, loss: ReportTarget) {
   return (
     task?.id === loss.id &&
     task.phase === 'ready' &&
+    task.readiness === 'report' &&
     task.steps.length === loss.steps &&
     reportText(task) === loss.source
   );
@@ -2334,9 +2390,9 @@ function attentionTitle(task: Task): string {
   const where = step ? ` (${stepLabel(step, task.outcome.type === 'report')})` : '';
   switch (task.attention?.reason) {
     case 'question':
-      return `The agent may be asking you something${where}`;
+      return task.attention.message || `The agent stopped without reporting${where}.`;
     case 'agent_error':
-      return `The agent stopped on an error${where}`;
+      return task.attention.message || `The agent stopped on an error${where}.`;
     case 'blocked':
       return `The agent is waiting for a decision${where}`;
     case 'agent_exited':
