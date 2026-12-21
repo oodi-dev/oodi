@@ -112,7 +112,7 @@ try {
     await again.reload();
     await again.getByRole('alert').filter({ hasText: 'Open the original invite link again' }).waitFor();
     assert(await again.locator('#join').isHidden());
-    await again.goto('about:blank');
+    // Reopening in the same tab changes only the fragment.
     await again.goto(link);
     await again.getByLabel('Your name').waitFor();
     await cy.setViewportSize({ width: 320, height: 568 });

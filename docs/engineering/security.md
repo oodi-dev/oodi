@@ -116,7 +116,10 @@ a passkey enrolled on the machine (`connect/passkeys.rs`, webauthn-rs, user
 verification required): the hidden `oodi connect-enroll` asks the server
 (`POST /api/connect/enrollments`) for a one-time link (5 min, code in the URL
 fragment), and the server's own pages (`/connect/login`, `/connect/enroll`,
-`connect/signin.js`, strict CSP) run the ceremonies. Passkeys live in
+`connect/signin.js`, strict CSP) run the ceremonies. Reopening an enrollment,
+invite or setup link in the same tab can change only the fragment. The page
+reloads in that case to discard the previous ceremony and clear the new
+fragment as on first load. Passkeys live in
 `state.passkeys`, bound to the registration's hostname. A sign-in sets
 `__Host-oodi_session`, HMAC-signed under `state.session-key`
 (`connect/session.rs`, 7 days), valid only while its passkey is enrolled;

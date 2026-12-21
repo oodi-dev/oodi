@@ -95,7 +95,7 @@ async function enroll(button, fragment) {
   // The code arrives in the fragment, which never reaches a server or a log.
   const code = new URLSearchParams(fragment.slice(1)).get('code');
   if (!code) {
-    showStatus('This link has no enrollment code. Run oodi connect-enroll on the machine for a new link.', true);
+    showStatus('This page has no enrollment code. Open the original link again or run oodi connect-enroll for a new link.', true);
     button.hidden = true;
     return;
   }
@@ -349,10 +349,23 @@ async function join(form, fragment) {
   });
 }
 
+function hasEntryFragment() {
+  return location.hash && (
+    location.pathname === '/team/join' ||
+    location.pathname === '/connect/enroll' ||
+    new URLSearchParams(location.hash.slice(1)).has('setup')
+  );
+}
+
+// Reopening a link in this tab can change only the fragment. Start with
+// fresh forms and handlers so a previous code or ceremony can't be reused.
+window.addEventListener('hashchange', () => {
+  if (hasEntryFragment()) location.reload();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
-  const joinPage = location.pathname === '/team/join';
   const fragment = location.hash;
-  if (fragment && (joinPage || location.pathname === '/connect/enroll' || new URLSearchParams(fragment.slice(1)).has('setup'))) {
+  if (hasEntryFragment()) {
     history.replaceState(null, '', location.pathname + location.search);
   }
   // Passkeys are bound to one address; elsewhere they can't work.

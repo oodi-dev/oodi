@@ -171,6 +171,8 @@ try {
   await page.waitForURL(`${origin}/`);
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
   const spent = await browser.newPage({ viewport: { width: 320, height: 568 } });
+  await spent.goto(`${origin}/connect/enroll`);
+  await spent.getByRole('alert').filter({ hasText: 'Open the original link again' }).waitFor();
   await spent.goto(link);
   await spent.getByRole('button', { name: 'Create a passkey' }).click();
   await spent.getByText(/This enrollment link was used/).waitFor();
