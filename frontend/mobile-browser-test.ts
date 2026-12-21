@@ -703,10 +703,17 @@ try {
   const hideLandscape = (await keys('Hide keyboard').boundingBox())!;
   assert(hideLandscape.y + hideLandscape.height <= 150, `buttons end at ${hideLandscape.y + hideLandscape.height}px`);
   await setViewportHeight(`${portrait.width}px`);
-  await page.setViewportSize(portrait);
 
-  // File actions stay visible beside the list and in a narrow preview.
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Let WebKit and useVisualViewport finish rotating before opening fullscreen Files.
+  const fileViewport = { width: 390, height: 844 };
+  await page.setViewportSize(fileViewport);
+  await page.waitForFunction(
+    ({ width, height }) =>
+      innerWidth === width &&
+      innerHeight === height &&
+      document.documentElement.style.getPropertyValue('--btm-viewport-height') === `${height}px`,
+    fileViewport,
+  );
   const fileDialog = page
     .locator('dialog[open]')
     .filter({ has: page.getByRole('button', { name: 'Close file browser' }) });
@@ -714,18 +721,23 @@ try {
   async function tapAction(name: string) {
     const button = fileButton(name);
     await button.waitFor();
-    const fits = await button.evaluate((el) => {
+    await settled(page);
+    const box = await button.evaluate((el) => {
       const { x, y, width, height } = el.getBoundingClientRect();
-      return (
-        x >= 0 &&
-        y >= 0 &&
-        x + width <= innerWidth &&
-        y + height <= innerHeight &&
-        height >= 40 &&
-        el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
-      );
+      const target = document.elementFromPoint(x + width / 2, y + height / 2);
+      return {
+        x,
+        y,
+        width,
+        height,
+        innerWidth,
+        innerHeight,
+        fits: x >= 0 && y >= 0 && x + width <= innerWidth && y + height <= innerHeight,
+        hit: el.contains(target),
+        target: target?.tagName,
+      };
     });
-    assert(fits, `${name} is a visible tap target`);
+    assert(box.fits && box.height >= 40 && box.hit, `${name} is a visible tap target: ${JSON.stringify(box)}`);
     await button.tap();
   }
   const dir = mkdtempSync(path.join(tmpdir(), 'oodi-mobile-'));
