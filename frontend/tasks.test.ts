@@ -37,11 +37,14 @@ import {
   taskDots,
   taskStage,
   taskRows,
+  taskState,
   taskStatus,
   taskTime,
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
+import { recentRows } from './src/lib/recentAgents';
+import type { EpicView } from './src/generated/protocol';
 
 test('agent choices follow the protocol capabilities in order', () => {
   for (const [choices, capability] of [[CHAT_AGENTS, 'chat'], [TASK_AGENTS, 'tasks']] as const) {
@@ -345,7 +348,7 @@ test('the Agents nav dots: a stage for started, unfinished tasks, moving while a
   expect(taskStage(task(1, { steps: [step('plan', false)], attention }))).toBe('plan');
 });
 
-test('the Agents nav dots: running tasks in pipeline order, then blocked ones, hollow', () => {
+test('the Agents nav dots: running tasks in pipeline order, then blocked ones, in their state shapes', () => {
   const plan = { planner: agy, review: null };
   const { dots, summary } = taskDots([
     task(1, { phase: 'blocked' }),
@@ -358,12 +361,12 @@ test('the Agents nav dots: running tasks in pipeline order, then blocked ones, h
     task(8, { phase: 'ready', readiness: 'mergeable' }),
   ]);
   expect(dots).toEqual([
-    { id: 5, stage: 'implement', attention: false, blocked: false },
-    { id: 2, stage: 'review', attention: false, blocked: false },
-    { id: 7, stage: 'review', attention: true, blocked: false },
-    { id: 8, stage: 'merge', attention: false, blocked: false },
-    { id: 4, stage: 'plan', attention: false, blocked: true },
-    { id: 1, stage: 'implement', attention: false, blocked: true },
+    { id: 5, stage: 'implement', shape: 'working', blocked: false },
+    { id: 2, stage: 'review', shape: 'working', blocked: false },
+    { id: 7, stage: 'review', shape: 'attention', blocked: false },
+    { id: 8, stage: 'merge', shape: 'ready', blocked: false },
+    { id: 4, stage: 'plan', shape: 'pending', blocked: true },
+    { id: 1, stage: 'implement', shape: 'pending', blocked: true },
   ]);
   expect(summary).toBe('6 tasks: 1 implementing, 2 in review, 1 at the pull request, 2 blocked');
   expect(taskDots([task(1, { phase: 'blocked' })]).summary).toBe('1 task: 1 blocked');
@@ -751,16 +754,16 @@ test("a dependency's status is its upstream's group while live, else how it ende
       after(9, 'unblock'),
     ]),
   ).toEqual([
-    { label: 'Merged', dot: 'success' },
-    { label: 'Merged', dot: 'success' },
-    { label: 'Ended without a merge', dot: 'error' },
-    { label: 'Ended without a merge', dot: 'success' },
-    { label: 'Canceled', dot: 'error' },
-    { label: 'Canceled', dot: 'success' },
-    { label: 'Draft', dot: 'neutral' },
-    { label: 'Running', dot: 'accent' },
-    { label: 'Deleted', dot: 'error' },
-    { label: 'Deleted', dot: 'error' },
+    { label: 'Merged', shape: 'done' },
+    { label: 'Merged', shape: 'done' },
+    { label: 'Ended without a merge', shape: 'error' },
+    { label: 'Ended without a merge', shape: 'done' },
+    { label: 'Canceled', shape: 'error' },
+    { label: 'Canceled', shape: 'done' },
+    { label: 'Draft', shape: 'pending' },
+    { label: 'Running', shape: 'working' },
+    { label: 'Deleted', shape: 'error' },
+    { label: 'Deleted', shape: 'error' },
   ]);
   // The warning names each dead link's outcome as its row does.
   const mixed = task(6, { phase: 'draft', dependencies: [after(3), after(9), after(2), after(8)] });
@@ -824,4 +827,36 @@ test('names the agent in a pane by its last step there', () => {
     agent: agentLabel(emptySpec().implementer!),
   });
   expect(paneRole(task(1), workspace(), 'shell')).toEqual({ role: 'Shell', agent: null });
+});
+
+test("a task's state: merged is a ring, merging still works, and needs you comes first", () => {
+  expect(taskState(task(1, { phase: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
+  expect(taskState(task(2, { phase: 'ready', readiness: 'merged' }))).toEqual({ shape: 'done', label: 'Merged' });
+  expect(taskState(task(3, { phase: 'ready', readiness: 'merging' }))).toEqual({ shape: 'working', label: 'Merging' });
+  expect(taskState(task(4, { phase: 'merged', attention }))).toEqual({ shape: 'attention', label: 'Needs you' });
+  expect(taskDots([task(5, { phase: 'ready', readiness: 'merging' })]).dots[0].shape).toBe('working');
+});
+
+test('recent rows name their state, also where two share a shape', () => {
+  const epic = (id: number, state: 'open' | 'closed') => ({ id, title: `Epic ${id}`, state }) as EpicView;
+  const tasks = [task(1, { phase: 'draft' }), task(2, { phase: 'blocked' }), task(3, { epic: 1 })];
+  const rows = recentRows(
+    [
+      { kind: 'task', id: 1 },
+      { kind: 'task', id: 2 },
+      { kind: 'task', id: 9 },
+      { kind: 'epic', id: 1 },
+      { kind: 'epic', id: 2 },
+      { kind: 'epic', id: 3 },
+    ],
+    tasks,
+    [epic(1, 'open'), epic(2, 'open'), epic(3, 'closed')],
+  );
+  expect(rows.map(({ ref, shape, state }) => [ref, shape, state])).toEqual([
+    ['T1', 'pending', 'Draft'],
+    ['T2', 'pending', 'Blocked'],
+    ['E1', 'working', 'Open'],
+    ['E2', 'done', 'Idle'],
+    ['E3', 'done', 'Closed'],
+  ]);
 });

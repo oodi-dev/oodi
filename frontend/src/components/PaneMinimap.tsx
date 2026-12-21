@@ -1,25 +1,23 @@
 import type { LayoutRect } from '../state/types';
 import type { PaneSnapshot, Theme } from '../generated/protocol';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { AGENT_SHAPE } from '../lib/agentGroups';
+import { shapeDot, type StateShape } from '../lib/stateShapes';
 
 const WIDTH = 108;
 const HEIGHT = 81;
 
-/** A pane's dot: an unread notification, else an agent needing a look or at work. */
-function dotColor(pane: PaneSnapshot, theme: Theme): string | null {
-  if (pane.unread?.neutral && pane.agent_status.state !== 'blocked') return theme.green;
-  const level =
-    pane.unread?.level ??
-    (pane.agent_status.state === 'blocked'
-      ? 'attention'
-      : pane.agent_status.state === 'done'
-        ? 'success'
-        : pane.agent_status.state === 'working'
-          ? 'info'
-          : null);
-  if (level === 'error') return theme.red;
-  if (level === 'attention') return theme.yellow;
-  if (level === 'success') return theme.green;
-  if (level === 'info') return theme.blue;
+/** A pane's unread notification color, else its agent's state shape. */
+function paneDot(pane: PaneSnapshot, theme: Theme): { color: string } | { shape: StateShape; state: string } | null {
+  const state = pane.agent_status.state;
+  if (pane.unread?.neutral && state !== 'blocked') return { color: theme.green };
+  const level = pane.unread?.level;
+  if (level === 'error') return { color: theme.red };
+  if (level === 'attention') return { color: theme.yellow };
+  if (level === 'success') return { color: theme.green };
+  if (level === 'info') return { color: theme.blue };
+  if (state === 'blocked' || state === 'working' || state === 'waiting' || state === 'done')
+    return { shape: AGENT_SHAPE[state], state };
   return null;
 }
 
@@ -76,13 +74,15 @@ export function PaneMinimap({
           const pane = byId.get(rect.paneId);
           if (!pane) return null;
           const active = rect.paneId === activePaneId;
-          const dot = dotColor(pane, theme);
+          const dot = paneDot(pane, theme);
           const n = numbers.get(rect.paneId) ?? 0;
+          const fill = active ? theme.cursor : `color-mix(in srgb, ${theme.foreground} 18%, ${theme.background})`;
+          const ink = active ? theme.background : theme.foreground;
           return (
             <button
               key={rect.paneId}
               type="button"
-              aria-label={`Pane ${n}${pane.title ? `: ${pane.title}` : ''}`}
+              aria-label={`Pane ${n}${pane.title ? `: ${pane.title}` : ''}${dot && 'state' in dot ? `, agent ${dot.state}` : ''}`}
               aria-current={active || undefined}
               onClick={() => onSelect(rect.paneId)}
               style={{
@@ -107,14 +107,14 @@ export function PaneMinimap({
                   height: '100%',
                   borderRadius: 3,
                   background: active ? theme.cursor : `color-mix(in srgb, ${theme.foreground} 18%, transparent)`,
-                  color: active ? theme.background : theme.foreground,
+                  color: ink,
                   fontSize: 13,
                   lineHeight: 1,
                   fontWeight: active ? 'bold' : undefined,
                 }}
               >
                 {n}
-                {dot && (
+                {dot && 'color' in dot && (
                   <span
                     style={{
                       position: 'absolute',
@@ -123,9 +123,27 @@ export function PaneMinimap({
                       width: 7,
                       height: 7,
                       borderRadius: '50%',
-                      background: dot,
+                      background: dot.color,
                     }}
                   />
+                )}
+                {dot && 'shape' in dot && (
+                  // Gray in the number's color, cut with the fill, so it reads as the number does.
+                  <span
+                    style={
+                      {
+                        position: 'absolute',
+                        top: 3,
+                        right: 3,
+                        display: 'flex',
+                        '--color-icon-secondary': ink,
+                        '--color-background-surface': fill,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {/* The button's name says it. */}
+                    <StatusDot {...shapeDot(dot.shape)} label={`Agent ${dot.state}`} aria-hidden />
+                  </span>
                 )}
               </span>
             </button>

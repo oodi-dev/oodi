@@ -12,7 +12,7 @@ export function useTaskDots(): { dots: TaskDot[]; summary: string } {
   return useMemo(() => taskDots(tasks), [tasks]);
 }
 
-/** Rows of four dots colored by stage, pulsing while their task needs the user, hollow while blocked; the first 16. */
+/** Rows of four dots in their task's state shape, amber and pulsing while it needs the user; the first 16. */
 export function TaskDots({ dots }: { dots: TaskDot[] }) {
   const animate = useStore((state) => getAnimations(state.config)) || undefined;
   if (!dots.length) return null;
@@ -25,14 +25,13 @@ export function TaskDots({ dots }: { dots: TaskDot[] }) {
       style={{ gridTemplateColumns: `repeat(${Math.min(shown.length, DOTS_PER_ROW)}, auto)` }}
     >
       {shown.map((dot) => (
-        // Keyed by stage and blocking so each change, unblocking included, replays the entrance.
+        // Keyed by stage and shape so each change, unblocking included, replays the entrance.
         <span
-          key={`${dot.id}:${dot.stage}:${dot.blocked}`}
+          key={`${dot.id}:${dot.stage}:${dot.shape}`}
           className="btm-task-dot size-1 rounded-full"
           data-task-dot={dot.id}
           data-task-stage={dot.stage}
-          data-task-attention={dot.attention || undefined}
-          data-task-blocked={dot.blocked || undefined}
+          data-task-shape={dot.shape}
           data-animate={animate}
         />
       ))}

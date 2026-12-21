@@ -10,6 +10,11 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Task, epic, and agent states show as gray shapes instead of colors: filled
+  while working, half filled when ready to merge or accept, a ring when done,
+  and a dashed ring for drafts and blocked tasks. Amber is left for what needs
+  you, and errors stay red
+  ([#541](https://github.com/oodi-dev/oodi/pull/541)).
 - Sessions no longer have colored gradient icons: the side nav shows a plain
   terminal glyph and the session switcher just the name. The active pane's top
   line and the current window tab's underline are a quiet gray from the

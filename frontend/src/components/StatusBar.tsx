@@ -29,6 +29,8 @@ import { ChatMenu, chatMenuItems, useChatMenuState } from './ChatMenu';
 import { newChat } from '../lib/chat/agents';
 import type { AgentCli } from '../generated/protocol';
 import type { AgentState } from '../state/types';
+import { AGENT_SHAPE } from '../lib/agentGroups';
+import { shapeDot } from '../lib/stateShapes';
 
 /** A window shows its most urgent agent; a result to read outranks one that resumes by itself. */
 const AGENT_ORDER: readonly AgentState[] = ['blocked', 'working', 'done', 'waiting', 'idle', 'unknown'];
@@ -161,29 +163,26 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
           const urgent =
             notification?.level === 'error' || (notification?.level === 'attention' && !notification.neutral);
           const blocked = !urgent && agent?.agent_status.state === 'blocked';
-          const waiting = !notification && agent?.agent_status.state === 'waiting';
-          const level = blocked
+          const state = agent?.agent_status.state;
+          // Alerts keep their level; otherwise the agent's state shape.
+          const shape = blocked
             ? 'attention'
-            : (notification?.level ??
-              (agent?.agent_status.state === 'working' || agent?.agent_status.state === 'waiting'
-                ? 'info'
-                : agent?.agent_status.state === 'done'
-                  ? 'success'
-                  : null));
+            : !notification && (state === 'working' || state === 'waiting' || state === 'done')
+              ? AGENT_SHAPE[state]
+              : null;
           return (
             <Tab
               key={win.id}
               value={win.id}
               label={`${displayIndex} · ${win.name}${win.zoomed_pane ? ' ⛶' : ''}`}
               endContent={
-                level ? (
+                shape || notification ? (
                   <StatusDot
-                    label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${agent?.agent_status.state}`)}
-                    variant={dotVariant(level, notification?.neutral && !blocked, true)}
+                    label={blocked ? 'Agent blocked' : (notification?.body ?? `Agent ${state}`)}
+                    {...(shape
+                      ? shapeDot(shape)
+                      : { variant: dotVariant(notification!.level, notification!.neutral, true) })}
                     isPulsing={animations && (urgent || blocked)}
-                    // Hollow like other waiting dots, else it reads as working.
-                    className={waiting ? 'btm-agent-dot' : undefined}
-                    data-agent-state={waiting ? 'waiting' : undefined}
                   />
                 ) : undefined
               }

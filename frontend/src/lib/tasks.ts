@@ -21,6 +21,7 @@ import type {
 } from '../generated/protocol';
 import { cliLabel } from './agents';
 import { formatCost, formatTokens } from './agentUsage';
+import type { StateShape } from './stateShapes';
 
 const FORGE_NAMES: Record<Forge, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
 
@@ -40,19 +41,28 @@ export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   finished: 'Finished',
 };
 
-/** Each group's status dot, also the Agents nav's for recent tasks. */
-export const GROUP_DOT: Record<TaskGroup, 'warning' | 'accent' | 'success' | 'neutral'> = {
-  attention: 'warning',
-  draft: 'neutral',
-  blocked: 'neutral',
-  running: 'accent',
-  checks: 'accent',
-  merging: 'accent',
-  ready: 'success',
-  accept: 'success',
-  cleanup: 'neutral',
-  finished: 'neutral',
+/** Each group's state shape, also the nav's for recent tasks. */
+export const GROUP_SHAPE: Record<TaskGroup, StateShape> = {
+  attention: 'attention',
+  draft: 'pending',
+  blocked: 'pending',
+  running: 'working',
+  checks: 'working',
+  merging: 'working',
+  ready: 'ready',
+  accept: 'ready',
+  cleanup: 'done',
+  finished: 'done',
 };
+
+/** A task's state shape and what it's called, for one task rather than a group. */
+export function taskState(task: Task): { shape: StateShape; label: string } {
+  const group = taskGroup(task);
+  // Merged is done, though oodi still cleans up after it.
+  if (group === 'merging' && (task.phase === 'merged' || task.readiness === 'merged'))
+    return { shape: 'done', label: 'Merged' };
+  return { shape: GROUP_SHAPE[group], label: group === 'draft' ? 'Draft' : TASK_GROUP_LABELS[group] };
+}
 
 const GROUP_ORDER: TaskGroup[] = [
   'attention',
@@ -431,8 +441,8 @@ const STAGE_PHRASES: Record<TaskStage, string> = {
 export interface TaskDot {
   id: number;
   stage: TaskStage;
-  /** In the Needs you group. */
-  attention: boolean;
+  /** Its group's. */
+  shape: StateShape;
   /** Waiting for its dependencies; `stage` is the one it will start in. */
   blocked: boolean;
 }
@@ -451,7 +461,7 @@ export function taskDots(tasks: Task[]): { dots: TaskDot[]; summary: string } {
       dots.push({
         id: task.id,
         stage,
-        attention: taskGroup(task) === 'attention',
+        shape: taskState(task).shape,
         blocked: task.phase === 'blocked',
       });
   }
@@ -819,21 +829,20 @@ export const taskRefs = (ids: number[]) => ids.map(taskRef).join(', ');
 /** How an upstream task stands, for its dependency's row: its group while live, else how it ended. */
 export function dependencyStatus({ task, state }: DependencyLink): {
   label: string;
-  dot: 'warning' | 'accent' | 'success' | 'neutral' | 'error';
+  shape: StateShape;
 } {
-  if (!task) return { label: 'Deleted', dot: 'error' };
-  // Ended: green once it no longer holds the dependent back, red when it cancels it.
-  const ended = state === 'dead' ? 'error' : 'success';
-  if (task.accepted) return { label: 'Accepted', dot: 'success' };
-  if (delivered(task)) return { label: 'Merged', dot: 'success' };
-  if (task.phase === 'canceled') return { label: 'Canceled', dot: ended };
+  if (!task) return { label: 'Deleted', shape: 'error' };
+  // Ended: done once it no longer holds the dependent back, an error when it cancels it.
+  const ended = state === 'dead' ? 'error' : 'done';
+  if (task.accepted) return { label: 'Accepted', shape: 'done' };
+  if (delivered(task)) return { label: 'Merged', shape: 'done' };
+  if (task.phase === 'canceled') return { label: 'Canceled', shape: ended };
   if (task.phase === 'done')
     return {
       label: task.outcome?.type === 'report' ? 'Ended without acceptance' : 'Ended without a merge',
-      dot: ended,
+      shape: ended,
     };
-  const group = taskGroup(task);
-  return { label: group === 'draft' ? 'Draft' : TASK_GROUP_LABELS[group], dot: GROUP_DOT[group] };
+  return taskState(task);
 }
 
 /** What a draft or blocked task needs done about dependencies that canceled it, or null. */

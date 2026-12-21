@@ -460,6 +460,10 @@ try {
   });
   const recentTask = nav.locator('[data-recent-item="task-1"]');
   await recentTask.getByText('T1', { exact: true }).waitFor();
+  // Its name ends with the state its shape shows.
+  const recentState = await recentTask.locator('[data-state-shape]').getAttribute('aria-label');
+  assert(recentState, 'the shape names a state');
+  assert.match((await recentTask.getAttribute('aria-label'))!, new RegExp(`^T1 .+, ${recentState}$`));
   assert.equal(await nav.locator('[data-recent-item="task-999"]').count(), 0, 'a gone task stays recent');
   await page.setViewportSize({ width: 1470, height: 900 });
   await until(isSplit, 'the details never split');
@@ -1504,6 +1508,8 @@ try {
   await editButton.waitFor();
   const draftDetail = page.locator(`[data-task-detail="${draftId}"]`);
   await draftDetail.getByText('Draft', { exact: true }).waitFor();
+  // With the dashed ring drafts and blocked tasks share.
+  await draftDetail.locator('[data-task-state-badge="Draft"] [data-state-shape="pending"]').waitFor();
   // Two lines fit under the clamp: nothing to show more of.
   await settled(page);
   await draftDetail.locator('[data-task-description]').getByText('Its second line.').waitFor();
@@ -1676,6 +1682,8 @@ try {
   await blockedRow.click();
   const waitingDetail = page.locator(`[data-task-detail="${downstream}"]`);
   await waitingDetail.getByText('Blocked', { exact: true }).waitFor();
+  // With the dashed ring drafts and blocked tasks share.
+  await waitingDetail.locator('[data-task-state-badge="Blocked"] [data-state-shape="pending"]').waitFor();
   const deps = waitingDetail.locator(`[data-task-deps="${downstream}"]`);
   await deps.locator('[data-task-waiting-count]').getByText('· waiting for 1').waitFor();
   assert.equal(await deps.locator('[data-task-waiting]').count(), 0, 'no line repeats the rows');

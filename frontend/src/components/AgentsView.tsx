@@ -34,7 +34,7 @@ import { AgentStatusBadge } from './PaneTitleBar';
 import { AGENTS } from './AgentIcon';
 import { ForgeBadge } from './ForgeBadge';
 import { getAnimations } from '../state/configDefaults';
-import { AGENT_DOT_VARIANT, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAgents } from '../lib/agentGroups';
+import { AGENT_SHAPE, AGENT_GROUP_LABELS, formatSince, groupAgents, summarizeAgents } from '../lib/agentGroups';
 import { formatCost, formatTokens, recentUsage } from '../lib/agentUsage';
 import { MirrorPane } from './MirrorPane';
 import { KeyHint } from './KeyHint';
@@ -54,6 +54,7 @@ import { NewDialog } from './tasks/NewDialog';
 import { NEW_LABELS, type NewKind, type NewRequest } from '../lib/newItem';
 import { cycleTabs, enterTabPanel, TABLIST } from '../lib/tabKeys';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
+import { shapeDot } from '../lib/stateShapes';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { ChatContext } from './ChatContext';
 import {
@@ -1054,10 +1055,9 @@ export function AgentsView({ route, send, request }: Props) {
           header={
             <HStack gap={2} vAlign="center">
               <StatusDot
-                variant={AGENT_DOT_VARIANT[group]}
+                {...shapeDot(AGENT_SHAPE[group])}
                 label={AGENT_GROUP_LABELS[group]}
                 isPulsing={animations && group === 'blocked'}
-                className="btm-agent-dot"
                 data-agent-state={group}
               />
               <Text type="label">{AGENT_GROUP_LABELS[group]}</Text>

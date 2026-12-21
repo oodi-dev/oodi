@@ -177,6 +177,10 @@ function checks(palette: Theme, base?: BaseTheme): Check[] {
   check('accent control', token('accent'), surfaces, 3);
   check('control border', token('border-emphasized'), surfaces, 3);
   check('secondary icon', token('icon-secondary'), { ...rows, ...states(neutral) }, 3);
+  // State shapes cut a neutral StatusDot's plate with its ink.
+  check('state shape', token('icon-secondary'), { ink: token('background-surface'), 'gray token': token('background-gray') }, 3);
+  // Amber in a blocked agent's yellow token.
+  check('needs you shape', token('text-warning'), { 'yellow token': token('background-yellow') }, 3);
   // The bars shift 3% toward the text over the body (toolbar opacity 0) or a surface (1); tabs are hovered and pressed.
   const frame = (fill: string) => mix(token(fill), token('text-primary'), 0.03);
   check(

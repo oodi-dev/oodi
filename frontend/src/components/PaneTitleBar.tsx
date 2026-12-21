@@ -1,6 +1,6 @@
-import type { AgentState, AgentStatus } from '../state/types';
+import type { AgentStatus } from '../state/types';
 import { dotVariant } from '../lib/notifications';
-import { Token, type TokenProps } from '@astryxdesign/core/Token';
+import { Token } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -13,6 +13,8 @@ import { User } from 'lucide-react';
 import { useStore } from '../state/store';
 import { getAnimations } from '../state/configDefaults';
 import { AGENTS } from './AgentIcon';
+import { AGENT_SHAPE, agentGroup } from '../lib/agentGroups';
+import { shapeDot } from '../lib/stateShapes';
 import { ForgeBadge } from './ForgeBadge';
 import type { PaneAlert, ForgeStatus } from '../generated/protocol';
 
@@ -225,14 +227,6 @@ export function OwnerToken({ name, tooltip = `Owned by ${name}` }: { name: strin
   );
 }
 
-const AGENT_TOKEN_COLORS: Record<Exclude<AgentState, 'unknown'>, TokenProps['color']> = {
-  blocked: 'yellow',
-  working: 'blue',
-  waiting: 'blue',
-  done: 'green',
-  idle: 'gray',
-};
-
 /** May truncate in narrow spaces; the tooltip has the full background work. */
 export function AgentStatusBadge({ status, className }: { status?: AgentStatus; className?: string }) {
   const animate = useStore((state) => getAnimations(state.config));
@@ -248,9 +242,19 @@ export function AgentStatusBadge({ status, className }: { status?: AgentStatus; 
   const token = (
     <Token
       size="sm"
-      color={AGENT_TOKEN_COLORS[status.state]}
+      // Amber only for what needs the user; the label says the rest.
+      color={status.state === 'blocked' ? 'yellow' : 'gray'}
       icon={agent && <Icon icon={agent.icon} size="xsm" label={agent.name} />}
       label={label}
+      endContent={
+        // The label names the state.
+        <StatusDot
+          {...shapeDot(AGENT_SHAPE[agentGroup(status.state)])}
+          label={status.state}
+          aria-hidden
+          isPulsing={animate && status.state === 'blocked'}
+        />
+      }
       className={clsx(animate && status.state === 'working' && 'btm-agent-shimmer', className)}
     />
   );

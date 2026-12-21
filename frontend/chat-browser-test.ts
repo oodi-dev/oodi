@@ -1132,6 +1132,9 @@ try {
     const waiting = surface(page, claude).locator('[data-chat-waiting]');
     await waiting.waitFor();
     assert.equal(await waiting.innerText(), 'Waiting on 1 shell');
+    // Gray, with the dashed ring of what resumes by itself.
+    assert.equal(await waiting.getAttribute('data-color'), 'gray');
+    await waiting.locator('[data-state-shape="pending"]').waitFor();
     await waitState(page, claude, 'waiting');
     const listed = (await (await page.request.get(`${url}/api/agents`)).json()) as {
       pane_id: string;

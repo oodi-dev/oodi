@@ -1176,6 +1176,10 @@ try {
           inside(tile.querySelector<HTMLElement>('[data-agent-actions]')!, 28, 28) &&
           inside(state, 1, 1) &&
           state.innerText.includes('working') &&
+          // A token keeps its filled working dot in view.
+          (!state.querySelector('.astryx-token') ||
+            (state.querySelector('[data-state-shape]')?.getAttribute('data-state-shape') === 'working' &&
+              inside(state.querySelector<HTMLElement>('[data-state-shape]')!, 1, 1))) &&
           [state, ...state.querySelectorAll('*')].every((el) => el.scrollWidth <= el.clientWidth + 1)
         );
       });

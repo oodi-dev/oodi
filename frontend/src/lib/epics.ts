@@ -8,6 +8,7 @@ import type {
   Workspace,
 } from '../generated/protocol';
 import { mergeable, needsYouCount } from './tasks';
+import type { StateShape } from './stateShapes';
 
 /** Where an epic stands: open while a task is unfinished, idle once all finished (or before it has any). */
 export type EpicStatus = 'open' | 'idle' | 'closed';
@@ -70,6 +71,9 @@ export function epicStatus(epic: Pick<EpicView, 'state'>, tasks: Task[]): EpicSt
 }
 
 export const EPIC_STATUS_LABELS: Record<EpicStatus, string> = { open: 'Open', idle: 'Idle', closed: 'Closed' };
+
+/** Open while tasks run; a ring once idle or closed. */
+export const EPIC_SHAPE: Record<EpicStatus, StateShape> = { open: 'working', idle: 'done', closed: 'done' };
 
 /** Tasks that wait for the user. */
 export const needsYou = needsYouCount;

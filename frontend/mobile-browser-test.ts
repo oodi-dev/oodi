@@ -645,6 +645,27 @@ try {
   assert.equal(await shown(), 1);
   await until(() => owners.at(-1) === false, 'the pane shown by the minimap kept the other size');
   viewer.close();
+  // Agents show their state shapes on the map, in its buttons' names too, on the active fill and the other.
+  const agentStatus = (pane: string, state: string) =>
+    api(`/api/panes/${pane}/agent-status`, { method: 'POST', body: JSON.stringify({ state, agent: 'claude' }) });
+  const second = await activePane();
+  for (const [pane, state, shape] of [
+    [first, 'working', 'working'],
+    [second, 'waiting', 'pending'],
+  ]) {
+    assert((await agentStatus(pane, state)).ok);
+    const button = minimap.getByRole('button', { name: new RegExp(`, agent ${state}$`) });
+    await button.locator(`[data-state-shape="${shape}"]`).waitFor();
+    assert.equal(await button.getAttribute('aria-current'), pane === second ? 'true' : null);
+    // The shape is the number's color on the button's fill.
+    const [dot, number] = await button.evaluate((el) => [
+      getComputedStyle(el.querySelector('[data-state-shape]')!).backgroundColor,
+      getComputedStyle(el.querySelector('span')!).color,
+    ]);
+    assert.equal(dot, number);
+  }
+  for (const pane of [first, second])
+    assert((await api(`/api/panes/${pane}/agent-status`, { method: 'DELETE' })).ok);
   const zoomed = (await sessionWindows()).some((window) => window.zoomed_pane);
   assert(!zoomed, 'the narrow layout must not zoom on the server');
   // Landscape phones also show one pane, with the minimap.
