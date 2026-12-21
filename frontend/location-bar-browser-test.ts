@@ -79,7 +79,7 @@ const shot = async (page: Page, name: string) => {
 const openMenu = async (page: Page, crumb: string) => {
   await trail(page).locator(`[data-location-crumb="${crumb}"] button`).click();
   const menu = page.getByRole('menu');
-  await menu.waitFor();
+  await page.locator('[role="menu"]:focus-within').waitFor();
   return menu;
 };
 const prefix = async (page: Page, key: string) => {
@@ -251,6 +251,10 @@ try {
     assert.equal(await menu.getByRole('menuitemradio').count(), 2);
     await shot(page, 'pane-menu');
     await menu.getByRole('menuitem', { name: /All sessions/ }).locator('kbd').last().waitFor();
+    await page.locator('[role="menu"]:focus-within').waitFor();
+    await prefix(page, '>');
+    await settled(page);
+    assert.equal(await page.locator('[role="menu"]:focus-within').count(), 1, 'repeating > keeps the menu open and focused');
     await menu.getByRole('menuitemradio').nth(1).click();
     await poll(async () => (await crumbs(page)).at(-1) === '.1', { message: 'picking a pane never selected it' });
     assert.match(new URL(page.url()).pathname, /^\/s\/alpha\/w\/dev$/);
@@ -525,7 +529,6 @@ try {
     const task = await openMenu(page, `task:${taskId}`);
     await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
     assert.equal(await task.locator('kbd').count(), 0);
-    await page.locator('[role="menu"]:focus-within').waitFor();
     await page.keyboard.press('Escape');
     await task.waitFor({ state: 'hidden' });
     await page.locator('[data-pane-id]:visible').first().click();

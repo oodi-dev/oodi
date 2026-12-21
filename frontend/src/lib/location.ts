@@ -188,6 +188,7 @@ export function openLastStepMenu(): boolean {
   const trigger = document.querySelector<HTMLElement>(
     '[data-location-bar] nav li[data-location-crumb]:last-child button[aria-haspopup="menu"]',
   );
-  trigger?.click();
-  return !!trigger;
+  if (!trigger) return false;
+  if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+  return true;
 }
