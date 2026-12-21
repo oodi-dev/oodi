@@ -125,4 +125,6 @@ export interface LayoutRect {
   height: number;
   /** Where the box animates from, when a layout change moved it (`lib/paneMotion.ts`). */
   from?: { top: number; left: number; width: number; height: number };
+  /** The pane shows zoomed: filling its window, or shrinking back from it. */
+  zoomed?: boolean;
 }

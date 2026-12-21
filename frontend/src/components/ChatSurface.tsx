@@ -89,7 +89,7 @@ import { searchPaths } from '../lib/nativeEditor/quickOpen';
 import { usePaneMotion } from '../lib/paneMotion';
 import { isTouchPrimary, PHONE_QUERY, TOUCH_QUERY } from '../lib/touch';
 import { windowAttended } from '../lib/windowAttention';
-import { paneRectStyle } from '../state/layout';
+import { ZOOMED_Z, paneRectStyle } from '../state/layout';
 import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
@@ -173,7 +173,8 @@ export function ChatSurface({
   minimap?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  usePaneMotion(rootRef, rect);
+  const contentRef = useRef<HTMLDivElement>(null);
+  usePaneMotion(rootRef, rect, contentRef);
   const { view, connected, loaded } = useChat(paneId);
   const canSend = connected && !!view?.live;
   // The pause the banner shows: its buttons act on that one only.
@@ -227,8 +228,6 @@ export function ChatSurface({
       ref={rootRef}
       data-chat-pane={paneId}
       data-pane-tinted={inactive || undefined}
-      // The container the header's @max-* classes measure.
-      className="@container"
       inert={!visible}
       aria-hidden={!visible}
       onFocusCapture={(event) => {
@@ -260,9 +259,7 @@ export function ChatSurface({
         position: 'absolute',
         ...paneRectStyle(rect),
         borderTop: `2px solid ${zoomed ? theme.magenta : (inactive === undefined ? focused : !inactive) ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
-        zIndex: 31,
-        display: 'flex',
-        flexDirection: 'column',
+        zIndex: zoomed ? ZOOMED_Z + 1 : 31,
         overflow: 'hidden',
         visibility: visible ? undefined : 'hidden',
         background: theme.background,
@@ -271,191 +268,194 @@ export function ChatSurface({
         ['--btm-chat-background' as string]: theme.background,
       }}
     >
-      <HStack gap={2} vAlign="start" wrap="wrap" className="shrink-0 gap-y-1 px-2 py-1" data-chat-header>
-        {/* Normally the logo wraps with the menus. In narrow panes it shares the actions row. */}
-        <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 @max-3xs:contents">
-          {meta && <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} className="shrink-0 self-center" />}
-          <Text weight="semibold" maxLines={1} className="@max-sm:hidden">
-            {cliLabel(agent)}
-          </Text>
-          <HStack
-            gap={2}
-            vAlign="center"
-            wrap="wrap"
-            className="order-last w-full gap-y-1 @3xs:contents [&>*]:max-w-full [&>*]:shrink-0"
-          >
-            {view && (
-              <ModelMenu
-                view={view}
-                canSend={canSend}
-                onPick={(model) => connection.send({ type: 'set_model', model })}
-              />
-            )}
-            {(efforts.length > 0 || effort) && (
-              <DropdownMenu
-                button={{
-                  label: effortLabel(effort),
-                  size: 'sm',
-                  variant: 'ghost',
-                  isDisabled: !canSend || !efforts.length,
-                }}
-                items={effortItems(effort, efforts, pickEffort)}
-              />
-            )}
-            {view && view.info.modes.length > 0 && (
-              <DropdownMenu
-                button={{ label: modeLabel(view), size: 'sm', variant: 'ghost', isDisabled: !canSend }}
-                items={view.info.modes.map((mode) => ({
-                  label: mode.name,
-                  onClick: () => connection.send({ type: 'set_mode', mode: mode.id }),
-                }))}
-              />
-            )}
-            <StateToken view={view} connected={connected} />
-            {/* Apart from each other, as each has its own " · ". */}
-            {view && (view.context || view.totals.input + view.totals.output > 0) && (
-              <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
-                {view.context && <ChatContext context={view.context} />}
-                {view.totals.input + view.totals.output > 0 && (
-                  <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
-                    {shortCount(view.totals.input + view.totals.output)} tokens
-                    {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
-                  </Text>
-                )}
-              </HStack>
-            )}
+      {/* Held at its final size while the box moves; the container the header's @max-* classes measure. */}
+      <div ref={contentRef} className="@container absolute inset-0 flex flex-col">
+        <HStack gap={2} vAlign="start" wrap="wrap" className="shrink-0 gap-y-1 px-2 py-1" data-chat-header>
+          {/* Normally the logo wraps with the menus. In narrow panes it shares the actions row. */}
+          <HStack gap={2} vAlign="center" wrap="wrap" className="min-w-0 flex-1 gap-y-1 @max-3xs:contents">
+            {meta && <Icon icon={meta.logo} size="sm" label={cliLabel(agent)} className="shrink-0 self-center" />}
+            <Text weight="semibold" maxLines={1} className="@max-sm:hidden">
+              {cliLabel(agent)}
+            </Text>
+            <HStack
+              gap={2}
+              vAlign="center"
+              wrap="wrap"
+              className="order-last w-full gap-y-1 @3xs:contents [&>*]:max-w-full [&>*]:shrink-0"
+            >
+              {view && (
+                <ModelMenu
+                  view={view}
+                  canSend={canSend}
+                  onPick={(model) => connection.send({ type: 'set_model', model })}
+                />
+              )}
+              {(efforts.length > 0 || effort) && (
+                <DropdownMenu
+                  button={{
+                    label: effortLabel(effort),
+                    size: 'sm',
+                    variant: 'ghost',
+                    isDisabled: !canSend || !efforts.length,
+                  }}
+                  items={effortItems(effort, efforts, pickEffort)}
+                />
+              )}
+              {view && view.info.modes.length > 0 && (
+                <DropdownMenu
+                  button={{ label: modeLabel(view), size: 'sm', variant: 'ghost', isDisabled: !canSend }}
+                  items={view.info.modes.map((mode) => ({
+                    label: mode.name,
+                    onClick: () => connection.send({ type: 'set_mode', mode: mode.id }),
+                  }))}
+                />
+              )}
+              <StateToken view={view} connected={connected} />
+              {/* Apart from each other, as each has its own " · ". */}
+              {view && (view.context || view.totals.input + view.totals.output > 0) && (
+                <HStack gap={3} vAlign="center" wrap="wrap" className="ml-auto mr-1 gap-y-1 @max-sm:hidden">
+                  {view.context && <ChatContext context={view.context} />}
+                  {view.totals.input + view.totals.output > 0 && (
+                    <Text size="sm" color="secondary" hasTabularNumbers maxLines={1} data-chat-usage>
+                      {shortCount(view.totals.input + view.totals.output)} tokens
+                      {view.totals.cost > 0 && ` · $${view.totals.cost.toFixed(2)}`}
+                    </Text>
+                  )}
+                </HStack>
+              )}
+            </HStack>
+          </HStack>
+          <HStack gap={1} vAlign="center" hAlign="end" wrap="wrap" className="ml-auto max-w-full shrink-0">
+            <ToggleButton
+              label="Render LaTeX"
+              tooltip="Render LaTeX"
+              size="sm"
+              icon={<Sigma />}
+              isIconOnly
+              isPressed={math}
+              onPressedChange={(on) => useStore.getState().setChatMath(paneId, on)}
+            />
+            <IconButton
+              label="Show the terminal"
+              tooltip="Show the terminal"
+              size="sm"
+              variant="ghost"
+              icon={<SquareTerminal />}
+              onClick={() => useStore.getState().toggleChat(paneId, false)}
+            />
+            <DropdownMenu
+              hasChevron={false}
+              alignment="end"
+              renderTrigger={(props) => (
+                <IconButton
+                  label="Chat actions"
+                  tooltip="Chat actions"
+                  size="sm"
+                  variant="ghost"
+                  icon={<Ellipsis />}
+                  {...props}
+                />
+              )}
+              items={[
+                {
+                  label: taskAgent ? 'Continue in the TUI (after its task)' : 'Continue in the TUI',
+                  isDisabled: !canSend || !view?.sessionId || taskAgent,
+                  onClick: () => connection.send({ type: 'continue_in_tui' }),
+                },
+                {
+                  label: 'End the chat',
+                  isDisabled: !canSend,
+                  onClick: () => connection.send({ type: 'stop' }),
+                },
+                {
+                  label: 'End the chat and close the pane',
+                  isDisabled: !connected,
+                  onClick: () => connection.send({ type: 'close' }),
+                },
+              ]}
+            />
           </HStack>
         </HStack>
-        <HStack gap={1} vAlign="center" hAlign="end" wrap="wrap" className="ml-auto max-w-full shrink-0">
-          <ToggleButton
-            label="Render LaTeX"
-            tooltip="Render LaTeX"
-            size="sm"
-            icon={<Sigma />}
-            isIconOnly
-            isPressed={math}
-            onPressedChange={(on) => useStore.getState().setChatMath(paneId, on)}
+        {view?.plan && <PlanCard entries={view.plan} />}
+        {loaded && view?.pause && (
+          <Banner
+            status="warning"
+            container="section"
+            title={`Usage limit reached · resumes at ${resumeTime(view.pause.resumes_at)}`}
+            description={
+              view.pause.resets_at === null ? 'The reset time is unknown, so oodi tries every 30 minutes.' : undefined
+            }
+            data-chat-pause
+            endContent={
+              <HStack gap={2}>
+                <Button
+                  label="Resume now"
+                  size="sm"
+                  isDisabled={!connected}
+                  onClick={() => connection.send({ type: 'resume_now', seq: pauseSeq })}
+                />
+                <Button
+                  label="Don't resume"
+                  size="sm"
+                  variant="ghost"
+                  isDisabled={!connected}
+                  onClick={() => connection.send({ type: 'dont_resume', seq: pauseSeq })}
+                />
+              </HStack>
+            }
           />
-          <IconButton
-            label="Show the terminal"
-            tooltip="Show the terminal"
-            size="sm"
-            variant="ghost"
-            icon={<SquareTerminal />}
-            onClick={() => useStore.getState().toggleChat(paneId, false)}
+        )}
+        {loaded && view && !view.live && (
+          <Banner
+            status="info"
+            container="section"
+            title="The agent isn't running"
+            description={view.sessionId ? 'Resume continues its session.' : undefined}
+            endContent={
+              view.sessionId ? (
+                <Button
+                  label="Resume"
+                  size="sm"
+                  isDisabled={!connected}
+                  onClick={() => connection.send({ type: 'resume' })}
+                />
+              ) : undefined
+            }
           />
-          <DropdownMenu
-            hasChevron={false}
-            alignment="end"
-            renderTrigger={(props) => (
-              <IconButton
-                label="Chat actions"
-                tooltip="Chat actions"
-                size="sm"
-                variant="ghost"
-                icon={<Ellipsis />}
-                {...props}
-              />
-            )}
-            items={[
-              {
-                label: taskAgent ? 'Continue in the TUI (after its task)' : 'Continue in the TUI',
-                isDisabled: !canSend || !view?.sessionId || taskAgent,
-                onClick: () => connection.send({ type: 'continue_in_tui' }),
-              },
-              {
-                label: 'End the chat',
-                isDisabled: !canSend,
-                onClick: () => connection.send({ type: 'stop' }),
-              },
-              {
-                label: 'End the chat and close the pane',
-                isDisabled: !connected,
-                onClick: () => connection.send({ type: 'close' }),
-              },
-            ]}
-          />
-        </HStack>
-      </HStack>
-      {view?.plan && <PlanCard entries={view.plan} />}
-      {loaded && view?.pause && (
-        <Banner
-          status="warning"
-          container="section"
-          title={`Usage limit reached · resumes at ${resumeTime(view.pause.resumes_at)}`}
-          description={
-            view.pause.resets_at === null ? 'The reset time is unknown, so oodi tries every 30 minutes.' : undefined
-          }
-          data-chat-pause
-          endContent={
-            <HStack gap={2}>
-              <Button
-                label="Resume now"
-                size="sm"
-                isDisabled={!connected}
-                onClick={() => connection.send({ type: 'resume_now', seq: pauseSeq })}
-              />
-              <Button
-                label="Don't resume"
-                size="sm"
-                variant="ghost"
-                isDisabled={!connected}
-                onClick={() => connection.send({ type: 'dont_resume', seq: pauseSeq })}
-              />
+        )}
+        <Transcript
+          paneId={paneId}
+          view={view}
+          loaded={loaded}
+          canSend={canSend}
+          math={math}
+          openPath={openPath}
+          composer={
+            // The same tree with or without the map, so the composer keeps its state and focus.
+            <HStack gap={2} vAlign="end" data-chat-composer-row>
+              <div className="min-w-0 flex-1">
+                <Composer
+                  key={chat.id}
+                  chatId={chat.id}
+                  view={view}
+                  connected={connected}
+                  visible={active}
+                  phone={phone}
+                  mobileInput={mobileInput}
+                  root={root}
+                  inputRef={inputRef}
+                  suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
+                  onSend={(text, images, delivery) => connection.send({ type: 'prompt', text, images, delivery })}
+                  onStop={() => connection.send({ type: 'interrupt' })}
+                  taskAgent={taskAgent}
+                  onClose={(onError) => connection.closePane(onError)}
+                />
+              </div>
+              {minimap}
             </HStack>
           }
         />
-      )}
-      {loaded && view && !view.live && (
-        <Banner
-          status="info"
-          container="section"
-          title="The agent isn't running"
-          description={view.sessionId ? 'Resume continues its session.' : undefined}
-          endContent={
-            view.sessionId ? (
-              <Button
-                label="Resume"
-                size="sm"
-                isDisabled={!connected}
-                onClick={() => connection.send({ type: 'resume' })}
-              />
-            ) : undefined
-          }
-        />
-      )}
-      <Transcript
-        paneId={paneId}
-        view={view}
-        loaded={loaded}
-        canSend={canSend}
-        math={math}
-        openPath={openPath}
-        composer={
-          // The same tree with or without the map, so the composer keeps its state and focus.
-          <HStack gap={2} vAlign="end" data-chat-composer-row>
-            <div className="min-w-0 flex-1">
-              <Composer
-                key={chat.id}
-                chatId={chat.id}
-                view={view}
-                connected={connected}
-                visible={active}
-                phone={phone}
-                mobileInput={mobileInput}
-                root={root}
-                inputRef={inputRef}
-                suggestion={config?.chat_prompt_suggestions === false ? null : (view?.suggestion ?? null)}
-                onSend={(text, images, delivery) => connection.send({ type: 'prompt', text, images, delivery })}
-                onStop={() => connection.send({ type: 'interrupt' })}
-                taskAgent={taskAgent}
-                onClose={(onError) => connection.closePane(onError)}
-              />
-            </div>
-            {minimap}
-          </HStack>
-        }
-      />
+      </div>
     </div>
   );
 }

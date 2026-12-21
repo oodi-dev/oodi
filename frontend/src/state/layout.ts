@@ -155,6 +155,12 @@ export function computeRectsAndDividers(
  */
 export const PANE_GAP = '1px';
 
+/**
+ * A zoomed pane's layer, over the other panes' surfaces (30, chats 31) and
+ * dividers (32), which its motion shows; its own surfaces take the next.
+ */
+export const ZOOMED_Z = 33;
+
 /** A pane's hairline, drawn in the gap around it; the pane area clips the outer edges. */
 export const PANE_HAIRLINE = `0 0 0 ${PANE_GAP} var(--color-border)`;
 

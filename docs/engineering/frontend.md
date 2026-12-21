@@ -348,6 +348,23 @@ window goes, the tile now in its slot (or the last) takes it. On open and
 when the selected ID or slot changes, the whole card scrolls into view
 before the zoom measures its thumbnail. Other updates preserve manual scrolling.
 
+Pane motion (`useLayoutMotion`, `lib/paneMotion.ts`) animates splits,
+closes, layout cycles, and zoom with the theme's `--duration-medium-min` and
+`--ease-standard`, and not at all with reduced motion or `animations = false`.
+Any change of the shown window's `zoomed_pane` (any tab, the CLI) grows the
+pane's box from its layout rect to the whole window (`rect.zoomed`, raised to
+`ZOOMED_Z`) while the other panes show until it settles; unzooming shrinks
+it back with them shown, keeping the magenta line and hiding dividers until
+it settles (`settling`). The moving terminal box is opaque (theme
+background); with terminal transparency the other panes hide during the
+motion instead, as they'd show through. Neovim, VS Code, and the browser are
+revealed by a clip, so `ZoomFrame` (`SessionPane`) moves a background under
+them and the zoom line above. Pinned surface rects drop a consumed `from`,
+so showing a surface again replays nothing. Window and session switches,
+drags, and the one-pane view (`useOnePane`) don't animate; entering it
+cancels running motions. A motion's `box()` is null once it finishes or is
+canceled, so the next one starts from layout, not from the new rect.
+
 Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
 `CommandPalette` over every level of the ladder: epics, tasks, live
 workspaces, sessions and their plain windows, and agent panes. A result shows

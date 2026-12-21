@@ -15,54 +15,83 @@ interface Options {
   /** The shown window; null while its session is hidden. */
   windowId: string | null;
   layout: LayoutNode | undefined;
-  zoomed: boolean;
+  /** The pane filling the window (`filledBy`): zoomed, or the one a one-pane view shows. */
+  filled: string | null;
+  /** Narrow screens and phones, where only one pane shows (`useOnePane`). */
+  onePane: boolean;
   rects: LayoutRect[];
   /** The pane area, whose boxes' animations decide when it has settled. */
   containerRef: RefObject<HTMLDivElement | null>;
 }
 
+const FULL: Bounds = { top: 0, left: 0, width: 100, height: 100 };
+
 /**
  * Layout motion for the shown window. When its layout changes (a split, a
  * close, a layout cycle), each rect gets the one it moves `from`, which
  * `usePaneMotion` animates; new panes grow from the outer edge of their split,
- * and closed ones leave a box shrinking back to it. Window switches, drags,
- * and zoom don't animate. `settling` holds while boxes move, when dividers
- * would sit ahead of the edges they move.
+ * and closed ones leave a box shrinking back to it. Zooming grows the pane's
+ * box to fill the window, and unzooming shrinks it back, with the window's
+ * other panes shown until it settles; the filled pane's rect is the window,
+ * and it and an unzooming pane are `zoomed`. Window switches, drags, and the
+ * one-pane view don't animate. `settling` holds while boxes move, when
+ * dividers would sit ahead of the edges they move.
  */
-export function useLayoutMotion({ windowId, layout, zoomed, rects, containerRef }: Options) {
+export function useLayoutMotion({ windowId, layout, filled, onePane, rects, containerRef }: Options) {
   // The shown window's layout and rects as last committed, to animate from.
   const shownRef = useRef<{
     windowId: string;
     layoutKey: string;
     layout: LayoutNode;
     rects: Map<string, LayoutRect>;
+    filled: string | null;
+    onePane: boolean;
   } | null>(null);
   const [ghosts, setGhosts] = useState<PaneGhost[]>([]);
-  // The window whose boxes are still moving.
-  const [settling, setSettling] = useState<string | null>(null);
+  // The last motion: its window, the pane it unzooms, and whether boxes still move.
+  const [motionState, setMotionState] = useState<{
+    windowId: string;
+    unzooming: string | null;
+    moving: boolean;
+  } | null>(null);
   const motion = useRef(0);
 
   const layoutKey = layout ? JSON.stringify(layout) : '';
   const prev = shownRef.current;
-  const moved =
-    windowId !== null &&
-    !!layout &&
-    !zoomed &&
-    prev !== null &&
-    prev.windowId === windowId &&
-    prev.layoutKey !== layoutKey;
+  const same = windowId !== null && !!layout && prev !== null && prev.windowId === windowId;
+  const layoutMoved = same && !filled && !prev.filled && prev.layoutKey !== layoutKey;
+  const zoomMoved = same && !onePane && !prev.onePane && prev.filled !== filled;
+  const moved = layoutMoved || zoomMoved;
+  // The one-pane view drops any motion still running.
+  const last = !onePane && motionState?.windowId === windowId ? motionState : null;
+  // Raised over the other panes, with the zoom line, until it settles.
+  const unzooming = zoomMoved ? (filled ? null : prev.filled) : (last?.moving && !filled && last.unzooming) || null;
+  const targets = rects.map((rect) =>
+    rect.paneId === filled
+      ? { ...FULL, paneId: rect.paneId, zoomed: true }
+      : rect.paneId === unzooming
+        ? { ...rect, zoomed: true }
+        : rect,
+  );
   const moving = moved
-    ? rects.map((rect) => {
+    ? targets.map((rect) => {
         const was = prev.rects.get(rect.paneId);
         // Geometry only: a rect's own `from` would chain every earlier one.
-        const from = was ? bounds(was) : collapsedRect(layout, rect.paneId, rect);
+        const from = was ? bounds(was) : filled ? null : collapsedRect(layout, rect.paneId, rect);
         return from && !sameBounds(from, rect) ? { ...rect, from } : rect;
       })
-    : rects;
+    : targets;
   const rectByPane = new Map(moving.map((r) => [r.paneId, r]));
 
   useLayoutEffect(() => {
-    if (moved && prev) {
+    if (onePane && prev && !prev.onePane) {
+      // Their targets may not change (a zoomed pane fills the window either way).
+      for (const animation of document.getAnimations()) {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        if (animation.id === PANE_MOTION && !target?.hasAttribute('data-pane-ghost')) animation.cancel();
+      }
+    }
+    if (moved && prev && windowId !== null) {
       const closed = [...prev.rects.values()].flatMap((rect) => {
         if (rectByPane.has(rect.paneId)) return [];
         const to = collapsedRect(prev.layout, rect.paneId, bounds(rect));
@@ -74,30 +103,32 @@ export function useLayoutMotion({ windowId, layout, zoomed, rects, containerRef 
         (animation) => animation.id === PANE_MOTION,
       );
       const id = ++motion.current;
-      setSettling(animations.length > 0 ? windowId : null);
+      // A new object, so the panes this render showed for the motion rerender without it.
+      setMotionState({ windowId, unzooming, moving: animations.length > 0 });
       void Promise.all(animations.map((animation) => animation.finished.catch(() => {}))).then(() => {
-        if (motion.current === id) setSettling(null);
+        if (motion.current === id) setMotionState(null);
       });
     }
     shownRef.current =
-      windowId !== null && layout && !zoomed ? { windowId, layoutKey, layout, rects: rectByPane } : null;
+      windowId !== null && layout ? { windowId, layoutKey, layout, rects: rectByPane, filled, onePane } : null;
   });
 
   // Outlines belong to the window that closed them.
   useEffect(() => {
     setGhosts((current) => {
-      const kept = current.filter((ghost) => ghost.windowId === windowId && !zoomed);
+      const kept = current.filter((ghost) => ghost.windowId === windowId && !filled);
       return kept.length === current.length ? current : kept;
     });
-  }, [windowId, zoomed]);
+  }, [windowId, filled]);
   const removeGhost = useCallback((ghost: PaneGhost) => setGhosts((current) => current.filter((g) => g !== ghost)), []);
 
   return {
     rects: moving,
     rectByPane,
-    ghosts: ghosts.filter((ghost) => ghost.windowId === windowId && !zoomed),
+    ghosts: ghosts.filter((ghost) => ghost.windowId === windowId && !filled),
     removeGhost,
-    settling: settling !== null && settling === windowId,
+    // Until the effect learns whether any box moves.
+    settling: moved || !!last?.moving,
   };
 }
 

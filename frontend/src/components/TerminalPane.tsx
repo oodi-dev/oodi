@@ -6,7 +6,7 @@ import { AgentStatus, LayoutRect, ClientConfig } from '../state/types';
 import { ClientMessage } from '../protocol/messages';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { activeLineColor } from '../lib/astryx-theme';
-import { PANE_HAIRLINE, paneRectStyle } from '../state/layout';
+import { PANE_HAIRLINE, ZOOMED_Z, paneRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import { PANE_CORNER_INSET, PaneCorner, PaneTitleBar } from './PaneTitleBar';
 import { mix, withAlpha } from '../lib/chrome-colors';
@@ -382,7 +382,9 @@ export function TerminalPane({
         caretColor: 'transparent',
         // A zoomed pane fills the grid and must paint over the panes it covers
         // (which stay mounted).
-        zIndex: isZoomed ? 20 : undefined,
+        zIndex: isZoomed ? ZOOMED_Z : undefined,
+        // Opaque over the panes it moves across; transparent terminals hide them instead (`SessionPane`).
+        background: isZoomed && !allowTransparency ? (config?.theme ?? STARTUP_THEME).background : undefined,
       }}
     >
       {connection !== 'connected' && (slowConnection || connectionError) && (

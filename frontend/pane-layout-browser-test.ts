@@ -318,7 +318,10 @@ try {
   await motionPaused('pane-motion', `[data-pane-id="${left}"][style]`);
   await page.evaluate(() => ((window as any).__pauseMotion = null));
   const paused = await width(left);
-  assert(paused > beforeCancel + 50 && paused < fullWidth - 50, `paused mid-motion at ${paused} (${beforeCancel}–${fullWidth})`);
+  assert(
+    paused > beforeCancel + 50 && paused < fullWidth - 50,
+    `paused mid-motion at ${paused} (${beforeCancel}–${fullWidth})`,
+  );
   // Right after the commit that adds a pane, its animations have started.
   const interrupted = box(left).evaluate(
     (el) =>
@@ -384,6 +387,189 @@ try {
   await settled();
   console.log('PASS a slow pane connection shows its label');
 
+  // Zoom grows the box to fill the window over the other panes, which show
+  // until it settles, and unzooming shrinks it back; the terminal resizes once
+  // each way, dividers stay hidden, and the zoom line shows throughout.
+  const setAnimations = async (on: boolean) => {
+    await page.evaluate(async (on) => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      useStore.getState().controlSendFn({ type: 'update_config', update: { animations: on } });
+    }, on);
+    await waitForAsync(
+      page,
+      async (on) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        return (useStore.getState().config.animations !== false) === on;
+      },
+      on,
+    );
+  };
+  const zoomedPane = () =>
+    page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const session = useStore.getState().allSessions[0];
+      return (session.windows[session.active_window].zoomed_pane ?? null) as string | null;
+    });
+  const toggleZoom = async (on: boolean) => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('z');
+    await waitForAsync(
+      page,
+      async (on) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        const session = useStore.getState().allSessions[0];
+        return !!session.windows[session.active_window].zoomed_pane === on;
+      },
+      on,
+    );
+  };
+  const shows = (id: string) => box(id).evaluate((el) => getComputedStyle(el).display !== 'none');
+  const dividers = () => page.locator('[style*="col-resize"]').count();
+  const line = (id: string) =>
+    box(id)
+      .locator('[data-pane-line]')
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+  await settled();
+  const zoomPane = await newWindow();
+  const zoomFull = await width(zoomPane);
+  await split('%');
+  await settled();
+  const zoomOther = (await shown()).panes.find((id) => id !== zoomPane)!;
+  await box(zoomPane).locator('[data-pane-terminal]').click();
+  const zoomHalf = await width(zoomPane);
+  const activeLine = await line(zoomPane);
+  await countResizes(zoomPane);
+  await pauseNext('pane-motion', 0.1);
+  await toggleZoom(true);
+  await motionPaused('pane-motion', `[data-pane-id="${zoomPane}"][style]`);
+  const growing = await width(zoomPane);
+  assert(
+    growing > zoomHalf + 50 && growing < zoomFull - 50,
+    `zooming grows the box: ${growing} (${zoomHalf}–${zoomFull})`,
+  );
+  assert(await shows(zoomOther), 'the other pane shows while the box grows');
+  assert.equal(await dividers(), 0, 'no divider while zooming');
+  const zoomLine = await line(zoomPane);
+  assert.notEqual(zoomLine, activeLine, 'the zoom line shows from the start');
+  await resumeMotion();
+  await settled();
+  await page.waitForFunction(
+    (id) => !!document.querySelector(`[data-pane-id="${id}"][style*="display: none"]`),
+    zoomOther,
+  );
+  assert.equal(Math.round(await width(zoomPane)), Math.round(zoomFull));
+  assert.equal(await resizes(zoomPane), 1, 'zooming resizes the terminal once');
+  await countResizes(zoomPane);
+  await pauseNext('pane-motion', 0.1);
+  await toggleZoom(false);
+  await motionPaused('pane-motion', `[data-pane-id="${zoomPane}"][style]`);
+  const shrinking = await width(zoomPane);
+  assert(shrinking > zoomHalf + 50 && shrinking < zoomFull - 50, `unzooming shrinks the box: ${shrinking}`);
+  assert(await shows(zoomOther), 'the other pane shows around the shrinking box');
+  // The box is opaque over the pane it still covers, as hit testing has it.
+  const otherTerminal = (await box(zoomOther).locator('[data-pane-terminal]').boundingBox())!;
+  const underBox = { x: otherTerminal.x, y: otherTerminal.y, width: 80, height: 16 };
+  const covered = await page.screenshot({ clip: underBox });
+  assert.equal(
+    await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('[data-pane-id]')?.getAttribute('data-pane-id'),
+      [underBox.x + 4, underBox.y + 4],
+    ),
+    zoomPane,
+  );
+  assert.equal(await dividers(), 0, 'no divider until unzooming settles');
+  assert.equal(await line(zoomPane), zoomLine, 'the zoom line shows until the end');
+  await resumeMotion();
+  await settled();
+  assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
+  assert(!covered.equals(await page.screenshot({ clip: underBox })), 'the shrinking box covers the other pane');
+  assert.equal(await resizes(zoomPane), 1, 'unzooming resizes the terminal once');
+  assert.equal(await dividers(), 1, 'the divider returns once settled');
+  assert.equal(await line(zoomPane), activeLine);
+  console.log('PASS zoom grows the box over the other panes and unzooming shrinks it, resizing the terminal once');
+
+  // Zooming again mid-motion reverses from where the box shows.
+  await pauseNext('pane-motion', 0.1);
+  await toggleZoom(true);
+  await motionPaused('pane-motion', `[data-pane-id="${zoomPane}"][style]`);
+  const reversing = await width(zoomPane);
+  // The next motion pauses where it starts.
+  await pauseNext('pane-motion', 0);
+  await toggleZoom(false);
+  await page.waitForFunction(
+    (selector) =>
+      document
+        .querySelector(selector)
+        ?.getAnimations()
+        .some((a) => a.id === 'pane-motion' && a.playState === 'paused' && a.currentTime === 0),
+    `[data-pane-id="${zoomPane}"][style]`,
+  );
+  const reversed = await width(zoomPane);
+  assert(Math.abs(reversed - reversing) < 2, `the reverse starts at ${reversed}, not ${reversing}`);
+  await resumeMotion();
+  await settled();
+  assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
+  assert(await shows(zoomOther));
+  console.log('PASS zooming mid-motion reverses from where the box shows');
+
+  // Crossing into the one-pane view mid-zoom drops the motion.
+  await pauseNext('pane-motion', 0.1);
+  await toggleZoom(true);
+  await motionPaused('pane-motion', `[data-pane-id="${zoomPane}"][style]`);
+  await page.evaluate(() => ((window as any).__pauseMotion = null));
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.waitForFunction(
+    (id) => !!document.querySelector(`[data-pane-id="${id}"][style*="display: none"]`),
+    zoomOther,
+  );
+  assert.equal(
+    await page.evaluate(
+      () => document.getAnimations().filter((a) => a.id === 'pane-motion' && a.playState !== 'finished').length,
+    ),
+    0,
+    'no motion runs in the one-pane view',
+  );
+  const stageWidth = await page.evaluate(
+    (id) => document.querySelector(`[data-pane-id="${id}"][style]`)!.parentElement!.getBoundingClientRect().width,
+    zoomPane,
+  );
+  assert(Math.abs((await width(zoomPane)) - stageWidth) < 2, 'the zoomed pane fills the window at once');
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await toggleZoom(false);
+  await settled();
+  assert.equal(Math.round(await width(zoomPane)), Math.round(zoomHalf));
+  console.log('PASS the one-pane view drops a running zoom motion');
+
+  // animations = false zooms at once.
+  await setAnimations(false);
+  await toggleZoom(true);
+  const motions = () => page.evaluate(() => document.getAnimations().filter((a) => a.id === 'pane-motion').length);
+  assert.equal(await motions(), 0);
+  await page.waitForFunction(
+    (id) => !!document.querySelector(`[data-pane-id="${id}"][style*="display: none"]`),
+    zoomOther,
+  );
+  assert.equal(Math.round(await width(zoomPane)), Math.round(zoomFull));
+  await toggleZoom(false);
+  assert.equal(await motions(), 0);
+  assert.equal(await zoomedPane(), null);
+  await setAnimations(true);
+  console.log('PASS animations = false zooms at once');
+
+  // Closing the zoomed pane unzooms and leaves the other shown, filling the window.
+  await box(zoomPane).locator('[data-pane-terminal]').click();
+  await toggleZoom(true);
+  await settled();
+  await page.keyboard.type('exit');
+  await page.keyboard.press('Enter');
+  await waitForAsync(page, (id) => !document.querySelector(`[data-pane-id="${id}"]`), zoomPane);
+  await settled();
+  await page.locator('[data-pane-ghost]').waitFor({ state: 'detached' });
+  assert(await shows(zoomOther), 'the other pane shows');
+  assert.equal(Math.round(await width(zoomOther)), Math.round(zoomFull));
+  assert.equal(await zoomedPane(), null);
+  console.log('PASS closing a zoomed pane leaves the other filling the window');
+
   // The recent windows view shrinks the shown window into its tile and grows the picked
   // one out of its own, keeping terminals: no new connection, replay, or resize.
   await settled();
@@ -420,7 +606,7 @@ try {
   const tile = (await page.locator(`[data-recent-window="${zoomed.windowId}"]`).boundingBox())!;
   const out = await zoomWidthAt(0.1);
   const end = await zoomWidthAt(0.999);
-  assert((await resumeMotion()) > 0, "the zoom plays on");
+  assert((await resumeMotion()) > 0, 'the zoom plays on');
   await settled();
   assert(
     out < fullStage.width - 50 && out > tile.width + 20,
@@ -541,35 +727,32 @@ try {
   console.log('PASS opening the recent windows view closes the file browser');
 
   // animations = false opens and closes it at once.
-  const setAnimations = (on: boolean) =>
-    page.evaluate(async (on) => {
-      const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().controlSendFn({ type: 'update_config', update: { animations: on } });
-    }, on);
   await setAnimations(false);
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().config.animations === false;
-  });
   await page.keyboard.press('Control+a');
   await page.keyboard.press('w');
   await recentWindows.waitFor();
   assert.equal(await stage.getAttribute('inert'), '');
-  assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'recent-windows-zoom').length), 0);
+  assert.equal(
+    await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'recent-windows-zoom').length),
+    0,
+  );
   await page.keyboard.press('Escape');
   await recentWindows.waitFor({ state: 'detached' });
   assert.equal(await stage.getAttribute('inert'), null);
   await setAnimations(true);
-  await waitForAsync(page, async () => {
-    const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().config.animations !== false;
-  });
   console.log('PASS animations = false opens and closes the recent windows view at once');
 
   // On narrow screens its tiles scroll, keeping the selected one in view.
   const narrowSession = (await shown()).sessionId;
   for (let i = 0; i < 4; i++)
-    assert((await page.request.post(`${url}/api/sessions/${narrowSession}/windows`, { headers: { Authorization: `Bearer ${token}` }, data: {} })).ok());
+    assert(
+      (
+        await page.request.post(`${url}/api/sessions/${narrowSession}/windows`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {},
+        })
+      ).ok(),
+    );
   await page.setViewportSize({ width: 600, height: 380 });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal');
   await page.keyboard.press('Control+a');
@@ -613,7 +796,14 @@ try {
     return useStore.getState().config.window_grid_count === 4;
   });
   for (let i = 0; i < 2; i++)
-    assert((await page.request.post(`${url}/api/sessions/${narrowSession}/windows`, { headers: { Authorization: `Bearer ${token}` }, data: {} })).ok());
+    assert(
+      (
+        await page.request.post(`${url}/api/sessions/${narrowSession}/windows`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {},
+        })
+      ).ok(),
+    );
   await terminalFocused();
   /** The tiles' windows in order, and the selected tile's slot. */
   const tiles = () =>
@@ -626,7 +816,9 @@ try {
       };
     });
   const closeWindow = async (id: string) => {
-    assert((await page.request.delete(`${url}/api/windows/${id}`, { headers: { Authorization: `Bearer ${token}` } })).ok());
+    assert(
+      (await page.request.delete(`${url}/api/windows/${id}`, { headers: { Authorization: `Bearer ${token}` } })).ok(),
+    );
     await page.waitForFunction((id) => !document.querySelector(`[data-recent-window="${id}"]`), id);
   };
   const pickWith = async (key: string) => {
@@ -657,7 +849,10 @@ try {
   assert.equal(surviving.ids.length, 4);
   assert.equal(surviving.selected, 3);
   await closeWindow(surviving.ids[1]!);
-  await waitForAsync(page, async () => document.querySelectorAll('[data-recent-windows] [data-recent-window]').length === 4);
+  await waitForAsync(
+    page,
+    async () => document.querySelectorAll('[data-recent-windows] [data-recent-window]').length === 4,
+  );
   const moved = await tiles();
   assert.equal(moved.ids[2], surviving.ids[3]);
   assert.equal(moved.selected, 2, 'the selected window keeps its highlight in its new slot');
@@ -721,7 +916,10 @@ try {
   await page.keyboard.press('w');
   await recentWindows.waitFor();
   assert.equal(await stage.getAttribute('inert'), '');
-  assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'recent-windows-zoom').length), 0);
+  assert.equal(
+    await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'recent-windows-zoom').length),
+    0,
+  );
   await page.keyboard.press('Escape');
   await recentWindows.waitFor({ state: 'detached' });
   assert.equal(await stage.getAttribute('inert'), null);

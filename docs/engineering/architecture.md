@@ -79,8 +79,9 @@ When the shown window's layout changes, `useLayoutMotion` gives each rect the
 one it moves `from` (new panes grow from the outer edge of their split, closed
 ones leave a box shrinking to it, dropped when their window isn't shown), and
 `lib/paneMotion.ts` animates boxes with the Web Animations API: a pane's
-terminal is held at its final size and surfaces over panes are revealed by a
-clip, so contents resize once. A change mid-motion starts from where the box
+terminal, chat, or editor is held at its final size and Neovim, VS Code, and
+the browser are revealed by a clip, so contents resize once. Zoom animates
+too (see the frontend guide). A change mid-motion starts from where the box
 shows; dividers take no input until boxes settle. **After changing Rust wire types, run `just protocol`.** Test-only `ts-rs`
 derives generate `frontend/src/generated/protocol.ts`; frontend aliases preserve
 existing import names. The generated layout is a discriminated union.

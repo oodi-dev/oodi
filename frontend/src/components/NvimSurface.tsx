@@ -9,7 +9,7 @@ import { ClientConfig, LayoutRect } from '../state/types';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
 import { activeLineColor } from '../lib/astryx-theme';
-import { surfaceRectStyle } from '../state/layout';
+import { ZOOMED_Z, surfaceRectStyle } from '../state/layout';
 import { usePaneMotion } from '../lib/paneMotion';
 import {
   getCursorAnimationDuration,
@@ -621,7 +621,7 @@ export function NvimSurface({
         ...surfaceRectStyle(rect),
         // Mirrors TerminalPane's focus line.
         borderTop: `2px solid ${zoomed ? theme.magenta : focused ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
-        zIndex: 30,
+        zIndex: zoomed ? ZOOMED_Z + 1 : 30,
         overflow: 'hidden',
         visibility: visible ? undefined : 'hidden',
         background: transparent ? 'transparent' : theme.background,
