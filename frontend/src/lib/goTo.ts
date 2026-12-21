@@ -92,7 +92,7 @@ export interface GoToData {
   epics: EpicView[];
   tasks: Task[];
   workspaces: Workspace[];
-  /** In the switcher's session sort. */
+  /** In `session-sort` order. */
   sessions: SessionSnapshot[];
   agentPanes: Set<string>;
   /** Team members' names by ID, for pane owners. */

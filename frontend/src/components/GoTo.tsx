@@ -20,7 +20,9 @@ import {
   entryId,
   goToList,
   parentScope,
+  parseQuery,
   childScope,
+  KIND_NAMES,
   placeOfPath,
   type GoToData,
   type GoToResult,
@@ -116,6 +118,7 @@ function GoToPalette({ send }: Props) {
   // The query lives here, so the palette only ever bootstraps: each query, scope, or live change is a new source.
   const source = useMemo<SearchSource<GoToItem>>(() => ({ bootstrap: () => items, search: () => items }), [items]);
   const listKey = `${JSON.stringify(scope)}\n${query}`;
+  const parsed = parseQuery(query);
 
   const changeScope = (next: GoToScope, selected: Place | null) => {
     select.current = selected ? entryId(selected) : null;
@@ -164,8 +167,13 @@ function GoToPalette({ send }: Props) {
         />
       }
       emptyBootstrapText={
-        query ? (
-          <>Nothing matches “{query.trim()}”.</>
+        parsed.kind && !parsed.text ? (
+          <>
+            No {KIND_NAMES[parsed.kind]}
+            {scope ? ' here' : ''}.
+          </>
+        ) : query ? (
+          <>Nothing matches “{parsed.text}”.</>
         ) : scope ? (
           <>Nothing here.</>
         ) : (

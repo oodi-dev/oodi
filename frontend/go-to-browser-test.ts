@@ -228,8 +228,11 @@ try {
     // A space after any other letter is text.
     await type('x ');
     assert.equal(await context(), 'all kinds');
-    await page.keyboard.press('Escape');
+    // Enter on a task opens its page.
+    await type('t loc');
+    await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'detached' });
+    await page.waitForURL(`${url}/agents/tasks/${bar}`);
   });
 
   await step('Tab lists children, Shift+Tab the parent’s level, and Enter opens a pane', async () => {
@@ -242,6 +245,10 @@ try {
     assert.equal(await context(), `in E${epic}`);
     assert.deepEqual(await heading(), [`E${epic} Revamp navigation`]);
     await expectSelected((await rows())[0]!);
+    // A kind with nothing in the level says so.
+    await type('p ');
+    await dialog.getByText('No panes here.', { exact: true }).waitFor();
+    await type('');
     // Backspace's hint shows only while the field is empty, which is when it works.
     const leave = dialog.getByRole('button', { name: 'backspace: every level', exact: true });
     await leave.waitFor();
