@@ -253,11 +253,11 @@ isn't in a form, `Cmd+Enter` in its open menu adds the highlighted task, as
 Below, **Recent** lists the places you were last in this browser: epics,
 tasks, workspaces, sessions, windows, and panes. Each row starts with its tag:
 `E3`, `T12`, `W7`, `:dev` for a window, `:dev.1` for a pane, or a terminal
-glyph for a session. Tasks, epics, and agents end with a dot for their state.
-A task's window counts as the task, and a workspace's as the workspace, so a
-place isn't listed twice; a pane counts once you move to it from the pane its
-window opened on. Places that are gone drop out. A session counts when you
-open it on the Sessions page.
+glyph for a session. A task's window counts as the task, and a workspace's
+as the workspace, so a place isn't listed twice; a pane counts once you move
+to it from the pane its window opened on. A session counts when you open it
+as a whole: its card on the Sessions page, or its row in **Go to** or
+Recent. Places that are gone drop out.
 
 Each page has its own address, so back, forward, and reload work, and you
 can bookmark one:

@@ -28,7 +28,7 @@ import {
   type GoToScope,
   type GoToState,
 } from '../lib/goTo';
-import { currentPlaces, currentRecent, recentPlaces, useRecentItems } from '../lib/recent';
+import { currentPlaces, recentPlaces, useRecentItems, withCurrent } from '../lib/recent';
 import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
 import { sortSessions } from '../state/sessionMru';
@@ -83,8 +83,12 @@ function GoToPalette({ send }: Props) {
   const pressHint = usePressHint(dialogRef);
 
   const ladder = ladderOf({ epics, tasks, workspaces, allSessions, agentPanes });
-  // The nav's Recent, unabridged.
-  const recent = useMemo(() => recentPlaces(recentItems, ladder, workspaces), [recentItems, ladder, workspaces]);
+  // The nav's Recent, current place included, unabridged.
+  const current = useMemo(
+    () => withCurrent(recentPlaces(recentItems, ladder, workspaces), currentPlaces(ladder, pathname, allSessions)),
+    [recentItems, ladder, workspaces, pathname, allSessions],
+  );
+  const recent = current.places;
   // Sorted once per opening and change: MRU order lives outside the store.
   const sessions = useMemo(() => sortSessions(allSessions, sessionSort), [allSessions, sessionSort]);
   const data = useMemo<GoToData>(
@@ -96,8 +100,7 @@ function GoToPalette({ send }: Props) {
   const [scope, setScope] = useState<GoToScope>(null);
   // What to select once the list for the next query or scope shows: the current place on opening, as Recent has it.
   const [select] = useState<{ current: string | null }>(() => {
-    const here = currentRecent(recent, currentPlaces(ladder, pathname, allSessions));
-    return { current: here ? entryId(here) : null };
+    return { current: current.selected ? entryId(current.selected) : null };
   });
 
   const list = useMemo(() => goToList(ladder, data, recent, scope, query), [ladder, data, recent, scope, query]);

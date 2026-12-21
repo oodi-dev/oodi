@@ -103,37 +103,136 @@ export function windowOfPath(pathname: string, sessions: SessionSnapshot[]) {
   const here = placeOfPath(pathname, sessions);
   if (here?.kind !== 'window') return null;
   for (const session of sessions)
-    for (const win of session.windows) if (win.id === here.id) return { win, pane: win.panes[win.active_pane] ?? null };
+    for (const win of session.windows)
+      if (win.id === here.id) return { session, win, pane: win.panes[win.active_pane] ?? null };
   return null;
 }
 
-/** Where a URL is, as Recent records it: its page's place, or its window's (with its active pane first). */
-export function currentPlaces(ladder: Ladder, pathname: string, sessions: SessionSnapshot[]): Place[] {
-  const here = placeOfPath(pathname, sessions);
-  const visited = here && visitedPlace(ladder, here);
-  if (!visited) return [];
-  const pane = windowOfPath(pathname, sessions)?.pane;
-  return pane ? [{ kind: 'pane', id: pane.id }, visited] : [visited];
+/** Where a URL is: the place it records (`here`), and what may stand for it in Recent, most specific first. */
+export interface Current {
+  /** Its window's active pane, its place, and for a plain window its session. */
+  candidates: Place[];
+  here: Place | null;
+}
+
+/** Where a URL is, as Recent records it: its page's place, or its window's. */
+export function currentPlaces(ladder: Ladder, pathname: string, sessions: SessionSnapshot[]): Current {
+  const at = placeOfPath(pathname, sessions);
+  const here = at && visitedPlace(ladder, at);
+  if (!here) return { candidates: [], here: null };
+  const shown = windowOfPath(pathname, sessions);
+  const candidates: Place[] = [];
+  if (shown?.pane) candidates.push({ kind: 'pane', id: shown.pane.id });
+  candidates.push(here);
+  // A session opened as such stands for its plain window.
+  if (here.kind === 'window' && shown) candidates.push({ kind: 'session', id: shown.session.id });
+  return { candidates, here };
 }
 
 /**
- * The current place among recent places: the most recent of the URL's place and its active pane,
- * so a pane counts once it was focused there. Its place if neither is listed.
+ * Recent with the current place: the most recent of its candidates (a pane once focused there, a
+ * session opened as such), else its place, listed first until it's recorded.
  */
-export function currentRecent(places: Place[], current: Place[]): Place | null {
-  return places.find((place) => current.some((at) => samePlace(at, place))) ?? current[current.length - 1] ?? null;
-}
-
-/**
- * The nav's places: the current one included (listed first if it was never recorded) and
- * selected, then the most recent others, `RECENT_SHOWN` in all.
- */
-export function navPlaces(places: Place[], current: Place[]): { places: Place[]; selected: Place | null } {
-  const selected = currentRecent(places, current);
+export function withCurrent(places: Place[], current: Current): { places: Place[]; selected: Place | null } {
+  const selected =
+    places.find((place) => current.candidates.some((at) => samePlace(at, place))) ?? current.here ?? null;
   const listed = selected && !places.some((place) => samePlace(place, selected)) ? [selected, ...places] : places;
+  return { places: listed, selected };
+}
+
+/** The nav's places: `withCurrent`, `RECENT_SHOWN` of them, the selected one kept. */
+export function navPlaces(places: Place[], current: Current): { places: Place[]; selected: Place | null } {
+  const { places: listed, selected } = withCurrent(places, current);
   const shown = listed.slice(0, RECENT_SHOWN);
   if (selected && !shown.some((place) => samePlace(place, selected))) shown[RECENT_SHOWN - 1] = selected;
   return { places: shown, selected };
+}
+
+/** How long a place stays shown before it counts as visited. */
+export const SETTLE_MS = 300;
+/** How long after opening a session its window's visit counts as the session's. */
+const SESSION_INTENT_MS = 3000;
+
+let sessionIntent: { id: string; at: number } | null = null;
+
+/**
+ * Records a session the user opened as such (Go to, Recent, a Sessions card), which shows its
+ * window: that window's visit then counts as the session's, not the window's.
+ */
+export function openedSession(id: string) {
+  sessionIntent = { id, at: Date.now() };
+  recordRecent({ kind: 'session', id });
+}
+
+/** The session just opened, once: what a window visit in it stands for. */
+export function takeOpenedSession(): string | null {
+  const intent = sessionIntent;
+  sessionIntent = null;
+  return intent && Date.now() - intent.at < SESSION_INTENT_MS ? intent.id : null;
+}
+
+/** What a tab shows, as the visit recorder sees it. */
+export interface Shown {
+  /** The place it records, as `visitedPlace` maps it. */
+  visit: Place | null;
+  /** The window shown and its active pane. */
+  window: string | null;
+  pane: string | null;
+  visible: boolean;
+}
+
+export interface Timers {
+  set: (run: () => void, ms: number) => unknown;
+  clear: (timer: unknown) => void;
+}
+
+const realTimers: Timers = { set: (run, ms) => setTimeout(run, ms), clear: (t) => clearTimeout(t as number) };
+
+/**
+ * Turns what a tab shows into visits: its place once it has stayed `SETTLE_MS` (opening a window
+ * passes through its session's active one), and a pane when the window shown focuses a different
+ * one, unless the pane it left is gone (`paneExists`). Only while the tab is visible: hiding it
+ * cancels what's pending, and showing it again records its place.
+ */
+export function visitRecorder(
+  record: (place: Place) => void,
+  paneExists: (id: string) => boolean,
+  timers: Timers = realTimers,
+) {
+  let last: Shown | null = null;
+  let visitTimer: unknown = null;
+  let paneTimer: unknown = null;
+  const cancel = (timer: unknown) => timer !== null && timers.clear(timer);
+  const key = (place: Place | null) => (place ? `${place.kind}:${place.id}` : null);
+  return {
+    update(next: Shown) {
+      const prev = last;
+      last = next;
+      if (!next.visible) {
+        cancel(visitTimer);
+        cancel(paneTimer);
+        visitTimer = paneTimer = null;
+        return;
+      }
+      const returned = !prev?.visible;
+      if (returned || key(prev!.visit) !== key(next.visit)) {
+        cancel(visitTimer);
+        const visit = next.visit;
+        visitTimer = visit ? timers.set(() => record(visit), SETTLE_MS) : null;
+      }
+      if (returned || prev!.window !== next.window || prev!.pane !== next.pane) {
+        cancel(paneTimer);
+        paneTimer = null;
+        const pane = next.pane;
+        if (!returned && pane && prev!.window === next.window && prev!.pane && paneExists(prev!.pane))
+          paneTimer = timers.set(() => record({ kind: 'pane', id: pane }), SETTLE_MS);
+      }
+    },
+    dispose() {
+      cancel(visitTimer);
+      cancel(paneTimer);
+    },
+  };
 }
 
 /** A Recent row: its mono kind label (null for a session, which shows a glyph) and title. */

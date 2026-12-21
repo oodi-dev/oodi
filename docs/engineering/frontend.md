@@ -130,7 +130,8 @@ you count), and errors stay red. Each is Astryx's `StatusDot` with
 `variant="neutral"` and an `icon` that cuts its plate into the shape with the
 dot's ink, the surface color (`shapeDot`); `astryx-theme.test.ts` checks the
 gray against it. Its `label` names the state; beside text that says it, the
-dot is `aria-hidden`, and the nav's Recent rows end their names with it. Agent
+dot is `aria-hidden`. The nav's Recent rows show no dot (no colored dots
+there) and end their names with the state instead. Agent
 status tokens and chat surfaces' state tokens are gray, yellow while they
 need the user, with the shape as `endContent`;
 Draft and Blocked badges take the dashed ring as their `icon`; epics show
@@ -388,25 +389,31 @@ window selects no page; sessions are on the Sessions page, not in the nav.
 Recent (`lib/recent.ts`, `hooks/useRecordVisits.ts`) is per browser: ladder
 places by stable ID (`{ kind, id }`; window and pane IDs, not names) in
 `localStorage` (`oodi-recent`, up to 30), most recent first, read across
-tabs. `useRecordVisits` (in `App`) records the URL's place once it has stayed
-300ms, since opening a window passes through its session's active one:
-an epic, task, or workspace page, `/sessions/<name>`, or a window, which
-`visitedPlace` maps to its task (a task's workspace) or its workspace, so one
-place isn't listed twice. A pane counts when the active pane of the shown
-window changes while it stays shown, unless the pane it left is gone or the
-tab is hidden. Recording drops items a loaded slice no longer has;
-`recentPlaces` also drops gone and cleaned-up places on reading and maps
-windows recorded before their workspace was known. The nav lists 7
-(`navPlaces`), the current place (`currentPlaces`: the URL's place and its
-window's active pane, whichever is more recent) included and selected, even
-before it is recorded. A row is the step's mono label in a column as wide as
-the longest (4–9ch; a session gets lucide `Terminal`), then its title: a
-workspace's title, a window's session, a pane's session and title, mono for
-sessions, windows, and panes. Tasks, epics, and agent panes end with Go to's
-state shape (`entryBuilder`), which their names end with. A row opens through
-`lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch a
-shown session's window. Go to's empty query lists the same places, all of
-them. Pages keep their own key table
+tabs. `useRecordVisits` (in `App`) feeds `visitRecorder`, which records the
+URL's place once it has stayed 300ms, since opening a window passes through
+its session's active one: an epic, task, or workspace page,
+`/sessions/<name>`, or a window, which `visitedPlace` maps to its task (a
+task's workspace) or its workspace, so one place isn't listed twice. A pane
+counts when the active pane of the shown window changes while it stays
+shown, unless the pane it left is gone. Only a visible tab records: hiding
+cancels what's pending, and showing it again records its place. Opening a
+session as such (Go to's or Recent's session row, a Sessions page card, not
+its window buttons) records the session at once (`openedSession`), and the
+window visit that follows within 3s counts as the session's. Recording
+drops items a loaded slice no longer has; `recentPlaces` also drops gone and
+cleaned-up places on reading and maps windows recorded before their
+workspace was known. `withCurrent` adds the current place (`currentPlaces`:
+the URL's place, its window's active pane, and a plain window's session,
+whichever is most recent, else the URL's place, listed first until
+recorded); the nav lists 7 of that (`navPlaces`) with the current one
+selected, and Go to's empty query all of it, opening on the same one. A row
+is the step's mono label in a column as wide as the longest (4–9ch, labels
+cut past it, a pane's keeping its `.N`, whole in a `Tooltip`; a session gets
+lucide `Terminal`), then its title: a workspace's title, a window's session,
+a pane's session and title, mono for sessions, windows, and panes. Rows have
+no state dot; names end with the state (Go to's `entryBuilder`). A row opens
+through `lib/openPlace.ts`, as Go to does: a window's URL alone doesn't switch
+a shown session's window. Pages keep their own key table
 (`agents_binds`) and windows theirs; `prefix + a` toggles between the last
 page and the last window (`lastAgentsPath`, `panesPath`).
 Tasks, epics, and workspaces are created in one dialog (`tasks/NewDialog.tsx`):

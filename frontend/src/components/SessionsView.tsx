@@ -10,6 +10,7 @@ import { Kbd } from '@astryxdesign/core/Kbd';
 import { Text } from '@astryxdesign/core/Text';
 import { Ellipsis, Pencil, Trash2 } from 'lucide-react';
 import { useStore } from '../state/store';
+import { openedSession } from '../lib/recent';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionState } from '../state/types';
 import { getAnimations, getSessionSort, getWindowSort } from '../state/configDefaults';
@@ -400,7 +401,15 @@ export function SessionsView({ send, selectedName }: Props) {
                   data-agent-action="session-open"
                   className="min-w-0"
                 >
-                  <ClickableCard label={`Open ${session.name}`} padding={3} onClick={() => openWindow(session, active)}>
+                  <ClickableCard
+                    label={`Open ${session.name}`}
+                    padding={3}
+                    onClick={() => {
+                      // The card opens the session; its windows' buttons, a window.
+                      openedSession(session.id);
+                      openWindow(session, active);
+                    }}
+                  >
                     <VStack gap={2}>
                       <HStack gap={2} vAlign="center" className="min-w-0">
                         <Text weight="medium" maxLines={1} className="btm-mono min-w-0">

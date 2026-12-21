@@ -4,7 +4,7 @@ import { SideNavItem, SideNavSection, useSideNavCollapse } from '@astryxdesign/c
 import { Icon } from '@astryxdesign/core/Icon';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Text } from '@astryxdesign/core/Text';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import {
   ChartColumn,
@@ -21,7 +21,6 @@ import {
 import { useStore } from '../state/store';
 import { needsYouCount } from '../lib/tasks';
 import { unfinished } from '../lib/epics';
-import { shapeDot } from '../lib/stateShapes';
 import { currentPlaces, navPlaces, recentPlaces, recentRows, useRecentItems, type RecentRow } from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
@@ -150,16 +149,36 @@ const LABEL_MAX = 9;
 /** Characters a rail tag fits. */
 const RAIL_TAG = 5;
 
-/** A row's rail tag: its label, or for a pane too long for the rail, its number alone (`.1`), as the location bar shows it. */
-function railTag(row: RecentRow) {
+/**
+ * A label cut to `max` characters, keeping a pane's number (`:task-….1`) so a window's panes
+ * stay apart; on the rail a pane too long for a tag is its number alone (`.1`), as the location
+ * bar shows it.
+ */
+function shortLabel(row: RecentRow, max: number, rail: boolean) {
   const label = row.label ?? '';
-  return row.place.kind === 'pane' && label.length > RAIL_TAG ? label.slice(label.lastIndexOf('.')) : label;
+  if (label.length <= max) return label;
+  if (row.place.kind !== 'pane') return `${label.slice(0, max - 1)}…`;
+  const number = label.slice(label.lastIndexOf('.'));
+  return rail ? number : `${label.slice(0, Math.max(1, max - number.length - 1))}…${number}`;
+}
+
+/** A row's label, whole on hover where it's cut (the rail's tooltip names the row already). */
+function RecentTag({ label, shown, rail }: { label: string; shown: string; rail: boolean }) {
+  const tag = <span data-recent-tag>{shown}</span>;
+  return shown === label || rail ? (
+    tag
+  ) : (
+    <Tooltip content={label} placement="end" hasHoverIndication={false}>
+      {tag}
+    </Tooltip>
+  );
 }
 
 /**
  * The places this browser visited last, at every level, without those that are gone: the current
- * one included and selected. Rows are a mono kind label and title; on the rail, the labels alone,
- * as small tags under the page icons, named on hover.
+ * one included and selected. Rows are a mono kind label and title, without a state dot (their
+ * names end with the state); on the rail, the labels alone, as small tags under the page icons,
+ * named on hover.
  */
 function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: () => void }) {
   const items = useRecentItems();
@@ -202,15 +221,11 @@ function RecentSection({ rail, closeSurfaces }: { rail: boolean; closeSurfaces: 
               data-recent-column
             >
               {row.label ? (
-                <span data-recent-tag>{rail ? railTag(row) : row.label}</span>
+                <RecentTag label={row.label} shown={shortLabel(row, rail ? RAIL_TAG : column, rail)} rail={rail} />
               ) : (
                 <Icon icon={Terminal} size="sm" color={rail ? 'inherit' : 'secondary'} />
               )}
             </Text>
-          }
-          endContent={
-            // The row's name ends with its state.
-            row.state ? <StatusDot {...shapeDot(row.state.shape)} label={row.state.label} aria-hidden /> : undefined
           }
           href={row.route}
           as={RouterLink}

@@ -460,10 +460,9 @@ try {
   });
   const recentTask = nav.locator('[data-recent-item="task:1"]');
   await recentTask.getByText('T1', { exact: true }).waitFor();
-  // Its name ends with the state its shape shows.
-  const recentState = await recentTask.locator('[data-state-shape]').getAttribute('aria-label');
-  assert(recentState, 'the shape names a state');
-  assert.match((await recentTask.getAttribute('aria-label'))!, new RegExp(`^T1 .+, ${recentState}$`));
+  // No dot: its name ends with its state.
+  assert.equal(await recentTask.locator('[data-state-shape]').count(), 0);
+  assert.match((await recentTask.getAttribute('aria-label'))!, /^T1 .+, \S/);
   assert.equal(await nav.locator('[data-recent-item="task:999"]').count(), 0, 'a gone task stays recent');
   await page.setViewportSize({ width: 1470, height: 900 });
   await until(isSplit, 'the details never split');

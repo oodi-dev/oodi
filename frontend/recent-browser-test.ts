@@ -129,6 +129,28 @@ try {
         location.pathname.startsWith(pathname) && document.activeElement?.getAttribute('aria-label') === 'Terminal',
       pathname,
     );
+  // Waits on a shell, at least 500ms: past the delay before a place counts, without sleeping here.
+  let elapsed = 0;
+  const elapse = async (pane: string) => {
+    const mark = `elapsed-${++elapsed}`;
+    const typed = await fetch(`${url}/api/panes/${pane}/input`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text: `sleep 0.5; echo ${mark}-$((6*7))`, keys: ['Enter'] }),
+    });
+    assert(typed.ok, await typed.text());
+    await poll(
+      async () =>
+        (await (await fetch(`${url}/api/panes/${pane}/output`, { headers })).text()).includes(`${mark}-42`),
+      { message: `${mark} never printed` },
+    );
+  };
+  const stored = () =>
+    page.evaluate(() =>
+      (JSON.parse(localStorage.getItem('oodi-recent') ?? '[]') as { kind: string; id: string }[]).map(
+        (item) => `${item.kind}:${item.id}`,
+      ),
+    );
   const devWindow = `window:${dev.id}`;
   const firstPaneId = dev.panes[dev.active_pane].id;
   const otherPane = dev.panes.find((p) => p.id !== firstPaneId)!.id;
@@ -199,7 +221,9 @@ try {
     assert.equal(await row(sessionKey).getAttribute('aria-label'), 'bravo');
     assert.equal(await row(`workspace:${ws}`).getAttribute('aria-label'), `W${ws} Research`);
     assert.match((await row(`task:${task}`).getAttribute('aria-label'))!, new RegExp(`^T${task} Unified frame, \\S`));
-    assert.equal(await row(`epic:${epic}`).locator('[data-state-shape]').count(), 1);
+    // No dots: their names say the state.
+    assert.match((await row(`epic:${epic}`).getAttribute('aria-label'))!, new RegExp(`^E${epic} Revamp navigation, \\S`));
+    assert.equal(await nav.locator('[data-recent-item] [data-state-shape], [data-recent-item] .astryx-status-dot').count(), 0);
     // The workspace's window records the workspace, not a window.
     await row(`workspace:${ws}`).click();
     await page.waitForURL(/\/s\/proj\/w\//);
@@ -216,7 +240,27 @@ try {
     assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-recent') ?? '[]'))).length, 8);
   });
 
-  await step('Go to’s empty query lists the same places, the current one selected', async () => {
+  await step('Go to’s empty query lists the same places, the current one selected, before it’s stored', async () => {
+    // As if its visit were still pending: stored without it.
+    await page.evaluate((current) => {
+      const items = JSON.parse(localStorage.getItem('oodi-recent') ?? '[]') as { kind: string; id: number }[];
+      const rest = items.filter((item) => `${item.kind}:${item.id}` !== current);
+      localStorage.setItem('oodi-recent', JSON.stringify(rest));
+      window.dispatchEvent(new Event('oodi-recent'));
+    }, `workspace:${ws}`);
+    assert.notEqual(await storedFirst(), `workspace:${ws}`);
+    // The nav lists it first all the same.
+    const want = [
+      `workspace:${ws}`,
+      `session:${(await session('bravo')).id}`,
+      `task:${task}`,
+      `epic:${epic}`,
+      `pane:${otherPane}`,
+      firstPane,
+      devWindow,
+    ];
+    await poll(async () => JSON.stringify(await rows()) === JSON.stringify(want), { message: 'the nav drops it' });
+    assert.deepEqual(await selected(), [`workspace:${ws}`]);
     const shown = await rows();
     await page.keyboard.press('Control+a');
     await page.keyboard.press('s');
@@ -250,6 +294,21 @@ try {
     assert(!stored.some((item) => item.id === bravo.id || item.id === bravo.windows[0].id), JSON.stringify(stored));
   });
 
+  await step('a long window’s pane tags keep their numbers, whole on hover', async () => {
+    await api(`windows/${dev.id}/rename`, { name: 'a-long-window-name' });
+    const other = row(`pane:${otherPane}`).locator('[data-recent-tag]');
+    await poll(async () => (await other.textContent()) === `:a-lon….${index}`, {
+      message: `the pane tag is ${await other.textContent()}`,
+    });
+    assert.equal(await row(firstPane).locator('[data-recent-tag]').textContent(), `:a-lon….${1 - index}`);
+    // Both say "alpha · …": the tags tell them apart, and hovering shows the whole.
+    await other.hover();
+    await page.getByRole('tooltip').filter({ hasText: `:a-long-window-name.${index}` }).waitFor();
+    await page.mouse.move(600, 400);
+    // Its name is whole.
+    assert.match((await row(`pane:${otherPane}`).getAttribute('aria-label'))!, new RegExp(`^:a-long-window-name\\.${index} alpha`));
+  });
+
   await step('the rail shows the rows as small mono tags under the page icons, named on hover', async () => {
     await expanded(false);
     const keys = await rows();
@@ -278,6 +337,74 @@ try {
       .locator('[data-recent-item] *')
       .evaluateAll((els) => els.filter((el) => getComputedStyle(el).backgroundImage.includes('gradient')).length);
     assert.equal(gradients, 0);
+  });
+
+  await step('opening a session, from its card or Go to, records the session, not its window', async () => {
+    await expanded(true);
+    await page.goto(`${url}/sessions`);
+    await page.locator('[data-agents-view]').waitFor();
+    // The card's name, not one of its windows.
+    await page.locator(`[data-session-card="${alpha.id}"] .btm-mono`).first().click();
+    await page.waitForURL(/\/s\/alpha\/w\//);
+    const alphaKey = `session:${alpha.id}`;
+    await poll(async () => (await storedFirst()) === alphaKey, { message: 'the session is not recorded' });
+    // Long past the delay, its window's visit stays the session's.
+    await elapse(firstPaneId);
+    assert.equal(await storedFirst(), alphaKey);
+    assert(!(await stored()).slice(0, 2).includes(devWindow), String(await stored()));
+    assert.deepEqual(await selected(), [alphaKey]);
+
+    // Go to's session result.
+    const proj = await session('proj');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('s');
+    const dialog = page.getByRole('dialog', { name: 'Go to', exact: true });
+    await dialog.waitFor();
+    await dialog.getByRole('combobox', { name: 'Go to' }).fill('s proj');
+    await settled(page);
+    const highlighted = await dialog.getByRole('combobox', { name: 'Go to' }).evaluate((el) => {
+      const id = el.getAttribute('aria-activedescendant');
+      return id ? document.getElementById(id)?.querySelector<HTMLElement>('[data-go-to-row]')?.dataset.goToRow : null;
+    });
+    assert.equal(highlighted, `session:${proj.id}`);
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await page.waitForURL(/\/s\/proj\/w\//);
+    const shownProj = await session('proj');
+    const projWindow = shownProj.windows[shownProj.active_window];
+    await poll(async () => (await storedFirst()) === `session:${proj.id}`, { message: 'Go to’s session is not recorded' });
+    await elapse(projWindow.panes[0].id);
+    assert.equal(await storedFirst(), `session:${proj.id}`);
+    assert.deepEqual((await stored()).slice(0, 2), [`session:${proj.id}`, alphaKey]);
+    assert.deepEqual(await selected(), [`session:${proj.id}`]);
+  });
+
+  await step('a hidden tab records no window switch, and records its place when shown again', async () => {
+    await page.goto(`${url}/s/alpha`);
+    await terminalShows('/s/alpha');
+    const before = await stored();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    // Another client opens a window; the hidden tab follows it.
+    await api(`sessions/${alpha.id}/windows`, { name: 'unseen' });
+    const withUnseen = await session('alpha');
+    const at = withUnseen.windows.findIndex((w) => w.name === 'unseen');
+    if (withUnseen.active_window !== at) await command(page, { type: 'switch_window', session_id: alpha.id, index: at });
+    await page.waitForURL(/\/s\/alpha\/w\/unseen$/);
+    const unseen = (await session('alpha')).windows.find((w) => w.name === 'unseen')!;
+    await elapse(unseen.panes[0].id);
+    assert(!(await stored()).includes(`window:${unseen.id}`), String(await stored()));
+    assert.deepEqual((await stored()).slice(0, 1), before.slice(0, 1));
+    // Shown again: where it is now counts.
+    await page.evaluate(() => {
+      delete (document as unknown as Record<string, unknown>).visibilityState;
+      delete (document as unknown as Record<string, unknown>).hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await poll(async () => (await storedFirst()) === `window:${unseen.id}`, { message: 'the shown window is not recorded' });
   });
 
   assert.deepEqual(errors, []);

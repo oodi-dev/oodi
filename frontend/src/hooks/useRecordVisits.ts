@@ -1,16 +1,23 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useStore } from '../state/store';
 import { placeOfPath } from '../lib/goTo';
 import { ladderOf, type Place } from '../lib/ladder';
-import { recordRecent, visitedPlace, windowOfPath, type RecentItem } from '../lib/recent';
+import {
+  recordRecent,
+  takeOpenedSession,
+  visitedPlace,
+  visitRecorder,
+  windowOfPath,
+  type RecentItem,
+} from '../lib/recent';
 
-/** How long a place stays shown before it counts as visited. */
-const SETTLE_MS = 300;
+const subscribeVisibility = (callback: () => void) => {
+  document.addEventListener('visibilitychange', callback);
+  return () => document.removeEventListener('visibilitychange', callback);
+};
+const isVisible = () => document.visibilityState !== 'hidden';
 
-/**
- * Records this tab's visits: the URL's place, as `visitedPlace` maps it, and a pane when the user
- * focuses a different pane in the window shown than the one it opened on.
- */
+/** Records this tab's visits while it's visible (`visitRecorder`). */
 export function useRecordVisits(pathname: string) {
   const visit = useStore((s) => {
     const here = placeOfPath(pathname, s.allSessions);
@@ -23,34 +30,35 @@ export function useRecordVisits(pathname: string) {
     const at = windowOfPath(pathname, s.allSessions);
     return at ? `${at.win.id} ${at.pane?.id ?? ''}` : null;
   });
-  const last = useRef<string | null>(null);
-
-  // Once it has stayed a moment: opening a window passes through the session's active one first.
-  useEffect(() => {
-    if (!visit) return;
-    const timer = setTimeout(() => record(JSON.parse(visit) as Place), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [visit]);
+  const visible = useSyncExternalStore(subscribeVisibility, isVisible);
+  const [recorder] = useState(() => visitRecorder(record, paneExists));
+  useEffect(() => () => recorder.dispose(), [recorder]);
 
   useEffect(() => {
-    const before = last.current?.split(' ');
-    last.current = shown;
     const [win, pane] = shown?.split(' ') ?? [];
-    // Panes focused elsewhere (another client) while this tab is hidden aren't visits here.
-    if (!pane || !before || before[0] !== win || before[1] === pane || document.visibilityState === 'hidden') return;
-    // Closing the focused pane moves focus without the user.
-    const kept = useStore
-      .getState()
-      .allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === before[1])));
-    if (!kept) return;
-    const timer = setTimeout(() => record({ kind: 'pane', id: pane }), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [shown]);
+    recorder.update({
+      visit: visit ? (JSON.parse(visit) as Place) : null,
+      window: win ?? null,
+      pane: pane || null,
+      visible,
+    });
+  }, [recorder, visit, shown, visible]);
 }
+
+const paneExists = (id: string) =>
+  useStore.getState().allSessions.some((s) => s.windows.some((w) => w.panes.some((p) => p.id === id)));
 
 function record(place: Place) {
   const s = useStore.getState();
   const ladder = ladderOf(s);
+  // A session opened as such already stands for the window it shows.
+  const opened = takeOpenedSession();
+  if (
+    opened &&
+    place.kind === 'window' &&
+    s.allSessions.find((x) => x.id === opened)?.windows.some((w) => w.id === place.id)
+  )
+    return;
   // Only slices the server has sent prove an item gone; a workspace may still be on its way.
   const gone = (item: RecentItem) => {
     switch (item.kind) {

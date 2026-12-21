@@ -1,6 +1,7 @@
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { Ladder, Step } from './ladder';
+import { openedSession } from './recent';
 
 /**
  * Opens a ladder step: a page, or a window (and pane) through the control socket first, since a
@@ -39,6 +40,7 @@ export function openPlace(
       const active = session?.windows[session.active_window]?.id;
       const win = plain.find((w) => w.place.id === active) ?? plain[0];
       if (win) showWindow(String(win.place.id));
+      openedSession(place.id);
       break;
     }
     case 'pane': {
