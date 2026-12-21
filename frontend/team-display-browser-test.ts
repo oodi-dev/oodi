@@ -157,6 +157,25 @@ try {
     );
   });
 
+  await step('a temporary font limit only clamps the rendered weight', async () => {
+    await settings();
+    await view('Terminal');
+    await dialog.getByRole('slider', { name: 'Terminal font weight' }).press('End');
+    await poll(async () => (await state(bob)).configPreview.terminal.fontWeight === 900);
+    await command(ada, { type: 'update_config', update: { font_family: 'Fira Code' } });
+    await poll(async () => (await state(bob)).configPreview.terminal.fontWeight === 700);
+    await button('Apply to browser').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal((await state(bob)).config.terminal.fontWeight, 700);
+    assert.equal((await state(bob)).displayPreferences.font_weight, 900);
+    await command(ada, { type: 'update_config', update: { font_family: 'Geist Mono' } });
+    await poll(async () => (await state(tab)).config.terminal.fontWeight === 900);
+    assert.deepEqual(
+      mutations.map((m) => m.update),
+      [{ prefix: 'C-g' }],
+    );
+  });
+
   await step('file reload, mixed preview and Save keep personal fields out of config.toml', async () => {
     writeFileSync(path, 'appearance = "light"\n' + original);
     await poll(async () => (await state(bob)).config.appearance === 'light');
@@ -174,7 +193,7 @@ try {
     assert.equal(mutations.at(-1).type, 'save_config');
     assert.deepEqual(mutations.at(-1).update, { prefix: 'C-x' });
     assert.match(file(), /prefix = "C-x"/);
-    assert.doesNotMatch(file(), /font-size|animations = true/);
+    assert.doesNotMatch(file(), /font-size|font-weight|animations = true/);
     assert.equal((await state(bob)).config.terminal.fontSize, 19);
     assert.equal((await state(ada)).config.terminal.fontSize, 18);
   });

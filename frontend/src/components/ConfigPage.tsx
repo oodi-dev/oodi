@@ -239,7 +239,7 @@ function formatSliderValue(value: number, step: number): string {
   return value.toFixed(decimals).padStart(5, '\u2007');
 }
 
-function toConfigUpdate(draft: Draft, dirty: Set<DraftKey>): ConfigUpdate {
+function toConfigUpdate(draft: Partial<Draft>, dirty: Set<DraftKey>): ConfigUpdate {
   const update: ConfigUpdate = {};
   if (dirty.has('prefix')) update.prefix = draft.prefix;
   if (dirty.has('shell')) update.shell = draft.shell;
@@ -260,7 +260,7 @@ function toConfigUpdate(draft: Draft, dirty: Set<DraftKey>): ConfigUpdate {
   if (dirty.has('appearance')) update.appearance = draft.appearance;
   if (dirty.has('colorsDark')) update.colors_dark = draft.colorsDark;
   if (dirty.has('colorsLight')) update.colors_light = draft.colorsLight;
-  if (dirty.has('fontFamily')) update.font_family = draft.fontFamily.trim();
+  if (dirty.has('fontFamily')) update.font_family = draft.fontFamily?.trim();
   if (dirty.has('fontWeight')) update.font_weight = draft.fontWeight;
   if (dirty.has('fontSize')) update.font_size = draft.fontSize;
   if (dirty.has('cursorBlink')) update.cursor_blink = draft.cursorBlink;
@@ -628,9 +628,10 @@ export function ConfigPage({ config, send, request }: Props) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const [fileFormat, setFileFormat] = useState<FileFormat>(storedFileFormat);
+  // Save the requested weight even if a live family change limits the preview.
   const { shared, personal } = useMemo(
-    () => splitDisplayUpdate(toConfigUpdate(draft, dirty), team),
-    [draft, dirty, team],
+    () => splitDisplayUpdate(toConfigUpdate(edits, dirty), team),
+    [edits, dirty, team],
   );
   const hasPersonal = Object.keys(personal).length > 0;
   const hasShared = Object.keys(shared).length > 0;
