@@ -88,6 +88,12 @@ const openSessions = async (page: Page) => {
   await settled(page);
 };
 
+function insideScroller(el: Element) {
+  const box = el.getBoundingClientRect();
+  const scroller = el.closest('[data-page-section]')!.getBoundingClientRect();
+  return box.top >= scroller.top && box.bottom <= scroller.bottom;
+}
+
 async function checkCards(page: Page, columns: number) {
   await settled(page);
   const boxes = await page.locator('[data-session-card]').evaluateAll((cards) =>
@@ -646,6 +652,23 @@ try {
     await openSessions(page);
   });
 
+  await step('a rename that reorders the cards keeps the selected overflow window visible', async () => {
+    await page.setViewportSize({ width: 1440, height: 510 });
+    await settled(page);
+    for (let i = 0; i < 5; i++) await pressKey(page, 'ArrowRight');
+    const selected = card(page, many.id).locator(`[data-session-window="${many.windows[5].id}"]:focus`);
+    await selected.waitFor();
+    await pressKey(page, 'm');
+    const prompt = page.getByRole('dialog', { name: 'Rename session' });
+    await prompt.getByRole('textbox', { name: 'Name' }).fill('zzz');
+    await page.keyboard.press('Enter');
+    await prompt.waitFor({ state: 'hidden' });
+    await selected.waitFor();
+    await settled(page);
+    assert(await selected.evaluate(insideScroller), 'renamed selection clipped');
+    await command(page, { type: 'rename_session', session_id: many.id, name: many.name });
+  });
+
   await step('killing a card far down the page shows the replacement selection', async () => {
     await page.setViewportSize({ width: 1440, height: 700 });
     await command(page, { type: 'create_session', name: 'zz-last' });
@@ -660,14 +683,7 @@ try {
     await settled(page);
     const first = page.locator('[data-session-card]').first();
     assert(await first.locator('[data-session-window]:focus').count());
-    assert(
-      await first.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        const scroller = el.closest('[data-page-section]')!.getBoundingClientRect();
-        return box.top >= scroller.top && box.bottom <= scroller.bottom;
-      }),
-      'replacement selection clipped',
-    );
+    assert(await first.evaluate(insideScroller), 'replacement selection clipped');
   });
 
   await step('the focused window stays visible when a card is taller than the scroller', async () => {
@@ -675,11 +691,7 @@ try {
     await go(page, '/sessions/zulu');
     await settled(page);
     await pressKey(page, 'ArrowUp');
-    const visible = await page.locator('[data-session-window]:focus').evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const scroller = el.closest('[data-page-section]')!.getBoundingClientRect();
-      return box.top >= scroller.top && box.bottom <= scroller.bottom;
-    });
+    const visible = await page.locator('[data-session-window]:focus').evaluate(insideScroller);
     assert(visible, 'focused window clipped');
   });
 

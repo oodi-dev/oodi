@@ -153,15 +153,20 @@ export function SessionsView({ send, selectedName }: Props) {
     pendingFocus.current = true;
     setSelection({ sessionId: session.id, windowId });
   };
+  const selectedIndex = cards.indexOf(selectedSession);
+  const lastPosition = useRef({ windowId: selectedWindowId, index: selectedIndex });
   useLayoutEffect(() => {
+    const previous = lastPosition.current;
+    const moved = previous.windowId === selectedWindowId && previous.index !== selectedIndex;
+    lastPosition.current = { windowId: selectedWindowId, index: selectedIndex };
     if (pendingFocus.current) {
       pendingFocus.current = false;
       focusWindow(selectedWindowId);
-    } else if (selection && selection.windowId !== selectedWindowId) {
-      // The selection disappeared. A confirmation may still own focus.
+    } else if (moved || (selection && selection.windowId !== selectedWindowId)) {
+      // A rename or kill can move the selection while a dialog still owns focus.
       revealCard(windowButton(selectedWindowId));
     }
-  }, [selection, selectedWindowId]);
+  }, [selection, selectedWindowId, selectedIndex]);
   // A route naming another session (the ladder's "up" from it) selects it, once it's listed.
   const routed = useRef(initial.named ? selectedName : null);
   useEffect(() => {
