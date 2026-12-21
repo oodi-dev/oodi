@@ -275,11 +275,13 @@ connection or timeout (`FileConnectionError`).
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
 less room for a chat at 768px than at 767px, where only the active pane
-shows. Below 16rem of pane width (`@max-3xs`), the agent logo shares the
-top row with the actions. The model, effort, and mode menus wrap across
-the full width below them. Keep one set of controls in DOM order so
-resizing preserves focus and Shift+Tab from Message still reaches the
-same menus.
+shows. Below 26rem wide or 420px tall, **Chat settings** reveals the
+model, effort and mode menus. The same container query hides usage totals
+and folds the plan. Plans follow the pane size until the user toggles them.
+Keep one set of controls in DOM order so
+resizing preserves focus and Shift+Tab from Message reaches the same
+menus when expanded. Keep the state and actions visible when folded.
+Pause and end notices sit above the transcript with their resume actions.
 `chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
 ## Process viewer
@@ -517,8 +519,17 @@ from a session); the nav's item still opens on the session shown last, as
 `rememberPageRoute` keeps only `/sessions`. A `ClickableCard` per
 session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
 up to four windows (the active one always), whose `mirror=1` sockets connect
-once the card first scrolls into view and close with the page, which mounts
-only while shown. Groups: owned sessions are System, sessions holding a
+once the previews first scroll into view and close with the page, which mounts
+only while shown. Cards stretch to their row's height. The 2:1 preview area
+holds a single tile, a centered pair or a two-by-two grid with a lone
+third tile centered. Above four windows, `cardWindows` keeps three buttons,
+including the active and selected windows, and puts the rest in the `+N`
+menu (`+`). Arrow keys can reveal a button without replacing mirrors.
+Window buttons keep focus where it is on mouse-down so the row and
+footer hints stay put through the click. If the selection disappears,
+the replacement card scrolls into view even while a confirmation owns focus.
+
+Groups: owned sessions are System, sessions holding a
 workspace's window (`Workspace.window_id`, not cleaned up) Tasks and
 workspaces, the rest Yours, each in `sortSessions` order. The selection is
 a window, shown by focus on its button: arrows move it (`cardBelow` keeps

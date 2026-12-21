@@ -242,6 +242,17 @@ pub(crate) fn headline(text: &str) -> String {
     }
 }
 
+/// Keep the full request when the title only shows its first line.
+fn permission_detail(subject: &str, reason: Option<&str>) -> Option<String> {
+    if headline(subject) == subject {
+        return reason.map(str::to_owned);
+    }
+    Some(match reason {
+        Some(reason) => format!("{subject}\n\n{reason}"),
+        None => subject.into(),
+    })
+}
+
 pub(crate) fn kind_from(name: &str) -> ToolKind {
     match name {
         "read" => ToolKind::Read,
