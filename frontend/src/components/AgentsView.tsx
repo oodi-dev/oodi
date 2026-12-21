@@ -59,6 +59,7 @@ import { shapeDot } from '../lib/stateShapes';
 import { ReconnectingIndicator } from './ConnectionBanner';
 import { ChatContext } from './ChatContext';
 import { LocationActions } from './LocationBar';
+import { FIT } from '../lib/location';
 import {
   AGENTS_PAGE_TITLES,
   agentsPagePath,
@@ -379,6 +380,9 @@ export function AgentsView({ route, send, request }: Props) {
   const isNarrow = useMediaQuery(NARROW_QUERY);
   // The nav is a drawer here, and the view has no status bar to open it from.
   const navDrawer = useMediaQuery(PHONE_QUERY) || isNarrow;
+  const barCompact = useStore((s) => s.locationFit >= FIT.compact);
+  // Tight, the Tasks page filters and switches its layout above the list, as on narrow screens.
+  const toolbarInPage = useStore((s) => s.locationFit >= FIT.toolbar);
   const now = useNow(open);
   const allEntries = useMemo(() => buildEntries(allSessions, agentPanes), [allSessions, agentPanes]);
   // A stored session that is gone lists all, without forgetting it.
@@ -759,7 +763,10 @@ export function AgentsView({ route, send, request }: Props) {
     (request: NewRequest) => {
       const active = document.activeElement;
       createOpener.current =
-        active instanceof HTMLElement && active !== dialogRef.current && dialogRef.current?.contains(active)
+        active instanceof HTMLElement &&
+        active !== dialogRef.current &&
+        // The page's actions in the location bar count as the view's.
+        (dialogRef.current?.contains(active) || !!active.closest('[data-location-actions]'))
           ? {
               el: active,
               section: sectionOf(active)?.getAttribute('data-agent-section') ?? null,
@@ -971,8 +978,8 @@ export function AgentsView({ route, send, request }: Props) {
     // From the view's tab strip, Down still enters the panel; tabs within a page (the epic page's) are the page's.
     const inTabs = !!target.closest(TABLIST) && !target.closest('[data-tab-panel]');
     // A page's table takes keys from the view and its panel, before Tab cycles pages: its sections take Tab.
-    // The Tasks page's filter sits in the location bar on wider screens.
-    const inPage = target === e.currentTarget || !!target.closest('[data-tab-panel], [data-agent-filter]');
+    // The page's actions, the Tasks filter among them, sit in the location bar on wider screens.
+    const inPage = target === e.currentTarget || inActions || !!target.closest('[data-tab-panel], [data-agent-filter]');
     if (view !== 'live' && pageKeys && inPage && !inTabs && pageKeys.keyDown(e)) return;
     if (cycleTabs(e, AGENTS_TABS, view, changeView)) return;
     if (view !== 'live') {
@@ -1456,11 +1463,13 @@ export function AgentsView({ route, send, request }: Props) {
   const pageActions = (
     <>
       {/* Narrow screens filter and switch the layout above the list. */}
-      {isTasksTab(view) && !isNarrow && (
+      {isTasksTab(view) && !isNarrow && !toolbarInPage && (
         <>
-          <div className={navDrawer ? 'max-w-md min-w-0 flex-1' : 'w-64 @max-4xl:w-44'}>
-            <TasksFilter filter={taskFilter} onChange={setTaskFilter} />
-          </div>
+          <TasksFilter
+            filter={taskFilter}
+            onChange={setTaskFilter}
+            className={navDrawer ? 'max-w-md min-w-0 flex-1' : barCompact ? 'w-44 flex-none' : 'w-64 flex-none'}
+          />
           <TasksLayoutSwitch
             layout={tasksLayout}
             onChange={(layout) => {
@@ -1471,10 +1480,13 @@ export function AgentsView({ route, send, request }: Props) {
           />
         </>
       )}
-      {isTasksTab(view) && <NewButton kind="task" iconOnly={isNarrow} onClick={create} />}
-      {view === 'epics' && <NewButton kind="epic" iconOnly={isNarrow} onClick={create} />}
-      {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow} onClick={create} />}
-      {view === 'sessions' && <NewSessionButton iconOnly={isNarrow} />}
+      {isTasksTab(view) && <NewButton kind="task" iconOnly={isNarrow || barCompact} onClick={create} />}
+      {/* An epic's page puts its own actions in the bar (`EpicPage`). */}
+      {view === 'epics' && (navDrawer || route?.epicId == null) && (
+        <NewButton kind="epic" iconOnly={isNarrow || barCompact} onClick={create} />
+      )}
+      {view === 'workspaces' && <NewButton kind="workspace" iconOnly={isNarrow || barCompact} onClick={create} />}
+      {view === 'sessions' && <NewSessionButton iconOnly={isNarrow || barCompact} />}
     </>
   );
 

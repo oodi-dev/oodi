@@ -166,8 +166,8 @@ export function NotificationToasts() {
 
 /**
  * Astryx has no control for all toasts, so this goes into its viewport,
- * which keeps it above modals and inside the safe area. Above the stack,
- * it stays on screen however tall the stack grows.
+ * which keeps it above modals and inside the safe area. At the stack's
+ * anchored edge, it stays on screen however tall the stack grows.
  */
 function DismissAll({ count }: { count: number }) {
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
@@ -185,10 +185,10 @@ function DismissAll({ count }: { count: number }) {
   }, [viewport, count]);
   if (!viewport) return null;
   return createPortal(
-    // Above the stack: the viewport stacks top toasts in reverse, so order 1 puts this first there.
+    // At the anchored edge: last in a bottom stack, first in a top one (stacked in reverse).
     <HStack
       justify="end"
-      className={`${position === 'topEnd' ? 'order-1' : '-order-1'} mb-2 w-full max-w-[400px]`}
+      className={`order-1 ${position === 'topEnd' ? 'mb-2' : 'mt-2'} w-full max-w-[400px]`}
       data-btm-dismiss-all
     >
       {/* The secondary fill is a translucent tint; sit on the toasts' surface instead. */}

@@ -49,6 +49,7 @@ export function WindowTabs({
   only,
   role,
   className,
+  maxWidth,
 }: {
   session: SessionSnapshot;
   send: (message: ClientMessage) => void;
@@ -56,6 +57,8 @@ export function WindowTabs({
   /** Unset, a nav landmark; the location bar's, a group inside its own. */
   role?: 'group';
   className?: string;
+  /** Narrower, the tabs scroll. */
+  maxWidth?: number;
 }) {
   const config = useStore((state) => state.config);
   const navigate = useNavigate();
@@ -84,6 +87,7 @@ export function WindowTabs({
       role={role}
       aria-label="Windows"
       className={className}
+      style={maxWidth != null ? { maxWidth } : undefined}
     >
       {sortWindows(session.windows, getWindowSort(config)).flatMap(({ win }, displayIndex) => {
         if (only && !only.has(win.id)) return [];

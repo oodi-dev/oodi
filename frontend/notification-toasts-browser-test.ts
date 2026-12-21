@@ -234,10 +234,12 @@ try {
     assert.equal(await toasts(active).count(), 5);
     const button = dismissAll(active);
     assert.equal(await button.textContent(), 'Dismiss all (8)');
-    // Above the stack, so a tall stack can't push it off screen.
-    const stack = await toasts(active).first().boundingBox();
+    // Below the stack, at its anchored bottom edge, so a tall stack can't push it off screen.
+    const stack = await toasts(active).evaluateAll((cards) =>
+      Math.max(...cards.map((card) => card.getBoundingClientRect().bottom)),
+    );
     const box = await button.boundingBox();
-    assert(stack && box && box.y >= 0 && box.y + box.height <= stack.y, 'Dismiss all is misplaced');
+    assert(box && box.y >= stack && box.y + box.height <= 800, 'Dismiss all is misplaced');
     // Opaque, on the cards' popover surface, so what lies beneath can't show through.
     const [fill, popover] = await button.evaluate((el) => {
       const probe = el.parentElement!.appendChild(document.createElement('div'));
@@ -298,6 +300,20 @@ try {
     await toasts(phone).first().waitFor({ state: 'detached', timeout: 5000 });
     await settled(phone);
     assert.equal(await toasts(phone).count(), 0, 'queued toasts surfaced');
+  });
+
+  await step('on a short desktop screen, Dismiss all stays reachable under tall toasts', async () => {
+    const page = await open();
+    await page.setViewportSize({ width: 1000, height: 600 });
+    const long = 'A long error message that wraps onto several lines. '.repeat(6);
+    await notifyAll(6, 'Desk', page, long);
+    const button = dismissAll(page);
+    const box = await button.boundingBox();
+    assert(box && box.y >= 0 && box.y + box.height <= 600, `Dismiss all is off screen: ${JSON.stringify(box)}`);
+    await button.click();
+    await toasts(page).first().waitFor({ state: 'detached', timeout: 5000 });
+    await settled(page);
+    assert.equal(await toasts(page).count(), 0, 'queued toasts surfaced');
   });
 
   await step('a focused repeat of a queued pane error appears immediately', async () => {

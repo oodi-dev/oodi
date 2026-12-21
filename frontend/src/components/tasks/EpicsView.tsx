@@ -1007,6 +1007,7 @@ export function EpicsView({ send, request, onGoToPane, selectedId, onSelect, onN
               onGoToPane={onGoToPane}
               onPlannerClaim={setPlannerClaim}
               back={narrow && back}
+              inBar={selected === selectedEpic}
             />
           ) : missing ? (
             <VStack hAlign="center" vAlign="center" className="h-full" data-epic-missing>

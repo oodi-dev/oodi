@@ -427,7 +427,9 @@ screens keep `StatusBar` and phones `PhoneDock`. It is Astryx `Breadcrumbs`
 (the `Location` nav landmark, `›` separators); each crumb is a `BreadcrumbItem`
 whose `menu` lists its siblings as `DropdownMenuRadioItem`s (the crumb
 checked; state shapes as Go to's `entryBuilder` gives them, a session's
-window count), its kind's list page for a first step, and "Up a level". In a
+window count), its kind's list page for a first step, and "Up a level". A
+parentless page (one crumb, such as `/usage`) is a `DropdownMenu` of the pages
+in the same landmark instead, as Astryx advises against a one-item trail. In a
 window the trail is the ladder path of the shown pane (`E38 › T264 › W281 ›
 .0 claude`, a pane by its number); a plain window's step is its session's
 window tabs (`WindowTabs` in `WindowControls.tsx`, a `role="group"` inside the
@@ -438,12 +440,23 @@ page (its menu: the pages), then the ladder path of the item the URL selects
 (`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
 you, Workspaces). Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
-(`locationActionsSlot` in the store); `AgentsView`'s key handler takes keys
-from there as its own. Up a level (`upOf`): on a page, the crumb before; in a
+(`locationActionsSlot` in the store); `AgentsView`'s key handler and the New
+dialog's focus return treat them as the page's. An epic the URL names puts
+Docs, Planner (its pane or window, else its section), and New task there
+instead of New epic, and drops its own title. Picking a page from a menu
+sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
+closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
 window, the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
-(`ladder.parent`). Titles of steps above the last go to screen readers only
-below a 56rem bar (`@container`). Shared actions `parent` (`prefix
+(`ladder.parent`). The bar is as tall as the status bar was (28px). Its trail
+keeps one line by measuring before paint (`useFit`): whenever the bar's width
+or the trail changes it starts over, then gives up a `FIT` level at a time
+while the crumbs overrun — titles above the last to screen readers, compact
+tools and page actions, the Tasks filter and layout switch into the page (as
+on narrow screens), the window tabs scrolling in the room left, then the last
+title truncated. Page actions follow the store's `locationFit`, so a level is
+measured only once they show it. The prefix key cap keeps its room while
+hidden, so pressing the prefix never resizes the bar. Shared actions `parent` (`prefix
 Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
 tmux's pane menu key) go up a level and open the last step's menu.
 

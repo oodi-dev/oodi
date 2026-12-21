@@ -230,13 +230,17 @@ tools or the page's actions on its right:
 - In a plain session's window: the session, its window tabs (only its own
   windows, not task windows), then the pane.
 - On a page: the page, then the item it shows, such as `Tasks › E38 › T264`.
+  An epic's page holds **Docs**, **Planner**, and **New task** on the right.
+  A page with nothing selected, such as Usage, shows just its name, with a
+  menu of the pages.
 
 Each step opens a menu of the places beside it, with their states: the
 epic's other tasks, the window's panes, the other sessions. Pick one to go
 there. A menu ends with **Up a level**: the step above, or its kind's page,
 such as all sessions. `<prefix> + Backspace` goes up a level and
-`<prefix> + >` opens the last step's menu. On phones and narrow screens,
-the status bar below the panes has the window tabs and tools instead.
+`<prefix> + >` opens the last step's menu, where the location bar shows. On
+narrow screens, the status bar below the panes has the window tabs and tools
+instead; on phones, the dock below the panes.
 
 ### Creating tasks, epics, and workspaces
 

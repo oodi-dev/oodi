@@ -178,10 +178,26 @@ export function parentRoute(ladder: Ladder, route: AgentsRoute | null, paneId: s
   return crumbs.length ? (upOf(ladder, crumbs, crumbs.length - 1)?.route ?? null) : null;
 }
 
+/** How much the location bar gives up to keep its trail on one line, in order. */
+export const FIT = {
+  /** Titles above the last go to screen readers. */
+  titles: 1,
+  /** The tools and the page's actions go compact. */
+  compact: 2,
+  /** The Tasks filter and layout switch move into the page, as on narrow screens. */
+  toolbar: 3,
+  /** The window tabs scroll in the room left. */
+  tabs: 4,
+  /** The last title truncates in the room left. */
+  last: 5,
+} as const;
+
 /** Opens the location bar's last step menu, as the `location-menu` key does; false without a bar. */
 export function openLastStepMenu(): boolean {
-  const trigger = document.querySelector<HTMLElement>(
-    '[data-location-bar] nav li:last-child button[aria-haspopup="menu"]',
+  // The trail's last step, or a parentless page's menu.
+  const nav = document.querySelector('[data-location-bar] nav');
+  const trigger = nav?.querySelector<HTMLElement>(
+    nav.querySelector('ol') ? 'li:last-child button[aria-haspopup="menu"]' : 'button[aria-haspopup="menu"]',
   );
   trigger?.click();
   return !!trigger;

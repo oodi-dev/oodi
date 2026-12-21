@@ -3321,7 +3321,7 @@ pub fn generate_config_toml() -> String {
 # "alphabetical" = sorted by name.
 # session-sort = "mru"
 
-# Sort order for the window list (status bar and nav). Windows
+# Sort order for the window tabs (location and status bars). Windows
 # are renumbered to match the displayed order, so the prefix+0-9 hotkeys and
 # next/prev-window follow what you see.
 # "created" = creation order (default), "mru" = most recently visited first,
