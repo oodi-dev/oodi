@@ -75,7 +75,7 @@ try {
     return created[0].id;
   });
 
-  await step("the pane, and its window in the switcher, name its owner", async () => {
+  await step("the pane, and its window in Go to, name its owner", async () => {
     await bob.locator('[data-pane-owner="Bob"]').first().waitFor();
     // Renaming the member renames the owner shown.
     const rename = (name: string) =>
@@ -86,26 +86,27 @@ try {
     await bob.locator('[data-pane-owner="Bob"]').first().waitFor();
     await bob.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      useStore.getState().setSwitcherOpen(true);
+      useStore.getState().setGoToOpen(true);
     });
-    const switcher = bob.getByRole('dialog');
-    await switcher.waitFor();
-    await bob.keyboard.press('ArrowRight');
-    await switcher.locator('[data-pane-owner="Bob"]').first().waitFor();
-    // A long name is cut short, leaving the row's pane count in view.
+    const goTo = bob.getByRole('dialog', { name: 'Go to', exact: true });
+    await goTo.getByRole('combobox', { name: 'Go to' }).fill('s Bob');
+    // Its window's path names the owner, after its pane count.
+    const path = goTo.locator('[data-go-to-row^="window:"] [data-go-to-path]').first();
+    await path.filter({ hasText: /^\d+ panes? · .*Bob$/ }).waitFor();
+    // A long name is cut short within the row.
     const long = 'B'.repeat(100);
     await rename(long);
-    const token = switcher.locator(`[data-pane-owner="${long}"]`).first();
-    await token.waitFor();
-    const dialog = await switcher.boundingBox();
-    const tokenBox = await token.boundingBox();
-    assert(dialog && tokenBox && tokenBox.width <= 200, `owner token is ${tokenBox?.width}px wide`);
-    const count = await switcher.getByText(/^\d+ panes?$/).first().boundingBox();
-    assert(count && count.x + count.width <= dialog.x + dialog.width, 'the pane count is cut off');
+    await goTo.getByRole('combobox', { name: 'Go to' }).fill(`s ${long}`);
+    await path.filter({ hasText: long }).waitFor();
+    const fits = await path.evaluate((el) => {
+      const row = el.closest('[role="option"]')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return box.right <= row.right + 0.5 && el.scrollWidth > el.clientWidth;
+    });
+    assert(fits, 'the path is cut short within its row');
     await rename('Bob');
-    await switcher.locator('[data-pane-owner="Bob"]').first().waitFor();
     await bob.keyboard.press('Escape');
-    await switcher.waitFor({ state: 'hidden' });
+    await goTo.waitFor({ state: 'hidden' });
   });
 
   await step("its shell's token is a pane token acting as the member", async () => {

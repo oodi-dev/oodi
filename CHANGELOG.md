@@ -15,6 +15,15 @@ actions, saved state, and API types can change in any release.
   and a dashed ring for drafts and blocked tasks. Amber is left for what needs
   you, and errors stay red
   ([#541](https://github.com/oodi-dev/oodi/pull/541)).
+- **Go to** (`prefix + s`) replaces the session switcher: one search over
+  epics, tasks, workspaces, sessions, windows, and agent panes, each shown with
+  its path, such as the epic and task above a workspace, and its state. With
+  nothing typed it lists what you opened recently. Type `e`, `t`, `w`, `s`, or
+  `p` and a space for one kind; Tab lists the selected result's tasks, windows,
+  or panes, and Shift+Tab goes up a level. The `choose-session` key action is
+  now `go-to`. Go to has no window previews or keys to create, rename, or
+  close, and shows branches as text, without git status
+  ([#544](https://github.com/oodi-dev/oodi/pull/544)).
 - Sessions no longer have colored gradient icons: the side nav shows a plain
   terminal glyph and the session switcher just the name. The active pane's top
   line and the current window tab's underline are a quiet gray from the

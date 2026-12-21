@@ -63,7 +63,7 @@ const closeSurfaces = (windowId?: string) => {
   const state = useStore.getState();
   state.setOverlay(null);
   state.setSettingsOpen(false);
-  state.setSwitcherOpen(false);
+  state.setGoToOpen(false);
   state.setRecentWindowsOpen(false, windowId);
   state.setFileBrowserOpen(false);
   state.setMobileNavOpen(false);
@@ -105,7 +105,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const config = useStore((state) => state.config);
   const setOverlay = useStore((state) => state.setOverlay);
   const setSettingsOpen = useStore((state) => state.setSettingsOpen);
-  const setSwitcherOpen = useStore((state) => state.setSwitcherOpen);
+  const setGoToOpen = useStore((state) => state.setGoToOpen);
   const mobileNavOpen = useStore((state) => state.mobileNavOpen);
   const recentWindowsOpen = useStore((state) => state.recentWindowsOpen);
   const phone = useMediaQuery(PHONE_QUERY);
@@ -398,11 +398,11 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                   }
                 >
                   <SideNavItem
-                    label="Switch session"
+                    label="Go to"
                     icon={Search}
                     onClick={() => {
                       closeSurfaces();
-                      setSwitcherOpen(true);
+                      setGoToOpen(true);
                     }}
                   />
                   {/* A toggle, not a page: isSelected would mark it the current page. */}

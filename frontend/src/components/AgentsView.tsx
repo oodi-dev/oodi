@@ -552,9 +552,9 @@ export function AgentsView({ route, send, request }: Props) {
   if (creating && !open) setCreating(null);
   const wasOpen = useRef(false);
 
-  // Closing a modal over the view gives the keyboard back to it. The switcher
+  // Closing a modal over the view gives the keyboard back to it. Go to
   // restores focus to <body> as it closes, so focus after it.
-  const modalOpen = useStore((s) => !!s.overlay || s.switcherOpen || s.settingsOpen || s.fileBrowserOpen);
+  const modalOpen = useStore((s) => !!s.overlay || s.goToOpen || s.settingsOpen || s.fileBrowserOpen);
   const prevModalOpen = useRef(modalOpen);
   useEffect(() => {
     const closed = prevModalOpen.current && !modalOpen;

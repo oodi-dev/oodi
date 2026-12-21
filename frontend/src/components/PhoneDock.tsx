@@ -148,7 +148,7 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
     const state = useStore.getState();
     state.setOverlay(null);
     state.setSettingsOpen(false);
-    state.setSwitcherOpen(false);
+    state.setGoToOpen(false);
     state.setRecentWindowsOpen(false);
     state.setFileBrowserOpen(false);
     surface();
@@ -188,7 +188,7 @@ export function PhoneDock({ sessionId, send }: { sessionId: string; send: (messa
   const hide = action('Hide keyboard', <KeyboardOff />, hideKeyboard);
   const surfaces = [
     action('Menu', <Menu />, () => open(() => useStore.getState().setMobileNavOpen(true))),
-    action('Switch session', <Search />, () => open(() => useStore.getState().setSwitcherOpen(true))),
+    action('Go to', <Search />, () => open(() => useStore.getState().setGoToOpen(true))),
     // A toggle, like the side nav's: phones may have no Esc key to close it.
     <IconButton
       key="Recent windows"

@@ -28,7 +28,7 @@ interface Props {
 
 /** Whether a modal surface, which a popup opened now would cover, is open. */
 function useOtherModalOpen() {
-  return useStore((s) => !!s.overlay || s.settingsOpen || s.switcherOpen || s.fileBrowserOpen || recentWindowsCover(s));
+  return useStore((s) => !!s.overlay || s.settingsOpen || s.goToOpen || s.fileBrowserOpen || recentWindowsCover(s));
 }
 
 /**

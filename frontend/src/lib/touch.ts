@@ -3,7 +3,7 @@ export const TOUCH_QUERY = '(pointer: coarse)';
 
 export const isTouchPrimary = () => window.matchMedia?.(TOUCH_QUERY).matches ?? false;
 
-/** Phone-width screens, as ConfigPage and SessionSwitcher lay out. */
+/** Phone-width screens, as ConfigPage and Go to lay out. */
 export const NARROW_QUERY = '(max-width: 767px)';
 
 /** Windows too short for wrapped footer hints above a usable list. */

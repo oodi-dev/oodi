@@ -100,19 +100,12 @@ export const KEY_SECTIONS: { title: string; actions: string[] }[] = [
   },
   {
     title: 'Sessions',
-    actions: [
-      'choose-session',
-      'new-session',
-      'rename-session',
-      'kill-session',
-      'next-session',
-      'prev-session',
-      'last-session',
-    ],
+    actions: ['new-session', 'rename-session', 'kill-session', 'next-session', 'prev-session', 'last-session'],
   },
   {
     title: 'General',
     actions: [
+      'go-to',
       'command-palette',
       'list-keys',
       'toggle-key-overlay',
