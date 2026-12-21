@@ -226,7 +226,17 @@
 }
 @container (height < 310px) {
   [data-chat-has-requests] [data-chat-dock] {
-    max-height: calc(100cqh - 16px);
+    max-height: calc(100cqh - 10px);
+  }
+  /* Fit the attachment and its remove button above a short draft. */
+  [data-chat-has-requests] .astryx-chat-composer-drawer {
+    padding: 2px 6px 6px;
+  }
+  [data-chat-has-requests] .astryx-thumbnail {
+    width: 28px;
+  }
+  [data-chat-requests] + [data-chat-composer-row] {
+    max-height: max(76px, 100cqh - 138px);
   }
   [data-chat-requests] {
     margin-bottom: 2px;

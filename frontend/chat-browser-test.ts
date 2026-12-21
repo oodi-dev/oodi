@@ -444,6 +444,15 @@ async function checkRequestFocus(page: Page) {
           el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
         });
         await image.waitFor();
+        for (const [width, height] of [[173, 335], [243, 335], [360, 200]]) {
+          await atChatSize(chat, width, height, async () => {
+            await settled(page);
+            const box = (await image.boundingBox())!;
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await checkChatLayout(chat, ['Allow once', 'Deny', 'Deny and stop', 'Stop', 'Send now', 'Send'], 12);
+          });
+        }
+        await page.mouse.move(0, 0);
       }
       if (answer === 'Amber') {
         await tabTo(card.getByRole('textbox', { name: 'Other answer' }));

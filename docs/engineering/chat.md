@@ -183,8 +183,9 @@ the focused card. Long option lists scroll above the write-in field and
 actions. Multi-question forms scroll together above Answer and Skip.
 
 Long drafts scroll inside Message. Short panes put the send controls
-beside it. Keep the action group right-aligned and the placeholder to
-one line, including suggestions. Below 180px of pane height the panel folds
+beside it and shrink attachments during a request to keep Remove in view.
+Keep the action group right-aligned and the placeholder to one line,
+including suggestions. Below 180px of pane height the panel folds
 to one line unless a card has focus. It can still be expanded.
 
 While the panel is mounted, `Transcript` sets `data-chat-has-requests` on
