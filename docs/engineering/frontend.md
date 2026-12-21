@@ -37,8 +37,8 @@ accent; the status bar's current window tab
 underlines in it too (`--btm-tab-line`), and `WindowThumbnail` frames the
 active pane in it (3:1 on dialogs too); with `activeIndicator="dim"`, as in
 Recent windows, it dims the other panes instead. Sessions have no color or
-icon of their own: their mono name identifies them, beside a neutral `Terminal` glyph
-in the side nav. Surfaces also draw the hairline
+icon of their own: their mono name identifies them, beside a neutral
+`Terminal` glyph in the side nav. Surfaces also draw the hairline
 (`surfaceRectStyle`), as the terminal under an editor or browser is transparent.
 The rest fade their text and shift their background toward it
 (`--btm-inactive-*` in `index.css`): terminals by CSS on `[data-pane-inactive]`,
