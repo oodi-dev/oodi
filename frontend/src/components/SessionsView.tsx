@@ -43,7 +43,6 @@ interface Props {
 interface Selection {
   sessionId: string;
   windowId: string;
-  retainedId?: string;
 }
 
 interface SessionsCtx {
@@ -382,12 +381,8 @@ export function SessionsView({ send, selectedName }: Props) {
         if (!session) return;
         if (!button) return selectCard(session);
         const windowId = button.getAttribute('data-session-window');
-        if (windowId && (selection?.sessionId !== session.id || selection.windowId !== windowId)) {
-          // Pointer-down focuses a visible button. Keep its row intact through the click.
-          const retainedId =
-            selection?.sessionId === session.id ? (selection.retainedId ?? selection.windowId) : undefined;
-          setSelection({ sessionId: session.id, windowId, retainedId });
-        }
+        if (windowId && (selection?.sessionId !== session.id || selection.windowId !== windowId))
+          setSelection({ sessionId: session.id, windowId });
       }}
     >
       {keys.confirm}
@@ -403,12 +398,7 @@ export function SessionsView({ send, selectedName }: Props) {
             {members.map((session) => {
               const ordered = orderedWindows(session).map(({ win, index }) => ({ ...win, index }));
               const active = activeWindowId(session);
-              const { buttons, overflow, thumbnails } = cardWindows(
-                ordered,
-                active,
-                selectedWindowId,
-                selection?.retainedId,
-              );
+              const { buttons, overflow, thumbnails } = cardWindows(ordered, active, selectedWindowId);
               const numbers = ordered.flatMap((win) => {
                 const ws = workspaceOf.get(win.id);
                 return ws === undefined ? [] : [`W${ws}`];
@@ -505,6 +495,8 @@ export function SessionsView({ send, selectedName }: Props) {
                             className="btm-mono min-w-[min(5rem,23%)]"
                             data-session-window={win.id}
                             data-active-window={win.id === active || undefined}
+                            // Changing focus on press can reflow the row or wrap the hints and scroll the card.
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => openWindow(session, win.id)}
                           />
                         ))}

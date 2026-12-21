@@ -523,8 +523,8 @@ holds a single tile, a centered pair or a two-by-two grid with a lone
 third tile centered. Above four windows, `cardWindows` keeps three buttons,
 including the active and selected windows, and puts the rest in the `+N`
 menu (`+`). Arrow keys can reveal a button without replacing mirrors.
-Focusing a visible button keeps the previously revealed window in the row
-so pointer-down can't move the click target. If the selection disappears,
+Window buttons keep focus where it is on mouse-down so the row and
+footer hints stay put through the click. If the selection disappears,
 the replacement card scrolls into view even while a confirmation owns focus.
 
 Groups: owned sessions are System, sessions holding a

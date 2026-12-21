@@ -86,10 +86,9 @@ export function cardWindows<W extends { id: string }>(
   ordered: W[],
   activeId: string | null,
   selectedId: string | null,
-  retainedId?: string,
 ) {
   if (ordered.length <= CARD_WINDOW_LIMIT) return { thumbnails: ordered, buttons: ordered, overflow: [] };
-  const first = (limit: number, ...keep: (string | null | undefined)[]) => {
+  const first = (limit: number, ...keep: (string | null)[]) => {
     const shown = new Set(ordered.filter((win) => keep.includes(win.id)));
     for (const win of ordered) {
       if (shown.size === limit) break;
@@ -97,7 +96,7 @@ export function cardWindows<W extends { id: string }>(
     }
     return ordered.filter((win) => shown.has(win));
   };
-  const buttons = first(CARD_WINDOW_LIMIT - 1, activeId, selectedId, retainedId);
+  const buttons = first(CARD_WINDOW_LIMIT - 1, activeId, selectedId);
   return {
     thumbnails: first(CARD_WINDOW_LIMIT, activeId),
     buttons,
