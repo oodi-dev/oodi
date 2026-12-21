@@ -32,6 +32,11 @@ actions, saved state, and API types can change in any release.
   ([#540](https://github.com/oodi-dev/oodi/pull/540)).
 - The session switcher's preview frames the active pane in that same gray
   instead of blue ([#543](https://github.com/oodi-dev/oodi/pull/543)).
+- The epic page shows what runs under each task: a chip with its workspace's
+  session and window that opens the window, and for the selected task and
+  running ones a chip per pane, with its agent's state, that selects the pane.
+  Left and Right reach a selected task's chips. A task without a workspace
+  says so ([#544](https://github.com/oodi-dev/oodi/pull/544)).
 
 ## [0.0.260] - 2026-12-21
 

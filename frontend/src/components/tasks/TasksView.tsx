@@ -1727,6 +1727,7 @@ export function TaskListRow({
   isSelected,
   onSelect,
   pageEpic,
+  chips,
   ...data
 }: {
   task: Task;
@@ -1736,6 +1737,8 @@ export function TaskListRow({
   onSelect: () => void;
   /** The epic whose page lists the row, which needs no badge for it. */
   pageEpic?: number;
+  /** What runs under it (the epic page's chips), beside the name; on a line of its own below 768px or in a narrow row. */
+  chips?: ReactNode;
   /** Attributes for the row, such as its key table action. */
   [key: `data-${string}`]: string | boolean | undefined;
 }) {
@@ -1796,13 +1799,22 @@ export function TaskListRow({
           </Text>
         </VStack>
       }
+      // A container: below 768px, or in a row narrower than 42rem, the chips take a line of their own.
+      className={
+        chips
+          ? '@container flex-wrap gap-y-1 *:last:max-w-full max-md:*:last:basis-full! @max-2xl:*:last:basis-full!'
+          : undefined
+      }
       endContent={
-        <VStack gap={1} hAlign="end">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatSince(task.attention?.since ?? task.created_at, now)}
-          </Text>
-          {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}
-        </VStack>
+        <HStack gap={3} vAlign="start" hAlign="end" className="min-w-0">
+          {chips && <div className="min-w-0 max-md:flex-1 @max-2xl:flex-1">{chips}</div>}
+          <VStack gap={1} hAlign="end">
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {formatSince(task.attention?.since ?? task.created_at, now)}
+            </Text>
+            {task.epic != null && task.epic !== pageEpic && <EpicBadge epic={task.epic} />}
+          </VStack>
+        </HStack>
       }
       onClick={onSelect}
     />

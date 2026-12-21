@@ -552,6 +552,206 @@ try {
     await page.waitForURL(/\/agents\/epics\/1$/);
   });
 
+  await step("the epic page's chips jump to each task's window and panes", async () => {
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`${url}${path}`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const text = await response.text();
+      assert(response.ok, text);
+      return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    };
+    /** The active pane of a window, which needn't be its session's active one. */
+    const activePane = (window: string) =>
+      page.evaluate(async (window) => {
+        const { useStore } = await import('/src/state/store.tsx' as string);
+        for (const session of useStore.getState().allSessions as SessionSnapshot[])
+          for (const win of session.windows) if (win.id === window) return win.panes[win.active_pane]?.id ?? null;
+        return null;
+      }, window);
+    /** A task's workspace window and its pane `key` (implementer or shell). */
+    const windowOf = (id: number, key: 'implementer_pane' | 'shell_pane') =>
+      waitForAsync(
+        page,
+        async ([id, key]) => {
+          const { useStore } = await import('/src/state/store.tsx' as string);
+          const { tasks, workspaces, allSessions } = useStore.getState();
+          const task = tasks.find((t: TaskView) => t.id === id);
+          const ws = workspaces.find((w: { id: number }) => w.id === task?.workspace);
+          const pane = key === 'shell_pane' ? ws?.shell_pane : task?.implementer_pane;
+          for (const session of allSessions as SessionSnapshot[])
+            for (const win of session.windows)
+              if (win.id === ws?.window_id && win.panes.some((p) => p.id === pane))
+                return {
+                  ws: ws.id as number,
+                  session: session.id,
+                  sessionName: session.name,
+                  window: win.id,
+                  windowName: win.name,
+                  pane: pane as string,
+                };
+          return null;
+        },
+        [id, key] as const,
+      ).then((found) => found!);
+    const running = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
+    const where = await windowOf(running.id, 'implementer_pane');
+    const windowUrl = (name: string) => new RegExp(`/s/[^/]+/w/${encodeURIComponent(name)}$`);
+    // A split the user made, in a folder with a long name, active.
+    const folder = path.join(parent, 'a-folder-with-a-rather-long-name-for-its-pane');
+    mkdirSync(folder, { recursive: true });
+    const splitPane = (await post(`/api/panes/${where.pane}/split`, { direction: 'right', cwd: folder }))
+      .pane_id as string;
+    await poll(async () => (await activePane(where.window)) === splitPane, { message: 'the split never got active' });
+    const draftId = (await post('/api/tasks', {
+      title: 'Not yet',
+      body: '',
+      repo,
+      implementer: { cli: 'claude', model: null, effort: null },
+      draft: true,
+      epic: 1,
+    }).then((body) => body.id)) as number;
+    // A task that needs you, above the running one, with two panes once its implementer's is closed.
+    const stuckId = (await post('/api/tasks', {
+      title: 'Lost its agent',
+      body: '',
+      repo,
+      implementer: { cli: 'claude', model: null, effort: null },
+      epic: 1,
+    }).then((body) => body.id)) as number;
+    const stuck = await windowOf(stuckId, 'implementer_pane');
+    const closed = await fetch(`${url}/api/panes/${stuck.pane}`, { method: 'DELETE', headers });
+    assert.equal(closed.status, 204, await closed.text());
+    await poll(async () => !!(await store<TaskView[]>(page, 'tasks')).find((t) => t.id === stuckId)?.attention, {
+      timeout: 60_000,
+      message: 'the task never needed attention',
+    });
+    const stuckShell = await windowOf(stuckId, 'shell_pane');
+    await post(`/api/panes/${stuckShell.pane}/split`, { direction: 'right', cwd: repo });
+
+    await go(page, '/agents/epics/1');
+    await page1.getByRole('tab', { name: /Tasks/ }).click();
+    const row = page1.locator(`[data-task-row="${running.id}"]`);
+    const stuckRow = page1.locator(`[data-task-group="attention"] [data-task-row="${stuckId}"]`);
+    await stuckRow.waitFor();
+    // A workspace's chip names its window; a working task's panes show too.
+    const chip = row.locator(`[data-epic-chip="W${where.ws}"]`);
+    const windowName = `${where.sessionName}:${where.windowName}`;
+    await chip.getByText(windowName).waitFor();
+    assert.equal(await chip.textContent(), `W${where.ws} ${windowName}`);
+    const paneChip = row.locator(`[data-epic-panes] [data-epic-chip]`).filter({ hasText: 'Implementer' });
+    await paneChip.waitFor();
+    assert.match((await paneChip.getAttribute('aria-label'))!, /^Select pane \d, Implementer, \w+$/);
+    // Its agent's state as a gray shape (amber only while blocked).
+    const agentState = (await paneChip.getAttribute('data-epic-chip-agent'))!;
+    const shapes = { blocked: 'attention', working: 'working', waiting: 'pending', done: 'done', idle: 'done' };
+    await paneChip.locator(`[data-state-shape="${shapes[agentState as keyof typeof shapes]}"]`).waitFor();
+    // One that has none says so.
+    await page1.locator(`[data-task-row="${draftId}"] [data-epic-chips="none"]`).getByText('no workspace yet').waitFor();
+
+    // The selected task's panes show whether or not its section has focus, so one click on a chip below lands.
+    await page.locator('[data-agents-view]').focus();
+    await pressOn(page, '1');
+    for (let i = 0; i < 5 && !(await focusIn(page, 'tasks', `[data-task-row="${stuckId}"] button`)); i++)
+      await pressOn(page, 'k');
+    assert(await focusIn(page, 'tasks', `[data-task-row="${stuckId}"] button`), 'k selects the task that needs you');
+    await stuckRow.locator('[data-epic-panes] [data-epic-chip]').nth(1).waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await settled(page);
+    await stuckRow.locator('[data-epic-panes] [data-epic-chip]').nth(1).waitFor();
+    await chip.click();
+    await page.waitForURL(windowUrl(where.windowName));
+
+    // Keys: right walks the selected row's chips, Enter presses one.
+    await go(page, '/agents/epics/1');
+    await chip.waitFor();
+    await page.locator('[data-agents-view]').focus();
+    await pressOn(page, '1');
+    const own = `[data-task-row="${running.id}"] button:not([data-epic-chip])`;
+    for (let i = 0; i < 5 && !(await focusMatches(page, own)); i++) await pressOn(page, 'j');
+    assert(await focusMatches(page, own), 'j reaches the running task');
+    assert((await hintsOn(page)).includes('left: window and panes'), `${await hintsOn(page)}`);
+    await pressOn(page, 'ArrowRight');
+    assert(await focusMatches(page, `[data-epic-chip="W${where.ws}"]`), 'right focuses the window chip');
+    let keys = await hintsOn(page);
+    assert(keys.includes('enter: go there') && !keys.includes('enter: open task'), `${keys}`);
+    await expectActionKeys(page);
+    await pressOn(page, 'ArrowLeft');
+    assert(await focusMatches(page, own), 'left goes back to the row');
+    await pressOn(page, 'ArrowRight');
+    const paneLabel = await paneChip.getAttribute('data-epic-chip');
+    for (let i = 0; i < 5 && !(await focusMatches(page, `[data-epic-chip="${paneLabel}"]`)); i++)
+      await pressOn(page, 'ArrowRight');
+    keys = await hintsOn(page);
+    assert(keys.includes('enter: go there'), `${keys}`);
+    // Selects that pane in its window, though the split is active.
+    assert.equal(await activePane(where.window), splitPane);
+    await pressOn(page, 'Enter');
+    await page.waitForURL(windowUrl(where.windowName));
+    await poll(async () => (await activePane(where.window)) === where.pane, { message: 'the pane never got selected' });
+
+    // Long names truncate within the row, which keeps the task's name readable: beside it on wide rows, on a
+    // line of their own below 768px or in a narrow detail column. Their names stay whole.
+    const longSession = 'my-application-repository';
+    const longWindow = '280-epic-page-chips-with-a-long-name';
+    await post(`/api/sessions/${where.session}/rename`, { name: longSession });
+    await post(`/api/windows/${where.window}/rename`, { name: longWindow });
+    await go(page, '/agents/epics/1');
+    await chip.getByText(`${longSession}:${longWindow}`).waitFor();
+    assert.equal(await chip.getAttribute('aria-label'), `Open W${where.ws} ${longSession}:${longWindow}`);
+    const longPane = row.locator('[data-epic-chip]').filter({ hasText: 'a-folder-with-a-rather-long-name' });
+    await longPane.waitFor();
+    for (const [width, wrapped] of [
+      [1400, false],
+      [800, true],
+      [768, true],
+      [390, true],
+      [320, true],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      await chip.waitFor();
+      const box = (await row.boundingBox())!;
+      const name = (await row.getByText('Write the schema').boundingBox())!;
+      const ownBox = (await row.locator('button:not([data-epic-chip])').first().boundingBox())!;
+      assert(ownBox.width >= 150 && name.width >= 80, `${width}px: the task's button is ${ownBox.width}px wide`);
+      const chips = (await row.locator('[data-epic-chips]').boundingBox())!;
+      if (wrapped) assert(chips.y >= name.y + name.height, `${width}px: chips at ${chips.y}, name ends ${name.y + name.height}`);
+      else assert(chips.y < name.y + name.height, `${width}px: the chips sit beside the name`);
+      for (const button of await row.locator('[data-epic-chip]').all()) {
+        const at = (await button.boundingBox())!;
+        assert(
+          at.x >= box.x - 0.5 && at.x + at.width <= box.x + box.width + 0.5 && at.x + at.width <= width,
+          `${width}px: ${await button.getAttribute('data-epic-chip')} spans ${at.x}–${at.x + at.width}, the row ${box.x}–${box.x + box.width}`,
+        );
+        if (!wrapped)
+          assert(at.x >= ownBox.x + ownBox.width - 0.5, `${width}px: ${await button.getAttribute('data-epic-chip')} overlaps the name`);
+      }
+    }
+    assert.equal(
+      await longPane.getAttribute('aria-label'),
+      `Select pane ${await longPane.getAttribute('data-epic-chip').then((l) => l!.split('.').pop())}, a-folder-with-a-rather-long-name-for-its-pane`,
+    );
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await post(`/api/sessions/${where.session}/rename`, { name: where.sessionName });
+    await post(`/api/windows/${where.window}/rename`, { name: where.windowName });
+
+    const killed = await fetch(`${url}/api/panes/${splitPane}`, { method: 'DELETE', headers });
+    assert.equal(killed.status, 204, await killed.text());
+    await post(`/api/tasks/${stuckId}/action`, { type: 'cancel' });
+    await poll(async () => (await store<TaskView[]>(page, 'tasks')).find((t) => t.id === stuckId)?.phase === 'canceled', {
+      message: 'never canceled',
+    });
+    await post(`/api/tasks/${stuckId}/action`, { type: 'clean_up', force: true, keep_branch: false });
+    for (const id of [stuckId, draftId]) {
+      await post(`/api/tasks/${id}/action`, { type: 'delete' });
+      await page1.locator(`[data-task-row="${id}"]`).waitFor({ state: 'detached' });
+    }
+    await chip.getByText(windowName).waitFor();
+  });
+
   await step('a revert from history undoes an edit, by keys', async () => {
     await page.locator('[data-agents-view]').focus();
     await pressOn(page, '3');
@@ -947,9 +1147,17 @@ try {
     await poll(async () => (await epic(page))!.state === 'closed', { message: 'never closed' });
     await page1.locator('[data-epic-progress]').getByText('Closed · 1 canceled').waitFor();
     await page1.locator('[data-epic-status="closed"] [data-state-shape="done"]').waitFor();
-    // The canceled task moves to Finished.
+    // The canceled task moves to Finished, keeping its workspace's chip till that's cleaned up.
     const canceled = (await store<TaskView[]>(page, 'tasks')).find((t) => t.title === 'Write the schema')!;
-    await page1.locator(`[data-epic-tasks] [data-task-group="finished"] [data-task-row="${canceled.id}"]`).waitFor();
+    const canceledRow = page1.locator(`[data-epic-tasks] [data-task-group="finished"] [data-task-row="${canceled.id}"]`);
+    await canceledRow.locator(`[data-epic-chip="W${canceled.workspace}"]`).waitFor();
+    const cleaned = await fetch(`${url}/api/tasks/${canceled.id}/action`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'clean_up', force: true, keep_branch: false }),
+    });
+    assert(cleaned.ok, await cleaned.text());
+    await canceledRow.locator('[data-epic-chips]').waitFor({ state: 'detached' });
     assert.deepEqual(await epicGroup('finished'), { ids: [canceled.id], count: 1 });
     assert.equal(await page1.locator('[data-epic-tasks] [data-task-group="running"]').count(), 0);
     await actions.getByRole('button', { name: 'Reopen' }).waitFor();
