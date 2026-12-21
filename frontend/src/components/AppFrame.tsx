@@ -71,6 +71,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const appearance = APPEARANCES[appearanceIndex];
   const nextAppearance = APPEARANCES[(appearanceIndex + 1) % APPEARANCES.length];
   const animations = getAnimations(config);
+  const updateDisplay = useStore((state) => state.updateDisplay);
+  const scope = config?.team_url ? ' · This browser' : '';
   const update = useStore((state) => state.updateStatus);
   const updateLabel = update?.state === 'available' ? `oodi ${update.latest} is available` : null;
   const shownPage = parsePagePath(location.pathname);
@@ -189,18 +191,18 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
           footerIcons={
             <>
               <IconButton
-                label={`Appearance: ${appearance.label}`}
-                tooltip={`Appearance: ${appearance.label}`}
+                label={`Appearance: ${appearance.label}${scope}`}
+                tooltip={`Appearance: ${appearance.label}${scope}`}
                 variant="ghost"
                 icon={<appearance.icon />}
-                onClick={() => send({ type: 'update_config', update: { appearance: nextAppearance.value } })}
+                onClick={() => updateDisplay({ appearance: nextAppearance.value }, send)}
               />
               <IconButton
-                label={animations ? 'Pause animations' : 'Resume animations'}
-                tooltip={animations ? 'Pause animations (saves battery)' : 'Resume animations'}
+                label={(animations ? 'Pause animations' : 'Resume animations') + scope}
+                tooltip={(animations ? 'Pause animations (saves battery)' : 'Resume animations') + scope}
                 variant="ghost"
                 icon={animations ? <Zap /> : <ZapOff />}
-                onClick={() => send({ type: 'update_config', update: { animations: !animations } })}
+                onClick={() => updateDisplay({ animations: !animations }, send)}
               />
               <TailscaleButton />
               <IconButton

@@ -1,4 +1,5 @@
-import type { Appearance, ColorMode, Theme } from './types';
+import { CONFIG_DEFAULTS, getTerminalFontFamily, getTerminalFontWeight } from './configDefaults';
+import type { ClientConfig, ColorMode, Theme } from './types';
 
 // First-paint fallbacks before the server's config arrives; mirror the bundled
 // defaults in extras/colors/oodi-default-{dark,light}.yml (checked by a Rust test).
@@ -57,26 +58,55 @@ export function systemColorMode(): ColorMode {
   return window.matchMedia?.(SYSTEM_LIGHT_QUERY).matches ? 'light' : 'dark';
 }
 
-/** Remember the appearance and both themes, so the next load paints the right one. */
-export function cacheThemes(appearance: Appearance, dark: Theme, light: Theme) {
+const STARTUP_KEY = 'oodi-startup-display';
+
+/** Cache the resolved display for first paint, never a Settings preview. */
+export function cacheDisplay(config: ClientConfig) {
+  const { appearance, dark_theme: dark, light_theme: light } = config;
   try {
     localStorage.setItem('oodi-appearance', appearance);
     localStorage.setItem('oodi-theme-dark', JSON.stringify(dark));
     localStorage.setItem('oodi-theme-light', JSON.stringify(light));
+    if (config.team_url) {
+      localStorage.setItem(
+        STARTUP_KEY,
+        JSON.stringify({
+          animations: config.animations,
+          fontFamily: getTerminalFontFamily(config),
+          fontWeight: getTerminalFontWeight(config),
+        }),
+      );
+    } else localStorage.removeItem(STARTUP_KEY);
   } catch {}
 }
 
+// The loading screen has no terminals. Only chrome needs the font and motion settings.
+function startupDisplay() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(STARTUP_KEY) ?? 'null');
+    if (
+      typeof cached?.animations === 'boolean' &&
+      typeof cached.fontFamily === 'string' &&
+      typeof cached.fontWeight === 'number' &&
+      Number.isFinite(cached.fontWeight)
+    ) {
+      return { animations: cached.animations, fontFamily: cached.fontFamily, fontWeight: cached.fontWeight };
+    }
+  } catch {}
+  return { animations: CONFIG_DEFAULTS.animations, ...CONFIG_DEFAULTS.terminal };
+}
+
+export const STARTUP_DISPLAY = startupDisplay();
+
 function readStartupTheme(): Theme {
+  let mode = typeof window === 'undefined' ? 'dark' : systemColorMode();
   try {
     const appearance = localStorage.getItem('oodi-appearance');
-    const mode = appearance === 'dark' || appearance === 'light' ? appearance : systemColorMode();
-    const fallback = mode === 'light' ? FALLBACK_LIGHT_THEME : FALLBACK_DARK_THEME;
+    if (appearance === 'dark' || appearance === 'light') mode = appearance;
     const cached = JSON.parse(localStorage.getItem(`oodi-theme-${mode}`) ?? 'null');
-    if (cached && Object.keys(fallback).every((key) => typeof cached[key] === 'string')) return cached;
-    return fallback;
-  } catch {
-    return FALLBACK_DARK_THEME;
-  }
+    if (cached && Object.keys(FALLBACK_DARK_THEME).every((key) => typeof cached[key] === 'string')) return cached;
+  } catch {}
+  return mode === 'light' ? FALLBACK_LIGHT_THEME : FALLBACK_DARK_THEME;
 }
 
 export const STARTUP_THEME = readStartupTheme();

@@ -16,7 +16,11 @@ export function getSessionMruOrder(): string[] {
 export function recordSessionMruVisit(sessionId: string): void {
   const order = getSessionMruOrder().filter((id) => id !== sessionId);
   order.unshift(sessionId);
-  localStorage.setItem(SESSION_MRU_KEY, JSON.stringify(order.slice(0, 64)));
+  try {
+    localStorage.setItem(SESSION_MRU_KEY, JSON.stringify(order.slice(0, 64)));
+  } catch {
+    return;
+  }
   recordSessionUse(sessionId);
   window.dispatchEvent(new Event(SESSION_MRU_EVENT));
 }

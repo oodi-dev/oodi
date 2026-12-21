@@ -212,7 +212,7 @@ Each page but Usage has a count of what it holds that's still open:
 
 | Page                       | Shows                                                    | Count                       |
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
-| **Needs you**              | The tasks waiting on you: the Tasks page, filtered       | Tasks needing you or ready to merge |
+| **Needs you**              | Tasks awaiting a decision and blocked agents outside tasks | One per task or separate agent |
 | [Epics](epics.md)          | Groups of tasks with shared docs                         | Open epics                  |
 | [Tasks](tasks.md)          | Every task, with its steps and agents                    | Unfinished tasks            |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |
@@ -232,16 +232,18 @@ tools or the page's actions on its right:
   windows, not task windows), then the pane.
 - On a page: the page, then the item it shows, such as `Tasks › E38 › T264`.
   An epic's page holds **Docs**, **Planner**, and **New task** on the right.
-  A page with nothing selected, such as Usage, shows just its name, with a
-  menu of the pages.
+  Select **Tasks** to return to the list with your filter intact. At the
+  list or on a page such as Usage, the page name is a heading. Use the
+  sidebar to switch pages.
 
-Each step opens a menu of the places beside it, with their states: the
-epic's other tasks, the window's panes, the other sessions. Pick one to go
-there. A menu ends with **Up a level**: the step above, or its kind's page,
-such as all sessions. `<prefix> + Backspace` goes up a level and
-`<prefix> + >` opens the last step's menu, where the location bar shows. On
-narrow screens, the status bar below the panes has the window tabs and tools
-instead; on phones, the dock below the panes.
+Open a step's menu to see the other tasks in the epic, panes in the window,
+or sessions, along with their states. Pick one to go there. **Up a level**
+goes to that step's parent or list.
+
+`<prefix> + Backspace` goes up from the last step. At a page root it does
+nothing. `<prefix> + >` opens the last step's menu or shows “No location
+menu here” at a page root or when the bar is hidden. Narrow screens keep
+window tabs and tools in the status bar below the panes. Phones use the dock.
 
 ### Creating tasks, epics, and workspaces
 
@@ -453,7 +455,7 @@ notification.
 A [task](tasks.md#when-a-task-needs-you) handles notifications for the
 agent on its current step. It notifies you when it needs you and once per
 turn when the agent waits on background work without reporting.
-That wait leaves the task out of **Needs you**.
+That wait alone doesn't put the task on **Needs you**.
 
 A task you merge yourself also notifies
 when its pull request is ready to merge (once per commit), and every task
@@ -467,9 +469,12 @@ the task.
   in any of them or its agent is working again. Up to five toasts show at
   once. When newer toasts push an alert out of view, its unread dot or
   **Needs you** entry remains. Errors, persistent messages, and notifications
-  with no other record wait for space. With two or more toasts,
-  **Dismiss all** above them, or `dismiss-notifications` in the command
-  palette, clears them all.
+  with no other record wait for space. **+N more** shows how many are
+  waiting and how many are errors. Select it to cycle through them.
+  When space is tight in a chat, select the bell to review notifications.
+  Press F6 to focus the bell or a notification, then Tab to reach **+N more** or
+  **Dismiss all**. **Dismiss all** and the `dismiss-notifications` command
+  clear the whole queue.
 - **An OS notification** while the oodi window is hidden or unfocused. The
   first one offers to enable them, because browsers only grant the permission
   from a click. With several tabs or the desktop app connected, only the one

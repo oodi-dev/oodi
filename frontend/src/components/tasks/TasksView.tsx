@@ -47,7 +47,7 @@ import type {
   Workspace,
 } from '../../generated/protocol';
 import type { ClientMessage } from '../../protocol/messages';
-import { useStore } from '../../state/store';
+import { findPaneState, useStore } from '../../state/store';
 import { FIT } from '../../lib/location';
 import { formatSince } from '../../lib/agentGroups';
 import {
@@ -90,7 +90,6 @@ import {
   waitingSummary,
   deadDependencies,
   waitingCount,
-  waitsOnUser,
   type RowProgress,
   type RowTiming,
   type TaskGroup,
@@ -131,6 +130,8 @@ import { FORGES, changeRef } from '../ForgeBadge';
 import { TaskAgent } from './TaskAgent';
 import { AgentSplit } from './AgentSplit';
 import { EpicBadge } from './EpicBadge';
+import { blockedAgentRows, needsYouItems } from '../../lib/needsYou';
+import { BlockedAgents } from './BlockedAgents';
 import { TaskGroups } from './TaskGroups';
 import { RouterLink } from '../RouterLink';
 import { pagePath, epicPath, taskPath, workspacePath } from '../../lib/views';
@@ -158,7 +159,7 @@ interface Props {
   /** The text filter; wider screens edit it in the location bar or the page's header (`TasksFilter`). */
   filter: string;
   onFilterChange: (filter: string) => void;
-  /** Lists only the tasks that need the user (the Needs you page). */
+  /** Include tasks needing attention and blocked agents outside tasks. */
   needsYou?: boolean;
 }
 
@@ -281,6 +282,7 @@ function focusPageSection(from: Element) {
 
 /** The Tasks page's text filter; Escape clears it, then goes to the list. */
 export function TasksFilter({
+  needsYou,
   filter,
   onChange,
   onDismiss,
@@ -288,6 +290,7 @@ export function TasksFilter({
 }: {
   filter: string;
   onChange: (filter: string) => void;
+  needsYou?: boolean;
   onDismiss?: () => void;
   /** Its width where it shows. */
   className?: string;
@@ -303,9 +306,11 @@ export function TasksFilter({
     >
       <TextInput
         type="search"
-        label="Filter tasks"
+        label={needsYou ? 'Filter tasks and agents' : 'Filter tasks'}
         isLabelHidden
-        placeholder="Filter by title, T number, E number, repository, or branch"
+        placeholder={
+          needsYou ? 'Filter tasks and agents' : 'Filter by title, T number, E number, repository, or branch'
+        }
         size="sm"
         startIcon="search"
         hasClear
@@ -386,7 +391,7 @@ const inDetail = (ok: (detail: DetailKeys, ctx: TasksCtx) => boolean, type?: Tas
 /** The selected task's abilities, or none. */
 function canOf(ctx: TasksCtx): TaskAbilities | null {
   const task = ctx.selected;
-  if (!task) return null;
+  if (!task || ctx.section === 'agents') return null;
   const epicClosed = task.epic != null && ctx.closedEpics.has(task.epic);
   return taskAbilities(task, taskWorkspace(task, ctx.workspaces), epicClosed);
 }
@@ -434,9 +439,13 @@ export function TasksView({
   const [timeMode, setTimeMode] = useTimeMode('all', 'active');
   const timeline = layout === 'timeline';
   const [folded, setFolded] = useFoldedGroups();
-  // Needs you lists only what waits on the user (needing them, or ready to merge); the
-  // rest still resolve dependencies.
-  const listed = useMemo(() => (needsYou ? tasks.filter(waitsOnUser) : tasks), [tasks, needsYou]);
+  const memberNames = useStore((s) => s.memberNames);
+  const inbox = useMemo(() => (needsYou ? needsYouItems(tasks, allSessions) : null), [needsYou, tasks, allSessions]);
+  const listed = inbox?.tasks ?? tasks;
+  const agents = useMemo(
+    () => blockedAgentRows(inbox?.agents ?? [], workspaces, epics, memberNames, filter),
+    [inbox, workspaces, epics, memberNames, filter],
+  );
   const shown = useMemo(
     () => listed.filter((task) => matchesTaskFilter(task, taskWorkspace(task, workspaces), filter)),
     [listed, workspaces, filter],
@@ -494,7 +503,7 @@ export function TasksView({
   // The timeline shows a task only once one is chosen; the list on wide screens, the first shown.
   const fallback = narrow || timeline ? undefined : visible[0];
   const selected = tasks.find((task) => task.id === selectedId) ?? fallback;
-  const nothing = listed.length === 0;
+  const nothing = (inbox?.count ?? listed.length) === 0;
   const navigate = useNavigate();
   const tasksLoaded = useStore((s) => s.tasksLoaded);
   // The section with focus, and whether the filter (in the panel or the view's header) has it.
@@ -505,7 +514,7 @@ export function TasksView({
   const showList = !timeline && (!nothing || keepToolbar) && (!narrow || !selected);
   // The timeline keeps its toolbar with no tasks: narrow screens switch the layout back there.
   const showTimeline = timeline && !selected;
-  const showDetail = timeline ? !!selected : !narrow || !showList;
+  const showDetail = timeline ? !!selected : !showList || (!narrow && (!!selected || !needsYou));
   const nav = showTimeline && shown.length > 0 ? timelineNav : null;
   // Narrow screens show the list without a selection: a cursor marks the row keys act on.
   const [cursorId, setCursorId] = useState<number | null>(null);
@@ -524,6 +533,7 @@ export function TasksView({
   const [headerAt, setHeaderAt] = useState<TaskGroup | null>(null);
   // The task whose row has focus: a row moving to another group (a draft that starts) remounts, dropping it.
   const rowFocus = useRef<number | null>(null);
+  const blockedFocus = useRef<string | null>(null);
   // Whether the task's agent (terminal or chat) last had focus, even if it went with the agent's pane.
   const agentFocus = useRef(false);
   useEffect(() => {
@@ -535,6 +545,9 @@ export function TasksView({
       setSection(inside ? (el.closest('[data-page-section]')?.getAttribute('data-page-section') ?? null) : null);
       setInAgent(inside && !!el.closest('[data-task-agent]'));
       setInFilter(!!el?.closest(PAGE_FILTERS));
+      blockedFocus.current = inside
+        ? (el.closest<HTMLElement>('[data-blocked-agent]')?.dataset.blockedAgent ?? null)
+        : null;
       const row = inside ? el.closest('[data-task-row]') : null;
       rowFocus.current = row ? Number(row.getAttribute('data-task-row')) : null;
       const timelineRow = inside ? el.closest('[data-timeline-row]') : null;
@@ -554,7 +567,10 @@ export function TasksView({
       // Left for nothing, rather than removed.
       const from = e.target as Element;
       requestAnimationFrame(() => {
-        if (from.isConnected && document.activeElement !== from) rowFocus.current = null;
+        if (from.isConnected && document.activeElement === document.body) {
+          rowFocus.current = null;
+          blockedFocus.current = null;
+        }
       });
     };
     document.addEventListener('focusin', focusIn);
@@ -572,6 +588,17 @@ export function TasksView({
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
     if (inFilter || (section && !sectionNamed(section))) host?.focusView();
+  });
+
+  // A request resolved or its pane closed. Keep the keyboard on a remaining row or the page.
+  useLayoutEffect(() => {
+    const id = blockedFocus.current;
+    if (!id || document.activeElement !== document.body) return;
+    const group = sectionNamed('agents');
+    if (group && agents.some(({ pane }) => pane.id === id)) return;
+    blockedFocus.current = null;
+    if (group) focusSection(group);
+    else host?.focusView();
   });
 
   // Focus dropped from a row that moved comes back to it.
@@ -627,18 +654,29 @@ export function TasksView({
       }),
     );
   };
-  /** The timeline's row buttons. */
-  const timelineRows = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-timeline-row-button]') ?? [])];
+  const openBlocked = (id: string) => {
+    const store = useStore.getState();
+    const pane = findPaneState(store, id);
+    store.hideEditorSurfaces(id);
+    if (pane?.chat) store.toggleChat(id, true);
+    else if (pane?.editor.shown) send({ type: 'editor_view', pane_id: id, op: { kind: 'hide' } });
+    onGoToPane(id);
+  };
+  // Timeline and standalone rows take focus without selecting a task.
+  const rowButtons = () => [
+    ...(rootRef.current?.querySelectorAll<HTMLElement>('[data-timeline-row-button], [data-blocked-agent] button') ??
+      []),
+  ];
   // The finished group's last row shown, while more are hidden.
   const finishedShown = groups.find(([group]) => group === 'finished')?.[1] ?? [];
   const canShowMore = !timeline && showList && hiddenFinished > 0 && !folded.has('finished');
   const atShowMore = (task: Task | undefined) =>
     canShowMore && !!task && task === finishedShown[finishedShown.length - 1];
   const step = (by: 1 | -1) => () => {
-    if (showTimeline) {
-      // The timeline's rows are buttons: focus moves between them.
-      const rows = timelineRows();
-      const at = rows.indexOf(document.activeElement as HTMLElement);
+    const rows = rowButtons();
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (showTimeline || at >= 0) {
+      if (!showTimeline && at === 0 && by < 0) return moveTo(visible[visible.length - 1]);
       const next = at < 0 ? rows[by > 0 ? 0 : rows.length - 1] : rows[at + by];
       next?.focus();
       next?.scrollIntoView({ block: 'nearest' });
@@ -650,12 +688,14 @@ export function TasksView({
     else
       for (let i = index + by; i >= 0 && i < ordered.length && !next; i += by)
         if (timeline || !folded.has(groupOf.get(ordered[i].id)!)) next = ordered[i];
-    moveTo(next);
+    if (rows.length && index < 0 && by < 0) rows[rows.length - 1]?.focus();
+    else if (!next && by > 0) rows[0]?.focus();
+    else moveTo(next);
   };
-  const hasResults = () => (showTimeline ? shown.length > 0 : showList && visible.length > 0);
+  const hasResults = () => (showList || showTimeline) && (visible.length > 0 || agents.length > 0);
   /** From the filter into what it matches, keeping the query: the selected task if shown, else the first. */
   const enterResults = () => {
-    if (showTimeline) timelineRows()[0]?.focus();
+    if (showTimeline || !visible.length) rowButtons()[0]?.focus();
     else moveTo(current && visible.includes(current) ? current : visible[0]);
   };
   const tab = (back: boolean) => (_ctx: TasksCtx, e: KeyboardEvent<HTMLElement> | null) => {
@@ -894,7 +934,7 @@ export function TasksView({
           ? 'results'
           : ctx.section === 'detail' || ctx.section === 'timeline'
             ? 'next control'
-            : ctx.showDetail
+            : ctx.showDetail || (ctx.section === 'list' && agents.length > 0)
               ? 'next section'
               : 'next page',
       when: (ctx) => ctx.section !== null || (ctx.inFilter && hasResults()),
@@ -954,16 +994,25 @@ export function TasksView({
       keys: ['up', 'k'],
       label: 'select task',
       hidden: true,
-      when: () => (showTimeline ? shown.length > 0 : ordered.length > 0),
+      when: () => ordered.length > 0 || hasResults(),
       run: step(-1),
     },
     {
       action: 'task-next',
       keys: ['down', 'j'],
       hintKeys: ['up', 'down'],
-      label: 'select task',
-      when: () => (showTimeline ? shown.length > 0 : ordered.length > 0),
+      label: agents.length && (showTimeline || showList) ? 'select' : 'select task',
+      when: () => ordered.length > 0 || hasResults(),
       run: step(1),
+    },
+    {
+      action: 'agent-open',
+      keys: ['enter'],
+      label: 'open pane',
+      when: (ctx) => ctx.section === 'agents',
+      run: () => {
+        if (blockedFocus.current) openBlocked(blockedFocus.current);
+      },
     },
     {
       action: 'task-open',
@@ -999,7 +1048,7 @@ export function TasksView({
     {
       action: 'tasks-back',
       keys: ['esc'],
-      label: (ctx) => (ctx.timeline ? 'timeline' : ctx.narrow ? 'all tasks' : 'list'),
+      label: (ctx) => (ctx.timeline ? 'timeline' : ctx.narrow ? (needsYou ? 'needs you' : 'all tasks') : 'list'),
       // The filter clears first. Beside the list, from the detail, back to its row.
       when: (ctx) =>
         !!selected &&
@@ -1069,6 +1118,7 @@ export function TasksView({
       when: (ctx) =>
         ctx.showList &&
         ctx.section !== 'detail' &&
+        ctx.section !== 'agents' &&
         (ctx.headerAt !== null || !!(ctx.selected && groupOf.has(ctx.selected.id))),
       run: (ctx, e) => {
         const header = (e?.target as Element | undefined)?.closest('[data-task-group-toggle]');
@@ -1460,9 +1510,9 @@ export function TasksView({
     seen.current = current ? { id: current.id, ids: ordered.map((task) => task.id) } : null;
   });
 
-  const noMatch = shown.length === 0 && !nothing && (
+  const noMatch = shown.length === 0 && agents.length === 0 && !nothing && (
     <Text type="supporting" color="secondary">
-      No tasks match the filter.
+      {needsYou ? 'No tasks or agents match the filter.' : 'No tasks match the filter.'}
     </Text>
   );
   // Wider screens filter and switch the layout in the location bar, unless it's tight.
@@ -1472,6 +1522,7 @@ export function TasksView({
         <HStack gap={2} vAlign="center">
           <div className="min-w-0 flex-1">
             <TasksFilter
+              needsYou={needsYou}
               filter={filter}
               onChange={setFilter}
               onDismiss={nothing && !timeline ? host?.focusView : undefined}
@@ -1491,7 +1542,7 @@ export function TasksView({
         <EmptyState
           icon={<Icon icon={ListTodo} size="lg" color="secondary" />}
           title="Nothing needs you"
-          description="Tasks that wait on you, such as a question from an agent or a report ready to accept, show here."
+          description="Tasks waiting for your decision and agents asking for input appear here."
         />
       ) : (
         <EmptyState
@@ -1523,6 +1574,15 @@ export function TasksView({
     />
   );
 
+  const blocked = agents.length > 0 && (
+    <div
+      data-page-section="agents"
+      className={timeline ? clsx('min-h-0 overflow-auto', shown.length && 'max-h-[40%] shrink-0') : undefined}
+    >
+      <BlockedAgents rows={agents} onOpen={openBlocked} />
+    </div>
+  );
+
   const list = (
     <VStack gap={3}>
       {toolbar}
@@ -1534,6 +1594,7 @@ export function TasksView({
         onFold={toggleFold}
         focusGroup={foldedSelection}
       />
+      {blocked}
       {hiddenFinished > 0 && !folded.has('finished') && (
         <ShowMoreFinished
           hidden={hiddenFinished}
@@ -1606,7 +1667,9 @@ export function TasksView({
       {showList && (
         <VStack
           className={
-            narrow ? 'min-w-0 flex-1 overflow-auto p-4' : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
+            narrow || !showDetail
+              ? 'min-w-0 flex-1 overflow-auto p-4'
+              : 'w-80 shrink-0 overflow-auto border-e border-border p-4'
           }
           gap={3}
           tabIndex={-1}
@@ -1653,6 +1716,7 @@ export function TasksView({
               onModeChange={setTimeMode}
             />
           )}
+          {blocked}
           {nothing && empty}
         </VStack>
       )}
@@ -1692,7 +1756,7 @@ export function TasksView({
               back={
                 (narrow || timeline) && (
                   <Button
-                    label={timeline ? 'Timeline' : 'All tasks'}
+                    label={timeline ? 'Timeline' : needsYou ? 'Needs you' : 'All tasks'}
                     icon={<ArrowLeft />}
                     variant="ghost"
                     size="sm"

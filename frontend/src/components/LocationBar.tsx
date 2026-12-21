@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Breadcrumbs, BreadcrumbItem } from '@astryxdesign/core/Breadcrumbs';
 import {
-  DropdownMenu,
   DropdownMenuDivider,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/Layout';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
@@ -21,7 +21,7 @@ import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
 import type { SessionSnapshot } from '../generated/protocol';
 import { ladderOf, type Ladder } from '../lib/ladder';
-import { FIT, crumbMenu, crumbRoute, locationCrumbs, type Crumb } from '../lib/location';
+import { FIT, crumbMenu, crumbRoute, locationCrumbs, type Crumb, type StepCrumb } from '../lib/location';
 import { entryBuilder, type GoToState } from '../lib/goTo';
 import { openPlace } from '../lib/openPlace';
 import { shapeDot } from '../lib/stateShapes';
@@ -32,6 +32,7 @@ import type { PageRoute } from '../lib/views';
 import { activeLineColor } from '../lib/astryx-theme';
 import { useTerminalPalette } from './OodiTheme';
 import { KeyCap } from './KeyHint';
+import { RouterLink } from './RouterLink';
 import { MultipassButton } from './MultipassButton';
 import { WindowTabs, WindowTools } from './WindowControls';
 
@@ -88,11 +89,10 @@ export function LocationBar({
       crumbs={crumbs}
       index={index}
       page={route?.page ?? null}
-      upKey={upKey ? { prefix, key: keyText(upKey) } : null}
+      upKey={index === crumbs.length - 1 && upKey ? { prefix, key: keyText(upKey) } : null}
       send={send}
     />
   );
-  // A parentless page names itself with a menu of the pages, not a one-item trail.
   const lone = crumbs.length === 1 && crumbs[0].kind === 'page' ? crumbs[0] : null;
   const { navRef, barRef, fit } = useFit(
     JSON.stringify([crumbs.map((crumb) => [crumb.key, crumb.title]), session?.windows.map((w) => w.name)]),
@@ -104,25 +104,29 @@ export function LocationBar({
       ref={barRef}
       gap={2}
       paddingInline={2}
+      paddingBlock={route ? 1 : 0}
       vAlign="center"
-      className="min-w-0"
+      className={route ? 'min-w-0 min-h-9' : 'min-w-0'}
       // The current window tab's underline matches the active pane's line.
       style={{ '--btm-tab-line': activeLineColor(palette) } as CSSProperties}
-      data-location-bar
+      data-location-bar={route ? 'page' : 'window'}
     >
       {lone ? (
         <HStack ref={navRef} as="nav" aria-label={LOCATION_LABEL} vAlign="center" className="min-w-0 flex-1">
-          <DropdownMenu
-            button={{ label: lone.title, variant: 'ghost', size: 'sm', 'data-page-title': '' }}
-            data-location-page-menu
-          >
-            {menuOf(0)}
-          </DropdownMenu>
+          <Heading level={4} accessibilityLevel={2} textWrap="nowrap" data-page-title>
+            {lone.title}
+          </Heading>
         </HStack>
       ) : (
         <Breadcrumbs ref={navRef} label={LOCATION_LABEL} separator="›" className="min-w-0 flex-1">
           {crumbs.map((crumb, index) =>
-            crumb.kind === 'step' && crumb.tabs && session ? (
+            crumb.kind === 'page' ? (
+              <BreadcrumbItem key={crumb.key} href={crumb.route} as={RouterLink} data-location-crumb={crumb.key}>
+                <Text type="inherit" textWrap="nowrap" data-page-title>
+                  {crumb.title}
+                </Text>
+              </BreadcrumbItem>
+            ) : crumb.tabs && session ? (
               // A plain session's windows, as tabs, as tmux's status line shows them.
               <BreadcrumbItem key="tabs" isCurrent={false} data-location-tabs>
                 <WindowTabs session={session} send={send} only={plain ?? undefined} maxWidth={fit.tabs ?? undefined} />
@@ -255,18 +259,12 @@ function CrumbLabel({
   maxWidth,
   session,
 }: {
-  crumb: Crumb;
+  crumb: StepCrumb;
   last: boolean;
   titles: boolean;
   maxWidth: number | null;
   session: SessionSnapshot | null;
 }) {
-  if (crumb.kind === 'page')
-    return (
-      <Text type="inherit" textWrap="nowrap" data-page-title>
-        {crumb.title}
-      </Text>
-    );
   const sandboxed = crumb.step.place.kind === 'session' && session?.runtime.type === 'multipass';
   return (
     <HStack as="span" gap={1.5} vAlign="center" className="min-w-0">
@@ -304,8 +302,7 @@ function ItemEnd({ state, text }: { state: GoToState | null; text?: string }) {
   );
 }
 
-function ItemLabel({ crumb }: { crumb: Crumb }) {
-  if (crumb.kind === 'page') return <>{crumb.title}</>;
+function ItemLabel({ crumb }: { crumb: StepCrumb }) {
   return (
     <HStack as="span" gap={2} vAlign="center" className="min-w-0">
       {crumb.tag && (
@@ -339,6 +336,7 @@ function CrumbMenuItems({
   const navigate = useNavigate();
   const crumb = crumbs[index];
   const menu = crumbMenu(ladder, crumbs, index);
+  if (!menu) return null;
   const { epics, tasks, workspaces, allSessions, agentPanes } = useStore.getState();
   const entry = entryBuilder(ladder, {
     epics,
@@ -350,12 +348,9 @@ function CrumbMenuItems({
   });
   const choose = (key: string) => {
     const item = menu.items.find((item) => item.key === key);
-    if (!item) return;
-    if (item.kind === 'page') navigate(crumbRoute(item, page));
-    else openPlace(ladder, item.step, send, navigate, crumbRoute(item, page));
+    if (item) openPlace(ladder, item.step, send, navigate, crumbRoute(item, page));
   };
-  const endOf = (item: Crumb): ReactNode => {
-    if (item.kind === 'page') return null;
+  const endOf = (item: StepCrumb): ReactNode => {
     const place = item.step.place;
     if (place.kind === 'session') {
       const windows = allSessions.find((s) => s.id === place.id)?.windows.length ?? 0;

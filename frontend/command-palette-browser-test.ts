@@ -213,6 +213,44 @@ try {
     console.log(`PASS ${viewport.width}×${viewport.height} empty results keep only Escape and Backspace restores hints`);
   }
 
+  // A browser used with a team server before still uses server overrides in single-user mode.
+  await page.evaluate(() => localStorage.setItem('oodi-team-display-appearance', '"light"'));
+  await page.reload();
+  await settled(page);
+  await page.getByRole('button', { name: 'Appearance: Auto', exact: true }).click();
+  await settled(page);
+  await openFromTerminal();
+  await input.fill('Choose font weight');
+  await dialog.getByRole('option').click();
+  await dialog.getByText('600', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await settled(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Config file' }).click();
+  const preview = dialog.getByRole('textbox', { name: 'Generated TOML' });
+  await waitForAsync(page, () =>
+    document.querySelector<HTMLTextAreaElement>('dialog textarea')?.value?.includes('font-weight = 600'),
+  );
+  assert.match(await preview.inputValue(), /appearance = "dark"/);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.reload();
+  await settled(page);
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const { useStore } = await import('/src/state/store.tsx' as string);
+      const { config } = useStore.getState();
+      return [
+        config.appearance,
+        config.terminal.fontWeight,
+        config.has_overrides,
+        localStorage.getItem('oodi-team-display-appearance'),
+      ];
+    }),
+    ['dark', 600, false, '"light"'],
+  );
+  console.log('PASS single-user rail and picker overrides still save to config.toml');
+
   // Back to the short window.
   await page.setViewportSize({ width: 568, height: 320 });
   // From the native editor with Cmd+Shift+P (Ctrl+Shift+P off macOS); Escape returns to the editor.

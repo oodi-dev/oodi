@@ -8,19 +8,37 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **Needs you** shows blocked agents outside tasks and opens their panes
+  directly. It also lists tasks with pending agent requests during review
+  and checks ([#561](https://github.com/oodi-dev/oodi/pull/561)).
+
 ### Changed
 
+- Page titles are now headings. On a detail page, click the page name to
+  return to the filtered list. Only the last step's menu shows the shortcut
+  for **Up a level**. Desktop page controls have more room above and below
+  ([#553](https://github.com/oodi-dev/oodi/pull/553)).
 - **Sessions** cards keep names and live previews aligned even with many
   windows. Click **+N** or press `+` to choose from the remaining windows.
   Arrow keys bring the selected window into the row. After you kill a
   session, the next selection scrolls into view
   ([#554](https://github.com/oodi-dev/oodi/pull/554)).
+- In team mode, appearance, animations, dark and light schemes, and terminal
+  fonts now stay in your browser. Choose **Use server defaults** in Settings
+  to follow the team’s choices again
+  ([#558](https://github.com/oodi-dev/oodi/pull/558)).
 
 ### Fixed
 
 - Hover a draft image or focus its Remove button to read the filename
   beside the previews without covering chat permission buttons
   ([#563](https://github.com/oodi-dev/oodi/pull/563)).
+- Notifications and **Dismiss all** stay clear of dialog controls, page
+  actions, the chat composer and the phone dock. Use **+N more** to review
+  waiting notifications, including errors, without dismissing any
+  ([#557](https://github.com/oodi-dev/oodi/pull/557)).
 - Small chat panes keep permission and question actions in view. Use **Inspect
   request** to read the full command and reason, and **Chat settings** to
   change the model, effort or mode. Plans start folded in small panes.

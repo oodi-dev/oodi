@@ -21,7 +21,7 @@ const PAGE_LABELS: Record<string, string> = {
 const NAVIGATION_LABELS: Record<string, string> = {
   'toggle-page': 'Toggle last page and window',
   parent: 'Up a level',
-  'location-menu': 'Location menu',
+  'location-menu': 'Location menu for last step',
 };
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
