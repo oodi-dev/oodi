@@ -925,17 +925,28 @@ try {
   await eye(victim.id).click();
   await replaysShown(page, 9);
   const victimTile = page.locator('[data-agent-tiles] > div', { hasText: 'agent-kill' });
-  // Nine tiles are narrow, so their actions are in a menu; the card's role makes its buttons presentational.
+  // A narrow tile puts its actions in a menu, a wider one inline: how wide this one packs depends on the
+  // terminals' sizes. The card's role makes its buttons presentational.
+  const tileMenu = victimTile.locator('button[aria-label="Agent actions"]');
+  const inlineKill = victimTile.locator('button[data-agent-action="agent-kill"]');
+  await poll(async () => (await tileMenu.count()) + (await inlineKill.count()) > 0, {
+    message: "the victim's tile never showed its actions",
+  });
+  const inMenu = (await tileMenu.count()) > 0;
   const killButton = {
     click: async () => {
-      await victimTile.locator('button[aria-label="Agent actions"]').click();
+      if (!inMenu) return inlineKill.click();
+      await tileMenu.click();
       await page.getByRole('menuitem', { name: /^Kill agent session/ }).click();
     },
   };
-  await victimTile.locator('button[aria-label="Agent actions"]').click();
-  await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
-  await page.keyboard.press('Escape');
-  await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
+  // The menu shows its key.
+  if (inMenu) {
+    await tileMenu.click();
+    await page.getByRole('menuitem', { name: /^Kill agent session/ }).filter({ hasText: 'x' }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: /^Kill agent session/ }).waitFor({ state: 'hidden' });
+  }
   const interrupts = async () => {
     const output = await (await fetch(`${url}/api/panes/${victim.id}/output`, { headers })).text();
     // The echoed command has `int-$n`.
