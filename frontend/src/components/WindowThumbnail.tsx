@@ -52,7 +52,8 @@ export function WindowThumbnail({
       {rects.map((r) => {
         const isActive = r.paneId === activePaneId && activeIndicator === 'border';
         const isDimmed = activeIndicator === 'dim' && activePaneId !== null && r.paneId !== activePaneId;
-        const isHovered = r.paneId === hoveredPaneId;
+        // The active pane keeps its frame on hover.
+        const isHovered = r.paneId === hoveredPaneId && !isActive;
         return (
           <div
             key={r.paneId}

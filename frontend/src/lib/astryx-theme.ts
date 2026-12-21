@@ -186,7 +186,7 @@ export function activeLineColor(palette: Theme): string {
     const base = baseColors(palette);
     line = readableColor(
       mix(base.foreground, base.background, 0.35),
-      [base.background, base.popover, ...frameFills(base)],
+      [base.background, base.surface, ...frameFills(base)],
       3,
     );
     activeLines.set(palette, line);
