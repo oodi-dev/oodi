@@ -11,6 +11,7 @@ import {
   workspaceWindows,
 } from './src/lib/sessionsPage';
 import { parseAgentsPath } from './src/lib/views';
+import { pageRoute, type Step } from './src/lib/ladder';
 
 const win = (id: string) => ({ id, name: id }) as SessionState['windows'][number];
 const session = (id: string, windows: string[], owner: SessionState['owner'] = null) =>
@@ -76,4 +77,9 @@ test('the page’s route may name a session', () => {
   expect(parseAgentsPath('/agents/sessions/two%20words')).toMatchObject({ tab: 'sessions', sessionName: 'two words' });
   expect(parseAgentsPath('/agents/sessions/%E0')).toBeNull();
   expect(parseAgentsPath('/agents/sessions/a/b')).toBeNull();
+});
+
+test('the ladder’s way up from a session opens it here', () => {
+  const step = { place: { kind: 'session', id: 's1' }, label: 'two words/€' } as Step;
+  expect(parseAgentsPath(pageRoute('sessions', step))).toMatchObject({ tab: 'sessions', sessionName: 'two words/€' });
 });
