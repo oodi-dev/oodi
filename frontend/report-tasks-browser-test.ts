@@ -190,6 +190,11 @@ try {
   const go = pending.getByRole('button', { name: 'Go to agent' });
   await go.click();
   await waitForAsync(page, () => !!document.activeElement?.closest('[data-chat-request]'));
+  await card.getByRole('button', { name: 'Collapse request' }).click();
+  await card.getByRole('button', { name: 'Expand request' }).waitFor();
+  await go.click();
+  await card.locator('[data-chat-request]:focus').waitFor();
+  await card.getByRole('button', { name: 'Blue', exact: true }).waitFor();
   // Restoring the hidden chat must wait for the snapshot before choosing where to focus.
   for (const via of ['click', 'key']) {
     await pending.getByRole('button', { name: 'Show the terminal' }).click();

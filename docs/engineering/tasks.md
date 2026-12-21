@@ -386,8 +386,8 @@ takes the wheel only while focused, as alternate-screen agents take it as
 arrow keys. The pages' keys skip `[data-task-agent]`, and `<prefix> <prefix>` there
 goes to its pane without leaving the view (a chat's composer, never its host's
 PTY). **Go to agent** and `i` use `TaskAgent`'s `focusRef`. For a blocked chat,
-restore it if hidden and wait for the snapshot to render before focusing
-the request. A second Esc
+restore it if hidden and wait for the snapshot to render. Open and focus
+the oldest pending request, matching the one in the task banner. A second Esc
 within 300 ms (`onDoubleEscape`) gives the keyboard back to the detail, the
 first still reaching the agent. The pool may hold another terminal of the same pane: the store's
 `terminals` gives a pane's entry back to the earlier one as the later goes,

@@ -403,17 +403,12 @@ function TaskChat({
   const config = useStore((s) => s.config);
   const [focused, setFocused] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const focus = () => {
+  const focus = (focusChat: () => void) => {
     onFocusHandled();
     // Don't take focus back if the user moved on while the chat loaded.
     if (document.activeElement !== focusFrom) return;
     setFocused(true);
-    const box = ref.current;
-    const request =
-      box?.querySelector<HTMLElement>('[data-chat-row]:not([hidden]) > [data-chat-request]') ??
-      box?.querySelector<HTMLElement>('[data-chat-requests] button');
-    if (request) request.focus();
-    else box?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
+    focusChat();
   };
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
