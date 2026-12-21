@@ -31,8 +31,9 @@ Saving updates every connected client. Log levels apply at server startup,
 creates the VM.
 
 If the file can't be parsed, oodi keeps the last valid configuration and
-shows a banner until it is fixed. The banner's **Show error** button opens the
-full message.
+shows a banner until it is fixed. Choose **Show error** for the full
+diagnostic and the server file path when available. Fix the file and save
+it again. The banner closes when oodi loads the file.
 
 ## Settings
 
@@ -78,6 +79,10 @@ oodi checks GitHub about once a day, and again when About oodi opens. When
 an update is available, it shows a toast and a dot on the About oodi button,
 and About marks the version with an arrow (a check when it is up to date). See [Upgrading](../start/installation.mdx#upgrading). Set
 `check-for-updates = false` to disable checks.
+
+If the check fails, make sure the server can reach GitHub and choose
+**Retry update check** in About. This checks the latest version without
+installing anything.
 
 ## Where things are set
 

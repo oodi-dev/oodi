@@ -106,6 +106,7 @@ function offerOsNotifications(showToast: ReturnType<typeof useStore.getState>['s
 }
 
 export function useControlSocket() {
+  const retryRef = useRef<(() => void) | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const setSessions = useStore((s) => s.setSessions);
   const setAllSessions = useStore((s) => s.setAllSessions);
@@ -416,12 +417,24 @@ export function useControlSocket() {
         }
       };
       socket.onclose = () => lost(false);
-      watchSocket(socket, PING, (reason) => {
-        lost(reason === 'wake');
+      const restart = (onWake: boolean) => {
+        if (disposed || ws !== socket) return;
+        stopWatching();
+        lost(onWake);
         socket.close();
         if (reconnectTimer !== null) clearTimeout(reconnectTimer);
         connect();
-      });
+      };
+      const stopWatching = watchSocket(socket, PING, (reason) => restart(reason === 'wake'));
+      // An open socket can still be waiting for its first snapshot.
+      retryRef.current = () => {
+        if (!outage?.blocking || disposed) return;
+        if (ws === socket) restart(true);
+        else if (!ws && reconnectTimer !== null) {
+          clearTimeout(reconnectTimer);
+          connect();
+        }
+      };
     }
 
     connect();
@@ -434,6 +447,7 @@ export function useControlSocket() {
 
     return () => {
       disposed = true;
+      retryRef.current = null;
       offWake();
       window.removeEventListener('focus', reportFocus);
       document.removeEventListener('visibilitychange', reportFocus);
@@ -478,5 +492,5 @@ export function useControlSocket() {
     return () => void delete w.__oodiTest;
   }, [request]);
 
-  return { send, request };
+  return { send, request, retry: () => retryRef.current?.() };
 }

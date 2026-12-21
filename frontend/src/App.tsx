@@ -400,7 +400,7 @@ function AppInner({
 const VERSION_MISMATCH_TOAST = 'version-mismatch';
 
 export function App() {
-  const { send, request } = useControlSocket();
+  const { send, request, retry } = useControlSocket();
   const allSessions = useStore((s) => s.allSessions);
   const config = useStore((s) => s.config);
   const configPreview = useStore((s) => s.configPreview);
@@ -452,7 +452,7 @@ export function App() {
   return (
     // Navigation renders synchronously, so an action leaving the pages finds its panes shown.
     <BrowserRouter useTransitions={false}>
-      <ConnectionBanner />
+      <ConnectionBanner retry={retry} />
       <NotificationToasts />
       <KeyOverlay />
       <AppInner send={send} request={request} />

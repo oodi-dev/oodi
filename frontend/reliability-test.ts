@@ -211,12 +211,19 @@ try {
     const configFile = path.join(configHome, 'oodi', 'config.toml');
     const original = readFileSync(configFile, 'utf8');
     const banner = page.getByText('Config error: config.toml was rejected');
-    writeConfig('not-a-setting = true\n');
+    writeConfig(`not-a-setting = "${'a'.repeat(600)}"\n`);
     await banner.waitFor();
     const details = page.getByText('unknown field `not-a-setting`');
     assert.equal(await details.count(), 0, 'the full error must stay behind the button');
     await page.getByRole('button', { name: 'Show error' }).click();
     await details.waitFor();
+    const rejected = page.getByRole('dialog', { name: 'config.toml was rejected' });
+    await rejected.getByText(configFile, { exact: true }).waitFor();
+    await rejected.getByText(/reload it automatically/).waitFor();
+    assert((await details.innerText()).includes('a'.repeat(500)));
+    await page.setViewportSize({ width: 390, height: 664 });
+    await poll(() => details.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth));
+    await page.setViewportSize({ width: 1200, height: 800 });
     await page.keyboard.press('Escape');
     await details.waitFor({ state: 'detached' });
     // Settings changes keep the warning while the file is still rejected.

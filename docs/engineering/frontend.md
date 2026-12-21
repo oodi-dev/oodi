@@ -75,6 +75,14 @@ keys too. Confirmations name their action in the title and the button
 ("Kill pane?", "Kill pane"), with the consequences in the description.
 Confirming acts on the ID of what the dialog named, not on what is active by
 then.
+During a blocking control outage, **Retry now** skips the delay or
+replaces the socket still waiting for its first state. Only the state
+snapshot ends the outage. Browser offline status is advisory. Keep the
+automatic wake and liveness paths active and leave Settings mounted.
+About retries only `GET /api/update` and keeps transport errors out of
+the UI. The config error dialog uses `serverConfig` for the diagnostic
+and loads the optional file path from authenticated `GET /api/info`.
+
 Loading and reconnecting show a small spinner beside still text, as
 `LoadingText` draws it: the text is the `status` and the spinner is hidden from
 screen readers, so it is announced once. An error in its place has no spinner

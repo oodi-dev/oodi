@@ -68,6 +68,44 @@ try {
   const until = (predicate: () => Promise<boolean>, message: string) =>
     poll(() => predicate().catch(() => false), { timeout: 30_000, interval: 100, message });
   await until(async () => (await readyCount()) > 0, 'pane did not attach');
+  let checks = 0;
+  let releaseCheck!: () => void;
+  const held = new Promise<void>((resolve) => { releaseCheck = resolve; });
+  await page.route('**/api/update', async (route) => {
+    assert.equal(route.request().method(), 'GET');
+    checks++;
+    if (checks === 1)
+      return route.fulfill({ json: { state: 'error', message: 'https://private.invalid/' + 'x'.repeat(2000) } });
+    if (checks === 2) return route.fulfill({ status: 503 });
+    await held;
+    return route.fulfill({ json: { state: 'current', latest: '0.0.1' } });
+  });
+  await page.getByRole('button', { name: 'About oodi', exact: true }).click();
+  const about = page.getByRole('tabpanel', { name: 'About' });
+  const retry = about.getByRole('button', { name: 'Retry update check' });
+  await retry.waitFor();
+  assert.doesNotMatch(await about.innerText(), /private.invalid/);
+  await about.getByRole('status').getByText(/reach GitHub/).waitFor();
+  await retry.click();
+  await poll(() => checks === 2 && retry.isEnabled());
+  await page.setViewportSize({ width: 390, height: 664 });
+  await poll(() => retry.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return r.right <= innerWidth && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }));
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await about.getByText('Checking for updates…').waitFor();
+  await page.keyboard.press('Enter');
+  releaseCheck();
+  await about.getByText(/Up to date/).waitFor();
+  assert.equal(checks, 3);
+  assert(await about.evaluate(el => el.contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  await about.waitFor({ state: 'hidden' });
+  await page.unroute('**/api/update');
+  await page.setViewportSize({ width: 1200, height: 800 });
+
   const readTerminal = () =>
     page.evaluate(async (id) => {
       const { useStore } = await import('/src/state/store.tsx' as string);

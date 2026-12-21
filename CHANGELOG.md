@@ -32,6 +32,11 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Retry a lost connection without reloading or losing edits. About lets you
+  retry failed update checks. **Show error** includes the server config path
+  when available and explains how to fix the file
+  ([T331](https://github.com/oodi-dev/oodi/pulls?q=head%3A331-recovery-feedback)).
+
 - Notifications and **Dismiss all** stay clear of dialog controls, page
   actions, the chat composer and the phone dock. Use **+N more** to review
   waiting notifications, including errors, without dismissing any

@@ -1865,8 +1865,20 @@ try {
   await connectionDialog.waitFor({ timeout: 4500 });
   assert(Date.now() - lostAt > 2500, `dialog after ${Date.now() - lostAt} ms`);
   assert.match((await connectionDialog.textContent()) ?? '', /Connection lost/);
+  await resumed.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    window.dispatchEvent(new Event('offline'));
+  });
+  await connectionDialog.getByText(/browser is offline/).waitFor();
+  const retry = connectionDialog.getByRole('button', { name: 'Retry now' });
+  assert(await retry.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }));
   holdControl = false;
-  await controlConnected(await dropControl());
+  const attempt = controlSockets.length;
+  await retry.tap();
+  await controlConnected(attempt);
   await connectionDialog.waitFor({ state: 'detached' });
   await resumeContext.close();
 
