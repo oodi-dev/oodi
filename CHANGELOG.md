@@ -42,13 +42,15 @@ actions, saved state, and API types can change in any release.
   download below it, and cores sharing a CPU bar show the busiest of them
   ([#526](https://github.com/oodi-dev/oodi/pull/526)).
 - A compaction that's ready to review also has a warning badge in the list of
-  epics and beside **Compaction** in the epic's header.
+  epics and beside **Compaction** in the epic's header
+  ([#534](https://github.com/oodi-dev/oodi/pull/534)).
 - **Clean up stale** shows a spinner until every workspace is done, and can't
   start twice. While a review is removed from a task, its button shows a
-  spinner and the others are disabled instead of all disappearing.
+  spinner and the others are disabled instead of all disappearing
+  ([#534](https://github.com/oodi-dev/oodi/pull/534)).
 - The Git footer names the state of its diff options, as in "ignore
   whitespace: off" and "context: 3", and a Git popup's arguments say whether
-  they are on or off.
+  they are on or off ([#533](https://github.com/oodi-dev/oodi/pull/533)).
 - Prompts are titled "Rename session", "New session", "New worktree", and
   "Rename window". The command palette and file searches name the query that
   found nothing, and the file browser says why a folder shows nothing and
@@ -56,7 +58,7 @@ actions, saved state, and API types can change in any release.
   page, leave out the badge their heading or page already shows. A task's
   description shows three lines before **Show more**, which appears only when
   more is hidden. On an epic's **Docs** tab, a doc opens from its name instead
-  of anywhere in its row.
+  of anywhere in its row ([#535](https://github.com/oodi-dev/oodi/pull/535)).
 
 ### Fixed
 
@@ -64,13 +66,17 @@ actions, saved state, and API types can change in any release.
   caps, secondary text, unselected tabs, filled menus such as **Open
   repositories**, details on the focused file row, and the `+` and `-` signs
   in diffs. In light schemes, badges, links, diff text, and slider thumbs have
-  more contrast too. This works for your own color schemes as well.
+  more contrast too. This works for your own color schemes as well
+  ([#533](https://github.com/oodi-dev/oodi/pull/533)).
 - The keyboard's focus outline shows on all sides of a list's rows, and the
-  headers of task groups use the theme's outline.
+  headers of task groups use the theme's outline
+  ([#534](https://github.com/oodi-dev/oodi/pull/534)).
 - Files and Git show one spinner while they connect, in the list, and the
   "Connection lost" dialog shows one beside "Reconnecting…". A chat's tool call
-  that waits for your permission shows a clock instead of a spinner.
-- The process viewer no longer says "No processes" while it connects.
+  that waits for your permission shows a clock instead of a spinner
+  ([#534](https://github.com/oodi-dev/oodi/pull/534)).
+- The process viewer no longer says "No processes" while it connects
+  ([#534](https://github.com/oodi-dev/oodi/pull/534)).
 - **Kill session** in the command palette, and a key bound to `kill-session`,
   ask before ending the session with its windows and panes
   ([#530](https://github.com/oodi-dev/oodi/pull/530)).
