@@ -329,7 +329,7 @@ fn apply(doc: &mut DocumentMut, u: &ConfigUpdate) {
             edit(section(doc, name), edits);
         }
     }
-    for (name, keys) in [("keys", &u.keys), ("agents-keys", &u.agents_keys)] {
+    for (name, keys) in [("keys", &u.keys), ("page-keys", &u.page_keys)] {
         if let Some(keys) = keys.as_ref().filter(|keys| !keys.is_empty()) {
             let table = section(doc, name);
             for (action, key) in keys {
@@ -490,34 +490,34 @@ mod tests {
     }
 
     #[test]
-    fn writes_agents_keys_keeping_comments() {
+    fn writes_page_keys_keeping_comments() {
         let text = saved(
-            "# mine\n[agents-keys]\n# epics first\nnew-epic = \"E\" # keep\n",
+            "# mine\n[page-keys]\n# epics first\nnew-epic = \"E\" # keep\n",
             ConfigUpdate {
-                agents_keys: Some([("new-task".into(), "x".into())].into()),
-                keys: Some([("agents-tasks".into(), "y".into())].into()),
+                page_keys: Some([("new-task".into(), "x".into())].into()),
+                keys: Some([("page-tasks".into(), "y".into())].into()),
                 ..ConfigUpdate::default()
             },
         );
         assert!(
             text.contains(
-                "[agents-keys]\n# epics first\nnew-epic = \"E\" # keep\nnew-task = \"x\"\n"
+                "[page-keys]\n# epics first\nnew-epic = \"E\" # keep\nnew-task = \"x\"\n"
             ),
             "{text}"
         );
-        assert!(text.contains("[keys]\nagents-tasks = \"y\"\n"), "{text}");
+        assert!(text.contains("[keys]\npage-tasks = \"y\"\n"), "{text}");
         let file: FileConfig = toml::from_str(&text).unwrap();
-        assert_eq!(file.agents_keys["new-task"], "x");
+        assert_eq!(file.page_keys["new-task"], "x");
 
         // A new table is added when the file has none.
         let text = saved(
             "",
             ConfigUpdate {
-                agents_keys: Some([("new-chat".into(), "C".into())].into()),
+                page_keys: Some([("new-chat".into(), "C".into())].into()),
                 ..ConfigUpdate::default()
             },
         );
-        assert!(text.contains("[agents-keys]\nnew-chat = \"C\"\n"), "{text}");
+        assert!(text.contains("[page-keys]\nnew-chat = \"C\"\n"), "{text}");
     }
 
     #[test]
@@ -525,11 +525,11 @@ mod tests {
         let text = saved(
             "",
             ConfigUpdate {
-                start_view: Some(crate::config::StartView::Agents),
+                start_view: Some(crate::config::StartView::Page),
                 ..ConfigUpdate::default()
             },
         );
-        assert!(text.contains("start-view = \"agents\"\n"), "{text}");
+        assert!(text.contains("start-view = \"page\"\n"), "{text}");
     }
 
     #[test]

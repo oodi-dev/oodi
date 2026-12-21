@@ -1,5 +1,5 @@
 import type { RunningProgram, Step, TaskView as Task, Workspace } from '../../generated/protocol';
-import type { ConfirmSpec } from '../../lib/agentKeys';
+import type { ConfirmSpec } from '../../lib/pageKeys';
 import {
   taskRef,
   MAX_STAGES,

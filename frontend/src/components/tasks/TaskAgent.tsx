@@ -35,9 +35,9 @@ interface Props {
   agent: string | null;
   paneId: string;
   send: (msg: ClientMessage) => void;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
-  /** The page key table's action for Open in Panes (`data-agent-action`). */
+  /** The page key table's action for Open window (`data-page-action`). */
   openAction?: string;
   /** The page key table's actions for Show the chat and Fit to this screen, which its buttons `run`. */
   chatAction?: string;
@@ -54,7 +54,7 @@ interface Props {
 /**
  * A task's or workspace's agent, or an epic's planner, to answer or steer it here: its pane's terminal, an
  * ordinary viewer of the pane, or its chat. Keys go to it while it has focus;
- * the Agents view leaves keys from `[data-task-agent]` alone.
+ * the pages leave keys from `[data-task-agent]` alone.
  */
 export function TaskAgent({
   role,
@@ -101,7 +101,7 @@ export function TaskAgent({
     const panel = panelRef.current;
     return () => {
       if (!panel?.contains(document.activeElement)) return;
-      const view = panel.closest<HTMLElement>('[data-agents-view]');
+      const view = panel.closest<HTMLElement>('[data-pages-view]');
       // Unless something else took them meanwhile, such as a pane as the view closes.
       requestAnimationFrame(() => {
         if (document.activeElement === document.body || !document.activeElement) view?.focus();
@@ -140,7 +140,7 @@ export function TaskAgent({
               label="Show the chat"
               size="sm"
               variant="ghost"
-              data-agent-action={chatAction}
+              data-page-action={chatAction}
               onClick={() => (run && chatAction ? run(chatAction) : useStore.getState().toggleChat(paneId, true))}
             />
           )}
@@ -150,7 +150,7 @@ export function TaskAgent({
               size="sm"
               variant="secondary"
               tooltip="Another viewer set this pane's size"
-              data-agent-action={fitAction}
+              data-page-action={fitAction}
               onClick={() => (run && fitAction ? run(fitAction) : claim.fit())}
             />
           )}
@@ -158,7 +158,7 @@ export function TaskAgent({
             label="Open window"
             size="sm"
             variant="secondary"
-            data-agent-action={openAction}
+            data-page-action={openAction}
             onClick={() => onGoToPane(paneId)}
           />
         </HStack>
@@ -197,7 +197,7 @@ export function TaskAgent({
             chat={chat}
             root={workspaceFolder(place?.pane)}
             send={send}
-            // The editor opens over the pane, in the Panes view.
+            // The editor opens over the pane, in its window.
             onOpenFile={() => onGoToPane(paneId)}
             focusRef={focusChat}
           />

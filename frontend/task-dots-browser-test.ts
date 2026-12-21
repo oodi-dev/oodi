@@ -102,7 +102,7 @@ const setAnimations = (on: boolean) =>
   }, on);
 /** The Tasks item's name: its count, then its dots' summary. */
 const tasksLabel = async (page: Page) =>
-  ((await page.locator('a[data-agents-page="tasks"]').getAttribute('aria-label')) ?? '').replace(/^Tasks, \d+; /, 'Tasks; ');
+  ((await page.locator('a[data-nav-page="tasks"]').getAttribute('aria-label')) ?? '').replace(/^Tasks, \d+; /, 'Tasks; ');
 const needsYou = '[data-page-count="needs-you"]';
 
 const browser = await launchBrowser();
@@ -236,10 +236,10 @@ try {
   assert.equal(await page.locator(needsYou).innerText(), '1');
   assert((await page.locator(`${needsYou} > *`).boundingBox())!.width > 0, 'the badge shows its count');
   assert.equal(await tasksLabel(page), 'Tasks; 16 tasks: 1 in review, 15 blocked');
-  assert.equal(await page.locator('a[data-agents-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
+  assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-label'), 'Needs you, 1');
   // The rail's badge stays within the item, clear of Go to above.
   const badge = (await page.locator(needsYou).boundingBox())!;
-  const needsYouItem = (await page.locator('a[data-agents-page="needs-you"]').boundingBox())!;
+  const needsYouItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(badge.y >= needsYouItem.y - 0.5, `the badge pokes ${needsYouItem.y - badge.y}px above the item`);
 
   // The task list's Needs you header pulses with it, and no other group's.
@@ -278,7 +278,7 @@ try {
   assert(await double.locator('> span').evaluate((label) => label.scrollWidth <= label.clientWidth), 'both digits fit');
   assert(box.y + box.height < (await page.locator('[data-task-dots]').boundingBox())!.y, 'the count clears the dots');
   // The dots sit below Tasks' icon, within its item.
-  const tasksItem = (await page.locator('a[data-agents-page="tasks"]').boundingBox())!;
+  const tasksItem = (await page.locator('a[data-nav-page="tasks"]').boundingBox())!;
   const railGrid = (await page.locator('[data-task-dots]').boundingBox())!;
   assert(railGrid.y >= tasksItem.y && railGrid.y + railGrid.height <= tasksItem.y + tasksItem.height, 'Tasks holds its dots');
 
@@ -298,7 +298,7 @@ try {
     useStore.getState().setMobileNavOpen(true);
     return document.querySelectorAll('[data-task-dot]').length === 16;
   });
-  const item = await phone.locator('a[data-agents-page="tasks"]').boundingBox();
+  const item = await phone.locator('a[data-nav-page="tasks"]').boundingBox();
   const phoneGrid = await phone.locator('[data-task-dots]').boundingBox();
   assert(
     item && phoneGrid && phoneGrid.y >= item.y && phoneGrid.y + phoneGrid.height <= item.y + item.height,

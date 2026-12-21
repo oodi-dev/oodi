@@ -131,7 +131,7 @@ pub(crate) fn resume_delay() -> u64 {
 }
 
 /// How full a pane's chat's context window is, for tabs not following the
-/// chat (the Agents view's tiles).
+/// chat (Live agents' tiles).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PaneContext {

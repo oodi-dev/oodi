@@ -11,9 +11,9 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { NARROW_QUERY, PHONE_QUERY } from '../lib/touch';
 import { getAnimations } from '../state/configDefaults';
 import { useSyncTeamMe, useTeamMe } from '../hooks/useTeamMe';
-import { isAgentsPath, parseAgentsPath } from '../lib/views';
+import { isPagePath, parsePagePath } from '../lib/views';
 import { AccountMenu } from './AccountMenu';
-import { AgentsNav } from './AgentsNav';
+import { AppNav } from './AppNav';
 import { SysStatBar } from './SysStatBar';
 import { TailscaleButton } from './TailscaleButton';
 import { ReconnectingIndicator } from './ConnectionBanner';
@@ -73,8 +73,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const animations = getAnimations(config);
   const update = useStore((state) => state.updateStatus);
   const updateLabel = update?.state === 'available' ? `oodi ${update.latest} is available` : null;
-  const agentsRoute = parseAgentsPath(location.pathname);
-  const agentsTab = agentsRoute?.tab;
+  const shownPage = parsePagePath(location.pathname);
+  const pageName = shownPage?.page;
   const [pinTop, setPinTop] = useState(true);
   const [topEl, setTopEl] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -84,12 +84,12 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
   const followPage = useRef(true);
   useEffect(() => {
     followPage.current = true;
-  }, [agentsTab, collapsed, drawer, statusScrolls, scroller]);
+  }, [pageName, collapsed, drawer, statusScrolls, scroller]);
   // The marker is display: contents; its parent is SideNav's scroller.
   const bodyRef = useCallback((el: HTMLDivElement | null) => setScroller(el?.parentElement ?? null), []);
   useEffect(() => {
     if (!scroller) return;
-    const link = agentsTab && scroller.querySelector(`[data-agents-page="${agentsTab}"]`);
+    const link = pageName && scroller.querySelector(`[data-nav-page="${pageName}"]`);
     // Reflow can clamp scrollTop before ResizeObserver runs. Only compare observed
     // sizes. Content below the link can change scrollHeight without a callback.
     const topHeight = () => topEl?.offsetHeight ?? 0;
@@ -139,8 +139,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
       scroller.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
     };
-  }, [scroller, topEl, pinTop, agentsTab, collapsed, drawer, statusScrolls]);
-  const agentsShown = isAgentsPath(location.pathname);
+  }, [scroller, topEl, pinTop, pageName, collapsed, drawer, statusScrolls]);
+  const pagesShown = isPagePath(location.pathname);
   useSyncTeamMe();
   const me = useTeamMe();
   const account = me?.id ? <AccountMenu me={me} closeSurfaces={closeSurfaces} /> : undefined;
@@ -220,7 +220,7 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
                 icon={<Keyboard />}
                 onClick={() => {
                   closeSurfaces();
-                  setOverlay({ mode: 'keys', title: 'Key bindings', view: agentsShown ? 'agents' : 'panes' });
+                  setOverlay({ mode: 'keys', title: 'Key bindings', view: pagesShown ? 'pages' : 'windows' });
                 }}
               />
               <span className="relative inline-flex">
@@ -254,8 +254,8 @@ export function AppFrame({ children, send }: { children: ReactNode; send: (messa
             </HStack>
           )}
           <div ref={bodyRef} className="btm-nav-body contents">
-            <AgentsNav
-              route={agentsRoute}
+            <AppNav
+              route={shownPage}
               closeSurfaces={closeSurfaces}
               onGoTo={() => {
                 closeSurfaces();

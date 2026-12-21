@@ -1,4 +1,4 @@
-/** Run with `bun browser-test-stack.ts agents-view-browser-test.ts`. */
+/** Run with `bun browser-test-stack.ts pages-browser-test.ts`. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -125,15 +125,15 @@ const mirrorFrames = async (pane: string) => {
   });
 };
 
-/** Shows the Agents view's Live panes, or goes back to the panes. */
+/** Shows Live agents, or goes back to the last window. */
 const setOpen = async (page: Page, open: boolean) => {
   await page.evaluate(async (open) => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    const { panesPath } = await import('/src/lib/views.ts' as string);
+    const { lastWindowPath } = await import('/src/lib/views.ts' as string);
     const state = useStore.getState();
-    state.navigateFn(open ? '/live' : panesPath(state.allSessions));
+    state.navigateFn(open ? '/live' : lastWindowPath(state.allSessions));
   }, open);
-  await page.locator('[data-agents-view]').waitFor({ state: open ? 'visible' : 'detached', timeout: 5000 });
+  await page.locator('[data-pages-view]').waitFor({ state: open ? 'visible' : 'detached', timeout: 5000 });
 };
 
 /** Logs tile rects each frame in `__layouts`, from the moment any are visible. */
@@ -282,7 +282,7 @@ try {
   assert.equal(first.length, 1, `showing all moved tiles: ${JSON.stringify(first)}`);
   const shown = first[0];
   assert.equal(shown.length, 4);
-  // The tile's rows take exactly the height packing reserves (CHROME_H in AgentsView.tsx, less the terminal's inset).
+  // The tile's rows take exactly the height packing reserves (CHROME_H in PagesView.tsx, less the terminal's inset).
   assert.deepEqual(
     await page.$$eval('[data-agent-tile]', (tiles) =>
       tiles.map((tile) => tile.clientHeight - tile.querySelector<HTMLElement>('[data-agent-mirror]')!.offsetHeight),
@@ -331,7 +331,7 @@ try {
     });
   assert.deepEqual(tileOutline, ['solid', 0]);
 
-  // The Agents view is a page beside the side nav, not a dialog.
+  // The pages sit beside the side nav, not in a dialog.
   assert.equal(await page.evaluate(() => document.querySelectorAll(':modal').length), 0);
   // Going back to the panes shows the same terminals, without a new socket or replay.
   await setOpen(page, false);
@@ -352,12 +352,12 @@ try {
     () => ((window as any).__sockets as WebSocket[]).filter((socket) => socket.url.includes('mirror=1')).length,
   );
   // Pages are routes: back returns to the last, and an unknown page path opens the page shown last.
-  const pageLink = (name: string) => page.locator(`a[data-agents-page="${name}"]`);
+  const pageLink = (name: string) => page.locator(`a[data-nav-page="${name}"]`);
   const usageTab = pageLink('usage');
   assert.equal(await usageTab.getAttribute('href'), '/usage');
   // A modified click is the browser's (a new tab), and leaves this one where it is.
   await page.evaluate(() => {
-    const link = document.querySelector<HTMLElement>('a[data-agents-page="usage"]')!;
+    const link = document.querySelector<HTMLElement>('a[data-nav-page="usage"]')!;
     // After React's handlers: keeps the browser from opening the new tab.
     window.addEventListener('click', (e) => e.preventDefault(), { once: true });
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, ctrlKey: true }));
@@ -433,7 +433,7 @@ try {
   await pressAndExpect('1', rowIds[0]);
 
   // Tab cycles the pages, in the nav's order, and leaves the grid its keys.
-  const selectedView = () => page.locator('[data-agents-page][aria-current="page"]').getAttribute('data-agents-page');
+  const selectedView = () => page.locator('[data-nav-page][aria-current="page"]').getAttribute('data-nav-page');
   await page.keyboard.press('Tab');
   await page.getByRole('heading', { name: 'No usage received yet' }).waitFor();
   assert.equal(await selectedView(), 'usage');
@@ -442,7 +442,7 @@ try {
     const heading = page.getByRole('heading', { name });
     await heading.waitFor();
     await settled(page);
-    const [h, p] = await Promise.all([heading.boundingBox(), page.locator('#agents-tasks').boundingBox()]);
+    const [h, p] = await Promise.all([heading.boundingBox(), page.locator('#page-tasks').boundingBox()]);
     assert(h && p, `${name} has no box`);
     const off = h.x + h.width / 2 - (p.x + p.width / 2);
     assert(Math.abs(off) <= 2, `${name} is ${off}px off center`);
@@ -519,7 +519,7 @@ try {
   const eye = (id: string) => page.locator(`[data-agent-row="${id}"] [data-agent-eye]`);
   await eye(rowIds[2]).click();
   await tilesAre(3);
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'the eye must not leave the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'the eye must not leave the grid');
   await eye(rowIds[2]).click();
   await replaysShown(page, 4);
   // `o` shows only the selected agent, and again shows all.
@@ -538,7 +538,7 @@ try {
   await page.getByRole('button', { name: 'Show all' }).focus();
   await page.keyboard.press('Enter');
   await replaysShown(page, 4);
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'Show all must not leave the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'Show all must not leave the grid');
   await eye(rowIds[2]).focus();
   await page.keyboard.press('Enter');
   await waitForAsync(
@@ -546,7 +546,7 @@ try {
     (id) => !document.querySelector(`[data-agent-row="${id}"]`)!.hasAttribute('data-shown'),
     rowIds[2],
   );
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'an eye must not leave the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'an eye must not leave the grid');
   await eye(rowIds[2]).focus();
   await page.keyboard.press('Enter');
   await replaysShown(page, 4);
@@ -556,10 +556,10 @@ try {
   await page.locator(`[data-agent-row="${rowIds[2]}"] button:not([aria-pressed])`).focus();
   await page.keyboard.press(' ');
   await tilesAre(3);
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'Space on a row must not leave the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'Space on a row must not leave the grid');
   await page.keyboard.press(' ');
   await replaysShown(page, 4);
-  await page.locator('[data-agents-view]').focus();
+  await page.locator('[data-pages-view]').focus();
 
   // Clicking a row goes to its pane, shown or not; so does Enter on a focused row,
   // which arrows keep on the selected one.
@@ -605,9 +605,9 @@ try {
   await tilesAre(1);
   assert.equal(await page.locator('[data-agent-row]').getAttribute('data-agent-row'), rowIds[1]);
   assert.equal(await storedSession(), filtered);
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'choosing a session must not leave the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'choosing a session must not leave the grid');
   // The grid gets its keys back from the menu, without a refocus: Space hides and shows the tile.
-  const focusIsDialog = () => waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
+  const focusIsDialog = () => waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
   await focusIsDialog();
   await page.keyboard.press(' ');
   await tilesAre(0);
@@ -673,7 +673,7 @@ try {
   await waitForAsync(page, () => document.activeElement?.getAttribute('role') === 'combobox');
   await page.keyboard.press('Escape');
   await page.getByRole('listbox').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'Esc in the menu must not close the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'Esc in the menu must not close the grid');
   // Choosing by keyboard also gives the grid its keys back.
   await page.keyboard.press('Enter');
   await page.getByRole('listbox').waitFor();
@@ -696,7 +696,7 @@ try {
     const session = await sessionOf(pane);
     await go();
     await page.waitForURL(new RegExp(`/s/${session}\\b`), { timeout: 5000 });
-    await page.locator('[data-agents-view]').waitFor({ state: 'detached', timeout: 5000 });
+    await page.locator('[data-pages-view]').waitFor({ state: 'detached', timeout: 5000 });
     await setOpen(page, true);
     await replaysShown(page, 4);
     await pressAndExpect('1', rowIds[0]);
@@ -850,7 +850,7 @@ try {
         let j = i + 1;
         while (j < tiles.length && !breaks[j]) j++;
         const row = tiles.slice(i, j);
-        // CHROME_W, CHROME_H, and MIN_TILE_W in AgentsView.tsx.
+        // CHROME_W, CHROME_H, and MIN_TILE_W in PagesView.tsx.
         const width = row.reduce((sum, t) => sum + Math.max(96, t.natural.w * scale + 16), 0) + gap * (row.length - 1);
         if (width > w - 2 * pad + 0.5) return false;
         height += gap + Math.max(...row.map((t) => t.natural.h * scale + 76));
@@ -928,7 +928,7 @@ try {
   // A narrow tile puts its actions in a menu, a wider one inline: how wide this one packs depends on the
   // terminals' sizes. The card's role makes its buttons presentational.
   const tileMenu = victimTile.locator('button[aria-label="Agent actions"]');
-  const inlineKill = victimTile.locator('button[data-agent-action="agent-kill"]');
+  const inlineKill = victimTile.locator('button[data-page-action="agent-kill"]');
   await poll(async () => (await tileMenu.count()) + (await inlineKill.count()) > 0, {
     message: "the victim's tile never showed its actions",
   });
@@ -960,8 +960,8 @@ try {
     assert.match(await alert.innerText(), /agent-kill/);
     await page.keyboard.press(cancelKey);
     await alert.waitFor({ state: 'hidden', timeout: 5000 });
-    assert.equal(await page.locator('[data-agents-view]').count(), 1, `${cancelKey} must not close the grid`);
-    await waitForAsync(page, () => document.activeElement === document.querySelector('[data-agents-view]'));
+    assert.equal(await page.locator('[data-pages-view]').count(), 1, `${cancelKey} must not close the grid`);
+    await waitForAsync(page, () => document.activeElement === document.querySelector('[data-pages-view]'));
   }
   await settled(page);
   // absence: no Ctrl-C reaches the program.
@@ -996,7 +996,7 @@ try {
   await alert.waitFor({ timeout: 5000 });
   await notify(victim.id, 'SessionEnd', 'agent-kill');
   await alert.waitFor({ state: 'hidden', timeout: 5000 });
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'an exited agent must not close the grid');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'an exited agent must not close the grid');
   await page.keyboard.press('y');
   // The server sends nothing for that agent, even to one replacing it.
   await notify(victim.id, 'UserPromptSubmit', 'agent-kill-2');
@@ -1032,14 +1032,14 @@ try {
   await notify(closedAgent.id, 'Stop', 'agent-closed');
   await page.getByRole('button', { name: 'View pane', exact: true }).click({ timeout: 5000 });
   await page.waitForURL(/\/s\/agent-closed\b/, { timeout: 5000 });
-  await page.locator('[data-agents-view]').waitFor({ state: 'detached', timeout: 5000 });
+  await page.locator('[data-pages-view]').waitFor({ state: 'detached', timeout: 5000 });
   assert.equal(await page.evaluate(() => document.querySelectorAll(':modal').length), 0, 'no modal is left');
   await page.locator(`[data-pane-id="${closedAgent.id}"]`).click({ timeout: 5000 });
 
   // `b` sends one prompt to the agents ticked, and closes back to the grid.
   await setOpen(page, true);
-  await page.locator('[data-agents-view]').waitFor({ timeout: 5000 });
-  await waitForAsync(page, () => !!document.querySelector('[data-agents-view]')?.contains(document.activeElement));
+  await page.locator('[data-pages-view]').waitFor({ timeout: 5000 });
+  await waitForAsync(page, () => !!document.querySelector('[data-pages-view]')?.contains(document.activeElement));
   const broadcast = page.getByRole('dialog', { name: 'Broadcast prompt' });
   const promptBox = broadcast.getByRole('textbox', { name: 'Prompt' });
   const row = (name: string) => broadcast.locator('li', { hasText: `${name} ›` }).getByRole('checkbox');
@@ -1078,7 +1078,7 @@ try {
   assert(await row('agent-a').isChecked());
   await page.keyboard.press('Enter');
   await broadcast.waitFor({ state: 'hidden', timeout: 5000 });
-  assert.equal(await page.locator('[data-agents-view]').count(), 1, 'the grid stays open');
+  assert.equal(await page.locator('[data-pages-view]').count(), 1, 'the grid stays open');
   await poll(() => received(agents[0].id), { timeout: 5000, message: 'agent-a got no prompt' });
   for (const agent of [agents[1], agents[2]]) assert(!(await received(agent.id)), 'an unticked agent gets nothing');
   // Sending clears the draft.
@@ -1091,7 +1091,7 @@ try {
   const chooseSession = async (name: string) => {
     await page.getByRole('combobox', { name: 'Session' }).click();
     await page.getByRole('option', { name: optionName(name) }).click();
-    await waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
+    await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
   };
   await openBroadcast();
   await broadcast.getByRole('button', { name: 'Select none', exact: true }).click();
@@ -1171,7 +1171,7 @@ try {
       }
     }
     for (const tile of await page.locator('[data-agent-tile]').all()) {
-      const action = tile.locator('[data-agent-actions]');
+      const action = tile.locator('[data-page-actions]');
       // Scroll to each row and hit-test the actual button, including the last row.
       await action.click({ trial: true, timeout: 5000 });
       const fits = await tile.evaluate((tile) => {
@@ -1191,7 +1191,7 @@ try {
         return (
           tile.checkVisibility({ opacityProperty: true }) &&
           inside(tile.querySelector<HTMLElement>('[data-agent-title]')!, 40, 1) &&
-          inside(tile.querySelector<HTMLElement>('[data-agent-actions]')!, 28, 28) &&
+          inside(tile.querySelector<HTMLElement>('[data-page-actions]')!, 28, 28) &&
           inside(state, 1, 1) &&
           state.innerText.includes('working') &&
           // A token keeps its filled working dot in view.
@@ -1254,7 +1254,7 @@ try {
   assert.equal(await account.count(), 0, 'an account on the rail outside team mode');
   await expanded(true);
   assert.equal(await account.count(), 0, 'an account in the nav outside team mode');
-  const liveLink = nav.locator('a[data-agents-page="live"]');
+  const liveLink = nav.locator('a[data-nav-page="live"]');
   assert.equal(await liveLink.getAttribute('aria-current'), 'page');
   const navItems = () =>
     nav
@@ -1286,13 +1286,13 @@ try {
   const toWindow = () =>
     page.evaluate(async () => {
       const { useStore } = await import('/src/state/store.tsx' as string);
-      const { panesPath } = await import('/src/lib/views.ts' as string);
+      const { lastWindowPath } = await import('/src/lib/views.ts' as string);
       const state = useStore.getState();
-      state.navigateFn(panesPath(state.allSessions));
+      state.navigateFn(lastWindowPath(state.allSessions));
     });
   await toWindow();
   await page.waitForURL(/\/s\//);
-  await page.locator('[data-agents-view]').waitFor({ state: 'detached' });
+  await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
   assert.equal(
     await nav.locator('[aria-current="page"]:not([data-recent-item])').count(),
     0,
@@ -1365,48 +1365,48 @@ try {
     ['usage', '/usage', 'Usage'],
     ['live', '/live', 'Live agents'],
   ] as const) {
-    await nav.locator(`a[data-agents-page="${name}"]`).click();
+    await nav.locator(`a[data-nav-page="${name}"]`).click();
     await page.waitForURL((u) => u.pathname === path);
-    assert.equal(await page.locator('[data-agents-title]').innerText(), title);
-    // The view's own footer holds the page's key hints, at its bottom; the app's footer (status bar) is Panes'.
+    assert.equal(await page.locator('[data-page-title]').innerText(), title);
+    // The view's own footer holds the page's key hints, at its bottom; the app's footer (status bar) is the windows'.
     const footers = await page.evaluate(() => {
-      const view = document.querySelector('[data-agents-view]')!.getBoundingClientRect();
+      const view = document.querySelector('[data-pages-view]')!.getBoundingClientRect();
       const shown = (el: Element) => el.getBoundingClientRect().height > 0;
-      const own = [...document.querySelectorAll('[data-agents-view] .astryx-layout-footer')].filter(shown);
+      const own = [...document.querySelectorAll('[data-pages-view] .astryx-layout-footer')].filter(shown);
       const app = [...document.querySelectorAll('.astryx-layout-footer')].filter(
-        (el) => shown(el) && !el.closest('[data-agents-view]'),
+        (el) => shown(el) && !el.closest('[data-pages-view]'),
       );
       return {
         own: own.length,
-        hints: own.some((el) => !!el.querySelector('[data-agents-hints]')),
+        hints: own.some((el) => !!el.querySelector('[data-page-hints]')),
         atBottom: own.some((el) => view.bottom - el.getBoundingClientRect().bottom < 8),
         app: app.length,
       };
     });
     assert.deepEqual(footers, { own: 1, hints: true, atBottom: true, app: 0 }, `${name}: ${JSON.stringify(footers)}`);
-    assert.equal(await nav.locator(`a[data-agents-page="${name}"]`).getAttribute('aria-current'), 'page');
+    assert.equal(await nav.locator(`a[data-nav-page="${name}"]`).getAttribute('aria-current'), 'page');
   }
   // A page's New button, in the location bar, opens the New dialog on what
   // the page creates.
-  const pagesView = page.locator('[data-location-actions]');
+  const barActions = page.locator('[data-location-actions]');
   for (const [name, kind] of [
     ['needs-you', 'Task'],
     ['epics', 'Epic'],
     ['tasks', 'Task'],
     ['workspaces', 'Workspace'],
   ] as const) {
-    await nav.locator(`a[data-agents-page="${name}"]`).click();
-    await pagesView.getByRole('button', { name: `New ${kind.toLowerCase()}`, exact: true }).first().click();
+    await nav.locator(`a[data-nav-page="${name}"]`).click();
+    await barActions.getByRole('button', { name: `New ${kind.toLowerCase()}`, exact: true }).first().click();
     const dialog = page.getByRole('dialog', { name: `New ${kind.toLowerCase()}` });
     await dialog.getByRole('tab', { name: kind, selected: true }).waitFor();
     await dialog.locator(`[data-new-form="${kind.toLowerCase()}"]`).waitFor();
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await nav.locator(`a[data-agents-page="${name}"]`).getAttribute('aria-current'), 'page');
+    assert.equal(await nav.locator(`a[data-nav-page="${name}"]`).getAttribute('aria-current'), 'page');
   }
   // Switching kinds keeps each form's text and the dialog's height.
-  await nav.locator('a[data-agents-page="epics"]').click();
-  await pagesView.getByRole('button', { name: 'New epic', exact: true }).first().click();
+  await nav.locator('a[data-nav-page="epics"]').click();
+  await barActions.getByRole('button', { name: 'New epic', exact: true }).first().click();
   const newDialog = page.getByRole('dialog', { name: 'New epic' });
   await newDialog.getByRole('textbox', { name: 'Title' }).fill('An epic');
   await settled(page);
@@ -1433,7 +1433,7 @@ try {
   await page.keyboard.press('Escape');
   await taskForm.waitFor({ state: 'hidden' });
   // Each opening starts over.
-  await pagesView.getByRole('button', { name: 'New epic', exact: true }).first().click();
+  await barActions.getByRole('button', { name: 'New epic', exact: true }).first().click();
   assert.equal(await newDialog.getByRole('textbox', { name: 'Title' }).inputValue(), '');
   await newDialog.getByRole('tab', { name: 'Task' }).click();
   assert.equal(await taskForm.getByRole('textbox', { name: 'Title' }).inputValue(), '');
@@ -1477,11 +1477,11 @@ try {
   await nav.getByRole('img', { name: /^CPU: \d+%/ }).waitFor();
   await nav.getByRole('img', { name: /^Network: / }).waitFor();
   await expanded(true);
-  await nav.locator('a[data-agents-page="live"]').click();
+  await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
 
   // The page's keys are in the view's footer, beside the nav, and clicking one presses it.
-  const hints = page.locator('[data-agents-view] [data-agents-hints]');
+  const hints = page.locator('[data-pages-view] [data-page-hints]');
   await hints.getByText('select agent').waitFor();
   await settled(page);
   // Live's hints come from its key table, in its order, and every tile button has a key there.
@@ -1517,8 +1517,8 @@ try {
   await hints.getByRole('button', { name: 'tab: next page' }).click();
   await page.waitForURL(/\/usage$/);
   await hints.getByText('select agent').waitFor({ state: 'detached' });
-  assert(await page.evaluate(() => document.activeElement?.matches('[data-agents-view]')), 'the view keeps the keys');
-  await nav.locator('a[data-agents-page="live"]').click();
+  assert(await page.evaluate(() => document.activeElement?.matches('[data-pages-view]')), 'the view keeps the keys');
+  await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
 
   // The tailnet button is a footer icon between Pause/Resume animations and Settings, one row
@@ -1627,7 +1627,7 @@ try {
     await settled(page);
     await waitForAsync(page, () => {
       const body = document.querySelector('.btm-nav-body')!.parentElement!;
-      const link = body.querySelector('[data-agents-page="usage"][aria-current="page"]');
+      const link = body.querySelector('[data-nav-page="usage"][aria-current="page"]');
       if (!link) return false;
       const view = body.getBoundingClientRect();
       const row = link.getBoundingClientRect();
@@ -1820,7 +1820,7 @@ try {
     );
   await fewNav.getByRole('button', { name: 'Expand sidebar' }).click();
   await expectSamples(6);
-  await fewNav.locator('a[data-agents-page="sessions"]').click();
+  await fewNav.locator('a[data-nav-page="sessions"]').click();
   await few.waitForURL(/\/sessions$/);
   sendStats();
   await expectSamples(7);
@@ -1878,16 +1878,16 @@ try {
   // would scroll at, it stays pinned.
   await expanded(false);
   await page.setViewportSize({ width: 700, height: 600 });
-  const menu = page.locator('[data-agents-view]').getByRole('button', { name: 'Menu' });
+  const menu = page.locator('[data-pages-view]').getByRole('button', { name: 'Menu' });
   const drawer = page.locator('dialog.btm-side-nav');
   await menu.click();
   await drawer.locator('[data-frame-status]').waitFor();
   assert.equal(await drawer.locator('[data-frame-status] + .btm-nav-body, .btm-nav-body ~ [data-frame-status]').count(), 0, 'the drawer scrolls the status');
-  await drawer.locator('a[data-agents-page="epics"]').focus();
+  await drawer.locator('a[data-nav-page="epics"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(/\/epics$/);
   await drawer.waitFor({ state: 'hidden' });
-  await waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
+  await waitForAsync(page, () => document.activeElement?.matches('[data-pages-view]') ?? false);
   await page.keyboard.press('Tab');
   await page.waitForURL(/\/tasks$/);
   // Closed without picking one, the drawer gives focus back to Menu.
@@ -1898,7 +1898,7 @@ try {
   await waitForAsync(page, () => document.activeElement?.getAttribute('aria-label') === 'Menu');
   await page.setViewportSize({ width: 1440, height: 900 });
   await expanded(true);
-  await nav.locator('a[data-agents-page="live"]').click();
+  await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
 
   // A prefix key switching pages from a focused filter, which goes with its page, leaves the
@@ -1922,19 +1922,19 @@ try {
     }),
   });
   assert(draft.ok, await draft.text());
-  const agentsView = page.locator('[data-agents-view]');
+  const pagesView = page.locator('[data-pages-view]');
   // Wide, the filter sits in the location bar.
-  const filterInput = page.locator(':is([data-agents-view], [data-location-actions]) [data-agent-filter] input');
+  const filterInput = page.locator(':is([data-pages-view], [data-location-actions]) [data-page-filter] input');
   // Focus matches `selector`; else, where it is.
   const focusOn = (selector: string, step: string) =>
     waitForAsync(page, (selector) => !!document.activeElement?.matches(selector), selector, 5000).catch(async () => {
       const at = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120));
       throw new Error(`${step} at ${page.url()} (${page.viewportSize()?.width}px): focus on ${at}`);
     });
-  const viewHasFocus = (step: string) => focusOn('[data-agents-view]', step);
+  const viewHasFocus = (step: string) => focusOn('[data-pages-view]', step);
   const filterThenSwitch = async (key: string, query: string, to: RegExp) => {
     await page.keyboard.press('/');
-    await focusOn('[data-agent-filter] input', `/ before prefix ${key}`);
+    await focusOn('[data-page-filter] input', `/ before prefix ${key}`);
     await page.keyboard.type(query);
     await prefixKey(key);
     await page.waitForURL(to);
@@ -1953,7 +1953,7 @@ try {
     { width: 700, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
-    await agentsView.focus();
+    await pagesView.focus();
     await prefixKey('t');
     await page.waitForURL(/\/tasks/);
     await viewHasFocus('prefix t');
@@ -1964,19 +1964,19 @@ try {
     await page.waitForURL(/\/tasks/);
     assert.equal(await filterInput.inputValue(), 'abc', `the filter keeps its text at ${viewport.width}px`);
     await filterInput.fill('');
-    await agentsView.focus();
+    await pagesView.focus();
     // Narrow, Needs you shows its item rather than a list and filter.
     if (viewport.width < 1000) continue;
     await prefixKey('n');
     await page.waitForURL(/\/needs-you/);
-    await focusOn('[data-agents-view], [data-agents-view] *', 'prefix n');
+    await focusOn('[data-pages-view], [data-pages-view] *', 'prefix n');
     await filterThenSwitch('e', 'xyz', /\/epics$/);
     await newOpensAndCloses('epic');
     await prefixKey('t');
     await page.waitForURL(/\/tasks/);
     assert.equal(await filterInput.inputValue(), 'xyz');
     await filterInput.fill('');
-    await agentsView.focus();
+    await pagesView.focus();
   }
   // From the Epics filter, which shows with an epic, to Tasks.
   const epic = await fetch(`${url}/api/epics`, { method: 'POST', headers, body: JSON.stringify({ title: 'Filtered' }) });
@@ -1986,36 +1986,36 @@ try {
     { width: 700, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
-    await agentsView.focus();
+    await pagesView.focus();
     await prefixKey('e');
     await page.waitForURL(/\/epics/);
     await filterInput.waitFor();
-    await agentsView.focus();
+    await pagesView.focus();
     await filterThenSwitch('t', 'abc', /\/tasks/);
     await newOpensAndCloses('task');
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await nav.locator('a[data-agents-page="live"]').click();
+  await nav.locator('a[data-nav-page="live"]').click();
   await page.waitForURL(/\/live$/);
 
   // `start-view` decides what / opens.
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().controlSendFn({ type: 'update_config', update: { start_view: 'agents' } });
+    useStore.getState().controlSendFn({ type: 'update_config', update: { start_view: 'page' } });
   });
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().config.start_view === 'agents';
+    return useStore.getState().config.start_view === 'page';
   });
   await page.goto(url);
   await page.waitForURL(/\/live$/);
   await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    useStore.getState().controlSendFn({ type: 'update_config', update: { start_view: 'panes' } });
+    useStore.getState().controlSendFn({ type: 'update_config', update: { start_view: 'window' } });
   });
   await waitForAsync(page, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
-    return useStore.getState().config.start_view === 'panes';
+    return useStore.getState().config.start_view === 'window';
   });
   await page.goto(url);
   await page.waitForURL(/\/s\//);
@@ -2025,5 +2025,5 @@ try {
   await browser.close();
   for (const agent of agents) agent.ws.close();
 }
-console.log('Agents view browser tests passed.');
+console.log('Pages browser tests passed.');
 process.exit(0);

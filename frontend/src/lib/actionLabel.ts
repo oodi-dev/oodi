@@ -7,20 +7,19 @@ const WORDS: Record<string, string> = {
 };
 
 /** The page actions. */
-const AGENTS_PAGE_LABELS: Record<string, string> = {
-  'agents-needs-you': 'Needs you page',
-  'agents-epics': 'Epics page',
-  'agents-tasks': 'Tasks page',
-  'agents-workspaces': 'Workspaces page',
-  'agents-sessions': 'Sessions page',
-  'agents-live': 'Live agents page',
-  'agents-usage': 'Usage page',
+const PAGE_LABELS: Record<string, string> = {
+  'page-needs-you': 'Needs you page',
+  'page-epics': 'Epics page',
+  'page-tasks': 'Tasks page',
+  'page-workspaces': 'Workspaces page',
+  'page-sessions': 'Sessions page',
+  'page-live': 'Live agents page',
+  'page-usage': 'Usage page',
 };
 
-/** Navigation between pages and windows, whose action IDs predate the one frame. */
+/** Navigation between pages, windows, and the ladder. */
 const NAVIGATION_LABELS: Record<string, string> = {
-  agents: 'Toggle last page and window',
-  panes: 'Return to window',
+  'toggle-page': 'Toggle last page and window',
   parent: 'Up a level',
   'location-menu': 'Location menu',
 };
@@ -40,7 +39,7 @@ export function actionLabel(action: string, popups?: PopupBinding[]): string {
     const binding = popups?.[popup];
     return binding ? `Popup: ${binding.title ?? binding.command}` : 'Popup';
   }
-  const page = AGENTS_PAGE_LABELS[action] ?? NAVIGATION_LABELS[action];
+  const page = PAGE_LABELS[action] ?? NAVIGATION_LABELS[action];
   if (page) return page;
   return capitalize(
     action

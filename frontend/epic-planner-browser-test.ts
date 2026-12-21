@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   expectActionKeys,
-  expectAgentsHints,
+  expectPageHints,
   expectEpicScrollClear,
   expectSectionRing,
   launchBrowser,
@@ -251,7 +251,7 @@ try {
     const terminal = panel.locator(`[data-task-agent="${pane}"]`);
     await terminal.evaluate((el) => el.setAttribute('data-kept', ''));
     // Beside: to the details' right, at the page's full height.
-    const whole = await box(page.locator('[data-agent-section="detail"]'));
+    const whole = await box(page.locator('[data-page-section="detail"]'));
     const section = await box(epicPage.locator('[data-epic-planner]'));
     const tabs = await box(epicPage.getByRole('tablist', { name: 'Epic sections' }));
     const agent = await box(panel);
@@ -259,16 +259,16 @@ try {
     assert(Math.abs(agent.y - whole.y) < 1, JSON.stringify({ agent, whole }));
     assert(Math.abs(agent.y + agent.height - (whole.y + whole.height)) < 1, JSON.stringify({ agent, whole }));
     const checkTasks = async () => {
-      await page.locator('[data-agents-view]').focus();
+      await page.locator('[data-pages-view]').focus();
       await pressKey(page, '1');
       // A populated tab normally gives focus to its selected row.
-      await epicPage.locator('[data-agent-section="tasks"]').focus();
+      await epicPage.locator('[data-page-section="tasks"]').focus();
       await expectSectionRing(page, 'tasks');
       await expectEpicScrollClear(page);
     };
     await checkTasks();
     // The detail's ring stays above the planner's terminal, which reaches its right edge.
-    const detail = page.locator('[data-agent-section="detail"]');
+    const detail = page.locator('[data-page-section="detail"]');
     await detail.focus();
     await settled(page);
     const ring = await box(detail);
@@ -279,7 +279,7 @@ try {
     // Narrow: one column, between the planner's section and the tabs.
     await page.setViewportSize({ width: 760, height: 900 });
     // Stacked at once, the page still moves as the epic list goes, then the nav rail (Astryx defers it).
-    await page.locator('[data-agent-section="list"]').waitFor({ state: 'detached' });
+    await page.locator('[data-page-section="list"]').waitFor({ state: 'detached' });
     await page.locator('nav.btm-side-nav').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => {
       const page = document.querySelector('[data-epic-page="4"]');
@@ -561,9 +561,9 @@ try {
     const section = page.locator(`[data-epic-page="${id}"] [data-epic-planner="failed"]`);
     await section.waitFor({ timeout: 30_000 });
     await section.locator('.astryx-badge[data-variant="error"]', { hasText: 'Planner setup failed' }).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
-    await expectAgentsHints(page, ['r: retry planner setup'], ['p:']);
+    await expectPageHints(page, ['r: retry planner setup'], ['p:']);
     assert((await expectActionKeys(page)).includes('epic-planner-retry'));
     // r sends the epic's start_planner action, which sets the workspace up again.
     await page.evaluate(() => {

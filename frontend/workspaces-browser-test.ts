@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Page } from 'playwright';
-import { command, expectActionKeys, expectAgentsHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
+import { command, expectActionKeys, expectPageHints, expectSectionRing, focusMatches, hasFocus, launchBrowser, poll, pressKey, settled, step, tabToIn, waitForAsync, writeConfig } from './browser-test-utils';
 import type { Workspace } from './src/generated/protocol';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
@@ -59,7 +59,7 @@ const rest = async (method: string, route: string, body?: unknown) => {
 };
 
 const press = pressKey;
-const expectHints = expectAgentsHints;
+const expectHints = expectPageHints;
 const focused = focusMatches;
 const activePane = (page: Page) =>
   page.evaluate(async () => {
@@ -133,7 +133,7 @@ try {
 
   await step('keys act on the selected workspace and its agent', async () => {
     const ws = (await workspace(page, 1))!;
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     await expectHints(
       page,
@@ -185,7 +185,7 @@ try {
     await hideChat(other);
     const fit = other.locator('[data-task-agent-panel]').getByRole('button', { name: 'Fit to this screen' });
     await fit.waitFor();
-    await other.locator('[data-agents-view]').focus();
+    await other.locator('[data-pages-view]').focus();
     await settled(other);
     await expectHints(other, ['=: fit to this screen']);
     assert((await expectActionKeys(other)).includes('workspace-agent-fit'));
@@ -197,7 +197,7 @@ try {
     await expectHints(page, [], ['h:']);
     // Enter on the view opens the selected one: focus goes to its detail.
     await press(page, 'Enter');
-    assert(await focused(page, '[data-agent-section="detail"]'), 'enter focuses the detail');
+    assert(await focused(page, '[data-page-section="detail"]'), 'enter focuses the detail');
     await expectSectionRing(page, 'detail');
     await expectHints(page, ['tab: next control']);
     await press(page, 'Shift+Tab');
@@ -218,7 +218,7 @@ try {
     // Still active: the worktree stays.
     assert.equal((await workspace(page, 1))!.phase, 'active');
     await page.locator('[data-workspace-row="1"] [data-workspace-agent="closed"]').waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await expectHints(page, ['g: go to window'], ['a:']);
     await press(page, 'g');
     await page.waitForURL(/\/s\//);
@@ -245,7 +245,7 @@ try {
     writeFileSync(path.join(ws.worktree!, 'notes.txt'), 'draft\n');
     await page.goto(`${url}/workspaces/1`);
     await page.locator('[data-workspace-detail="1"]').waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     const keepBranch = page.getByRole('checkbox', { name: 'Keep the branch' });
     await press(page, 'B');
@@ -267,9 +267,9 @@ try {
     await tabToIn(page, refusal.getByRole('button', { name: 'Keep it' }), 'Keep it');
     await press(page, 'K');
     await refusal.waitFor({ state: 'detached' });
-    await poll(() => focused(page, '[data-agent-section="detail"]'), { message: 'focus left the detail' });
+    await poll(() => focused(page, '[data-page-section="detail"]'), { message: 'focus left the detail' });
     await press(page, '/');
-    assert(await focused(page, '[data-agent-filter] input'), '/ still reaches the filter');
+    assert(await focused(page, '[data-page-filter] input'), '/ still reaches the filter');
     await press(page, 'Escape');
     assert(await focused(page, '[data-workspace-row="1"] button'), 'esc goes on to the list');
     // Keeping the branch drops the refusal that counted its commits; the cleanup is refused for the change alone.
@@ -301,7 +301,7 @@ try {
     const idleWidth = await width();
     await plain.focus();
     await page.keyboard.press('Enter');
-    await detail.locator('[data-agent-action="workspace-clean-up"][aria-busy="true"]').waitFor();
+    await detail.locator('[data-page-action="workspace-clean-up"][aria-busy="true"]').waitFor();
     assert.equal(await anyway.getAttribute('aria-busy'), null, 'the other button loads too');
     assert.equal(await anyway.getAttribute('aria-disabled'), 'true');
     assert.equal(await width(), idleWidth, 'loading changed the width');
@@ -315,7 +315,7 @@ try {
     await expectHints(page, ['K: keep it'], ['x:', 'X:']);
     assert((await expectActionKeys(page)).includes('workspace-clean-up'));
     answer.resolve();
-    await detail.locator('[data-agent-action="workspace-clean-up"]:not([aria-busy])').waitFor();
+    await detail.locator('[data-page-action="workspace-clean-up"]:not([aria-busy])').waitFor();
     assert(await hasFocus(plain), 'the answer lost the focus');
     assert.equal(await anyway.getAttribute('aria-disabled'), null);
     assert.deepEqual(cleanups, [false]);
@@ -330,7 +330,7 @@ try {
     await press(page, 'X');
     await confirm.waitFor();
     await press(page, 'y');
-    await detail.locator('[data-agent-action="workspace-clean-up-anyway"][aria-busy="true"]').waitFor();
+    await detail.locator('[data-page-action="workspace-clean-up-anyway"][aria-busy="true"]').waitFor();
     assert.equal(await plain.getAttribute('aria-busy'), null, 'Clean up loads for Clean up anyway');
     assert.equal(await plain.getAttribute('aria-disabled'), 'true');
     answer.resolve();
@@ -364,13 +364,13 @@ try {
     await page.goto(`${url}/workspaces`);
     const staleGroup = page.locator('[data-workspace-group="stale"]');
     for (const id of ids) await staleGroup.locator(`[data-workspace-row="${id}"]`).waitFor({ timeout: 30_000 });
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     await expectHints(page, ['v: hide stale', 'S: clean up stale']);
     assert((await expectActionKeys(page)).includes('workspaces-clean-up-stale'));
     // The filter, then its results with the query kept.
     await press(page, '/');
-    assert(await focused(page, '[data-agent-filter] input'), '/ focuses the filter');
+    assert(await focused(page, '[data-page-filter] input'), '/ focuses the filter');
     await page.keyboard.type('Alpha');
     await settled(page);
     await press(page, 'ArrowDown');
@@ -385,7 +385,7 @@ try {
     await press(page, 'v');
     await expectHints(page, ['v: show stale']);
     assert.equal(await staleGroup.locator('[data-workspace-row]').count(), 0);
-    assert(await focused(page, '[data-agent-section="list"]'), 'the hidden row’s focus goes to the list');
+    assert(await focused(page, '[data-page-section="list"]'), 'the hidden row’s focus goes to the list');
     assert((await expectActionKeys(page)).includes('workspaces-toggle-stale'));
     await press(page, 'v');
     await staleGroup.locator(`[data-workspace-row="${alpha}"]`).waitFor();
@@ -395,13 +395,13 @@ try {
     await form.waitFor();
     await press(page, 'Escape');
     await form.waitFor({ state: 'hidden' });
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     // Up and down select, newest first: Beta, then Alpha.
     await press(page, 'k');
     await page.waitForURL(new RegExp(`/workspaces/${beta}$`));
     assert(await focused(page, `[data-workspace-row="${beta}"] button`), 'focus follows the selection');
     await press(page, 'Tab');
-    assert(await focused(page, '[data-agent-section="detail"]'), 'tab goes to the detail');
+    assert(await focused(page, '[data-page-section="detail"]'), 'tab goes to the detail');
     await press(page, 'Shift+Tab');
     // A plain cleanup, then delete: the neighbor takes selection and focus.
     await press(page, 'x');
@@ -460,7 +460,7 @@ try {
     });
     const button = staleGroup.getByRole('button', { name: 'Clean up stale' });
     const confirm = page.getByRole('alertdialog');
-    const view = page.locator('[data-agents-view]');
+    const view = page.locator('[data-pages-view]');
     await view.focus();
     await press(page, 'S');
     await confirm.waitFor();
@@ -531,7 +531,7 @@ try {
     await untilWorkspace(page, id, (ws) => ws.phase === 'active' && ws.shell_pane != null, 'never set up');
     await page.goto(`${url}/workspaces/${id}`);
     await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await press(page, 'g');
     await page.waitForURL(/\/s\//);
     const pane = (await workspace(page, id))!.shell_pane!;
@@ -605,7 +605,7 @@ try {
     const info = (await rest('GET', '/api/info')).body;
     await page.goto(`${url}/workspaces/${id}`);
     await page.locator(`[data-workspace-detail="${id}"]`).waitFor();
-    await page.locator('[data-agents-view]').focus();
+    await page.locator('[data-pages-view]').focus();
     await settled(page);
     await expectHints(page, ['r: retry', 'x: clean up'], ['g:', 't:']);
     assert((await expectActionKeys(page)).includes('workspace-retry'));

@@ -3033,8 +3033,8 @@ mod palette_tests {
             8044,
             None,
         );
-        for (keys, agents_keys, error) in [
-            (None, Some("agents-tasks"), "bind it in [keys]"),
+        for (keys, page_keys, error) in [
+            (None, Some("page-tasks"), "bind it in [keys]"),
             (None, Some("no-such-action"), "unknown action"),
             (Some("no-such-action"), None, "unknown action"),
         ] {
@@ -3043,7 +3043,7 @@ mod palette_tests {
             let refused = mgr
                 .apply_config_override(&ConfigUpdate {
                     keys: table(keys),
-                    agents_keys: table(agents_keys),
+                    page_keys: table(page_keys),
                     ..Default::default()
                 })
                 .unwrap_err();
@@ -3052,7 +3052,7 @@ mod palette_tests {
         assert!(!mgr.has_overrides);
         // A later valid save still renders a file the reload accepts.
         let update = ConfigUpdate {
-            agents_keys: Some([("new-task".into(), "x".into())].into()),
+            page_keys: Some([("new-task".into(), "x".into())].into()),
             ..Default::default()
         };
         mgr.apply_config_override(&update).unwrap();
@@ -3066,7 +3066,7 @@ mod palette_tests {
             }),
         );
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(saved.unwrap().config.agents_keys["new-task"], "x");
+        assert_eq!(saved.unwrap().config.page_keys["new-task"], "x");
     }
 
     #[test]

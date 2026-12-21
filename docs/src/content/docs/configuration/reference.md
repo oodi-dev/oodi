@@ -111,9 +111,9 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # "alphabetical" = sorted by name.
 # window-sort = "created"
 
-# What a bare address (/) opens: "panes" = the last session's panes
-# (default), "agents" = the page shown last (Tasks at first).
-# start-view = "panes"
+# What a bare address (/) opens: "window" = the last session's active window
+# (default), "page" = the page shown last (Tasks at first).
+# start-view = "window"
 
 # The editor prefix + e, prefix + [, the file browser, and Git mode open.
 # "native" = oodi's own editor (default),
@@ -145,7 +145,6 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # sessions, the command palette, key help, colors, and fonts), which
 # pages look up after their own.
 # [keys]
-# agents = "a"
 # browser = "b"
 # capture-pane = "["
 # command-palette = ":"
@@ -198,21 +197,22 @@ Every option with its default, as `oodi generate-config` prints it. Uncomment a 
 # swap-pane-back = "{"
 # swap-pane-forward = "}"
 # toggle-latex = "m"
+# toggle-page = "a"
 # zoom-pane = "z"
 
 # The pages are shared actions, unbound in windows. On pages they default
 # to these keys; setting one in [keys] moves it in windows too.
-# agents-epics = "e"
-# agents-live = "l"
-# agents-needs-you = "n"
-# agents-tasks = "t"
-# agents-usage = "u"
-# agents-workspaces = "w"
+# page-epics = "e"
+# page-live = "l"
+# page-needs-you = "n"
+# page-tasks = "t"
+# page-usage = "u"
+# page-workspaces = "w"
 
 # Pages' own actions, after the prefix. On pages, keys set here come first,
 # then keys of shared actions set in [keys], then the defaults. A key bound
 # to nothing does nothing on pages.
-# [agents-keys]
+# [page-keys]
 # new-chat = "A"
 # new-epic = "E"
 # new-task = "T"

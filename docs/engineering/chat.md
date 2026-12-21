@@ -66,7 +66,7 @@ the last main-agent message's input plus cache tokens, the window from
 results' per-model `contextWindow`, remembered; Codex: `last.totalTokens`;
 ACP: `usage_update`); `ChatState.context` keeps the latest, and control
 sockets get `ServerMessage::ChatContexts` (all on connect, then each change,
-keyed by pane and chat) for the Agents view's tiles. Drivers report the
+keyed by pane and chat) for Live agents' tiles. Drivers report the
 agent's background work, whole on each change, as `ChatEvent::Background`
 (kind and description per task; Claude: `background_tasks_changed`
 snapshots, without `ambient` tasks, Monitor tasks known by their tool call

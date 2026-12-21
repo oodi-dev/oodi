@@ -211,7 +211,7 @@ try {
       ['/sessions/bravo', sessionKey],
     ]) {
       await page.goto(`${url}${route}`);
-      await page.locator('[data-agents-view]').waitFor();
+      await page.locator('[data-pages-view]').waitFor();
       await poll(async () => (await storedFirst()) === key, { message: `${route} is not recorded` });
     }
     assert.deepEqual((await rows()).slice(0, 4), [sessionKey, `workspace:${ws}`, `task:${task}`, `epic:${epic}`]);
@@ -288,7 +288,7 @@ try {
     await poll(async () => !(await rows()).includes(`session:${bravo.id}`), { message: 'the killed session stays' });
     // The next visit drops it from storage too.
     await page.goto(`${url}/tasks/${task}`);
-    await page.locator('[data-agents-view]').waitFor();
+    await page.locator('[data-pages-view]').waitFor();
     await poll(async () => (await storedFirst()) === `task:${task}`, { message: 'the task is not first' });
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('oodi-recent') ?? '[]') as { id: string }[]);
     assert(!stored.some((item) => item.id === bravo.id || item.id === bravo.windows[0].id), JSON.stringify(stored));
@@ -342,7 +342,7 @@ try {
   await step('opening a session, from its card or Go to, records the session, not its window', async () => {
     await expanded(true);
     await page.goto(`${url}/sessions`);
-    await page.locator('[data-agents-view]').waitFor();
+    await page.locator('[data-pages-view]').waitFor();
     // The card's name, not one of its windows.
     await page.locator(`[data-session-card="${alpha.id}"] .btm-mono`).first().click();
     await page.waitForURL(/\/s\/alpha\/w\//);

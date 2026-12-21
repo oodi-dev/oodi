@@ -14,7 +14,7 @@ interface Props {
  * AppInner. SessionView exists purely for its route-driven effects — keeping the
  * URL in sync with the active window, switching to the URL's window on entry,
  * leaving the route if the session was killed. Key bindings are AppInner's, so they also
- * work in the Agents view. These must stay in the route-mounted
+ * work on the pages. These must stay in the route-mounted
  * component (not SessionPool, which never remounts) so e.g. initialWindowSwitch
  * fires once per route entry.
  */

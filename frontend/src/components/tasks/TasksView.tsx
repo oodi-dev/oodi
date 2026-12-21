@@ -107,7 +107,7 @@ import { DependencyList, DependencyPicker } from './DependencyPicker';
 import { STAGE_ICONS } from './stageIcons';
 import { TaskTimeline, TaskTimelineRow, useTimeMode, type TimelineKeys, type TimelineNav } from './TaskTimeline';
 import { usePageKeys, usePageKeysHost } from '../../hooks/usePageKeys';
-import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/agentKeys';
+import { controlStep, focusSection, sectionStep, type PageKeyTable } from '../../lib/pageKeys';
 import {
   confirmCancel,
   confirmCleanUp,
@@ -127,17 +127,17 @@ import { AgentSplit } from './AgentSplit';
 import { EpicBadge } from './EpicBadge';
 import { TaskGroups } from './TaskGroups';
 import { RouterLink } from '../RouterLink';
-import { agentsTabPath, epicPath, taskPath, workspacePath } from '../../lib/views';
+import { pagePath, epicPath, taskPath, workspacePath } from '../../lib/views';
 import { EpicTokens } from './EpicPage';
 import { formatTokens } from '../../lib/epics';
 
 /** The page's filter: in the view, or in the location bar on wider screens. */
-const PAGE_FILTERS = '[data-agents-view] [data-agent-filter], [data-location-actions] [data-agent-filter]';
+const PAGE_FILTERS = '[data-pages-view] [data-page-filter], [data-location-actions] [data-page-filter]';
 
 interface Props {
   send: (msg: ClientMessage) => void;
   request: (msg: ClientMessage) => Promise<string | null>;
-  /** Shows the pane in the Panes view. */
+  /** Shows the pane in its window. */
   onGoToPane: (paneId: string) => void;
   /** The task the URL selects. */
   selectedId: number | null;
@@ -149,7 +149,7 @@ interface Props {
   onLayoutChange: (layout: TasksLayout) => void;
   /** Opens the New dialog. */
   onNew: (request: NewRequest) => void;
-  /** The text filter; wider screens edit it in the Agents view's header (`TasksFilter`). */
+  /** The text filter; wider screens edit it in the location bar or the page's header (`TasksFilter`). */
   filter: string;
   onFilterChange: (filter: string) => void;
   /** Lists only the tasks that need the user (the Needs you page). */
@@ -222,7 +222,7 @@ export function TasksLayoutSwitch({
   onChange: (layout: TasksLayout) => void;
 }) {
   return (
-    <span className="contents" data-agent-action="tasks-layout">
+    <span className="contents" data-page-action="tasks-layout">
       <SegmentedControl
         label="Tasks layout"
         value={layout}
@@ -260,13 +260,13 @@ export function useNow(intervalMs: number | null) {
   return now;
 }
 
-/** Focuses the first section of the shown page (the list or timeline), else the Agents view. */
+/** Focuses the first section of the shown page (the list or timeline), else the pages. */
 function focusPageSection(from: Element) {
-  // The location bar's filter is outside the view (`data-agents-view` is set only while it's shown).
+  // The location bar's filter is outside the view (`data-pages-view` is set only while it's shown).
   const view =
-    from.closest<HTMLElement>('[data-agents-view]') ?? document.querySelector<HTMLElement>('[data-agents-view]');
+    from.closest<HTMLElement>('[data-pages-view]') ?? document.querySelector<HTMLElement>('[data-pages-view]');
   const panel = [...(view?.querySelectorAll<HTMLElement>('[data-tab-panel]') ?? [])].find((el) => el.checkVisibility());
-  const section = [...(panel?.querySelectorAll<HTMLElement>('[data-agent-section]') ?? [])].find((el) =>
+  const section = [...(panel?.querySelectorAll<HTMLElement>('[data-page-section]') ?? [])].find((el) =>
     el.checkVisibility(),
   );
   if (section) focusSection(section);
@@ -289,7 +289,7 @@ export function TasksFilter({
   return (
     <div
       className={className}
-      data-agent-filter
+      data-page-filter
       onClick={(e) => {
         // Astryx refocuses the input after its clear button runs.
         if ((e.target as Element).closest('button')) onDismiss?.();
@@ -393,7 +393,7 @@ const can = (ability: keyof TaskAbilities, type: TaskAction['type']) => (ctx: Ta
   );
 };
 
-/** Tasks in the Agents view: what each is doing, what it waits on, and its steps. */
+/** The Tasks page: what each is doing, what it waits on, and its steps. */
 export function TasksView({
   send,
   request,
@@ -526,7 +526,7 @@ export function TasksView({
       const inside = !!el && !!root?.contains(el);
       // A dialog over the page (a confirmation, Add review) keeps the section, so its confirmation stays open.
       if (el?.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
-      setSection(inside ? (el.closest('[data-agent-section]')?.getAttribute('data-agent-section') ?? null) : null);
+      setSection(inside ? (el.closest('[data-page-section]')?.getAttribute('data-page-section') ?? null) : null);
       setInAgent(inside && !!el.closest('[data-task-agent]'));
       setInFilter(!!el?.closest(PAGE_FILTERS));
       const row = inside ? el.closest('[data-task-row]') : null;
@@ -561,7 +561,7 @@ export function TasksView({
   }, []);
 
   const sectionNamed = (name: string) =>
-    rootRef.current?.querySelector<HTMLElement>(`[data-agent-section="${name}"]`) ?? null;
+    rootRef.current?.querySelector<HTMLElement>(`[data-page-section="${name}"]`) ?? null;
   // Resizing or switching layouts can remove the focused control without a blur.
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
@@ -657,7 +657,7 @@ export function TasksView({
     const from = (e?.target as Element | undefined) ?? document.activeElement;
     if (!root || !from) return false;
     // From the filter, Tab goes on to its results.
-    if (from.closest('[data-agent-filter]')) {
+    if (from.closest('[data-page-filter]')) {
       if (back || !hasResults()) return false;
       return enterResults();
     }
@@ -1117,7 +1117,7 @@ export function TasksView({
         setTimeMode(e?.key === '-' ? 'active' : 'wall');
         // A focused scale moves its focus to the checked option, which alone takes Tab.
         requestAnimationFrame(() => {
-          const scale = rootRef.current?.querySelector('[data-agent-action="timeline-scale"]');
+          const scale = rootRef.current?.querySelector('[data-page-action="timeline-scale"]');
           if (!scale?.contains(document.activeElement)) return;
           scale.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
         });
@@ -1344,7 +1344,7 @@ export function TasksView({
         setRowTimeMode(e?.key === '-' ? 'active' : 'wall');
         // A focused scale moves its focus to the checked option, which alone takes Tab.
         requestAnimationFrame(() => {
-          const scale = rootRef.current?.querySelector('[data-task-detail] [data-agent-action="task-time-scale"]');
+          const scale = rootRef.current?.querySelector('[data-task-detail] [data-page-action="task-time-scale"]');
           if (!scale?.contains(document.activeElement)) return;
           scale.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
         });
@@ -1415,7 +1415,7 @@ export function TasksView({
           const root = rootRef.current;
           const active = document.activeElement;
           if (!root || (active && root.contains(active))) return;
-          if (active && active !== document.body && !active.matches('[data-agents-view]')) return;
+          if (active && active !== document.body && !active.matches('[data-pages-view]')) return;
           if (neighbor) focusTask(neighbor.id);
           else focusMain();
         }),
@@ -1428,7 +1428,7 @@ export function TasksView({
       if (!tasksLoaded || gone.current === selectedId) return;
       gone.current = selectedId;
       if (needsYou)
-        navigate(tasks.some((task) => task.id === selectedId) ? taskPath(selectedId) : agentsTabPath('needs-you'), {
+        navigate(tasks.some((task) => task.id === selectedId) ? taskPath(selectedId) : pagePath('needs-you'), {
           replace: true,
         });
       return;
@@ -1479,7 +1479,7 @@ export function TasksView({
             <Button
               label="New task"
               icon={<Plus />}
-              data-agent-action="task-new"
+              data-page-action="task-new"
               onClick={() => onNew({ kind: 'task' })}
             />
           }
@@ -1495,7 +1495,7 @@ export function TasksView({
       tasks={tasks}
       now={now}
       isSelected={task === current}
-      data-agent-action="task-open"
+      data-page-action="task-open"
       onSelect={() => setSelectedId(task.id)}
     />
   );
@@ -1594,7 +1594,7 @@ export function TasksView({
               e.preventDefault();
             }
           }}
-          data-agent-section="list"
+          data-page-section="list"
         >
           {list}
           {nothing && empty}
@@ -1605,8 +1605,8 @@ export function TasksView({
           className="min-w-0 flex-1 p-4"
           gap={3}
           tabIndex={-1}
-          data-agent-section="timeline"
-          data-agent-section-tabs
+          data-page-section="timeline"
+          data-page-section-tabs
         >
           {toolbar}
           {shown.length > 0 && (
@@ -1639,8 +1639,8 @@ export function TasksView({
         <div
           className="@container-size/detail relative flex min-h-0 min-w-0 flex-1 flex-col"
           tabIndex={-1}
-          data-agent-section="detail"
-          data-agent-section-tabs
+          data-page-section="detail"
+          data-page-section-tabs
         >
           {selected ? (
             <TaskDetail
@@ -1674,7 +1674,7 @@ export function TasksView({
                     variant="ghost"
                     size="sm"
                     className="justify-self-start"
-                    data-agent-action="tasks-back"
+                    data-page-action="tasks-back"
                     onClick={() => setSelectedId(null)}
                   />
                 )
@@ -1713,7 +1713,7 @@ function ShowMoreFinished({ hidden, onShow, onClick }: { hidden: number; onShow:
         label={`Show more (${hidden} hidden)`}
         variant="ghost"
         size="sm"
-        data-agent-action="tasks-show-more"
+        data-page-action="tasks-show-more"
         onClick={onClick}
       />
     </div>
@@ -1763,7 +1763,7 @@ export function TaskListRow({
   return (
     <ListItem
       data-task-row={task.id}
-      data-agent-section-focus={isSelected || undefined}
+      data-page-section-focus={isSelected || undefined}
       {...data}
       isSelected={isSelected}
       align="start"
@@ -1909,7 +1909,7 @@ function TaskDetail({
           tooltip={epicClosed ? `E${task.epic} is closed: reopen it first` : undefined}
           isLoading={isBusy('start')}
           isDisabled={can.startBlocked}
-          data-agent-action="task-start"
+          data-page-action="task-start"
           onClick={() => run('task-start')}
         />
       )}
@@ -1918,7 +1918,7 @@ function TaskDetail({
           label="Edit draft"
           size="sm"
           variant="secondary"
-          data-agent-action="task-edit"
+          data-page-action="task-edit"
           onClick={() => run('task-edit')}
         />
       )}
@@ -1927,7 +1927,7 @@ function TaskDetail({
           label="View changes"
           variant="secondary"
           size="sm"
-          data-agent-action="task-view-changes"
+          data-page-action="task-view-changes"
           onClick={() => run('task-view-changes')}
         />
       )}
@@ -1936,7 +1936,7 @@ function TaskDetail({
           label="Go to pane"
           variant={attention ? 'primary' : 'secondary'}
           size="sm"
-          data-agent-action="task-go-to-pane"
+          data-page-action="task-go-to-pane"
           onClick={() => run('task-go-to-pane')}
         />
       )}
@@ -1946,7 +1946,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('nudge')}
-          data-agent-action="task-remind"
+          data-page-action="task-remind"
           onClick={() => run('task-remind')}
         />
       )}
@@ -1957,7 +1957,7 @@ function TaskDetail({
           variant="ghost"
           tooltip="Hides this notice until the agent works again."
           isLoading={isBusy('dismiss')}
-          data-agent-action="task-dismiss"
+          data-page-action="task-dismiss"
           onClick={() => run('task-dismiss')}
         />
       )}
@@ -1967,7 +1967,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('mark_done')}
-          data-agent-action="task-mark-done"
+          data-page-action="task-mark-done"
           onClick={() => run('task-mark-done')}
         />
       )}
@@ -1977,7 +1977,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('restart_step')}
-          data-agent-action="task-restart-step"
+          data-page-action="task-restart-step"
           onClick={() => run('task-restart-step')}
         />
       )}
@@ -1987,7 +1987,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('retry')}
-          data-agent-action="task-retry"
+          data-page-action="task-retry"
           onClick={() => run('task-retry')}
         />
       )}
@@ -1997,7 +1997,7 @@ function TaskDetail({
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
           isLoading={isBusy('fix_checks')}
-          data-agent-action="task-fix-checks"
+          data-page-action="task-fix-checks"
           onClick={() => run('task-fix-checks')}
         />
       )}
@@ -2007,7 +2007,7 @@ function TaskDetail({
           size="sm"
           variant={attention ? 'primary' : 'secondary'}
           isLoading={isBusy('resolve_conflicts')}
-          data-agent-action="task-resolve-conflicts"
+          data-page-action="task-resolve-conflicts"
           onClick={() => run('task-resolve-conflicts')}
         />
       )}
@@ -2017,7 +2017,7 @@ function TaskDetail({
           size="sm"
           variant="primary"
           isLoading={isBusy('accept')}
-          data-agent-action="task-accept"
+          data-page-action="task-accept"
           onClick={() => run('task-accept')}
         />
       )}
@@ -2026,7 +2026,7 @@ function TaskDetail({
           label="Create task from report"
           size="sm"
           variant="secondary"
-          data-agent-action="task-create-from-report"
+          data-page-action="task-create-from-report"
           onClick={() => run('task-create-from-report')}
         />
       )}
@@ -2036,7 +2036,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('merge')}
-          data-agent-action="task-merge"
+          data-page-action="task-merge"
           onClick={() => run('task-merge')}
         />
       )}
@@ -2046,7 +2046,7 @@ function TaskDetail({
           icon={<Plus />}
           size="sm"
           variant="secondary"
-          data-agent-action="task-add-review"
+          data-page-action="task-add-review"
           onClick={() => run('task-add-review')}
         />
       )}
@@ -2056,7 +2056,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('back_to_draft')}
-          data-agent-action="task-back-to-draft"
+          data-page-action="task-back-to-draft"
           onClick={() => run('task-back-to-draft')}
         />
       )}
@@ -2066,7 +2066,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('cancel')}
-          data-agent-action="task-cancel"
+          data-page-action="task-cancel"
           onClick={() => run('task-cancel')}
         />
       )}
@@ -2077,7 +2077,7 @@ function TaskDetail({
           variant="secondary"
           tooltip="Saves a new draft with this task's title, description, and settings as it ran."
           isLoading={isBusy('duplicate')}
-          data-agent-action="task-duplicate"
+          data-page-action="task-duplicate"
           onClick={() => run('task-duplicate')}
         />
       )}
@@ -2087,7 +2087,7 @@ function TaskDetail({
           size="sm"
           variant="secondary"
           isLoading={isBusy('clean_up')}
-          data-agent-action="task-clean-up"
+          data-page-action="task-clean-up"
           onClick={() => run('task-clean-up')}
         />
       )}
@@ -2097,7 +2097,7 @@ function TaskDetail({
           size="sm"
           variant="ghost"
           isLoading={isBusy('delete')}
-          data-agent-action="task-delete"
+          data-page-action="task-delete"
           onClick={() => run('task-delete')}
         />
       )}
@@ -2565,7 +2565,7 @@ function rowView(task: Task, row: TaskRow, progress: RowProgress, reports?: Step
                   variant="secondary"
                   label="View changes"
                   aria-label={`View changes for step ${index + 1}, ${label}`}
-                  data-agent-action="task-step-changes"
+                  data-page-action="task-step-changes"
                   data-step-changes={index}
                   onClick={() => reports.changes?.(index)}
                 />
@@ -2697,7 +2697,7 @@ export function CollapsibleText({
   onOpenChange?: (open: boolean) => void;
   /** Tells whether the toggle shows, so a page's key applies only then. */
   onToggleShown?: (shown: boolean) => void;
-  /** The toggle's page key table action (`data-agent-action`). */
+  /** The toggle's page key table action (`data-page-action`). */
   action?: string;
   [data: `data-${string}`]: unknown;
 }) {
@@ -2732,7 +2732,7 @@ export function CollapsibleText({
       </VStack>
       {toggleShown && (
         <Button
-          data-agent-action={action}
+          data-page-action={action}
           label={label}
           variant="ghost"
           size="sm"
@@ -2847,7 +2847,7 @@ function TaskSteps({
                           <IconButton
                             label={`Remove ${view.label.toLowerCase()}`}
                             tooltip={`Remove ${view.label.toLowerCase()}${stage === task.stages.length - 1 ? ' (D)' : ''}`}
-                            data-agent-action="task-remove-stage"
+                            data-page-action="task-remove-stage"
                             icon={<X />}
                             variant="ghost"
                             size="sm"

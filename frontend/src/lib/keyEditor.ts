@@ -50,33 +50,33 @@ const explicit = (table: Record<string, string>, known: (action: string) => bool
 const defaults = (table: Bind[], known: (action: string) => boolean): Candidate[] =>
   table.filter((b) => known(b.action)).map((b) => ({ action: b.action, key: b.key, explicit: false }));
 
-export type KeyDraft = { keys: Record<string, string>; agentsKeys: Record<string, string> };
+export type KeyDraft = { keys: Record<string, string>; pageKeys: Record<string, string> };
 
 /** A view's candidates in the server's priority order. */
 function candidates(config: ClientConfig, draft: KeyDraft, view: KeyView): Candidate[] {
   const shared = (action: string) => config.shared_actions.includes(action);
-  if (view === 'panes') return [...explicit(draft.keys, () => true), ...defaults(config.default_binds, () => true)];
+  if (view === 'windows') return [...explicit(draft.keys, () => true), ...defaults(config.default_binds, () => true)];
   return [
-    ...explicit(draft.agentsKeys, (action) => config.agents_actions.includes(action)),
+    ...explicit(draft.pageKeys, (action) => config.page_actions.includes(action)),
     ...explicit(draft.keys, shared),
-    ...defaults(config.agents_default_binds, () => true),
+    ...defaults(config.page_default_binds, () => true),
     ...defaults(config.default_binds, shared),
   ];
 }
 
 /**
- * A view's table for the draft, as `resolve_binds` builds it. In Panes,
+ * A view's table for the draft, as `resolve_binds` builds it. In windows,
  * aliases (hjkl) take keys nothing else has, then `[[popup]]` keys win over any other.
  */
 function table(config: ClientConfig, draft: KeyDraft, view: KeyView): Bind[] {
   const binds = resolveTable(candidates(config, draft, view));
-  if (view === 'agents') return binds;
+  if (view === 'pages') return binds;
   for (const alias of config.alias_binds) if (!binds.some((b) => b.key === alias.key)) binds.push(alias);
   const popups = config.binds.filter((bind) => popupIndex(bind.action) !== null);
   return [...binds.filter((bind) => !popups.some((popup) => popup.key === bind.key)), ...popups];
 }
 
-export type KeyGroup = 'panes' | 'agents' | 'shared';
+export type KeyGroup = 'windows' | 'pages' | 'shared';
 
 export type KeyRow = {
   group: KeyGroup;
@@ -89,7 +89,7 @@ export type KeyRow = {
   taken: { view: KeyView; key: string; by: string }[];
 };
 
-const VIEW_NAMES: Record<KeyView, string> = { panes: 'Panes', agents: 'Agents' };
+const VIEW_NAMES: Record<KeyView, string> = { windows: 'In windows', pages: 'On pages' };
 
 /**
  * "T runs New epic instead", per view for shared actions, and a key that is
@@ -97,7 +97,7 @@ const VIEW_NAMES: Record<KeyView, string> = { panes: 'Panes', agents: 'Agents' }
  */
 export function takenNote(row: KeyRow, config: ClientConfig, prefix: string = config.prefix): string {
   const notes = row.taken.map(({ view, key, by }) => {
-    const where = row.group === 'shared' ? `In ${VIEW_NAMES[view]}, ` : '';
+    const where = row.group === 'shared' ? `${VIEW_NAMES[view]}, ` : '';
     return `${where}${keyText(key)} runs ${actionLabel(by, config.popups)} instead`;
   });
   const parsed = parsePrefix(prefix);
@@ -107,14 +107,14 @@ export function takenNote(row: KeyRow, config: ClientConfig, prefix: string = co
 }
 
 /**
- * The editor's rows by group, as the docs list them: the Panes view's own
- * actions (`[keys]`), the Agents view's (`[agents-keys]`), and the shared
+ * The editor's rows by group, as the docs list them: the windows' own
+ * actions (`[keys]`), the pages' (`[page-keys]`), and the shared
  * ones (`[keys]`, used by both). An action is listed if it has a key to
  * show; one whose key another took says so rather than vanishing.
  */
 export function keyRows(config: ClientConfig, draft: KeyDraft): KeyRow[] {
-  const tables = { panes: table(config, draft, 'panes'), agents: table(config, draft, 'agents') };
-  const all = { panes: candidates(config, draft, 'panes'), agents: candidates(config, draft, 'agents') };
+  const tables = { windows: table(config, draft, 'windows'), pages: table(config, draft, 'pages') };
+  const all = { windows: candidates(config, draft, 'windows'), pages: candidates(config, draft, 'pages') };
   const shared = new Set(config.shared_actions);
 
   const row = (group: KeyGroup, action: string, views: KeyView[]): KeyRow | null => {
@@ -142,16 +142,16 @@ export function keyRows(config: ClientConfig, draft: KeyDraft): KeyRow[] {
 
   const actionsOf = (binds: Bind[], keys: Record<string, string>) =>
     [...new Set([...binds.map((b) => b.action), ...Object.keys(keys)])].sort();
-  const panes = actionsOf(config.default_binds, draft.keys).filter(
+  const windows = actionsOf(config.default_binds, draft.keys).filter(
     (action) => !shared.has(action) && popupIndex(action) === null,
   );
-  const agents = [...config.agents_actions].sort();
-  const sharedRows = actionsOf([...config.default_binds, ...config.agents_default_binds], draft.keys).filter((action) =>
+  const pages = [...config.page_actions].sort();
+  const sharedRows = actionsOf([...config.default_binds, ...config.page_default_binds], draft.keys).filter((action) =>
     shared.has(action),
   );
   return [
-    ...panes.map((action) => row('panes', action, ['panes'])),
-    ...agents.map((action) => row('agents', action, ['agents'])),
-    ...sharedRows.map((action) => row('shared', action, ['panes', 'agents'])),
+    ...windows.map((action) => row('windows', action, ['windows'])),
+    ...pages.map((action) => row('pages', action, ['pages'])),
+    ...sharedRows.map((action) => row('shared', action, ['windows', 'pages'])),
   ].filter((r): r is KeyRow => r !== null);
 }

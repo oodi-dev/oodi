@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, webkit, type Locator, type Page, type WebSocketRoute } from 'playwright';
 import type { ChatServerMessage, SeqEvent } from './src/generated/protocol';
-import { expectActionKeys, expectAgentsHints, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
+import { expectActionKeys, expectPageHints, launchBrowser, poll, settled, waitForAsync } from './browser-test-utils';
 
 const url = process.env.OODI_TEST_URL ?? 'http://localhost:5173';
 const token = process.env.OODI_AUTH_TOKEN;
@@ -660,7 +660,7 @@ try {
   assert(args.includes('--input-format') && args.includes('--session-id'), args.join(' '));
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'auto', 'auto mode by default');
 
-  // The context window's use is in the header, and on the chat's tile in the Agents view.
+  // The context window's use is in the header, and on the chat's tile on Live agents.
   const contextText = (scope: Locator) => scope.locator('[data-chat-context]').first();
   await until(
     'the context in the header',
@@ -679,13 +679,13 @@ try {
     .click();
   const tile = page.locator(`[data-agent-tile="${claude}"]`);
   await until('the context on the tile', async () => (await contextText(tile).textContent()) === '42k / 1M · 4%');
-  // The tile's Open chat has a key: i, back in Panes with the chat shown.
-  await page.locator('[data-agents-view]').focus();
+  // The tile's Open chat has a key: i, back in the window with the chat shown.
+  await page.locator('[data-pages-view]').focus();
   await settled(page);
-  await expectAgentsHints(page, ['i: open chat']);
+  await expectPageHints(page, ['i: open chat']);
   await expectActionKeys(page);
   await page.keyboard.press('i');
-  await page.locator('[data-agents-view]').waitFor({ state: 'detached' });
+  await page.locator('[data-pages-view]').waitFor({ state: 'detached' });
   await composer(page, claude).waitFor();
 
   // Its effort is in the header, with the efforts its model takes.

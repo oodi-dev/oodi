@@ -156,7 +156,7 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('dialog:modal').waitFor({ state: 'detached' });
 
-  // In Agents, labels are that view's: t is Tasks there, and z (zoom pane) runs nothing.
+  // On pages, labels are that view's: t is Tasks there, and z (zoom pane) runs nothing.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('a');
   await page.waitForURL((u) => isPagePath(u.pathname));
@@ -170,7 +170,7 @@ try {
   await page.keyboard.press('z');
   await settled(page);
   await page.getByText("C-a z isn’t bound on pages").first().waitFor();
-  assert(!(await everShown()).includes('Zoom pane'), 'no Panes label in Agents');
+  assert(!(await everShown()).includes('Zoom pane'), 'no window label on pages');
   // With no task terminal, chat, or editor to take it, a second prefix sends nothing.
   await page.keyboard.press('Control+a');
   await page.keyboard.press('u');

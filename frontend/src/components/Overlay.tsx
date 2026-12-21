@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { keyText, viewBinds } from '../lib/viewKeys';
-import { isAgentsPath } from '../lib/views';
+import { isPagePath } from '../lib/views';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { dialogSize, useAlertWidth } from '../lib/dialogSize';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -172,7 +172,7 @@ export function Overlay({ sessionId, send, config }: Props) {
   const overlay = useStore((state) => state.overlay);
   const setOverlay = useStore((state) => state.setOverlay);
   const navigate = useNavigate();
-  const view: KeyView = isAgentsPath(useLocation().pathname) ? 'agents' : 'panes';
+  const view: KeyView = isPagePath(useLocation().pathname) ? 'pages' : 'windows';
   const [pickerIndex, setPickerIndex] = useState(0);
   const [applied, setApplied] = useState<string | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -380,7 +380,7 @@ export function Overlay({ sessionId, send, config }: Props) {
       else if (name) {
         send({ type: 'rename_session', session_id: target, name });
         // Only the shown session's route follows; a page (Sessions) stays.
-        if (target === sessionId && !isAgentsPath(window.location.pathname))
+        if (target === sessionId && !isPagePath(window.location.pathname))
           navigate(`/s/${encodeURIComponent(name)}`, { replace: true });
       }
       close();
