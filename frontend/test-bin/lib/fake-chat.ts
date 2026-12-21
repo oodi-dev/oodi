@@ -60,10 +60,24 @@ function script(text: string): Step[] {
   }
   // The agent dies: its host ends without saying bye.
   if (words.includes('crash')) process.exit(3);
+  if (words.includes('four choices'))
+    return [{
+      kind: 'question',
+      header: 'Approach',
+      question: 'Which approach?',
+      options: ['Rewrite the module', 'Patch the existing one', 'Add a feature flag', 'Leave it alone for now'],
+    }];
   if (words.includes('permission'))
     return [
       { kind: 'think', text: 'I need to list the files.' },
-      { kind: 'tool', command: 'ls', output: 'hello.txt', ask: true },
+      {
+        kind: 'tool',
+        command: words.includes('wrapped')
+          ? 'ls -la ./projects/feature-flags/src/modules ./projects/feature-flags/docs ./archive/last-directory'
+          : 'ls',
+        output: 'hello.txt',
+        ask: true,
+      },
       { kind: 'say', text: 'There is **hello.txt**.' },
     ];
   // Long unbroken words in every kind of row, for narrow chats.
