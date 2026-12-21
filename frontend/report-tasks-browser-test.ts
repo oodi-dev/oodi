@@ -180,7 +180,7 @@ try {
   const row = page.locator(`[data-task-row="${id}"]`);
   const card = pending.locator('[data-chat-requests]');
   await pending.getByRole('button', { name: 'Accept', exact: true }).waitFor({ timeout: 60_000 });
-  await card.getByText('Which color?').waitFor({ timeout: 10_000 });
+  await card.getByText('Which color?').filter({ visible: true }).waitFor({ timeout: 10_000 });
   await row.getByText('Pending request').waitFor();
   await row.getByText('Which color?', { exact: true }).waitFor();
   await row.getByText('Ready to accept').waitFor();
@@ -204,7 +204,7 @@ try {
       await page.locator('[data-page-section="detail"]').focus();
       await page.keyboard.press('i');
     }
-    await card.getByText('Which color?').waitFor();
+    await card.getByText('Which color?').filter({ visible: true }).waitFor();
     await settled(page);
     await card.locator('[data-chat-request]:focus').waitFor();
   }
@@ -239,7 +239,7 @@ try {
     storageState: await page.context().storageState() });
   await phone.goto(`${OODI_TEST_URL}/needs-you/${id}`);
   const small = phone.locator(`[data-task-detail="${id}"]`);
-  await small.locator('[data-chat-requests]').getByText('Which color?').waitFor();
+  await small.locator('[data-chat-requests]').getByText('Which color?').filter({ visible: true }).waitFor();
   // A refusal for a request that has since resolved must still be reported.
   const held = Promise.withResolvers<void>();
   await phone.route(endpoint, async route => {

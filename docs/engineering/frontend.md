@@ -275,11 +275,13 @@ connection or timeout (`FileConnectionError`).
 
 `ChatSurface.tsx` uses the chat pane as a CSS container. A split can leave
 less room for a chat at 768px than at 767px, where only the active pane
-shows. Below 16rem of pane width (`@max-3xs`), the agent logo shares the
-top row with the actions. The model, effort, and mode menus wrap across
-the full width below them. Keep one set of controls in DOM order so
-resizing preserves focus and Shift+Tab from Message still reaches the
-same menus.
+shows. Below 26rem wide or 420px tall, **Chat settings** reveals the
+model, effort and mode menus. The same container query hides usage totals
+and folds the plan. Plans follow the pane size until the user toggles them.
+Keep one set of controls in DOM order so
+resizing preserves focus and Shift+Tab from Message reaches the same
+menus when expanded. Keep the state and actions visible when folded.
+Pause and end notices sit above the transcript with their resume actions.
 `chat-browser-test.ts` checks the labels before focus in a three-pane split.
 
 ## Process viewer
@@ -480,21 +482,22 @@ The location bar (`LocationBar.tsx`, `lib/location.ts`) sits on top of the
 main area on desktop (not `NARROW_QUERY` or `PHONE_QUERY`), on every page and
 window, in `App`'s `LayoutHeader`. It replaces the status bar there: narrow
 screens keep `StatusBar` and phones `PhoneDock`. It is Astryx `Breadcrumbs`
-(the `Location` nav landmark, `›` separators); each crumb is a `BreadcrumbItem`
+(the `Location` nav landmark, `›` separators); each ladder step is a `BreadcrumbItem`
 whose `menu` lists its siblings as `DropdownMenuRadioItem`s (the crumb
 checked; state shapes as Go to's `entryBuilder` gives them, a session's
 window count), its kind's list page for a first step, and "Up a level". A
-parentless page (one crumb, such as `/usage`) is a `DropdownMenu` of the pages
-in the same landmark instead, as Astryx advises against a one-item trail. In a
+page root shows a plain heading in the same landmark. In a
 window the trail is the ladder path of the shown pane (`E38 › T264 › W281 ›
 .0 claude`, a pane by its number); a plain window's step is its session's
 window tabs (`WindowTabs` in `WindowControls.tsx`, a `role="group"` inside the
 landmark) listing only plain windows, numbered as `prefix 0`–`9` select them,
 so numbers may skip task windows. The bar's end holds the window's tools
 (`WindowTools`, the `Terminal controls` toolbar). On a page the trail is the
-page (its menu: the pages), then the ladder path of the item the URL selects
+page, then the ladder path of the item the URL selects
 (`Tasks › E38 › T264`); a page's own item steps stay on that page (Needs
-you, Workspaces). Pages portal their header's actions (filter, layout, New
+you, Workspaces). The first crumb is a `RouterLink` to `pagePath`, keeping
+filters in the mounted view. The sidebar still uses `pageNavPath` to restore
+the last detail. Pages portal their header's actions (filter, layout, New
 button) into the bar's end through `LocationActions`
 (`locationActionsSlot` in the store); `PagesView`'s key handler and the New
 dialog's focus return treat them as the page's. An epic the URL names puts
@@ -504,7 +507,10 @@ sends no `switch_window`: `openPlace` switches only for `/s/` routes, and
 closes Recent windows on the window it opens. Up a level (`upOf`): on a page, the crumb before; in a
 window, the nearest step above that isn't this window (a task, an epic, a
 windowless workspace), else the first step's list page with it selected
-(`ladder.parent`). The bar is as tall as the status bar was (28px). Its trail
+(`ladder.parent`). The bar is 28px in windows and 36px on pages, with 4px
+above and below the 28px controls. The page trail and actions use a 2px
+focus outline offset. Window controls draw the outline inside each button
+so it clears the viewport edge and the divider. The trail
 keeps one line by measuring before paint (`useFit`): whenever the bar's width
 or the trail changes it starts over, then gives up a `FIT` level at a time
 while the crumbs overrun — titles above the last to screen readers, compact
@@ -514,7 +520,9 @@ title truncated. Page actions follow the store's `locationFit`, so a level is
 measured only once they show it. The prefix key cap keeps its room while
 hidden, so pressing the prefix never resizes the bar. Shared actions `parent` (`prefix
 Backspace`, not Up, which is `navigate-up`) and `location-menu` (`prefix >`,
-tmux's pane menu key) go up a level and open the last step's menu.
+tmux's pane menu key) go up a level and open the last step's menu. Only that
+menu shows the shortcut for Up. At a page root, `parent` does nothing.
+Without a step menu, `location-menu` shows one info toast and keeps focus.
 
 The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
 sessions went when the nav stopped listing them (E38). `/sessions/<name>`

@@ -168,11 +168,26 @@ and focus its card. New requests leave focus alone. Cards stay mounted by
 event sequence until resolved so navigating, collapsing and streaming
 preserve drafts and selections. Agents can reuse request IDs. Match pending
 events by sequence on reconnect to avoid reopening an old card.
-Finished markers show the outcome. The card scrolls
-within the space left by the composer and a strip of transcript. Long
-drafts scroll inside Message. Short panes put the send controls beside it.
-Below 144px of chat height the panel folds to one line unless a card
-has focus. It can still be expanded.
+Finished markers show the outcome. Long request text scrolls separately
+from permission and single-question actions. **Inspect request** opens
+the full text, including reasons and option descriptions. Close the modal
+when the pane hides so it releases focus. Keep the underlying card mounted.
+
+Claude and Codex keep a short title for markers and include the full command
+in the detail when the title shortens it. Codex access requests include
+the permission object even when a reason is supplied. Let titles wrap
+even with a reason.
+Short panes give wrapped actions priority over the transcript. Below
+200px of scroller height, the panel header previews the request and describes
+the focused card. Long option lists scroll above the write-in field and
+actions. Multi-question forms scroll together above Answer and Skip.
+
+Long drafts scroll inside Message. Short panes put the send controls
+beside it and shrink attachments during a request to keep Remove in view.
+Keep the action group right-aligned and the placeholder to one line,
+including suggestions. Below 180px of pane height the panel folds
+to one line unless a card has focus. It can still be expanded.
+
 While the panel is mounted, `Transcript` sets `data-chat-has-requests` on
 the scroller so the scroll button floats above the dock. Keep this tied to
 the panel's render condition. Testing for the panel with `:has()` on the

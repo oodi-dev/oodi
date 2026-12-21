@@ -1367,7 +1367,9 @@ try {
   ] as const) {
     await nav.locator(`a[data-nav-page="${name}"]`).click();
     await page.waitForURL((u) => u.pathname === path);
-    assert.equal(await page.locator('[data-page-title]').innerText(), title);
+    const location = page.getByRole('navigation', { name: 'Location' });
+    await location.getByRole('heading', { name: title, exact: true }).waitFor();
+    assert.equal(await location.locator('a, button, [aria-haspopup]').count(), 0);
     // The view's own footer holds the page's key hints, at its bottom; the app's footer (status bar) is the windows'.
     const footers = await page.evaluate(() => {
       const view = document.querySelector('[data-pages-view]')!.getBoundingClientRect();

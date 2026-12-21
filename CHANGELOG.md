@@ -10,6 +10,10 @@ actions, saved state, and API types can change in any release.
 
 ### Changed
 
+- Page titles are now headings. On a detail page, click the page name to
+  return to the filtered list. Only the last step's menu shows the shortcut
+  for **Up a level**. Desktop page controls have more room above and below
+  ([#553](https://github.com/oodi-dev/oodi/pull/553)).
 - Open **Recent** on the collapsed sidebar to see the same seven places
   as in the expanded sidebar and phone drawer. Window names come first,
   pane numbers stay visible, and whole sessions are labeled
@@ -22,6 +26,12 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
+- Small chat panes keep permission and question actions in view. Use **Inspect
+  request** to read the full command and reason, and **Chat settings** to
+  change the model, effort or mode. Plans start folded in small panes.
+  The message controls stay on the right and leave more room for the
+  transcript and **Resume**
+  ([#556](https://github.com/oodi-dev/oodi/pull/556)).
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
   takes you to the request, and **Accept** asks before closing it unanswered
   ([#552](https://github.com/oodi-dev/oodi/pull/552)).
