@@ -24,7 +24,7 @@ actions, saved state, and API types can change in any release.
   session and window that opens the window, and for the selected task and
   running ones a chip per pane, with its agent's state, that selects the pane.
   Left and Right reach a selected task's chips. A task without a workspace
-  says so ([#543](https://github.com/oodi-dev/oodi/pull/543)).
+  says so ([#544](https://github.com/oodi-dev/oodi/pull/544)).
 
 ## [0.0.260] - 2026-12-21
 
