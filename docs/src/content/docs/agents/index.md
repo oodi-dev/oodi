@@ -448,7 +448,7 @@ notification.
 A [task](tasks.md#when-a-task-needs-you) handles notifications for the
 agent on its current step. It notifies you when it needs you and once per
 turn when the agent waits on background work without reporting.
-That wait leaves the task out of **Needs you**.
+That wait alone doesn't put the task on **Needs you**.
 
 A task you merge yourself also notifies
 when its pull request is ready to merge (once per commit), and every task

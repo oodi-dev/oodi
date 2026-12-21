@@ -1044,7 +1044,7 @@ export function TasksView({
     {
       action: 'tasks-back',
       keys: ['esc'],
-      label: (ctx) => (ctx.timeline ? 'timeline' : ctx.narrow ? 'all tasks' : 'list'),
+      label: (ctx) => (ctx.timeline ? 'timeline' : ctx.narrow ? (needsYou ? 'needs you' : 'all tasks') : 'list'),
       // The filter clears first. Beside the list, from the detail, back to its row.
       when: (ctx) =>
         !!selected &&

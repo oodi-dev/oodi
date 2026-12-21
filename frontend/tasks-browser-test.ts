@@ -593,6 +593,9 @@ try {
   await needsFilter.fill('T1');
   await outside.waitFor({ state: 'detached' });
   await requestBadge.waitFor();
+  await needsFilter.fill('1');
+  await outside.waitFor();
+  await requestBadge.waitFor();
   await needsFilter.fill('');
   await page.locator('[data-task-row="1"] button').first().focus();
   await pressKey(page, 'ArrowDown');

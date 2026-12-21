@@ -32,6 +32,7 @@ import {
   stepStage,
   stepTime,
   stagesStarted,
+  taskAgentPane,
   taskGroup,
   taskIsActive,
   taskDots,
@@ -221,7 +222,11 @@ test('only live blocked task agents need an answer, even after review', () => {
   expect(items.count).toBe(2);
   expect(items.tasks).toEqual([ready]);
   expect(items.agents.map(({ pane }) => pane.id)).toEqual(['unrelated']);
-  expect(needsYouItems([{ ...ready, phase: 'running', readiness: null }], sessions).count).toBe(1);
+  const running = { ...ready, phase: 'running' as const, readiness: null };
+  const duringReview = needsYouItems([running], sessions);
+  expect(duringReview.tasks).toEqual([running]);
+  expect(duringReview.count).toBe(2);
+  expect(needsYouItems([running], []).count).toBe(0);
   const requests = pendingTaskAgents(ready, sessions);
   expect(requests.map((pane) => pane.id)).toEqual(['reviewer', 'planner']);
   expect(additionalRequests(requests)).toContain('1 more agent');
@@ -234,6 +239,16 @@ test('only live blocked task agents need an answer, even after review', () => {
   expect(pendingTaskAgents({ ...ready, phase: 'done' }, sessions)).toEqual([]);
   expect(pendingTaskAgents(ready, [])).toEqual([]);
   expect(taskGroup(ready)).toBe('accept');
+});
+
+test('Needs you counts a merged task once through cleanup without extending chat restrictions', () => {
+  const merged = task(1, { phase: 'merged', attention: { ...attention, reason: 'error' }, implementer_pane: 'agent' });
+  const pane = { id: 'agent', agent_status: { state: 'blocked' } };
+  const sessions = [{ windows: [{ panes: [pane] }] }] as SessionSnapshot[];
+  expect(needsYouItems([merged], sessions)).toEqual({ tasks: [merged], agents: [], count: 1 });
+  expect(pendingTaskAgents(merged, sessions)).toEqual([pane]);
+  expect(taskAgentPane([merged], pane.id)).toBe(false);
+  expect(taskAgentPane([{ ...merged, phase: 'ready' }], pane.id)).toBe(true);
 });
 
 test('Needs you distinguishes a planner from a blocked shell in the same workspace', () => {
@@ -253,8 +268,20 @@ test('Needs you distinguishes a planner from a blocked shell in the same workspa
   ]);
   expect(rows('E3 release').map((r) => r.pane.id)).toEqual(['planner']);
   expect(rows('T1')).toEqual([]);
-  expect(rows('1')).toEqual([]);
+  expect(rows('1')).toHaveLength(2);
   expect(needsYouItems([], []).count).toBe(0);
+});
+
+test('bare numbers match a session or a question on Needs you', () => {
+  const pane = { id: 'p', agent_status: { state: 'blocked', message: 'Delete port 3456 data?' } };
+  const layout = { type: 'v_split', left: { type: 'leaf', pane_id: 'shell' }, right: { type: 'leaf', pane_id: pane.id } };
+  const window = { id: 'w', name: 'sh', layout, panes: [{ id: 'shell', agent_status: { state: 'idle' } }, pane] };
+  const sessions = [{ name: '0', windows: [window] }] as SessionSnapshot[];
+  const { agents } = needsYouItems([], sessions);
+  const rows = (query: string) => blockedAgentRows(agents, [], [], new Map(), query);
+  expect(rows('0')).toHaveLength(1);
+  expect(rows('3456')).toHaveLength(1);
+  expect(rows('T3456')).toHaveLength(0);
 });
 
 test('stopped agent details preserve failures without duplicating the heading', () => {

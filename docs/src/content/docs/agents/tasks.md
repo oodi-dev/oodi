@@ -39,7 +39,8 @@ On **Needs you**, **Blocked agents outside tasks** appears below the list
 or timeline. It includes agents in ordinary panes and workspaces, including
 epic planners. Click a row or press `Enter` to open its pane. Search for part
 of a question, a session or window name, a workspace like `W6`, or a planner's
-epic like `E3`. Task numbers limit results to tasks.
+epic like `E3`. Use a `T` number like `T12` to limit results to tasks.
+Bare numbers also match agent details, such as a port in a question.
 
 Each task has its own address, `/tasks/<id>`, which notifications
 about it open. Click a group's header to fold it to its count; the page
@@ -688,11 +689,13 @@ than move on.
 
 ## When a task needs you
 
-A task that waits for you moves to **Needs you** and sends a notification,
-and **Needs you** in the side nav counts the tasks waiting. Tasks whose pull
-request is [ready for you to merge](#how-a-task-runs) are listed there too,
-under **Ready to merge**, and counted. The badge also counts each blocked
-agent outside tasks. A task with several questions still counts once.
+A task that pauses for you moves to the **Needs you** group and sends a
+notification. The **Needs you** page also lists [pull requests ready to merge](#how-a-task-runs),
+[reports ready to accept](#report-tasks), and tasks with a pending agent request.
+If an agent asks a follow-up
+while review, checks, or cleanup continue, the task stays in its current group
+with a **Pending request** badge. The side nav counts each task once, even
+with several questions, and each blocked agent outside tasks once.
 
 The task handles notifications for the agent on the current step, including
 permission prompts. A notification marks the agent's pane unread. You
@@ -702,8 +705,8 @@ to open the task.
 If the agent ends a turn without reporting while background work runs,
 you get one notification for that turn. It tells you what the agent is
 waiting on and includes its last message, so you can see a question even
-while a dev server runs. The task stays out of **Needs you** and oodi
-doesn't remind the agent. It may resume on its own. If it stays idle
+while a dev server runs. This wait alone doesn't put the task on **Needs you**.
+oodi doesn't remind the agent. It may resume on its own. If it stays idle
 after the work ends, the usual rules for questions apply.
 
 If a chat turn fails while background work runs, the notification shows

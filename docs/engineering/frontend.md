@@ -612,12 +612,16 @@ resize or layout switch removes the focused section, the page takes focus
 so page keys still work. Timeline always keeps the layout switch.
 
 Needs you and its badge use `needsYouItems` for the same unfiltered set.
-Count each task matching `waitsOnUser` once and each live blocked pane
-outside `taskAgentPane` once. Check ownership against every task.
+Count a task once if `waitsOnUser` matches or any of its agents is blocked.
+Keep its usual group even when a previous step asks during review or checks.
+`ownsAgentPane` includes merged tasks through cleanup. The chat restriction
+in `taskAgentPane` ends at merge, matching the server.
+Count each remaining blocked pane once.
 The separate group below the task list or timeline uses the visible
 session snapshot, including shared team panes. Resolve a workspace by
-window and an epic planner by its agent pane. A task number filters out
-agent rows. Agents have their own focus section and open the pane directly.
+window and an epic planner by its agent pane. A `T` number filters out
+agent rows. Bare numbers can match session names and questions.
+Agents have their own focus section and open the pane directly.
 Keep task actions inactive while an agent row has focus.
 
 A selected task that leaves Needs you hands the selection to its neighbor
