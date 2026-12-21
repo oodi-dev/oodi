@@ -224,6 +224,20 @@
     max-height: max(64px, 100cqh - 138px);
   }
 }
+/* Keep one filename beside up to four previews. */
+[data-chat-images] .astryx-thumbnail {
+  min-width: 28px;
+  flex-shrink: 1;
+}
+[data-chat-images] .astryx-thumbnail[data-current] {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
+}
+@container (width < 224px) {
+  [data-chat-composer-row] .astryx-chat-composer-drawer {
+    padding-inline: 6px;
+  }
+}
 @container (height < 310px) {
   [data-chat-has-requests] [data-chat-dock] {
     max-height: calc(100cqh - 10px);

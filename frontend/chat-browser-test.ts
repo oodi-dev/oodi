@@ -412,6 +412,33 @@ async function checkRequestFocus(page: Page) {
     }
     return { x, y };
   });
+  const extra = ['Screenshot 2026-12-21 at 10.15.23.png', 'Screenshot 2026-12-21 at 10.15.24.png', 'c.png'];
+  const checkImages = async (filename: string, deny?: Locator) => {
+    const row = chat.locator('[data-chat-images]');
+    const names = [filename, ...extra];
+    const decision = deny && await hit(deny);
+    const previews = row.getByRole('img');
+    const boxes = () => previews.evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+    const before = await boxes();
+    assert.equal(before.length, names.length);
+    assert(await row.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth));
+    for (const [i, name] of names.entries()) {
+      const box = before[i];
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await settled(page);
+      await hit(row.getByRole('button', { name: `Remove ${name}`, exact: true }));
+      if (deny) assert.deepEqual(await hit(deny), decision);
+      const caption = row.getByText(name, { exact: true });
+      await hit(caption);
+      assert(await caption.evaluate(el => {
+        if (el.clientWidth < 24 || el.scrollLeft !== 0) return false;
+        el.scrollLeft = el.scrollWidth;
+        return el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+      }), name);
+      assert.deepEqual(await boxes(), before);
+    }
+    await page.mouse.move(0, 0);
+  };
   const red = card.getByRole('button', { name: 'Red', exact: true });
   const actions = chat.getByRole('button', { name: 'Chat actions', exact: true });
   await input.and(page.locator('[contenteditable="true"]:focus')).waitFor();
@@ -494,25 +521,13 @@ async function checkRequestFocus(page: Page) {
         }
         await page.mouse.move(0, 0);
         if (answer === 'Allow once') {
-          const extra = ['Screenshot 2026-12-21 at 10.15.23.png', 'Screenshot 2026-12-21 at 10.15.24.png', 'c.png'];
           await paste(extra);
           await chat.getByAltText('c.png').waitFor();
-          const drawer = chat.locator('.astryx-chat-composer-drawer');
-          const row = drawer.locator('[data-chat-images]');
           for (const [width, height] of compact) {
             await atChatSize(chat, width, height, async () => {
               await checkChatLayout(chat, buttons, 12);
-              assert.equal((await drawer.boundingBox())!.height, 36);
-              assert(await row.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth),
-                `Draft images overflow at ${width}×${height}`);
-              for (const name of [filename, ...extra]) {
-                const box = (await chat.getByAltText(name).boundingBox())!;
-                await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-                await settled(page);
-                await hit(chat.getByRole('button', { name: `Remove ${name}`, exact: true }));
-                await hit(deny);
-              }
-              await page.mouse.move(0, 0);
+              assert.equal((await chat.locator('.astryx-chat-composer-drawer').boundingBox())!.height, 36);
+              await checkImages(filename, deny);
             });
           }
         }
@@ -541,14 +556,17 @@ async function checkRequestFocus(page: Page) {
           await hit(remove);
           await page.keyboard.press('Enter');
         } else {
-          // Without a request the 64px thumbnails can require horizontal scrolling.
-          await atChatSize(chat, 243, 335, async () => {
-            await settled(page);
-            const row = chat.locator('[data-chat-images]');
-            assert(await row.evaluate(el => el.scrollWidth > el.clientWidth && el.offsetHeight === 64 &&
-              getComputedStyle(el).scrollbarWidth === 'none'));
-          });
+          for (const width of [173, 243]) {
+            await atChatSize(chat, width, 335, async () => {
+              await settled(page);
+              await checkImages(filename);
+            });
+          }
           await settled(page);
+          await tabTo(remove);
+          await hit(remove);
+          await hit(chat.getByText(filename, { exact: true }));
+          await input.focus();
           const box = (await image.boundingBox())!;
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await settled(page);

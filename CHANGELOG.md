@@ -18,8 +18,8 @@ actions, saved state, and API types can change in any release.
 
 ### Fixed
 
-- Draft image names appear beside the preview so they stay clear of chat
-  permission buttons
+- Hover a draft image or focus its Remove button to read the filename
+  beside the previews without covering chat permission buttons
   ([#563](https://github.com/oodi-dev/oodi/pull/563)).
 - Small chat panes keep permission and question actions in view. Use **Inspect
   request** to read the full command and reason, and **Chat settings** to
