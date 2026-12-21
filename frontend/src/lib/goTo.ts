@@ -229,61 +229,74 @@ export function candidates(ladder: Ladder, data: GoToData, kind: GoToKind | null
   return places;
 }
 
-function isSubsequence(hay: string, needle: string, k: number, from: number) {
+/** Case folded per code point, keeping one code point each (`İ` folds to `i`), so indices stay the text's. */
+const fold = (chars: string[]) => chars.map((c) => [...c.toLowerCase()][0] ?? c);
+
+/** The next index of `c` in `hay` from `from`, or -1. */
+const find = (hay: string[], c: string, from: number) => {
+  for (let i = from; i < hay.length; i++) if (hay[i] === c) return i;
+  return -1;
+};
+
+function isSubsequence(hay: string[], needle: string[], k: number, from: number) {
   for (let i = from; k < needle.length && i < hay.length; i++) if (hay[i] === needle[k]) k++;
   return k === needle.length;
 }
 
 const isWordChar = (c: string) => /[\p{L}\p{N}]/u.test(c);
+const isLower = (c: string) => c !== c.toUpperCase() && c === c.toLowerCase();
+const isUpper = (c: string) => c !== c.toLowerCase() && c === c.toUpperCase();
 
-/** Whether position `i` starts a word: the text's start, after a separator, or a camel hump. */
-function wordStart(text: string, i: number) {
+/** Whether code point `i` starts a word: the text's start, after a separator, or a camel hump. */
+function wordStart(chars: string[], i: number) {
   if (i === 0) return true;
-  const prev = text[i - 1];
-  const cur = text[i];
-  return !isWordChar(prev) || (prev === prev.toLowerCase() && cur !== cur.toLowerCase());
+  const prev = chars[i - 1];
+  return !isWordChar(prev) || (isLower(prev) && isUpper(chars[i]));
 }
 
 /**
  * Fuzzy match in smart case, as fzf: the query's characters in order. Substrings score highest,
- * then matches at word starts and in runs. Null without a match.
+ * then matches at word starts and in runs. Hits are code point indices. Null without a match.
  */
 export function fuzzyMatch(query: string, text: string): { score: number; hits: number[] } | null {
   if (!query) return { score: 0, hits: [] };
   const exact = matchesCase(query);
-  const hay = exact ? text : text.toLowerCase();
-  const needle = exact ? query : query.toLowerCase();
+  const chars = [...text];
+  const hay = exact ? chars : fold(chars);
+  const needle = exact ? [...query] : fold([...query]);
+  const n = needle.length;
   // Substrings first; at a word start, the earliest such.
   let best: { score: number; hits: number[] } | null = null;
-  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
-    const score = 1000 + (wordStart(text, at) ? 200 : 0) + (at === 0 ? 100 : 0) - at - text.length / 100;
-    if (!best || score > best.score) best = { score, hits: [...needle].map((_, k) => at + k) };
+  for (let at = find(hay, needle[0], 0); at >= 0 && at + n <= hay.length; at = find(hay, needle[0], at + 1)) {
+    if (!needle.every((c, k) => hay[at + k] === c)) continue;
+    const score = 1000 + (wordStart(chars, at) ? 200 : 0) + (at === 0 ? 100 : 0) - at - chars.length / 100;
+    if (!best || score > best.score) best = { score, hits: needle.map((_, k) => at + k) };
   }
   if (best) return best;
   // Subsequences: from each start of the first character, each next one in a run or at a word start if it can.
-  for (let start = hay.indexOf(needle[0]); start >= 0; start = hay.indexOf(needle[0], start + 1)) {
+  for (let start = find(hay, needle[0], 0); start >= 0; start = find(hay, needle[0], start + 1)) {
     const hits = [start];
-    for (let k = 1; k < needle.length; k++) {
+    for (let k = 1; k < n; k++) {
       const from = hits[k - 1] + 1;
-      let next = hay.indexOf(needle[k], from);
+      let next = find(hay, needle[k], from);
       if (next < 0) break;
-      if (next !== from && !wordStart(text, next))
-        for (let w = hay.indexOf(needle[k], next + 1); w >= 0; w = hay.indexOf(needle[k], w + 1))
-          if (wordStart(text, w) && isSubsequence(hay, needle, k + 1, w + 1)) {
+      if (next !== from && !wordStart(chars, next))
+        for (let w = find(hay, needle[k], next + 1); w >= 0; w = find(hay, needle[k], w + 1))
+          if (wordStart(chars, w) && isSubsequence(hay, needle, k + 1, w + 1)) {
             next = w;
             break;
           }
       hits.push(next);
     }
-    if (hits.length < needle.length) break;
+    if (hits.length < n) break;
     let score = 0;
     hits.forEach((h, k) => {
       score += 10;
-      if (wordStart(text, h)) score += 8;
+      if (wordStart(chars, h)) score += 8;
       if (k > 0 && h === hits[k - 1] + 1) score += 6;
       else if (k > 0) score -= Math.min(5, h - hits[k - 1] - 1);
     });
-    score -= text.length / 100;
+    score -= chars.length / 100;
     if (!best || score > best.score) best = { score, hits };
   }
   return best;
@@ -292,12 +305,12 @@ export function fuzzyMatch(query: string, text: string): { score: number; hits: 
 /** Ranks a match on a hidden key (branch, repo, owner) a word-start substring below the same on shown text. */
 const HIDDEN_PENALTY = 300;
 
-/** Shown at most, so a broad query stays quick. */
+/** Search results shown at most, so a broad query stays quick; a list without text is whole. */
 export const RESULT_LIMIT = 50;
 
 /** Entries matching `text`, best first; all of them, in order, without text. */
 export function rank(entries: GoToEntry[], text: string): GoToResult[] {
-  if (!text) return entries.slice(0, RESULT_LIMIT).map((entry) => ({ entry, titleHits: [], labelHits: [] }));
+  if (!text) return entries.map((entry) => ({ entry, titleHits: [], labelHits: [] }));
   const scored: { result: GoToResult; score: number; order: number }[] = [];
   entries.forEach((entry, order) => {
     const title = fuzzyMatch(text, entry.title);

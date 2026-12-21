@@ -346,14 +346,15 @@ Go to (`go-to`, `prefix + s`, `GoTo.tsx`, `lib/goTo.ts`) is Astryx's
 `CommandPalette` over every level of the ladder: epics, tasks, live
 workspaces, sessions and their plain windows, and agent panes. A result shows
 its step's mono label (a session gets lucide `Terminal`), its title with
-fuzzy matches (smart case, substrings and word starts first) in bold, its path
+fuzzy matches (smart case, per code point, substrings and word starts first) in bold, its path
 up the ladder and details (a window's branch and, in team mode, its panes'
 owners) in secondary text, and its state shape (`shapeDot`: `taskState`,
 `EPIC_SHAPE`, `AGENT_SHAPE`; amber for needs you). An empty query lists Recent (`lib/recentAgents.ts`). `e`, `t`,
 `w`, `s`, or `p` and a space narrow to epics, tasks, workspaces, sessions
 with their windows, or every pane; the input's end names the kind and level.
 Tab lists the selected result's `children`, Shift+Tab its parent's level with
-the parent selected (a first step: its kind's first steps), and Backspace in
+the parent selected (a first step: its kind's first steps; a level without
+text lists every place, a search at most 50), and Backspace in
 the empty field goes back to every level. Enter opens the step's route,
 switching to its window and pane first. It has no window previews or row
 actions: the palette is 720px wide, and the field takes typing.

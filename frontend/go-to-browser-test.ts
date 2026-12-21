@@ -176,6 +176,10 @@ try {
     const state = dialog.locator(`[data-go-to-row="task:${frame}"] [data-go-to-state]`);
     assert.equal(await state.getAttribute('data-go-to-state'), 'pending');
     await state.getByText('Draft', { exact: true }).waitFor();
+    // The option names its state once: the text, not also the dot.
+    const option = dialog.getByRole('option').filter({ has: page.locator(`[data-go-to-row="task:${frame}"]`) });
+    const snapshot = await option.ariaSnapshot();
+    assert.equal(snapshot.match(/Draft/g)?.length, 1, snapshot);
   });
 
   await step('one fuzzy query searches every kind, with matches highlighted and paths up the ladder', async () => {
@@ -238,6 +242,12 @@ try {
     assert.equal(await context(), `in E${epic}`);
     assert.deepEqual(await heading(), [`E${epic} Revamp navigation`]);
     await expectSelected((await rows())[0]!);
+    // Backspace's hint shows only while the field is empty, which is when it works.
+    const leave = dialog.getByRole('button', { name: 'backspace: every level', exact: true });
+    await leave.waitFor();
+    await type('loc');
+    await leave.waitFor({ state: 'detached' });
+    await type('');
     // Up from a task: its epic, among the epics.
     await page.keyboard.press('Shift+Tab');
     await settled(page);
@@ -322,6 +332,55 @@ try {
     assert(await dialog.isVisible());
     await type('s bravo');
     await expectSelected(`session:${shown.id}`);
+    // Rows that come back live, with no edit, start at the first, not at the old position.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await type('s zzzq');
+    assert.deepEqual(await rows(), []);
+    for (const name of ['zzzq1', 'zzzq2']) await post('sessions', { name });
+    await expectSelected(`session:${(await session('zzzq1')).id}`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  });
+
+  await step('long names keep the field and the path in view', async () => {
+    const name = 'my-long-repository-name-for-the-frontend';
+    const created = await api('sessions', { name, window_name: 'my-long-window-for-test-0' });
+    await settled(page);
+    const fieldWidth = () => input.evaluate((el) => el.getBoundingClientRect().width);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await openGoTo();
+      await type('s my-long-repository');
+      await expectSelected(`session:${created.id}`);
+      // Down to the windows, then the panes: the level's name is cut, the field keeps its room.
+      for (const level of ['window:', 'pane:']) {
+        await page.keyboard.press('Tab');
+        await settled(page);
+        assert((await rows())[0]?.startsWith(level), String(await rows()));
+        assert((await fieldWidth()) >= 80, `the field is ${await fieldWidth()}px wide at ${width}px`);
+        assert.match((await context()) ?? '', /^in /);
+      }
+      await page.keyboard.type('0');
+      await settled(page);
+      assert.equal(await input.inputValue(), '0');
+      assert((await fieldWidth()) >= 80, `the field is ${await fieldWidth()}px wide at ${width}px`);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // A long title gives way to its path.
+    const long = (await draft(`Navigation ${'with a very long title that goes on '.repeat(3)}and on`, epic)).id;
+    await settled(page);
+    await openGoTo();
+    await type('t very long title');
+    const path = dialog.locator(`[data-go-to-row="task:${long}"] [data-go-to-path]`);
+    const shown = await path.evaluate((el) => ({
+      width: el.getBoundingClientRect().width,
+      cut: el.scrollWidth > el.clientWidth,
+    }));
+    assert(shown.width > 0 && !shown.cut, JSON.stringify(shown));
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   });

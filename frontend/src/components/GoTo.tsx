@@ -6,7 +6,7 @@ import {
   CommandPaletteInput,
   useCommandPaletteContext,
 } from '@astryxdesign/core/CommandPalette';
-import { HStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon } from '@astryxdesign/core/Icon';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -178,7 +178,7 @@ function GoToPalette({ send }: Props) {
             <KeyHint keys={['enter']} label="open" onPress={pressHint} />
             <KeyHint keys={['tab']} label="children" onPress={pressHint} />
             <KeyHint keys={['shift+tab']} label="parent" onPress={pressHint} />
-            {scope && <KeyHint keys={['backspace']} label="every level" onPress={pressHint} />}
+            {scope && !query && <KeyHint keys={['backspace']} label="every level" onPress={pressHint} />}
             {!narrow && <Text color="secondary">e t w s p, then a space: one kind</Text>}
             <KeyHint keys={['esc']} label="close" onPress={pressHint} />
           </HStack>
@@ -258,8 +258,9 @@ function TrackedInput({
       const found = tracked.current.id ? ids.indexOf(tracked.current.id) : -1;
       index = found >= 0 ? found : Math.min(tracked.current.index, ids.length - 1);
     }
+    // With no rows, nothing stays selected: rows that come back start at the first.
     if (!ids.length) index = -1;
-    if (index >= 0) tracked.current = { id: ids[index], index };
+    tracked.current = index >= 0 ? { id: ids[index], index } : { id: null, index: 0 };
     setHighlighted(index);
   }, [results, items, highlighted, setHighlighted, listKey, palette.selectableItems, select]);
 
@@ -276,7 +277,15 @@ function TrackedInput({
       value={query}
       onValueChange={onQuery}
       endContent={
-        <Text color="secondary" size="sm" className="whitespace-nowrap" data-go-to-context>
+        // Bounded, so the field keeps its room; the kind leads, so a cut keeps it.
+        <Text
+          color="secondary"
+          size="sm"
+          maxLines={1}
+          hasTruncateTooltip={false}
+          className="max-w-[min(14rem,30vw)]"
+          data-go-to-context
+        >
           {context}
         </Text>
       }
@@ -335,7 +344,8 @@ function Highlighted({ text, hits }: { text: string; hits: number[] }) {
 function StateDot({ state, narrow }: { state: GoToState; narrow: boolean }) {
   return (
     <HStack gap={1.5} vAlign="center" className="shrink-0" data-go-to-state={state.shape}>
-      <StatusDot {...shapeDot(state.shape)} label={state.label} />
+      {/* The label beside it names the state; narrow, the dot does. */}
+      <StatusDot {...shapeDot(state.shape)} label={state.label} aria-hidden={!narrow || undefined} />
       {!narrow && (
         <Text size="sm" color="secondary">
           {state.label}
@@ -347,14 +357,26 @@ function StateDot({ state, narrow }: { state: GoToState; narrow: boolean }) {
 
 function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: boolean; kindWidth: number }) {
   const { entry, titleHits, labelHits } = result;
-  // Flex items, so they cut their text short; the path takes only the room the title leaves.
+  // On one line, a long title gives way first: the path keeps its width, up to 70%.
   const title = (
-    <Text className={`${entry.mono ? 'btm-mono ' : ''}min-w-0 max-w-full truncate`} data-go-to-title>
+    <Text
+      maxLines={1}
+      hasTruncateTooltip={false}
+      className={`${entry.mono ? 'btm-mono ' : ''}min-w-0`}
+      data-go-to-title
+    >
       <Highlighted text={entry.title} hits={titleHits} />
     </Text>
   );
   const path = entry.path && (
-    <Text size="sm" color="secondary" className={`min-w-0 truncate${narrow ? '' : ' flex-1'}`} data-go-to-path>
+    <Text
+      size="sm"
+      color="secondary"
+      maxLines={1}
+      hasTruncateTooltip={false}
+      className={narrow ? 'min-w-0' : 'max-w-[70%] shrink-0'}
+      data-go-to-path
+    >
       {entry.path}
     </Text>
   );
@@ -370,15 +392,15 @@ function ResultRow({ result, narrow, kindWidth }: { result: GoToResult; narrow: 
         )}
       </span>
       {narrow ? (
-        <span className="flex min-w-0 flex-1 flex-col">
+        <VStack as="span" gap={0} className="min-w-0 flex-1">
           {title}
           {path}
-        </span>
+        </VStack>
       ) : (
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <HStack as="span" gap={2} vAlign="center" className="min-w-0 flex-1">
           {title}
           {path}
-        </span>
+        </HStack>
       )}
       {entry.state && <StateDot state={entry.state} narrow={narrow} />}
     </HStack>

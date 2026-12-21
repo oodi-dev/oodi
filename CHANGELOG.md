@@ -23,7 +23,7 @@ actions, saved state, and API types can change in any release.
   or panes, and Shift+Tab goes up a level. The `choose-session` key action is
   now `go-to`. Go to has no window previews or keys to create, rename, or
   close, and shows branches as text, without git status
-  ([#544](https://github.com/oodi-dev/oodi/pull/544)).
+  ([#545](https://github.com/oodi-dev/oodi/pull/545)).
 - Sessions no longer have colored gradient icons: the side nav shows a plain
   terminal glyph and the session switcher just the name. The active pane's top
   line and the current window tab's underline are a quiet gray from the

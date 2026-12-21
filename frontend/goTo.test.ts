@@ -8,6 +8,7 @@ import {
   parseQuery,
   placeOfPath,
   rank,
+  RESULT_LIMIT,
   type GoToData,
   type GoToEntry,
   type GoToScope,
@@ -129,6 +130,36 @@ describe('query', () => {
     const inner = fuzzyMatch('nf', 'conifer')!;
     expect(word.score).toBeGreaterThan(inner.score);
   });
+});
+
+test('positions are code points of the text, whatever folding does', () => {
+  // `İ` lowercases to two code points; matching neither overruns nor shifts.
+  expect(fuzzyMatch('a', 'İstanbul agenda')?.hits).toEqual([9]);
+  expect(fuzzyMatch('ia', 'İstanbul agenda')?.hits).toEqual([0, 9]);
+  expect(fuzzyMatch('ag', 'İstanbul agenda')?.hits).toEqual([9, 10]);
+  // After an astral character, as `Highlighted` counts them.
+  expect(fuzzyMatch('nav', 'Fix 🔎navigation')?.hits).toEqual([5, 6, 7]);
+  const unicode = createLadder({ ...state, tasks: [task(300, 'İstanbul agenda', null)] });
+  const found = goToList(unicode, { ...data, tasks: [task(300, 'İstanbul agenda', null)] }, [], null, 't a');
+  expect(found.results.map((r) => [r.entry.id, r.titleHits])).toEqual([['task:300', [9]]]);
+});
+
+test('a level lists every place, past the search limit', () => {
+  const many = Array.from({ length: 60 }, (_, i) =>
+    session(`s-${i}`, `ses${i}`, [win(`w-${i}`, `win${i}`, [pane(`p-${i}`)])]),
+  );
+  const big: LadderState = { ...state, allSessions: many };
+  const bigLadder = createLadder(big);
+  const bigData = { ...data, sessions: many };
+  expect(goToList(bigLadder, bigData, [], null, 's ').results).toHaveLength(120);
+  // Up from ses59's window: every session, ses59 among them.
+  const up = parentScope(bigLadder, { kind: 'window', id: 'w-59' })!;
+  expect(up.select).toEqual({ kind: 'session', id: 's-59' });
+  const level = goToList(bigLadder, bigData, [], up.scope, '').results.map((r) => r.entry.id);
+  expect(level).toHaveLength(60);
+  expect(level).toContain('session:s-59');
+  // A search stays capped.
+  expect(goToList(bigLadder, bigData, [], null, 'ses').results.length).toBe(RESULT_LIMIT);
 });
 
 describe('results', () => {

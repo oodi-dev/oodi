@@ -1143,16 +1143,9 @@ export function ConfigPage({ config, send, request }: Props) {
         0,
         50,
         0.5,
-        'Behind dialogs such as the session switcher and file browser.',
+        'Behind dialogs such as Go to and the file browser.',
       ),
-      range(
-        'backdropDim',
-        'Modal backdrop dimming',
-        0,
-        1,
-        0.05,
-        'Behind dialogs such as the session switcher and file browser.',
-      ),
+      range('backdropDim', 'Modal backdrop dimming', 0, 1, 0.05, 'Behind dialogs such as Go to and the file browser.'),
       range('popupOpacity', 'Editor popup opacity', 0, 1, 0.05, 'Completions, hovers, and pickers in the editors.'),
       range(
         'popupBlur',
