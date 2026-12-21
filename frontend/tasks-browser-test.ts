@@ -566,7 +566,7 @@ try {
   const railBadge = (await railCount.boundingBox())!;
   const railItem = (await page.locator('a[data-nav-page="needs-you"]').boundingBox())!;
   assert(railBadge.y >= railItem.y - 0.5, `the rail badge pokes ${railItem.y - railBadge.y}px above its item`);
-  // Needs you lists only the tasks waiting on the user, and keeps its nav item selected.
+  // A real reviewer request counts once beside a blocked non-task pane.
   const tasksUrl = page.url();
   await page.locator('a[data-nav-page="needs-you"]').click();
   await page.waitForURL(/\/needs-you$/);
@@ -577,6 +577,47 @@ try {
     ['attention'],
   );
   assert.equal(await page.locator('a[data-nav-page="needs-you"]').getAttribute('aria-current'), 'page');
+  const plain = await page.evaluate(async () => {
+    const { useStore } = await import('/src/state/store.tsx' as string);
+    return useStore.getState().allSessions.find((s: any) => s.name === '0').windows[0].panes[0].id as string;
+  });
+  const statusUrl = `${url}/api/panes/${plain}/agent-status`;
+  const block = await page.request.post(statusUrl, { headers, data: { state: 'blocked', message: 'Allow T1 changes?' } });
+  assert(block.ok());
+  const outside = page.locator(`[data-blocked-agent="${plain}"]`);
+  await outside.getByText('Allow T1 changes?').waitFor();
+  assert.equal(await railCount.innerText(), '2');
+  assert.equal(await page.locator('[data-blocked-agent]').count(), 1);
+  await requestBadge.waitFor();
+  const needsFilter = page.getByRole('searchbox', { name: 'Filter tasks and agents' });
+  await needsFilter.fill('T1');
+  await outside.waitFor({ state: 'detached' });
+  await requestBadge.waitFor();
+  await needsFilter.fill('');
+  await page.locator('[data-task-row="1"] button').first().focus();
+  await pressKey(page, 'ArrowDown');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  await pressKey(page, 'c');
+  assert.equal(await page.getByRole('dialog').count(), 0, 'agent keys cannot cancel a task');
+  await pressKey(page, 'ArrowUp');
+  assert(await focusMatches(page, '[data-task-row="1"] button'));
+  await pressKey(page, 't');
+  const timelineTask = page.locator('[data-timeline-row="1"] [data-timeline-row-button]');
+  await timelineTask.focus();
+  await pressKey(page, 'ArrowDown');
+  assert(await focusMatches(page, '[data-blocked-agent] button'));
+  assert.equal(await page.locator('[data-timeline-row]').count(), 1);
+  await pressKey(page, 'Enter');
+  await page.waitForURL(/\/s\/0\/w\//);
+  await page.locator('a[data-nav-page="needs-you"]').click();
+  await outside.waitFor();
+  await page.getByRole('radio', { name: 'List', exact: true }).click();
+  await page.locator('[data-task-row="1"]').click();
+  assert((await page.request.delete(statusUrl, { headers })).ok());
+  await outside.waitFor({ state: 'detached' });
+  await requestBadge.waitFor();
+  assert.equal(await railCount.innerText(), '1');
+  assert.match(page.url(), /\/needs-you\/1$/);
   // Tasks returns to what it showed.
   await page.locator('a[data-nav-page="tasks"]').click();
   await page.waitForURL(tasksUrl);

@@ -1,0 +1,59 @@
+import type {
+  EpicView,
+  PaneSnapshot,
+  SessionSnapshot,
+  TaskView,
+  WindowSnapshot,
+  Workspace,
+} from '../generated/protocol';
+import { paneIdsInOrder } from '../state/layout';
+import { cliLabel } from './agents';
+import { taskAgentPane, waitsOnUser } from './tasks';
+import { ownerEpic } from './workspaces';
+
+interface BlockedPane {
+  session: SessionSnapshot;
+  window: WindowSnapshot;
+  pane: PaneSnapshot;
+}
+
+/** The unfiltered page and its badge. Check ownership against every task, including running ones. */
+export function needsYouItems(tasks: TaskView[], sessions: SessionSnapshot[]) {
+  const listed = tasks.filter(waitsOnUser);
+  const agents: BlockedPane[] = [];
+  for (const session of sessions)
+    for (const window of session.windows)
+      for (const pane of window.panes)
+        if (pane.agent_status.state === 'blocked' && !taskAgentPane(tasks, pane.id))
+          agents.push({ session, window, pane });
+  return { tasks: listed, agents, count: listed.length + agents.length };
+}
+
+/** The planner can run in a split beside the workspace shell. */
+export function blockedAgentRows(
+  agents: BlockedPane[],
+  workspaces: Workspace[],
+  epics: EpicView[],
+  names: Map<string, string>,
+  filter: string,
+) {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  return agents.flatMap(({ session, window, pane }) => {
+    const ws = workspaces.find((w) => w.phase !== 'cleaned_up' && w.window_id === window.id);
+    const planner = epics.find((e) => e.planner_pane === pane.id);
+    const epic = planner?.id ?? (ws?.agent?.pane_id === pane.id ? ownerEpic(ws) : null);
+    const owner = epic != null ? `E${epic} planner` : ws ? `W${ws.id}` : null;
+    const title = planner?.title ?? ws?.title;
+    const location = `${session.name}:${window.name}.${paneIdsInOrder(window.layout).indexOf(pane.id)}`;
+    const { agent, message } = pane.agent_status;
+    const context = [agent && cliLabel(agent), pane.owner && names.get(pane.owner)].filter(Boolean).join(' · ');
+    const text = [owner, title, location, context, message, ws?.repo_name, ws?.branch].join('\n').toLowerCase();
+    const matches = words.every((word) => {
+      if (/^t?\d+$/.test(word)) return false;
+      if (/^e\d+$/.test(word)) return epic === Number(word.slice(1));
+      if (/^w\d+$/.test(word)) return ws?.id === Number(word.slice(1));
+      return text.includes(word);
+    });
+    return matches ? [{ pane, owner, title, location, context, question: message?.trim() || 'Waiting for input' }] : [];
+  });
+}

@@ -21,7 +21,6 @@ import {
   formatStepUsage,
   formatTimeSpent,
   groupTasks,
-  needsYouCount,
   paneRole,
   pendingTaskAgents,
   plannedSteps,
@@ -44,6 +43,7 @@ import {
   waitingCount,
   waitingSummary,
 } from './src/lib/tasks';
+import { blockedAgentRows, needsYouItems } from './src/lib/needsYou';
 import { recentRows } from './src/lib/recent';
 import { createLadder } from './src/lib/ladder';
 import type { EpicView } from './src/generated/protocol';
@@ -152,7 +152,7 @@ test('tasks needing the user come first, newest first in each group', () => {
     ['running', [2, 4]],
     ['finished', [1, 3]],
   ]);
-  expect(needsYouCount([task(1, { attention }), task(2), task(3, { phase: 'done', attention })])).toBe(1);
+  expect(needsYouItems([task(1, { attention }), task(2), task(3, { phase: 'done', attention })], []).count).toBe(1);
 });
 
 test('caps the finished group, keeping the selected task', () => {
@@ -217,6 +217,11 @@ test('only live blocked task agents need an answer, even after review', () => {
     id, agent_status: { state: id === 'researcher' ? 'waiting' : 'blocked', message: 'Which color?' },
   }));
   const sessions = [{ windows: [{ panes }] }] as SessionSnapshot[];
+  const items = needsYouItems([ready], sessions);
+  expect(items.count).toBe(2);
+  expect(items.tasks).toEqual([ready]);
+  expect(items.agents.map(({ pane }) => pane.id)).toEqual(['unrelated']);
+  expect(needsYouItems([{ ...ready, phase: 'running', readiness: null }], sessions).count).toBe(1);
   const requests = pendingTaskAgents(ready, sessions);
   expect(requests.map((pane) => pane.id)).toEqual(['reviewer', 'planner']);
   expect(additionalRequests(requests)).toContain('1 more agent');
@@ -229,6 +234,27 @@ test('only live blocked task agents need an answer, even after review', () => {
   expect(pendingTaskAgents({ ...ready, phase: 'done' }, sessions)).toEqual([]);
   expect(pendingTaskAgents(ready, [])).toEqual([]);
   expect(taskGroup(ready)).toBe('accept');
+});
+
+test('Needs you distinguishes a planner from a blocked shell in the same workspace', () => {
+  const panes = ['shell', 'planner', 'background'].map((id) => ({
+    id, owner: 'member', agent_status: { state: id === 'background' ? 'waiting' : 'blocked', message: 'About T1?' },
+  }));
+  const leaf = (pane_id: string) => ({ type: 'leaf', pane_id });
+  const layout = { type: 'v_split', left: leaf('planner'), right: leaf('shell') };
+  const sessions = [{ name: 'dev', windows: [{ id: 'w', name: 'build', layout, panes }] }] as SessionSnapshot[];
+  const ws = workspace({ window_id: 'w', owner: { epic: 3 }, title: 'Research' });
+  const epics = [{ id: 3, title: 'Release', planner_pane: 'planner' }] as EpicView[];
+  const { agents, count } = needsYouItems([], sessions);
+  const rows = (filter: string) => blockedAgentRows(agents, [ws], epics, new Map([['member', 'Bob']]), filter);
+  expect(count).toBe(2);
+  expect(rows('W1 bob').map((r) => [r.owner, r.location])).toEqual([
+    ['W1', 'dev:build.1'], ['E3 planner', 'dev:build.0'],
+  ]);
+  expect(rows('E3 release').map((r) => r.pane.id)).toEqual(['planner']);
+  expect(rows('T1')).toEqual([]);
+  expect(rows('1')).toEqual([]);
+  expect(needsYouItems([], []).count).toBe(0);
 });
 
 test('stopped agent details preserve failures without duplicating the heading', () => {
@@ -467,7 +493,7 @@ test('reports keep the latest complete version through findings and skipped step
   });
   expect(reportText(t)).toBe(draft);
   expect(taskGroup(t)).toBe('accept');
-  expect(needsYouCount([t])).toBe(1);
+  expect(needsYouItems([t], []).count).toBe(1);
   expect(taskStage(t)).toBe('report');
   t.steps.push({ ...step('review'), stage: 1, report: done('Revised') });
   expect(reportText(t)).toBe('Revised');
@@ -480,7 +506,7 @@ test('reports keep the latest complete version through findings and skipped step
     expect(taskAbilities({ ...t, phase }, null, false).createFromReport).toBe(false);
   }
   expect(taskStatus(accepted)).toBe('Accepted');
-  expect(needsYouCount([accepted])).toBe(0);
+  expect(needsYouItems([accepted], []).count).toBe(0);
   t.steps = t.steps.slice(1, 3);
   expect(reportText(t)).toBeNull();
   expect(taskGroup(t)).toBe('attention');

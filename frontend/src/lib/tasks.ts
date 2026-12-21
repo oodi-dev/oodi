@@ -211,8 +211,6 @@ export function waitsOnUser(task: Task): boolean {
   return group === 'attention' || group === 'ready' || group === 'accept';
 }
 
-export const needsYouCount = (tasks: Task[]) => tasks.filter(waitsOnUser).length;
-
 /** Effort levels each CLI accepts; empty means its default. */
 export const EFFORTS: Record<AgentCli, string[]> = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],

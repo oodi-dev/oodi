@@ -611,9 +611,16 @@ Escape and the clear button collapse the empty toolbar immediately. If a
 resize or layout switch removes the focused section, the page takes focus
 so page keys still work. Timeline always keeps the layout switch.
 
-Needs you is the Tasks page filtered
-to `attention` and `ready` (`waitsOnUser`, `isTasksPage`), counting only
-tasks; a selected task that leaves it hands the selection to its neighbor
+Needs you and its badge use `needsYouItems` for the same unfiltered set.
+Count each task matching `waitsOnUser` once and each live blocked pane
+outside `taskAgentPane` once. Check ownership against every task.
+The separate group below the task list or timeline uses the visible
+session snapshot, including shared team panes. Resolve a workspace by
+window and an epic planner by its agent pane. A task number filters out
+agent rows. Agents have their own focus section and open the pane directly.
+Keep task actions inactive while an agent row has focus.
+
+A selected task that leaves Needs you hands the selection to its neighbor
 (`TasksView`), or, while its agent had focus or for a link to one that doesn't
 need you, moves its route to Tasks. On short windows the shared status
 scrolls with the nav body instead of staying above the footer icons. `useKeybindings` runs in `App.tsx` for this tab's last session. Keys

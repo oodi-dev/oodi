@@ -212,7 +212,7 @@ Each page but Usage has a count of what it holds that's still open:
 
 | Page                       | Shows                                                    | Count                       |
 | -------------------------- | -------------------------------------------------------- | --------------------------- |
-| **Needs you**              | The tasks waiting on you: the Tasks page, filtered       | Tasks needing you or ready to merge |
+| **Needs you**              | Tasks awaiting a decision and blocked agents outside tasks | One per task or separate agent |
 | [Epics](epics.md)          | Groups of tasks with shared docs                         | Open epics                  |
 | [Tasks](tasks.md)          | Every task, with its steps and agents                    | Unfinished tasks            |
 | [Workspaces](workspaces.md) | Worktrees oodi set up for tasks, planners, and you     | Active workspaces           |

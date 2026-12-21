@@ -10,7 +10,8 @@ check it one after another, and it ends in a pull request that oodi merges,
 or you do. For an investigation, agents can deliver a [Markdown report](#report-tasks) instead. The **Tasks** page
 in the [side nav](index.md#side-nav-and-pages) shows where each task stands,
 and puts the ones waiting for you at the top. **Needs you**, above it in the
-side nav, lists only those, and the ones ready for you to merge.
+side nav, lists those tasks, reports ready to accept, pull requests ready
+to merge, and blocked agents working outside tasks.
 
 <oodi-demo name="tasks" label="Demo: creating a task with a planner, an implementer, and a review stage, answering the implementer's question in its pane, and the pull request merging once its checks pass"></oodi-demo>
 
@@ -33,6 +34,12 @@ A task in an [epic](epics.md) shows a badge with the epic's number, such as
 `E3`, which opens the epic on the Epics page. The filter in the page's
 header matches titles, task numbers (`T12` or `12`), epics (`E3`), repositories, and
 branches.
+
+On **Needs you**, **Blocked agents outside tasks** appears below the list
+or timeline. It includes agents in ordinary panes and workspaces, including
+epic planners. Click a row or press `Enter` to open its pane. Search for part
+of a question, a session or window name, a workspace like `W6`, or a planner's
+epic like `E3`. Task numbers limit results to tasks.
 
 Each task has its own address, `/tasks/<id>`, which notifications
 about it open. Click a group's header to fold it to its count; the page
@@ -606,12 +613,12 @@ first: `y` confirms, and `n`, `Esc`, or `Enter` goes back.
 | `Enter` | Open the focused or selected task, moving to its details |
 | `Esc` | Clear the filter; else, with a task open from the timeline or on a narrow screen, go back |
 | `/` | Filter the list |
-| `Down`, `Enter`, `Tab` in the filter | Go to the matching tasks, keeping the filter |
+| `Down`, `Enter`, `Tab` in the filter | Go to the results, keeping the filter |
 | `n` | New task |
 | `t` | Switch between the list and the timeline |
 | `Space` | Fold or unfold the selected task's group |
 | `F`/`U` | Fold or unfold every group |
-| `Tab`/`Shift+Tab` | Move between the list and the task |
+| `Tab`/`Shift+Tab` | Move between the list, blocked agents, and the task |
 
 On the selected task, as its state allows:
 
@@ -684,7 +691,8 @@ than move on.
 A task that waits for you moves to **Needs you** and sends a notification,
 and **Needs you** in the side nav counts the tasks waiting. Tasks whose pull
 request is [ready for you to merge](#how-a-task-runs) are listed there too,
-under **Ready to merge**, and counted.
+under **Ready to merge**, and counted. The badge also counts each blocked
+agent outside tasks. A task with several questions still counts once.
 
 The task handles notifications for the agent on the current step, including
 permission prompts. A notification marks the agent's pane unread. You

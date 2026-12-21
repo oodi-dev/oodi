@@ -8,6 +8,12 @@ actions, saved state, and API types can change in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **Needs you** counts blocked agents outside tasks and shows their questions.
+  Open a row to go straight to the pane
+  ([T318](https://github.com/oodi-dev/oodi/pulls?q=is%3Apr+head%3A318-blocked-agents)).
+
 ### Fixed
 
 - Tasks show pending agent requests alongside report readiness. **Go to agent**
