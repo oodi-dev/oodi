@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { defineTheme, type TokenName, type TokenValue } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral';
 import type { BaseTheme, Theme } from '../state/types';
-import { lift, mix, withAlpha } from './chrome-colors';
+import { mix, withAlpha } from './chrome-colors';
 
 function luminance(color: string): number {
   const channels = color
@@ -109,15 +109,6 @@ export function terminalColorMode(palette: Theme): 'light' | 'dark' {
   return luminance(palette.background) > luminance(palette.foreground) ? 'light' : 'dark';
 }
 
-/**
- * The active pane's top line and the current window tab's underline: the text
- * color, quieter, at 3:1 on the panes and bars.
- */
-export function activeLineColor(palette: Theme): string {
-  const { background, foreground } = palette;
-  return readableColor(mix(foreground, background, 0.35), [background, lift(background, 10)], 3);
-}
-
 /** The bundled Nerd Font covers icons (e.g. from Neovim) the configured font lacks. */
 const FONT_FALLBACKS = 'Symbols Nerd Font Mono, monospace';
 const SANS_FALLBACKS = 'system-ui, sans-serif, Symbols Nerd Font Mono';
@@ -131,6 +122,8 @@ const NEUTRAL = 0.12;
 const TINT = 0.18;
 /** The text's own color behind a diff row (`DiffRows`). */
 const DIFF_TINT = 0.15;
+/** The bars' shift toward the text (`--btm-frame-shift` in `index.css`). */
+const FRAME_SHIFT = 0.03;
 
 /** The neutral theme's `light-dark()` color for `mode`. */
 function neutralColor(value: unknown, mode: 'light' | 'dark'): string {
@@ -138,8 +131,8 @@ function neutralColor(value: unknown, mode: 'light' | 'dark'): string {
   return mode === 'light' ? colors[0] : colors[colors.length - 1];
 }
 
-export function createOodiTheme(palette: Theme, fontFamily: string, animations: boolean, scheme?: BaseTheme | null) {
-  const mode = terminalColorMode(palette);
+/** The surfaces, their tint, and the text color, which the rest is checked against. */
+function baseColors(palette: Theme) {
   const background = palette.background;
   const surface = mix(background, palette.foreground, 0.05);
   const popover = mix(background, palette.foreground, 0.08);
@@ -159,6 +152,59 @@ export function createOodiTheme(palette: Theme, fontFamily: string, animations: 
   const rows = [...states(surfaces), selected];
 
   const foreground = readableColor(veil, [...rows, ...states(neutral)]);
+  return {
+    background,
+    surface,
+    popover,
+    mutedSurface,
+    veil,
+    surfaces,
+    over,
+    states,
+    neutral,
+    selected,
+    rows,
+    foreground,
+  };
+}
+
+/** The bars' fill (`.btm-toolbar-glass`) at toolbar opacity 0 and 1, at rest, hovered, and pressed. */
+function frameFills({ background, surface, foreground, states }: ReturnType<typeof baseColors>): string[] {
+  return states([background, surface].map((fill) => mix(fill, foreground, FRAME_SHIFT)));
+}
+
+const activeLines = new WeakMap<Theme, string>();
+
+/**
+ * The active pane's top line and the current window tab's underline: the text
+ * color, quieter, at 3:1 on the panes and on the bars, hovered and pressed.
+ */
+export function activeLineColor(palette: Theme): string {
+  let line = activeLines.get(palette);
+  if (line === undefined) {
+    const base = baseColors(palette);
+    line = readableColor(mix(base.foreground, base.background, 0.35), [base.background, ...frameFills(base)], 3);
+    activeLines.set(palette, line);
+  }
+  return line;
+}
+
+export function createOodiTheme(palette: Theme, fontFamily: string, animations: boolean, scheme?: BaseTheme | null) {
+  const mode = terminalColorMode(palette);
+  const {
+    background,
+    surface,
+    popover,
+    mutedSurface,
+    veil,
+    surfaces,
+    over,
+    states,
+    neutral,
+    selected,
+    rows,
+    foreground,
+  } = baseColors(palette);
   // Passes on a neutral fill only at rest. Passing hovered and pressed would make it
   // almost the primary color, which controls with that fill use instead.
   const secondary = readableColor(mix(foreground, background, 0.25), states(surfaces));
