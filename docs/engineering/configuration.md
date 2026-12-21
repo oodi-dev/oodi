@@ -170,8 +170,10 @@ The store’s `config` is the resolved display. Only explicit choices occupy
 `oodi-team-display-*` localStorage keys, one per field so independent edits
 from other tabs survive. Storage events refresh them. A failed write keeps
 that field in memory across storage events until a successful write, reset
-or reload. Cache both resolved themes, appearance, font and
-motion for startup separately. Never use that cache as overrides.
+or reload. Build the startup cache from live defaults and successfully
+stored choices only. It holds both themes, appearance, font and motion.
+Never use that cache as overrides. Apply family weight limits when
+rendering and keep the requested weight across changes to the family.
 
 Auto resolves against this browser’s media query, even if the server’s
 current variant differs. `dark_source`, `light_source` and `color_scheme_palettes`

@@ -307,10 +307,12 @@ try {
     });
     await bob.getByRole('button', { name: /Appearance: Auto/ }).click();
     await bob.getByRole('button', { name: /Appearance: Dark/ }).waitFor();
+    assert.equal(await tab.evaluate(() => localStorage.getItem('oodi-appearance')), 'auto');
     await tab.getByRole('button', { name: /Pause animations/ }).click();
     await poll(async () => !(await state(bob)).config.animations);
     assert.equal((await state(bob)).config.appearance, 'dark');
     assert.equal((await state(tab)).config.appearance, 'auto');
+    assert.equal(await tab.evaluate(() => localStorage.getItem('oodi-appearance')), 'auto');
     await bob.getByRole('button', { name: /Appearance: Dark/ }).click();
     await tab.getByRole('button', { name: /Appearance: Light/ }).click();
     await bob.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
@@ -319,6 +321,7 @@ try {
   await step('blocked storage keeps display changes in a touch tab', async () => {
     const phone = await browser.newPage({
       ...devices['iPhone 13'],
+      colorScheme: 'light',
       viewport: { width: 390, height: 664 },
       storageState: await ada.context().storageState(),
     });
@@ -331,6 +334,12 @@ try {
     });
     await phone.goto(url);
     await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    assert(
+      await phone.evaluate(async () => {
+        const { STARTUP_THEME, FALLBACK_LIGHT_THEME } = await import('/src/state/startupTheme.ts' as string);
+        return STARTUP_THEME.background === FALLBACK_LIGHT_THEME.background;
+      }),
+    );
     const drawer = phone.getByRole('dialog', { name: 'Navigation' });
     await drawer.getByRole('button', { name: /Appearance: Light.*This browser/ }).tap();
     await drawer.getByRole('button', { name: /Appearance: Auto/ }).waitFor();

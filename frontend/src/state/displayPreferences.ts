@@ -32,18 +32,14 @@ export function splitDisplayUpdate(update: ConfigUpdate, team: boolean) {
 const memoryOnly = new Set<Field>();
 
 // Separate keys let tabs change different fields concurrently.
-export function readDisplayPreferences(previous: DisplayPreferences = {}): DisplayPreferences {
+export function readDisplayPreferences(previous: DisplayPreferences) {
   const result: DisplayPreferences = {};
   for (const key of fields) {
-    if (memoryOnly.has(key)) {
-      if (previous[key] !== undefined) Object.assign(result, { [key]: previous[key] });
-      continue;
-    }
     let raw;
     try {
       raw = localStorage.getItem(DISPLAY_PREFIX + key);
     } catch {
-      return previous;
+      return { stored: null, current: previous };
     }
     if (raw === null) continue;
     try {
@@ -68,7 +64,13 @@ export function readDisplayPreferences(previous: DisplayPreferences = {}): Displ
       // A malformed preference shouldn't hide the other choices.
     }
   }
-  return result;
+  if (!memoryOnly.size) return { stored: result, current: result };
+  const current = { ...result };
+  for (const key of memoryOnly) {
+    if (previous[key] === undefined) delete current[key];
+    else Object.assign(current, { [key]: previous[key] });
+  }
+  return { stored: result, current };
 }
 
 export function writeDisplayPreferences(patch: DisplayPreferences | null): boolean {

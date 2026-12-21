@@ -363,15 +363,25 @@ export function terminalAt(element: Element | null | undefined): Terminal | unde
   return undefined;
 }
 
-function displayState(serverConfig: ClientConfig, displayPreferences: DisplayPreferences) {
+function browserDisplay(serverConfig: ClientConfig, displayPreferences: DisplayPreferences) {
   const family = displayPreferences.font_family;
   const unavailable = family && !serverConfig.fonts.some((entry) => entry.family === family) && !isInstalled(family);
-  const config = resolveDisplay(
+  return resolveDisplay(
     serverConfig,
     unavailable ? { ...displayPreferences, font_family: undefined } : displayPreferences,
     systemColorMode(),
   );
-  cacheDisplay(config);
+}
+
+function displayState(serverConfig: ClientConfig, previous: DisplayPreferences) {
+  if (!serverConfig.team_url) {
+    cacheDisplay(serverConfig);
+    return { serverConfig, displayPreferences: {}, config: serverConfig };
+  }
+  const { stored, current: displayPreferences } = readDisplayPreferences(previous);
+  const config = browserDisplay(serverConfig, displayPreferences);
+  // A tab-only change must never leak into another tab's first paint.
+  if (stored) cacheDisplay(stored === displayPreferences ? config : browserDisplay(serverConfig, stored));
   return { serverConfig, displayPreferences, config };
 }
 
@@ -501,16 +511,11 @@ export const useStore = create<AppStore>((set, get) => ({
   setAllSessions: (allSessions) => set({ allSessions }),
   setConfig: (server) => {
     const { serverConfig, displayPreferences } = get();
-    const prefs = !server.team_url
-      ? {}
-      : serverConfig?.team_url === server.team_url
-        ? displayPreferences
-        : readDisplayPreferences();
-    set(displayState(server, prefs));
+    set(displayState(server, serverConfig?.team_url === server.team_url ? displayPreferences : {}));
   },
   refreshDisplay: () => {
     const { serverConfig, displayPreferences } = get();
-    if (serverConfig?.team_url) set(displayState(serverConfig, readDisplayPreferences(displayPreferences)));
+    if (serverConfig?.team_url) set(displayState(serverConfig, displayPreferences));
   },
   updateDisplay: (patch, send) => {
     const { serverConfig, displayPreferences, showToast } = get();

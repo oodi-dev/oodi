@@ -99,16 +99,14 @@ function startupDisplay() {
 export const STARTUP_DISPLAY = startupDisplay();
 
 function readStartupTheme(): Theme {
+  let mode = typeof window === 'undefined' ? 'dark' : systemColorMode();
   try {
     const appearance = localStorage.getItem('oodi-appearance');
-    const mode = appearance === 'dark' || appearance === 'light' ? appearance : systemColorMode();
-    const fallback = mode === 'light' ? FALLBACK_LIGHT_THEME : FALLBACK_DARK_THEME;
+    if (appearance === 'dark' || appearance === 'light') mode = appearance;
     const cached = JSON.parse(localStorage.getItem(`oodi-theme-${mode}`) ?? 'null');
-    if (cached && Object.keys(fallback).every((key) => typeof cached[key] === 'string')) return cached;
-    return fallback;
-  } catch {
-    return FALLBACK_DARK_THEME;
-  }
+    if (cached && Object.keys(FALLBACK_DARK_THEME).every((key) => typeof cached[key] === 'string')) return cached;
+  } catch {}
+  return mode === 'light' ? FALLBACK_LIGHT_THEME : FALLBACK_DARK_THEME;
 }
 
 export const STARTUP_THEME = readStartupTheme();
