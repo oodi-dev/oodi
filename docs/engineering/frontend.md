@@ -30,7 +30,13 @@ there and to `astryx-theme.test.ts`, which checks all bundled schemes:
 A window's panes are flush and square. `PANE_GAP` (`state/layout.ts`) is the 1px
 between them, filled by each pane's `PANE_HAIRLINE`, and the outer ones meet the
 bars. The active pane has a 2px line along its top, magenta while zoomed, which
-surfaces over a pane repeat as their top border. Surfaces also draw the hairline
+surfaces over a pane repeat as their top border. It is gray, the text color
+toward the background at 3:1 on panes and on the bars at either toolbar
+opacity, hovered and pressed (`activeLineColor` in `astryx-theme.ts`), not the
+accent; the status bar's current window tab
+underlines in it too (`--btm-tab-line`). Sessions have no color or icon of
+their own: their mono name identifies them, beside a neutral `Terminal` glyph
+in the side nav. Surfaces also draw the hairline
 (`surfaceRectStyle`), as the terminal under an editor or browser is transparent.
 The rest fade their text and shift their background toward it
 (`--btm-inactive-*` in `index.css`): terminals by CSS on `[data-pane-inactive]`,

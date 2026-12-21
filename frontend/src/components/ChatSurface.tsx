@@ -91,6 +91,7 @@ import { cliLabel } from '../lib/agents';
 import { resumeTime, taskAgentPane } from '../lib/tasks';
 import { recentWindowsCover, useStore } from '../state/store';
 import { STARTUP_THEME } from '../state/startupTheme';
+import { activeLineColor } from '../lib/astryx-theme';
 import type { ClientConfig, LayoutRect } from '../state/types';
 import type { ClientMessage } from '../protocol/messages';
 import { AGENTS } from './AgentIcon';
@@ -255,7 +256,7 @@ export function ChatSurface({
       style={{
         position: 'absolute',
         ...paneRectStyle(rect),
-        borderTop: `2px solid ${zoomed ? theme.magenta : (inactive === undefined ? focused : !inactive) ? theme.blue : 'var(--btm-inactive-tint, transparent)'}`,
+        borderTop: `2px solid ${zoomed ? theme.magenta : (inactive === undefined ? focused : !inactive) ? activeLineColor(theme) : 'var(--btm-inactive-tint, transparent)'}`,
         zIndex: 31,
         display: 'flex',
         flexDirection: 'column',
