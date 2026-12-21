@@ -5,7 +5,7 @@ shown to people and agents (`T17`). Reserve `#17` for issues and pull requests.
 The CLI accepts `T17`, `t17`, and `17` through `parse_task`. Keep numeric IDs
 in script output, URLs, JSON, REST and MCP, and keep `task-17` branch names.
 
-`src/tasks/` runs the Tasks page: a task (`TaskSpec`: title, body,
+`src/tasks/` runs the tasks the Tasks page shows: a task (`TaskSpec`: title, body,
 repo path or clone URL, optional plan stage, implementer, review stages,
 outcome) is carried out by agents in panes of a worktree window, in a session
 named after the repo. That place is the task's workspace (`src/workspaces/`,
