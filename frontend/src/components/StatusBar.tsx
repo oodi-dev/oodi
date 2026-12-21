@@ -4,6 +4,7 @@ import { Token } from '@astryxdesign/core/Token';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Cog, Menu } from 'lucide-react';
 import { SYSTEM_SESSION_TIP } from '../state/sessionNavigation';
+import { getPrefix } from '../state/configDefaults';
 import { KeyCap } from './KeyHint';
 import { useStore } from '../state/store';
 import type { ClientMessage } from '../protocol/messages';
@@ -50,7 +51,7 @@ export function StatusBar({ sessionId, send }: { sessionId: string; send: (messa
         <Token label="system" size="sm" color="teal" icon={<Cog />} isLabelHidden description={SYSTEM_SESSION_TIP} />
       )}
       <WindowTabs session={session} send={send} className="min-w-0 flex-1" />
-      {prefixActive && <KeyCap keys={config?.prefix ?? 'C-a'} />}
+      {prefixActive && <KeyCap keys={getPrefix(config)} />}
       <MultipassButton />
       <WindowTools session={session} send={send} compact />
     </HStack>
