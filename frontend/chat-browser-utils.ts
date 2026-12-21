@@ -18,6 +18,8 @@ export async function checkChatLayout(chat: Locator, buttons: string[], minTrans
     const visible = controls.filter((el) => el.offsetWidth && !el.closest('[hidden]'));
     const misses = visible.filter((el) => {
       if (el.matches(':disabled, [aria-disabled="true"]')) return false;
+      // The thumbnail's hover-only Remove button is hit-tested separately.
+      if (el.closest('.astryx-thumbnail')) return false;
       const r = el.getBoundingClientRect();
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return (

@@ -444,12 +444,21 @@ async function checkRequestFocus(page: Page) {
           el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
         });
         await image.waitFor();
+        const remove = chat.getByRole('button', { name: /Remove draft\.png/ });
         for (const [width, height] of [[173, 335], [243, 335], [360, 200]]) {
           await atChatSize(chat, width, height, async () => {
-            await settled(page);
+            // Hovering the image can put the filename tooltip over Deny.
+            await page.mouse.move(0, 0);
+            await page.getByRole('tooltip').filter({ hasText: 'draft.png' }).waitFor({ state: 'hidden' });
+            await checkChatLayout(chat, ['Allow once', 'Deny', 'Deny and stop', 'Stop', 'Send now', 'Send'], 12);
             const box = (await image.boundingBox())!;
             await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-            await checkChatLayout(chat, ['Allow once', 'Deny', 'Deny and stop', 'Stop', 'Send now', 'Send'], 12);
+            await until('Remove is reachable on hover', () => remove.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              const pane = el.closest('[data-chat-pane]')!.getBoundingClientRect();
+              return r.left >= pane.left && r.right <= pane.right && r.top >= pane.top && r.bottom <= pane.bottom &&
+                el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }));
           });
         }
         await page.mouse.move(0, 0);
