@@ -28,10 +28,17 @@ export function splitDisplayUpdate(update: ConfigUpdate, team: boolean) {
   return { shared, personal };
 }
 
+// A quota failure can leave storage readable but stale for just one field.
+const memoryOnly = new Set<Field>();
+
 // Separate keys let tabs change different fields concurrently.
 export function readDisplayPreferences(previous: DisplayPreferences = {}): DisplayPreferences {
   const result: DisplayPreferences = {};
   for (const key of fields) {
+    if (memoryOnly.has(key)) {
+      if (previous[key] !== undefined) Object.assign(result, { [key]: previous[key] });
+      continue;
+    }
     let raw;
     try {
       raw = localStorage.getItem(DISPLAY_PREFIX + key);
@@ -65,15 +72,19 @@ export function readDisplayPreferences(previous: DisplayPreferences = {}): Displ
 }
 
 export function writeDisplayPreferences(patch: DisplayPreferences | null): boolean {
-  try {
-    for (const key of fields) {
+  let saved = true;
+  for (const key of fields) {
+    if (patch !== null && patch[key] === undefined) continue;
+    try {
       if (patch === null) localStorage.removeItem(DISPLAY_PREFIX + key);
-      else if (patch[key] !== undefined) localStorage.setItem(DISPLAY_PREFIX + key, JSON.stringify(patch[key]));
+      else localStorage.setItem(DISPLAY_PREFIX + key, JSON.stringify(patch[key]));
+      memoryOnly.delete(key);
+    } catch {
+      memoryOnly.add(key);
+      saved = false;
     }
-    return true;
-  } catch {
-    return false;
   }
+  return saved;
 }
 
 export function resolveDisplay(server: ClientConfig, prefs: DisplayPreferences, system: ColorMode): ClientConfig {

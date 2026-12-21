@@ -158,7 +158,8 @@ const DISPLAY_KEYS = new Set<DraftKey>([
   'fontWeight',
   'fontSize',
 ]);
-const browserEntry = (entry: Entry) => entry.id === 'fontChoice' || DISPLAY_KEYS.has(entry.id as DraftKey);
+const displayEntry = (entry: Entry) => entry.id === 'fontChoice' || DISPLAY_KEYS.has(entry.id as DraftKey);
+const browserEntry = (entry: Entry) => entry.id === 'osPermission' || displayEntry(entry);
 
 // Shell choices that aren't commands.
 const SHELL_DEFAULT = ':default';
@@ -192,8 +193,9 @@ function initialDraft(config: ClientConfig): Draft {
     virtualText: config.virtual_text,
     softWrap: config.soft_wrap,
     windowGridCount: config.window_grid_count,
-    keyOverrides: config.keys,
-    pageKeyOverrides: config.page_keys,
+    // Only edited actions go to the server. The editor overlays them on the live bindings.
+    keyOverrides: {},
+    pageKeyOverrides: {},
     cursorBlink: config.terminal.cursorBlink ?? true,
     scrollback: config.terminal.scrollback ?? 100_000,
     allowTransparency:
@@ -804,9 +806,10 @@ export function ConfigPage({ config, send, request }: Props) {
 
   // `[[popup]]` tables set popup keys, not `[keys]`.
   // Off surfaces' actions aren't offered (`actionAvailable`), as in the palette.
-  const bindingRows = keyRows(config, { keys: draft.keyOverrides, pageKeys: draft.pageKeyOverrides }).filter((row) =>
-    actionAvailable(row.action, config),
-  );
+  const bindingRows = keyRows(config, {
+    keys: { ...config.keys, ...draft.keyOverrides },
+    pageKeys: { ...config.page_keys, ...draft.pageKeyOverrides },
+  }).filter((row) => actionAvailable(row.action, config));
 
   const goBack = () => setSettingsOpen(false);
   const [osPermission, setOsPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -1261,7 +1264,7 @@ export function ConfigPage({ config, send, request }: Props) {
             value={row.unbound ? '' : row.key}
             note={note}
             onChange={(key) => {
-              update(field, { ...draft[field], [row.action]: key });
+              setEdits((current) => ({ ...current, [field]: { ...current[field], [row.action]: key } }));
             }}
           />,
         ),
@@ -1332,13 +1335,15 @@ export function ConfigPage({ config, send, request }: Props) {
           <>
             <HStack wrap="wrap" gap={2} vAlign="center" hAlign="between">
               <Heading level={5}>This browser</Heading>
-              <Button
-                label="Use server defaults"
-                size="sm"
-                onClick={resetBrowser}
-                tooltip="Clear all display choices in this browser, including terminal fonts."
-                isDisabled={saving || (!hasPersonal && !Object.keys(preferences).length)}
-              />
+              {local.some(displayEntry) && (
+                <Button
+                  label="Use server defaults"
+                  size="sm"
+                  onClick={resetBrowser}
+                  tooltip="Clear all display choices in this browser, including terminal fonts."
+                  isDisabled={saving || (!hasPersonal && !Object.keys(preferences).length)}
+                />
+              )}
             </HStack>
             {renderEntries(local)}
           </>

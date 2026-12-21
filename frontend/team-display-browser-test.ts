@@ -52,9 +52,11 @@ try {
   await settled(bob);
 
   await step('rail and pickers change both Bob tabs without changing Ada', async () => {
+    await bob.waitForFunction(() => document.activeElement?.closest('[data-pane-terminal]') != null);
     const appearance = bob.getByRole('button', { name: /Appearance: Auto.*This browser/ });
     await appearance.focus();
     await bob.keyboard.press('Enter');
+    await bob.getByRole('button', { name: 'Appearance: Dark · This browser', exact: true }).waitFor();
     await bob.getByRole('button', { name: /Resume animations.*This browser/ }).click();
     await choose('Choose colors', 'kauz-dark');
     await choose('Choose appearance', 'Light');
@@ -210,6 +212,89 @@ try {
     assert.equal((await state(bob)).config.terminal.fontSize, 19);
     assert.equal(mutations.at(-1).type, 'reset_config');
     await bob.keyboard.press('Escape');
+  });
+
+  await step(
+    'a pending window or page key follows other members’ bindings through preview, Apply and Save',
+    async () => {
+      const otherWindow = button('Change key for New window');
+      const pages = dialog.getByRole('group', { name: 'Pages', exact: true });
+      const otherPage = pages.getByRole('button', { name: 'Change key for New epic', exact: true });
+      const update = (key: string, pageKey: string) =>
+        command(ada, {
+          type: 'update_config',
+          update: { keys: { 'new-window': key }, page_keys: { 'new-epic': pageKey } },
+        });
+      await update('F6', 'F2');
+      await settings();
+      await view('Key binds');
+      await otherWindow.filter({ hasText: 'F6' }).waitFor();
+      await button('Change key for Kill pane').click();
+      await button('Press a key for Kill pane').press('F8');
+      await update('F9', 'F3');
+      await otherWindow.filter({ hasText: 'F9' }).waitFor();
+      await button('Change key for Kill pane').filter({ hasText: 'F8' }).waitFor();
+      await view('Config file');
+      const toml = dialog.getByRole('textbox', { name: 'Generated TOML' });
+      await poll(async () => (await toml.inputValue()).includes('kill-pane = "F8"'));
+      assert.match(await toml.inputValue(), /new-window = "F9"/);
+      assert.deepEqual(previews.at(-1), { keys: { 'kill-pane': 'F8' } });
+      await button('Apply to team').click();
+      await dialog.waitFor({ state: 'hidden' });
+      await settled(ada);
+      assert.deepEqual(mutations.at(-1).update, { keys: { 'kill-pane': 'F8' } });
+      assert.deepEqual((await state(ada)).config.keys, { 'new-window': 'F9', 'kill-pane': 'F8' });
+
+      await settings();
+      await view('Key binds');
+      await otherPage.filter({ hasText: 'F3' }).waitFor();
+      await pages.getByRole('button', { name: 'Change key for New task', exact: true }).click();
+      await pages.getByRole('button', { name: 'Press a key for New task', exact: true }).press('F4');
+      await update('F9', 'F5');
+      await otherPage.filter({ hasText: 'F5' }).waitFor();
+      await button('Save to config.toml').click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.deepEqual(mutations.at(-1).update, { page_keys: { 'new-task': 'F4' } });
+      assert.match(file(), /new-epic = "F5"/);
+      assert.match(file(), /new-task = "F4"/);
+      assert.match(file(), /new-window = "F9"/);
+    },
+  );
+
+  await step('notification permission belongs to this browser without a display reset', async () => {
+    await settings();
+    await view('Notifications');
+    const panel = dialog.getByRole('tabpanel', { name: 'Notifications' });
+    const text = await panel.innerText();
+    assert.match(
+      text,
+      /This browser[\s\S]*(not allowed notifications|Blocked)[\s\S]*Shared with everyone[\s\S]*OS notifications[\s\S]*Minimum level/,
+    );
+    assert.equal(await button('Use server defaults').count(), 0);
+    await bob.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('a quota failure keeps only the unsaved field local until the next successful write', async () => {
+    await bob.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'oodi-team-display-appearance') {
+          Storage.prototype.setItem = write;
+          throw new DOMException('Storage full', 'QuotaExceededError');
+        }
+        write.call(this, key, value);
+      };
+    });
+    await bob.getByRole('button', { name: /Appearance: Auto/ }).click();
+    await bob.getByRole('button', { name: /Appearance: Dark/ }).waitFor();
+    await tab.getByRole('button', { name: /Pause animations/ }).click();
+    await poll(async () => !(await state(bob)).config.animations);
+    assert.equal((await state(bob)).config.appearance, 'dark');
+    assert.equal((await state(tab)).config.appearance, 'auto');
+    await bob.getByRole('button', { name: /Appearance: Dark/ }).click();
+    await tab.getByRole('button', { name: /Appearance: Light/ }).click();
+    await bob.getByRole('button', { name: /Appearance: Auto/ }).waitFor();
   });
 
   await step('blocked storage keeps display changes in a touch tab', async () => {

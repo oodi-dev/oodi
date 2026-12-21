@@ -168,8 +168,9 @@ be skipped without starting a retry interval. The test environment variable
 between the latest `serverConfig` and the tab’s unsaved Settings preview.
 The store’s `config` is the resolved display. Only explicit choices occupy
 `oodi-team-display-*` localStorage keys, one per field so independent edits
-from other tabs survive. Storage events refresh them. Failed writes leave
-the choice in memory. Cache both resolved themes, appearance, font and
+from other tabs survive. Storage events refresh them. A failed write keeps
+that field in memory across storage events until a successful write, reset
+or reload. Cache both resolved themes, appearance, font and
 motion for startup separately. Never use that cache as overrides.
 
 Auto resolves against this browser’s media query, even if the server’s
@@ -178,6 +179,8 @@ keep the original palette slots with the chosen terminal theme. Missing
 choices fall back to live defaults. The server still answers shared PTY
 color queries. Sidebar and picker actions use `updateDisplay`. Settings
 splits dirty fields before previewing or sending a file or socket update.
+Keep only edited actions in each key binding draft. Merge them over live
+bindings for display and send only those edits to preview, Apply and Save.
 Personal-only edits never send a config command. Restoring defaults clears
 only browser preferences and display drafts. Shared reset lives on Config file.
 
