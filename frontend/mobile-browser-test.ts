@@ -1405,7 +1405,7 @@ try {
   await waitForAsync(page, () => document.activeElement?.matches('[data-agents-view]') ?? false);
   await page.keyboard.press('Tab');
   await page.waitForURL(/\/tasks$/);
-  // Its header's Menu opens the drawer, as the dock's does in a window; Go to there opens the switcher.
+  // Its header's Menu opens the drawer, as the dock's does in a window; Go to there opens it.
   await keys('Menu').tap();
   // The drawer is expanded even with the rail saved collapsed: the count sits at the row's end.
   const sessionsItem = drawer.locator('a[data-agents-page="sessions"]');
@@ -1418,9 +1418,9 @@ try {
   assert(countInRow, 'the drawer puts the count after the label, not on the icon');
   await drawer.getByRole('button', { name: 'Go to', exact: true }).tap();
   await page.locator('dialog.btm-side-nav').waitFor({ state: 'hidden' });
-  await page.getByRole('dialog', { name: 'Sessions', exact: true }).waitFor();
+  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: 'Sessions', exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('dialog', { name: 'Go to', exact: true }).waitFor({ state: 'hidden' });
   // A hook makes the shown pane an agent, for Live agents below.
   const agentPane = await page.evaluate(async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
