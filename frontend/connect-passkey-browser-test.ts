@@ -164,12 +164,19 @@ try {
 
   // Enroll through a one-time link; the app opens signed in.
   const link = cli('connect-enroll');
-  assert(link.startsWith(`${origin}/connect/enroll#code=`), `unexpected link ${link}`);
+  assert(link.startsWith(`${origin}/connect/enroll#code=`), 'expected an enrollment link');
   await page.goto(link);
   assert(!page.url().includes('code='), 'the code should leave the address bar');
   await page.getByRole('button', { name: 'Create a passkey' }).click();
   await page.waitForURL(`${origin}/`);
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
+  const spent = await browser.newPage({ viewport: { width: 320, height: 568 } });
+  await spent.goto(link);
+  await spent.getByRole('button', { name: 'Create a passkey' }).click();
+  await spent.getByText(/This enrollment link was used/).waitFor();
+  assert(await spent.locator('#enroll').isHidden(), 'spent enrollment still actionable');
+  assert(!new URL(spent.url()).hash, 'spent code remained in address');
+  await spent.close();
   await page.locator('.wterm').first().click();
   await page.keyboard.type('echo relayed-$((40 + 2))\n');
   await page.waitForFunction(() => document.body.innerText.includes('relayed-42'));
@@ -267,8 +274,19 @@ try {
   // Signed out, a deep link shows the sign-in page, then opens what it asked for.
   await context.clearCookies();
   const deep = `${origin}/s/0`;
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(deep);
-  await signIn(page).click();
+  await page.getByRole('heading', { name: 'Sign in to oodi on localhost' }).waitFor();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert(background === (colorScheme === 'light' ? 'rgb(244, 244, 245)' : 'rgb(16, 16, 18)'), 'wrong page theme');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sign-in overflows');
+  }
+  await page.keyboard.press('Tab');
+  assert(await signIn(page).evaluate((button) => button.matches(':focus-visible')), 'sign-in lacks keyboard focus');
+  await page.keyboard.press('Enter');
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel('Terminal').first().waitFor({ state: 'attached', timeout: 15_000 });
   // The app then adds the active window to the address.
   assert(page.url().startsWith(`${deep}/`), `signed in at ${page.url()}, not under ${deep}`);

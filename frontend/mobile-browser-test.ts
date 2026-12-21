@@ -136,13 +136,20 @@ try {
     assert.equal(preview.headers()['set-cookie'], undefined);
   }
   const paired = await pairing.newPage();
+  await paired.setViewportSize({ width: 320, height: 568 });
   await paired.goto(link);
+  await paired.getByRole('heading', { name: 'Sign in to oodi' }).waitFor();
+  assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await paired.getByRole('button', { name: 'Sign in' }).click();
   await waitForAsync(paired, async () => {
     const { useStore } = await import('/src/state/store.tsx' as string);
     return useStore.getState().terminals.size > 0;
   });
   assert.equal((await paired.goto(link))!.status(), 401);
+  await paired.getByRole('alert').waitFor();
+  await paired.getByText(/Open Tailnet in oodi/).waitFor();
+  assert.equal(await paired.getByRole('button').count(), 0);
+  assert(await paired.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await pairing.close();
 
   // A link from another site (a web QR scanner) signs in too: the sign-in
