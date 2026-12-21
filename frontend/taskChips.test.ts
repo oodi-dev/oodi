@@ -100,6 +100,6 @@ describe('taskChips', () => {
     const setup = workspace(282, { task: 265 }, null, 'setting_up');
     const t265 = task(265, 282);
     const [{ step, panes }] = taskChips(state([t265], [setup]), t265, true).workspaces;
-    expect([step.label, step.mono, step.route, panes]).toEqual(['W282', false, '/agents/workspaces/282', []]);
+    expect([step.label, step.mono, step.route, panes]).toEqual(['W282', false, '/workspaces/282', []]);
   });
 });
