@@ -1228,7 +1228,7 @@ try {
   // Needs you leaves out a canceled task, which Tasks lists.
   await page.locator('a[data-nav-page="needs-you"]').click();
   await page.waitForURL(/\/needs-you$/);
-  await page.locator('[data-page-title]').getByText('Needs you').waitFor();
+  await page.getByRole('heading', { name: 'Needs you', exact: true }).waitFor();
   assert.equal(await page.locator('[data-task-row="2"]').count(), 0, 'Needs you lists a canceled task');
   await page.goBack();
   await page.waitForURL(/\/tasks\/2$/);

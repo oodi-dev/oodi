@@ -1,21 +1,12 @@
 import { LIST_PAGE_TITLES, type Ladder, type Place, type PlaceKind, type Step } from './ladder';
-import {
-  PAGE_TITLES,
-  PAGES,
-  pageNavPath,
-  pagePath,
-  needsYouPath,
-  workspacePath,
-  type PageRoute,
-  type PageName,
-} from './views';
+import { PAGE_TITLES, pagePath, needsYouPath, workspacePath, type PageRoute, type PageName } from './views';
 
 /**
  * The location bar's trail: in a window, the ladder path of its shown pane; on a page, the page, then the
  * ladder path of the item it shows (Tasks › E38 › T264). See docs/engineering/frontend.md.
  */
 export type Crumb =
-  | { kind: 'page'; key: string; page: PageName; title: string; route: string }
+  | { kind: 'page'; key: string; title: string; route: string }
   | {
       kind: 'step';
       key: string;
@@ -27,10 +18,12 @@ export type Crumb =
       tabs: boolean;
     };
 
+export type StepCrumb = Extract<Crumb, { kind: 'step' }>;
+
 export const placeKey = (place: Place) => `${place.kind}:${place.id}`;
 
 /** A step as the bar shows it: a pane by its number, a session by its name. */
-export function stepCrumb(step: Step): Crumb & { kind: 'step' } {
+export function stepCrumb(step: Step): StepCrumb {
   const kind = step.place.kind;
   return {
     kind: 'step',
@@ -45,7 +38,6 @@ export function stepCrumb(step: Step): Crumb & { kind: 'step' } {
 const pageCrumb = (page: PageName): Crumb => ({
   kind: 'page',
   key: `page:${page}`,
-  page,
   title: PAGE_TITLES[page],
   route: pagePath(page),
 });
@@ -70,8 +62,7 @@ export function pageCrumbs(ladder: Ladder, route: PageRoute): Crumb[] {
 }
 
 /** Where a crumb's menu entry goes: its route, but a page's own item stays on that page. */
-export function crumbRoute(crumb: Crumb, page: PageName | null): string {
-  if (crumb.kind === 'page') return pageNavPath(crumb.page);
+export function crumbRoute(crumb: StepCrumb, page: PageName | null): string {
   const { place, route } = crumb.step;
   if (page === 'needs-you' && place.kind === 'task') return needsYouPath(place.id);
   if (page === 'workspaces' && place.kind === 'workspace') return workspacePath(place.id);
@@ -101,7 +92,7 @@ export function upOf(ladder: Ladder, crumbs: Crumb[], index: number): Up | null 
   if (!inWindow) {
     const before = crumbs[index - 1];
     if (!before) return null;
-    if (before.kind === 'page') return { tag: '', label: `Open ${before.title}`, route: pagePath(before.page) };
+    if (before.kind === 'page') return { tag: '', label: `Open ${before.title}`, route: before.route };
     return { tag: before.tag, label: OPEN_LABELS[before.step.place.kind] ?? 'Open', route: before.step.route };
   }
   for (let i = index - 1; i >= 0; i--) {
@@ -129,20 +120,20 @@ const KIND_PLURALS: Record<PlaceKind, string> = {
 
 /** What a crumb's menu lists. */
 export interface CrumbMenu {
-  /** Its heading: `E38 · tasks`, `Sessions`, `Pages`. */
+  /** Its heading: `E38 · tasks`, `Sessions`. */
   title: string;
   /** Siblings, the crumb's own included, in order. */
-  items: Crumb[];
+  items: StepCrumb[];
   /** For a first step, its kind's list page, unless up goes there. */
   all: { label: string; route: string } | null;
   up: Up | null;
 }
 
 /** The menu of the crumb at `index`: its siblings, its kind's list page, and up a level. */
-export function crumbMenu(ladder: Ladder, crumbs: Crumb[], index: number): CrumbMenu {
+export function crumbMenu(ladder: Ladder, crumbs: Crumb[], index: number): CrumbMenu | null {
   const crumb = crumbs[index];
+  if (crumb.kind === 'page') return null;
   const up = upOf(ladder, crumbs, index);
-  if (crumb.kind === 'page') return { title: 'Pages', items: PAGES.map(pageCrumb), all: null, up };
   const { steps, all } = ladder.siblings(crumb.step.place);
   let items = steps.map(stepCrumb);
   // Long first-step lists (tasks without an epic, sessions) end with their page.
@@ -192,12 +183,10 @@ export const FIT = {
   last: 5,
 } as const;
 
-/** Opens the location bar's last step menu, as the `location-menu` key does; false without a bar. */
+// Only step menus live in the trail. Page actions may have their own menus.
 export function openLastStepMenu(): boolean {
-  // The trail's last step, or a parentless page's menu.
-  const nav = document.querySelector('[data-location-bar] nav');
-  const trigger = nav?.querySelector<HTMLElement>(
-    nav.querySelector('ol') ? 'li:last-child button[aria-haspopup="menu"]' : 'button[aria-haspopup="menu"]',
+  const trigger = document.querySelector<HTMLElement>(
+    '[data-location-bar] nav li[data-location-crumb]:last-child button[aria-haspopup="menu"]',
   );
   trigger?.click();
   return !!trigger;

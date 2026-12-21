@@ -13,6 +13,8 @@ const token = process.env.OODI_AUTH_TOKEN;
 assert(token, 'OODI_AUTH_TOKEN is required');
 const headers = { Authorization: `Bearer ${token}` };
 const shots = process.env.LOCATION_SHOTS;
+const agents = process.env.OODI_TEST_AGENTS;
+assert(agents, 'run through browser-test-stack.ts');
 
 // A repository for a workspace and draft tasks.
 const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'oodi-location-test-')));
@@ -30,7 +32,7 @@ writeFileSync(path.join(repo, 'README.md'), '# Proj\n');
 git('add', '.');
 git('commit', '-qm', 'Initial');
 
-writeConfig('session-sort = "alphabetical"\nwindow-sort = "created"\n');
+writeConfig('session-sort = "alphabetical"\nwindow-sort = "created"\n[tasks]\ninterface = "tui"\n');
 
 const rest = async (method: string, route: string, body?: unknown) => {
   const response = await fetch(`${url}${route}`, {
@@ -55,15 +57,14 @@ const windowTabs = (page: Page) => trail(page).getByRole('group', { name: 'Windo
 /** Each crumb's text, tabs as `[tabs]`, a pane by its number (its title is its cwd's). */
 const crumbs = (page: Page) =>
   trail(page).evaluate((nav) =>
-    // A parentless page: its menu's button.
     !nav.querySelector('ol')
-      ? [nav.querySelector('button')?.textContent?.trim() ?? '']
+      ? [nav.querySelector('[data-page-title]')?.textContent?.trim() ?? '']
       : [...nav.querySelectorAll('li')].map((li) =>
         li.hasAttribute('data-location-tabs')
           ? '[tabs]'
           : li.getAttribute('data-location-crumb')?.startsWith('pane:')
             ? (li.querySelector('button .btm-mono')?.textContent ?? '')
-            : (li.querySelector('button, [aria-current]')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+            : (li.querySelector('a, button, [aria-current]')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
         ),
   );
 const expectCrumbs = async (page: Page, want: string[]) => {
@@ -103,7 +104,8 @@ const layout = (page: Page) =>
     return {
       height: bar.getBoundingClientRect().height,
       header: bar.parentElement!.getBoundingClientRect().height,
-      oneLine: items.every((item) => Math.abs(item.top - items[0].top) < 2),
+      oneLine: items.every((item) => Math.abs(item.top + item.height / 2 - (box.top + box.height / 2)) < 2),
+      page: endEl.hasAttribute('data-location-actions'),
       inside: items.every((item) => item.right <= box.right + 1),
       clear: box.right <= end.left + 1,
       // The tools or actions don't overlap one another, nor run past the bar.
@@ -118,11 +120,50 @@ const expectFits = async (page: Page, where: string) => {
   await poll(
     async () => {
       const at = (last = await layout(page));
-      return at.oneLine && at.inside && at.clear && at.apart && at.height <= 32;
+      const height = at.page ? 36 : 28;
+      return at.oneLine && at.inside && at.clear && at.apart && at.height === height && at.header <= height + 1;
     },
     { message: () => `the bar doesn't fit ${where}: ${JSON.stringify(last)}` },
   );
 };
+
+async function checkTaskControls(page: Page, compact: boolean) {
+  const actions = bar(page).locator('[data-location-actions]');
+  const filter = actions.locator('[data-page-filter]');
+  const layout = actions.getByRole('radiogroup', { name: 'Tasks layout' });
+  const create = actions.getByRole('button', { name: 'New task', exact: true });
+  for (const control of [filter, layout, create]) {
+    const box = await control.evaluate((el) => {
+      const bar = el.closest('[data-location-bar]')!.getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return [rect.top - bar.top, rect.height, bar.bottom - rect.bottom];
+    });
+    assert.deepEqual(box, [4, 28, 4], String(control));
+  }
+  assert.equal((await filter.boundingBox())!.width, compact ? 176 : 256);
+  assert.equal((await create.boundingBox())!.width === 28, compact);
+  await filter.locator('input').fill('Unified');
+  for (const name of ['Timeline', 'List']) {
+    const radio = layout.getByRole('radio', { name, exact: true });
+    await radio.click();
+    await settled(page);
+    assert(await radio.isChecked());
+    assert.equal(await filter.locator('input').inputValue(), 'Unified');
+  }
+  await page.keyboard.press('Shift');
+  await create.focus();
+  const ring = await create.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
+  });
+  assert(ring.width > 0 && ring.width + ring.offset <= 4, JSON.stringify(ring));
+  await shot(page, compact ? 'compact-actions' : 'full-actions');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'New task' });
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+}
 
 const browser = await launchBrowser();
 try {
@@ -171,6 +212,7 @@ try {
   await step('the session menu lists sessions, with All sessions', async () => {
     const menu = await openMenu(page, `session:${alpha.id}`);
     await shot(page, 'session-menu');
+    assert.equal(await menu.locator('kbd').count(), 0);
     const items = await menu.getByRole('menuitemradio').allInnerTexts();
     assert(items.some((text) => text.includes('alpha')), items.join('|'));
     assert.equal(await menu.getByRole('menuitemradio', { checked: true }).innerText().then((t) => t.split('\n')[0]), 'alpha');
@@ -193,8 +235,8 @@ try {
     await menu.waitFor();
     await menu.getByRole('group', { name: ':dev · panes' }).first().waitFor();
     assert.equal(await menu.getByRole('menuitemradio').count(), 2);
-    await menu.getByRole('menuitem', { name: /All sessions/ }).waitFor();
     await shot(page, 'pane-menu');
+    await menu.getByRole('menuitem', { name: /All sessions/ }).locator('kbd').last().waitFor();
     await menu.getByRole('menuitemradio').nth(1).click();
     await poll(async () => (await crumbs(page)).at(-1) === '.1', { message: 'picking a pane never selected it' });
     assert.match(new URL(page.url()).pathname, /^\/s\/alpha\/w\/dev$/);
@@ -294,7 +336,7 @@ try {
     );
   });
 
-  await step('pages: the page, then its item; actions in the bar', async () => {
+  const taskId = await step('pages: the page, then its item; actions in the bar', async () => {
     const epic = (await rest('POST', '/api/epics', { title: 'Revamp navigation' })) as { id: number };
     const draft = async (title: string, epicId: number | null) =>
       (await rest('POST', '/api/tasks', {
@@ -327,7 +369,27 @@ try {
     await expectCrumbs(page, ['Tasks', `E${epic.id}Revamp navigation`, `T${frame.id}Unified navigation frame`]);
     await bar(page).getByRole('button', { name: 'New task' }).waitFor();
     await shot(page, 'task');
-    const menu = await openMenu(page, `task:${frame.id}`);
+    const tasks = trail(page).getByRole('link', { name: 'Tasks' });
+    assert.equal(await tasks.getAttribute('href'), '/tasks');
+    assert.equal(await tasks.getAttribute('aria-haspopup'), null);
+    const filter = bar(page).locator('[data-page-filter] input');
+    await filter.fill('Unified');
+    await tasks.press('Enter');
+    await page.waitForURL(/\/tasks$/);
+    await expectCrumbs(page, ['Tasks']);
+    assert.equal(await filter.inputValue(), 'Unified');
+    await page.goBack();
+    await page.waitForURL(new RegExp(`/tasks/${frame.id}$`));
+    await filter.fill('');
+    const ancestor = await openMenu(page, `epic:${epic.id}`);
+    await ancestor.getByRole('menuitem', { name: 'Open Tasks' }).waitFor();
+    assert.equal(await ancestor.locator('kbd').count(), 0);
+    await page.keyboard.press('Escape');
+    await ancestor.waitFor({ state: 'hidden' });
+    await page.locator('[data-pages-view]').focus();
+    await prefix(page, '>');
+    const menu = page.getByRole('menu');
+    await menu.getByRole('menuitem', { name: /Open the epic/ }).locator('kbd').last().waitFor();
     await shot(page, 'task-menu');
     assert.deepEqual(
       (await menu.getByRole('menuitemradio').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')),
@@ -342,6 +404,7 @@ try {
     await prefix(page, 'Backspace');
     await page.waitForURL(/\/epics$/);
     assert(isPagePath(new URL(page.url()).pathname));
+    return frame.id;
   });
 
   await step("an epic's page: its docs, planner, and a new task in it, from the bar", async () => {
@@ -414,9 +477,48 @@ try {
     await page.getByRole('toolbar', { name: 'Terminal controls' }).getByRole('button', { name: /dev/ }).waitFor();
     assert.equal(await page.locator('.astryx-layout-footer').count(), 1);
     await shot(page, 'narrow');
+    await page.locator('[data-pane-id]:visible').first().click();
+    const focused = await page.evaluateHandle(() => document.activeElement);
+    await prefix(page, '>');
+    await page.locator('[data-btm-toast]').getByText('No location menu here').waitFor();
+    assert(await focused.evaluate((el) => el === document.activeElement));
+    await prefix(page, 'Backspace');
+    await page.waitForURL(/\/sessions\/alpha$/);
+    await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
+    await page.goto(`${url}/s/alpha/w/dev`);
     await page.setViewportSize({ width: 800, height: 800 });
     await bar(page).waitFor();
     await shot(page, 'medium');
+  });
+
+  const taskWindow = await step('the last menu in a task window goes up to its task', async () => {
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(path.join(agents, 'hold-implementer'), '');
+    await rest('POST', `/api/tasks/${taskId}/action`, { type: 'start' });
+    const pathToWindow = await poll(async () => {
+      const workspace = (await store<Workspace[]>(page, 'workspaces')).find(
+        ({ owner }) => owner && 'task' in owner && owner.task === taskId,
+      );
+      const session = (await sessions(page)).find((s) => s.id === workspace?.session_id);
+      const win = session?.windows.find((w) => w.id === workspace?.window_id);
+      return session && win ? `/s/${session.name}/w/${win.name}` : '';
+    }, { timeout: 30_000, message: 'no task window' });
+    await page.goto(`${url}${pathToWindow}`);
+    await trail(page).locator('[data-location-crumb^="pane:"]').waitFor();
+    const task = await openMenu(page, `task:${taskId}`);
+    await task.getByRole('menuitem', { name: /Open the epic/ }).waitFor();
+    assert.equal(await task.locator('kbd').count(), 0);
+    await page.keyboard.press('Escape');
+    await task.waitFor({ state: 'hidden' });
+    await page.locator('[data-pane-id]:visible').first().click();
+    await prefix(page, '>');
+    const menu = page.getByRole('menu');
+    await menu.getByRole('menuitem', { name: /Open the task/ }).locator('kbd').last().waitFor();
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await prefix(page, 'Backspace');
+    await page.waitForURL(new RegExp(`/tasks/${taskId}$`));
+    return pathToWindow;
   });
 
   await step('the bar keeps one line: many tabs, long names, either nav, and the prefix', async () => {
@@ -424,20 +526,25 @@ try {
       await command(page, { type: 'create_window', session_id: alpha.id });
       await command(page, { type: 'rename_window', session_id: alpha.id, name: `a-window-with-a-long-name-${i}` });
     }
-    const tasks = await store<{ id: number }[]>(page, 'tasks');
     const proj = (await sessions(page)).find((s) => s.windows.some((w) => w.id === ws.window_id))!;
     const win = proj.windows.find((w) => w.id === ws.window_id)!;
-    const paths = ['/s/alpha/w/dev', `/tasks/${tasks[0].id}`, `/s/${proj.name}/w/${win.name}`];
+    const paths = ['/tasks', `/tasks/${taskId}`, taskWindow, '/s/alpha/w/dev', `/s/${proj.name}/w/${win.name}`];
     for (const expanded of [false, true]) {
+      await command(page, { type: 'update_config', update: { appearance: expanded ? 'light' : 'dark' } });
       await page.evaluate((expanded) => localStorage.setItem('oodi-nav-collapsed', String(!expanded)), expanded);
-      for (const width of [768, 800, 1024, 1440]) {
-        await page.setViewportSize({ width, height: 800 });
-        for (const path of paths) {
+      for (const path of paths) {
+        await page.goto(`${url}${path}`);
+        await bar(page).waitFor();
+        await page.locator(expanded ? 'nav.btm-side-nav:not(.btm-side-nav-collapsed)' : 'nav.btm-side-nav-collapsed').waitFor();
+        for (const width of [768, 800, 1024, 1440]) {
           const where = `on ${path} at ${width}px, nav ${expanded ? 'expanded' : 'collapsed'}`;
-          await page.goto(`${url}${path}`);
-          await bar(page).waitFor();
+          await page.setViewportSize({ width, height: 800 });
           await settled(page);
           await expectFits(page, where);
+          if (path === '/tasks' && (width === 1440 || width === 768)) {
+            await checkTaskControls(page, width === 768 && expanded);
+            await page.locator('[data-pages-view]').focus();
+          }
           const before = await layout(page);
           await page.keyboard.press('Control+a');
           await poll(() => store<boolean>(page, 'prefixActive'), { message: `no prefix ${where}` });
@@ -452,7 +559,7 @@ try {
     await page.evaluate(() => localStorage.removeItem('oodi-nav-collapsed'));
     // Titles above the last stay in each crumb's name.
     await page.setViewportSize({ width: 800, height: 800 });
-    await page.goto(`${url}/tasks/${tasks[0].id}`);
+    await page.goto(`${url}/tasks/${taskId}`);
     const epicCrumb = trail(page).locator('[data-location-crumb^="epic:"] button');
     assert.match((await epicCrumb.textContent()) ?? '', /Revamp navigation/);
     await shot(page, 'tight');

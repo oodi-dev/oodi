@@ -701,6 +701,11 @@ dialog.btm-side-nav > .astryx-mobile-nav-drawer {
   }
 }
 
+/* Fit the 2px focus ring in the page toolbar's 4px padding. */
+[data-location-actions] {
+  --focus-outline-offset: 2px;
+}
+
 /* A list clips its rows' sides, so their focus outline is drawn inside them. */
 .astryx-list-item {
   outline-offset: calc(-1 * var(--focus-outline-width));
