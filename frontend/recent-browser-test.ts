@@ -392,6 +392,8 @@ try {
 
   const win = (await session('alpha')).windows.find((w) => w.name === 'unseen')!;
   const long = 'storybook-and-visual-regression-for-the-customer-onboarding-dashboard';
+  const reports = long.replace('dashboard', 'reports');
+  await api(`windows/${dev.id}/rename`, { name: reports });
   await api(`windows/${win.id}/rename`, { name: long });
   await command(page, { type: 'split', session_id: alpha.id, pane_id: win.panes[0].id, direction: 'v' });
   await poll(async () => (await session('alpha')).windows.some((w) => w.name === long && w.panes.length === 2),
@@ -418,7 +420,12 @@ try {
     assert.deepEqual(await links.evaluateAll((els) => els.map((el) => el.getAttribute('data-recent-item'))), want);
     assert.equal(await links.and(view.locator('[aria-current="page"]')).getAttribute('data-recent-item'), want[0]);
     const tags = await links.locator('[data-recent-tag]').allTextContents();
-    assert.deepEqual(tags, [`:${long}.1`, `:${long}`, ':a-long-window-name.1', ':a-long-window-name']);
+    assert.deepEqual(tags, [`:${long}.1`, `:${long}`, `:${reports}.1`, `:${reports}`]);
+    // The two .1 panes must differ without hover, including on touch screens.
+    const distinct = await links.locator('[data-recent-distinct]').evaluateAll((els) =>
+      els.map((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth && el.textContent),
+    );
+    assert.deepEqual(distinct, ['dashboard', 'dashboard', 'reports', 'reports']);
     const fit = await links.locator('[data-recent-pane]').evaluateAll((numbers) => numbers.map((number) => {
       const tag = number.parentElement!;
       const box = tag.getBoundingClientRect();
@@ -534,10 +541,8 @@ try {
   await step('Recent reveals clipped window names and pane context, then Escape returns to the rail', async () => {
     // Let the visit move the task to the top before hovering rows below it.
     await poll(async () => (await storedFirst()) === want[0], { message: 'the task visit is still pending' });
-    const reports = long.replace('dashboard', 'reports');
-    await api(`windows/${dev.id}/rename`, { name: reports });
     await recent.click();
-    await row(want[4]).filter({ hasText: reports }).waitFor();
+    await menu.waitFor();
     await settled(page);
     const tooltip = page.getByRole('tooltip');
     for (const [key, name] of [[want[2], long], [want[4], reports]]) {

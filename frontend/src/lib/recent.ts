@@ -246,12 +246,19 @@ export interface RecentRow {
   title: string;
   /** A window's session, plus the pane title when available. */
   context?: string;
+  /** The part of the window name to shorten first when names start alike. */
+  sharedPrefix?: string;
   /** Sessions, windows, and panes: their titles are identifiers. */
   mono: boolean;
   route: string;
   state: GoToState | null;
   /** The accessible name: label, title, then the state. */
   name: string;
+}
+
+/** A window's label without a pane suffix. Window names can themselves contain dots. */
+export function recentWindowName(row: RecentRow) {
+  return row.place.kind === 'pane' ? row.title.slice(0, row.title.lastIndexOf('.')) : row.title;
 }
 
 /** Rows for recent places, with Go to's states. */
@@ -261,7 +268,7 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
     data.sessions.flatMap((s) => s.windows.flatMap((w) => w.panes.map((p) => [p.id, s.name] as const))),
   );
   const wsTitle = new Map(data.workspaces.map((ws) => [ws.id, ws.title]));
-  return places.flatMap((place): RecentRow[] => {
+  const rows = places.flatMap((place): RecentRow[] => {
     const entry = build(place);
     if (!entry) return [];
     const { step } = entry;
@@ -289,4 +296,21 @@ export function recentRows(places: Place[], ladder: Ladder, data: GoToData): Rec
       },
     ];
   });
+
+  // Shorten the longest shared prefix first, keeping at least the first 5ch.
+  const windows = rows.filter((row) => row.context);
+  const names = new Set(windows.map(recentWindowName));
+  for (const row of windows) {
+    const name = recentWindowName(row);
+    for (const other of names) {
+      if (name === other) continue;
+      let prefix = '';
+      for (const char of name) {
+        if (!other.startsWith(char, prefix.length)) break;
+        prefix += char;
+      }
+      if (prefix.length > (row.sharedPrefix?.length ?? 5) && prefix !== name) row.sharedPrefix = prefix;
+    }
+  }
+  return rows;
 }

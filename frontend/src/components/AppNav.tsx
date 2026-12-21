@@ -30,7 +30,15 @@ import {
 import { useStore } from '../state/store';
 import { needsYouCount } from '../lib/tasks';
 import { unfinished } from '../lib/epics';
-import { currentPlaces, navPlaces, recentPlaces, recentRows, useRecentItems, type RecentRow } from '../lib/recent';
+import {
+  currentPlaces,
+  navPlaces,
+  recentPlaces,
+  recentRows,
+  recentWindowName,
+  useRecentItems,
+  type RecentRow,
+} from '../lib/recent';
 import { ladderOf, samePlace } from '../lib/ladder';
 import { openPlace } from '../lib/openPlace';
 import { PAGE_TITLES, pageNavPath, type PageRoute, type PageName } from '../lib/views';
@@ -154,15 +162,23 @@ export function AppNav({
 
 /** Give the pane number its own space outside the truncating window name. */
 function WindowLabel({ row, nameRef, inline }: { row: RecentRow; nameRef?: Ref<HTMLSpanElement>; inline?: boolean }) {
-  const split = row.place.kind === 'pane' ? row.title.lastIndexOf('.') : row.title.length;
+  const name = recentWindowName(row);
+  const prefix = row.sharedPrefix ?? name;
   const label = (
     <span className={`btm-mono flex min-w-0 text-primary ${inline ? 'max-w-[65%] shrink-0' : ''}`} data-recent-tag>
-      <span ref={nameRef} className="truncate">
-        {row.title.slice(0, split)}
+      <span className="flex min-w-0">
+        <span ref={nameRef} className="truncate">
+          {prefix}
+        </span>
+        {row.sharedPrefix && (
+          <span className="max-w-[calc(100%-5ch)] shrink-0 truncate" data-recent-distinct>
+            {name.slice(prefix.length)}
+          </span>
+        )}
       </span>
       {row.place.kind === 'pane' && (
         <span className="shrink-0" data-recent-pane>
-          {row.title.slice(split)}
+          {row.title.slice(name.length)}
         </span>
       )}
     </span>

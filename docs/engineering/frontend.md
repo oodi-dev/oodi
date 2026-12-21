@@ -430,7 +430,9 @@ whichever is most recent, else the URL's place, listed first until
 recorded); the nav lists 7 of that (`navPlaces`) with the current one
 selected, and Go to's empty query all of it, opening on the same one. Windows and
 panes lead with the mono window name. The pane's `.N` stays visible when
-the name truncates. Inline, the window label takes up to 65% of the row
+the name truncates. When window names share a long prefix, Recent truncates
+that part first so the differing text stays visible. Inline, the window
+label takes up to 65% of the row
 and its `Tooltip` shows the full label. The session context beside it can
 also truncate. In the rail menu, the context sits below the label. If either
 line truncates, one `Tooltip` shows both in full. Session rows say “session”.

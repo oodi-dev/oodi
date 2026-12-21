@@ -7,6 +7,7 @@ import {
   openedSessionShows,
   recentPlaces,
   recentRows,
+  recentWindowName,
   visitedPlace,
   visitRecorder,
   withCurrent,
@@ -273,6 +274,19 @@ describe('recorder', () => {
 });
 
 describe('rows', () => {
+  test('shared prefixes compare window names without pane numbers', () => {
+    const sessions = [session('s', 'project', [
+      win('w1', 'project.1-dashboard', [pane('p1')]),
+      win('w2', 'project.1-reports', [pane('p2')]),
+    ])];
+    const ladder = createLadder({ ...state, allSessions: sessions });
+    const places: Place[] = [{ kind: 'window', id: 'w1' }, { kind: 'pane', id: 'p1' }, { kind: 'pane', id: 'p2' }];
+    const rows = recentRows(places, ladder, { ...data, sessions });
+    expect(rows.map(recentWindowName)).toEqual([':project.1-dashboard', ':project.1-dashboard', ':project.1-reports']);
+    expect(rows.map((row) => row.sharedPrefix)).toEqual(Array(3).fill(':project.1-'));
+    expect(recentRows(places.slice(0, 2), ladder, { ...data, sessions }).every((row) => !row.sharedPrefix)).toBe(true);
+  });
+
   test('window and pane names lead their session context', () => {
     const rows = recentRows(
       [
