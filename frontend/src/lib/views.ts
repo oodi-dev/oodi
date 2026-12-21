@@ -14,6 +14,8 @@ export interface AgentsRoute {
   workspaceId?: number | null;
   /** The epic `/agents/epics/:id` selects. */
   epicId?: number | null;
+  /** The session `/agents/sessions/:name` selects, by name as `/s/:name`. */
+  sessionName?: string | null;
 }
 
 export const AGENTS_PATH = '/agents';
@@ -22,6 +24,14 @@ export const isAgentsPath = (pathname: string) => pathname === AGENTS_PATH || pa
 
 /** The tab and task, epic, or workspace an Agents path shows; null for other paths and unknown ones. */
 export function parseAgentsPath(pathname: string): AgentsRoute | null {
+  const session = /^\/agents\/sessions\/([^/]+)\/?$/.exec(pathname);
+  if (session) {
+    try {
+      return { tab: 'sessions', taskId: null, sessionName: decodeURIComponent(session[1]) };
+    } catch {
+      return null;
+    }
+  }
   const match = /^\/agents\/(needs-you|epics|tasks|workspaces|sessions|live|usage)(?:\/(\d+))?\/?$/.exec(pathname);
   if (!match) return null;
   const tab = match[1] as AgentsTab;
@@ -93,6 +103,29 @@ export function sessionPath(session: SessionState): string {
   const win = session.windows[session.active_window];
   const base = `/s/${encodeURIComponent(session.name)}`;
   return win ? `${base}/w/${encodeURIComponent(win.name)}` : base;
+}
+
+/**
+ * Keeps this tab's remembered sessions (`oodi-last-session`, `oodi-prev-session`,
+ * stored by name with their `-id`) under their current names, as a rename
+ * elsewhere (the Sessions page) changes them, perhaps to a name the server made
+ * unique. One known only by name gets its ID.
+ */
+export function followRenames(sessions: SessionState[]) {
+  try {
+    for (const key of ['oodi-last-session', 'oodi-prev-session']) {
+      const name = sessionStorage.getItem(key);
+      const byId = sessions.find((s) => s.id === sessionStorage.getItem(`${key}-id`));
+      if (byId) {
+        if (byId.name !== name) sessionStorage.setItem(key, byId.name);
+        continue;
+      }
+      const byName = sessions.find((s) => s.name === name);
+      if (byName) sessionStorage.setItem(`${key}-id`, byName.id);
+    }
+  } catch {
+    // Storage may be unavailable.
+  }
 }
 
 /** This tab's last session, else the previous one, else the most recently used. */

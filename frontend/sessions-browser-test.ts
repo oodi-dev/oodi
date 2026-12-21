@@ -60,14 +60,16 @@ const sessions = (page: Page) =>
 const named = async (page: Page, name: string) => (await sessions(page)).find((s) => s.name === name);
 /** The session's cards, by name, in each group's order. */
 const groupCards = (page: Page) =>
-  page.locator('[data-session-group]').evaluateAll((groups) =>
-    groups.map((group) => [
-      group.getAttribute('data-session-group'),
-      [...group.querySelectorAll('[data-session-card]')].map(
-        (card) => card.querySelector('.btm-mono')?.textContent ?? '',
-      ),
-    ]),
-  );
+  page
+    .locator('[data-session-group]')
+    .evaluateAll((groups) =>
+      groups.map((group) => [
+        group.getAttribute('data-session-group'),
+        [...group.querySelectorAll('[data-session-card]')].map(
+          (card) => card.querySelector('.btm-mono')?.textContent ?? '',
+        ),
+      ]),
+    );
 const card = (page: Page, id: string) => page.locator(`[data-session-card="${id}"]`);
 const focusedWindow = (page: Page) =>
   page.evaluate(() => document.activeElement?.getAttribute('data-session-window') ?? null);
@@ -154,7 +156,10 @@ try {
     ]);
     const proj = (await named(page, 'proj'))!;
     await card(page, proj.id).locator('[data-session-meta]').filter({ hasText: /W1/ }).waitFor();
-    await card(page, alpha.id).locator('[data-session-meta]').filter({ hasText: /^2 windows/ }).waitFor();
+    await card(page, alpha.id)
+      .locator('[data-session-meta]')
+      .filter({ hasText: /^2 windows/ })
+      .waitFor();
     // Monochrome: no gradient tiles.
     const gradients = await page
       .locator('#agents-sessions *')
@@ -177,7 +182,14 @@ try {
   });
 
   await step('arrows move between windows and cards; Enter opens', async () => {
-    await expectAgentsHints(page, ['up: cards', 'left: windows', 'enter: open', 'n: new session', 'm: rename', 'x: kill']);
+    await expectAgentsHints(page, [
+      'up: cards',
+      'left: windows',
+      'enter: open',
+      'n: new session',
+      'm: rename',
+      'x: kill',
+    ]);
     const actions = await expectActionKeys(page);
     assert(actions.includes('session-open'), `${actions}`);
     // The first card's active window has focus.
@@ -222,8 +234,42 @@ try {
     await page.waitForURL(/\/s\/beta\/w\/[^/]+$/);
   });
 
-  await step('rename and kill from the menu or keys, and new session', async () => {
+  await step('a closed menu gives the keyboard back to its card', async () => {
     await openSessions(page);
+    const beta = (await named(page, 'beta'))!;
+    const proj = (await named(page, 'proj'))!;
+    await card(page, beta.id).locator('[data-session-actions]').click();
+    await page.getByRole('menuitem', { name: /Kill/ }).waitFor();
+    await pressKey(page, 'Escape');
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      beta.windows[0].id,
+    );
+    // Keys work at once: on into the next card, and n.
+    await pressKey(page, 'ArrowRight');
+    assert.equal(await focusedWindow(page), proj.windows[0].id);
+    await pressKey(page, 'n');
+    const fresh = page.getByRole('dialog', { name: 'New session' });
+    await fresh.getByRole('textbox', { name: 'Name' }).fill('delta');
+    await page.keyboard.press('Enter');
+    await fresh.waitFor({ state: 'hidden' });
+    const delta = (await poll(async () => await named(page, 'delta'), { message: 'never created' }))!;
+    await card(page, delta.id).waitFor();
+    // Back on the selection.
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      proj.windows[0].id,
+    );
+    // The header's button opens the same prompt.
+    await page.locator('[data-agents-view]').getByRole('button', { name: 'New session', exact: true }).click();
+    await page.getByRole('dialog', { name: 'New session' }).waitFor();
+    await pressKey(page, 'Escape');
+  });
+
+  await step('rename from the menu; a system session has none', async () => {
     const beta = (await named(page, 'beta'))!;
     await card(page, beta.id).locator('[data-session-actions]').click();
     await page.getByRole('menuitem', { name: /Rename/ }).click();
@@ -232,60 +278,138 @@ try {
     await page.keyboard.press('Enter');
     await prompt.waitFor({ state: 'hidden' });
     await poll(async () => !!(await named(page, 'gamma')), { message: 'never renamed' });
-    // The page stays.
+    // The page stays, its keyboard on the card.
     assert.match(page.url(), /\/agents\/sessions$/);
     await card(page, beta.id).locator('.btm-mono').filter({ hasText: 'gamma' }).waitFor();
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      beta.windows[0].id,
+    );
 
-    // A system session's menu offers no rename, nor does its key.
     const system = (await sessions(page)).find((s) => s.owner)!;
     await card(page, system.id).locator('[data-session-actions]').click();
     await page.getByRole('menuitem', { name: /Kill/ }).waitFor();
     assert.equal(await page.getByRole('menuitem', { name: /Rename/ }).count(), 0);
-    await page.keyboard.press('Escape');
-    await settled(page);
+    await pressKey(page, 'Escape');
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      system.windows[0].id,
+    );
+    await pressKey(page, 'm');
+    assert.equal(await page.getByRole('dialog', { name: 'Rename session' }).count(), 0);
+  });
 
-    // x asks first, about the focused session.
-    await card(page, beta.id).locator('[data-session-window]').first().focus();
-    await settled(page);
-    await pressKey(page, 'x');
+  await step('kill asks about the session as it is now', async () => {
+    const gamma = (await named(page, 'gamma'))!;
+    // Not the first card: canceling stays on it.
+    await card(page, gamma.id).locator('[data-session-actions]').click();
+    await page.getByRole('menuitem', { name: /Kill/ }).click();
     const confirm = page.getByRole('alertdialog', { name: 'Kill session "gamma"?' });
-    await confirm.getByText('anything running in them stops').waitFor();
+    await confirm.getByText('Its window and pane close').waitFor();
+    await command(page, { type: 'create_window', session_id: gamma.id });
+    await confirm.getByText('Its 2 windows and 2 panes close').waitFor();
     await pressKey(page, 'n');
     await confirm.waitFor({ state: 'hidden' });
     assert(await named(page, 'gamma'), 'n kept it');
+    await waitForAsync(
+      page,
+      (id) =>
+        !!document.activeElement?.closest(`[data-session-card="${id}"]`)?.matches('[data-session-card]') &&
+        !!document.activeElement?.matches('[data-session-window]'),
+      gamma.id,
+    );
+    // x on the focused card; y kills it.
     await pressKey(page, 'x');
     await confirm.waitFor();
     await pressKey(page, 'y');
     await poll(async () => !(await named(page, 'gamma')), { message: 'never killed' });
-    await card(page, beta.id).waitFor({ state: 'detached' });
+    await card(page, gamma.id).waitFor({ state: 'detached' });
     // The selection moves on, and keys still work.
     await page.locator('[data-session-window]:focus').waitFor();
 
-    await pressKey(page, 'n');
-    const fresh = page.getByRole('dialog', { name: 'New session' });
-    await fresh.getByRole('textbox', { name: 'Name' }).fill('delta');
+    // A confirmation whose session goes closes.
+    const delta = (await named(page, 'delta'))!;
+    await card(page, delta.id).locator('[data-session-actions]').click();
+    await page.getByRole('menuitem', { name: /Kill/ }).click();
+    const gone = page.getByRole('alertdialog', { name: 'Kill session "delta"?' });
+    await gone.waitFor();
+    await command(page, { type: 'kill_session', id: delta.id });
+    await gone.waitFor({ state: 'hidden' });
+    await page.locator('[data-session-window]:focus').waitFor();
+  });
+
+  await step('renaming the session shown last keeps it remembered', async () => {
+    await go(page, `/s/0/w/${encodeURIComponent((await named(page, '0'))!.windows[0].name)}`);
+    await page.waitForURL(/\/s\/0\//);
+    await settled(page);
+    await go(page, `/s/alpha/w/${encodeURIComponent(alpha.windows[0].name)}`);
+    await page.waitForURL(/\/s\/alpha\//);
+    await settled(page);
+    await openSessions(page);
+    assert(await focusMatches(page, `[data-session-card="${alpha.id}"] [data-session-window]`), 'not on alpha');
+    await pressKey(page, 'm');
+    const prompt = page.getByRole('dialog', { name: 'Rename session' });
+    await prompt.getByRole('textbox', { name: 'Name' }).fill('zulu');
     await page.keyboard.press('Enter');
-    await fresh.waitFor({ state: 'hidden' });
-    const delta = (await poll(async () => await named(page, 'delta'), { message: 'never created' }))!;
-    await card(page, delta.id).waitFor();
-    // The header's button opens the same prompt.
-    await page.locator('[data-agents-view]').getByRole('button', { name: 'New session', exact: true }).click();
-    await page.getByRole('dialog', { name: 'New session' }).waitFor();
-    await page.keyboard.press('Escape');
+    await prompt.waitFor({ state: 'hidden' });
+    await poll(async () => !!(await named(page, 'zulu')), { message: 'never renamed' });
+    assert.match(page.url(), /\/agents\/sessions$/);
+    // Panes goes back to it, and so does the page.
+    const panes = page.locator('.btm-side-nav a[href^="/s/"]').first();
+    await waitForAsync(page, () => !!document.querySelector('.btm-side-nav a[href^="/s/zulu/"]'));
+    await panes.click();
+    await page.waitForURL(/\/s\/zulu\/w\//);
+    await openSessions(page);
+    assert(await focusMatches(page, `[data-session-card="${alpha.id}"] [data-session-window]`), 'not on alpha');
+  });
+
+  await step('the ladder’s route selects its session', async () => {
+    const proj = (await named(page, 'proj'))!;
+    await go(page, '/agents/sessions/proj');
+    await page.waitForURL(/\/agents\/sessions\/proj$/);
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      proj.windows[proj.active_window].id,
+    );
+    assert.equal(await page.locator('[data-agents-title]').textContent(), 'Sessions');
+    // From the Panes view too, by an encoded name.
+    await command(page, { type: 'create_session', name: 'two words' });
+    const two = (await named(page, 'two words'))!;
+    await go(page, '/s/0');
+    await page.waitForURL(/\/s\/0/);
+    await go(page, `/agents/sessions/${encodeURIComponent('two words')}`);
+    await waitForAsync(
+      page,
+      (id) => document.activeElement?.getAttribute('data-session-window') === id,
+      two.windows[0].id,
+    );
   });
 
   await step('narrow screens stack the cards in one column', async () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await settled(page);
-    const boxes = await page.locator('[data-session-card]').evaluateAll((cards) =>
-      cards.map((card) => card.getBoundingClientRect().left),
-    );
+    const boxes = await page
+      .locator('[data-session-card]')
+      .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().left));
     assert.equal(new Set(boxes).size, 1, `cards at ${boxes}`);
     const panel = page.locator('#agents-sessions [data-agent-section]');
-    assert(
-      await panel.evaluate((el) => el.scrollWidth <= el.clientWidth),
-      'the page scrolls sideways',
+    assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the page scrolls sideways');
+    // Here too, a closed menu gives the keyboard back.
+    const zulu = (await named(page, 'zulu'))!;
+    await card(page, zulu.id).locator('[data-session-actions]').click();
+    await page.getByRole('menuitem', { name: /Kill/ }).waitFor();
+    await pressKey(page, 'Escape');
+    await waitForAsync(
+      page,
+      (id) => !!document.activeElement?.matches(`[data-session-card="${id}"] [data-session-window]`),
+      zulu.id,
     );
+    const from = await focusedWindow(page);
+    await pressKey(page, 'ArrowLeft');
+    assert.notEqual(await focusedWindow(page), from);
   });
 
   assert.deepEqual(errors, []);

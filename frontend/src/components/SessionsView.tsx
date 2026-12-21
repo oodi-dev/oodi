@@ -33,6 +33,8 @@ import { WindowThumbnail } from './WindowThumbnail';
 
 interface Props {
   send: (msg: ClientMessage) => void;
+  /** The session the route names (`/agents/sessions/<name>`), selected as it changes. */
+  selectedName: string | null;
 }
 
 /** Thumbnails per card; the row lists every window. */
@@ -45,12 +47,15 @@ interface Selection {
 }
 
 interface SessionsCtx {
-  /** The selected session and window, as they are now. */
-  session: SessionState | undefined;
+  /** The selected session and window, by ID: a card's menu names its own session. */
+  sessionId: string | null;
   windowId: string | null;
-  /** Sessions on the server, as the last one can't be killed. */
-  count: number;
+  /** Sessions as they are now, which actions read theirs from; the last one can't be killed. */
+  sessions: SessionState[];
 }
+
+/** The context's session, as it is now. */
+const sessionOf = (ctx: SessionsCtx) => ctx.sessions.find((s) => s.id === ctx.sessionId);
 
 /** "window", "3 windows". */
 const count = (n: number, noun: string) => (n === 1 ? noun : `${n} ${noun}s`);
@@ -64,7 +69,7 @@ export function newSession() {
  * The Sessions page: a card per session with its windows and their live
  * thumbnails, grouped by what owns it. Keys move between windows and cards.
  */
-export function SessionsView({ send }: Props) {
+export function SessionsView({ send, selectedName }: Props) {
   const navigate = useNavigate();
   const allSessions = useStore((s) => s.allSessions);
   const workspaces = useStore((s) => s.workspaces);
@@ -110,8 +115,10 @@ export function SessionsView({ send }: Props) {
 
   // The selection, while its session lasts; else the first card's active window. It starts on the window
   // shown last, as the Live page does.
+  // A session the route names comes first.
   const [selection, setSelection] = useState<Selection | null>(() => {
-    const last = useStore.getState().allSessions.find((s) => s.name === sessionStorage.getItem('oodi-last-session'));
+    const name = selectedName ?? sessionStorage.getItem('oodi-last-session');
+    const last = useStore.getState().allSessions.find((s) => s.name === name);
     const win = last?.windows[last.active_window];
     return last && win ? { sessionId: last.id, windowId: win.id } : null;
   });
@@ -135,6 +142,15 @@ export function SessionsView({ send }: Props) {
     button?.focus();
     button?.closest('[data-session-card]')?.scrollIntoView({ block: 'nearest' });
   };
+  // A route naming another session (the ladder's "up" from it) selects it, once it's listed.
+  const routed = useRef(selectedName);
+  useEffect(() => {
+    if (!selectedName || routed.current === selectedName) return;
+    const session = cards.find((s) => s.name === selectedName);
+    if (!session) return;
+    routed.current = selectedName;
+    selectWindow(session, activeWindowId(session));
+  });
   // The view taking focus back (after a dialog, or a page picked in the nav) gives it to the selection.
   const selectedRef = useRef(selectedWindowId);
   selectedRef.current = selectedWindowId;
@@ -181,7 +197,7 @@ export function SessionsView({ send }: Props) {
   };
   // Left and right go through the windows, on into the next or previous card.
   const stepWindow = (by: 1 | -1) => (ctx: SessionsCtx) => {
-    const session = ctx.session!;
+    const session = sessionOf(ctx)!;
     const ordered = orderedWindows(session).map(({ win }) => win.id);
     const at = ordered.indexOf(ctx.windowId ?? '');
     const next = ordered[at + by];
@@ -192,7 +208,8 @@ export function SessionsView({ send }: Props) {
     selectWindow(card, by > 0 ? theirs[0] : theirs[theirs.length - 1]);
   };
   const stepCard = (down: boolean) => (ctx: SessionsCtx) => {
-    const at = cardAt(ctx.session!);
+    const session = sessionOf(ctx)!;
+    const at = cardAt(session);
     const to =
       at &&
       cardBelow(
@@ -201,12 +218,13 @@ export function SessionsView({ send }: Props) {
         at,
         down,
       );
-    const card = to ? groups[to.group][1][to.index] : ctx.session!;
-    selectWindow(card, card === ctx.session ? ctx.windowId : activeWindowId(card));
+    const card = to ? groups[to.group][1][to.index] : session;
+    selectWindow(card, card === session ? ctx.windowId : activeWindowId(card));
   };
 
-  const ctx: SessionsCtx = { session: selectedSession, windowId: selectedWindowId, count: allSessions.length };
-  const some = (ctx: SessionsCtx) => !!ctx.session;
+  // The selection's session from the listed cards, to compare by identity.
+  const ctx: SessionsCtx = { sessionId: selectedSession?.id ?? null, windowId: selectedWindowId, sessions: cards };
+  const some = (ctx: SessionsCtx) => !!sessionOf(ctx);
   const table: PageKeyTable<SessionsCtx> = [
     // One section: Tab goes on to the next page, as past other pages' last section.
     { action: 'next-section', keys: ['tab'], label: 'next page', run: () => host?.cyclePage(1) },
@@ -251,7 +269,7 @@ export function SessionsView({ send }: Props) {
         // Another control (the menu) presses itself.
         const target = e?.target as Element | undefined;
         if (target?.closest('button, a[href]') && !target.closest('[data-session-window]')) return false;
-        openWindow(ctx.session!, ctx.windowId);
+        openWindow(sessionOf(ctx)!, ctx.windowId);
       },
     },
     { action: 'session-new', keys: ['n'], label: 'new session', run: newSession },
@@ -260,22 +278,23 @@ export function SessionsView({ send }: Props) {
       keys: ['m'],
       label: 'rename',
       // oodi names an epic's session.
-      when: (ctx) => !!ctx.session && !ctx.session.owner,
+      when: (ctx) => !!sessionOf(ctx) && !sessionOf(ctx)!.owner,
       run: (ctx) =>
         useStore.getState().setOverlay({
           mode: 'prompt',
-          value: ctx.session!.name,
+          value: sessionOf(ctx)!.name,
           action: 'rename-session',
-          targetSessionId: ctx.session!.id,
+          targetSessionId: ctx.sessionId!,
         }),
     },
     {
       action: 'session-kill',
       keys: ['x'],
       label: 'kill',
-      when: (ctx) => !!ctx.session && ctx.count > 1,
+      // Read as it is now: the confirmation follows its windows, and closes once it's gone.
+      when: (ctx) => !!sessionOf(ctx) && ctx.sessions.length > 1,
       confirm: (ctx) => {
-        const session = ctx.session!;
+        const session = sessionOf(ctx)!;
         const panes = session.windows.flatMap((win) => win.panes).length;
         return {
           title: `Kill session "${session.name}"?`,
@@ -284,22 +303,34 @@ export function SessionsView({ send }: Props) {
           subject: session.id,
         };
       },
-      run: (ctx) => send({ type: 'kill_session', id: ctx.session!.id }),
+      run: (ctx) => send({ type: 'kill_session', id: ctx.sessionId! }),
     },
   ];
-  const keys = usePageKeys(table, ctx, {
-    register: true,
-    fallback: () => {
-      const first = cards[0];
-      if (first) selectWindow(first, activeWindowId(first));
-      else host?.focusView();
-    },
-  });
+  // After a confirmation, the view, which hands focus to the selection: the card whose menu or key asked.
+  const keys = usePageKeys(table, ctx, { register: true, refocus: 'view' });
+  /** Selects a card for its menu: its selected window, else its active one. */
+  const selectCard = (session: SessionState) => {
+    if (selection?.sessionId !== session.id) {
+      const windowId = activeWindowId(session);
+      if (windowId) setSelection({ sessionId: session.id, windowId });
+    }
+  };
+  /** A closed menu gives its trigger's focus to the selection, unless a dialog it opened took it. */
+  const menuClosed = () =>
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active === document.body || active?.closest('[data-session-actions]'))
+        windowButton(selectedRef.current)?.focus({ preventScroll: true });
+    });
 
   return (
-    <div
+    <VStack
       ref={rootRef}
-      className="h-full min-h-0 overflow-auto p-4"
+      height="100%"
+      minHeight={0}
+      isScrollable
+      padding={4}
+      gap={5}
       data-agent-section="sessions"
       onFocus={(e) => {
         const target = e.target as Element;
@@ -321,126 +352,121 @@ export function SessionsView({ send }: Props) {
       }}
     >
       {keys.confirm}
-      <VStack gap={5}>
-        {groups.map(([group, members]) => (
-          <VStack key={group} gap={2} data-session-group={group}>
-            <HStack gap={2} vAlign="center">
-              <Text type="label">{SESSION_GROUP_LABELS[group]}</Text>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {members.length}
-              </Text>
-            </HStack>
-            <Grid columns={{ minWidth: 300 }} gap={3} data-session-grid>
-              {members.map((session) => {
-                const ordered = orderedWindows(session).map(({ win, index }) => ({ ...win, index }));
-                const active = activeWindowId(session);
-                const numbers = ordered.flatMap((win) => {
-                  const ws = workspaceOf.get(win.id);
-                  return ws === undefined ? [] : [`W${ws}`];
-                });
-                const used = lastUsed[session.id];
-                const meta = [
-                  windowCount(session.windows.length),
-                  numbers.length ? numbers.join(' ') : null,
-                  used ? formatAgo(used, now) : null,
-                ].filter(Boolean);
-                // What the menu offers: oodi names an epic's session, and the last session stays.
-                const actions = [
-                  !session.owner && {
-                    id: 'session-rename',
-                    label: 'Rename',
-                    icon: <Pencil />,
-                    endContent: <Kbd keys="m" />,
-                    onClick: () => keys.run('session-rename', { session }),
-                  },
-                  allSessions.length > 1 && {
-                    id: 'session-kill',
-                    label: 'Kill',
-                    icon: <Trash2 />,
-                    variant: 'destructive' as const,
-                    endContent: <Kbd keys="x" />,
-                    onClick: () => keys.run('session-kill', { session }),
-                  },
-                ].filter((item) => !!item);
-                return (
-                  <div
-                    key={session.id}
-                    data-session-card={session.id}
-                    data-agent-action="session-open"
-                    className="min-w-0"
-                  >
-                    <ClickableCard
-                      label={`Open ${session.name}`}
-                      padding={3}
-                      onClick={() => openWindow(session, active)}
-                    >
-                      <VStack gap={2}>
-                        <HStack gap={2} vAlign="center" className="min-w-0">
-                          <Text weight="medium" maxLines={1} className="btm-mono min-w-0">
-                            {session.name}
-                          </Text>
-                          <Text
-                            type="supporting"
-                            color="secondary"
-                            hasTabularNumbers
-                            maxLines={1}
-                            className="ms-auto min-w-0 shrink"
-                            data-session-meta
-                          >
-                            {meta.join(' · ')}
-                          </Text>
-                          {actions.length > 0 && (
-                            <DropdownMenu
-                              alignment="end"
-                              hasChevron={false}
-                              renderTrigger={(trigger) => (
-                                <IconButton
-                                  {...trigger}
-                                  label="Session actions"
-                                  tooltip="Session actions"
-                                  icon={<Ellipsis />}
-                                  variant="ghost"
-                                  size="sm"
-                                  className="shrink-0"
-                                  data-session-actions
-                                  // Its items are the card's actions, each with its key.
-                                  data-agent-actions
-                                />
-                              )}
-                              items={actions}
-                            />
-                          )}
-                        </HStack>
-                        <HStack gap={1} wrap="wrap" className="min-w-0" data-session-windows>
-                          {ordered.map((win) => (
-                            <Button
-                              key={win.id}
-                              label={`${win.index} ${win.name}`}
-                              aria-label={`${session.name} › ${win.name}`}
-                              variant={win.id === active ? 'secondary' : 'ghost'}
-                              size="sm"
-                              className="btm-mono min-w-0"
-                              data-session-window={win.id}
-                              data-active-window={win.id === active || undefined}
-                              onClick={() => openWindow(session, win.id)}
-                            />
-                          ))}
-                        </HStack>
-                        <Thumbnails
-                          windows={thumbnailWindows(ordered, active, MAX_THUMBNAILS)}
-                          ready={mirrorsReady}
-                          onOpen={(windowId, paneId) => openWindow(session, windowId, paneId)}
-                        />
-                      </VStack>
-                    </ClickableCard>
-                  </div>
-                );
-              })}
-            </Grid>
-          </VStack>
-        ))}
-      </VStack>
-    </div>
+      {groups.map(([group, members]) => (
+        <VStack key={group} gap={2} data-session-group={group}>
+          <HStack gap={2} vAlign="center">
+            <Text type="label">{SESSION_GROUP_LABELS[group]}</Text>
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {members.length}
+            </Text>
+          </HStack>
+          <Grid columns={{ minWidth: 300 }} gap={3} data-session-grid>
+            {members.map((session) => {
+              const ordered = orderedWindows(session).map(({ win, index }) => ({ ...win, index }));
+              const active = activeWindowId(session);
+              const numbers = ordered.flatMap((win) => {
+                const ws = workspaceOf.get(win.id);
+                return ws === undefined ? [] : [`W${ws}`];
+              });
+              const used = lastUsed[session.id];
+              const meta = [
+                windowCount(session.windows.length),
+                numbers.length ? numbers.join(' ') : null,
+                used ? formatAgo(used, now) : null,
+              ].filter(Boolean);
+              // What the menu offers: oodi names an epic's session, and the last session stays.
+              const actions = [
+                !session.owner && {
+                  id: 'session-rename',
+                  label: 'Rename',
+                  icon: <Pencil />,
+                  endContent: <Kbd keys="m" />,
+                  onClick: () => keys.run('session-rename', { sessionId: session.id }),
+                },
+                allSessions.length > 1 && {
+                  id: 'session-kill',
+                  label: 'Kill',
+                  icon: <Trash2 />,
+                  variant: 'destructive' as const,
+                  endContent: <Kbd keys="x" />,
+                  onClick: () => keys.run('session-kill', { sessionId: session.id }),
+                },
+              ].filter((item) => !!item);
+              return (
+                <div
+                  key={session.id}
+                  data-session-card={session.id}
+                  data-agent-action="session-open"
+                  className="min-w-0"
+                >
+                  <ClickableCard label={`Open ${session.name}`} padding={3} onClick={() => openWindow(session, active)}>
+                    <VStack gap={2}>
+                      <HStack gap={2} vAlign="center" className="min-w-0">
+                        <Text weight="medium" maxLines={1} className="btm-mono min-w-0">
+                          {session.name}
+                        </Text>
+                        <Text
+                          type="supporting"
+                          color="secondary"
+                          hasTabularNumbers
+                          maxLines={1}
+                          className="ms-auto min-w-0 shrink"
+                          data-session-meta
+                        >
+                          {meta.join(' · ')}
+                        </Text>
+                        {actions.length > 0 && (
+                          <DropdownMenu
+                            alignment="end"
+                            hasChevron={false}
+                            onOpenChange={(open) => (open ? selectCard(session) : menuClosed())}
+                            renderTrigger={(trigger) => (
+                              <IconButton
+                                {...trigger}
+                                label="Session actions"
+                                tooltip="Session actions"
+                                icon={<Ellipsis />}
+                                variant="ghost"
+                                size="sm"
+                                className="shrink-0"
+                                data-session-actions
+                                // Its items are the card's actions, each with its key.
+                                data-agent-actions
+                              />
+                            )}
+                            items={actions}
+                          />
+                        )}
+                      </HStack>
+                      <HStack gap={1} wrap="wrap" className="min-w-0" data-session-windows>
+                        {ordered.map((win) => (
+                          <Button
+                            key={win.id}
+                            label={`${win.index} ${win.name}`}
+                            aria-label={`${session.name} › ${win.name}`}
+                            variant={win.id === active ? 'secondary' : 'ghost'}
+                            size="sm"
+                            className="btm-mono min-w-0"
+                            data-session-window={win.id}
+                            data-active-window={win.id === active || undefined}
+                            onClick={() => openWindow(session, win.id)}
+                          />
+                        ))}
+                      </HStack>
+                      <Thumbnails
+                        windows={thumbnailWindows(ordered, active, MAX_THUMBNAILS)}
+                        ready={mirrorsReady}
+                        onOpen={(windowId, paneId) => openWindow(session, windowId, paneId)}
+                      />
+                    </VStack>
+                  </ClickableCard>
+                </div>
+              );
+            })}
+          </Grid>
+        </VStack>
+      ))}
+    </VStack>
   );
 }
 

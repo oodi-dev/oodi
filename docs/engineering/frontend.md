@@ -343,7 +343,8 @@ a drawer (`navDrawer`, landscape phones too); pressing one focuses the view
 first, so its handler gets the key.
 
 The Sessions page (`SessionsView.tsx`, `lib/sessionsPage.ts`) is where
-sessions go once the nav stops listing them (E38). A `ClickableCard` per
+sessions go once the nav stops listing them (E38). `/agents/sessions/<name>`
+selects that session's card, by name as `/s/<name>`. A `ClickableCard` per
 session holds its window buttons and, in `Thumbnails`, `WindowThumbnail`s of
 up to four windows (the active one always), whose `mirror=1` sockets connect
 once the card first scrolls into view and close with the page, which mounts
@@ -353,12 +354,19 @@ workspaces, the rest Yours, each in `sortSessions` order. The selection is
 a window, shown by focus on its button: arrows move it (`cardBelow` keeps
 the column across the groups' grids, read from the grid's computed
 columns), the view taking focus back hands it to the selection, and the
-page opens on the last shown session's active window. "Last used" is
+page opens on the last shown session's active window. A card's menu selects
+its card, and closing it, or a confirmation it opened, gives focus back to
+that window unless a dialog took it. Its actions get the session's ID, and
+read the session as it is now, so a confirmation follows its windows and
+closes once it's gone (`usePageKeys` refocuses then as on a refusal). "Last used" is
 per browser: `recordSessionUse` in `sessionMru.ts` stamps a session when it
 shows and when it stops showing. Monochrome: no gradient tiles, and the
 active window is the `secondary` button among `ghost` ones. Renaming from
 the page keeps the route (`Overlay` follows the shown session only outside
-the Agents view).
+the Agents view). The tab's remembered sessions (`oodi-last-session`,
+`oodi-prev-session`) keep their IDs (`-id`), and `followRenames`
+(`lib/views.ts`) renames them as each session list arrives, before it
+renders, so Panes and `last-session` follow a rename made elsewhere.
 
 In team mode, `AccountMenu` (avatar and account menu) tops the side nav, in
 `SideNav`'s `header` slot. Without room for the list it moves into the

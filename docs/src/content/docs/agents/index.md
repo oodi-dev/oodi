@@ -264,6 +264,7 @@ can bookmark one:
 | `/agents/workspaces`      | The workspace list                 |
 | `/agents/workspaces/<id>` | One workspace                      |
 | `/agents/sessions`   | Sessions                                |
+| `/agents/sessions/<name>` | Sessions, with that session selected |
 | `/agents/live`       | Live panes                              |
 | `/agents/usage`      | Usage and plan limits                   |
 | `/agents`            | The page you showed last (Tasks at first) |

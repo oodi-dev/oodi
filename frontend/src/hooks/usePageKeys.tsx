@@ -175,12 +175,6 @@ export function usePageKeys<C>(
   const scoped = asking && ({ ...ctx, ...asking.overrides } as C);
   const spec = entry?.confirm && scoped && applies(entry, scoped) ? entry.confirm(scoped) : null;
   const shownSpec = spec && spec.subject === asking?.subject ? spec : null;
-  useEffect(() => {
-    if (!asking || shownSpec) return;
-    // Its subject went away.
-    asked.current = false;
-    setAsking(null);
-  }, [asking, shownSpec]);
   const close = useCallback(() => {
     // Once: Escape may close it both by key and by the dialog's cancel.
     if (!asked.current) return;
@@ -196,6 +190,10 @@ export function usePageKeys<C>(
       else host?.focusView();
     });
   }, [host, refocus]);
+  useEffect(() => {
+    // Its subject went away: closed, with focus given back as on a refusal.
+    if (asking && !shownSpec) close();
+  }, [asking, shownSpec, close]);
   const confirm = (
     <ConfirmDialog
       spec={shownSpec}

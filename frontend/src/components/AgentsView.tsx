@@ -358,12 +358,14 @@ export function AgentsView({ route, send, request }: Props) {
     (route.tab !== lastRoute.tab ||
       route.taskId !== lastRoute.taskId ||
       (route.workspaceId ?? null) !== (lastRoute.workspaceId ?? null) ||
-      (route.epicId ?? null) !== (lastRoute.epicId ?? null))
+      (route.epicId ?? null) !== (lastRoute.epicId ?? null) ||
+      (route.sessionName ?? null) !== (lastRoute.sessionName ?? null))
   )
     setLastRoute(route);
   const { tab: view, taskId } = route ?? lastRoute;
   const workspaceId = (route ?? lastRoute).workspaceId ?? null;
   const epicId = (route ?? lastRoute).epicId ?? null;
+  const sessionName = (route ?? lastRoute).sessionName ?? null;
   const allSessions = useStore((s) => s.allSessions);
   const agentPanes = useStore((s) => s.agentPanes);
   const telemetry = useStore((s) => s.agentTelemetry);
@@ -1622,7 +1624,7 @@ export function AgentsView({ route, send, request }: Props) {
               )}
               {view === 'sessions' && open && (
                 <VStack id="agents-sessions" data-tab-panel role="region" aria-label="Sessions" className="h-full">
-                  <SessionsView send={send} />
+                  <SessionsView send={send} selectedName={sessionName} />
                 </VStack>
               )}
               {view === 'usage' && open && (

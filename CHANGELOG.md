@@ -15,7 +15,8 @@ actions, saved state, and API types can change in any release.
   sessions, those holding task and workspace windows, and system sessions.
   Click a window or thumbnail to open it, or the card for its active window.
   Arrow keys move between windows and cards, and the card's menu or `m` and
-  `x` rename and kill. The unbound `agents-sessions` action opens it.
+  `x` rename and kill. The unbound `agents-sessions` action opens it
+  ([#542](https://github.com/oodi-dev/oodi/pull/542)).
 
 ## [0.0.260] - 2026-12-21
 

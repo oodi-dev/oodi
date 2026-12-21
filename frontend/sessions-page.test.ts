@@ -10,6 +10,7 @@ import {
   windowCount,
   workspaceWindows,
 } from './src/lib/sessionsPage';
+import { parseAgentsPath } from './src/lib/views';
 
 const win = (id: string) => ({ id, name: id }) as SessionState['windows'][number];
 const session = (id: string, windows: string[], owner: SessionState['owner'] = null) =>
@@ -68,4 +69,11 @@ test('counts and times read briefly', () => {
   expect(formatAgo(now - 5 * 60_000, now)).toBe('5m');
   expect(formatAgo(now - 3 * 3_600_000, now)).toBe('3h');
   expect(formatAgo(now - 2 * 86_400_000, now)).toBe('2d');
+});
+
+test('the page’s route may name a session', () => {
+  expect(parseAgentsPath('/agents/sessions')?.sessionName ?? null).toBeNull();
+  expect(parseAgentsPath('/agents/sessions/two%20words')).toMatchObject({ tab: 'sessions', sessionName: 'two words' });
+  expect(parseAgentsPath('/agents/sessions/%E0')).toBeNull();
+  expect(parseAgentsPath('/agents/sessions/a/b')).toBeNull();
 });

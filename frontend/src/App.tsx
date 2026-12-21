@@ -20,6 +20,7 @@ import { PanesView } from './components/PanesView';
 import { AgentsView } from './components/AgentsView';
 import { useKeybindings } from './hooks/useKeybindings';
 import {
+  followRenames,
   isAgentsPath,
   lastAgentsPath,
   lastSession,
@@ -205,15 +206,25 @@ function AppInner({
   // Remember current session per tab (stored as name), and keep the
   // previously-active session name so `prefix + L` (last-session) can toggle
   // back to it — mirroring tmux's `switch-client -l`.
+  // Their IDs too (`-id`), so a rename elsewhere, such as on the Sessions page, keeps them.
   useEffect(() => {
     if (currentSessionName) {
       const prevCurrent = sessionStorage.getItem('oodi-last-session');
-      if (prevCurrent && prevCurrent !== currentSessionName) {
+      const prevId = sessionStorage.getItem('oodi-last-session-id');
+      const id = useStore.getState().allSessions.find((s) => s.name === currentSessionName)?.id ?? null;
+      // A renamed session is the same one: no previous session.
+      if (prevCurrent && prevCurrent !== currentSessionName && !(id && prevId === id)) {
         sessionStorage.setItem('oodi-prev-session', prevCurrent);
+        if (prevId) sessionStorage.setItem('oodi-prev-session-id', prevId);
+        else sessionStorage.removeItem('oodi-prev-session-id');
       }
       sessionStorage.setItem('oodi-last-session', currentSessionName);
+      if (id) sessionStorage.setItem('oodi-last-session-id', id);
+      else sessionStorage.removeItem('oodi-last-session-id');
     }
   }, [currentSessionName]);
+  // Sessions it knew only by name (before they were listed) get their IDs; `followRenames` keeps the names.
+  useEffect(() => followRenames(allSessions), [allSessions, currentSessionName]);
 
   // Record MRU visit whenever the active session changes.
   useEffect(() => {
